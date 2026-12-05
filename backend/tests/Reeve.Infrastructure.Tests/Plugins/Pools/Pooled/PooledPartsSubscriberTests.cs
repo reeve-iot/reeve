@@ -39,7 +39,7 @@ public sealed class PooledPartsSubscriberTests : IDisposable
             && ReferenceEquals(entry.Pooled, owner)
             && entry.RequestedFallback == owner.RequestedFallback);
         rig.Records.Read(PooledPartsRig.FixtureTypeId).AlertSubscribers.Should().Be(AlertSubscriberSwapOutcome.Live("4.2.0"));
-        rig.Ledger.BootOnlyPartsOf(PooledPartsRig.FixtureTypeId)!.TryGetVersion(BootOnlyPartKinds.AlertSubscribers, out var version).Should().BeTrue();
+        rig.Ledger.RegisteredPartsOf(PooledPartsRig.FixtureTypeId)!.TryGetVersion(PluginPartKinds.AlertSubscribers, out var version).Should().BeTrue();
         version.Should().Be("4.2.0");
     }
 

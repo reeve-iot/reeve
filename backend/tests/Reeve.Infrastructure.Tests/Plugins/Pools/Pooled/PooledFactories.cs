@@ -88,7 +88,5 @@ internal static class PooledFactories
     public static PluginRegistry EmptyRegistry(TimeProvider timeProvider) =>
         new(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase),
-            new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
-            timeProvider,
-            new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]));
 }

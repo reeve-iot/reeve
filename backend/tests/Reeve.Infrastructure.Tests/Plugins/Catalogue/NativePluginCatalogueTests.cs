@@ -23,7 +23,7 @@ public sealed class NativePluginCatalogueTests : IDisposable
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), "catalogue-" + Guid.NewGuid().ToString("N"));
     private readonly string _installRoot = Path.Combine(Path.GetTempPath(), "catalogue-install-" + Guid.NewGuid().ToString("N"));
-    private readonly LevelLog<PluginLoader> _log = new();
+    private readonly LevelLog<InstalledPluginFiles> _log = new();
 
     public NativePluginCatalogueTests()
     {
@@ -37,15 +37,51 @@ public sealed class NativePluginCatalogueTests : IDisposable
             Directory.Delete(_installRoot, recursive: true);
     }
 
-    private NativePluginCatalogue Catalogue(PluginsOptions? options = null, IServiceScopeFactory? scopes = null)
+    private NativePluginCatalogue Catalogue(
+        PluginsOptions? options = null, IServiceScopeFactory? scopes = null, IHostRuntimeVersion? host = null)
     {
         options ??= new PluginsOptions { PluginsDirectory = _root };
         scopes ??= EmptyInstallRecords.Scopes();
-        var loader = new PluginLoader(
-            _log, scopes, Options.Create(options), Options.Create(new PluginOAuthOptions()), TestTypeRegistry.Create(),
-            HostRuntimeVersion.Current, new DatabaseTrustedKeysSource(scopes));
-        return new NativePluginCatalogue(loader, _log, HostRuntimeVersion.Current, options);
+        host ??= HostRuntimeVersion.Current;
+        var loader = new InstalledPluginFiles(
+            _log, scopes, Options.Create(options),
+            host, new DatabaseTrustedKeysSource(scopes));
+        return new NativePluginCatalogue(loader, _log, host, options);
     }
+
+    private static int Runtime => HostRuntimeVersion.Current.Major;
+
+    private static string InstallBuilds(string directory, string version, params (int Framework, string Floor, bool Managed)[] builds)
+    {
+        Directory.CreateDirectory(directory);
+        var source = PoolFixtureAssemblies.PathOf("PluginForPool");
+        var manifest = DeclaredManifests.Of(source, PoolType, version);
+        manifest.Remove("sha256");
+        var declared = new JsonArray();
+        foreach (var (framework, floor, managed) in builds)
+        {
+            var buildDirectory = Path.Combine(directory, $"net{framework}.0");
+            Directory.CreateDirectory(buildDirectory);
+            var path = Path.Combine(buildDirectory, "PluginForPool.dll");
+            if (managed)
+                File.Copy(source, path, overwrite: true);
+            else
+                File.WriteAllText(path, "not a managed assembly");
+            declared.Add(new JsonObject
+            {
+                ["targetFramework"] = $"net{framework}.0",
+                ["sha256"] = new string('a', 64),
+                ["minBackendVersion"] = floor,
+            });
+        }
+
+        manifest["builds"] = declared;
+        var manifestPath = Path.Combine(directory, InstalledPluginManifest.FileName);
+        File.WriteAllText(manifestPath, manifest.ToJsonString());
+        return manifestPath;
+    }
+
+    private static readonly IReadOnlyDictionary<string, string?> PinnedAt1 = new Dictionary<string, string?> { [PoolType] = "1.0.0" };
 
     private static string InstallInto(string directory, string fixture, string pluginTypeId, string version = "1.0.0")
     {
@@ -288,5 +324,300 @@ public sealed class NativePluginCatalogueTests : IDisposable
         var scan = Catalogue().Scan(NoRecords);
 
         scan.Refusals.Should().ContainSingle().Which.OccurrenceVersion.Should().Be("1.0.0");
+    }
+
+    [Fact]
+    public void The_build_the_runtime_selects_is_the_one_looked_at_and_never_the_one_it_cannot_run()
+    {
+        InstallBuilds(Path.Combine(_root, PoolType, "1.0.0"), "1.0.0", (Runtime, "1.0.0", false), (Runtime + 1, "1.0.0", true));
+
+        var scan = Catalogue().Scan(PinnedAt1);
+
+        scan.Entries.Should().BeEmpty();
+        var refusal = scan.Refusals.Should().ContainSingle().Subject;
+        refusal.Code.Should().Be(NativePluginRefusals.NotManagedAssembly);
+        refusal.OccurrenceVersion.Should().Be("1.0.0");
+    }
+
+    [Theory]
+    [InlineData(false, NativePluginRefusals.NotManagedAssembly)]
+    [InlineData(true, null)]
+    public void Hot_registration_looks_at_the_selected_build_and_never_at_the_one_beside_it(bool selectedIsManaged, string? refusedAs)
+    {
+        var directory = Path.Combine(_root, PoolType, "1.0.0");
+        InstallBuilds(directory, "1.0.0", (Runtime, "1.0.0", selectedIsManaged), (Runtime + 1, "1.0.0", !selectedIsManaged));
+        var catalogue = Catalogue();
+        var manifest = InstalledPluginManifest.TryRead(directory)!;
+
+        var entry = catalogue.Read(manifest).Should().BeOfType<NativeEntryReading.Found>().Subject.Entry;
+        var refusal = catalogue.VerifyForRegistration(manifest, entry);
+
+        entry.AssemblyPath.Should().Contain($"net{Runtime}.0");
+        refusal?.Code.Should().Be(refusedAs);
+        (refusal is null).Should().Be(refusedAs is null);
+    }
+
+    [Fact]
+    public void A_build_beside_the_selected_one_is_never_opened()
+    {
+        InstallBuilds(Path.Combine(_root, PoolType, "1.0.0"), "1.0.0", (Runtime, "1.0.0", true), (Runtime + 1, "1.0.0", false));
+
+        var scan = Catalogue().Scan(PinnedAt1);
+
+        scan.Refusals.Should().BeEmpty();
+        var entry = scan.Entries.Should().ContainSingle().Subject;
+        entry.AssemblyPath.Should().Contain($"net{Runtime}.0");
+    }
+
+    [Fact]
+    public void A_release_none_of_whose_builds_the_runtime_can_run_is_refused_and_names_the_runtime_it_needs()
+    {
+        var directory = Path.Combine(_root, PoolType, "1.0.0");
+        InstallBuilds(directory, "1.0.0", (Runtime + 1, "1.0.0", true));
+
+        var scan = Catalogue().Scan(PinnedAt1);
+        var read = Catalogue().Read(InstalledPluginManifest.TryRead(directory)!);
+
+        scan.Entries.Should().BeEmpty();
+        var refusal = scan.Refusals.Should().ContainSingle().Subject;
+        refusal.Code.Should().Be("target_framework_unsupported");
+        refusal.OccurrenceVersion.Should().Be("1.0.0");
+        refusal.Problem.Should().Contain($"requires .NET {Runtime + 1}");
+        var refused = read.Should().BeOfType<NativeEntryReading.Refused>().Subject;
+        refused.Refusal.Code.Should().Be("target_framework_unsupported");
+        refused.Refusal.Problem.Should().Be(refusal.Problem);
+    }
+
+    [Fact]
+    public void A_release_whose_floors_the_host_misses_is_refused_under_enforce()
+    {
+        var directory = Path.Combine(_root, PoolType, "1.0.0");
+        InstallBuilds(directory, "1.0.0", (Runtime, "7.5.0", true));
+        var host = new HostRuntimeVersion(Runtime, new SemVer(7, 0, 0));
+
+        var scan = Catalogue(host: host).Scan(PinnedAt1);
+        var read = Catalogue(host: host).Read(InstalledPluginManifest.TryRead(directory)!);
+
+        scan.Entries.Should().BeEmpty();
+        var refusal = scan.Refusals.Should().ContainSingle().Subject;
+        refusal.Code.Should().Be("incompatible_host_version");
+        refusal.Problem.Should().StartWith("incompatible_host_version: requires backend >= 7.5.0");
+        read.Should().BeOfType<NativeEntryReading.Refused>().Which.Refusal.Code.Should().Be("incompatible_host_version");
+    }
+
+    [Fact]
+    public void Under_warn_the_same_release_is_looked_at_instead_of_refused()
+    {
+        InstallBuilds(Path.Combine(_root, PoolType, "1.0.0"), "1.0.0", (Runtime, "7.5.0", false));
+        var host = new HostRuntimeVersion(Runtime, new SemVer(7, 0, 0), WarnOnFloor: true);
+
+        var scan = Catalogue(host: host).Scan(PinnedAt1);
+
+        scan.Refusals.Should().ContainSingle().Which.Code.Should().Be(NativePluginRefusals.NotManagedAssembly);
+    }
+
+    [Fact]
+    public void Under_warn_a_release_whose_floors_the_host_misses_is_an_entry()
+    {
+        InstallBuilds(Path.Combine(_root, PoolType, "1.0.0"), "1.0.0", (Runtime, "7.5.0", true));
+        var host = new HostRuntimeVersion(Runtime, new SemVer(7, 0, 0), WarnOnFloor: true);
+
+        var scan = Catalogue(host: host).Scan(PinnedAt1);
+
+        scan.Refusals.Should().BeEmpty();
+        scan.Entries.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void A_dev_drop_with_no_installation_record_is_not_refused_for_missing_signing_information()
+    {
+        InstallInto(Path.Combine(_root, PoolType, "1.0.0"), "PluginForPool", PoolType);
+        var options = new PluginsOptions { PluginsDirectory = _root, RequireSignature = true };
+
+        var scan = Catalogue(options).Scan(NoRecords);
+
+        scan.Refusals.Should().BeEmpty();
+        scan.Entries.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Verification_without_RequireSignature_never_needs_the_installation_record()
+    {
+        var directory = Path.Combine(_root, PoolType, "1.0.0");
+        InstallInto(directory, "PluginForPool", PoolType);
+        var noDatabase = new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+        var catalogue = Catalogue(scopes: noDatabase);
+        var manifest = InstalledPluginManifest.TryRead(directory)!;
+        var entry = catalogue.Read(manifest).Should().BeOfType<NativeEntryReading.Found>().Subject.Entry;
+
+        catalogue.VerifyForRegistration(manifest, entry).Should().BeNull();
+    }
+
+    [Fact]
+    public void The_highest_version_is_the_entry_when_no_version_is_pinned()
+    {
+        InstallInto(Path.Combine(_root, PoolType, "1.0.0"), "PluginForPool", PoolType, "1.0.0");
+        InstallInto(Path.Combine(_root, PoolType, "2.0.0"), "PluginForPool", PoolType, "2.0.0");
+
+        var scan = Catalogue().Scan(NoRecords);
+
+        scan.Refusals.Should().BeEmpty();
+        scan.Entries.Should().ContainSingle().Which.Version.Should().Be("2.0.0");
+    }
+
+    [Fact]
+    public void An_entry_carries_its_assembly_its_declaration_and_the_hosts_its_manifest_requests()
+    {
+        var directory = Path.Combine(_root, PoolType, "1.0.0");
+        var manifest = InstallInto(directory, "PluginForPool", PoolType);
+        Edit(manifest, json => json["hosts"] = new JsonArray("example.org"));
+
+        var scan = Catalogue().Scan(NoRecords);
+
+        var entry = scan.Entries.Should().ContainSingle().Subject;
+        entry.AssemblyPath.Should().Be(Path.GetFullPath(Path.Combine(directory, "PluginForPool.dll")));
+        entry.PluginTypeId.Should().Be(PoolType);
+        entry.RequestedFallback.Hosts.Should().Equal("example.org");
+        entry.Declared.Parts.Blocks.Should().Contain(block => block.BlockTypeId == "pool-fixture.echo");
+    }
+
+    [Fact]
+    public void A_recorded_type_under_the_separate_install_root_is_an_entry()
+    {
+        var bundled = Path.Combine(_root, "bundled");
+        Directory.CreateDirectory(bundled);
+        InstallInto(Path.Combine(_installRoot, Guid.NewGuid().ToString("D"), "1.0.0"), "PluginForPool", PoolType);
+        var options = new PluginsOptions { PluginsDirectory = bundled, CustomPluginsDirectory = _installRoot };
+
+        var scan = Catalogue(options).Scan(PinnedAt1);
+
+        scan.Refusals.Should().BeEmpty();
+        scan.Entries.Should().ContainSingle().Which.PluginTypeId.Should().Be(PoolType);
+    }
+
+    [Fact]
+    public void A_root_named_twice_is_scanned_once()
+    {
+        InstallInto(Path.Combine(_root, PoolType, "1.0.0"), "PluginForPool", PoolType);
+        var options = new PluginsOptions { PluginsDirectory = _root, CustomPluginsDirectory = _root };
+
+        var scan = Catalogue(options).Scan(NoRecords);
+
+        scan.Refusals.Should().BeEmpty();
+        scan.Entries.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void A_recorded_type_is_untouched_while_an_unrecorded_one_beside_it_is_removed()
+    {
+        var bundled = Path.Combine(_root, "bundled");
+        Directory.CreateDirectory(bundled);
+        var repository = Guid.NewGuid().ToString("D");
+        InstallInto(Path.Combine(_installRoot, repository, "1.0.0"), "PluginForPool", PoolType, "1.0.0");
+        InstallInto(Path.Combine(_installRoot, repository, "2.0.0"), "PluginForPool", PoolType, "2.0.0");
+        var unrecorded = Path.Combine(_installRoot, Guid.NewGuid().ToString("D"), "1.0.0");
+        InstallInto(unrecorded, "PluginWithBlocksOnly", BlocksType);
+        var options = new PluginsOptions { PluginsDirectory = bundled, CustomPluginsDirectory = _installRoot };
+
+        var scan = Catalogue(options).Scan(PinnedAt1);
+
+        Directory.Exists(Path.Combine(_installRoot, repository, "1.0.0")).Should().BeTrue();
+        Directory.Exists(Path.Combine(_installRoot, repository, "2.0.0")).Should().BeTrue("retention prunes a recorded type after an update, the scan never does");
+        Directory.Exists(unrecorded).Should().BeFalse();
+        scan.Entries.Should().ContainSingle().Which.Version.Should().Be("1.0.0");
+        scan.Refusals.Should().ContainSingle().Which.Code.Should().Be(NativePluginRefusals.NoInstallRecord);
+    }
+
+    [Fact]
+    public void A_bundled_directory_is_never_judged_by_the_install_record()
+    {
+        var bundled = Path.Combine(_root, "bundled");
+        var directory = Path.Combine(bundled, PoolType, "1.0.0");
+        InstallInto(directory, "PluginForPool", PoolType);
+        Directory.CreateDirectory(_installRoot);
+        var options = new PluginsOptions { PluginsDirectory = bundled, CustomPluginsDirectory = _installRoot };
+
+        var scan = Catalogue(options).Scan(NoRecords);
+
+        Directory.Exists(directory).Should().BeTrue("bundled plugins ship in the image and have no installation record by design");
+        scan.Refusals.Should().BeEmpty();
+        scan.Entries.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void A_stray_manifest_above_the_version_level_removes_no_recorded_version()
+    {
+        var bundled = Path.Combine(_root, "bundled");
+        Directory.CreateDirectory(bundled);
+        var repository = Path.Combine(_installRoot, Guid.NewGuid().ToString("D"));
+        var recorded = Path.Combine(repository, "1.0.0");
+        InstallInto(recorded, "PluginForPool", PoolType);
+        File.WriteAllText(
+            Path.Combine(repository, InstalledPluginManifest.FileName),
+            """{ "pluginTypeId": "stray", "version": "0.1.0", "displayName": "S", "dllAssetName": "Reeve.Plugins.S.dll" }""");
+        var options = new PluginsOptions { PluginsDirectory = bundled, CustomPluginsDirectory = _installRoot };
+
+        Catalogue(options).Scan(PinnedAt1);
+
+        Directory.Exists(recorded).Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_wasm_install_is_neither_an_entry_nor_a_refusal()
+    {
+        var directory = Path.Combine(_root, "wasmy", "1.0.0");
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(
+            Path.Combine(directory, InstalledPluginManifest.FileName),
+            """{"pluginTypeId":"wasmy","version":"1.0.0","loader":"wasm","moduleAssetName":"wasmy.wasm","abiVersion":"1.0.0"}""");
+        File.WriteAllBytes(Path.Combine(directory, "wasmy.wasm"), [0x00, 0x61, 0x73, 0x6D]);
+
+        var scan = Catalogue().Scan(new Dictionary<string, string?> { ["wasmy"] = "1.0.0" });
+
+        scan.Entries.Should().BeEmpty();
+        scan.Refusals.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void An_assembly_below_a_manifest_install_is_not_reported_as_an_assembly_without_a_manifest()
+    {
+        var directory = Path.Combine(_root, "repo", "1.0.0");
+        var manifest = InstallInto(directory, "PluginForPool", PoolType);
+        Edit(manifest, json => json["dllAssetName"] = "Missing.dll");
+        var nested = Path.Combine(directory, "dependencies");
+        Directory.CreateDirectory(nested);
+        File.Copy(PoolFixtureAssemblies.PathOf("PluginForPool"), Path.Combine(nested, "Reeve.Plugins.Dependency.dll"));
+
+        var scan = Catalogue().Scan(PinnedAt1);
+
+        scan.Entries.Should().BeEmpty();
+        scan.Refusals.Should().ContainSingle().Which.Code.Should().Be(NativePluginRefusals.EntryDllMissing);
+    }
+
+    [Fact]
+    public void A_version_that_is_kept_but_not_selected_logs_no_error_for_its_refused_deployment()
+    {
+        var refusedDeployment = JsonNode.Parse("""{ "schemaVersion": 1, "workloads": [ { "id": "" } ] }""")!;
+        var kept = InstallInto(Path.Combine(_root, PoolType, "1.0.0"), "PluginForPool", PoolType, "1.0.0");
+        Edit(kept, json => json["deployment"] = refusedDeployment.DeepClone());
+        InstallInto(Path.Combine(_root, PoolType, "2.0.0"), "PluginForPool", PoolType, "2.0.0");
+
+        Catalogue().Scan(new Dictionary<string, string?> { [PoolType] = "2.0.0" });
+
+        _log.Entries.Where(entry => entry.Level >= LogLevel.Error).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void The_selected_version_logs_its_refused_deployment_at_error()
+    {
+        var refusedDeployment = JsonNode.Parse("""{ "schemaVersion": 1, "workloads": [ { "id": "" } ] }""")!;
+        InstallInto(Path.Combine(_root, PoolType, "1.0.0"), "PluginForPool", PoolType, "1.0.0");
+        var selected = InstallInto(Path.Combine(_root, PoolType, "2.0.0"), "PluginForPool", PoolType, "2.0.0");
+        Edit(selected, json => json["deployment"] = refusedDeployment.DeepClone());
+
+        Catalogue().Scan(new Dictionary<string, string?> { [PoolType] = "2.0.0" });
+
+        _log.Entries.Where(entry => entry.Level >= LogLevel.Error).Should().ContainSingle()
+            .Which.Message.Should().Contain("2.0.0").And.Contain("REFUSES");
     }
 }

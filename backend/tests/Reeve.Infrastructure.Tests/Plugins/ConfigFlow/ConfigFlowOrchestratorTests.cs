@@ -207,7 +207,7 @@ public sealed partial class ConfigFlowOrchestratorTests
         {
             [factory.PluginTypeId] = factory,
         };
-        return new PluginRegistry(factories, new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        return new PluginRegistry(factories, new DiscoveryMatcherIndex([]));
     }
 
     private sealed class SensitiveOptionsFactory : IPluginFactory, IConfigFlowFactory
@@ -1928,7 +1928,7 @@ public sealed partial class ConfigFlowOrchestratorTests
                 [configFactory.PluginTypeId] = configFactory,
                 [actionFactory.PluginTypeId] = actionFactory,
             },
-            new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new DiscoveryMatcherIndex([]));
         var optionsInstanceId = Guid.NewGuid();
         var actionInstanceId = Guid.NewGuid();
         var mgmtService = Substitute.For<IPluginManagementService>();

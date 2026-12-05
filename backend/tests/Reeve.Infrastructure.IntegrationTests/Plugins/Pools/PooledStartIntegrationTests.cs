@@ -216,19 +216,16 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
             new PooledCallBudgets(Options.Create(new Reeve.Infrastructure.Onboarding.DeviceOnboardingServiceOptions()), Options.Create(new Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptions())),
             new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance));
         var scopes = new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
-        var loader = new PluginLoader(
-            NullLogger<PluginLoader>.Instance, scopes, Options.Create(new Reeve.Infrastructure.Plugins.PluginsOptions()),
-            Options.Create(new Reeve.Infrastructure.Plugins.OAuth.PluginOAuthOptions()), TestTypeRegistry.Create(),
+        var loader = new InstalledPluginFiles(
+            NullLogger<InstalledPluginFiles>.Instance, scopes, Options.Create(new Reeve.Infrastructure.Plugins.PluginsOptions()),
             Reeve.Application.Versioning.HostRuntimeVersion.Current, new DatabaseTrustedKeysSource(scopes));
         var registry = new PluginRegistry(
             new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(),
-            new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
-            TimeProvider.System,
-            new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]));
         return new PooledPluginTypes(
             registry,
             new Reeve.Infrastructure.Plugins.Catalogue.NativePluginCatalogue(
-                loader, NullLogger<PluginLoader>.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current, new Reeve.Infrastructure.Plugins.PluginsOptions { PluginsDirectory = _root }),
+                loader, NullLogger<InstalledPluginFiles>.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current, new Reeve.Infrastructure.Plugins.PluginsOptions { PluginsDirectory = _root }),
             factories);
     }
 

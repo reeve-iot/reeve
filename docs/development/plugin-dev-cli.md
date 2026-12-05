@@ -1,7 +1,7 @@
 # reeve-plugindev: CLI reference
 
 `reeve-plugindev` is a .NET tool for plugin authors. It rebuilds and reloads a plugin while you work, runs the
-host's pre-flight checks locally, validates and renders a deployment manifest, replays adapter frames against an
+pre-flight checks locally, validates and renders a deployment manifest, replays adapter frames against an
 observer, and packs a plugin for release. It is published on nuget.org as the `Reeve.PluginDev` dotnet tool, at the
 same version as the SDK packages.
 
@@ -54,9 +54,10 @@ reeve-plugindev watch \
 - On each batch, `watch` runs `dotnet build <project>` and waits for it.
 - After a successful build it POSTs to `<backend>/api/plugins/instances/<instance>/reload`, the same endpoint the
   admin interface calls.
-- It prints the response body, so a 422 pre-flight rejection (`preflight_factory_missing`,
-  `preflight_type_mismatch`, `preflight_capability_mismatch`, `preflight_min_backend_version_fail`) is visible in the
-  terminal with its structured details.
+- It prints the response body, so a reload the host refuses before it stops the running instance (a manifest that is
+  missing, a declaration that differs from the build, a build the pool cannot load, a version floor above the host
+  under `Enforce`) answers 409 and shows its reason in the terminal. The instance keeps running and its occurrence
+  carries the refusal's code.
 
 ### `validate`: run pre-flight on a manifest + DLL pair locally
 
@@ -73,8 +74,7 @@ reeve-plugindev validate \
   install applies.
 - It runs the manifest through the parser the backend's install uses (`invalid_manifest` and the other install
   reasons), with a source manifest's placeholder `sha256` (`REPLACED_BY_CI`) replaced by the hash of `--dll`. It then
-  runs the same `PluginPreflightValidator` the host uses against the DLL, through `MetadataLoadContext`, so no plugin
-  code executes.
+  runs the tool's own pre-flight against the DLL, through `MetadataLoadContext`, so no plugin code executes.
 - Unless `--metadata-only` is given, it then loads the plugin's code in this process with the pool host's describer, as
   `declare` does, and compares what the code declares with the manifest's `declared` section. A build `declare` would
   refuse, among them a plugin that uses a host type the tool's SDK does not have (`preflight_host_type_missing`), is
@@ -272,10 +272,10 @@ token must be a session token or a personal access token whose scope includes `i
 ## Trust model
 
 The tool is an HTTP client of the host's existing reload endpoint. It never calls into the host's plugin instance
-manager directly, never bypasses authentication and never bypasses pre-flight. A plugin reloaded by
-`reeve-plugindev watch` goes through the same pipeline as one reloaded by an admin clicking the button: pre-flight
-through `MetadataLoadContext`, drain capture (if the running instance implements `IPluginDrainable`), stop, unload of
-the load context, reload, and restore (if drained).
+manager directly and never bypasses authentication. A plugin reloaded by `reeve-plugindev watch` goes through the same
+pipeline as one reloaded by an admin clicking the button: the host judges the target (version floor, manifest and the
+pool's verification of the build), drain capture (if the running instance implements `IPluginDrainable`), stop, start
+of the new build in the pool, and restore (if drained).
 
 Some commands run the plugin's own code in the tool's process, with the permissions of the user who runs them: `declare`
 and `pack` load each build to describe it (its registration, the factory's properties and the static constructors they

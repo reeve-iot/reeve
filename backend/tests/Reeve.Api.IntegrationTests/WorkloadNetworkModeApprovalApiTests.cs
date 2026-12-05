@@ -36,7 +36,6 @@ public sealed class WorkloadNetworkModeApprovalApiTests : IDisposable
     private readonly Guid defaultUserId = TestAuthHandler.UserId;
     private readonly string defaultUserName = TestAuthHandler.UserName;
 
-    private const string FixtureDllAssetName = "HelloWorldPlugin.dll";
     private const string WorkloadId = "adapter";
     private const string AttachmentName = "lan-attachment";
 
@@ -284,7 +283,7 @@ public sealed class WorkloadNetworkModeApprovalApiTests : IDisposable
     private async Task<(Guid RepoId, byte[] Dll)> SeedReleaseAsync(string slug, string version, ManifestShape shape)
     {
         var dllBytes = await File.ReadAllBytesAsync(
-            Path.Combine(AppContext.BaseDirectory, "Resources", "PluginRepository", FixtureDllAssetName));
+            HelloWorldManifest.DllPath);
         var repoId = Guid.NewGuid();
         var sha = Convert.ToHexString(SHA256.HashData(dllBytes)).ToLowerInvariant();
 
@@ -298,7 +297,7 @@ public sealed class WorkloadNetworkModeApprovalApiTests : IDisposable
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
             Guid.NewGuid(), repoId, version, clock.UtcNow,
             BuildManifest(version, sha, shape),
-            $"https://github.com/{slug}/releases/download/v{version}/{FixtureDllAssetName}",
+            $"https://github.com/{slug}/releases/download/v{version}/{HelloWorldManifest.DllAssetName}",
             sha, isYanked: false, clock.UtcNow));
         await db.SaveAllAsync();
 
@@ -337,7 +336,7 @@ public sealed class WorkloadNetworkModeApprovalApiTests : IDisposable
           "pluginTypeId": "{{pluginTypeId}}",
           "version": "{{version}}",
           "displayName": "Network Mode Plugin",
-          "dllAssetName": "{{FixtureDllAssetName}}",
+          "dllAssetName": "{{HelloWorldManifest.DllAssetName}}",
           "declared": {{HelloWorldManifest.SectionJson}},
           "sha256": "{{sha}}",
           "permissions": [ { "code": "workloads.deploy", "required": true } ],

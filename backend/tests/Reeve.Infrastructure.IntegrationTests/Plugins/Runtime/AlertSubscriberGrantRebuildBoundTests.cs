@@ -52,9 +52,10 @@ public sealed class AlertSubscriberGrantRebuildBoundTests : PluginInstanceManage
         services.AddSingleton(systemUsers);
         using var provider = services.BuildServiceProvider();
 
-        IReadOnlyList<PluginAlertSubscriberType> loadResult = [new PluginAlertSubscriberType(typeof(RecordingSubscriber), GrantTypeId, Requested)];
-
-        var bus = new SystemAlertBus([], NullLogger<SystemAlertBus>.Instance, loadResult, provider);
+        var bus = new SystemAlertBus(
+            [], NullLogger<SystemAlertBus>.Instance, provider, null, new InProcessAlertSubscribers(provider));
+        await InProcessAlertSubscribers.SeedAsync(
+            bus, [InProcessAlertSubscribers.Entry(typeof(RecordingSubscriber), GrantTypeId, Requested)]);
 
         var manager = NewManager();
         _records.MarkBootFinished();

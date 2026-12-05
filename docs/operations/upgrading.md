@@ -179,6 +179,10 @@ Anything a replica derives from what it received, rather than reads from a share
 
 **Fire de-duplication.** The claim that collapses one physical device event into one automation fire is derived this way. Its key is a hash of the event's cluster-stable identity and the trigger that fired. A release that changes what goes into that hash makes an old and a new replica claim different keys for the same event, so one event can fire an automation twice until the roll ends. The claim expires after `Workflow:Engine:FireDedupWindowSeconds` (5 s by default, at most 300). There is no second store, so the cost is at most one extra fire per key in flight, once. A `Single` automation is not affected, because its own run lock collapses the copies. The changelog names each release that changes the key.
 
+**Plugin outcomes.** A replica of a release before 1.3 loads the assembly of a native plugin to register its workflow blocks, triggers and alert subscribers, and may report a part as loading after a restart: the block outcome *After restart* (`blocks after restart: <reason>`) and the replica state "loaded at V, needs a restart". A replica of this release reports *After restart* only for alert subscribers, and the state "loaded at V, needs a restart" when alert subscribers answered after restart or a block swap left the blocks at the earlier version. The roll counts a replica that needs a restart as done, and the reports converge when the last replica of the earlier release is gone.
+
+**Plugin metrics.** The backend exports no `reeve_plugin_alc_*` instrument, so remove a dashboard or an alert built on `reeve_plugin_alc_unloading` or `reeve_plugin_alc_retained_total`. A native plugin runs in the pool, whose restarts are counted by `reeve_pool_restarts_total`.
+
 **Matter bridge.** The scene export flag, the light, plug or switch choice and a vacuum's area labels are read by the replica that owns the bridge link and by its sidecar. As link ownership moves between old and new replicas, scenes can appear and disappear in the paired ecosystems. An older sidecar ignores fields it does not know until it is redeployed.
 
 ### Rolling back during a roll
@@ -313,7 +317,7 @@ If the old build is below the release's `ReeveRollFrom`, there is no rollback: [
 
 ## Plugin compatibility
 
-A plugin manifest declares an inclusive minimum and an exclusive maximum host version. A minimum that is not a version is refused. `Repositories:CompatibilityEnforcement` defaults to `Enforce`: an out-of-range plugin is not loaded, and the refusal is audited, naming the range. `Warn` loads it anyway. The check runs at install, at reload and at cold start. A plugin that declares no compatibility loads everywhere.
+A plugin manifest declares an inclusive minimum and an exclusive maximum host version. A minimum that is not a version is refused. `Repositories:CompatibilityEnforcement` defaults to `Enforce`: an out-of-range plugin is not loaded, and the refusal is audited, naming the range. `Warn` loads it anyway. The check runs at install, at reload and at cold start. A reload judges its target before it stops the instance, so a reload the check refuses leaves the running instance running and answers 409 with the reason. A plugin that declares no compatibility loads everywhere.
 
 At install, under `Enforce`, an install refuses with `incompatible_host_version` before anything is written: no artifact is fetched, no version pin moves, and the running instance keeps serving its version. Under `Warn` the install proceeds. If the instance's hot reload then refuses, the UI says the backend is too old and names both versions, and the instance carries a `Backend too old` badge until the backend is upgraded. A restart re-runs the same comparison and does not help.
 
@@ -335,9 +339,9 @@ Removing a repository deletes the repository's cached release metadata and unins
 
 ### Hot installs and live swaps
 
-A hot native install reads `Requires restart` only when a part kind the replica holds stays at the version before: a block or alert subscriber swap that did not take place leaves its kind there.
+A hot native install whose activation succeeded reads `Requires restart` only when its alert subscribers could not be replaced and answered after restart.
 
-The blocks, triggers and alert subscribers of a native plugin are never boot-only: the backend registers them from the plugin's declaration, so an install does not read `Requires restart` for them.
+The backend registers the blocks, triggers and alert subscribers of a native plugin from its declaration, so an install does not read `Requires restart` for them unless the alert subscribers could not be replaced.
 
 **Workflow blocks.** Each replica swaps them live from the installed manifest's declaration when the instance reload succeeded, whatever changed in their shapes. A replica logs one of:
 - `blocks swapped live`

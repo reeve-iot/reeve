@@ -157,7 +157,7 @@ public sealed class FlowTypeCatchUpApiTests : IAsyncLifetime
                     typeLoaded
                         ? new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [PluginTypeId] = factory }
                         : new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase),
-                    new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()));
+                    new DiscoveryMatcherIndex([])));
                 services.RemoveAll<IPluginInstallApplier>();
                 services.AddSingleton<IPluginInstallApplier>(sp => new HeldInstallApplier(
                     sp.GetRequiredService<PluginRegistry>(), factory, catchUpStarted, typeArrives.Task, () => !loadingDeclinesTheType));

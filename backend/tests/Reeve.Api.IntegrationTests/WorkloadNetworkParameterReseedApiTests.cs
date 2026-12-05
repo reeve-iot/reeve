@@ -28,7 +28,6 @@ namespace Reeve.Api.IntegrationTests;
 [Collection("IntegrationTests")]
 public sealed class WorkloadNetworkParameterReseedApiTests : IAsyncLifetime
 {
-    private const string FixtureDllAssetName = "HelloWorldPlugin.dll";
     private const string WorkloadId = "adapter";
     private const string AttachmentName = "iot-macvlan";
     private const string SecondAttachmentName = "iot-macvlan-b";
@@ -559,14 +558,14 @@ public sealed class WorkloadNetworkParameterReseedApiTests : IAsyncLifetime
 
     private async Task SeedSecondReleaseAsync(Guid repoId, bool declareUserNamespace)
     {
-        var bytes = await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "Resources", "PluginRepository", FixtureDllAssetName));
+        var bytes = await File.ReadAllBytesAsync(HelloWorldManifest.DllPath);
         var sha = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
             Guid.NewGuid(), repoId, "1.1.0", DateTimeOffset.UtcNow,
             BuildManifest(sha, declareUserNamespace, "1.1.0"),
-            "https://github.com/octocat/targeted/releases/download/v1.1.0/HelloWorldPlugin.dll",
+            $"https://github.com/octocat/targeted/releases/download/v1.1.0/{HelloWorldManifest.DllAssetName}",
             sha, isYanked: false, DateTimeOffset.UtcNow));
         await db.SaveChangesAsync();
     }
@@ -619,7 +618,7 @@ public sealed class WorkloadNetworkParameterReseedApiTests : IAsyncLifetime
             $"reseed-admin-{Guid.NewGuid():N}", SeedIds.AdministratorRoleId);
 
         var dllBytes = await File.ReadAllBytesAsync(
-            Path.Combine(AppContext.BaseDirectory, "Resources", "PluginRepository", FixtureDllAssetName));
+            HelloWorldManifest.DllPath);
         var repoId = Guid.NewGuid();
         var sha = Convert.ToHexString(SHA256.HashData(dllBytes)).ToLowerInvariant();
 
@@ -634,7 +633,7 @@ public sealed class WorkloadNetworkParameterReseedApiTests : IAsyncLifetime
             db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
                 Guid.NewGuid(), repoId, "1.0.0", clock.UtcNow,
                 BuildManifest(sha, declareUserNamespace),
-                $"https://github.com/{slug}/releases/download/v1.0.0/{FixtureDllAssetName}",
+                $"https://github.com/{slug}/releases/download/v1.0.0/{HelloWorldManifest.DllAssetName}",
                 sha, isYanked: false, clock.UtcNow));
             await db.SaveAllAsync();
         }
@@ -648,7 +647,7 @@ public sealed class WorkloadNetworkParameterReseedApiTests : IAsyncLifetime
       "pluginTypeId": "{{pluginTypeId}}",
       "version": "{{version}}",
       "displayName": "Reseed Plugin",
-      "dllAssetName": "{{FixtureDllAssetName}}",
+      "dllAssetName": "{{HelloWorldManifest.DllAssetName}}",
       "declared": {{HelloWorldManifest.SectionJson}},
       "sha256": "{{sha}}",
       "permissions": [ { "code": "workloads.deploy", "required": true } ],

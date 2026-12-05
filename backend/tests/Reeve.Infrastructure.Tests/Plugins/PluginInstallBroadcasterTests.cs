@@ -76,7 +76,7 @@ public sealed class PluginInstallBroadcasterTests
         var membership = new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>());
         return new PluginRuntimeRecords(
             new PluginRegistry(
-                new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()),
+                new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([])),
             new NativeBootLedger(),
             new SafeModeState(false, null),
             identity,
@@ -792,9 +792,7 @@ public sealed class PluginInstallBroadcasterTests
     {
         using var root = new InstallRootFixture("orphan-marker");
         var registry = new PluginRegistry(
-            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]),
-            timeProvider: TimeProvider.System,
-            bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
         registry.MarkInstanceless("orphan-marker", "1.0.0");
         var state = new TestTombstoneReader("orphan-marker");
         var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
@@ -813,9 +811,7 @@ public sealed class PluginInstallBroadcasterTests
     {
         using var root = new InstallRootFixture("orphan-driver", sameRoots: true);
         var registry = new PluginRegistry(
-            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]),
-            timeProvider: TimeProvider.System,
-            bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
         registry.MarkInstanceless("orphan-driver", "1.0.0");
         var state = new TestTombstoneReader("orphan-driver");
         var logger = new CapturingLogger();

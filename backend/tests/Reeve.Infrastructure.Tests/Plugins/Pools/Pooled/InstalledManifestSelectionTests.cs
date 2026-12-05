@@ -97,7 +97,7 @@ public sealed class InstalledManifestSelectionTests : IDisposable
         var candidates = InstalledPluginManifest.ScanInstallRoot(BundledRoot, _ => { })
             .OrderBy(manifest => manifest.DirectoryPath.Contains(recorded.ToString("D"), StringComparison.Ordinal) ? 1 : 0)
             .ToList();
-        var pins = new Dictionary<string, PluginLoader.InstalledPin>(StringComparer.Ordinal)
+        var pins = new Dictionary<string, InstalledPluginFiles.InstalledPin>(StringComparer.Ordinal)
         {
             [TypeId.ToUpperInvariant()] = new("1.0.1", recorded),
         };

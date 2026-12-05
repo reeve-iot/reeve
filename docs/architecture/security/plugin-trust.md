@@ -15,7 +15,7 @@ what it does not. How plugins are built, distributed and loaded is in [plugins](
 | Status | Stable | [Experimental](../plugins.md#the-wasm-lane-is-experimental): unproven in use, and a release may change or remove it |
 
 `Reeve.Application`, `Reeve.Infrastructure` and `Reeve.Domain` are deliberately absent from the
-shared-assembly list, so a native plugin cannot bind their types through the normal loader path. Plugins
+shared-assembly list, so a native plugin cannot bind their types through the normal assembly resolution. Plugins
 are also never handed a raw cache connection, HTTP client factory, data-protection provider or service
 provider, and the facades they do get are built from their grant. For a native plugin all of that narrows
 accidental coupling and closes the obvious paths. **It is not a security boundary**: the pool process holds none of the
@@ -40,19 +40,19 @@ a signature requirement.
   consulted for that repository at all. A deliberate narrowing must not be silently undone.
 - With no pin, every active trusted key is tried, oldest trust decision first.
 - The trusted and revoked keys are read through one source on every verification, so a trust or a revoke takes effect on
-  every replica on its next read, with no restart. The plugin loader applies the revoked-key rule with the same read.
+  every replica on its next read, with no restart. An instance start applies the revoked-key rule with the same read.
   The source is the table, or, when the deployment declares `Managed:TrustedKeys`, the validated lists the replica holds
   in memory, which its own configuration reload swaps; the choice is fixed until the next restart and a managed list is
   not writable through the API.
 - The recorded signature verdicts of the installed plugins (the Verified badge and the update anomaly check) are
-  refreshed by one owned job, never by the request that wrote a key. A trust or revoke through the API wakes the job,
-  so the verdicts follow within seconds (at most 30 seconds when the wake is lost); a declared change is picked up
-  on the job's next 30-second check. Verification and the loader do not wait for it: a revoke is in force at once,
+  refreshed by one owned job, never by the request that wrote a key. A trust or revoke through the API wakes the job, so
+  the verdicts follow within seconds (at most 30 seconds when the wake is lost); a declared change is picked up on the
+  job's next 30-second check. Verification and an instance start do not wait for it: a revoke is in force at once,
   except for an instance start's kept verdict on another replica, which is dropped when the wake arrives. An instance
   start under `Plugins:RequireSignature` keeps its signature verdict per entry file, and every replica drops those
-  verdicts on the same wake (and on a managed list's reload, which is local to each replica), so the next start after
-  a revoke or a trust is judged again. The cluster-bus wake is best effort: a replica that misses it keeps those
-  verdicts until the entry file changes or the replica restarts.
+  verdicts on the same wake (and on a managed list's reload, which is local to each replica), so the next start after a
+  revoke or a trust is judged again. The cluster-bus wake is best effort: a replica that misses it keeps those verdicts
+  until the entry file changes or the replica restarts.
 - A repository with no key at all yields "unsigned", never "verified".
 - A key a publisher's index advertises is only a proposal: whoever can replace the index could replace the
   key, so only an operator trusts or pins one. A proposed key rotation waits for the operator rather than
@@ -83,7 +83,7 @@ self-declared tier signals nothing, and provenance is the only trust signal. Sig
 every plugin, because the project runs no key infrastructure for third-party authors; the update-review path
 handles a takeover instead.
 
-A signed plugin still has full in-process power once loaded. A signature tells you *who* built the
+A signed plugin still has the full power of the pool process once loaded. A signature tells you *who* built the
 artefact, not what it does.
 
 ## Permissions and the install gate
@@ -116,7 +116,7 @@ editable instead of being permanently trapped.
 
 ## Privileged workloads
 
-Some plugins ship a container workload alongside the in-process half. Whether an update escalates
+Some plugins ship a container workload alongside the half that runs in a pool. Whether an update escalates
 privilege is computed **server-side**, by comparing the recorded consented profile against a profile
 derived from the release manifest and the resubmitted parameters
 ([constraint](../constraints.md#the-server-decides-whether-a-privileged-update-needs-fresh-consent)). The browser cannot manufacture
@@ -151,9 +151,9 @@ provider works through a namespaced Role. The overlay refuses an unset `DOCKER_G
 open it can create a container that is privileged, runs in the host's PID and network namespaces, and
 bind-mounts the host's root filesystem. That is root on the host, not a narrower Docker permission.
 
-**Who holds it.** Everything that runs in the backend process: the host itself, every native plugin (see
-[the two lanes](#the-two-lanes)) and every workflow script. A native plugin needs no permission to reach
-the socket; it opens the same file the provider does. A remote-code-execution bug in the backend, or in any
+**Who holds it.** Everything that runs in the backend process or in a pool process, its child: the host itself, every
+native plugin (see [the two lanes](#the-two-lanes)) and every workflow script. A native plugin needs no permission to
+reach the socket; it opens the same file the provider does. A remote-code-execution bug in the backend, or in any
 library it loads, is root on the host too.
 
 **A read-only mount restricts nothing.** `:ro` on the socket's bind mount stops the container from replacing

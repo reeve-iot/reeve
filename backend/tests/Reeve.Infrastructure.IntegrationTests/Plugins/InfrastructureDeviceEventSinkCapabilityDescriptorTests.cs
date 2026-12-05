@@ -865,7 +865,7 @@ public sealed class InfrastructureDeviceEventSinkCapabilityDescriptorTests
 
     private static DeviceService CreateDeviceService(ReeveDbContext db, TestClock clock)
     {
-        var registry = new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        var registry = new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
         var manager = new PluginInstanceManager(
             registry,
             Microsoft.Extensions.Options.Options.Create(new PluginsOptions()),
@@ -880,7 +880,6 @@ public sealed class InfrastructureDeviceEventSinkCapabilityDescriptorTests
             Substitute.For<ISystemClock>(),
             NullLogger<PluginInstanceManager>.Instance,
             TestDomainMetrics.Create(),
-            Substitute.For<Reeve.Application.Plugins.Validation.IPluginPreflightValidator>(),
             new NoOpCompatibilityEnforcer(),
             instanceRows: new TablePluginInstanceRowStore(Substitute.For<IServiceScopeFactory>()),
             TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), generationGuard: PermissivePluginGenerationGuard.Instance, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(registry),

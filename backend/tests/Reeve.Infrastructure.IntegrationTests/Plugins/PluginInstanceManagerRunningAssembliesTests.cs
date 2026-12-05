@@ -8,7 +8,6 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Bootstrap;
-using Reeve.Application.Plugins.Validation;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Integrations;
@@ -106,7 +105,7 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
         if (registryFactory is not null)
             factories[TypeId] = registryFactory;
 
-        var registry = new PluginRegistry(factories, new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        var registry = new PluginRegistry(factories, new DiscoveryMatcherIndex([]));
         var identity = Substitute.For<IReplicaIdentity>();
         identity.ReplicaId.Returns("replica-A");
         var membership = new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>());
@@ -135,7 +134,6 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
             Substitute.For<ISystemClock>(),
             NullLogger<PluginInstanceManager>.Instance,
             TestDomainMetrics.Create(),
-            Substitute.For<IPluginPreflightValidator>(),
             new NoOpCompatibilityEnforcer(),
             runtimeRecords: _records,
             instanceRows: new TablePluginInstanceRowStore(serviceScopeFactory),

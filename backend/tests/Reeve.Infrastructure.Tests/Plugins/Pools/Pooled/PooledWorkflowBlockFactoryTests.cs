@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.Tests.Shared;
@@ -22,22 +23,52 @@ public sealed class PooledWorkflowBlockFactoryTests : IDisposable
     public void A_pooled_factory_answers_every_member_from_its_descriptor()
     {
         var root = rig.StageInstallRoot("PluginForPool", "PluginForPool.dll", PooledPartsRig.FixtureTypeId);
-        var (_, _, registrations, _, _, _) = rig.Loader().Load(root);
-        var inProcess = registrations.SelectMany(registration => registration.GetWorkflowBlockFactories())
-            .Single(block => block.BlockTypeId == EchoId);
         var manifest = InstalledPluginManifest.ScanInstallRoot(root).Single();
-        var owner = new PooledPartsOwner(manifest.PluginTypeId, Path.Combine(manifest.DirectoryPath, "PluginForPool.dll"), manifest.Version, manifest.Permissions, PooledPartsRig.NoParts);
+        var assemblyPath = Path.Combine(manifest.DirectoryPath, "PluginForPool.dll");
+        var owner = new PooledPartsOwner(manifest.PluginTypeId, assemblyPath, manifest.Version, manifest.Permissions, PooledPartsRig.NoParts);
+        var context = new PoolPluginLoadContext(assemblyPath, "block-parity-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var declared = context.LoadFromAssemblyPath(assemblyPath).GetTypes()
+                .Where(type => type is { IsClass: true, IsAbstract: false } && typeof(IWorkflowBlockRegistration).IsAssignableFrom(type))
+                .SelectMany(type => ((IWorkflowBlockRegistration)Activator.CreateInstance(type)!).GetWorkflowBlockFactories())
+                .Single(block => block.BlockTypeId == EchoId);
 
-        var pooled = new PooledWorkflowBlockFactory(owner, PooledPartsRig.FixtureBlock(EchoId));
+            var pooled = new PooledWorkflowBlockFactory(owner, PooledPartsRig.FixtureBlock(EchoId));
 
-        AssertSameMembers(pooled, inProcess);
-        pooled.OwnerPluginTypeId.Should().Be(((IPluginScopedBlockFactory)inProcess).OwnerPluginTypeId);
-        var expectedFallback = ((IPluginScopedBlockFactory)inProcess).RequestedFallback;
-        pooled.RequestedFallback.Codes.Should().Equal(expectedFallback.Codes);
-        pooled.RequestedFallback.Hosts.Should().Equal(expectedFallback.Hosts);
-        pooled.RequestedFallback.DeviceTypeNames.Should().Equal(expectedFallback.DeviceTypeNames);
-        pooled.RequestedFallback.RequiredCodes.Should().Equal(expectedFallback.RequiredCodes);
-        expectedFallback.Hosts.Should().NotBeEmpty();
+            AssertSameMembers(pooled, declared, declared.Source ?? PluginBlockSource.Of(manifest.PluginTypeId, manifest.Version));
+            pooled.OwnerPluginTypeId.Should().Be(manifest.PluginTypeId);
+            pooled.RequestedFallback.Codes.Should().Equal(manifest.Permissions.Codes);
+            pooled.RequestedFallback.Hosts.Should().Equal(manifest.Permissions.Hosts);
+            pooled.RequestedFallback.DeviceTypeNames.Should().Equal(manifest.Permissions.DeviceTypeNames);
+            pooled.RequestedFallback.RequiredCodes.Should().Equal(manifest.Permissions.RequiredCodes);
+            pooled.RequestedFallback.Hosts.Should().NotBeEmpty();
+        }
+        finally
+        {
+            context.Retire();
+        }
+    }
+
+    [Fact]
+    public void A_pooled_factory_answers_no_metadata_member_out_of_the_interfaces_own_defaults()
+    {
+        var declared = typeof(PooledWorkflowBlockFactory)
+            .GetMembers(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly)
+            .Select(member => member.Name)
+            .ToHashSet(StringComparer.Ordinal);
+
+        var missing = typeof(IWorkflowBlockFactory)
+            .GetMembers(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+            .Where(member => member.MemberType is System.Reflection.MemberTypes.Property or System.Reflection.MemberTypes.Method)
+            .Select(member => member is System.Reflection.PropertyInfo property ? property.Name : member.Name)
+            .Where(name => !name.StartsWith("get_", StringComparison.Ordinal) && !name.StartsWith("set_", StringComparison.Ordinal))
+            .Distinct(StringComparer.Ordinal)
+            .Where(name => !declared.Contains(name))
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToList();
+
+        missing.Should().BeEmpty("each of these is answered by the interface's default for every pooled block, whatever the block itself says");
     }
 
     [Fact]
@@ -110,7 +141,7 @@ public sealed class PooledWorkflowBlockFactoryTests : IDisposable
         fields.Select(field =>
             $"{field.Name}/{field.Label}/{field.Type}/{field.Required}/{field.DefaultValue}/{field.Description}/{string.Join('|', field.AllowedValues ?? [])}");
 
-    private static void AssertSameMembers(IWorkflowBlockFactory actual, IWorkflowBlockFactory expected)
+    private static void AssertSameMembers(IWorkflowBlockFactory actual, IWorkflowBlockFactory expected, string? expectedSource)
     {
         actual.BlockTypeId.Should().Be(expected.BlockTypeId);
         actual.DisplayName.Should().Be(expected.DisplayName);
@@ -129,7 +160,7 @@ public sealed class PooledWorkflowBlockFactoryTests : IDisposable
         actual.OnlyDrivesItsSubCanvases.Should().Be(expected.OnlyDrivesItsSubCanvases);
         actual.CanSuspend.Should().Be(expected.CanSuspend);
         actual.IsPrivileged.Should().Be(expected.IsPrivileged);
-        actual.Source.Should().Be(expected.Source);
+        actual.Source.Should().Be(expectedSource);
         actual.PortsAreResolvedElsewhere.Should().Be(expected.PortsAreResolvedElsewhere);
         actual.RunsWorkflowFrom.Should().Be(expected.RunsWorkflowFrom);
     }

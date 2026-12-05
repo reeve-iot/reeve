@@ -882,8 +882,6 @@ public static class ServiceCollectionExtensions
         services.Configure<Reeve.Infrastructure.Repositories.ResourceIndexOptions>(
             configuration.GetSection(Reeve.Infrastructure.Repositories.ResourceIndexOptions.SectionName));
         services.AddReeveJob<Reeve.Infrastructure.Repositories.ResourceIndexSyncJob>(Reeve.Infrastructure.Repositories.ResourceIndexSyncJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
-        services.AddSingleton<Reeve.Application.Plugins.Validation.IPluginPreflightValidator,
-            Reeve.Infrastructure.Plugins.Validation.PluginPreflightValidator>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginAssemblyPaths,
             Reeve.Infrastructure.Plugins.InstalledAssemblyPaths>();
         services.AddSingleton<PluginInstanceManager>();
@@ -2369,11 +2367,11 @@ public static class ServiceCollectionExtensions
     internal static IServiceCollection AddNativePluginBoot(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddTrustedKeys(configuration);
-        services.AddSingleton<PluginLoader>();
+        services.AddSingleton<InstalledPluginFiles>();
         services.AddSingleton<NativeBootLedger>();
         services.AddSingleton(sp => new Reeve.Infrastructure.Plugins.Catalogue.NativePluginCatalogue(
-            sp.GetRequiredService<PluginLoader>(),
-            sp.GetRequiredService<ILogger<PluginLoader>>(),
+            sp.GetRequiredService<InstalledPluginFiles>(),
+            sp.GetRequiredService<ILogger<InstalledPluginFiles>>(),
             sp.GetRequiredService<Reeve.Application.Versioning.IHostRuntimeVersion>(),
             sp.GetRequiredService<IOptions<PluginsOptions>>().Value).ForgetStartVerdictsOnKeyChange(
                 sp.GetRequiredService<ITrustedKeysRevalidationSignal>()));
@@ -2388,11 +2386,11 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactories>();
         services.AddSingleton<NativePluginBoot>(sp => NativePluginBootReader.Read(
             sp.GetRequiredService<IOptions<PluginsOptions>>().Value,
-            sp.GetRequiredService<PluginLoader>(),
+            sp.GetRequiredService<InstalledPluginFiles>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Catalogue.NativePluginCatalogue>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactories>(),
             sp.GetRequiredService<NativeBootLedger>(),
-            sp.GetRequiredService<ILogger<PluginLoader>>()));
+            sp.GetRequiredService<ILogger<InstalledPluginFiles>>()));
         services.AddSingleton<PluginRegistry>(sp =>
         {
             var r = sp.GetRequiredService<NativePluginBoot>();
@@ -2400,14 +2398,10 @@ public static class ServiceCollectionExtensions
             instancelessPluginTypeIds.UnionWith(PluginRegistry.BuiltInInstancelessPluginTypeIds);
             return new PluginRegistry(
                 matcherIndex: r.MatcherIndex,
-                timeProvider: sp.GetRequiredService<TimeProvider>(),
-                bootOnlyPartContexts: sp.GetRequiredService<NativeBootLedger>().BootOnlyPartContexts,
                 instancelessPluginTypeIds: instancelessPluginTypeIds,
                 logger: sp.GetRequiredService<ILoggerFactory>().CreateLogger<PluginRegistry>(),
                 versions: sp.GetRequiredService<NativeBootLedger>().FactoryVersions,
                 instancelessVersions: sp.GetRequiredService<NativeBootLedger>().TypesWithoutFactory,
-                stopping: sp.GetService<IHostApplicationLifetime>()?.ApplicationStopping ?? CancellationToken.None,
-                bootOnlyPartVersions: sp.GetRequiredService<NativeBootLedger>().BootOnlyPartVersions,
                 factories: r.Factories);
         });
         return services;

@@ -7,7 +7,6 @@ using NSubstitute;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Plugins.Validation;
 using Reeve.Application.Telemetry;
 using Reeve.Application.Versioning;
 using Reeve.Contracts;
@@ -76,7 +75,7 @@ public sealed class WasmNotificationDeliveryE2ETests
             runtime);
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [PluginTypeId] = wasmFactory },
-            new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new DiscoveryMatcherIndex([]));
 
         var handler = new CapturingHandler();
         var egress = Substitute.For<IHttpEgress>();
@@ -109,7 +108,6 @@ public sealed class WasmNotificationDeliveryE2ETests
             systemClock,
             NullLogger<PluginInstanceManager>.Instance,
             new DomainMetrics(new DummyMeterFactory()),
-            Substitute.For<IPluginPreflightValidator>(),
             Substitute.For<ICompatibilityEnforcer>(),
             instanceRows: new TablePluginInstanceRowStore(scopeFactory),
             TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), generationGuard: PermissivePluginGenerationGuard.Instance, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(registry),

@@ -32,9 +32,7 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
 
     private readonly List<string> _dirs = [];
     private readonly PluginRegistry _registry = new(
-        new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]),
-        timeProvider: TimeProvider.System,
-        bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
     private readonly PluginRuntimeRecords _records;
     private FakeTargetableTypes _targetable = new();
     private readonly Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.FakeAssemblyPaths _paths = new();

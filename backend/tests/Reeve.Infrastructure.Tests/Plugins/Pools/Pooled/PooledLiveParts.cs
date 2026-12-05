@@ -105,9 +105,8 @@ internal sealed class PooledLiveParts : IAsyncDisposable
     public void AttachBus(IServiceProvider provider)
     {
         var loggers = container.Services.GetRequiredService<ILoggerFactory>();
-        IReadOnlyList<PluginAlertSubscriberType> loadResult = [];
         Bus = new SystemAlertBus(
-            [], loggers.CreateLogger<SystemAlertBus>(), loadResult, provider, null,
+            [], loggers.CreateLogger<SystemAlertBus>(), provider, null,
             container.Services.GetRequiredService<PooledAlertSubscribers>());
     }
 

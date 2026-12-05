@@ -51,7 +51,7 @@ public sealed class PluginReloadAuditTests
         var dbContext = TestDbContextFactory.Create(testName);
         var registry = new PluginRegistry(
             factories ?? new Dictionary<string, IPluginFactory>(),
-            new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new DiscoveryMatcherIndex([]));
         var settingsStore = Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(
             dbContext,
             TestDbContextFactory.DataProtectionProvider,
@@ -93,7 +93,7 @@ public sealed class PluginReloadAuditTests
         var dbContext = TestDbContextFactory.Create(testName, ensureFresh: false, ensureCreated: false);
         var registry = new PluginRegistry(
             factories ?? new Dictionary<string, IPluginFactory>(),
-            new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new DiscoveryMatcherIndex([]));
         var settingsStore = Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(
             dbContext,
             TestDbContextFactory.DataProtectionProvider,

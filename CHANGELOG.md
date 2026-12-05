@@ -6,11 +6,70 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+### Breaking changes for plugins
+
+- The manifest of a native plugin can carry a generated `declared` section: what the backend reads from the plugin's
+  code (the factory and the workflow blocks, triggers and alert subscribers), under `declared.schemaVersion` 1. The
+  records it holds are a published contract that grows only by members a reader can do without. A native plugin needs
+  it, as the breaking change below describes, and a section the backend cannot read is refused at install and update
+  as `invalid_declaration` and skipped by the syncs. See
+  [the declaration](docs/development/plugin-authoring.md#the-declaration).
+- `reeve-plugindev declare` writes what a build declares into its manifest's `declared` section, and
+  `reeve-plugindev validate` compares the section with the code (`declaration_mismatch`, `declaration_failed`);
+  it refuses a section the install refuses as `declaration_invalid`.
+  See [the CLI reference](docs/development/plugin-dev-cli.md#declare-write-what-a-build-declares-into-its-manifest).
+- `reeve-plugindev pack` loads every build with the plugin host's describer and writes the result as the manifest's
+  `declared` section. It refuses a build that needs an assembly it does not ship and the plugin host does not provide
+  (naming the assembly), an assembly that exports several plugin types, and frameworks that declare differently
+  (naming both and the member path). `reeve-plugindev validate` loads the plugin in the tool's own process to compare
+  the declaration unless `--metadata-only` is given, and only that flag runs no plugin code.
+- A project generated from the plugin template pins `Reeve.PluginDev` in `.config/dotnet-tools.json` and declares itself
+  on every build into the copy of `reeve-plugin.json` in the build output. A build without the restored tool fails
+  with a message that names `dotnet tool restore`.
+- **Breaking:** every native plugin type runs in the default pool, and the backend registers it from the `declared`
+  section of its `reeve-plugin.json` at start, at a hot install and when an instance starts, without loading its
+  assembly. A native plugin needs a manifest with that section: update every native plugin to a release packed with
+  Reeve.PluginDev 1.3.0 or later before you upgrade the platform. An assembly with no manifest beside it is not loaded;
+  the backend logs an error naming the file and audits `plugin.load.rejected` with the reason `manifest_missing`. A
+  plugin installed before this release has no `declared` section: boot refuses its type with `declaration_missing`, each
+  of its instances faults with the text that says to update the plugin, and the plugin stays installed with its grant,
+  consent, files and workloads. An install or update of a native release without the section is refused, a sync skips
+  such a release, and an auto-update offers no release synced before the upgrade until the repository is synced with a
+  declared one. See [upgrading](docs/operations/upgrading.md#before-you-start) and
+  [troubleshooting](docs/operations/troubleshooting.md#a-native-plugin-type-the-backend-refuses).
+- **Breaking:** a native plugin runs only in a pool process, a child of the backend. The backend loads no plugin
+  assembly, holds no load context and waits for no unload, and a plugin's code shares nothing with the backend's
+  process: its static state is shared with the other plugins of its pool and never with the backend, its working
+  directory is the pool host's so a relative path resolves there, its environment holds only the allowlisted variables
+  and every `DOTNET_` variable, and its machine name is the backend's. A plugin that relied on sharing any of these with
+  the backend must stop. See [write as if the plugin ran in its own
+  process](docs/development/plugin-authoring.md#write-as-if-the-plugin-ran-in-its-own-process).
+- **Breaking (plugin SDK):** `IPluginFactory.IsSystem` and `IPluginFactory.DeploymentManifestJson` are gone from
+  Reeve.PluginAbstractions, with the boot hook that granted, consented, created and deployed a flagged plugin on its
+  own; the instance response has no `isSystem` and the plugins page shows no System badge. A plugin declares its
+  workloads in the `deployment` member of its manifest. No released plugin set either member. A plugin built against
+  an earlier SDK that declares them as ordinary members still loads, and they are ignored; one that implements either
+  explicitly no longer loads and must delete the member. A release whose deployment uses `image.component` is refused
+  at install and in the install preview, whatever its repository, with the text "image.component is not accepted; pin
+  the image with image.ref and image.digest." During a rolling upgrade a replica of the earlier release may still hold
+  the unit kind `system-plugin-bootstrap`, which does nothing there.
+- The `mqtt.outbound` plugin permission code. `PluginPermissions.MqttOutbound` is gone from the plugin SDK, and an
+  install or update whose manifest requests `mqtt.outbound` is refused with `invalid_manifest` as an unknown code. A
+  release installed earlier still loads, and the code in its manifest and stored grant wires nothing, as it already
+  did since 1.2.0. The official Zigbee2MQTT, Home Assistant MQTT discovery and Frigate detections releases from 1.2.0
+  request no MQTT code.
+- The pool refuses a plugin build that uses a type of a host-shared assembly the host does not provide, when it
+  describes an assembly, which is the first use of a type on each pool process, with `preflight_host_type_missing`
+  naming each type; `reeve-plugindev validate` runs the same check before a build is installed. The check reads the
+  build's type references, so a nested type of a host type that exists is not seen, and the runtime names it at first
+  use. The pool names a file that cannot be loaded by its file name and an assembly by its simple name, never by a
+  directory of the server.
+
 ### Added
 
 - Each backend replica starts a `Reeve.PluginHost` child process, the default pool, talks to it over two anonymous
-  pipes and restarts it with a growing delay when it ends. Every native plugin type runs in it, as the breaking change
-  below describes. The backend refuses to start when `Reeve.PluginHost.dll` is missing from its directory or a
+  pipes and restarts it with a growing delay when it ends. Every native plugin type runs in it, as the breaking changes
+  above describe. The backend refuses to start when `Reeve.PluginHost.dll` is missing from its directory or a
   `Plugins:Pools:Default` setting is out of range; the image ships the file and the defaults need no configuration. See
   [configuration](docs/operations/configuration.md#the-default-pool-process).
 - The instances of a native plugin type run in the default pool, not in the backend. A pooled instance has the baseline
@@ -19,11 +78,11 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   [the default pool process](docs/architecture/plugins.md#the-default-pool-process).
 - A plugin that runs in the default pool has the host facades its grant holds: device read, control and event
   contribution, scenes, settings, OAuth tokens and refresh context, the distributed cache, push devices, workload
-  commands, observation and endpoint resolution, and peer calls in both directions. `TryGet<T>()` answers `null`
-  exactly when the grant does not hold the facade, the checks run in the backend as for a plugin that runs there, and a
-  refusal reaches the plugin as the exception type the SDK documents. A value or an answer larger than 1 MiB fails the
-  call with an error that names the limit, and the pool answers `IOutputPluginLocator` itself. See
-  [a pooled plugin's host services](docs/architecture/plugins.md#a-pooled-plugins-host-services).
+  commands, observation and endpoint resolution, and peer calls in both directions. `TryGet<T>()` answers `null` exactly
+  when the grant does not hold the facade, the checks run in the backend, and a refusal reaches the plugin as the
+  exception type the SDK documents. A value or an answer larger than 1 MiB fails the call with an error that names the
+  limit, and the pool answers `IOutputPluginLocator` itself. See [a pooled plugin's host
+  services](docs/architecture/plugins.md#a-pooled-plugins-host-services).
 - A plugin in the default pool can hold `http.outbound`: its vended `IHttpEgress` client runs in
   the pool process, and every request goes through a SOCKS5 proxy each replica runs on loopback. `IHostTlsTrust` is
   carried to every pooled instance whatever its grant. The proxy accepts only the credentials of a running instance,
@@ -41,21 +100,21 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   under a deadline of 30 s, an instance holds at most 8 subscriptions, an update larger than one frame is dropped, and
   a relaunched pool subscribes again from the instance's start. See
   [the device state feeds](docs/architecture/plugins.md#a-pooled-instances-device-state-feeds).
-- A plugin in the default pool holds connection leases through `IPluginConnectionOwnership`
-  without a grant, as a plugin in the backend does: the backend replica that runs the pool holds the mutex for it, and
-  `SendDeviceCommandToHolderAsync` and `TriggerResyncOnHolderAsync` reach the lease holder from the pool with a 45 s
-  deadline. `TryAcquireAsync` throws until the instance has been created, and an instance holds at most 256 leases. A
-  pool that does not acknowledge a lost lease within 2 s is killed and restarted, and the instances of a lost pool
-  restart once its process has exited or after 5 s. The host refuses to start when the
-  `ClusterMutex` timing leaves less than 12 s of validity after a renewal interval. See
-  [a pooled plugin's connection lease](docs/architecture/plugins.md#a-pooled-plugin-holds-its-connection-lease-through-the-backend).
-- A plugin in the default pool also carries its configuration, options, repair and action flows, its
-  menu (views and navigation entries), diagnostics and diagnostics view, source removal, discovery, onboarding and HTTP
-  endpoint, as the same plugin does in the backend. The answers of a flow step reach the plugin as text, a step id over
-  2048 characters is refused, and a submit whose pool ends answers "The plugin's process restarted. Submit this step
-  again." without ending the flow. A discovery scan and an HTTP request end after 30 s, and the body of a request is at
-  most 512 KiB. See [flows of a pooled type](docs/architecture/plugins.md#flows-of-a-pooled-type) and the [limits of a
-  pooled instance](docs/development/plugin-authoring.md#limits-of-a-pooled-instance).
+- A plugin in the default pool holds connection leases through `IPluginConnectionOwnership` without a grant: the backend
+  replica that runs the pool holds the mutex for it, and `SendDeviceCommandToHolderAsync` and
+  `TriggerResyncOnHolderAsync` reach the lease holder from the pool with a 45 s deadline. `TryAcquireAsync` throws until
+  the instance has been created, and an instance holds at most 256 leases. A pool that does not acknowledge a lost lease
+  within 2 s is killed and restarted, and the instances of a lost pool restart once its process has exited or after 5 s.
+  The host refuses to start when the `ClusterMutex` timing leaves less than 12 s of validity after a renewal interval.
+  See [a pooled plugin's connection
+  lease](docs/architecture/plugins.md#a-pooled-plugin-holds-its-connection-lease-through-the-backend).
+- A plugin in the default pool also carries its configuration, options, repair and action flows, its menu (views and
+  navigation entries), diagnostics and diagnostics view, source removal, discovery, onboarding and HTTP endpoint. The
+  answers of a flow step reach the plugin as text, a step id over 2048 characters is refused, and a submit whose pool
+  ends answers "The plugin's process restarted. Submit this step again." without ending the flow. A discovery scan and
+  an HTTP request end after 30 s, and the body of a request is at most 512 KiB. See [flows of a pooled
+  type](docs/architecture/plugins.md#flows-of-a-pooled-type) and the [limits of a pooled
+  instance](docs/development/plugin-authoring.md#limits-of-a-pooled-instance).
 - A camera plugin in the pool serves its media origin, its plane ingest and its WebRTC sessions. The origin and plane
   ingest reads end after 10 s. An instance has at most 48 WebRTC sessions, and the viewer of the 49th is told the camera
   is out of resources; `RaiseAsync` of a signal never waits, and a session with 256 signals waiting for its viewer drops
@@ -67,12 +126,11 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   data frame, like every other payload of a pool call, must fit one 1 MiB call once written as JSON. See [a pooled
   instance's adapter telemetry and data
   frames](docs/architecture/plugins.md#a-pooled-instances-adapter-telemetry-and-data-frames).
-- A pooled plugin that implements `IPluginDrainable` hands its state over a reload as a plugin in the backend does. The
-  capture ends at the host's 5 s budget and the restore after 30 s, and the state must fit one call of 1 MiB once
-  encoded, about three quarters of a mebibyte; a larger state fails the capture and the reload goes on without it. The
-  state lives in the backend only between the capture and the restore, so after the pool process is lost the instance
-  starts without state. See [a pooled instance's drain
-  state](docs/architecture/plugins.md#a-pooled-instances-drain-state).
+- A pooled plugin that implements `IPluginDrainable` hands its state over a reload. The capture ends at the host's 5 s
+  budget and the restore after 30 s, and the state must fit one call of 1 MiB once encoded, about three quarters of a
+  mebibyte; a larger state fails the capture and the reload goes on without it. The state lives in the backend only
+  between the capture and the restore, so after the pool process is lost the instance starts without state. See [a
+  pooled instance's drain state](docs/architecture/plugins.md#a-pooled-instances-drain-state).
 - The workflow blocks of a plugin type in the default pool run in the pool and are registered from its manifest's
   declaration, at boot and at an install or update without a restart. A block is a new object for every attempt and
   sees no workflow type registry, at most 16 executions of one plugin type run at once, and the inputs and the outputs
@@ -93,37 +151,18 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   when the pool ends is dropped with a Warning that names the issue code and never the message. See [the backend
   delivers an alert to a pooled
   subscriber](docs/architecture/plugins.md#the-backend-delivers-an-alert-to-a-pooled-subscriber-through-its-slot).
-- The pool refuses a plugin build that uses a type of a host-shared assembly the host does not provide, when it
-  describes an assembly, which is the first use of a type on each pool process, with `preflight_host_type_missing`
-  naming each type, as the
-  backend's preflight does before a reload. The check reads the build's type references, so a nested type of a host type
-  that exists is not seen, and the runtime names it at first use. The pool names a file that cannot be loaded by its
-  file name and an assembly by its simple name, never by a directory of the server.
 - The block executions of all pooled types in a replica's pool hold at most 32 of its 48 call places, and the flow
   steps of all types at most 32, so long block executions of any number of types leave places to the calls of
   instances, to scope opens and closes and to trigger arms. Owners that wait on a full work start one call each, in the
   order in which they wait.
-- `Plugins:CacheMaxEntries` limits the in-memory caches of a plugin that runs in a pool as it limits those of a plugin
-  in the backend: one cache per instance and one per open scope of a type, each with the limit.
+- `Plugins:CacheMaxEntries` limits the in-memory caches of a plugin that runs in a pool: one cache per instance and one
+  per open scope of a type, each with the limit.
 - A dispose of a pooled instance and a close of a scope end on one clock of 25 s. A dispose runs the stop, the plugin's
   `DisposeAsync`, the host services and the facades in that order; a close waits for the scope's calls, then disposes
   the owned objects and the host services. The clock ends the wait and never the work, and the answer names the step
   left behind. The pool's session end runs one 5 s budget over the scopes and the instances together, so
   `Plugins:Pools:Default:ShutdownTimeout` defaults to 15 s: the budget and the session's 5 s drain end before the
   backend kills the pool.
-- The manifest of a native plugin can carry a generated `declared` section: what the backend reads from the plugin's
-  code (the factory and the workflow blocks, triggers and alert subscribers), under `declared.schemaVersion` 1. The
-  records it holds are a published contract that grows only by members a reader can do without. A native plugin needs
-  it, as the breaking change below describes, and a section the backend cannot read is refused at install and update
-  as `invalid_declaration` and skipped by the syncs. See
-  [the declaration](docs/development/plugin-authoring.md#the-declaration).
-- `reeve-plugindev declare` writes what a build declares into its manifest's `declared` section, and
-  `reeve-plugindev validate` compares the section with the code (`declaration_mismatch`, `declaration_failed`);
-  it refuses a section the install refuses as `declaration_invalid`.
-  See [the CLI reference](docs/development/plugin-dev-cli.md#declare-write-what-a-build-declares-into-its-manifest).
-- A project generated from the plugin template pins `Reeve.PluginDev` in `.config/dotnet-tools.json` and declares itself
-  on every build into the copy of `reeve-plugin.json` in the build output. A build without the restored tool fails
-  with a message that names `dotnet tool restore`.
 - The meters a plugin names in `Reeve.Plugins.*` are collected from the pool that runs the plugin and exported by the
   backend under the same meter, instrument and tag names. The pool reports every five seconds, so a value reaches the
   exporters up to five seconds after the plugin records it, and the measurements of the last seconds before a pool
@@ -137,62 +176,50 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 ### Changed
 
 - The message of `InvalidCameraMediaOriginException` no longer carries the declared origin's base address: "Media path
-  '…' is not a rooted path within the declared origin." and "Media path '…' resolves outside the declared origin." It
-  changes for a plugin in the backend as for one in the pool.
+  '…' is not a rooted path within the declared origin." and "Media path '…' resolves outside the declared origin."
 - The warnings about resolving an installed plugin's assembly, such as "Part 1: could not resolve DB-pinned installed
   version", are written under the log category `Reeve.Infrastructure.Plugins.InstalledAssemblyPaths` instead of
   `Reeve.Infrastructure.Plugins.PluginInstanceManager`.
-- `reeve-plugindev pack` loads every build with the plugin host's describer and writes the result as the manifest's
-  `declared` section. It refuses a build that needs an assembly it does not ship and the plugin host does not provide
-  (naming the assembly), an assembly that exports several plugin types, and frameworks that declare differently
-  (naming both and the member path). `reeve-plugindev validate` loads the plugin in the tool's own process to compare
-  the declaration unless `--metadata-only` is given, and only that flag runs no plugin code.
 - A manifest over 1 MiB is refused at install and at update as `manifest_too_large`, and skipped by the GitHub, GitLab
   and OCI syncs, before it is parsed. The OCI client reads the config blob up to the same cap.
-- **Breaking:** every native plugin type runs in the default pool, and the backend registers it from the `declared`
-  section of its `reeve-plugin.json` at start, at a hot install and when an instance starts, without loading its
-  assembly. A native plugin needs a manifest with that section: update every native plugin to a release packed with
-  Reeve.PluginDev 1.3.0 or later before you upgrade the platform. An assembly with no manifest beside it is not loaded;
-  the backend logs an error naming the file and audits `plugin.load.rejected` with the reason `manifest_missing`.
-  `Plugins:Pools:Default:Types` is gone and a setting under that name is ignored. A plugin installed before this
-  release has no `declared` section: boot refuses its type with `declaration_missing`, each of its instances faults
-  with the text that says to update the plugin, and the plugin stays installed with its grant, consent, files and
-  workloads. An install or update of a native release without the section is refused, a sync skips such a release, and
-  an auto-update offers no release synced before the upgrade until the repository is synced with a declared one. The
-  check of the cluster mutex timing (`ClusterMutex:TimeToLive` minus the cluster `SafetyMargin` minus
-  `ClusterMutex:RenewInterval` must be at least 12 s) now applies to every deployment, so a deployment whose timing
-  leaves less fails its start with the validator's text. The pool's workflow blocks, trigger types and alert
-  subscribers are registered before the first hosted service starts, workflow execution is no longer held while they
-  register, and a pool that is not up does not delay the start. See
-  [upgrading](docs/operations/upgrading.md#before-you-start) and
-  [troubleshooting](docs/operations/troubleshooting.md#a-native-plugin-type-the-backend-refuses).
+- `Plugins:Pools:Default:Types` is gone and a setting under that name is ignored. The check of the cluster mutex timing
+  (`ClusterMutex:TimeToLive` minus the cluster `SafetyMargin` minus `ClusterMutex:RenewInterval` must be at least 12 s)
+  now applies to every deployment, so a deployment whose timing leaves less fails its start with the validator's text.
+  The pool's workflow blocks, trigger types and alert subscribers are registered before the first hosted service starts,
+  workflow execution is no longer held while they register, and a pool that is not up does not delay the start.
+- A reload judges its target before it stops the running instance: the version floor at the target version, the
+  manifest's selection of the build and the pool's verification of the build against the manifest's declaration. A
+  start or a reload refused by the floor under `Enforce` carries a reason that starts with `incompatible_host_version`,
+  and an install whose activation meets it answers that the host needs an upgrade, not that a restart is required. A
+  refused reload leaves the instance running and answering, answers 409 with the refusal's reason and records the
+  refusal at the target version. A refusal of the floor is audited as `plugin.compatibility.blocked` and of the
+  verification as `plugin.load.rejected`. Under `Repositories:CompatibilityEnforcement = Warn` a reload above the
+  plugin's floor runs, as a start does, and is audited as `plugin.compatibility.warned`. The metadata checks of the
+  reload's former preflight (the manifest's capabilities against the code, the factory's type id against the manifest)
+  run in `reeve-plugindev validate`. See [a reload judges its target before it stops the running
+  instance](docs/architecture/plugins.md#a-reload-judges-its-target-before-it-stops-the-running-instance).
+- A hot install or update whose activation succeeded reads *Requires restart* only when the alert subscribers of the
+  plugin answered after restart, also on a first install. The reason reads "Version X is registered, but some of its
+  parts load only after a restart. (alert subscribers after restart: <reason>)" and names no kind of part that loads at
+  boot, because the backend registers a native plugin's workflow blocks, triggers and alert subscribers from its
+  declaration.
+- The log category `Reeve.Infrastructure.Plugins.PluginLoader` is renamed
+  `Reeve.Infrastructure.Plugins.InstalledPluginFiles`, with the class it names.
 
 ### Removed
 
-- The `mqtt.outbound` plugin permission code. `PluginPermissions.MqttOutbound` is gone from the plugin SDK, and an
-  install or update whose manifest requests `mqtt.outbound` is refused with `invalid_manifest` as an unknown code. A
-  release installed earlier still loads, and the code in its manifest and stored grant wires nothing, as it already
-  did since 1.2.0. The official Zigbee2MQTT, Home Assistant MQTT discovery and Frigate detections releases from 1.2.0
-  request no MQTT code.
-- **Breaking (plugin SDK):** `IPluginFactory.IsSystem` and `IPluginFactory.DeploymentManifestJson` are gone from
-  Reeve.PluginAbstractions, with the boot hook that granted, consented, created and deployed a flagged plugin on its
-  own; the instance response has no `isSystem` and the plugins page shows no System badge. A plugin declares its
-  workloads in the `deployment` member of its manifest. No released plugin set either member. A plugin built against
-  an earlier SDK that declares them as ordinary members still loads, and they are ignored; one that implements either
-  explicitly no longer loads and must delete the member. A release whose deployment uses `image.component` is refused
-  at install and in the install preview, whatever its repository, with the text "image.component is not accepted; pin
-  the image with image.ref and image.digest." During a rolling upgrade a replica of the earlier release may still hold
-  the unit kind `system-plugin-bootstrap`, which does nothing there.
+- The `reeve_plugin_alc_unloading` and `reeve_plugin_alc_retained_total` instruments of the
+  `Reeve.Infrastructure.Plugins` meter. The backend holds no load context and so no unload to count; the meter keeps
+  `reeve_pool_restarts_total`.
+- The `plugin.preflight.failed` audit action and the 422 answer of the reload route with its
+  `PreflightValidationFailure` body. A refused reload answers 409 with the refusal's reason.
 
 ### Fixed
 
 - An observation that completes just as an idle session writer starts waiting is appended to the stream at once. Before,
   the writer could miss the wake-up and hold the observation until its next heartbeat, up to one heartbeat interval
   (1 s by default) later.
-- A native plugin instance whose start fails no longer stays in memory when the plugin, or the host on its behalf,
-  serialized one of the plugin's types with `System.Text.Json` before the failure. Before, every failed attempt of an
-  instance that kept failing to start stayed loaded until a native plugin instance next stopped.
-- A plugin type that runs in the default pool is listed with its config flow, as a type in the backend is. Before, the
+- A plugin type that runs in the default pool is listed with its config flow. Before, the
   listing showed no config flow for it.
 
 ## [1.3.0-alpha.1] - 2026-12-05

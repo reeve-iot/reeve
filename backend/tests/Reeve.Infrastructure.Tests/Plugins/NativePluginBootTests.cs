@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Auditing;
@@ -39,10 +40,16 @@ public sealed class NativePluginBootTests : IDisposable
 
     private readonly string root = Path.Combine(Path.GetTempPath(), "native-boot-" + Guid.NewGuid().ToString("N"));
     private readonly string databaseName = "native_boot_" + Guid.NewGuid().ToString("N");
+    private readonly CapturedLogs logs = new();
 
     public NativePluginBootTests() => Directory.CreateDirectory(root);
 
-    public void Dispose() => Directory.Delete(root, recursive: true);
+    public void Dispose()
+    {
+        Directory.Delete(root, recursive: true);
+        if (Directory.Exists(root + "-install"))
+            Directory.Delete(root + "-install", recursive: true);
+    }
 
     [Fact]
     public async Task Boot_registers_a_pooled_factory_from_the_manifest()
@@ -216,13 +223,109 @@ public sealed class NativePluginBootTests : IDisposable
         read.Should().Throw<OptionsValidationException>().Which.Message.Should().Contain("pooled plugins check their connection leases");
     }
 
-    private string Install(string fixture, string pluginTypeId, string version = "1.0.0")
+    [Fact]
+    public async Task Boot_refuses_a_reserved_plugin_type_id_and_still_boots_the_others()
+    {
+        Install("PluginForPool", "instances", describedAs: PoolType);
+        Install("PluginWithBlocksOnly", BlocksType);
+        await using var provider = Provider();
+
+        var registry = provider.GetRequiredService<PluginRegistry>();
+        var records = provider.GetRequiredService<PluginRuntimeRecords>();
+
+        registry.Find("instances").Should().BeNull();
+        records.Read("instances").Occurrences.Should().ContainSingle()
+            .Which.LatestReason.Should().StartWith("reserved_plugin_type_id: ");
+        registry.IsInstanceless(BlocksType, "1.0.0").Should().BeTrue("the scan still registers everything else it finds under the same root");
+        logs.Errors.Should().Contain(entry => entry.Contains("instances") && entry.Contains("api/plugins"));
+    }
+
+    [Fact]
+    public async Task Boot_indexes_the_discovery_matchers_a_manifest_declares_without_recording_a_registered_part()
+    {
+        Install("PluginWithDiscoveryMatcher", "discovery-matcher-fixture");
+        await using var provider = Provider();
+
+        _ = provider.GetRequiredService<PluginRegistry>();
+
+        provider.GetRequiredService<NativePluginBoot>().MatcherIndex.HasMatchersFor("discovery-matcher-fixture").Should().BeTrue();
+        provider.GetRequiredService<NativeBootLedger>().RegisteredPartsOf("discovery-matcher-fixture").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Boot_notes_a_plugin_without_a_factory_at_its_version_and_records_no_occurrence()
+    {
+        Install("PluginWithTrigger", TriggerType);
+        await using var provider = Provider();
+
+        _ = provider.GetRequiredService<PluginRegistry>();
+
+        var ledger = provider.GetRequiredService<NativeBootLedger>();
+        ledger.TypesWithoutFactory.Should().Contain(TriggerType, "1.0.0");
+        ledger.Occurrences.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_host_whose_install_records_cannot_be_read_fails_the_boot_and_removes_nothing()
+    {
+        var installRoot = root + "-install";
+        var directory = Install("PluginForPool", PoolType, under: Path.Combine(installRoot, Guid.NewGuid().ToString("D")));
+        await using var provider = Provider(services =>
+            services.Replace(ServiceDescriptor.Scoped<ReeveDbContext>(_ => throw new TimeoutException("database unreachable"))), customRoot: installRoot);
+
+        var act = () => provider.GetRequiredService<PluginRegistry>();
+
+        act.Should().Throw<TimeoutException>("the highest version on disk is a guess about which one was installed");
+        provider.GetRequiredService<NativeBootLedger>().FactoryVersions.Should().BeEmpty();
+        Directory.Exists(directory).Should().BeTrue("a failed read says nothing about which types are recorded");
+        logs.Errors.Should().Contain(entry => entry.Contains("plugin_installations"));
+    }
+
+    private sealed class CapturedLogs : ILoggerProvider
+    {
+        private readonly List<(LogLevel Level, string Message)> entries = [];
+
+        public IReadOnlyList<string> Errors => Of(level => level >= LogLevel.Error);
+
+        public IReadOnlyList<string> Warnings => Of(level => level == LogLevel.Warning);
+
+        public ILogger CreateLogger(string categoryName) => new Capture(this);
+
+        public void Dispose()
+        {
+        }
+
+        private IReadOnlyList<string> Of(Func<LogLevel, bool> level)
+        {
+            lock (entries)
+            {
+                return [.. entries.Where(entry => level(entry.Level)).Select(entry => entry.Message)];
+            }
+        }
+
+        private sealed class Capture(CapturedLogs owner) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            {
+                lock (owner.entries)
+                {
+                    owner.entries.Add((logLevel, formatter(state, exception)));
+                }
+            }
+        }
+    }
+
+    private string Install(string fixture, string pluginTypeId, string version = "1.0.0", string? describedAs = null, string? under = null)
     {
         var source = PoolFixtureAssemblies.PathOf(fixture);
-        var directory = Path.Combine(root, pluginTypeId, version);
+        var directory = Path.Combine(under ?? Path.Combine(root, pluginTypeId), version);
         Directory.CreateDirectory(directory);
         File.Copy(source, Path.Combine(directory, Path.GetFileName(source)), overwrite: true);
-        DeclaredManifests.Write(directory, source, pluginTypeId, version);
+        DeclaredManifests.Write(directory, source, pluginTypeId, version, describedAs: describedAs);
         return directory;
     }
 
@@ -234,7 +337,7 @@ public sealed class NativePluginBootTests : IDisposable
         File.WriteAllText(path, manifest.ToJsonString());
     }
 
-    private ServiceProvider Provider(Action<IServiceCollection>? configure = null)
+    private ServiceProvider Provider(Action<IServiceCollection>? configure = null, string? customRoot = null)
     {
         var settings = new Dictionary<string, string?>
         {
@@ -246,9 +349,12 @@ public sealed class NativePluginBootTests : IDisposable
             ["Redis:ConnectionString"] = "127.0.0.1:1",
             ["Plugins:PluginsDirectory"] = root,
         };
+        if (customRoot is not null)
+            settings["Plugins:CustomPluginsDirectory"] = customRoot;
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
         var services = new ServiceCollection();
         services.AddLogging();
+        services.AddSingleton<ILoggerProvider>(logs);
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();

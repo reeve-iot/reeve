@@ -184,7 +184,7 @@ public sealed class PluginTypeRequiresConsentTests
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
             new PluginRegistry(
                 new Dictionary<string, IPluginFactory> { [factory.PluginTypeId] = factory },
-                new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()),
+                new DiscoveryMatcherIndex([])),
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             Substitute.For<IPluginInstanceManager>(),
             Substitute.For<IPluginAssemblyChangeStore>(),

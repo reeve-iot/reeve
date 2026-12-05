@@ -82,8 +82,6 @@ public sealed class PooledPartsHotInstallTests : IDisposable
         var completed = await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
 
         completed.BlocksOutcome.Should().Be(BlockSwapOutcome.Live("2.1.0"));
-        completed.BootOnlyPartsPending.Should().BeFalse();
-        completed.PendingBootOnlyPartKinds.Should().Be(BootOnlyPartKinds.None);
         rig.Blocks.Find(Counting).Should().NotBeSameAs(before);
         rig.Blocks.Find(Counting)!.Inputs.Single().Type.Should().Be(PortValueType.String);
     }
@@ -101,7 +99,6 @@ public sealed class PooledPartsHotInstallTests : IDisposable
         var completed = await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
 
         completed.BlocksOutcome.Should().Be(BlockSwapOutcome.Live("2.1.0", [Counting]));
-        completed.BootOnlyPartsPending.Should().BeFalse();
         rig.Blocks.Find(Counting).Should().BeNull();
         rig.Blocks.Find(Naming).Should().BeOfType<PooledWorkflowBlockFactory>();
     }
@@ -120,13 +117,12 @@ public sealed class PooledPartsHotInstallTests : IDisposable
 
         completed.BlocksOutcome!.Result.Should().Be(PartSwapResult.NotSwapped);
         completed.BlocksOutcome.Version.Should().Be("2.1.0");
-        completed.BootOnlyPartsPending.Should().BeFalse();
         rig.Blocks.OwnedBy(BlocksOnlyId).Should().BeEmpty();
         rig.Blocks.Find(Counting).Should().BeNull();
     }
 
     [Fact]
-    public async Task The_hot_install_verdict_names_no_block_kind_for_a_pooled_owner()
+    public async Task A_hot_install_of_a_pooled_owner_swaps_its_blocks_live()
     {
         var directory = Stage("lazy-dependency", "PluginWithLazyDependency", "PluginWithLazyDependency.dll");
         var native = rig.NativeRegistrar(rig.Registrar());
@@ -135,7 +131,6 @@ public sealed class PooledPartsHotInstallTests : IDisposable
         var completed = await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
 
         completed.BlocksOutcome.Should().Be(BlockSwapOutcome.Live(Target));
-        completed.PendingBootOnlyPartKinds.HasFlag(BootOnlyPartKinds.WorkflowBlocks).Should().BeFalse();
     }
 
     [Fact]
@@ -155,7 +150,6 @@ public sealed class PooledPartsHotInstallTests : IDisposable
 
         completed.BlocksOutcome.Should().Be(BlockSwapOutcome.Live("2.0.0"));
         rig.Blocks.OwnedBy(typeId).Should().BeEmpty();
-        completed.PendingBootOnlyPartKinds.HasFlag(BootOnlyPartKinds.WorkflowBlocks).Should().BeFalse();
     }
 
     [Fact]
@@ -191,8 +185,6 @@ public sealed class PooledPartsHotInstallTests : IDisposable
 
         rig.TriggerTypes.Find(FixtureTriggerId).Should().BeOfType<PooledTriggerFactory>();
         completed.Result.Should().Be(new CallResult.Ok(Target));
-        completed.BootOnlyPartsPending.Should().BeFalse();
-        completed.PendingBootOnlyPartKinds.Should().Be(BootOnlyPartKinds.None);
         sync.TryTake().Should().BeTrue();
         rig.Reloader.DrainTypeRestarts().Should().Equal(FixtureTriggerId);
     }
@@ -277,8 +269,6 @@ public sealed class PooledPartsHotInstallTests : IDisposable
         var swapped = rig.AlertSubscribers.Replacements.Should().ContainSingle().Subject.Types;
         swapped.Should().ContainSingle().Which.Should().Match<PluginAlertSubscriberType>(entry =>
             entry.Type == typeof(PooledAlertSubscriber) && entry.Name.EndsWith("LazyDependencyAlertSubscriber") && entry.Pooled!.PluginTypeId == typeId);
-        completed.BootOnlyPartsPending.Should().BeFalse();
-        completed.PendingBootOnlyPartKinds.Should().Be(BootOnlyPartKinds.None);
     }
 
     [Fact]

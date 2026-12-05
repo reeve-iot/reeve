@@ -203,8 +203,8 @@ public sealed class WasmHotInstallerCommitTests : IDisposable
             .Returns(_ => new NativeRegisterOutcome(true, "acme.native", null)
             {
                 Result = new CallResult.Ok("5.0.0"),
-                AlertSubscribers = NativeAlertSubscriberSwap.PreparePooled(
-                    "acme.native", "5.0.0", subscribers, BootOnlyPartKinds.AlertSubscribers, slots, new NativeBootLedger(), _records, NullLogger.Instance),
+                AlertSubscribers = NativeAlertSubscriberSwap.Prepare(
+                    "acme.native", "5.0.0", subscribers, slots, new NativeBootLedger(), _records, NullLogger.Instance),
             });
         var swapsAtReload = -1;
         _instances.ReloadPluginInstanceWithResultAsync(running, Arg.Any<CancellationToken>())
@@ -226,7 +226,7 @@ public sealed class WasmHotInstallerCommitTests : IDisposable
     }
 
     private NativeBlockSwap Swap(IReadOnlyList<IWorkflowBlockFactory> incoming) =>
-        new("acme.native", "5.0.0", incoming, BootOnlyPartKinds.WorkflowBlocks, _blocks, new NativeBootLedger(),
+        new("acme.native", "5.0.0", incoming, _blocks, new NativeBootLedger(),
             _records, NullLogger.Instance);
 
     [Fact]
@@ -261,9 +261,7 @@ public sealed class WasmHotInstallerCommitTests : IDisposable
     private WasmHotInstaller Installer() =>
         new(_wasm, _instances, Substitute.For<IAutomationTriggerReloader>(), _enabled, _rePull, _native,
             new PluginRegistry(
-                new Dictionary<string, IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
-                timeProvider: TimeProvider.System,
-                bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()),
+                new Dictionary<string, IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])),
             Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
             Substitute.For<Reeve.Infrastructure.Workloads.PluginRoll.IPluginRollFenceCheck>(),
             NullLogger<WasmHotInstaller>.Instance, runtimeRecords: _records);

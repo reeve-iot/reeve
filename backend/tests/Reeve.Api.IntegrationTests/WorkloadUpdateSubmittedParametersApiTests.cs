@@ -17,7 +17,6 @@ namespace Reeve.Api.IntegrationTests;
 [Collection("IntegrationTests")]
 public sealed class WorkloadUpdateSubmittedParametersApiTests : IAsyncLifetime
 {
-    private const string FixtureDllAssetName = "HelloWorldPlugin.dll";
     private const string WorkloadId = "adapter";
     private const string DeclaredParameter = "logLevel";
 
@@ -113,7 +112,7 @@ public sealed class WorkloadUpdateSubmittedParametersApiTests : IAsyncLifetime
             $"update-params-admin-{Guid.NewGuid():N}", SeedIds.AdministratorRoleId);
 
         var dllBytes = await File.ReadAllBytesAsync(
-            Path.Combine(AppContext.BaseDirectory, "Resources", "PluginRepository", FixtureDllAssetName));
+            HelloWorldManifest.DllPath);
         var repoId = Guid.NewGuid();
         var sha = Convert.ToHexString(SHA256.HashData(dllBytes)).ToLowerInvariant();
 
@@ -130,7 +129,7 @@ public sealed class WorkloadUpdateSubmittedParametersApiTests : IAsyncLifetime
                 db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
                     Guid.NewGuid(), repoId, version, clock.UtcNow,
                     BuildManifest(sha, version),
-                    $"https://github.com/{slug}/releases/download/v{version}/{FixtureDllAssetName}",
+                    $"https://github.com/{slug}/releases/download/v{version}/{HelloWorldManifest.DllAssetName}",
                     sha, isYanked: false, clock.UtcNow));
             }
 
@@ -146,7 +145,7 @@ public sealed class WorkloadUpdateSubmittedParametersApiTests : IAsyncLifetime
       "pluginTypeId": "{{pluginTypeId}}",
       "version": "{{version}}",
       "displayName": "Update Params Plugin",
-      "dllAssetName": "{{FixtureDllAssetName}}",
+      "dllAssetName": "{{HelloWorldManifest.DllAssetName}}",
       "declared": {{HelloWorldManifest.SectionJson}},
       "sha256": "{{sha}}",
       "permissions": [ { "code": "workloads.deploy", "required": true } ],

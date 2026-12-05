@@ -20,7 +20,12 @@ The first command restores the tools of the project. The project pins `Reeve.Plu
 2. Implement the integration in `MyPlugin.cs`. `StartAsync` connects, `SendDeviceCommandAsync` forwards commands to the device and `TriggerResyncAsync` repeats discovery.
 3. Use `hostServices.DeviceEvents` to publish discovered devices and state changes, and `hostServices.IssueRegistry` to surface repair issues to the operator.
 4. Run `dotnet test ./tests`. The smoke test loads your DLL with the TestKit harness in the test process and asserts that the factory is wired correctly. It does not use the host's load context; `reeve-plugindev validate` runs the host's pre-flight checks on a built DLL.
-5. Hot-reload against a backend run from source: `reeve-plugindev watch --project . --backend http://localhost:5299 --instance <pluginInstanceId> --auth-header "Bearer <token>"` rebuilds on save and asks the backend to reload the instance. Run it as `dotnet tool run reeve-plugindev`: the tool is pinned in `.config/dotnet-tools.json`. The [contribution kit](https://github.com/reeve-iot/reeve/blob/main/docs/development/plugin-contribution-kit.md) shows how the backend loads your build.
+5. Hot-reload against a backend run from source:
+   `reeve-plugindev watch --project . --backend http://localhost:5299 --instance <pluginInstanceId>
+   --auth-header "Bearer <token>"` rebuilds on save and asks the backend to reload the instance. Run it as
+   `dotnet tool run reeve-plugindev`: the tool is pinned in `.config/dotnet-tools.json`. The
+   [contribution kit](https://github.com/reeve-iot/reeve/blob/main/docs/development/plugin-contribution-kit.md) shows
+   how a reload reaches your build.
 6. Push a `v*` tag. The included workflow packs the plugin with `reeve-plugindev pack` and pushes it to the repository's container registry, where operators add it as an OCI repository.
 
 ## Layout
@@ -34,4 +39,9 @@ The first command restores the tools of the project. The project pins `Reeve.Plu
 
 ## Trust model
 
-Plugins are trusted in-process DLLs, not sandboxed. Pre-flight validation rejects malformed DLLs and manifest mismatches before the host swaps the running instance, but anything that passes it runs with the full privileges of the backend process. See the [contribution kit](https://github.com/reeve-iot/reeve/blob/main/docs/development/plugin-contribution-kit.md).
+Plugins are trusted code that shares its process with the other plugins of its pool, not sandboxed. The backend judges a
+reload's target (the version floor, the manifest's selection and the pool's verification of the build) before it stops
+the running instance. A refused reload answers 409 with the refusal's reason, the instance keeps running and its
+occurrence carries the refusal's code, but anything that passes runs with the full privileges of the pool process, a
+child of the backend. See the [contribution
+kit](https://github.com/reeve-iot/reeve/blob/main/docs/development/plugin-contribution-kit.md).

@@ -10,10 +10,6 @@ public sealed record NativeRegisterOutcome(bool Registered, string PluginTypeId,
 {
     public CallResult Result { get; init; } = new CallResult.NotApplicable();
 
-    public bool BootOnlyPartsPending { get; init; }
-
-    public BootOnlyPartKinds PendingBootOnlyPartKinds { get; init; }
-
     public ActivationCall Call => new(CallKind.Registration, new FaultSubject.Registration(PluginTypeId), Result);
 
     public bool Instanceless { get; init; }
@@ -56,15 +52,12 @@ public sealed record NativeRegisterOutcome(bool Registered, string PluginTypeId,
         if (blocks is null && alertSubscribers is null && triggersWritten is not true)
             return completed;
 
-        var verdict = Blocks?.Verdict() ?? AlertSubscribers?.Verdict() ?? default;
         var swapped = (Blocks is null || blocks is { Swapped: true })
             && (AlertSubscribers is null || alertSubscribers is { Swapped: true })
             && (Triggers is null || triggersWritten is true);
         return completed with
         {
             Result = Instanceless && swapped ? new CallResult.Ok(Blocks?.Version ?? AlertSubscribers?.Version ?? Triggers!.Version) : Result,
-            BootOnlyPartsPending = verdict.Pending,
-            PendingBootOnlyPartKinds = verdict.NamedKinds,
         };
     }
 }
@@ -142,7 +135,7 @@ internal sealed class NativeRegistrar(
             return Declined(
                 manifest.PluginTypeId, refused.Refusal.Code,
                 refused.Refusal.Code == NativePluginRefusals.EntryDllMissing ? null : version, repeatsOnBoot: true,
-                occurrence: $"{refused.Refusal.Code}: {refused.Refusal.Problem}");
+                occurrence: NativePluginRefusals.Occurrence(refused.Refusal.Code, refused.Refusal.Problem));
         }
 
         var entry = ((NativeEntryReading.Found)reading).Entry;
@@ -150,7 +143,7 @@ internal sealed class NativeRegistrar(
         {
             return Declined(
                 manifest.PluginTypeId, rejection.Code, rejection.RepeatsOnBoot ? version : null, rejection.RepeatsOnBoot,
-                occurrence: $"{rejection.Code}: {rejection.Problem}");
+                occurrence: NativePluginRefusals.Occurrence(rejection.Code, rejection.Problem));
         }
 
         if (entry.Declared.Factory is not { } descriptor)
@@ -229,9 +222,9 @@ internal sealed class NativeRegistrar(
         {
             return (
                 new(
-                    NativeBlockSwap.PreparePooled(pluginTypeId, version, [], [], BootOnlyPartKinds.None, blockRegistry, bootLedger, runtimeRecords, logger),
+                    NativeBlockSwap.Prepare(pluginTypeId, version, [], [], blockRegistry, bootLedger, runtimeRecords, logger),
                     registrar.PrepareTriggerRemoval(pluginTypeId, version),
-                    NativeAlertSubscriberSwap.PreparePooled(pluginTypeId, version, [], BootOnlyPartKinds.None, alertSubscribers, bootLedger, runtimeRecords, logger)),
+                    NativeAlertSubscriberSwap.Prepare(pluginTypeId, version, [], alertSubscribers, bootLedger, runtimeRecords, logger)),
                 commit => registrar.CommitForgetting(pluginTypeId, commit));
         }
 

@@ -22,9 +22,7 @@ public sealed class NativeRegistrarCommitTests : IDisposable
 
     private readonly List<string> _dirs = [];
     private readonly PluginRegistry _registry = new(
-        new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]),
-        timeProvider: TimeProvider.System,
-        bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
 
     public void Dispose()
     {

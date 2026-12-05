@@ -23,7 +23,7 @@ public sealed class RepairFlowHostServicesFactoryTests
         var pluginFactory = Substitute.For<IPluginFactory>();
         pluginFactory.PluginTypeId.Returns(typeId);
         pluginFactory.RequestedPermissions.Returns([PluginPermissions.DevicesRead]);
-        var registry = new PluginRegistry(new Dictionary<string, IPluginFactory> { [typeId] = pluginFactory }, new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        var registry = new PluginRegistry(new Dictionary<string, IPluginFactory> { [typeId] = pluginFactory }, new DiscoveryMatcherIndex([]));
         var database = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
         database.Dispose();

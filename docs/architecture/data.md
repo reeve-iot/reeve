@@ -489,7 +489,7 @@ metadata, get and put bytes, open and put a stream, delete, list keys by prefix,
 **Concurrency is last-write-wins with no version precondition**; pair it with a lease when mutual exclusion matters.
 
 - Objects are addressed by (namespace, key). A plugin type's namespace is its raw `PluginTypeId`, so deleting and
-  re-adding an instance preserves its data. Plugins are trusted in-process code, so there is no hashing and no
+  re-adding an instance preserves its data. Plugins are trusted code, so there is no hashing and no
   namespace authorisation in the store. Core subsystems use a `core:` prefix, which cannot collide because an install
   refuses a plugin type id containing `:` or made of one or two dots, and WASM registration refuses it again.
 - A key is at most 512 characters matching `^[A-Za-z0-9._/\-]+$`, with slashes as logical paths. Key by the

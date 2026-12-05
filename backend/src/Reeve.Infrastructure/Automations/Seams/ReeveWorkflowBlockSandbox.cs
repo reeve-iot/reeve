@@ -16,6 +16,9 @@ internal sealed class ReeveWorkflowBlockSandbox(ILoggerFactory loggerFactory) : 
         if (factory is not IPluginScopedBlockFactory scoped)
             return null;
 
+        if (scoped is not PooledWorkflowBlockFactory pooled)
+            throw new InvalidOperationException("The workflow block does not belong to a plugin type that runs in a pool.");
+
         var facade = await services.GetRequiredService<WorkflowBlockFacadeScope>().GetOrBuildAsync(
             scoped.OwnerPluginTypeId,
             ct => PluginExtensionGrantScope.BuildAsync(
@@ -29,9 +32,7 @@ internal sealed class ReeveWorkflowBlockSandbox(ILoggerFactory loggerFactory) : 
 
         var scope = services.GetRequiredService<WorkflowBlockFacadeScope>();
         return CreateSandbox(
-            scoped is PooledWorkflowBlockFactory pooled
-                ? new PooledBlockHostServices(scope, pooled.Owner, facade)
-                : new PluginWorkflowHostServices(facade));
+            new PooledBlockHostServices(scope, pooled.Owner, facade));
     }
 
     private static WorkflowBlockSandbox CreateSandbox(IWorkflowHostServices hostServices) => new(

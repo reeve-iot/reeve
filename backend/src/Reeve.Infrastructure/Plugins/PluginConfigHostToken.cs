@@ -19,7 +19,6 @@ public enum PluginConfigHostTokenFault
     ConflictingModes,
     NoFactory,
     Uninspectable,
-    RegistrationFailed,
 }
 
 public sealed record PluginConfigHostFault(PluginConfigHostTokenFault Code, string Message)
@@ -29,10 +28,6 @@ public sealed record PluginConfigHostFault(PluginConfigHostTokenFault Code, stri
 
     public static PluginConfigHostFault NoFactoryFor(string pluginTypeId) =>
         new(PluginConfigHostTokenFault.NoFactory, $"the artifact exports no factory for plugin type '{pluginTypeId}'.");
-
-    public static PluginConfigHostFault RegistrationThrew(IReadOnlyList<string> failures) =>
-        new(PluginConfigHostTokenFault.RegistrationFailed,
-            $"the artifact's plugin registration failed, so its factories cannot be checked: {string.Join("; ", failures)}");
 
     public static PluginConfigHostFault UninspectableArtifact(Exception ex) =>
         new(PluginConfigHostTokenFault.Uninspectable,
@@ -90,9 +85,6 @@ public sealed record PluginConfigHostToken(string Key, PluginConfigHostMode Mode
             .OfType<PluginConfigHostToken>()
             .Distinct()
             .ToList();
-
-    public static IReadOnlyList<PluginConfigHostFault> FactoryFaults(IPluginFactory factory, IEnumerable<string>? manifestHosts) =>
-        FieldFaults(Requested(factory.RequestedHosts, manifestHosts), factory.ConfigurationSchema);
 
     public static IReadOnlyList<PluginConfigHostFault> DeclaredFaults(
         PluginFactoryDescriptor? factory, string pluginTypeId, IEnumerable<string>? manifestHosts) =>

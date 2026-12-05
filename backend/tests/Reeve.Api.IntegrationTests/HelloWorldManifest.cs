@@ -9,7 +9,8 @@ internal static class HelloWorldManifest
 
     public const string ExportedTypeId = "hello-world";
 
-    public static string DllPath { get; } = Path.Combine(AppContext.BaseDirectory, "Resources", "PluginRepository", DllAssetName);
+    public static string DllPath { get; } = Path.GetFullPath(Path.Combine(
+        AppContext.BaseDirectory, "..", "..", "..", "..", "..", "..", "examples", "HelloWorldPlugin", "bin", TestBuildOutput.Configuration, TestBuildOutput.FixtureTargetFramework, DllAssetName));
 
     public static string SectionJson { get; } = DeclaredManifests.Section(DllPath, ExportedTypeId).ToJsonString();
 

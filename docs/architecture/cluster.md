@@ -272,7 +272,7 @@ administrator's identity link read it through `IOidcSettingsReader`.
 A client secret that cannot be decrypted is `null` in the record until the next write to the OIDC settings or a restart.
 Restoring the data-protection key ring alone does not bring it back on a serving replica.
 
-**Trusted signing keys.** They are not part of a generation. Every verification and the plugin loader's revoked-key rule
+**Trusted signing keys.** They are not part of a generation. Every verification and an instance start's revoked-key rule
 read `integration.trusted_signing_keys` on every call, so a trust or revoke reaches every replica on its next read, and a
 replica that has not started serving can still verify an artifact it restores at boot. When the deployment declares
 `Managed:TrustedKeys`, the list is answered from the validated configuration snapshot instead and writes to it are refused.
@@ -385,7 +385,7 @@ by the plugin through `IPluginConnectionOwnership`, and the host carries it:
 A plugin that runs in a pool reaches step 1 through its pool. A pooled copy that itself owns the resource runs the
 call in its own pool, without a round trip, and the plugin's exception comes back unchanged. Otherwise the pool sends
 the call to its backend as `host.holder.command`, `host.holder.typed-command` or `host.holder.resync` with a 45 s
-deadline and no lane, and from there the steps are those of an in-process plugin. On the holder, a pooled instance runs
+deadline and no lane, and from there the call goes through the steps above. On the holder, a pooled instance runs
 the call in its pool with the forwarded mark in the request, so a holder call made inside it is refused in the pool
 without a host call and answers `forwarded-again`. A deadline that passes in the pool is an unconfirmed call. The
 backend of a pooled instance holds the lease for it, and releases it only when its pool cannot be acting on it

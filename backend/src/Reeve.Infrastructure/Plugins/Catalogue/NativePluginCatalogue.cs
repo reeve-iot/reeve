@@ -7,7 +7,7 @@ using Reeve.PluginAbstractions;
 namespace Reeve.Infrastructure.Plugins.Catalogue;
 
 internal sealed class NativePluginCatalogue(
-    PluginLoader loader,
+    InstalledPluginFiles installedPluginFiles,
     ILogger logger,
     IHostRuntimeVersion hostRuntime,
     PluginsOptions options) : IDisposable
@@ -32,14 +32,14 @@ internal sealed class NativePluginCatalogue(
         foreach (var (typeId, version) in installedVersionByTypeId)
             installed[typeId] = version ?? string.Empty;
 
-        var roots = PluginLoader.ExistingRoots(PluginRepositoryService.ResolveLoadRoots(options));
+        var roots = InstalledPluginFiles.ExistingRoots(PluginRepositoryService.ResolveLoadRoots(options));
         if (roots.Count == 0)
             return new NativeCatalogueScan([], []);
 
         var selection = Select(roots, installed, null, installationByTypeId);
-        var signingInfo = new Dictionary<string, PluginLoader.DllSigningInfo>(StringComparer.OrdinalIgnoreCase);
+        var signingInfo = new Dictionary<string, InstalledPluginFiles.DllSigningInfo>(StringComparer.OrdinalIgnoreCase);
         foreach (var root in roots)
-            foreach (var entry in loader.LoadSigningInfo(root, selection.EntryResolutions))
+            foreach (var entry in installedPluginFiles.LoadSigningInfo(root, selection.EntryResolutions))
                 signingInfo.TryAdd(entry.Key, entry.Value);
 
         var entries = new List<NativePluginEntry>();
@@ -160,9 +160,9 @@ internal sealed class NativePluginCatalogue(
         Dictionary<string, string> installed = new(StringComparer.OrdinalIgnoreCase);
         if (options.RequireSignature)
         {
-            if (loader.InstalledVersionsOrNull(manifest.PluginTypeId) is not { } records)
+            if (installedPluginFiles.InstalledVersionsOrNull(manifest.PluginTypeId) is not { } records)
             {
-                loader.AuditLoadFireAndForget("plugin.signature.rejected", manifest.PluginTypeId,
+                installedPluginFiles.AuditLoadFireAndForget("plugin.signature.rejected", manifest.PluginTypeId,
                     new { pluginTypeId = manifest.PluginTypeId, reason = PluginSignatureVerifier.SigningInfoUnavailable });
                 return new NativePluginRefusal(
                     manifest.PluginTypeId, manifest.Version, manifest.DirectoryPath,
@@ -176,7 +176,7 @@ internal sealed class NativePluginCatalogue(
             installed = new Dictionary<string, string>(records, StringComparer.OrdinalIgnoreCase);
         }
 
-        var signingInfo = loader.LoadSigningInfo(
+        var signingInfo = installedPluginFiles.LoadSigningInfo(
             manifest.DirectoryPath,
             new Dictionary<string, PluginEntryResolution>(StringComparer.Ordinal)
             {
@@ -256,7 +256,7 @@ internal sealed class NativePluginCatalogue(
                 continue;
 
             var candidates = choice.Pick.Considered;
-            var onDisk = string.Join(", ", candidates.Select(PluginLoader.DirectoryVersionOf));
+            var onDisk = string.Join(", ", candidates.Select(InstalledPluginFiles.DirectoryVersionOf));
 
             if (choice.Winner is not { } winner)
             {
@@ -284,7 +284,7 @@ internal sealed class NativePluginCatalogue(
                     logger.LogInformation(
                         "'{PluginTypeId}' resolved to the INSTALLED version {Winner} ('{WinnerDir}'); "
                         + "other version dirs present and ignored: [{OnDisk}].",
-                        pluginTypeId, PluginLoader.DirectoryVersionOf(winner), winner.DirectoryPath, onDisk);
+                        pluginTypeId, InstalledPluginFiles.DirectoryVersionOf(winner), winner.DirectoryPath, onDisk);
                 }
                 else
                 {
@@ -292,7 +292,7 @@ internal sealed class NativePluginCatalogue(
                         "'{PluginTypeId}' resolved to the HIGHEST version {Winner} ('{WinnerDir}') out of "
                         + "[{OnDisk}] because its installed version is (none recorded). An adopted or "
                         + "manually-dropped install resolves this way; a repository install should not.",
-                        pluginTypeId, PluginLoader.DirectoryVersionOf(winner), winner.DirectoryPath, onDisk);
+                        pluginTypeId, InstalledPluginFiles.DirectoryVersionOf(winner), winner.DirectoryPath, onDisk);
                 }
             }
 
@@ -325,8 +325,8 @@ internal sealed class NativePluginCatalogue(
                         "Plugin '{PluginTypeId}' in '{Directory}' is not loaded: {Reason} (this host runs .NET {RuntimeMajor}, version {HostVersion}).",
                         installManifest.PluginTypeId, installManifest.DirectoryPath, refusal.Describe(), hostRuntime.Major, hostRuntime.HostVersion);
                     ledger?.RecordOccurrence(installManifest.PluginTypeId,
-                        PluginLoader.PinOf(installedVersionByTypeId, installManifest.PluginTypeId), refusal.Reason);
-                    loader.AuditLoadFireAndForget("plugin.load.rejected", installManifest.PluginTypeId, new
+                        InstalledPluginFiles.PinOf(installedVersionByTypeId, installManifest.PluginTypeId), refusal.Reason);
+                    installedPluginFiles.AuditLoadFireAndForget("plugin.load.rejected", installManifest.PluginTypeId, new
                     {
                         pluginTypeId = installManifest.PluginTypeId,
                         reason = refusal.Reason,
@@ -337,7 +337,7 @@ internal sealed class NativePluginCatalogue(
                         installManifest.PluginTypeId, installManifest.Version, installManifest.DirectoryPath,
                         refusal.Reason, refusal.Describe())
                     {
-                        OccurrenceVersion = PluginLoader.PinOf(installedVersionByTypeId, installManifest.PluginTypeId),
+                        OccurrenceVersion = InstalledPluginFiles.PinOf(installedVersionByTypeId, installManifest.PluginTypeId),
                         Audited = true,
                     });
                     continue;
@@ -346,7 +346,7 @@ internal sealed class NativePluginCatalogue(
 
             var entry = (PluginEntry.Resolved)choice.Entry!;
             resolvedEntriesByManifest[installManifest] = entry;
-            loader.WarnWhenFloorUnmet(installManifest.PluginTypeId, entry);
+            installedPluginFiles.WarnWhenFloorUnmet(installManifest.PluginTypeId, entry);
             if (choice.Outcome == InstalledManifestOutcome.EntryDllMissing)
             {
                 logger.LogWarning(
@@ -372,7 +372,7 @@ internal sealed class NativePluginCatalogue(
                     installManifest.PluginTypeId,
                     invalidReason?.StartsWith("unreadable", StringComparison.Ordinal) == true
                         ? null
-                        : PluginLoader.PinOf(installedVersionByTypeId, installManifest.PluginTypeId),
+                        : InstalledPluginFiles.PinOf(installedVersionByTypeId, installManifest.PluginTypeId),
                     "not_a_managed_assembly");
                 refusals.Add(new NativePluginRefusal(
                     installManifest.PluginTypeId, installManifest.Version, installManifest.DirectoryPath,
@@ -381,7 +381,7 @@ internal sealed class NativePluginCatalogue(
                 {
                     OccurrenceVersion = invalidReason?.StartsWith("unreadable", StringComparison.Ordinal) == true
                         ? null
-                        : PluginLoader.PinOf(installedVersionByTypeId, installManifest.PluginTypeId),
+                        : InstalledPluginFiles.PinOf(installedVersionByTypeId, installManifest.PluginTypeId),
                 });
                 continue;
             }
@@ -398,19 +398,19 @@ internal sealed class NativePluginCatalogue(
         string assemblyPath,
         InstalledPluginManifest? owner,
         Dictionary<string, string> installedVersionByTypeId,
-        Dictionary<string, PluginLoader.DllSigningInfo> signingInfoByEntryPath,
+        Dictionary<string, InstalledPluginFiles.DllSigningInfo> signingInfoByEntryPath,
         NativeBootLedger? ledger,
         out string? rejectedVersion)
     {
         rejectedVersion = null;
-        if (loader.VerifyAssemblySignature(
+        if (installedPluginFiles.VerifyAssemblySignature(
                 assemblyPath, signingInfoByEntryPath,
                 owner is not null && installedVersionByTypeId.ContainsKey(owner.PluginTypeId) ? owner.PluginTypeId : null,
                 out var signatureReason))
             return true;
 
         rejectedVersion = owner is not null && PluginSignatureVerifier.JudgesArtifact(signatureReason)
-            ? PluginLoader.PinOf(installedVersionByTypeId, owner.PluginTypeId)
+            ? InstalledPluginFiles.PinOf(installedVersionByTypeId, owner.PluginTypeId)
             : null;
         ledger?.RecordOccurrence(
             owner?.PluginTypeId ?? Path.GetFileNameWithoutExtension(assemblyPath),
@@ -441,7 +441,7 @@ internal sealed class NativePluginCatalogue(
             logger.LogError(
                 "Plugin assembly '{Assembly}' has no {Manifest} beside it; it is not loaded. Pack the plugin with reeve-plugindev.",
                 stray, InstalledPluginManifest.FileName);
-            loader.AuditLoadFireAndForget("plugin.load.rejected", fileName, new
+            installedPluginFiles.AuditLoadFireAndForget("plugin.load.rejected", fileName, new
             {
                 reason = NativePluginRefusals.ManifestMissing,
                 fileName,

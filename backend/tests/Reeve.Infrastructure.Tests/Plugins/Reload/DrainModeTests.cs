@@ -101,7 +101,7 @@ public sealed class DrainModeTests
         return new PluginInstanceManager(
             new PluginRegistry(
                 new Dictionary<string, IPluginFactory>(),
-                new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()),
+                new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])),
             Microsoft.Extensions.Options.Options.Create(new PluginsOptions()),
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
@@ -114,7 +114,6 @@ public sealed class DrainModeTests
             Substitute.For<Reeve.Application.Abstractions.ISystemClock>(),
             NullLogger<PluginInstanceManager>.Instance,
             CreateMetrics(),
-            Substitute.For<Reeve.Application.Plugins.Validation.IPluginPreflightValidator>(),
             new NoOpCompatibilityEnforcer(),
             instanceRows: new TablePluginInstanceRowStore(scopeFactory),
             timeProvider: TimeProvider.System,

@@ -26,8 +26,6 @@ namespace Reeve.Api.IntegrationTests.MultiReplicaPlugins;
 [Collection("IntegrationTests")]
 public sealed class PluginInstanceRowCrossReplicaApiTests : IAsyncLifetime
 {
-    private const string FixtureDllAssetName = "HelloWorldPlugin.dll";
-
     private const string PluginTypeId = "hello-world";
     private const string Version = "1.0.0";
 
@@ -48,7 +46,7 @@ public sealed class PluginInstanceRowCrossReplicaApiTests : IAsyncLifetime
     {
         await fixture.InitializeAsync();
         dllBytes = await File.ReadAllBytesAsync(
-            Path.Combine(AppContext.BaseDirectory, "Resources", "PluginRepository", FixtureDllAssetName));
+            HelloWorldManifest.DllPath);
 
         origin = CreateReplica("origin");
         _ = origin.Services;
@@ -226,9 +224,7 @@ public sealed class PluginInstanceRowCrossReplicaApiTests : IAsyncLifetime
                     return new PluginRegistry(
                         loaded.Factories,
                         loaded.MatcherIndex,
-                        TimeProvider.System,
-                        new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>(),
-                        instancelessPluginTypeIds: instanceless,
+                        instanceless,
                         sp.GetRequiredService<ILoggerFactory>().CreateLogger<PluginRegistry>(),
                         sp.GetRequiredService<NativeBootLedger>().FactoryVersions);
                 });
@@ -263,7 +259,7 @@ public sealed class PluginInstanceRowCrossReplicaApiTests : IAsyncLifetime
             db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
                 Guid.NewGuid(), repositoryId, Version, now,
                 HelloWorldManifest.Json(PluginTypeId, Version, sha256),
-                $"https://github.com/octocat/xreplica-rows/releases/download/v{Version}/{FixtureDllAssetName}",
+                $"https://github.com/octocat/xreplica-rows/releases/download/v{Version}/{HelloWorldManifest.DllAssetName}",
                 sha256, isYanked: false, now));
             await db.SaveChangesAsync();
         }

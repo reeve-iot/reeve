@@ -31,7 +31,7 @@ public sealed class ReeveWorkloadModuleManifestSource(
         var onDisk = ScanFor(moduleId);
         var candidates = onDisk
             .Where(manifest => manifest.Deployment is not null)
-            .OrderByDescending(manifest => manifest.Version, Comparer<string?>.Create(PluginLoader.CompareInstalledVersions))
+            .OrderByDescending(manifest => manifest.Version, Comparer<string?>.Create(InstalledPluginFiles.CompareInstalledVersions))
             .ThenByDescending(manifest => manifest.DirectoryPath, StringComparer.Ordinal)
             .ToList();
 

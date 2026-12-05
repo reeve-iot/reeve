@@ -8,11 +8,12 @@ can install through the marketplace UI. The kit has three parts:
    reserves `--type` for `project | item | solution`.
 2. **A reload loop.** `reeve-plugindev watch` rebuilds on file change and drives the host's existing reload endpoint,
    so the development loop matches the production reload path.
-3. **Pre-flight validation.** The host runs it before it loads a candidate, and `reeve-plugindev validate` runs it
-   locally. Its pre-flight uses `MetadataLoadContext`, and its default mode then loads the plugin in the tool's own
-   process to compare the manifest's `declared` section with the code; `--metadata-only` runs no plugin code. It
-   catches a missing factory, a manifest mismatch, a version mismatch or a stale declaration before the running
-   instance is stopped.
+3. **Pre-flight validation.** `reeve-plugindev validate` runs it locally. Its pre-flight uses `MetadataLoadContext`,
+   and its default mode then loads the plugin in the tool's own process to compare the manifest's `declared` section
+   with the code; `--metadata-only` runs no plugin code. It catches a missing factory, a manifest mismatch, a version
+   mismatch or a stale declaration before the build is installed. The host's reload judges its target the same way
+   before it stops the running instance: a declaration that differs from the build, a manifest that is missing or a
+   floor above the host refuses the reload and the running instance keeps running.
 
 ## Prerequisites
 
@@ -106,14 +107,16 @@ reeve-plugindev watch \
 
 On every `.cs` save the tool runs `dotnet build` and, on success, POSTs to
 `/api/plugins/instances/{id}/reload` — the same endpoint the admin UI's "Reload"
-button uses. The reload runs the pre-flight validator, drains any in-flight state
-(if your plugin implements `IPluginDrainable`), swaps the assembly, and replays
-state into the new instance. Drain state does not survive a pool restart.
+button uses. The reload first judges the target (the host's version floor, the manifest's
+selection and the pool's verification of the build against its declaration), drains
+any in-flight state (if your plugin implements `IPluginDrainable`), swaps the
+assembly, and replays state into the new instance. Drain state does not survive a
+pool restart.
 
-If pre-flight rejects the candidate (factory missing, type-id mismatch, capability
-not declared, min-version unmet) the backend returns HTTP 422 with a structured
-`PreflightValidationFailure { code, details[] }` body and the existing instance keeps
-running. The tool prints the failure verbatim.
+If the reload refuses the candidate (manifest missing, declaration that differs from
+the build, a build the pool cannot load, a floor above the host) the backend answers
+409 with the refusal's reason, the existing instance keeps running and its occurrence carries the refusal's code.
+The tool prints the answer verbatim.
 
 ## Step 4 — Validate locally without uploading
 
@@ -123,9 +126,9 @@ reeve-plugindev validate \
     --dll ./bin/Debug/net11.0/Reeve.Plugins.MyWeatherInput.dll
 ```
 
-The validator runs the manifest through the parser the backend's install uses, then the same
-`MetadataLoadContext`-based pre-flight the host's reload runs, so "passes locally" implies that the install
-accepts the manifest and that the reload pre-flight passes. A source manifest's placeholder `sha256`
+The validator runs the manifest through the parser the backend's install uses, then the
+tool's `MetadataLoadContext`-based pre-flight, so "passes locally" implies that the install
+accepts the manifest and that the build matches it. A source manifest's placeholder `sha256`
 (`REPLACED_BY_CI`) is replaced by the hash of `--dll` before the parse. A `declared` section the install refuses is
 refused in both modes. By default the tool also loads the plugin in its own process, describes it and compares the
 result with the section (`declaration_mismatch`, `declaration_failed`); add `--metadata-only` to run no plugin code.
@@ -168,8 +171,8 @@ workflow downloads a pinned `oras` release and checks it against its published S
 
 ## Trust model
 
-A **native** plugin is trusted in-process code. Its declared permissions are
-consent and an audit trail, not containment: an operator installing it is
+A **native** plugin is trusted code that shares a pool process with the other plugins of the pool. Its declared
+permissions are consent and an audit trail, not containment: an operator installing it is
 deciding to run your program on their server. A **WebAssembly** plugin runs in a
 real capability sandbox, which is the lane to prefer for community code. That
 lane is experimental: a release may change its ABI incompatibly or remove it.

@@ -1,3 +1,6 @@
+using Reeve.Infrastructure.Plugins.Catalogue;
+using Reeve.PluginHost.Protocol.Plugins;
+
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 public sealed class PooledPluginCallException : Exception
@@ -17,11 +20,14 @@ public sealed class PooledPluginCallException : Exception
     }
 
     internal static PooledPluginCallException OfVerification(string code, string problem) =>
-        new(code, $"{code}: {problem}", NoData) { VerificationProblem = problem };
+        new(code, NativePluginRefusals.Occurrence(code, problem), NoData) { VerificationProblem = problem };
 
     public string Code { get; }
 
     internal string? VerificationProblem { get; private init; }
+
+    internal bool IsVerificationVerdict =>
+        VerificationProblem is not null && !string.Equals(Code, PluginCallCodes.PoolNotRunning, StringComparison.Ordinal);
 
     public new IReadOnlyDictionary<string, string> Data { get; }
 }

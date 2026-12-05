@@ -39,9 +39,7 @@ public sealed class ReservedPluginTypeIdBootLaneTests
 
     private static PluginRegistry EmptyPluginRegistry() =>
         new(new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase),
-            new DiscoveryMatcherIndex([]),
-            timeProvider: TimeProvider.System,
-            bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new DiscoveryMatcherIndex([]));
 
     private static PluginInstanceManager NewInstanceManager(ReeveDbContext db, ILogger<PluginInstanceManager> logger) =>
         new(
@@ -58,7 +56,6 @@ public sealed class ReservedPluginTypeIdBootLaneTests
             Substitute.For<Reeve.Application.Abstractions.ISystemClock>(),
             logger,
             TestDomainMetrics.Create(),
-            Substitute.For<Reeve.Application.Plugins.Validation.IPluginPreflightValidator>(),
             new NoOpCompatibilityEnforcer(),
             new TablePluginInstanceRowStore(ScopeFactoryForTests.Handing(db)),
             TimeProvider.System,

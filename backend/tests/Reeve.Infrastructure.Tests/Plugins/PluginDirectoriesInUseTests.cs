@@ -84,6 +84,17 @@ public sealed class PluginDirectoriesInUseTests : IDisposable
     }
 
     [Fact]
+    public void A_directory_no_entry_scope_or_factory_holds_is_not_kept()
+    {
+        var unheld = Version("6.0.0");
+
+        var inUse = Over(partsRig.Registrar());
+
+        Holds(inUse, unheld).Should().BeFalse();
+        inUse.Snapshot().Should().NotContain(Path.TrimEndingDirectorySeparator(Path.GetFullPath(unheld)));
+    }
+
+    [Fact]
     public async Task An_open_scope_keeps_its_directory_until_it_closes()
     {
         await using var rig = await ScopeRig.StartAsync();

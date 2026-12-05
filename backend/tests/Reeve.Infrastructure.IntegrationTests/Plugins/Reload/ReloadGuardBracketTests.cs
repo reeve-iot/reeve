@@ -161,7 +161,7 @@ public sealed class ReloadGuardBracketTests
         factory = new TrivialFactory(log);
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [PluginTypeId] = factory },
-            new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new DiscoveryMatcherIndex([]));
         var serviceScopeFactory = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
 
         return new PluginInstanceManager(
@@ -178,7 +178,6 @@ public sealed class ReloadGuardBracketTests
             Substitute.For<Reeve.Application.Abstractions.ISystemClock>(),
             NullLogger<PluginInstanceManager>.Instance,
             TestDomainMetrics.Create(),
-            Substitute.For<Reeve.Application.Plugins.Validation.IPluginPreflightValidator>(),
             new NoOpCompatibilityEnforcer(),
             systemAlertBus: null,
             reloadGuard: guard,

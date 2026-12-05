@@ -16,6 +16,8 @@ internal static class NativePluginRefusals
     public const string NoInstallRecord = "no_install_record";
     public const string PinnedVersionMissing = "pinned_version_missing";
 
+    public static string Occurrence(string code, string problem) => $"{code}: {problem}";
+
     public static string ManifestMissingProblem(string fileName) =>
         $"The plugin assembly '{fileName}' has no reeve-plugin.json beside it and is not loaded. Pack the plugin with reeve-plugindev.";
 

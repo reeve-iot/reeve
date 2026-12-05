@@ -16,4 +16,6 @@ The first command restores the tools of the project. The project pins `Reeve.Plu
 
 Notification plugins deliver user-visible messages (push, chat, email). Implement `SendNotificationAsync` for delivery and `TestNotificationAsync` for the "Test" button in the administration UI.
 
-See the [contribution kit](https://github.com/reeve-iot/reeve/blob/main/docs/development/plugin-contribution-kit.md) for the full 15-minute path. Plugins are trusted in-process code, not sandboxed.
+See the [contribution kit](https://github.com/reeve-iot/reeve/blob/main/docs/development/plugin-contribution-kit.md) for
+the full 15-minute path. Plugins are trusted code that shares its process with the other plugins of its pool, not
+sandboxed.

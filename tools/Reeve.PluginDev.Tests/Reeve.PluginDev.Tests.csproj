@@ -35,6 +35,12 @@
     <ProjectReference Include="..\..\backend\tests\Fixtures\PluginForPool\PluginForPool.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\backend\tests\Fixtures\PluginWithBlocksOnly\PluginWithBlocksOnly.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\backend\tests\Fixtures\PluginWithThrowingFactory\PluginWithThrowingFactory.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\backend\tests\Fixtures\PluginForPreflight\PluginForPreflight.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\backend\tests\Fixtures\PluginWithWorkflowBlock\PluginWithWorkflowBlock.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\backend\tests\Fixtures\PluginWithNewerSharedSdk\PluginWithNewerSharedSdk.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\backend\tests\Fixtures\PluginWithRemovedHostType\PluginWithRemovedHostType.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\backend\tests\Fixtures\PluginWithJson12\PluginWithJson12.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\backend\tests\Fixtures\PluginWithPartialTypeLoad\PluginWithPartialTypeLoad.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>

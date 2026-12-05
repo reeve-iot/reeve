@@ -37,7 +37,7 @@ public sealed class PluginReplicaOutcomesTests
         var peerB = new RollCensusMember("replica-b", Guid.NewGuid());
         var peerC = new RollCensusMember("replica-c", Guid.NewGuid());
         _census.ReadAsync(Arg.Any<CancellationToken>()).Returns([new RollCensusMember(Self, _process.Local.ProcessId), peerC, peerB]);
-        _records.RecordBlocks(TypeId, BlockSwapOutcome.AfterRestart("2.0.0", "block `acme.notify.send` changed shape"));
+        _records.RecordBlocks(TypeId, new BlockSwapOutcome("2.0.0", PartSwapResult.AfterRestart, "block `acme.notify.send` changed shape"));
         _records.RecordRetirement(TypeId, BlockRetirementOutcome.Kept([new LiveBlockRun(Guid.NewGuid(), Guid.NewGuid(), "Morning", WorkflowExecutionStateStatus.Running)]));
         _coordinator.ReadReport("replica-b", TypeId, peerB.Incarnation).Returns(Report("replica-b") with
         {

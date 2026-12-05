@@ -54,8 +54,8 @@ public sealed class PluginNestedManifestReadersTests : IDisposable
     {
         var candidates = InstalledPluginManifest.ScanInstallRoot(_root).Where(m => m.PluginTypeId == NativeType).ToList();
 
-        PluginLoader.PickInstalledManifest(candidates, "1.0.0")!.DirectoryPath.Should().Be(RealDir);
-        PluginLoader.PickInstalledManifest(candidates, "2.1.0").Should().BeNull();
+        InstalledPluginFiles.PickInstalledManifest(candidates, "1.0.0")!.DirectoryPath.Should().Be(RealDir);
+        InstalledPluginFiles.PickInstalledManifest(candidates, "2.1.0").Should().BeNull();
     }
 
     [Fact]

@@ -148,7 +148,7 @@ internal sealed class WasmRegistrar(
                 ? await db.PluginRepositories.AsNoTracking()
                     .FirstOrDefaultAsync(r => r.Id == installation.RepositoryId, ct).ConfigureAwait(false)
                 : null;
-            return PluginLoader.SigningCandidatesOf(installation, repository, trusted);
+            return InstalledPluginFiles.SigningCandidatesOf(installation, repository, trusted);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {

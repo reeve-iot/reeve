@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -238,13 +237,6 @@ public sealed class PluginVersionPrunerTests : IDisposable
         Directory.Exists(Dir("1.0.0", otherRepository)).Should().BeTrue();
     }
 
-    private string RealAssemblyIn(string version)
-    {
-        var dll = Path.Combine(Dir(version), "Reeve.Plugins.Acme.dll");
-        File.Copy(typeof(PluginVersionPrunerTests).Assembly.Location, dll);
-        return dll;
-    }
-
     [Fact]
     public async Task The_pruner_keeps_a_superseded_version_a_running_instance_runs_from()
     {
@@ -258,81 +250,11 @@ public sealed class PluginVersionPrunerTests : IDisposable
     }
 
     [Fact]
-    public async Task A_build_loaded_from_below_a_version_directory_keeps_that_version_directory()
-    {
-        OwnersExample();
-        var buildDirectory = Path.Combine(Dir("1.0.0"), "net10.0");
-        Directory.CreateDirectory(buildDirectory);
-        var dll = Path.Combine(buildDirectory, "Reeve.Plugins.Acme.dll");
-        File.Copy(typeof(PluginVersionPrunerTests).Assembly.Location, dll);
-        var live = new PluginLoadContext(dll);
-        try
-        {
-            await NewPruner().PruneAsync(_repository, Type, "1.3.0", "1.2.0", default);
-
-            OnDisk().Should().Equal("1.0.0", "1.1.0", "1.2.0", "1.3.0");
-        }
-        finally
-        {
-            GC.KeepAlive(live);
-            live.Unload();
-        }
-    }
-
-    [Fact]
     public void A_sibling_directory_with_a_common_name_prefix_is_not_in_use()
     {
         PluginVersionPruner.IsInUse("/root/repo/1.0.0", new HashSet<string> { "/root/repo/1.0.01/net10.0" }).Should().BeFalse();
         PluginVersionPruner.IsInUse("/root/repo/1.0.0", new HashSet<string> { "/root/repo/1.0.0/net10.0" }).Should().BeTrue();
         PluginVersionPruner.IsInUse("/root/repo/1.0.0", new HashSet<string> { "/root/repo/1.0.0" }).Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task A_directory_a_live_load_context_loaded_from_is_never_deleted()
-    {
-        OwnersExample();
-        var live = new PluginLoadContext(RealAssemblyIn("1.0.0"));
-        try
-        {
-            await NewPruner().PruneAsync(_repository, Type, "1.3.0", "1.2.0", default);
-
-            OnDisk().Should().Equal("1.0.0", "1.1.0", "1.2.0", "1.3.0");
-        }
-        finally
-        {
-            GC.KeepAlive(live);
-            live.Unload();
-        }
-    }
-
-    [Fact]
-    public async Task A_context_that_was_asked_to_unload_but_is_still_reachable_keeps_its_directory()
-    {
-        OwnersExample();
-        var stuck = new PluginLoadContext(RealAssemblyIn("1.0.0"));
-        stuck.LoadFromAssemblyPath(Path.Combine(Dir("1.0.0"), "Reeve.Plugins.Acme.dll"));
-        stuck.Unload();
-        try
-        {
-            await NewPruner().PruneAsync(_repository, Type, "1.3.0", "1.2.0", default);
-
-            Directory.Exists(Dir("1.0.0")).Should().BeTrue("Unload() takes a context out of AssemblyLoadContext.All long before its code is gone");
-        }
-        finally
-        {
-            GC.KeepAlive(stuck);
-        }
-    }
-
-    [Fact]
-    public async Task A_context_whose_constructor_threw_does_not_stop_the_prune()
-    {
-        OwnersExample();
-        Record.Exception(() => new PluginLoadContext(Path.Combine(_root, "missing", "Nope.dll"))).Should().NotBeNull();
-
-        await NewPruner().PruneAsync(_repository, Type, "1.3.0", "1.2.0", default);
-
-        OnDisk().Should().Equal("1.1.0", "1.2.0", "1.3.0");
     }
 
     [Fact]
@@ -425,50 +347,5 @@ public sealed class PluginVersionPrunerTests : IDisposable
         await pass;
 
         OnDisk().Should().HaveCount(5, "the record is read only once the gate is held");
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void BuildAndUnload(string assemblyPath)
-    {
-        var context = new PluginLoadContext(assemblyPath);
-        context.LoadFromAssemblyPath(assemblyPath);
-        context.Unload();
-    }
-
-    [Fact]
-    public async Task A_context_that_has_been_collected_no_longer_protects_its_directory()
-    {
-        OwnersExample();
-        var dll = RealAssemblyIn("1.0.0");
-        BuildAndUnload(dll);
-        var directory = Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(Path.GetFullPath(dll))!);
-        for (var round = 0; round < 10 && PluginLoadContext.LoadedDirectories().Contains(directory); round++)
-        {
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-        }
-
-        PluginLoadContext.LoadedDirectories().Should().NotContain(directory, "the precondition: the context was collected");
-        await NewPruner().PruneAsync(_repository, Type, "1.3.0", "1.2.0", default);
-
-        OnDisk().Should().Equal("1.1.0", "1.2.0", "1.3.0");
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void BuildAndAbandon(string assemblyPath) =>
-        new PluginLoadContext(assemblyPath).LoadFromAssemblyPath(assemblyPath);
-
-    [Fact]
-    public void A_context_that_the_finalizer_unloads_still_protects_its_directory_until_it_is_gone()
-    {
-        OwnersExample();
-        var dll = RealAssemblyIn("1.0.0");
-        BuildAndAbandon(dll);
-        var directory = Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(Path.GetFullPath(dll))!);
-
-        GC.Collect();
-        GC.WaitForPendingFinalizers();
-
-        PluginLoadContext.LoadedDirectories().Should().Contain(directory, "the finalizer's unload keeps the context alive while its code runs");
     }
 }

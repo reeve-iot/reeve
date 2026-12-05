@@ -23,7 +23,7 @@ public sealed class NativeBlockRetirementsTests
         var registry = RegistryOwning(Plugin, Block);
         var records = TestPluginRuntimeRecords.Create();
         var ledger = new NativeBootLedger();
-        ledger.RecordPartsLoaded(Plugin, BootOnlyPartKinds.WorkflowBlocks | BootOnlyPartKinds.AlertSubscribers, "1.0.0");
+        ledger.RecordPartsLoaded(Plugin, PluginPartKinds.WorkflowBlocks | PluginPartKinds.AlertSubscribers, "1.0.0");
         var retirements = Create(registry, records, new ScriptedLiveRuns([]), _time, ledger);
 
         var outcome = await retirements.Begin(Plugin)!.WaitAsync(Guard);
@@ -31,7 +31,7 @@ public sealed class NativeBlockRetirementsTests
         outcome.Result.Should().Be(BlockRetirementResult.Removed);
         registry.Find(Block).Should().BeNull("no run uses the block, so the uninstall removes it at once");
         retirements.RetiringOwnerOf(Block).Should().BeNull("nothing is left to refuse once the blocks are gone");
-        ledger.BootOnlyPartsOf(Plugin)!.Loaded.Should().Be(BootOnlyPartKinds.AlertSubscribers,
+        ledger.RegisteredPartsOf(Plugin)!.Loaded.Should().Be(PluginPartKinds.AlertSubscribers,
             "the blocks no longer count against the type's restart verdict, its other kinds still do");
         records.Read(Plugin).Retirement.Should().Be(BlockRetirementOutcome.Removed);
         records.Read(Plugin).Retirement!.BlockTypeIds.Should().BeEquivalentTo([Block],

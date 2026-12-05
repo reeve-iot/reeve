@@ -8,12 +8,12 @@ public sealed class ActivationRemedyFunctionTests
 {
     private const string V = "2.0.0";
 
+    private const string AfterRestartText = "alert subscribers after restart: boom";
+
     private const string Floor =
-        "preflight_min_backend_version_fail: Manifest requires backend >= 2.39.0; running host is 2.37.1.";
+        "incompatible_host_version: requires host >= 2.39.0; running host is 2.37.1.";
 
     private static readonly FaultSubject Reg = new FaultSubject.Registration("zwave");
-
-    private static readonly string[] KindNames = ["workflow blocks", "triggers", "alert subscribers"];
 
     private static FaultSubject Inst() => new FaultSubject.Instance(Guid.NewGuid());
 
@@ -30,9 +30,8 @@ public sealed class ActivationRemedyFunctionTests
         ActivationOutcome.Ran(V, calls, hostFailure: null, stopping: true);
 
     private static (ActivationRemedy Remedy, string? Reason) Classify(
-        ActivationOutcome outcome, ActivationLane lane = ActivationLane.Native, bool bootOnlyPartsPending = false,
-        BootOnlyPartKinds pendingBootOnlyParts = BootOnlyPartKinds.None) =>
-        ActivationRemedyFunction.Classify(outcome, lane, bootOnlyPartsPending, pendingBootOnlyParts);
+        ActivationOutcome outcome, ActivationLane lane = ActivationLane.Native, string? partsAfterRestart = null) =>
+        ActivationRemedyFunction.Classify(outcome, lane, partsAfterRestart);
 
     [Fact]
     public void A_succeeded_activation_needs_no_remedy()
@@ -89,12 +88,12 @@ public sealed class ActivationRemedyFunctionTests
     }
 
     [Fact]
-    public void A_version_floor_needs_a_host_upgrade_and_carries_only_the_details()
+    public void A_version_floor_needs_a_host_upgrade_and_carries_the_refusal()
     {
         var (remedy, reason) = Classify(Ran(RegOk(), Start(new CallResult.Failed(Floor, V))));
 
         remedy.Should().Be(ActivationRemedy.UpgradeHost);
-        reason.Should().Be("Manifest requires backend >= 2.39.0; running host is 2.37.1.");
+        reason.Should().Be(Floor);
     }
 
     [Fact]
@@ -113,8 +112,8 @@ public sealed class ActivationRemedyFunctionTests
             .Should().Be(ActivationRemedy.UpgradeHost);
 
     [Fact]
-    public void A_preflight_failure_that_is_not_a_floor_needs_a_restart() =>
-        Classify(Ran(RegOk(), Start(new CallResult.Failed("preflight_other: x", V)))).Remedy
+    public void A_refusal_that_is_not_a_floor_needs_a_restart() =>
+        Classify(Ran(RegOk(), Start(new CallResult.Failed("The declaration of 'zwave' differs from its build.", V)))).Remedy
             .Should().Be(ActivationRemedy.Restart);
 
     [Fact]
@@ -154,104 +153,51 @@ public sealed class ActivationRemedyFunctionTests
     }
 
     [Fact]
-    public void A_succeeded_native_activation_with_boot_only_parts_pending_needs_a_restart_naming_them()
+    public void A_succeeded_native_activation_with_parts_after_restart_needs_a_restart_naming_the_version()
     {
-        var (remedy, reason) = Classify(Ran(RegOk(), Start(new CallResult.Ok(V))), bootOnlyPartsPending: true);
+        var (remedy, reason) = Classify(Ran(RegOk(), Start(new CallResult.Ok(V))), partsAfterRestart: AfterRestartText);
 
         remedy.Should().Be(ActivationRemedy.Restart);
-        reason.Should().Be(ActivationRemedyFunction.BootOnlyPartsReason(V));
-        reason.Should().Contain(V);
+        reason.Should().Contain(V).And.EndWith($"({AfterRestartText})");
     }
 
     [Fact]
-    public void A_registration_alone_with_boot_only_parts_pending_needs_a_restart() =>
-        Classify(Ran(RegOk()), bootOnlyPartsPending: true).Remedy.Should().Be(ActivationRemedy.Restart);
-
-    [Theory]
-    [InlineData(BootOnlyPartKinds.WorkflowBlocks, "workflow blocks")]
-    [InlineData(BootOnlyPartKinds.Triggers, "triggers")]
-    [InlineData(BootOnlyPartKinds.AlertSubscribers, "alert subscribers")]
-    public void The_boot_only_reason_names_each_kind_it_is_given_and_no_other(BootOnlyPartKinds kind, string name)
-    {
-        var (remedy, reason) = Classify(Ran(RegOk()), bootOnlyPartsPending: true, pendingBootOnlyParts: kind);
-
-        remedy.Should().Be(ActivationRemedy.Restart);
-        reason.Should().Contain(V);
-        reason.Should().Contain(name);
-        reason.Should().NotContainAny(KindNames.Where(other => other != name).ToArray());
-    }
+    public void A_registration_alone_with_parts_after_restart_needs_a_restart() =>
+        Classify(Ran(RegOk()), partsAfterRestart: AfterRestartText).Remedy.Should().Be(ActivationRemedy.Restart);
 
     [Fact]
-    public void The_boot_only_reason_joins_two_kinds_with_and()
-    {
-        var (_, reason) = Classify(
-            Ran(RegOk()), bootOnlyPartsPending: true,
-            pendingBootOnlyParts: BootOnlyPartKinds.WorkflowBlocks | BootOnlyPartKinds.AlertSubscribers);
-
-        reason.Should().Contain("workflow blocks and alert subscribers");
-    }
+    public void A_succeeded_activation_without_parts_after_restart_needs_no_restart() =>
+        Classify(Ran(RegOk()), partsAfterRestart: null).Remedy.Should().Be(ActivationRemedy.None);
 
     [Fact]
-    public void The_boot_only_reason_lists_three_kinds_in_order()
-    {
-        var (_, reason) = Classify(
-            Ran(RegOk()), bootOnlyPartsPending: true,
-            pendingBootOnlyParts: BootOnlyPartKinds.WorkflowBlocks | BootOnlyPartKinds.Triggers | BootOnlyPartKinds.AlertSubscribers);
-
-        reason.Should().Contain("workflow blocks, triggers and alert subscribers");
-    }
-
-    [Fact]
-    public void The_boot_only_reason_without_kinds_names_none_and_says_the_booted_parts_stay()
-    {
-        var (_, reason) = Classify(
-            Ran(RegOk()), bootOnlyPartsPending: true, pendingBootOnlyParts: BootOnlyPartKinds.None);
-
-        reason.Should().Contain(V);
-        reason.Should().Contain("loaded at boot");
-        reason.Should().NotContainAny(KindNames);
-    }
-
-    [Fact]
-    public void The_classifiers_reason_for_pending_parts_is_the_boot_only_reason_of_those_kinds()
-    {
-        var (remedy, reason) = Classify(
-            Ran(RegOk()), bootOnlyPartsPending: true, pendingBootOnlyParts: BootOnlyPartKinds.Triggers);
-
-        remedy.Should().Be(ActivationRemedy.Restart);
-        reason.Should().Be(ActivationRemedyFunction.BootOnlyPartsReason(V, BootOnlyPartKinds.Triggers));
-    }
-
-    [Fact]
-    public void Boot_only_parts_pending_do_not_replace_the_reason_of_a_failed_activation()
+    public void Parts_after_restart_do_not_replace_the_reason_of_a_failed_activation()
     {
         var outcome = Ran(RegOk(), Start(new CallResult.Failed("boom", null)));
 
-        var (remedy, reason) = Classify(outcome, bootOnlyPartsPending: true);
+        var (remedy, reason) = Classify(outcome, partsAfterRestart: AfterRestartText);
 
         remedy.Should().Be(ActivationRemedy.Restart);
         reason.Should().Be(outcome.Reason);
-        reason.Should().NotBe(ActivationRemedyFunction.BootOnlyPartsReason(V));
     }
 
     [Fact]
-    public void A_version_floor_outranks_pending_boot_only_parts() =>
-        Classify(Ran(RegOk(), Start(new CallResult.Failed(Floor, V))), bootOnlyPartsPending: true).Remedy
+    public void A_version_floor_outranks_parts_after_restart() =>
+        Classify(Ran(RegOk(), Start(new CallResult.Failed(Floor, V))), partsAfterRestart: AfterRestartText).Remedy
             .Should().Be(ActivationRemedy.UpgradeHost);
 
     [Fact]
-    public void A_rejected_registration_outranks_pending_boot_only_parts() =>
+    public void A_rejected_registration_outranks_parts_after_restart() =>
         Classify(
                 Ran(RegResult(new CallResult.Failed("echo_mismatch", V) { RepeatsOnBoot = true })),
-                bootOnlyPartsPending: true).Remedy
+                partsAfterRestart: AfterRestartText).Remedy
             .Should().Be(ActivationRemedy.ReplaceArtifact);
 
     [Fact]
-    public void An_interrupted_activation_with_boot_only_parts_pending_keeps_its_own_reason()
+    public void An_interrupted_activation_with_parts_after_restart_keeps_its_own_reason()
     {
         var outcome = RanStopping(RegOk(), Start(new CallResult.Failed("boom", V)));
 
-        var (remedy, reason) = Classify(outcome, bootOnlyPartsPending: true);
+        var (remedy, reason) = Classify(outcome, partsAfterRestart: AfterRestartText);
 
         remedy.Should().Be(ActivationRemedy.Restart);
         reason.Should().Be(outcome.Reason);
@@ -348,10 +294,10 @@ public sealed class ActivationRemedyFunctionTests
             .Remedy.Should().Be(ActivationRemedy.UpgradeHost);
 
     [Fact]
-    public void A_wasm_start_fault_with_boot_only_parts_pending_needs_no_remedy() =>
+    public void A_wasm_start_fault_with_parts_after_restart_needs_no_remedy() =>
         Classify(
                 Ran(RegOk(), Start(new CallResult.Failed("describe trapped", V))),
                 lane: ActivationLane.Wasm,
-                bootOnlyPartsPending: true)
+                partsAfterRestart: AfterRestartText)
             .Remedy.Should().Be(ActivationRemedy.None);
 }

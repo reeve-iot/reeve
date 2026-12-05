@@ -150,11 +150,6 @@ alert on the backend target.
 - `reeve_cluster_redis_policy_uses_total{policy="grant"}`: window claims admitted because Redis failed.
 - The count of automations parked in a suspended state, the depth of parked plugin updates, telemetry table growth on
   any history table with no retention policy, and the blocked-egress log.
-- `reeve_plugin_alc_retained_total`: native plugin load contexts still alive at the one-hour unload check. The
-  one-hour retention warning in the log names the plugin and context. Boot-only factory contexts are kept until restart
-  by design and do not enter these checks. A context a live block swap took a plugin's blocks from does: it unloads
-  once a later swap replaces those blocks, and counts as retained while a later fallback keeps them registered until
-  the replica restarts.
 
 ### Observation replication
 
@@ -239,18 +234,17 @@ Debug IDs come from the files' content, so upload from the same build that produ
 | `Reeve.MediaPlane` | Viewer negotiations through the media plane, when viewer STUN is configured |
 | `Reeve.Helpers` | Helper evaluation: requests triggered, requests dropped on queue overflow, dependency rows, queue depth |
 | `Reeve.Infrastructure.Observability` | The secret-masking registry (`reeve_known_secret_*`) |
-| `Reeve.Infrastructure.Plugins` | Native plugin load-context unloads (`reeve_plugin_alc_*`) and pool process restarts (`reeve_pool_restarts_total`) |
+| `Reeve.Infrastructure.Plugins` | Pool process restarts (`reeve_pool_restarts_total`) |
 | `Reeve.Wasm` | The embedded WASM runtime: compiled modules held in its cache |
 | `Reeve.Cluster` | The cluster library (membership, ownership, fencing, change log, request admission), exported by name. The `reeve_cluster_*` rows below list its instruments, names and tag values. Its histograms keep the library's second-sized bucket advice |
-| `Reeve.Plugins.*` | Any loaded plugin, by wildcard; a plugin in a pool is collected from its process |
+| `Reeve.Plugins.*` | Any loaded plugin, by wildcard; a plugin is collected from its pool process |
 
 ### Plugin meters
 
 A plugin names its meter in `Reeve.Plugins.*` and is collected with no host change; the host knows about no specific
-plugin. A plugin that runs in the backend is heard in the backend process. A plugin that runs in a pool is heard in the
-pool process: the pool reports what it hears to the backend every five seconds, and the backend records it on meters of
-the same names, instruments and tags, which the exporters read like any other. A dashboard or an alert does not tell
-where the plugin ran, and a value reaches the exporters up to five seconds after the plugin records it.
+plugin. A plugin is heard in the pool process: the pool reports what it hears to the backend every five seconds, and the
+backend records it on meters of the same names, instruments and tags, which the exporters read like any other. A value
+reaches the exporters up to five seconds after the plugin records it.
 
 - **A restart of the pool resets the plugin's counters**, as a restart of the backend does. The meters of a pool that
   has ended are removed from the backend with its session, so the series of its plugins stop.
@@ -330,7 +324,6 @@ advises.
 | Analytics routing | Source (`raw` or `hourly`) | Which store analytics queries land on; a ratio near zero or one means the routing threshold is mistuned for the workload |
 | Database activity and query timing | — | Connection pressure and slow queries |
 | Pool restarts | `pool_id` | Pool processes launched again after one ended or failed to start. The backend counts each relaunch it schedules, so a rate above zero for a pool that nobody stopped is a crash loop; the Error entry of the pool's end names the cause |
-| Plugin context unloads | Plugin type, kind (`instance` or `factory`) | Unload checks in progress, which drop to zero after the one-hour check even when a context is retained, and contexts still alive at that check |
 | Observation replication | Workload id, plus kind, reason, outcome, side or path | Traffic replicated per workload, stream bytes against their share, gaps by reason, how far replicas trail the owner, handovers by outcome, paused writers and the budget report |
 
 To compare the query plan and timing of a changed statement against the current one on a scaled copy of production
@@ -376,8 +369,6 @@ data, use `tools/sql-plan-compare`.
 | `reeve_helper_evaluation_queue_depth` | observable gauge | — |
 | `reeve_wasm_cached_modules` | observable gauge | Compiled WASM modules in the runtime cache (native memory); one per live WASM block plugin |
 | `reeve_known_secret_oversized_registrations_total` | counter | Observed secret values skipped by the masking registry for size ([secret masking](#secret-masking)) |
-| `reeve_plugin_alc_unloading` | gauge | Native plugin load contexts that have begun unloading |
-| `reeve_plugin_alc_retained_total` | counter | Contexts still alive at the one-hour check |
 | `reeve_pool_restarts_total` | counter | `pool_id` (`default`): each relaunch the supervisor schedules after a pool process ended or failed to start. Not counted: a stop with the backend |
 | `reeve.analytics.routing` | counter | `source` (`raw \| hourly`) |
 | `reeve_cluster_replica_phase` | observable gauge | `phase` (`starting`, `loading`, `catching_up`, `activated`, `serving`, `fencing`, `fenced`, `draining`, `exited`): 1 for the current phase, 0 for the others |

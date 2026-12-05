@@ -119,7 +119,7 @@ public sealed class PluginConfigHostTokenTests
 
         var parse = () => ParseHosts(token);
         parse.Should().Throw<PluginInstallFailedException>().Which.Reason.Should().Be("invalid_manifest");
-        PluginManifestValidator.Validate(Factory([token])).Should().NotBeEmpty();
+        FactoryValidation.Validate(Factory([token])).Should().NotBeEmpty();
     }
 
     [Theory]
@@ -175,7 +175,7 @@ public sealed class PluginConfigHostTokenTests
 
             installed.Should().NotBeNull();
             installed!.Permissions.Hosts.Should().Equal("192.168.1.20");
-            PluginManifestValidator.Validate(Factory(["192.168.1.20"]), manifestHosts: installed.Permissions.Hosts).Should().BeEmpty();
+            FactoryValidation.Validate(Factory(["192.168.1.20"]), manifestHosts: installed.Permissions.Hosts).Should().BeEmpty();
             var egress = PluginEgressScope.FromGrant(PluginHostScope.FromTokens(installed.Permissions.Hosts));
             egress.Admits("192.168.1.20", 80).Should().BeTrue();
             egress.Admits("192.168.1.21", 80).Should().BeFalse();
@@ -195,7 +195,7 @@ public sealed class PluginConfigHostTokenTests
     {
         var parse = () => ParseHosts(first, second);
         parse.Should().Throw<PluginInstallFailedException>().Which.Reason.Should().Be("invalid_manifest");
-        PluginManifestValidator.Validate(Factory([first, second])).Should().HaveCount(1);
+        FactoryValidation.Validate(Factory([first, second])).Should().HaveCount(1);
     }
 
     [Theory]
@@ -219,7 +219,7 @@ public sealed class PluginConfigHostTokenTests
     public void A_built_factory_that_reads_one_field_in_both_modes_is_refused(string first, string second, PluginConfigHostTokenFault expected)
     {
         PluginConfigHostTokenFault[] faults = expected == PluginConfigHostTokenFault.None ? [] : [expected];
-        PluginConfigHostToken.FactoryFaults(Factory([first]), [second]).Select(f => f.Code).Should().Equal(faults);
+        FactoryValidation.Faults(Factory([first]), [second]).Select(f => f.Code).Should().Equal(faults);
         PluginConfigHostToken.FieldFaults([first, second], Schema).Select(f => f.Code).Should().Equal(faults);
     }
 
@@ -233,10 +233,10 @@ public sealed class PluginConfigHostTokenTests
     public void The_token_must_name_a_declared_text_or_password_field(string token, PluginConfigHostTokenFault expected)
     {
         PluginConfigHostTokenFault[] faults = expected == PluginConfigHostTokenFault.None ? [] : [expected];
-        PluginConfigHostToken.FactoryFaults(Factory([token]), null).Select(f => f.Code).Should().Equal(faults);
-        PluginConfigHostToken.FactoryFaults(Factory(["api.example.com"]), [token]).Select(f => f.Code)
+        FactoryValidation.Faults(Factory([token]), null).Select(f => f.Code).Should().Equal(faults);
+        FactoryValidation.Faults(Factory(["api.example.com"]), [token]).Select(f => f.Code)
             .Should().Equal(faults, "a native manifest's hosts are checked against the loaded factory's schema");
-        PluginManifestValidator.Validate(Factory(["api.example.com"]), manifestHosts: [token]).Should().HaveCount(faults.Length);
+        FactoryValidation.Validate(Factory(["api.example.com"]), manifestHosts: [token]).Should().HaveCount(faults.Length);
     }
 
     private static PluginFactoryDescriptor Described(string[] hosts) =>
@@ -248,14 +248,12 @@ public sealed class PluginConfigHostTokenTests
     [InlineData("config:Missing:host", PluginConfigHostTokenFault.UndeclaredField)]
     [InlineData("config:OnvifPort:host", PluginConfigHostTokenFault.UnsupportedFieldType)]
     [InlineData("config:Notes:url", PluginConfigHostTokenFault.UnsupportedFieldType)]
-    public void A_described_factory_is_checked_as_the_live_one_is(string token, PluginConfigHostTokenFault expected)
+    public void A_described_factory_names_a_declared_text_or_password_field_in_its_config_host_tokens(string token, PluginConfigHostTokenFault expected)
     {
         PluginConfigHostTokenFault[] faults = expected == PluginConfigHostTokenFault.None ? [] : [expected];
 
         PluginConfigHostToken.DeclaredFaults(Described([token]), "acme.camera", null).Select(f => f.Code).Should().Equal(faults);
         PluginConfigHostToken.DeclaredFaults(Described(["api.example.com"]), "acme.camera", [token]).Select(f => f.Code).Should().Equal(faults);
-        PluginConfigHostToken.DeclaredFaults(Described([token]), "acme.camera", null).Select(f => f.Message)
-            .Should().Equal(PluginConfigHostToken.FactoryFaults(Factory([token]), null).Select(f => f.Message));
     }
 
     [Fact]

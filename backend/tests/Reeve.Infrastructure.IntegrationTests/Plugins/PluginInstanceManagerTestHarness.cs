@@ -3,7 +3,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Plugins.Validation;
 using Reeve.Application.Versioning;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
@@ -14,7 +13,7 @@ namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 internal static class PluginInstanceManagerTestHarness
 {
     public static PluginInstanceManager CreateBare() => new(
-        new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()),
+        new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
         Options.Create(new PluginsOptions()),
         new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
         new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
@@ -27,7 +26,6 @@ internal static class PluginInstanceManagerTestHarness
         Substitute.For<ISystemClock>(),
         NullLogger<PluginInstanceManager>.Instance,
         TestDomainMetrics.Create(),
-        Substitute.For<IPluginPreflightValidator>(),
         Substitute.For<ICompatibilityEnforcer>(),
         Substitute.For<IPluginInstanceRowStore>(),
         TimeProvider.System,

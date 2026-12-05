@@ -72,7 +72,7 @@ public sealed class ConfigFlowDeferredTests : IAsyncLifetime
                             clientId: MockClientId,
                             clientSecret: MockClientSecret),
                     };
-                    return new PluginRegistry(factories, new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+                    return new PluginRegistry(factories, new DiscoveryMatcherIndex([]));
                 });
 
                 builder.UseSetting("Plugins:OAuth:PublicBaseUrl", "http://localhost");
@@ -140,7 +140,7 @@ public sealed class ConfigFlowDeferredTests : IAsyncLifetime
                     {
                         [PollingPluginTypeId] = new AbortPollingPluginFactory(PollIntervalMs),
                     };
-                    return new PluginRegistry(factories, new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+                    return new PluginRegistry(factories, new DiscoveryMatcherIndex([]));
                 });
             });
         });

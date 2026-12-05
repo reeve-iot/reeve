@@ -46,8 +46,7 @@ public sealed class ReloadGuardBracketTests
         var audit = Substitute.For<IAuditWriter>();
         using var services = new ServiceCollection().AddScoped(_ => audit).BuildServiceProvider();
         var registry = new PluginRegistry(
-            new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System,
-            bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
         var runtimeRecords = Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(registry);
         var manager = new PluginInstanceManager(
             registry, Options.Create(new PluginsOptions { PluginsDirectory = root }),
@@ -58,7 +57,7 @@ public sealed class ReloadGuardBracketTests
             Substitute.For<IPluginHostServicesFactory>(), Substitute.For<IPluginSystemUserResolver>(),
             Substitute.For<Reeve.Application.Abstractions.ISystemClock>(), NullLogger<PluginInstanceManager>.Instance,
             new Reeve.Application.Telemetry.DomainMetrics(new NoOpMeterFactory()),
-            Substitute.For<Reeve.Application.Plugins.Validation.IPluginPreflightValidator>(), new AllowAllCompatibilityEnforcer(),
+            new AllowAllCompatibilityEnforcer(),
             new TablePluginInstanceRowStore(services.GetRequiredService<IServiceScopeFactory>()), TimeProvider.System,
             new Reeve.Infrastructure.Cluster.ReplicaEligibility(),
             PermissivePluginGenerationGuard.Instance, runtimeRecords,
@@ -159,7 +158,7 @@ public sealed class ReloadGuardBracketTests
         factory = new TrivialFactory(log);
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [PluginTypeId] = factory },
-            new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new DiscoveryMatcherIndex([]));
 
         return new PluginInstanceManager(
             registry,
@@ -175,7 +174,6 @@ public sealed class ReloadGuardBracketTests
             Substitute.For<Reeve.Application.Abstractions.ISystemClock>(),
             NullLogger<PluginInstanceManager>.Instance,
             new Reeve.Application.Telemetry.DomainMetrics(new NoOpMeterFactory()),
-            Substitute.For<Reeve.Application.Plugins.Validation.IPluginPreflightValidator>(),
             new AllowAllCompatibilityEnforcer(),
             systemAlertBus: null,
             reloadGuard: guard,

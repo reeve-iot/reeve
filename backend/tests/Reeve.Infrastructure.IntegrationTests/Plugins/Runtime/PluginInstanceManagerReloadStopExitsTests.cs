@@ -3,7 +3,6 @@ using Microsoft.Extensions.Logging;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Reeve.Application.Auditing;
-using Reeve.Application.Plugins.Validation;
 using Reeve.Application.Versioning;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Runtime;
@@ -222,7 +221,7 @@ public sealed class PluginInstanceManagerReloadStopExitsTests : PluginInstanceMa
     }
 
     [Fact]
-    public async Task A_reload_whose_start_its_row_refuses_is_not_started_and_asks_no_type_of_the_pool()
+    public async Task A_reload_whose_start_its_row_refuses_stops_the_instance_and_is_not_started()
     {
         Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
         Install("1.0.0", WithFactory);
@@ -239,7 +238,7 @@ public sealed class PluginInstanceManagerReloadStopExitsTests : PluginInstanceMa
 
         result.Should().Be(new CallResult.NotStarted(NotStartedReason.RowDisabled));
         manager.IsInstanceRunning(_instanceId).Should().BeFalse();
-        types.Asked.Should().BeEmpty();
+        types.Asked.Should().ContainSingle();
     }
 
     private void Disable()
@@ -277,37 +276,37 @@ public sealed class PluginInstanceManagerReloadStopExitsTests : PluginInstanceMa
     }
 
     [Fact]
-    public async Task A_preflight_rejection_on_the_targets_artifact_fails_at_the_target_and_keeps_the_old_instance_running()
+    public async Task A_selection_refusal_on_the_targets_artifact_fails_at_the_target_and_keeps_the_old_instance_running()
     {
         Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
         var manager = await RunningManager();
         Install("4.0.0", WithFactory);
         Pin("4.0.0");
-        RejectPreflight(PreflightValidationFailure.Codes.TypeMismatch);
 
         var result = await manager.ReloadPluginInstanceWithResultAsync(_instanceId, default);
 
-        result.Should().BeOfType<CallResult.Failed>().Which.Version.Should().Be("4.0.0");
+        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
+        failed.Version.Should().Be("4.0.0");
+        failed.Reason.Should().Contain("holds no pooled types");
         Occurrences().Should().ContainSingle().Which.Key.Version.Should().Be("4.0.0");
         manager.IsInstanceRunning(_instanceId).Should().BeTrue();
         _records.Get(_instanceId)!.Status.Should().Be(InstanceStatus.Running);
         await manager.Invoking(m => m.ReloadPluginInstanceAsync(_instanceId, default))
-            .Should().ThrowAsync<PluginPreflightException>();
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("*holds no pooled types*");
     }
 
     [Fact]
-    public async Task A_preflight_on_a_missing_file_fails_without_a_version()
+    public async Task A_reload_with_no_installed_target_reloads_the_registered_factory_without_asking_for_a_pooled_type()
     {
-        Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
-        var manager = await RunningManager();
-        Install("4.0.0", WithFactory);
-        Pin("4.0.0");
-        RejectPreflight(PreflightValidationFailure.Codes.AssemblyMissing);
+        var types = new ScriptedPooledTypes((_, _) => throw new InvalidOperationException("a reload with no target path asks no pool type"));
+        var manager = NewManager(new StubFactory(), pooledTypes: types);
+        (await manager.StartInstanceWithResultAsync(_instanceId, default)).Should().Be(new CallResult.Ok(Registered));
 
         var result = await manager.ReloadPluginInstanceWithResultAsync(_instanceId, default);
 
-        result.Should().BeOfType<CallResult.Failed>().Which.Version.Should().BeNull();
-        Occurrences().Should().ContainSingle().Which.Key.Version.Should().BeNull();
+        result.Should().Be(new CallResult.Ok(Registered));
+        types.Asked.Should().BeEmpty();
+        manager.IsInstanceRunning(_instanceId).Should().BeTrue();
     }
 
     [Fact]
@@ -326,7 +325,7 @@ public sealed class PluginInstanceManagerReloadStopExitsTests : PluginInstanceMa
     }
 
     [Fact]
-    public async Task A_compatibility_blocked_restart_inside_a_reload_is_failed_never_reloaded()
+    public async Task A_reload_blocked_by_compatibility_fails_and_keeps_the_old_instance_running()
     {
         var enforcer = new FixedEnforcer(CompatibilityDecision.Allowed, "backend too old");
         _enforcer = enforcer;
@@ -335,9 +334,9 @@ public sealed class PluginInstanceManagerReloadStopExitsTests : PluginInstanceMa
 
         var result = await manager.ReloadPluginInstanceWithResultAsync(_instanceId, default);
 
-        result.Should().BeOfType<CallResult.Failed>().Which.Reason.Should().Be("backend too old");
-        _records.Get(_instanceId)!.Status.Should().Be(InstanceStatus.Faulted);
-        manager.IsInstanceRunning(_instanceId).Should().BeFalse();
+        result.Should().BeOfType<CallResult.Failed>().Which.Reason.Should().Be("incompatible_host_version: backend too old");
+        _records.Get(_instanceId)!.Status.Should().Be(InstanceStatus.Running);
+        manager.IsInstanceRunning(_instanceId).Should().BeTrue("the target was judged before the old instance was stopped");
     }
 
     [Fact]
@@ -468,8 +467,4 @@ public sealed class PluginInstanceManagerReloadStopExitsTests : PluginInstanceMa
             LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
             => Entries.Add((logLevel, formatter(state, exception)));
     }
-
-    private void RejectPreflight(string code) =>
-        _preflight.ValidateAsync(Arg.Any<string>(), Arg.Any<PreflightManifest>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(new PreflightValidationResult.Failure(new PreflightValidationFailure(code, ["rejected"])));
 }

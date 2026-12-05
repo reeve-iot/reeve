@@ -65,9 +65,7 @@
     <Project Path="backend/tests/Fixtures/PluginWithConfigSchema/PluginWithConfigSchema.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithDiscoveryMatcher/PluginWithDiscoveryMatcher.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithPartialTypeLoad/PluginWithPartialTypeLoad.csproj" />
-    <Project Path="backend/tests/Fixtures/PluginWithThrowingPart/PluginWithThrowingPart.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithBlocksOnly/PluginWithBlocksOnly.csproj" />
-    <Project Path="backend/tests/Fixtures/PluginWithPartialTypeLoad.NoFactory/PluginWithPartialTypeLoad.NoFactory.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithPartialTypeLoad.Missing/PluginWithPartialTypeLoad.Missing.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithPartialTypeLoad.NoneLoad/PluginWithPartialTypeLoad.NoneLoad.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithObserver/PluginWithObserver.csproj" />

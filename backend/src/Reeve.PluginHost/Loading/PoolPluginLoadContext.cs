@@ -7,7 +7,7 @@ namespace Reeve.PluginHost.Loading;
 
 public sealed class PoolPluginLoadContext : AssemblyLoadContext
 {
-    private static readonly string[] SharedAssemblyNames =
+    internal static IReadOnlyList<string> SharedAssemblies { get; } =
     [
         "Reeve.PluginAbstractions",
         "ReeveWorkflow.Abstractions",
@@ -48,7 +48,7 @@ public sealed class PoolPluginLoadContext : AssemblyLoadContext
     }
 
     internal static bool IsShared(string? assemblyName) =>
-        SharedAssemblyNames.Any(shared => string.Equals(shared, assemblyName, StringComparison.OrdinalIgnoreCase));
+        SharedAssemblies.Any(shared => string.Equals(shared, assemblyName, StringComparison.OrdinalIgnoreCase));
 
     public void Retire()
     {

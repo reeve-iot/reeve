@@ -447,9 +447,7 @@ public sealed class PooledProviderContractsTests
         clock.UtcNow.Returns(new DateTimeOffset(2026, 12, 3, 12, 0, 0, TimeSpan.Zero));
         var registry = new PluginRegistry(
             factories: new Dictionary<string, IPluginFactory>(),
-            matcherIndex: new DiscoveryMatcherIndex(Array.Empty<DiscoveryMatcher>()),
-            timeProvider: TimeProvider.System,
-            bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            matcherIndex: new DiscoveryMatcherIndex(Array.Empty<DiscoveryMatcher>()));
         return new DiscoveryService(
             scopeFactory,
             providers,

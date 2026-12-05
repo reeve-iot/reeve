@@ -67,13 +67,4 @@ public sealed class PluginInstanceManagerStartOutcomeTests : PluginInstanceManag
     {
         PluginInstanceManager.IsReadFailure((Exception)Activator.CreateInstance(exceptionType)!).Should().Be(isRead);
     }
-
-    [Fact]
-    public void Discovery_reports_a_registration_that_threw()
-    {
-        var scan = PluginFactoryDiscovery.ScanAssembly(
-            typeof(ThrowingRegistration).Assembly, "test.dll", NullLogger.Instance);
-
-        scan.RegistrationFailures.Should().ContainSingle(f => f.Contains(nameof(ThrowingRegistration)) && f.Contains("registration broke"));
-    }
 }

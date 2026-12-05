@@ -23,9 +23,8 @@ internal static class NativeCatalogues
 
     public static NativePluginCatalogue Over(PluginsOptions options, Microsoft.Extensions.DependencyInjection.IServiceScopeFactory scopes)
     {
-        var loader = new PluginLoader(
-            NullLogger<PluginLoader>.Instance, scopes, Options.Create(options), Options.Create(new PluginOAuthOptions()),
-            TestTypeRegistry.Create(), HostRuntimeVersion.Current, new DatabaseTrustedKeysSource(scopes));
-        return new NativePluginCatalogue(loader, NullLogger<PluginLoader>.Instance, HostRuntimeVersion.Current, options);
+        var loader = new InstalledPluginFiles(
+            NullLogger<InstalledPluginFiles>.Instance, scopes, Options.Create(options), HostRuntimeVersion.Current, new DatabaseTrustedKeysSource(scopes));
+        return new NativePluginCatalogue(loader, NullLogger<InstalledPluginFiles>.Instance, HostRuntimeVersion.Current, options);
     }
 }

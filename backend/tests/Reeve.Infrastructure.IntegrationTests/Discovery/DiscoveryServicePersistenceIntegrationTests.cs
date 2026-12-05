@@ -116,7 +116,7 @@ public sealed class DiscoveryServicePersistenceIntegrationTests
         var log = new WarningTrackingLogger<DiscoveryService>();
         var registry = new PluginRegistry(
             factories: new Dictionary<string, IPluginFactory>(),
-            matcherIndex: new DiscoveryMatcherIndex(Array.Empty<DiscoveryMatcher>()), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            matcherIndex: new DiscoveryMatcherIndex(Array.Empty<DiscoveryMatcher>()));
         var instanceManager = Substitute.For<IPluginInstanceManager>();
         instanceManager.GetDiscoveryProviders().Returns(Array.Empty<IDiscoveryProvider>());
 

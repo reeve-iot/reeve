@@ -48,9 +48,7 @@ public sealed class WasmManifestGateParityTests
     private static PluginRegistry EmptyPluginRegistry() =>
         new(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase),
-            new DiscoveryMatcherIndex(new List<DiscoveryMatcher>()),
-            timeProvider: TimeProvider.System,
-            bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new DiscoveryMatcherIndex(new List<DiscoveryMatcher>()));
 
     [Fact]
     public async Task Gate_and_registrar_both_accept_a_well_formed_notification_sink()

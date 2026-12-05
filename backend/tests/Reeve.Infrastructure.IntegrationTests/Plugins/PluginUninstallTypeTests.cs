@@ -393,7 +393,7 @@ public sealed class PluginUninstallTypeTests
     }
 
     private static PluginRegistry NewRegistry(params IPluginFactory[] factories) =>
-        new(factories.ToDictionary(f => f.PluginTypeId), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        new(factories.ToDictionary(f => f.PluginTypeId), new DiscoveryMatcherIndex([]));
 
     private static PluginManagementService CreateService(
         ReeveDbContext db,

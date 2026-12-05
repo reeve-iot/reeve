@@ -31,9 +31,7 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     private readonly FakeGenerationStore _store = new();
     private readonly CancellationTokenSource _stopping = new();
     private readonly PluginRegistry _registry = new(
-        new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]),
-        timeProvider: TimeProvider.System,
-        bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
     private readonly TimerLog _time = new();
     private readonly FakeApplier _applier = new();
     private readonly IPluginTypeUpdateProbe _updates = Substitute.For<IPluginTypeUpdateProbe>();

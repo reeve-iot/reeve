@@ -11,7 +11,6 @@ using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Plugins;
-using Reeve.Application.Plugins.Validation;
 using Reeve.Application.Repairs;
 using Reeve.Application.Versioning;
 using Reeve.Application.Telemetry;
@@ -59,7 +58,6 @@ public sealed partial class PluginInstanceManager(
     ISystemClock systemClock,
     ILogger<PluginInstanceManager> logger,
     DomainMetrics domainMetrics,
-    IPluginPreflightValidator preflightValidator,
     ICompatibilityEnforcer compatibilityEnforcer,
     IPluginInstanceRowStore instanceRows,
     TimeProvider timeProvider,
@@ -397,27 +395,23 @@ public sealed partial class PluginInstanceManager(
                         "the installed version could not be read; the newest version on disk was used");
             }
 
-            var registered = string.IsNullOrEmpty(assemblyPath) ? pluginRegistry.FindRegistered(pluginTypeId) : null;
-
-            var judgeAt = registered is null ? pin : registered.Version;
-            var judged = await RefuseIncompatibleAsync(instanceId, pluginTypeId, judgeAt, cancellationToken);
-            if (judged.Refused is { } refused)
+            var (registered, judgeAt) = CompatibilityTarget(pluginTypeId, assemblyPath, pin);
+            var compatibility = await JudgeCompatibilityAsync(instanceId, pluginTypeId, judgeAt, cancellationToken);
+            if (compatibility.BlockedReason is { } blocked)
             {
-                return refused;
+                faultedPlugins[instanceId] = (pluginTypeId, blocked);
+                MarkHostUpgradeRequired(instanceId, blocked);
+                return Faulted(instanceId, pluginTypeId, recordVersion: judgeAt, occurrenceVersion: compatibility.JudgedVersion, blocked);
             }
-            compatibilityWarning = judged.Warning;
+            compatibilityWarning = compatibility.Warning;
 
             if (!string.IsNullOrEmpty(assemblyPath))
             {
-                switch (pooledTypes.FactoryAt(pluginTypeId, assemblyPath))
+                switch (SelectNativeType(instanceId, pluginTypeId, assemblyPath))
                 {
                     case Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Refused typeRefusal:
                         faultedPlugins[instanceId] = (pluginTypeId, typeRefusal.Problem);
-                        logger.Log(
-                            recoveryBackoff.IsNewRefusal(instanceId, $"{typeRefusal.Code}: {typeRefusal.Problem}") ? LogLevel.Error : LogLevel.Debug,
-                            "Plugin instance {InstanceId} ({PluginTypeId}) NOT started ({Code}): {Problem}",
-                            instanceId, pluginTypeId, typeRefusal.Code, typeRefusal.Problem);
-                        return Faulted(instanceId, pluginTypeId, pin, pin, typeRefusal.Problem, occurrenceReason: $"{typeRefusal.Code}: {typeRefusal.Problem}");
+                        return Faulted(instanceId, pluginTypeId, pin, pin, typeRefusal.Problem, occurrenceReason: typeRefusal.Occurrence);
                     case Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Selected selected:
                         factory = selected.Factory;
                         loadedVersion = selected.Version ?? pin;
@@ -575,7 +569,6 @@ public sealed partial class PluginInstanceManager(
                     metadata: new Dictionary<string, object?> { ["fields"] = unreadableSecretFields.OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToArray() },
                     cancellationToken: cancellationToken).ConfigureAwait(false);
                 faultedPlugins[instanceId] = (pluginTypeId, reason);
-                ReleaseFrameworkTypes(instanceId, factory, "failed to start");
                 return Faulted(instanceId, pluginTypeId, recordVersion: loadedVersion, occurrenceVersion: loadedVersion, reason);
             }
 
@@ -603,7 +596,6 @@ public sealed partial class PluginInstanceManager(
                     "Plugin instance {InstanceId} ({PluginTypeId}) was not started at {Version}: {Reason}",
                     instanceId, pluginTypeId, loadedVersion, missingReason);
                 faultedPlugins[instanceId] = (pluginTypeId, missingReason);
-                ReleaseFrameworkTypes(instanceId, factory, "failed to start");
                 return Faulted(instanceId, pluginTypeId, recordVersion: loadedVersion, occurrenceVersion: loadedVersion, missingReason);
             }
 
@@ -725,7 +717,6 @@ public sealed partial class PluginInstanceManager(
                 await DisposeQuietlyAsync(hostServicesDisposable, instanceId).ConfigureAwait(false);
             await DisposeQuietlyAsync(eventSink, instanceId).ConfigureAwait(false);
             await RetireWorkloadIngestionAsync(instanceId, blockFutureResolutions: false).ConfigureAwait(false);
-            ReleaseFrameworkTypes(instanceId, factory, "failed to start");
 
             if (IsCallerCancellation(ex, cancellationToken)
                 || (abandonedStart is not null && (cancellationToken.IsCancellationRequested || IsStopping)))
@@ -744,8 +735,8 @@ public sealed partial class PluginInstanceManager(
                 return CallExit.Abandon();
             }
 
-            var verificationRefusal = ex as Pools.Pooled.PooledPluginCallException;
-            var failure = WarnedStartFailure(verificationRefusal?.VerificationProblem ?? ex.Message, compatibilityWarning);
+            var refusal = StartRefusalOf(ex, compatibilityWarning);
+            var failure = refusal.Failure;
             if (compatibilityWarning is null)
                 logger.LogError(ex, "Failed to start plugin instance {InstanceId} ({PluginTypeId}).", instanceId, pluginTypeId);
             else
@@ -753,7 +744,7 @@ public sealed partial class PluginInstanceManager(
             if (!string.IsNullOrEmpty(pluginTypeId))
                 domainMetrics.RecordPluginError(pluginTypeId, ex.GetType().Name);
             faultedPlugins[instanceId] = (pluginTypeId, failure);
-            if (compatibilityWarning is not null)
+            if (refusal.HostUpgradeCures)
                 MarkHostUpgradeRequired(instanceId, failure);
 
             var occurrenceVersion = inPluginCode ? loadedVersion : null;
@@ -761,8 +752,7 @@ public sealed partial class PluginInstanceManager(
                 return new CallExit(new CallResult.Failed(failure, null), ExceptionDispatchInfo.Capture(ex));
 
             var faulted = Faulted(
-                instanceId, pluginTypeId, loadedVersion, occurrenceVersion, failure,
-                verificationRefusal?.VerificationProblem is null ? null : verificationRefusal.Message);
+                instanceId, pluginTypeId, loadedVersion, occurrenceVersion, failure, refusal.Occurrence);
             return faulted with { Failure = ExceptionDispatchInfo.Capture(ex) };
         }
     }
@@ -799,46 +789,75 @@ public sealed partial class PluginInstanceManager(
     internal static string WarnedStartFailure(string failure, string? compatibilityWarning) =>
         compatibilityWarning is null
             ? failure
-            : $"incompatible_host_version: this version {compatibilityWarning} It was loaded only because compatibility is set to warn, "
+            : $"{PluginEntry.Refused.IncompatibleHostVersion}: this version {compatibilityWarning} It was loaded only because compatibility is set to warn, "
               + $"and its start failed: {failure} Upgrade the backend, or install a release this host supports.";
 
-    private async Task<(CallExit? Refused, string? Warning)> RefuseIncompatibleAsync(
+    private readonly record struct StartRefusal(string Failure, string? Occurrence, bool HostUpgradeCures);
+
+    private static StartRefusal StartRefusalOf(Exception ex, string? compatibilityWarning)
+    {
+        var verification = ex as Pools.Pooled.PooledPluginCallException;
+        return new StartRefusal(
+            WarnedStartFailure(verification?.VerificationProblem ?? ex.Message, compatibilityWarning),
+            verification?.VerificationProblem is null ? null : verification.Message,
+            compatibilityWarning is not null);
+    }
+
+    private readonly record struct CompatibilityJudgement(string? BlockedReason, string? JudgedVersion, string? Warning);
+
+    private (RegisteredFactory? Registered, string? JudgeAt) CompatibilityTarget(
+        string pluginTypeId, string assemblyPath, string? pin)
+    {
+        var registered = string.IsNullOrEmpty(assemblyPath) ? pluginRegistry.FindRegistered(pluginTypeId) : null;
+        return (registered, registered is null ? pin : registered.Version);
+    }
+
+    private async Task<CompatibilityJudgement> JudgeCompatibilityAsync(
         Guid instanceId, string pluginTypeId, string? version, CancellationToken cancellationToken)
     {
         var (range, judgedVersion) = await ResolvePluginCompatibilityAsync(pluginTypeId, version, cancellationToken);
         var decision = compatibilityEnforcer.Evaluate(range, out var compatReason);
-        if (decision != CompatibilityDecision.Allowed)
+        if (decision == CompatibilityDecision.Allowed)
         {
-            var newRefusal = recoveryBackoff.IsNewRefusal(instanceId, $"compatibility.{decision}: {compatReason}");
-            logger.Log(
-                !newRefusal ? LogLevel.Debug : decision == CompatibilityDecision.Blocked ? LogLevel.Error : LogLevel.Warning,
-                "Plugin instance {InstanceId} ({PluginTypeId}) compatibility: {Reason}",
-                instanceId, pluginTypeId, compatReason);
-
-            if (newRefusal)
-            {
-                using var auditScope = serviceScopeFactory.CreateScope();
-                var auditWriter = auditScope.ServiceProvider.GetRequiredService<IAuditWriter>();
-                await auditWriter.WriteAsync(new AuditEntry(
-                    null,
-                    decision == CompatibilityDecision.Blocked ? "plugin.compatibility.blocked" : "plugin.compatibility.warned",
-                    "PluginInstance",
-                    instanceId,
-                    new { instanceId, pluginTypeId, reason = compatReason }), cancellationToken);
-            }
-
-            if (decision == CompatibilityDecision.Blocked)
-            {
-                faultedPlugins[instanceId] = (pluginTypeId, compatReason ?? "incompatible host version");
-                MarkHostUpgradeRequired(instanceId, compatReason ?? "incompatible host version");
-                return (Faulted(instanceId, pluginTypeId, recordVersion: version, occurrenceVersion: judgedVersion,
-                    compatReason ?? "incompatible host version"), null);
-            }
-
-            return (null, compatReason ?? "is outside this host's compatibility range.");
+            return new CompatibilityJudgement(null, judgedVersion, null);
         }
 
-        return (null, null);
+        var newRefusal = recoveryBackoff.IsNewRefusal(instanceId, $"compatibility.{decision}: {compatReason}");
+        logger.Log(
+            !newRefusal ? LogLevel.Debug : decision == CompatibilityDecision.Blocked ? LogLevel.Error : LogLevel.Warning,
+            "Plugin instance {InstanceId} ({PluginTypeId}) compatibility: {Reason}",
+            instanceId, pluginTypeId, compatReason);
+
+        if (newRefusal)
+        {
+            using var auditScope = serviceScopeFactory.CreateScope();
+            var auditWriter = auditScope.ServiceProvider.GetRequiredService<IAuditWriter>();
+            await auditWriter.WriteAsync(new AuditEntry(
+                null,
+                decision == CompatibilityDecision.Blocked ? "plugin.compatibility.blocked" : "plugin.compatibility.warned",
+                "PluginInstance",
+                instanceId,
+                new { instanceId, pluginTypeId, reason = compatReason }), cancellationToken);
+        }
+
+        return decision == CompatibilityDecision.Blocked
+            ? new CompatibilityJudgement($"{PluginEntry.Refused.IncompatibleHostVersion}: {compatReason ?? "incompatible host version"}", judgedVersion, null)
+            : new CompatibilityJudgement(null, judgedVersion, compatReason ?? "is outside this host's compatibility range.");
+    }
+
+    private Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection SelectNativeType(
+        Guid instanceId, string pluginTypeId, string assemblyPath)
+    {
+        var selection = pooledTypes.FactoryAt(pluginTypeId, assemblyPath);
+        if (selection is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Refused typeRefusal)
+        {
+            logger.Log(
+                recoveryBackoff.IsNewRefusal(instanceId, typeRefusal.Occurrence) ? LogLevel.Error : LogLevel.Debug,
+                "Plugin instance {InstanceId} ({PluginTypeId}) NOT started ({Code}): {Problem}",
+                instanceId, pluginTypeId, typeRefusal.Code, typeRefusal.Problem);
+        }
+
+        return selection;
     }
 
     private CallExit Faulted(Guid instanceId, string pluginTypeId, string? recordVersion, string? occurrenceVersion,
@@ -1014,7 +1033,7 @@ public sealed partial class PluginInstanceManager(
         Reeve.Application.Versioning.IHostRuntimeVersion host, Guid? installationId = null, string? refusalRoot = null)
     {
         var candidates = new List<InstalledPluginManifest>();
-        foreach (var pluginsPath in PluginLoader.ExistingRoots(pluginRoots))
+        foreach (var pluginsPath in InstalledPluginFiles.ExistingRoots(pluginRoots))
         {
             foreach (var manifest in InstalledPluginManifest.ScanInstallRoot(pluginsPath, invalidManifestPath => logger.LogWarning(
                 "Ignoring malformed plugin manifest at '{Path}' while resolving '{PluginTypeId}'.",
@@ -1055,12 +1074,6 @@ public sealed partial class PluginInstanceManager(
             .MaxBy(occurrence => occurrence.LatestSequence);
         return latest is null ? $"Plugin type '{pluginTypeId}' is not loaded." : Catalogue.NativePluginRefusals.ProblemOf(latest.LatestReason);
     }
-
-    private static string PreflightReason(PreflightValidationFailure failure) =>
-        $"{failure.Code}: {string.Join("; ", failure.Details)}";
-
-    internal static string? PreflightDetailsOf(CallResult.Failed failed, string code) =>
-        failed.Reason.StartsWith(code + ": ", StringComparison.Ordinal) ? failed.Reason[(code.Length + 2)..] : null;
 
     internal static bool IsReadFailure(Exception ex) =>
         ex is UnauthorizedAccessException or (IOException and not FileLoadException);
@@ -1252,18 +1265,7 @@ public sealed partial class PluginInstanceManager(
         await RetireWorkloadIngestionAsync(instanceId).ConfigureAwait(false);
         runtimeRecords.NoteStopCompleted(instanceId);
 
-        ReleaseFrameworkTypes(instanceId, entry.Factory, "stopped");
-
         return new CallExit(result, error);
-    }
-
-    private void ReleaseFrameworkTypes(Guid instanceId, IPluginFactory? factory, string outcome)
-    {
-        if (factory is Wasm.WasmPluginFactoryProxy)
-            return;
-
-        try { FrameworkTypeCaches.Release(logger); }
-        catch (Exception ex) { logger.LogWarning(ex, "Releasing plugin framework types after instance {InstanceId} {Outcome} failed.", instanceId, outcome); }
     }
 
     private CallResult FailedToStop(Guid instanceId, string pluginTypeId, string? version, string reason)
@@ -1354,7 +1356,7 @@ public sealed partial class PluginInstanceManager(
         var cancellationToken = op.StartToken;
         if (!op.MayStart)
             return CallExit.Abandon();
-        if (PeekRunning(instanceId) is not { } running)
+        if (PeekRunningType(instanceId) is not { } runningTypeId)
         {
             return new CallExit(
                 new CallResult.Gone(), ExceptionDispatchInfo.Capture(new PluginInstanceNotRunningException(instanceId)));
@@ -1362,7 +1364,7 @@ public sealed partial class PluginInstanceManager(
 
         try
         {
-            return await ReloadRunningInstanceAsync(instanceId, running.PluginTypeId, running.AssemblyPath, lane, op).ConfigureAwait(false);
+            return await ReloadRunningInstanceAsync(instanceId, runningTypeId, lane, op).ConfigureAwait(false);
         }
         catch (Reeve.Infrastructure.Workloads.PluginRoll.PluginRollTurnRefusedException ex)
         {
@@ -1382,11 +1384,11 @@ public sealed partial class PluginInstanceManager(
         }
     }
 
-    private (string PluginTypeId, string AssemblyPath)? PeekRunning(Guid instanceId) =>
-        runningPlugins.TryGetValue(instanceId, out var entry) ? (entry.PluginTypeId, entry.AssemblyPath) : null;
+    private string? PeekRunningType(Guid instanceId) =>
+        runningPlugins.TryGetValue(instanceId, out var entry) ? entry.PluginTypeId : null;
 
     private async Task<CallExit> ReloadRunningInstanceAsync(
-        Guid instanceId, string pluginTypeId, string runningAssemblyPath, InstanceLane lane, LaneOperation op)
+        Guid instanceId, string pluginTypeId, InstanceLane lane, LaneOperation op)
     {
         var cancellationToken = op.StartToken;
         await using var guarded = await (reloadGuard ?? IPluginReloadGuard.None)
@@ -1400,10 +1402,7 @@ public sealed partial class PluginInstanceManager(
         {
             var (code, reason) = DescribeEntryRefusal(refused.Reason);
             await AuditEntryRefusalAsync(instanceId, pluginTypeId, code, refused.Reason.RequiredRuntimeMajor, cancellationToken);
-            runtimeRecords.RecordOccurrence(pluginTypeId, new FaultSubject.Instance(instanceId), refused.Pin, code);
-            if (refused.Reason.UpgradeHostCures)
-                MarkHostUpgradeRequired(instanceId, reason);
-            return new CallExit(new CallResult.Failed(reason, refused.Pin), null);
+            return RefuseReload(instanceId, pluginTypeId, refused.Pin, reason, code, refused.Reason.UpgradeHostCures);
         }
         var targetEntry = target as PluginAssemblyPathSelection.Resolved;
         var pinReadFailed = targetEntry?.PinReadFailed
@@ -1414,45 +1413,8 @@ public sealed partial class PluginInstanceManager(
                 "the installed version could not be read; the newest version on disk was used");
         }
 
-        var assemblyPath = targetEntry?.Path ?? runningAssemblyPath;
-        string? targetVersion = installedVersionByPath.TryGetValue(assemblyPath, out var pinned) ? pinned : null;
-
-        if (!string.IsNullOrEmpty(assemblyPath))
-        {
-            var manifest = await ResolvePreflightManifestAsync(pluginTypeId, targetVersion, cancellationToken);
-            var hostVersion = HostVersion.Current;
-            var result = await preflightValidator.ValidateAsync(assemblyPath, manifest, hostVersion, cancellationToken);
-            if (result is PreflightValidationResult.Failure failed)
-            {
-                logger.LogWarning(
-                    "Pre-flight rejected reload of {InstanceId} ({PluginTypeId}) — {Code}: {Details}",
-                    instanceId, pluginTypeId, failed.Reason.Code, string.Join("; ", failed.Reason.Details));
-                using (var auditScope = serviceScopeFactory.CreateScope())
-                {
-                    var auditWriter = auditScope.ServiceProvider.GetRequiredService<IAuditWriter>();
-                    await auditWriter.WriteAsync(new AuditEntry(
-                        null,
-                        "plugin.preflight.failed",
-                        "PluginInstance",
-                        instanceId,
-                        new
-                        {
-                            instanceId,
-                            pluginTypeId,
-                            assemblyPath,
-                            code = failed.Reason.Code,
-                            details = failed.Reason.Details,
-                        }), cancellationToken);
-                }
-
-                var judged = failed.Reason.Code == PreflightValidationFailure.Codes.AssemblyMissing ? null : targetVersion;
-                var reason = PreflightReason(failed.Reason);
-                runtimeRecords.RecordOccurrence(pluginTypeId, new FaultSubject.Instance(instanceId), judged, reason);
-                return new CallExit(
-                    new CallResult.Failed(reason, judged),
-                    ExceptionDispatchInfo.Capture(new PluginPreflightException(instanceId, failed.Reason)));
-            }
-        }
+        if (await JudgeReloadTargetAsync(instanceId, pluginTypeId, targetEntry, cancellationToken) is { } refusedTarget)
+            return refusedTarget;
 
         CallExit started;
         byte[]? drainedState;
@@ -1497,6 +1459,56 @@ public sealed partial class PluginInstanceManager(
 
         logger.LogInformation("Plugin instance {InstanceId} reloaded successfully.", instanceId);
         return new CallExit(ok, null);
+    }
+
+    private CallExit RefuseReload(
+        Guid instanceId, string pluginTypeId, string? version, string reason, string occurrenceReason, bool hostUpgradeCures)
+    {
+        runtimeRecords.RecordOccurrence(pluginTypeId, new FaultSubject.Instance(instanceId), version, occurrenceReason);
+        if (hostUpgradeCures)
+            MarkHostUpgradeRequired(instanceId, reason);
+        return new CallExit(new CallResult.Failed(reason, version), ExceptionDispatchInfo.Capture(new InvalidOperationException(reason)));
+    }
+
+    private async Task<CallExit?> JudgeReloadTargetAsync(
+        Guid instanceId, string pluginTypeId, PluginAssemblyPathSelection.Resolved? targetEntry, CancellationToken cancellationToken)
+    {
+        var assemblyPath = targetEntry?.Path ?? "";
+        var (_, judgeAt) = CompatibilityTarget(pluginTypeId, assemblyPath, targetEntry?.Pin);
+        var compatibility = await JudgeCompatibilityAsync(instanceId, pluginTypeId, judgeAt, cancellationToken);
+        if (compatibility.BlockedReason is { } blocked)
+            return RefuseReload(instanceId, pluginTypeId, compatibility.JudgedVersion, blocked, blocked, hostUpgradeCures: true);
+
+        if (string.IsNullOrEmpty(assemblyPath))
+            return null;
+
+        switch (SelectNativeType(instanceId, pluginTypeId, assemblyPath))
+        {
+            case Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Refused typeRefusal:
+                return RefuseReload(
+                    instanceId, pluginTypeId, judgeAt, typeRefusal.Problem, typeRefusal.Occurrence, hostUpgradeCures: false);
+            case Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Selected { Factory: Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory pooled }:
+                try
+                {
+                    await pooled.VerifyAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginCallException verdict) when (verdict.IsVerificationVerdict)
+                {
+                    var refusal = StartRefusalOf(verdict, compatibility.Warning);
+                    return RefuseReload(
+                        instanceId, pluginTypeId, judgeAt, refusal.Failure, refusal.Occurrence!, refusal.HostUpgradeCures);
+                }
+                catch (Exception ex) when (!IsCallerCancellation(ex, cancellationToken))
+                {
+                    logger.LogInformation(
+                        ex, "Reload of plugin instance {InstanceId} ({PluginTypeId}) could not verify its target before the stop; the start verifies it again.",
+                        instanceId, pluginTypeId);
+                }
+
+                break;
+        }
+
+        return null;
     }
 
     private async Task<ReloadSwap> StopForReloadAsync(
@@ -1623,53 +1635,6 @@ public sealed partial class PluginInstanceManager(
 
     private void RecordDrainOccurrence(Guid instanceId, string pluginTypeId, string? runningVersion, string reason) =>
         runtimeRecords.RecordOccurrence(pluginTypeId, new FaultSubject.Instance(instanceId), runningVersion, reason);
-
-    private async Task<PreflightManifest> ResolvePreflightManifestAsync(
-        string pluginTypeId, string? targetVersion, CancellationToken cancellationToken)
-    {
-        try
-        {
-            using var scope = serviceScopeFactory.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            var releaseManifestJson = await InstalledManifestJsonAsync(db, pluginTypeId, targetVersion, cancellationToken);
-            if (releaseManifestJson is null)
-            {
-                var pluginTypeProbe = System.Text.Json.JsonSerializer.Serialize(new { pluginTypeId });
-                var matchingReleases = await db.PluginRepositoryReleases
-                    .AsNoTracking()
-                    .Where(r => EF.Functions.JsonContains(r.ManifestJson, pluginTypeProbe))
-                    .ToListAsync(cancellationToken);
-                releaseManifestJson = JudgedRelease(
-                    PluginReleaseOrdering.OrderBySemverDesc(matchingReleases), targetVersion)?.ManifestJson;
-            }
-            if (string.IsNullOrEmpty(releaseManifestJson))
-            {
-                return new PreflightManifest(pluginTypeId, Array.Empty<string>(), MinBackendVersion: null);
-            }
-            using var doc = System.Text.Json.JsonDocument.Parse(releaseManifestJson);
-            var root = doc.RootElement;
-            string id = pluginTypeId;
-            string? min = null;
-            var caps = new List<string>();
-            if (root.TryGetProperty("pluginTypeId", out var idEl) && idEl.ValueKind == System.Text.Json.JsonValueKind.String)
-                id = idEl.GetString() ?? pluginTypeId;
-            min = Reeve.Application.Versioning.PluginEntryResolver.ReadRelease(releaseManifestJson)
-                .Compatibility.MinInclusive?.ToString();
-            if (root.TryGetProperty("capabilities", out var capsEl) && capsEl.ValueKind == System.Text.Json.JsonValueKind.Array)
-            {
-                foreach (var c in capsEl.EnumerateArray())
-                {
-                    if (c.ValueKind == System.Text.Json.JsonValueKind.String) caps.Add(c.GetString() ?? "");
-                }
-            }
-            return new PreflightManifest(id, caps, min);
-        }
-        catch (Exception ex)
-        {
-            logger.LogDebug(ex, "Could not resolve manifest for plugin type {PluginTypeId}; pre-flight will only enforce factory presence.", pluginTypeId);
-            return new PreflightManifest(pluginTypeId, Array.Empty<string>(), MinBackendVersion: null);
-        }
-    }
 
     private async Task<(CompatibilityRange Range, string? JudgedVersion)> ResolvePluginCompatibilityAsync(
         string pluginTypeId, string? pin, CancellationToken cancellationToken)

@@ -315,7 +315,7 @@ because a host started with another content root has no `appsettings.json`.
 | `Cluster:StatusReportInterval` | `RenewInterval` | How often a replica writes its status sections. 3 s to 22.5 s, or the host refuses to start: the replica roster and the plugin roll census count a `reeve` section only while it is at most 45 s old, and the section reads the plugins' health for up to 2 s |
 | `Cluster:CheckSynchronousReplication` | `true` | When the database has a standby and `synchronous_standby_names` is empty or `synchronous_commit` is `local` or `off`, every replica warns in its log and its `replication` status section that an acknowledged write may be lost on a failover. Readiness is never affected; `false` silences the warning |
 | `ClusterMutex:TimeToLive` | `00:00:30` | Lease of a cluster mutex, and so the bound on how long a crashed holder's key stays taken |
-| `ClusterMutex:RenewInterval` | `00:00:10` | Its renewal cadence. `TimeToLive` minus the cluster `SafetyMargin` must allow two renewals, and `TimeToLive` minus `SafetyMargin` minus `RenewInterval` must be at least 12 s, or the host refuses to start when a type runs in a pool ([why](#the-default-pool-process)) |
+| `ClusterMutex:RenewInterval` | `00:00:10` | Its renewal cadence. `TimeToLive` minus the cluster `SafetyMargin` must allow two renewals, and `TimeToLive` minus `SafetyMargin` minus `RenewInterval` must be at least 12 s, or the host refuses to start ([why](#the-default-pool-process)) |
 
 ### Coordination and replica identity
 
@@ -661,7 +661,7 @@ it; on the Manual provider, render the artifacts again and deploy them.
 | `Plugins:AssemblyWatch:IntervalSeconds` | `300` | Check interval of the assembly watcher, clamped to at least 10. A file is re-hashed only when its length or timestamp moved, with a full re-hash hourly. The watcher records a difference from the digest taken at load as pending, in memory only; it never reloads on its own, and reload is always operator-approved |
 | `Plugins:Diagnostics:CollectTimeoutSeconds` | `3` | Bound on a plugin's own diagnostics contribution; a plugin that runs past it contributes `{ "_error": "timeout" }` |
 | `Plugins:Egress:LanOnlyThroughOwnerAddresses` | `false` | Off, a plugin reaches a private LAN address (RFC 1918, `fc00::/7`) through any host it is granted. On, a LAN address is reached only through a grant of `"*"`, an address the owner typed into an instance's configuration, or a `PrivateHost` or `IpAddress` entry of the egress allowlist. A fixed manifest name that resolves to the LAN is refused. Loopback, link-local, cloud metadata, carrier-grade NAT, multicast and unspecified addresses are closed to plugins either way. Not a chart value: set `Plugins__Egress__LanOnlyThroughOwnerAddresses` through `backend.extraEnv`. See [network egress](../architecture/security/network-egress.md#plugin-egress-to-the-lan) |
-| `Plugins:Egress:MaxResponseContentBufferBytes` | `4194304` (4 MiB) | The most of a response body the HTTP client given to a plugin, in process or in the default pool, buffers. A read the client buffers itself (`GetStringAsync`, `GetByteArrayAsync`, `GetAsync` or `SendAsync` with the default `ResponseContentRead`) fails past it. Content read after `ResponseHeadersRead` or through `GetStreamAsync` is not limited. 1 to 2147483647, or the backend refuses to start. Not a chart value: set `Plugins__Egress__MaxResponseContentBufferBytes` through `backend.extraEnv` |
+| `Plugins:Egress:MaxResponseContentBufferBytes` | `4194304` (4 MiB) | The most of a response body the HTTP client given to a plugin buffers. A read the client buffers itself (`GetStringAsync`, `GetByteArrayAsync`, `GetAsync` or `SendAsync` with the default `ResponseContentRead`) fails past it. Content read after `ResponseHeadersRead` or through `GetStreamAsync` is not limited. 1 to 2147483647, or the backend refuses to start. Not a chart value: set `Plugins__Egress__MaxResponseContentBufferBytes` through `backend.extraEnv` |
 | `PluginDiagnostics:IframeAllowlist__<n>` | empty | Plugin instance ids whose views are rendered in an iframe. Per instance, never per type, and never a grant of elevated sandbox flags |
 
 Manual repository sync is limited to ten calls per hour per user; manual discovery scans to five.
@@ -1352,7 +1352,7 @@ list item.
 
 | Key | Default | Effect |
 |---|---|---|
-| `resources.backend.limits.{cpu,memory}` | `1000m`, `1Gi` | Backend limits. Plugins load in-process, and an install or update adds its artefact on top of what is already resident, so leave headroom above steady-state use. |
+| `resources.backend.limits.{cpu,memory}` | `1000m`, `1Gi` | Backend limits, shared with the pool process. |
 | `resources.backend.requests.{cpu,memory}` | `250m`, `512Mi` | Backend requests. |
 | `resources.frontend.limits.{cpu,memory}` | `500m`, `256Mi` | Frontend limits. |
 | `resources.frontend.requests.{cpu,memory}` | `100m`, `128Mi` | Frontend requests. |

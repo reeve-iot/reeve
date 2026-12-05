@@ -208,7 +208,7 @@ public sealed class TypelessMatcherTests
             new Dictionary<string, string> { ["oui"] = "AABBCC" });
         var factory = new StubFactory([matcher]);
 
-        PluginManifestValidator.Validate(factory).Should().BeEmpty();
+        Reeve.Infrastructure.Tests.Plugins.FactoryValidation.Validate(factory).Should().BeEmpty();
     }
 
     [Fact]
@@ -217,7 +217,7 @@ public sealed class TypelessMatcherTests
         var matcher = new PluginDiscoveryMatcher(Type: null, new Dictionary<string, string>());
         var factory = new StubFactory([matcher]);
 
-        PluginManifestValidator.Validate(factory)
+        Reeve.Infrastructure.Tests.Plugins.FactoryValidation.Validate(factory)
             .Should().ContainSingle(e => e.Contains("discoveryMatchers[0]") && e.Contains("criteria"));
     }
 
@@ -228,7 +228,7 @@ public sealed class TypelessMatcherTests
             new Dictionary<string, string> { ["oid"] = "1.3.6.1" });
         var factory = new StubFactory([matcher]);
 
-        PluginManifestValidator.Validate(factory)
+        Reeve.Infrastructure.Tests.Plugins.FactoryValidation.Validate(factory)
             .Should().ContainSingle(e => e.Contains("discoveryMatchers[0]") && e.Contains("snmp"));
     }
 

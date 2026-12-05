@@ -77,7 +77,7 @@ public sealed class WorkflowBlockRegistryGenerationTests
             var registry = Empty();
             var pluginRegistry = new PluginRegistry(
                 new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase),
-                new DiscoveryMatcherIndex(new List<DiscoveryMatcher>()), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+                new DiscoveryMatcherIndex(new List<DiscoveryMatcher>()));
             var triggerRegistry = new TriggerPluginRegistry([], []);
             var options = Options.Create(new PluginsOptions { PluginsDirectory = root });
             var activator = new WasmBootRegistrationActivator(
@@ -208,7 +208,7 @@ public sealed class WorkflowBlockRegistryGenerationTests
             var registry = Empty();
             var pluginRegistry = new PluginRegistry(
                 new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase),
-                new DiscoveryMatcherIndex(new List<DiscoveryMatcher>()), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+                new DiscoveryMatcherIndex(new List<DiscoveryMatcher>()));
             var triggerRegistry = new TriggerPluginRegistry([], []);
             var options = Options.Create(new PluginsOptions { PluginsDirectory = root });
             var activator = new WasmBootRegistrationActivator(

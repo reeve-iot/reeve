@@ -131,7 +131,7 @@ public sealed class PluginHostedServiceCancellationTests
             .Returns(call => ensure(call.Arg<CancellationToken>()));
         var pluginsOptions = Options.Create(new PluginsOptions { PluginsDirectory = root });
         var pluginRegistry = new PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(),
-            new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new DiscoveryMatcherIndex([]));
         var wasm = new WasmBootRegistrationActivator(Substitute.For<IWasmRegistrar>(), pluginRegistry, pluginsOptions,
             new RecordingLogger<WasmBootRegistrationActivator>(levels), scopes, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
         var startup = new PluginStartupState();
@@ -204,7 +204,7 @@ public sealed class PluginHostedServiceCancellationTests
             registrar.RegisterOrReplaceAsync(Arg.Any<InstalledPluginManifest>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
                 .Returns(call => CancelWasmRegistration(cancellation, call.Arg<CancellationToken>()));
             var pluginRegistry = new PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(),
-                new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+                new DiscoveryMatcherIndex([]));
             var wasm = new WasmBootRegistrationActivator(registrar, pluginRegistry, pluginsOptions, new RecordingLogger<WasmBootRegistrationActivator>(levels), scopes, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
             var artifactReconciler = new PluginArtifactBootReconciler(scopes, Substitute.For<IPluginArtifactRePull>(),
                 new RecordingLogger<PluginArtifactBootReconciler>(levels));
@@ -294,7 +294,7 @@ public sealed class PluginHostedServiceCancellationTests
         var pluginOptions = Options.Create(new PluginsOptions { PluginsDirectory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")) });
         var pluginRegistry = new PluginRegistry(
             new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(),
-            new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new DiscoveryMatcherIndex([]));
         var registrar = Substitute.For<IWasmRegistrar>();
         var wasm = new WasmBootRegistrationActivator(registrar, pluginRegistry, pluginOptions, Microsoft.Extensions.Logging.Abstractions.NullLogger<WasmBootRegistrationActivator>.Instance, scopes, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
         var logger = new RecordingLogger<PluginHostedService>();

@@ -49,7 +49,7 @@ public sealed class SystemAlertBusSlotSwapTests
     public async Task An_update_swaps_the_slot_in_place_and_the_next_alert_reaches_the_new_subscriber()
     {
         var recorder = Recorder.Current;
-        var bus = Bus(Entry<FirstSubscriber>(Owner), Entry<SecondSubscriber>(Bystander));
+        var bus = await BusAsync(Entry<FirstSubscriber>(Owner), Entry<SecondSubscriber>(Bystander));
         await bus.PublishAsync(Alert("before"));
 
         var replacement = await bus.ReplaceOwnedAsync(Owner, [Entry<FirstSubscriber>(Owner)], RegistryCommits.Immediate, CancellationToken.None);
@@ -67,7 +67,7 @@ public sealed class SystemAlertBusSlotSwapTests
     public async Task The_replaced_facade_stays_alive_until_the_delivery_in_progress_ends()
     {
         var recorder = Recorder.Current;
-        var bus = Bus(Entry<FirstSubscriber>(Owner));
+        var bus = await BusAsync(Entry<FirstSubscriber>(Owner));
         await bus.PublishAsync(Alert("warm-up"));
         var held = recorder.HoldNext();
         var inFlight = bus.PublishAsync(Alert("in-flight"));
@@ -89,7 +89,7 @@ public sealed class SystemAlertBusSlotSwapTests
     public async Task A_type_the_new_version_adds_gets_a_slot_and_a_dropped_type_is_withdrawn()
     {
         var recorder = Recorder.Current;
-        var bus = Bus(Entry<FirstSubscriber>(Owner));
+        var bus = await BusAsync(Entry<FirstSubscriber>(Owner));
         await bus.PublishAsync(Alert("before"));
 
         var replacement = await bus.ReplaceOwnedAsync(Owner, [Entry<SecondSubscriber>(Owner)], RegistryCommits.Immediate, CancellationToken.None);
@@ -106,7 +106,7 @@ public sealed class SystemAlertBusSlotSwapTests
     public async Task A_first_install_adds_slots_for_its_types()
     {
         var recorder = Recorder.Current;
-        var bus = Bus(Entry<SecondSubscriber>(Bystander));
+        var bus = await BusAsync(Entry<SecondSubscriber>(Bystander));
         bus.HoldsSlotsOf(Owner).Should().BeFalse();
 
         await bus.ReplaceOwnedAsync(Owner, [Entry<FirstSubscriber>(Owner)], RegistryCommits.Immediate, CancellationToken.None);
@@ -123,7 +123,7 @@ public sealed class SystemAlertBusSlotSwapTests
     public async Task A_new_subscriber_that_cannot_be_built_or_activated_leaves_the_old_one_and_names_the_reason(bool activationThrows)
     {
         var recorder = Recorder.Current;
-        var bus = Bus(Entry<FirstSubscriber>(Owner));
+        var bus = await BusAsync(Entry<FirstSubscriber>(Owner));
         await bus.PublishAsync(Alert("before"));
         if (activationThrows)
             recorder.ThrowOnNextConstruction = true;
@@ -144,7 +144,7 @@ public sealed class SystemAlertBusSlotSwapTests
     public async Task A_superseded_commit_swaps_nothing_and_disposes_what_it_built()
     {
         var recorder = Recorder.Current;
-        var bus = Bus(Entry<FirstSubscriber>(Owner));
+        var bus = await BusAsync(Entry<FirstSubscriber>(Owner));
         await bus.PublishAsync(Alert("before"));
 
         var replacement = await bus.ReplaceOwnedAsync(Owner, [Entry<SecondSubscriber>(Owner)], _ => false, CancellationToken.None);
@@ -162,7 +162,7 @@ public sealed class SystemAlertBusSlotSwapTests
     {
         var recorder = Recorder.Current;
         var guard = new RefusingArmGuard();
-        var bus = Bus(guard, Entry<FirstSubscriber>(Owner));
+        var bus = await BusAsync(guard, Entry<FirstSubscriber>(Owner));
         await bus.PublishAsync(Alert("before"));
         guard.Refusals = 1;
 
@@ -178,7 +178,7 @@ public sealed class SystemAlertBusSlotSwapTests
     public async Task An_uninstall_withdraws_the_slots_and_disposes_their_facades_after_the_delivery_in_progress_ends()
     {
         var recorder = Recorder.Current;
-        var bus = Bus(Entry<FirstSubscriber>(Owner), Entry<SecondSubscriber>(Bystander));
+        var bus = await BusAsync(Entry<FirstSubscriber>(Owner), Entry<SecondSubscriber>(Bystander));
         await bus.PublishAsync(Alert("warm-up"));
         var held = recorder.HoldNext();
         var inFlight = bus.PublishAsync(Alert("in-flight"));
@@ -204,7 +204,7 @@ public sealed class SystemAlertBusSlotSwapTests
     {
         var recorder = Recorder.Current;
         var time = new FakeTimeProvider();
-        var bus = Bus(null, time, Entry<FirstSubscriber>(Owner));
+        var bus = await BusAsync(null, time, Entry<FirstSubscriber>(Owner));
         await bus.PublishAsync(Alert("warm-up"));
         var held = recorder.HoldNext();
         _ = bus.PublishAsync(Alert("hung"));
@@ -221,25 +221,11 @@ public sealed class SystemAlertBusSlotSwapTests
     }
 
     [Fact]
-    public async Task An_uninstall_before_the_first_alert_builds_no_slot_for_the_type()
-    {
-        var recorder = Recorder.Current;
-        var bus = Bus(Entry<FirstSubscriber>(Owner), Entry<SecondSubscriber>(Bystander));
-
-        var withdrawal = await bus.WithdrawOwnedAsync(Owner);
-        await bus.PublishAsync(Alert("first"));
-
-        withdrawal.Withdrawn.Should().Be(0);
-        recorder.AlertsOf<FirstSubscriber>().Should().BeEmpty();
-        recorder.AlertsOf<SecondSubscriber>().Should().Equal(["first"]);
-    }
-
-    [Fact]
     public async Task A_permission_rebuild_still_applies_after_a_slot_before_it_is_withdrawn()
     {
         _grantedFacades = true;
         var recorder = Recorder.Current;
-        var bus = Bus(Entry<FirstSubscriber>(Owner), Entry<SecondSubscriber>(Bystander));
+        var bus = await BusAsync(Entry<FirstSubscriber>(Owner), Entry<SecondSubscriber>(Bystander));
         await bus.PublishAsync(Alert("before"));
         var seen = bus.SubscriberGrants().Single(grant => grant.Grant.PluginTypeId == Bystander);
 
@@ -258,7 +244,7 @@ public sealed class SystemAlertBusSlotSwapTests
     {
         _grantedFacades = true;
         var recorder = Recorder.Current;
-        var bus = Bus(Entry<FirstSubscriber>(Owner), Entry<SecondSubscriber>(Bystander));
+        var bus = await BusAsync(Entry<FirstSubscriber>(Owner), Entry<SecondSubscriber>(Bystander));
         await bus.PublishAsync(Alert("before"));
         var seen = bus.SubscriberGrants().Single(grant => grant.Grant.PluginTypeId == Owner);
         var builtBefore = _facades.Count;
@@ -279,7 +265,7 @@ public sealed class SystemAlertBusSlotSwapTests
         _grantedFacades = true;
         var recorder = Recorder.Current;
         var time = new FakeTimeProvider();
-        var bus = Bus(null, time, Entry<FirstSubscriber>(Owner));
+        var bus = await BusAsync(null, time, Entry<FirstSubscriber>(Owner));
         await bus.PublishAsync(Alert("warm-up"));
         var seen = bus.SubscriberGrants().Single();
         var held = recorder.HoldNext();
@@ -303,7 +289,7 @@ public sealed class SystemAlertBusSlotSwapTests
     public async Task A_container_that_owns_the_bus_releases_the_armed_facades_when_disposed_synchronously()
     {
         var recorder = Recorder.Current;
-        var bus = Bus(Entry<FirstSubscriber>(Owner));
+        var bus = await BusAsync(Entry<FirstSubscriber>(Owner));
         await bus.PublishAsync(Alert("armed"));
         var services = new ServiceCollection();
         services.AddSingleton(_ => bus);
@@ -341,15 +327,15 @@ public sealed class SystemAlertBusSlotSwapTests
     }
 
     private static PluginAlertSubscriberType Entry<T>(string owner) where T : ISystemAlertSubscriber =>
-        new(typeof(T), owner, PluginManifestPermissions.Empty);
+        InProcessAlertSubscribers.Entry(typeof(T), owner);
 
-    private SystemAlertBus Bus(params PluginAlertSubscriberType[] entries) =>
-        Bus(null, TimeProvider.System, entries);
+    private Task<SystemAlertBus> BusAsync(params PluginAlertSubscriberType[] entries) =>
+        BusAsync(null, TimeProvider.System, entries);
 
-    private SystemAlertBus Bus(IPluginGenerationGuard? guard, params PluginAlertSubscriberType[] entries) =>
-        Bus(guard, TimeProvider.System, entries);
+    private Task<SystemAlertBus> BusAsync(IPluginGenerationGuard? guard, params PluginAlertSubscriberType[] entries) =>
+        BusAsync(guard, TimeProvider.System, entries);
 
-    private SystemAlertBus Bus(
+    private async Task<SystemAlertBus> BusAsync(
         IPluginGenerationGuard? guard, TimeProvider time, params PluginAlertSubscriberType[] entries)
     {
         var systemUsers = Substitute.For<IPluginSystemUserResolver>();
@@ -363,8 +349,10 @@ public sealed class SystemAlertBusSlotSwapTests
         services.AddSingleton(systemUsers);
         if (guard is not null)
             services.AddSingleton(guard);
-        IReadOnlyList<PluginAlertSubscriberType> loadResult = entries;
-        return new SystemAlertBus([], NullLogger<SystemAlertBus>.Instance, loadResult, services.BuildServiceProvider(), time);
+        var provider = services.BuildServiceProvider();
+        var bus = new SystemAlertBus([], NullLogger<SystemAlertBus>.Instance, provider, time, new InProcessAlertSubscribers(provider));
+        await InProcessAlertSubscribers.SeedAsync(bus, entries);
+        return bus;
     }
 
     private static RepairsIssueRaisedEvent Alert(string code) => new(

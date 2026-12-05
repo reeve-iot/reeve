@@ -16,59 +16,6 @@ namespace Reeve.Infrastructure.Tests.Plugins;
 public sealed class PluginInstanceManagerTests
 {
     [Fact]
-    public void PluginLoadContext_with_empty_path_does_not_load_assembly()
-    {
-        var context = new PluginLoadContext("", "test-context");
-        var loadedAssemblies = context.Assemblies;
-
-        loadedAssemblies.Should().BeEmpty("Empty-path ALC should not have loaded any assemblies");
-
-        context.Unload();
-    }
-
-    [Fact]
-    public void PluginLoadContext_with_valid_path_can_be_unloaded()
-    {
-        var testAssemblyPath = typeof(IPluginFactory).Assembly.Location;
-        var context = new PluginLoadContext(testAssemblyPath, "test-unload");
-
-        var ex = Record.Exception(() => context.Unload());
-
-        ex.Should().BeNull("Unload with valid assembly path should not throw");
-    }
-
-    [Fact]
-    public void Empty_PluginLoadContext_unload_completes_without_error()
-    {
-        var context = new PluginLoadContext("", "test-empty-unload");
-
-        var ex = Record.Exception(() => context.Unload());
-
-        ex.Should().BeNull("Unload on empty ALC should not throw");
-    }
-
-    [Fact]
-    public void PluginLoadContext_is_collectible()
-    {
-        var context = new PluginLoadContext("", "test-collectible");
-        context.IsCollectible.Should().BeTrue("PluginLoadContext should be created as collectible");
-
-        context.Unload();
-    }
-
-    [Fact]
-    public void PluginLoadContext_is_collected_after_unload()
-    {
-        var weakRef = CreateAndUnloadContext();
-
-        GC.Collect();
-        GC.WaitForPendingFinalizers();
-        GC.Collect();
-
-        weakRef.IsAlive.Should().BeFalse("PluginLoadContext should be garbage-collected after unload");
-    }
-
-    [Fact]
     public void GetHealth_returns_faulted_with_message_when_instance_failed_to_start()
     {
         var manager = CreateMinimalManager();
@@ -228,7 +175,7 @@ public sealed class PluginInstanceManagerTests
             factories: new Dictionary<string, IPluginFactory>(),
             matcherIndex: new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex(
                 Array.Empty<Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcher>()),
-            instancelessPluginTypeIds: new HashSet<string>(instancelessPluginTypeIds, StringComparer.OrdinalIgnoreCase), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            instancelessPluginTypeIds: new HashSet<string>(instancelessPluginTypeIds, StringComparer.OrdinalIgnoreCase));
         return registry;
     }
 
@@ -261,15 +208,6 @@ public sealed class PluginInstanceManagerTests
 
         var dict = (ConcurrentDictionary<Guid, (string, string)>)field.GetValue(manager)!;
         dict[instanceId] = (pluginTypeId, errorMessage);
-    }
-
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    private static WeakReference CreateAndUnloadContext()
-    {
-        var ctx = new PluginLoadContext("", "test-gc");
-        var weakRef = new WeakReference(ctx, trackResurrection: false);
-        ctx.Unload();
-        return weakRef;
     }
 
     [Fact]
@@ -538,35 +476,5 @@ public sealed class PluginInstanceManagerTests
         needingRecovery.Should().BeEmpty(
             "the code-owned 'system' type is instanceless (no runnable factory) and must never be selected "
             + "for recovery — otherwise every sweep logs a spurious 'Plugin type system is not loaded' ERROR");
-    }
-
-    [Fact]
-    public void Two_plugins_loaded_in_separate_ALCs_can_use_different_versions_of_dependencies()
-    {
-        var baseDir = AppContext.BaseDirectory;
-#if DEBUG
-        var config = "Debug";
-#else
-        var config = "Release";
-#endif
-        var plugin1Path = Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "Fixtures", "PluginWithJson12", "bin", config, TestBuildOutput.FixtureTargetFramework, "PluginWithJson12.dll"));
-        var plugin2Path = Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "Fixtures", "PluginWithJson13", "bin", config, TestBuildOutput.FixtureTargetFramework, "PluginWithJson13.dll"));
-
-        var ctx1 = new PluginLoadContext(plugin1Path, "plugin-v1");
-        var ctx2 = new PluginLoadContext(plugin2Path, "plugin-v2");
-
-        var asm1 = ctx1.LoadFromAssemblyName(new System.Reflection.AssemblyName("Newtonsoft.Json"));
-        var asm2 = ctx2.LoadFromAssemblyName(new System.Reflection.AssemblyName("Newtonsoft.Json"));
-
-        asm1.Should().NotBeSameAs(asm2, "each ALC must produce a distinct Assembly instance for its own dependency");
-
-        asm1.GetName().Version.Should().NotBeNull();
-        asm2.GetName().Version.Should().NotBeNull();
-
-        asm1.GetName().Version!.Major.Should().Be(12);
-        asm2.GetName().Version!.Major.Should().Be(13);
-
-        ctx1.Unload();
-        ctx2.Unload();
     }
 }

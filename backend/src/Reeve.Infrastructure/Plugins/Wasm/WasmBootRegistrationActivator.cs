@@ -112,7 +112,7 @@ internal sealed class WasmBootRegistrationActivator(
         if (pluginTypeIds.Count == 0)
             return 0;
 
-        Dictionary<string, PluginLoader.InstalledPin> pins;
+        Dictionary<string, InstalledPluginFiles.InstalledPin> pins;
         try
         {
             pins = ReadPins();
@@ -191,13 +191,13 @@ internal sealed class WasmBootRegistrationActivator(
         return registered;
     }
 
-    private Dictionary<string, PluginLoader.InstalledPin> ReadPins()
+    private Dictionary<string, InstalledPluginFiles.InstalledPin> ReadPins()
     {
         try
         {
             using var scope = scopeFactory.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            return PluginLoader.LoadInstalledPinsByTypeId(db);
+            return InstalledPluginFiles.LoadInstalledPinsByTypeId(db);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

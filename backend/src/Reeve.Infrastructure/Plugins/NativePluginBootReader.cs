@@ -13,13 +13,13 @@ internal static class NativePluginBootReader
 
     public static NativePluginBoot Read(
         PluginsOptions options,
-        PluginLoader loader,
+        InstalledPluginFiles installedPluginFiles,
         NativePluginCatalogue catalogue,
         PooledPluginFactories factories,
         NativeBootLedger ledger,
         ILogger logger)
     {
-        var roots = PluginLoader.ExistingRoots(PluginRepositoryService.ResolveLoadRoots(options));
+        var roots = InstalledPluginFiles.ExistingRoots(PluginRepositoryService.ResolveLoadRoots(options));
         if (roots.Count == 0)
         {
             logger.LogInformation("No existing plugin root. No plugins will be registered.");
@@ -31,7 +31,7 @@ internal static class NativePluginBootReader
                 []);
         }
 
-        var pins = loader.ReadInstalledPinsByTypeId();
+        var pins = installedPluginFiles.ReadInstalledPinsByTypeId();
         var inputs = CatalogueInputs(pins);
         var scan = catalogue.Scan(inputs.Versions, inputs.Installations);
         var registered = new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase);
@@ -82,17 +82,17 @@ internal static class NativePluginBootReader
                 continue;
             }
 
-            ledger.RecordOccurrence(typeId, refusal.OccurrenceVersion, $"{refusal.Code}: {refusal.Problem}");
+            ledger.RecordOccurrence(typeId, refusal.OccurrenceVersion, NativePluginRefusals.Occurrence(refusal.Code, refusal.Problem));
             if (!refusal.Audited)
             {
-                loader.AuditLoadFireAndForget("plugin.load.rejected", typeId, new { pluginTypeId = typeId, reason = refusal.Code });
+                installedPluginFiles.AuditLoadFireAndForget("plugin.load.rejected", typeId, new { pluginTypeId = typeId, reason = refusal.Code });
             }
         }
 
         return new NativePluginBoot(registered, new DiscoveryMatcherIndex(matchers), instanceless, owners, refusals);
     }
 
-    internal static NativeCatalogueInputs CatalogueInputs(IReadOnlyDictionary<string, PluginLoader.InstalledPin> pins) => new(
+    internal static NativeCatalogueInputs CatalogueInputs(IReadOnlyDictionary<string, InstalledPluginFiles.InstalledPin> pins) => new(
         pins.ToDictionary(pin => pin.Key, pin => (string?)pin.Value.Version, StringComparer.OrdinalIgnoreCase),
         pins.ToDictionary(pin => pin.Key, pin => pin.Value.InstallationId, StringComparer.OrdinalIgnoreCase));
 

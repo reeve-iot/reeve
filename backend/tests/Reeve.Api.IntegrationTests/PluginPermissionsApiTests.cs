@@ -22,8 +22,6 @@ public sealed class PluginPermissionsApiTests : IDisposable
     private readonly Guid defaultUserId = TestAuthHandler.UserId;
     private readonly string defaultUserName = TestAuthHandler.UserName;
 
-    private const string FixtureDllAssetName = "HelloWorldPlugin.dll";
-
     private readonly string fixturePluginTypeId = $"permissions-hello-world-{Guid.NewGuid():N}";
 
     public PluginPermissionsApiTests(ReeveApiFactory factory)
@@ -47,7 +45,7 @@ public sealed class PluginPermissionsApiTests : IDisposable
     private async Task<(Guid RepoId, string Version, byte[] DllBytes)> SeedRepoWithPermissionManifestAsync(
         string[] permissions, string[]? deviceTypes = null, string[]? requiredCodes = null)
     {
-        var dllPath = Path.Combine(AppContext.BaseDirectory, "Resources", "PluginRepository", FixtureDllAssetName);
+        var dllPath = HelloWorldManifest.DllPath;
         var dllBytes = await File.ReadAllBytesAsync(dllPath);
         var sha = Convert.ToHexString(SHA256.HashData(dllBytes)).ToLowerInvariant();
 
@@ -60,7 +58,7 @@ public sealed class PluginPermissionsApiTests : IDisposable
             pluginTypeId = fixturePluginTypeId,
             version,
             displayName = "Hello World Plugin",
-            dllAssetName = FixtureDllAssetName,
+            dllAssetName = HelloWorldManifest.DllAssetName,
             sha256 = sha,
             permissions = permissions.Select(p => required.Contains(p)
                 ? (object)new { code = p, required = true }
@@ -78,7 +76,7 @@ public sealed class PluginPermissionsApiTests : IDisposable
             TestAuthHandler.UserId, clock.UtcNow, null));
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
             Guid.NewGuid(), repoId, version, clock.UtcNow, manifest,
-            "https://github.com/octocat/perm-plugin/releases/download/v1.0.0/HelloWorldPlugin.dll",
+            $"https://github.com/octocat/perm-plugin/releases/download/v1.0.0/{HelloWorldManifest.DllAssetName}",
             sha, isYanked: false, clock.UtcNow));
         await db.SaveChangesAsync();
         return (repoId, version, dllBytes);
@@ -203,13 +201,13 @@ public sealed class PluginPermissionsApiTests : IDisposable
             var manifestV2 = JsonSerializer.Serialize(new
             {
                 pluginTypeId = fixturePluginTypeId, version = "2.0.0", displayName = "Hello World Plugin",
-                dllAssetName = FixtureDllAssetName, sha256 = sha,
+                dllAssetName = HelloWorldManifest.DllAssetName, sha256 = sha,
                 permissions = new[] { PluginPermissions.DevicesRead },
                 declared = HelloWorldManifest.Section(),
             });
             db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
                 Guid.NewGuid(), repoId, "2.0.0", clock.UtcNow, manifestV2,
-                "https://github.com/octocat/perm-plugin/releases/download/v2.0.0/HelloWorldPlugin.dll",
+                $"https://github.com/octocat/perm-plugin/releases/download/v2.0.0/{HelloWorldManifest.DllAssetName}",
                 sha, isYanked: false, clock.UtcNow));
             await db.SaveChangesAsync();
         }
@@ -250,11 +248,11 @@ public sealed class PluginPermissionsApiTests : IDisposable
                 JsonSerializer.Serialize(new
                 {
                     pluginTypeId = fixturePluginTypeId, version = "2.0.0", displayName = "Hello World Plugin",
-                    dllAssetName = FixtureDllAssetName, sha256 = sha,
+                    dllAssetName = HelloWorldManifest.DllAssetName, sha256 = sha,
                     permissions = new[] { PluginPermissions.DevicesRead, PluginPermissions.ScenesControl },
                     declared = HelloWorldManifest.Section(),
                 }),
-                "https://github.com/octocat/perm-plugin/releases/download/v2.0.0/HelloWorldPlugin.dll",
+                $"https://github.com/octocat/perm-plugin/releases/download/v2.0.0/{HelloWorldManifest.DllAssetName}",
                 sha, isYanked: false, clock.UtcNow));
             await db.SaveChangesAsync();
         }

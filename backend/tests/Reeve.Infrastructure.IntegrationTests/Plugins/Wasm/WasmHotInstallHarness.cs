@@ -9,7 +9,6 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
-using Reeve.Application.Plugins.Validation;
 using Reeve.Application.Telemetry;
 using Reeve.Application.Versioning;
 using Reeve.Domain.Entities;
@@ -97,7 +96,7 @@ internal sealed class WasmHotInstallHarness : IDisposable
         var pluginRegistry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase),
             new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex(
-                new List<Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcher>()), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+                new List<Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcher>()));
         var reloader = TestTriggerSync.Reloader();
         var runtimeRecords = Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(pluginRegistry);
 
@@ -146,7 +145,6 @@ internal sealed class WasmHotInstallHarness : IDisposable
             systemClock,
             NullLogger<PluginInstanceManager>.Instance,
             new DomainMetrics(new DummyMeterFactory()),
-            Substitute.For<IPluginPreflightValidator>(),
             Substitute.For<ICompatibilityEnforcer>(),
             instanceRows: new TablePluginInstanceRowStore(scopeFactory),
             TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), generationGuard: PermissivePluginGenerationGuard.Instance, runtimeRecords: runtimeRecords,

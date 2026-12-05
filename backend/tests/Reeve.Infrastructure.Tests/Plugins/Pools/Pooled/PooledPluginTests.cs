@@ -17,7 +17,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Plugins.Validation;
 using Reeve.Application.Telemetry;
 using Reeve.Application.Versioning;
 using Reeve.Infrastructure.Cluster;
@@ -783,9 +782,7 @@ public sealed class PooledPluginTests
         return new PluginInstanceManager(
             new PluginRegistry(
                 new Dictionary<string, IPluginFactory>(),
-                new DiscoveryMatcherIndex([]),
-                timeProvider: TimeProvider.System,
-                bootOnlyPartContexts: new Dictionary<string, AssemblyLoadContext>()),
+                new DiscoveryMatcherIndex([])),
             Options.Create(new PluginsOptions()),
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
@@ -798,7 +795,6 @@ public sealed class PooledPluginTests
             Substitute.For<ISystemClock>(),
             NullLogger<PluginInstanceManager>.Instance,
             new DomainMetrics(new MeterFactory()),
-            Substitute.For<IPluginPreflightValidator>(),
             Substitute.For<ICompatibilityEnforcer>(),
             instanceRows: new TablePluginInstanceRowStore(scopeFactory),
             timeProvider: TimeProvider.System,

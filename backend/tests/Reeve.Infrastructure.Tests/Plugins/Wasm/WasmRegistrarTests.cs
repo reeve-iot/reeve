@@ -79,9 +79,7 @@ public sealed class WasmRegistrarTests
     private static PluginRegistry EmptyPluginRegistry() =>
         new(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase),
-            new DiscoveryMatcherIndex(new List<DiscoveryMatcher>()),
-            timeProvider: TimeProvider.System,
-            bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new DiscoveryMatcherIndex(new List<DiscoveryMatcher>()));
 
     private static WorkflowBlockRegistry EmptyBlockRegistry() =>
         new(Array.Empty<IWorkflowBlockFactory>(), Array.Empty<IWorkflowBlockRegistration>());
@@ -450,7 +448,7 @@ public sealed class WasmRegistrarTests
         var nativeFactory = new FakeNativeFactory("shared-id");
         var pluginRegistry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { ["shared-id"] = nativeFactory },
-            new DiscoveryMatcherIndex(new List<DiscoveryMatcher>()), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new DiscoveryMatcherIndex(new List<DiscoveryMatcher>()));
 
         var dir = CreateWasmInstall("shared-id", "notify.wasm", "[\"http.outbound\"]");
         var runtime = Substitute.For<IWasmRuntime>();

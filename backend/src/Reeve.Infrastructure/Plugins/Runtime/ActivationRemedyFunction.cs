@@ -17,7 +17,7 @@ public enum ActivationLane
 public static class ActivationRemedyFunction
 {
     public static (ActivationRemedy Remedy, string? Reason) Classify(
-        ActivationOutcome outcome, ActivationLane lane, bool bootOnlyPartsPending, BootOnlyPartKinds pendingBootOnlyParts = BootOnlyPartKinds.None)
+        ActivationOutcome outcome, ActivationLane lane, string? partsAfterRestart)
     {
         foreach (var call in outcome.Calls)
         {
@@ -25,13 +25,6 @@ public static class ActivationRemedyFunction
                 && Reeve.Application.Versioning.PluginEntry.Refused.IsCuredByHostUpgrade(failed.Reason))
             {
                 return (ActivationRemedy.UpgradeHost, failed.Reason);
-            }
-            if (call.Result is CallResult.Failed failedFloor
-                && PluginInstanceManager.PreflightDetailsOf(
-                    failedFloor, Reeve.Application.Plugins.Validation.PreflightValidationFailure.Codes.MinBackendVersionFail)
-                is { } floor)
-            {
-                return (ActivationRemedy.UpgradeHost, floor);
             }
         }
 
@@ -48,9 +41,9 @@ public static class ActivationRemedyFunction
             return (ActivationRemedy.None, null);
         }
 
-        if (outcome.Verdict == ActivationVerdict.Succeeded && bootOnlyPartsPending)
+        if (outcome.Verdict == ActivationVerdict.Succeeded && partsAfterRestart is { Length: > 0 })
         {
-            return (ActivationRemedy.Restart, BootOnlyPartsReason(outcome.TargetVersion, pendingBootOnlyParts));
+            return (ActivationRemedy.Restart, $"Version {outcome.TargetVersion} is registered, but some of its parts load only after a restart. ({partsAfterRestart})");
         }
 
         if (outcome.Verdict == ActivationVerdict.Succeeded)
@@ -59,23 +52,6 @@ public static class ActivationRemedyFunction
         }
 
         return (ActivationRemedy.Restart, outcome.Reason ?? "the activation did not run");
-    }
-
-    public static string BootOnlyPartsReason(string version, BootOnlyPartKinds kinds = BootOnlyPartKinds.None)
-    {
-        var names = new List<string>();
-        if (kinds.HasFlag(BootOnlyPartKinds.WorkflowBlocks))
-            names.Add("workflow blocks");
-        if (kinds.HasFlag(BootOnlyPartKinds.Triggers))
-            names.Add("triggers");
-        if (kinds.HasFlag(BootOnlyPartKinds.AlertSubscribers))
-            names.Add("alert subscribers");
-
-        if (names.Count == 0)
-            return $"Version {version} is registered, but the parts loaded at boot stay until the service restarts.";
-
-        var list = names.Count == 1 ? names[0] : string.Join(", ", names.Take(names.Count - 1)) + " and " + names[^1];
-        return $"Version {version} is registered, but its {list} load only when the service restarts.";
     }
 
     private static bool FailedOnlyInTheVersionsOwnStarts(ActivationOutcome outcome)

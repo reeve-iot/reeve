@@ -54,8 +54,6 @@ internal readonly record struct NativeHotLoadResult(Runtime.ActivationRemedy Rem
 
 internal sealed record NativeActivationTail(
     Runtime.ActivationCall? Registration,
-    bool BootOnlyPartsPending,
-    Runtime.BootOnlyPartKinds PendingBootOnlyParts,
     Runtime.BlockSwapOutcome? Blocks = null,
     Runtime.AlertSubscriberSwapOutcome? AlertSubscribers = null)
 {
@@ -67,11 +65,12 @@ internal sealed record NativeActivationTail(
             [prepared.Call, .. loads], RegistryCommits.Immediate, cancellationToken: cancellationToken).ConfigureAwait(false);
         return new(
             completed.Call,
-            completed.BootOnlyPartsPending,
-            completed.PendingBootOnlyPartKinds,
             completed.BlocksOutcome,
             completed.AlertSubscribersOutcome);
     }
+
+    public string? PartsAfterRestart =>
+        AlertSubscribers is { Result: Runtime.PartSwapResult.AfterRestart } ? string.Join("; ", PartsLeftBehind()) : null;
 
     public IEnumerable<string> PartsLeftBehind()
     {
@@ -170,7 +169,7 @@ public sealed partial class PluginRepositoryService(
         var outcome = activation?.Outcome
             ?? Runtime.ActivationOutcome.Ran(
                 targetVersion, [], hostFailure ?? "the hot installer returned no outcome", stopping);
-        var (remedy, reason) = Runtime.ActivationRemedyFunction.Classify(outcome, Runtime.ActivationLane.Wasm, bootOnlyPartsPending: false);
+        var (remedy, reason) = Runtime.ActivationRemedyFunction.Classify(outcome, Runtime.ActivationLane.Wasm, partsAfterRestart: null);
         if (remedy != Runtime.ActivationRemedy.None)
         {
             logger.LogWarning(
@@ -1598,15 +1597,13 @@ public sealed partial class PluginRepositoryService(
         ILogger logger,
         CancellationToken cancellationToken,
         bool inSafeMode = false,
-        bool stopping = false,
-        bool bootOnlyPartsPending = false,
-        Runtime.BootOnlyPartKinds pendingBootOnlyParts = Runtime.BootOnlyPartKinds.None)
+        bool stopping = false)
     {
         var load = await LoadNativeInstanceAsync(
             pluginInstanceManager, instanceId, isEnabled, targetVersion, registration, logger, cancellationToken, inSafeMode);
         return ClassifyNativeInstance(
             pluginInstanceManager, instanceId, targetVersion, load,
-            new NativeActivationTail(registration, bootOnlyPartsPending, pendingBootOnlyParts), logger, stopping);
+            new NativeActivationTail(registration), logger, stopping);
     }
 
     private static async Task<Runtime.ActivationCall?> LoadNativeInstanceAsync(
@@ -1652,10 +1649,7 @@ public sealed partial class PluginRepositoryService(
         Runtime.ActivationCall[] calls = [.. new[] { tail.Registration, load }.OfType<Runtime.ActivationCall>()];
         var outcome = Runtime.ActivationOutcome.Ran(targetVersion, calls, hostFailure: null, stopping);
         var (remedy, reason) = Runtime.ActivationRemedyFunction.Classify(
-            outcome, Runtime.ActivationLane.Native, tail.BootOnlyPartsPending, tail.PendingBootOnlyParts);
-        if (remedy == Runtime.ActivationRemedy.Restart && outcome.Verdict == Runtime.ActivationVerdict.Succeeded
-            && string.Join("; ", tail.PartsLeftBehind()) is { Length: > 0 } leftBehind)
-            reason = $"{reason} ({leftBehind})";
+            outcome, Runtime.ActivationLane.Native, tail.PartsAfterRestart);
 
         var loggedInstance = instanceId?.ToString() ?? "(no instance)";
         if (remedy == Runtime.ActivationRemedy.UpgradeHost)
@@ -1721,8 +1715,6 @@ public sealed partial class PluginRepositoryService(
         CancellationToken cancellationToken,
         bool inSafeMode = false,
         bool stopping = false,
-        bool bootOnlyPartsPending = false,
-        Runtime.BootOnlyPartKinds pendingBootOnlyParts = Runtime.BootOnlyPartKinds.None,
         Func<IReadOnlyList<Runtime.ActivationCall>, Task<NativeActivationTail>>? afterLoads = null)
     {
         var running = pluginInstanceManager.GetRunningInstanceIds(pluginTypeId).ToHashSet();
@@ -1738,7 +1730,7 @@ public sealed partial class PluginRepositoryService(
         }
 
         var tail = afterLoads is null
-            ? new NativeActivationTail(registration, bootOnlyPartsPending, pendingBootOnlyParts)
+            ? new NativeActivationTail(registration)
             : await afterLoads([.. loads.Select(load => load.Load).OfType<Runtime.ActivationCall>()]);
         if (instances.Length == 0)
             return ClassifyNativeInstance(pluginInstanceManager, null, targetVersion, null, tail, logger, stopping);
@@ -2286,7 +2278,7 @@ public sealed partial class PluginRepositoryService(
             Reeve.Application.Versioning.PluginEntryResolver.ReadRelease(manifestJson).Compatibility, out var reason);
         return decision == Reeve.Application.Versioning.CompatibilityDecision.Blocked
             || (unattended && decision == Reeve.Application.Versioning.CompatibilityDecision.Warned)
-            ? ("incompatible_host_version", $"Plugin '{pluginTypeId}' v{version} {reason} Upgrade the backend before installing this version.")
+            ? (Reeve.Application.Versioning.PluginEntry.Refused.IncompatibleHostVersion, $"Plugin '{pluginTypeId}' v{version} {reason} Upgrade the backend before installing this version.")
             : null;
     }
 
@@ -3613,16 +3605,12 @@ public sealed partial class PluginRepositoryService(
         {
             Runtime.ActivationCall? registration = null;
             NativeRegisterOutcome? preparedParts = null;
-            var bootOnlyPartsPending = false;
-            var pendingBootOnlyParts = Runtime.BootOnlyPartKinds.None;
             var registrationSubject = new Runtime.FaultSubject.Registration(manifest.PluginTypeId);
             try
             {
                 var nativeRegistration = await nativePluginTypeRegistrar.RegisterFromDirectoryAsync(targetDir, release.Version, cancellationToken);
                 registration = nativeRegistration?.Call;
                 preparedParts = nativeRegistration is { SwapsParts: true } ? nativeRegistration : null;
-                bootOnlyPartsPending = nativeRegistration?.BootOnlyPartsPending == true;
-                pendingBootOnlyParts = nativeRegistration?.PendingBootOnlyPartKinds ?? Runtime.BootOnlyPartKinds.None;
                 if (nativeRegistration is not ({ Registered: true } or { Instanceless: true, SwapsParts: true }))
                 {
                     logger.LogWarning(
@@ -3658,7 +3646,6 @@ public sealed partial class PluginRepositoryService(
                 pluginInstanceManager, typeInstances.Select(p => p.Id), typeInstances.Where(p => p.IsEnabled).Select(p => p.Id),
                 manifest.PluginTypeId, release.Version, registration, logger, cancellationToken,
                 inSafeMode: safeModeState.IsActive, stopping: runtimeRecords.IsStopping,
-                bootOnlyPartsPending: bootOnlyPartsPending, pendingBootOnlyParts: pendingBootOnlyParts,
                 afterLoads: preparedParts is null
                     ? null
                     : loads => NativeActivationTail.AfterAsync(preparedParts, loads, cancellationToken));

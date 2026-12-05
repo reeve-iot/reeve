@@ -162,7 +162,7 @@ public sealed class NativeBlockRetirements
         {
             token.ThrowIfCancellationRequested();
             var removed = _registry.RemoveOwnedBlocks(retirement.PluginTypeId, retirement.BlockTypeIds);
-            _ledger.RecordPartsUnloaded(retirement.PluginTypeId, BootOnlyPartKinds.WorkflowBlocks);
+            _ledger.RecordPartsUnloaded(retirement.PluginTypeId, PluginPartKinds.WorkflowBlocks);
             lock (_lock)
             {
                 _active.Remove(retirement.PluginTypeId);
