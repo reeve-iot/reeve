@@ -37,6 +37,10 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
       - run: dotnet build Reeve.slnx
+      - name: Roll harness self-tests
+        run: |
+          python3 tools/roll-pair.py --self-test
+          python3 tools/roll-harness/roll.py --self-test
 
   backend-unit:
     name: Backend unit tests (${{ matrix.arch }})
@@ -557,6 +561,7 @@ jobs:
               - 'deploy/docker-compose.e2e.yml'
               - 'deploy/test-broker/**'
               - 'tools/Reeve.PluginDev/**'
+              - 'schemas/**'
               - 'tools/Directory.Build.targets'
             plugin-template:
               - *workflows
@@ -588,6 +593,7 @@ jobs:
             sdk-node:
               - *workflows
               - *dotnet
+              - 'backend/Directory.Build.*'
               - 'sdk/**'
               - 'wit/**'
               - 'services/adapter-protocol/**'

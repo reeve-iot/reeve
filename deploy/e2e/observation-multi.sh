@@ -30,6 +30,7 @@ export WORKLOADS_OBSERVATION_FOLLOWER_POLL_MS="${OBS_E2E_FOLLOWER_POLL_MS:-10000
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 step() { echo; echo "==> $*"; }
+redis_cli() { "${COMPOSE[@]}" exec -T redis sh -c 'REDISCLI_AUTH="$(cat /run/secrets/redis_password)" exec redis-cli "$@"' sh "$@"; }
 api()  { printf 'http://127.0.0.1:%s' "${PORTS[$1]}"; }
 
 dump_diagnostics() {
@@ -44,11 +45,11 @@ dump_diagnostics() {
   if [[ -n "${WORKLOAD_INSTANCE_ID:-}" ]]; then
     local tag="${WORKLOAD_INSTANCE_ID//-/}"
     echo "---- observation keys for {${tag}} ----"
-    "${COMPOSE[@]}" exec -T redis redis-cli --scan --pattern "reeve:workload:obs:{${tag}}*" 2>/dev/null || true
+    redis_cli --scan --pattern "reeve:workload:obs:{${tag}}*" 2>/dev/null || true
     echo "---- observation chain as XRANGE sees it ----"
-    "${COMPOSE[@]}" exec -T redis redis-cli XRANGE "reeve:workload:obs:{${tag}}" - + 2>/dev/null || true
+    redis_cli XRANGE "reeve:workload:obs:{${tag}}" - + 2>/dev/null || true
     echo "---- the instance's cursor hash ----"
-    "${COMPOSE[@]}" exec -T redis redis-cli HGETALL "reeve:workload:obs:{${tag}}:cur" 2>/dev/null || true
+    redis_cli HGETALL "reeve:workload:obs:{${tag}}:cur" 2>/dev/null || true
   fi
 
   echo "---- adapter transcript ----"
@@ -361,7 +362,7 @@ export REEVE_WORKLOAD_TOKEN
 export REEVE_INSTANCE_ID="${WORKLOAD_INSTANCE_ID}"
 export REEVE_SPEC_HASH="obs-e2e"
 export REEVE_APP_VERSION="0.0.0-e2e"
-"${WORK_DIR}/adapter/obs-e2e-adapter" <"${ADAPTER_IN}" >"${ADAPTER_OUT}" 2>&1 &
+dotnet "${WORK_DIR}/adapter/obs-e2e-adapter.dll" <"${ADAPTER_IN}" >"${ADAPTER_OUT}" 2>&1 &
 ADAPTER_PID=$!
 exec {ADAPTER_FD}>"${ADAPTER_IN}"
 

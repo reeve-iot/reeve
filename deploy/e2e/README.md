@@ -27,7 +27,9 @@ runtime and the backend deploys the simulator itself. `docker-compose.e2e.yml` i
    recorded in `.fetched-digest`; `FORCE=1` fetches and declares the directory again regardless.
 2. `mirror-artifacts.sh`, which starts a local `registry:2` container and puts the release's artifact and image
    into it, which is what the specs install. The plugin artifact goes through `declare-artifact.sh`; the image is
-   copied with `oras cp`.
+   copied with `oras cp`. The mirror's port is published on every interface, because the backend container reaches it
+   through `host.docker.internal`, the host's bridge address. It accepts pushes without authentication, so keep the
+   machine off untrusted networks while the stack runs.
 3. `docker compose up -d --build` (`--no-build` skips the build), then waits for the backend to answer on
    `127.0.0.1:${BACKEND_PORT:-5000}`. `E2E_UP_TIMEOUT_S` (default 600) bounds the wait, and `up.sh` stops early when the
    backend container exits.
@@ -38,10 +40,12 @@ default before a spec run.
 ### One pinned version
 
 `VIRTUAL_DEVICES_VERSION` is the only pin. The preflight `docker pull` of the CI job, `fetch-device-source.sh`,
-`mirror-artifacts.sh` and `tools/visual-stack.sh` all read it and must agree, because a mismatch is invisible from inside the stack: the boot
-check greps for `Registered plugin type virtual-devices`, which any version satisfies. What surfaces instead is
-`virtual-devices releases in the mirror: Expected > 0, Received 0` in the suite's global setup, long after the
-mirrored release was refused at sync.
+`mirror-artifacts.sh` and `tools/visual-stack.sh` all read it and must agree, because a mismatch is invisible from
+inside the stack: nothing in the stack checks the version. `up.sh` waits for the backend to answer, and the backend logs
+`Hot-registered native plugin type 'virtual-devices' ... version <version> ...` at the install and `Registered plugin
+type virtual-devices <version> from its manifest` at a later boot of a stack that kept its data, whatever the version.
+What surfaces instead is `virtual-devices releases in the mirror: Expected > 0, Received 0` in the suite's global
+setup, long after the mirrored release was refused at sync.
 
 A pin goes bad in two ways.
 
@@ -51,8 +55,9 @@ A pin goes bad in two ways.
 
 - **The plugin was built against an older SDK.** The release lists and installs, then every start attempt fails with
   `System.MissingMethodException: Method not found: ...` and the harness reports `Timed out waiting for plugin to be
-  healthy`. The backend log shows `Registered plugin type virtual-devices` followed by `Failed to start plugin instance`
-  and a retry loop, so "the plugin is missing" is the wrong theory. Confirm it with:
+  healthy`. The backend log shows `Hot-registered native plugin type 'virtual-devices'` (`Registered plugin type
+  virtual-devices <version> from its manifest` after a restart) followed by `Failed to start plugin instance` and a
+  retry loop, so "the plugin is missing" is the wrong theory. Confirm it with:
 
   ```bash
   COMPOSE_PROJECT_NAME=reeve-e2e docker compose -f deploy/docker-compose.e2e.yml logs backend | grep -i missingmethod
