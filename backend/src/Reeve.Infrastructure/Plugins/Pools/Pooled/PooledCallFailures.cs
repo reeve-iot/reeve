@@ -31,6 +31,11 @@ internal static class PooledCallFailures
             PluginCallCodes.PoolNotRunning,
             $"The plugin type '{pluginTypeId}' cannot be verified while the default pool is not running: {reason}.");
 
+    public static PooledPluginCallException PoolEndedDuringVerification(string pluginTypeId) =>
+        Verification(
+            PoolCallCodes.SessionEnded,
+            $"The plugin type '{pluginTypeId}' could not be verified: the pool process ended while the type was described.");
+
     public static PooledPluginCallException Verification(string code, string problem) =>
         PooledPluginCallException.OfVerification(code, problem);
 

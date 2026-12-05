@@ -8,9 +8,11 @@ public enum ActivationRemedy
     ReplaceArtifact,
 }
 
+public sealed record ActivationClassification(ActivationRemedy Remedy, string? Reason, ActivationCall? Refused = null);
+
 public static class ActivationRemedyFunction
 {
-    public static (ActivationRemedy Remedy, string? Reason) Classify(
+    public static ActivationClassification Classify(
         ActivationOutcome outcome, string? partsAfterRestart)
     {
         foreach (var call in outcome.Calls)
@@ -18,31 +20,31 @@ public static class ActivationRemedyFunction
             if (call.Result is CallResult.Failed failed
                 && Reeve.Application.Versioning.PluginEntry.Refused.IsCuredByHostUpgrade(failed.Reason))
             {
-                return (ActivationRemedy.UpgradeHost, failed.Reason);
+                return new ActivationClassification(ActivationRemedy.UpgradeHost, failed.Reason);
             }
         }
 
-        if (RefusedCall(outcome) is { Result: CallResult.Failed rejected })
+        if (RefusedCall(outcome) is { Result: CallResult.Failed rejected } refused)
         {
-            return (ActivationRemedy.ReplaceArtifact, rejected.Reason);
+            return new ActivationClassification(ActivationRemedy.ReplaceArtifact, rejected.Reason, refused);
         }
 
         if (FailedOnlyInTheVersionsOwnStarts(outcome))
         {
-            return (ActivationRemedy.None, null);
+            return new ActivationClassification(ActivationRemedy.None, null);
         }
 
         if (outcome.Verdict == ActivationVerdict.Succeeded && partsAfterRestart is { Length: > 0 })
         {
-            return (ActivationRemedy.Restart, $"Version {outcome.TargetVersion} is registered, but some of its parts load only after a restart. ({partsAfterRestart})");
+            return new ActivationClassification(ActivationRemedy.Restart, $"Version {outcome.TargetVersion} is registered, but some of its parts load only after a restart. ({partsAfterRestart})");
         }
 
         if (outcome.Verdict == ActivationVerdict.Succeeded)
         {
-            return (ActivationRemedy.None, null);
+            return new ActivationClassification(ActivationRemedy.None, null);
         }
 
-        return (ActivationRemedy.Restart, outcome.Reason ?? "the activation did not run");
+        return new ActivationClassification(ActivationRemedy.Restart, outcome.Reason ?? "the activation did not run");
     }
 
     public static ActivationCall? RefusedCall(ActivationOutcome outcome)

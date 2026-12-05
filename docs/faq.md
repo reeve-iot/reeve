@@ -54,8 +54,8 @@ only when an instance reload or start failed (the badge names that call; only th
 swapped:` and why). A plugin that exports only blocks has no badge, so its outcome is only in each replica's log.
 
 Fix: retry after the `Retry-After` interval, or restart the replica the badge names. The badge tells a plain
-restart-needed apart from a refusal of the artifact (install another version, or upgrade the host). See
-[Running several replicas](operations/troubleshooting.md#running-several-replicas).
+restart-needed apart from a refusal of the artifact (install another version) and from a backend that is too old
+(upgrade the host). See [Running several replicas](operations/troubleshooting.md#running-several-replicas).
 
 ## Installing and container images
 

@@ -169,18 +169,18 @@ public sealed partial class PluginRepositoryService(
         var outcome = activation?.Outcome
             ?? Runtime.ActivationOutcome.Ran(
                 targetVersion, [], hostFailure ?? "the hot installer returned no outcome", stopping);
-        var (remedy, reason) = Runtime.ActivationRemedyFunction.Classify(outcome, partsAfterRestart: null);
+        var (remedy, reason, _) = Runtime.ActivationRemedyFunction.Classify(outcome, partsAfterRestart: null);
         if (remedy != Runtime.ActivationRemedy.None)
         {
             logger.LogWarning(
                 "Plugin install: WASM plugin at {Version} is not active on this replica ({Reason}); the remedy is {Remedy}.",
-                targetVersion, reason, remedy);
+                targetVersion, LogValue.Safe(reason), remedy);
         }
         else if (outcome.Verdict == Runtime.ActivationVerdict.Failed)
         {
             logger.LogInformation(
                 "Plugin install: WASM plugin at {Version} is registered; an instance failed to start in that version's own code ({Reason}). Its health shows the fault, and the replica retries the start.",
-                targetVersion, outcome.Reason);
+                targetVersion, LogValue.Safe(outcome.Reason));
         }
 
         if (instanceId is { } badged)
@@ -1648,18 +1648,17 @@ public sealed partial class PluginRepositoryService(
 
         Runtime.ActivationCall[] calls = [.. new[] { tail.Registration, load }.OfType<Runtime.ActivationCall>()];
         var outcome = Runtime.ActivationOutcome.Ran(targetVersion, calls, hostFailure: null, stopping);
-        var (remedy, reason) = Runtime.ActivationRemedyFunction.Classify(outcome, tail.PartsAfterRestart);
+        var (remedy, reason, refusedCall) = Runtime.ActivationRemedyFunction.Classify(outcome, tail.PartsAfterRestart);
 
         var loggedInstance = instanceId?.ToString() ?? "(no instance)";
         if (remedy == Runtime.ActivationRemedy.UpgradeHost)
         {
             logger.LogError(
                 "Plugin install: native instance {InstanceId} was updated but cannot load on this backend — {Reason} A restart will not change this.",
-                loggedInstance, reason);
+                loggedInstance, LogValue.Safe(reason));
         }
-        else if (remedy == Runtime.ActivationRemedy.ReplaceArtifact)
+        else if (refusedCall is { } refused)
         {
-            var refused = Runtime.ActivationRemedyFunction.RefusedCall(outcome)!;
             logger.LogWarning(
                 "Plugin install: native instance {InstanceId} had its {Step} refused ({Reason}); the replica repeats the refusal until the artifact changes or the backend restarts.",
                 loggedInstance, refused.Kind.ToString().ToLowerInvariant(), LogValue.Safe(reason));
@@ -1674,13 +1673,13 @@ public sealed partial class PluginRepositoryService(
         {
             logger.LogWarning(
                 "Plugin install: native instance {InstanceId} is registered at {Version} but needs a restart: {Reason}",
-                loggedInstance, targetVersion, reason);
+                loggedInstance, targetVersion, LogValue.Safe(reason));
         }
         else if (remedy == Runtime.ActivationRemedy.Restart)
         {
             logger.LogWarning(
                 "Plugin install: native instance {InstanceId} is not running version {Version} ({Reason}); a restart is required.",
-                loggedInstance, targetVersion, reason);
+                loggedInstance, targetVersion, LogValue.Safe(reason));
         }
 
         if (instanceId is { } badged)

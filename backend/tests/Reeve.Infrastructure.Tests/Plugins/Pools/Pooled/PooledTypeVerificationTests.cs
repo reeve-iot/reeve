@@ -49,7 +49,7 @@ public sealed class PooledTypeVerificationTests
         await verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None).GuardedAsync("the second verification");
 
         pool.Requests.Should().ContainSingle().Which.Should().Be(new DescribeTypeRequest("/plugins/verified/Verified.dll", TypeId));
-        verification.RefusalOf(TypeId).Should().BeNull();
+        raised.Should().BeEmpty();
     }
 
     [Fact]
@@ -94,7 +94,6 @@ public sealed class PooledTypeVerificationTests
         refused.Code.Should().Be(PluginCallCodes.DeclarationMismatch);
         refused.Message.Should().Contain("parts.blocks[0].displayName")
             .And.NotContain("Original Display Name").And.NotContain("Changed Display Name");
-        verification.RefusalOf(TypeId)!.Code.Should().Be(PluginCallCodes.DeclarationMismatch);
     }
 
     [Fact]
@@ -135,7 +134,7 @@ public sealed class PooledTypeVerificationTests
     }
 
     [Fact]
-    public async Task A_pool_that_is_not_running_keeps_no_verdict()
+    public async Task A_pool_that_ended_during_the_describe_keeps_no_verdict()
     {
         var replica = pool.Publish();
         pool.Fail(new PoolCallException(PoolCallCodes.SessionEnded, "The session ended."));
@@ -145,11 +144,66 @@ public sealed class PooledTypeVerificationTests
         pool.Answer(Described(PooledFactories.MinimalDeclaration));
         await verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None).GuardedAsync("the verification after the pool came back");
 
-        transient.Code.Should().Be(PluginCallCodes.PoolNotRunning);
+        transient.Code.Should().Be(PoolCallCodes.SessionEnded);
         pool.Requests.Should().HaveCount(2);
-        verification.RefusalOf(TypeId).Should().BeNull();
         raised.Should().BeEmpty();
         records.Occurrences.ForType(TypeId).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_describe_that_was_running_when_the_pool_ended_backs_the_instance_off()
+    {
+        var ended = new CancellationTokenSource();
+        var replica = pool.Publish(ended.Token);
+        var answer = new TaskCompletionSource<PluginTypeDescriptor>(TaskCreationOptions.RunContinuationsAsynchronously);
+        pool.AnswerWhen(answer.Task);
+        var verifying = verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None);
+        await pool.WaitForRequestAsync();
+
+        await ended.CancelAsync();
+        answer.SetException(new PoolCallException(PoolCallCodes.SessionEnded, "The session ended."));
+        var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => verifying).GuardedAsync("the describe that was running");
+
+        failure.Code.Should().Be(PoolCallCodes.SessionEnded);
+        PooledCallFailures.IsPoolLost(failure).Should().BeTrue();
+        PooledCallFailures.MetNoPool(failure).Should().BeFalse();
+        failure.IsVerificationVerdict.Should().BeFalse();
+        raised.Should().BeEmpty();
+        records.Occurrences.ForType(TypeId).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_describe_cancelled_by_the_end_of_the_pool_backs_the_instance_off()
+    {
+        var ended = new CancellationTokenSource();
+        var replica = pool.Publish(ended.Token);
+        var answer = new TaskCompletionSource<PluginTypeDescriptor>(TaskCreationOptions.RunContinuationsAsynchronously);
+        pool.AnswerWhen(answer.Task);
+        var verifying = verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None);
+        await pool.WaitForRequestAsync();
+
+        await ended.CancelAsync();
+        answer.SetCanceled(ended.Token);
+        var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => verifying).GuardedAsync("the describe that was running");
+
+        PooledCallFailures.MetNoPool(failure).Should().BeFalse();
+        PooledCallFailures.IsPoolLost(failure).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_verification_that_found_no_pool_does_not()
+    {
+        var replica = pool.Publish(new CancellationToken(canceled: true));
+
+        var failure = await Assert.ThrowsAsync<PooledPluginCallException>(
+            () => verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the verification without a pool");
+
+        failure.Code.Should().Be(PluginCallCodes.PoolNotRunning);
+        PooledCallFailures.MetNoPool(failure).Should().BeTrue();
+        PooledCallFailures.IsPoolLost(failure).Should().BeTrue();
+        failure.IsVerificationVerdict.Should().BeFalse();
+        pool.Requests.Should().BeEmpty();
+        raised.Should().BeEmpty();
     }
 
     [Fact]
@@ -165,7 +219,6 @@ public sealed class PooledTypeVerificationTests
 
         fault.Code.Should().Be(PoolCallCodes.HandlerFailed);
         pool.Requests.Should().HaveCount(2);
-        verification.RefusalOf(TypeId).Should().BeNull();
         raised.Should().BeEmpty();
     }
 
@@ -193,7 +246,6 @@ public sealed class PooledTypeVerificationTests
         await verification.EnsureAsync(replica, Source(WithBlock(Block())), CancellationToken.None).GuardedAsync("the verification after the reinstall");
 
         pool.Requests.Should().HaveCount(2);
-        verification.RefusalOf(TypeId).Should().BeNull();
     }
 
     [Fact]
@@ -203,7 +255,6 @@ public sealed class PooledTypeVerificationTests
 
         await verification.EnsureAsync(pool.Publish(), Source(later), CancellationToken.None).GuardedAsync("the verification of a later schema version");
 
-        verification.RefusalOf(TypeId).Should().BeNull();
         raised.Should().BeEmpty();
     }
 
@@ -329,8 +380,7 @@ public sealed class PooledTypeVerificationTests
         var refused = await Assert.ThrowsAsync<PooledPluginCallException>(
             () => verification.EnsureAsync(pool.Publish(), Source(WithBlock(Block())), CancellationToken.None)).GuardedAsync("the refusal");
 
-        var refusal = verification.RefusalOf(TypeId)!;
-        refused.Message.Should().Be($"{refusal.Code}: {refusal.Problem}");
+        refused.Message.Should().Be($"{refused.Code}: {refused.VerificationProblem}");
         records.Occurrences.ForType(TypeId).Single().LatestReason.Should().Be(refused.Message);
         var failure = PooledBlockFailures.Map(refused, EchoId);
         failure.Should().BeOfType<PooledBlockException>().Which.Message.Should().Be(refused.Message);
@@ -367,14 +417,14 @@ public sealed class PooledTypeVerificationTests
     {
         var replica = pool.Publish();
         pool.Answer(Described(WithBlock(Block() with { DisplayName = "Changed" })));
-        await Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(replica, Source(WithBlock(Block())), CancellationToken.None)).GuardedAsync("the refusal");
-        var kept = verification.RefusalOf(TypeId);
-        kept.Should().NotBeNull();
+        var kept = await Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(replica, Source(WithBlock(Block())), CancellationToken.None)).GuardedAsync("the refusal");
 
         pool.Answer(Described(WithBlock(Block())));
         await verification.EnsureAsync(replica, Source(WithBlock(Block()), sha: "pinned"), CancellationToken.None).GuardedAsync("the verification of the pinned file");
+        var again = await Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(replica, Source(WithBlock(Block())), CancellationToken.None)).GuardedAsync("the kept refusal");
 
-        verification.RefusalOf(TypeId).Should().BeSameAs(kept);
+        again.Message.Should().Be(kept.Message);
+        pool.Requests.Should().HaveCount(2, "the kept refusal answers without a pool call");
     }
 
     [Fact]
@@ -473,7 +523,6 @@ public sealed class PooledTypeVerificationTests
 
         verification.Forget(TypeId);
 
-        verification.RefusalOf(TypeId).Should().BeNull();
         pool.Answer(Described(updated));
         await verification.EnsureAsync(replica, Source(updated), CancellationToken.None).GuardedAsync("the verification of the update after the forgetting");
         pool.Answer(Described(installed));
@@ -496,6 +545,7 @@ public sealed class PooledTypeVerificationTests
     {
         private readonly Lock gate = new();
         private readonly List<DescribeTypeRequest> requests = [];
+        private readonly TaskCompletionSource requested = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private Func<Task<PluginTypeDescriptor>> next = () => throw new InvalidOperationException("The scripted pool has no answer.");
 
         public IReadOnlyList<DescribeTypeRequest> Requests
@@ -509,8 +559,10 @@ public sealed class PooledTypeVerificationTests
             }
         }
 
-        public PoolReplica Publish() =>
-            new(PoolIds.Default, PoolReplicaId.New(), Environment.ProcessId, this, CancellationToken.None);
+        public PoolReplica Publish(CancellationToken lost = default) =>
+            new(PoolIds.Default, PoolReplicaId.New(), Environment.ProcessId, this, lost);
+
+        public Task WaitForRequestAsync() => requested.Task.WaitAsync(TimeSpan.FromSeconds(60));
 
         public void Answer(PluginTypeDescriptor descriptor) => next = () => Task.FromResult(descriptor);
 
@@ -532,6 +584,8 @@ public sealed class PooledTypeVerificationTests
             {
                 requests.Add((DescribeTypeRequest)(object)request!);
             }
+
+            requested.TrySetResult();
 
             return (TResponse)(object)await next().ConfigureAwait(false);
         }

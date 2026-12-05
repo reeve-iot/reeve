@@ -32,8 +32,11 @@ public sealed class ActivationRemedyFunctionTests
     private static ActivationCall Reload(CallResult result) => new(CallKind.Reload, Inst(), result);
 
     private static (ActivationRemedy Remedy, string? Reason) Classify(
-        ActivationOutcome outcome, string? partsAfterRestart = null) =>
-        ActivationRemedyFunction.Classify(outcome, partsAfterRestart);
+        ActivationOutcome outcome, string? partsAfterRestart = null)
+    {
+        var classified = ActivationRemedyFunction.Classify(outcome, partsAfterRestart);
+        return (classified.Remedy, classified.Reason);
+    }
 
     [Fact]
     public void A_succeeded_activation_needs_no_remedy()
@@ -140,6 +143,19 @@ public sealed class ActivationRemedyFunctionTests
                 new ActivationCall(CallKind.Stop, Inst(), new CallResult.Failed("x", V) { RepeatsOnBoot = true }),
                 Start(new CallResult.Failed("y", null))))
             .Remedy.Should().Be(ActivationRemedy.Restart);
+
+    [Fact]
+    public void A_rejection_hands_out_the_call_that_was_refused_and_no_other_remedy_does()
+    {
+        var refused = Reload(new CallResult.Failed("declaration_mismatch: differs at factory.displayName", V) { RepeatsOnBoot = true });
+
+        ActivationRemedyFunction.Classify(Ran(RegOk(), Start(new CallResult.Ok(V)), refused), partsAfterRestart: null)
+            .Refused.Should().BeSameAs(refused);
+        ActivationRemedyFunction.Classify(Ran(RegOk(), Start(new CallResult.Failed(Floor, V))), partsAfterRestart: null)
+            .Refused.Should().BeNull();
+        ActivationRemedyFunction.Classify(Ran(RegOk(), Start(new CallResult.Ok(V))), partsAfterRestart: null)
+            .Refused.Should().BeNull();
+    }
 
     [Fact]
     public void A_rejected_registration_on_a_stopping_replica_is_still_rejected() =>

@@ -43,7 +43,6 @@ public sealed class PooledVerificationEndToEndTests
         refused.Code.Should().Be(PluginCallCodes.DeclarationMismatch);
         refused.Message.Should().StartWith($"{PluginCallCodes.DeclarationMismatch}: ").And.Contain("factory");
         container.Creates.Created.Should().BeEmpty("the pool is asked to create nothing from an assembly that does not match its manifest");
-        container.Services.GetRequiredService<IPooledTypeVerification>().RefusalOf(FixtureTypeId)!.Code.Should().Be(PluginCallCodes.DeclarationMismatch);
     }
 
     [Fact]
@@ -64,7 +63,6 @@ public sealed class PooledVerificationEndToEndTests
 
         ((string)rig.Capture.Of("failed")["Message"]!).Should().Contain(PluginCallCodes.DeclarationMismatch);
         rig.Registry.Find(CountingBlockId).Should().BeNull();
-        verification.RefusalOf(FixtureTypeId)!.Code.Should().Be(PluginCallCodes.DeclarationMismatch);
     }
 
     [Fact]
@@ -94,7 +92,6 @@ public sealed class PooledVerificationEndToEndTests
         secondProcess.ReplicaId.Should().NotBe(firstProcess.ReplicaId);
         refused.Code.Should().Be(PluginCallCodes.DeclarationMismatch);
         refused.Message.Should().StartWith($"{PluginCallCodes.DeclarationMismatch}: ").And.Contain("factory");
-        container.Services.GetRequiredService<IPooledTypeVerification>().RefusalOf(FixtureTypeId)!.Code.Should().Be(PluginCallCodes.DeclarationMismatch);
     }
 
     private static PluginDeclaration DeclarationOf(string assemblyPath, string pluginTypeId) =>

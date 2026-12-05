@@ -1593,26 +1593,26 @@ example `parts.blocks[1].inputs[0].type`, and no value. A describe that fails wi
 the plugin lacks for `preflight_host_type_missing`. The refusal is kept on this replica only, for the type, the hash and
 the declaration, until the type is registered again, reinstalled or released, or the process restarts: every later use
 of that declaration fails with it without a pool call, and only a match for the same file and declaration clears it,
-never a match for another file or another declaration of the type. `RefusalOf` answers with the last refusal kept for
-the type. The refusal has one text, the problem: the instance faults with it, and the registration occurrence and a
-block's failure read `code: problem`. A block failure keeps that text instead of the texts of an execution that ran out
-of room or lost its pool. When it is first kept, it is recorded as the type's registration occurrence as `code:
-problem`, audited as `plugin.load.rejected` with the type and the code, and the pooled parts registrar withdraws the
-type's workflow blocks, trigger types and alert subscribers with the problem as the reason. The withdrawal waits for the
-type's activation gate in the background, so the refused call, which can be a block execution or the open of a scope,
-never waits for a hot install that holds the gate, and it withdraws only while the owner that was refused, identified by
-its assembly path and version, is still the current owner of the type: a reinstall that registered another owner
-meanwhile keeps its parts. The registry keeps the type's factory, so a listing shows the type with its occurrence until
-it is reinstalled. The instances of the type fault with the refusal's text and the recovery retries them as it retries
-any start.
+never a match for another file or another declaration of the type. The refusal has one text, the problem: the instance
+faults with it, and the registration occurrence and a block's failure read `code: problem`. A block failure keeps that
+text instead of the texts of an execution that ran out of room or lost its pool. When it is first kept, it is recorded
+as the type's registration occurrence as `code: problem`, audited as `plugin.load.rejected` with the type and the code,
+and the pooled parts registrar withdraws the type's workflow blocks, trigger types and alert subscribers with the
+problem as the reason. The withdrawal waits for the type's activation gate in the background, so the refused call, which
+can be a block execution or the open of a scope, never waits for a hot install that holds the gate, and it withdraws
+only while the owner that was refused, identified by its assembly path and version, is still the current owner of the
+type: a reinstall that registered another owner meanwhile keeps its parts. The registry keeps the type's factory, so a
+listing shows the type with its occurrence until it is reinstalled. The instances of the type fault with the refusal's
+text and the recovery retries them as it retries any start.
 
-A failure that does not judge the artifact keeps nothing: `pool_not_running` (a lost session, a deadline or a pool that
-has not come up), `busy` and `handler_failed`, a fault of the pool's handler, fail the use that asked, and the next use
+A failure that does not judge the artifact keeps nothing: `pool_not_running` (a replica that was already lost when the
+describe was to be sent, a deadline or a pool that has not come up), `session_ended` (the pool ended while the describe
+was running), `busy` and `handler_failed`, a fault of the pool's handler, fail the use that asked, and the next use
 describes again; a block whose first use meets such a pool fails with the retryable `plugin-pool-lost` and the
 verification's text. A hot install and the release of a type forget the type's verdicts and its refusal. A text that an
 assembly builds from its runtime environment differs from the packed declaration on some hosts and is refused at its
-first use with `declaration_mismatch`, so a plugin builds its declared texts from constants
-([the declaration](../development/plugin-authoring.md#the-declaration)).
+first use with `declaration_mismatch`, so a plugin builds its declared texts from constants ([the
+declaration](../development/plugin-authoring.md#the-declaration)).
 
 ### The pool process is the unit of isolation
 
@@ -1656,40 +1656,42 @@ scan finds it, because a packed build sits under its framework directory. That i
 pins another version than the registered one starts. The manifest passes the checks a hot registration makes before it
 builds the factory: the entry file is a managed assembly and, under `Plugins:RequireSignature`, its signature verifies.
 A start keeps the verdict per entry file, its length and its last write time, and drops every verdict when the trusted
-signing keys change, on the wake every replica receives (the cluster-bus signal a trust or a revoke sends, and a
-managed key list's own reload), so an unchanged file is not verified again until the keys change and a changed one is;
-a revoke or a trust is judged again by the next start. The cluster-bus wake is best effort: a replica that misses it
-keeps its verdicts until the entry file changes or the replica restarts. A managed reload is local to each replica,
-so it does not depend on the wake. A refusal that does not repeat at boot (an unreadable file, unavailable signing
-information, a key that is not configured) is not kept and is judged again on every start. Without
-`Plugins:RequireSignature` a start runs the managed-assembly check only, which reads the file's metadata and no code.
-An assembly with no owner is refused with `manifest_missing` and the text "belongs to no
-installed plugin version": it sits under no configured root, under a root with no manifest on its path, under staging,
-or beside a manifest that cannot be read, which tells the operator to reinstall the plugin. A refusal of the manifest
-(`declaration_missing`, `invalid_declaration`, `entry_dll_missing`, a refused framework, `no_factory_declared` for a
-manifest that declares parts only, `not_a_managed_assembly`, `signature_rejected`, `signing_info_unavailable`) fails the
-start with its problem text and records the occurrence; it is logged at Error when it is new and below Error when the
-recovery sweep repeats it. The backend never falls back to the registry's factory for an installed assembly. A start
-with no native path runs the registry's factory in place when it is not a `PooledPluginFactory` (a WASM type, or a
-factory a host registered itself), refuses a `PooledPluginFactory` whose assembly is gone with `assembly_missing`, and
-for a type with no factory at all answers with the problem text of the latest registration occurrence of the type, or
-"is not loaded" when it has none. Creating the pooled plugin starts the pool part: waiting for the local replica of the
-default pool is bounded by `PooledPlugin.PoolComesUp` (20 s, read through the factory's `TimeProvider`), and a pool that
-has not come up within it fails the start with the code `pool_not_running` (`PluginCallCodes.PoolNotRunning`). A start
-that met no pool (`pool_not_running`, from the wait for the pool or from the type's verification) records no failure
-in the recovery's backoff: the instance is due at every sweep while the pool is away, each sweep costs one start that
-waits up to `PoolComesUp`, and the instance starts at the first sweep after the pool is back. The instance stays
-faulted with the pool-not-running text meanwhile. A start whose own `plugin.create` or `plugin.start` call was running
-when the pool ended (`session_ended`) counts against the instance like any other failure and backs off, so a plugin
-that ends the pool in its own start does not end it again at every sweep. `PooledCallFailures.MetNoPool` is the
-predicate; `IsPoolLost` covers both codes. The first failed start of a stretch of "met no pool" failures of an
-instance is logged at Error, and the sweep's "re-attempting start" line, the repeated failure and the sweep's outcome
-line are Debug while the stretch lasts. The stretch ends when a start of the instance succeeds or fails for another
-reason, or when the instance is stopped or started explicitly; the next "met no pool" is logged at Error again. The
-report has its own state in `PluginRecoveryBackoff` and does not disturb the one-time compatibility warning of the
-instance. The rest of the start is the identity check, the
-sensitive fields and configuration, the host services, and the lifecycle-bounded start, in which `plugin.create` and
-`plugin.start` run in the pool. The backend holds no load context for the instance.
+signing keys change, on the wake every replica receives (the cluster-bus signal a trust or a revoke sends, and a managed
+key list's own reload), so an unchanged file is not verified again until the keys change and a changed one is; a revoke
+or a trust is judged again by the next start. The cluster-bus wake is best effort: a replica that misses it keeps its
+verdicts until the entry file changes or the replica restarts. A managed reload is local to each replica, so it does not
+depend on the wake. A refusal that does not repeat at boot (an unreadable file, unavailable signing information, a key
+that is not configured) is not kept and is judged again on every start. Without `Plugins:RequireSignature` a start runs
+the managed-assembly check only, which reads the file's metadata and no code. An assembly with no owner is refused with
+`manifest_missing` and the text "belongs to no installed plugin version": it sits under no configured root, under a root
+with no manifest on its path, under staging, or beside a manifest that cannot be read, which tells the operator to
+reinstall the plugin. A refusal of the manifest (`declaration_missing`, `invalid_declaration`, `entry_dll_missing`, a
+refused framework, `no_factory_declared` for a manifest that declares parts only, `not_a_managed_assembly`,
+`signature_rejected`, `signing_info_unavailable`) fails the start with its problem text and records the occurrence; it
+is logged at Error when it is new and below Error when the recovery sweep repeats it. The backend never falls back to
+the registry's factory for an installed assembly. A start with no native path runs the registry's factory in place when
+it is not a `PooledPluginFactory` (a WASM type, or a factory a host registered itself), refuses a `PooledPluginFactory`
+whose assembly is gone with `assembly_missing`, and for a type with no factory at all answers with the problem text of
+the latest registration occurrence of the type, or "is not loaded" when it has none. Creating the pooled plugin starts
+the pool part: waiting for the local replica of the default pool is bounded by `PooledPlugin.PoolComesUp` (20 s, read
+through the factory's `TimeProvider`), and a pool that has not come up within it fails the start with the code
+`pool_not_running` (`PluginCallCodes.PoolNotRunning`). A start that met no pool (`pool_not_running`, from the wait for
+the pool or from a verification that found its replica already lost) records no failure in the recovery's backoff: the
+instance is due at every sweep while the pool is away, each sweep costs one start that waits up to `PoolComesUp`, and
+the instance starts at the first sweep after the pool is back. The instance stays faulted with the pool-not-running text
+meanwhile. A start whose own `plugin.create` or `plugin.start` call was running when the pool ended (`session_ended`),
+and a start whose verification describe was running when the pool ended (`session_ended` as well), counts against the
+instance like any other failure and backs off, so a plugin that ends the pool in its own start or in its describe does
+not end it again at every sweep. A describe that ran past its budget is `pool_not_running`: the pool is still up, and
+the start is tried again at the next sweep. `PooledCallFailures.MetNoPool` is the predicate; `IsPoolLost` covers both
+codes. The first failed start of a stretch of "met no pool" failures of an instance is logged at Error, and the sweep's
+"re-attempting start" line, the repeated failure and the sweep's outcome line are Debug while the stretch lasts. The
+stretch ends when a start of the instance succeeds or fails for another reason, when the instance is stopped or started
+explicitly, or when a plugin grant convergence resets the recovery backoffs of every instance; the next "met no pool" is
+logged at Error again. The report has its own state in `PluginRecoveryBackoff` and does not disturb the one-time
+compatibility warning of the instance. The rest of the start is the identity check, the sensitive fields and
+configuration, the host services, and the lifecycle-bounded start, in which `plugin.create` and `plugin.start` run in
+the pool. The backend holds no load context for the instance.
 
 A stop, restart, configuration change or reload stops and disposes the pooled plugin, which sends `plugin.dispose`,
 before the replacement starts, so the pool never meets a second create for an id that still has a slot. A pooled

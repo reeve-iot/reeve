@@ -198,6 +198,87 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_success_ends_the_stretch_and_the_next_start_without_a_pool_is_reported_in_full_again()
+    {
+        var logger = new RecordingLogger<PluginInstanceManager>();
+        InstallPoolFixture();
+        SetConfig();
+        var noPoolTime = new ObservedTimeProvider();
+        var noPool = PooledFactories.TypesOver(
+            new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas()), rig.Bindings, noPoolTime,
+            options: new PluginsOptions { PluginsDirectory = _root });
+        var types = new SwitchableTypes(noPool);
+        manager = NewManager(logger: logger, pooledTypes: types);
+        for (var attempt = 1; attempt <= 2; attempt++)
+            await StartMeetingNoPoolAsync(noPoolTime, attempt);
+
+        types.Current = ManagerTypes();
+        manager.TryRequestStart(_instanceId, out var started).Should().BeTrue();
+        RequireOk((await started.WaitAsync(HangGuard)).Result);
+        manager.UnregisterTestPlugin(_instanceId).Should().BeTrue();
+        types.Current = noPool;
+        await StartMeetingNoPoolAsync(noPoolTime, 3);
+
+        Count(logger, LogLevel.Error, "Failed to start plugin instance").Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_stop_ends_the_stretch_and_the_next_start_without_a_pool_is_reported_in_full_again()
+    {
+        var logger = new RecordingLogger<PluginInstanceManager>();
+        var (_, types) = SwitchableNoPoolTypes();
+        manager = NewManager(logger: logger, pooledTypes: types);
+        await StartMeetingNoPoolAsync(1);
+        await StartMeetingNoPoolAsync(2);
+
+        await manager.StopInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+        await StartMeetingNoPoolAsync(3);
+
+        Count(logger, LogLevel.Error, "Failed to start plugin instance").Should().Be(2);
+    }
+
+    [Fact]
+    public async Task An_explicit_start_ends_the_stretch_and_its_failure_without_a_pool_is_reported_in_full_again()
+    {
+        var logger = new RecordingLogger<PluginInstanceManager>();
+        var (_, types) = SwitchableNoPoolTypes();
+        manager = NewManager(logger: logger, pooledTypes: types);
+        await StartMeetingNoPoolAsync(1);
+        await StartMeetingNoPoolAsync(2);
+
+        var explicitStart = manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
+        await FailWaitForPoolAsync(3);
+        await explicitStart.WaitAsync(HangGuard);
+
+        Count(logger, LogLevel.Error, "Failed to start plugin instance").Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_grant_convergence_ends_the_stretch_and_the_next_start_without_a_pool_is_reported_in_full_again()
+    {
+        var logger = new RecordingLogger<PluginInstanceManager>();
+        var (_, types) = SwitchableNoPoolTypes();
+        manager = NewManager(logger: logger, pooledTypes: types);
+        await StartMeetingNoPoolAsync(1);
+        await StartMeetingNoPoolAsync(2);
+
+        ((IRunningPluginGrants)manager).ResetRecoveryBackoffs();
+        await StartMeetingNoPoolAsync(3);
+
+        Count(logger, LogLevel.Error, "Failed to start plugin instance").Should().Be(2);
+    }
+
+    private (IPooledPluginTypes NoPool, SwitchableTypes Types) SwitchableNoPoolTypes()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        var noPool = PooledFactories.TypesOver(
+            new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas()), rig.Bindings, rig.Time,
+            options: new PluginsOptions { PluginsDirectory = _root });
+        return (noPool, new SwitchableTypes(noPool));
+    }
+
+    [Fact]
     public async Task An_instance_of_a_warned_type_that_meets_no_pool_writes_the_compatibility_warning_and_its_audit_row_once()
     {
         var logger = new RecordingLogger<PluginInstanceManager>();
@@ -235,10 +316,13 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
                 options: new PluginsOptions { PluginsDirectory = _root }));
     }
 
-    private async Task StartMeetingNoPoolAsync(int attempt)
+    private async Task StartMeetingNoPoolAsync(int attempt) => await StartMeetingNoPoolAsync(rig.Time, attempt);
+
+    private async Task StartMeetingNoPoolAsync(ObservedTimeProvider time, int attempt)
     {
         manager!.TryRequestStart(_instanceId, out var completion).Should().BeTrue();
-        await FailWaitForPoolAsync(attempt);
+        await time.WaitForTimerAsync(PooledPlugin.PoolComesUp, attempt);
+        time.Advance(PooledPlugin.PoolComesUp);
         await completion.WaitAsync(HangGuard);
     }
 

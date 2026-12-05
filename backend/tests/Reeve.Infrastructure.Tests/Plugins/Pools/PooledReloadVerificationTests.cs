@@ -83,9 +83,7 @@ public sealed class PooledReloadVerificationTests : PooledManagerTestBase, IAsyn
         var result = await Reload();
 
         var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
-        var refusal = container.Services.GetRequiredService<IPooledTypeVerification>().RefusalOf(FixtureTypeId)!;
-        refusal.Code.Should().Be(PluginCallCodes.DeclarationMismatch);
-        failed.Reason.Should().Be(refusal.Problem);
+        failed.Reason.Should().Contain("factory.displayName");
         failed.Version.Should().Be(Target);
         failed.RepeatsOnBoot.Should().BeTrue("the pool's refusal repeats until the artifact changes");
         TypeOccurrences().Should().ContainSingle().Which.LatestReason.Should().StartWith($"{PluginCallCodes.DeclarationMismatch}: ");
@@ -104,8 +102,6 @@ public sealed class PooledReloadVerificationTests : PooledManagerTestBase, IAsyn
         var refused = result.Should().BeOfType<CallResult.Failed>().Subject;
         refused.Version.Should().Be(Target);
         refused.RepeatsOnBoot.Should().BeTrue();
-        container.Services.GetRequiredService<IPooledTypeVerification>().RefusalOf(FixtureTypeId)!.Code
-            .Should().Be(PluginCallCodes.AssemblyNotLoadable);
         TypeOccurrences().Should().ContainSingle().Which.LatestReason.Should().StartWith($"{PluginCallCodes.AssemblyNotLoadable}: ");
         await AssertOldInstanceStillRunsAsync(before);
     }
@@ -338,8 +334,6 @@ public sealed class PooledReloadVerificationTests : PooledManagerTestBase, IAsyn
 
                 return owner.Failure is { } failure ? Task.FromException(failure) : inner.EnsureAsync(replica, source, cancellationToken);
             }
-
-            public PooledTypeRefusal? RefusalOf(string pluginTypeId) => inner.RefusalOf(pluginTypeId);
 
             public void Forget(string pluginTypeId) => inner.Forget(pluginTypeId);
         }

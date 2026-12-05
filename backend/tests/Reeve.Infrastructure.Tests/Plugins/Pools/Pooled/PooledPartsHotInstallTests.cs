@@ -296,7 +296,7 @@ public sealed class PooledPartsHotInstallTests : IDisposable
     }
 
     [Fact]
-    public async Task After_a_refused_update_with_the_same_file_the_installed_versions_block_still_executes()
+    public async Task After_a_refused_update_of_the_same_file_the_installed_versions_declaration_still_passes_verification()
     {
         var directory = Stage(BlocksOnlyId);
         var audit = Substitute.For<IAuditWriter>();

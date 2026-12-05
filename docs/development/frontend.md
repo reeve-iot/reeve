@@ -425,7 +425,9 @@ Other rules:
 
 - A plugin whose manifest has a `deployment` section with workloads goes through the consent wizard and sends the workload-consent acknowledgement. A deep link is navigation, never consent.
 - A 409 `requires_confirmation` opens the anomaly dialog (changed signing key, dropped signature, changed DLL name). The retry carries the same grant plus the acknowledged codes.
-- "Installed but outside this backend's version range" and "refused on this replica until the artifact changes" are persistent. Never show them with restart prompts.
+- "Installed but outside this backend's version range" and "refused on this replica until the artifact changes or the
+  backend restarts" are persistent, and a restart is no promise to end the second. Never show them with restart
+  prompts.
 - The fleet verdict is the same from every replica. Name a replica only when its own report decided it.
 
 ### Plugin-supplied content
