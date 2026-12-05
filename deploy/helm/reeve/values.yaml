@@ -320,7 +320,7 @@ postgresql:
 redis:
   builtin:
     enabled: false
-    image: "redis:8.12.0-alpine"
+    image: "redis:8.12.1-alpine"
     maxmemory: "256mb"
     resources:
       requests:
@@ -346,7 +346,7 @@ redis:
     passwordSource: null
     existingSecret: ""
     existingSecretPasswordKey: password
-  waitImage: "redis:8.12.0-alpine"
+  waitImage: "redis:8.12.1-alpine"
 
 secrets:
   jwtSigningKey:
