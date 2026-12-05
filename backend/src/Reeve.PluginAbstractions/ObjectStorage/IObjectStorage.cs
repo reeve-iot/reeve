@@ -1,7 +1,8 @@
 namespace Reeve.PluginAbstractions.ObjectStorage;
 
 /// <summary>Plugin-facing object-storage abstraction, scoped per-<c>PluginTypeId</c>. Namespace separation is
-/// an API convenience, NOT a security sandbox — plugins are trusted in-process DLLs.</summary>
+/// an API convenience, NOT a security sandbox: a native plugin is trusted code that runs in the pool process shared
+/// by every native type, and reaches the backend's storage through the host.</summary>
 public interface IObjectStorage
 {
     /// <summary>Returns true if an object exists at <paramref name="key"/>.</summary>

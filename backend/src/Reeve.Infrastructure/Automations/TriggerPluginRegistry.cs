@@ -53,7 +53,7 @@ public sealed class TriggerPluginRegistry
             {
                 if (!_owners.TryGetValue(triggerTypeId, out var holder))
                 {
-                    refusal = $"the trigger type id '{triggerTypeId}' is registered without an owner (built in, WASM or in process)";
+                    refusal = $"the trigger type id '{triggerTypeId}' is registered without an owner (built in or WASM)";
                     return false;
                 }
 

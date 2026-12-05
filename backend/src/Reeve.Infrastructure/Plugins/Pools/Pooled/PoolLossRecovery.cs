@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Plugins.Runtime;
+using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
@@ -13,6 +14,7 @@ internal sealed partial class PoolLossRecovery(
 {
     public const int RestartParallelism = 4;
 
+    [SingleNodeState("The restarts of bound instances that this process has under way after the loss of its own pool replica. A peer replica recovers the loss of its own pool, and a restarted process has none under way.")]
     private readonly ConcurrentDictionary<Task, byte> restarts = new();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
