@@ -616,6 +616,70 @@ public sealed class PluginMeterForwarderTests
     }
 
     [Fact]
+    public void A_meter_disposed_by_a_report_that_failed_after_the_backend_applied_it_is_declared_again_with_its_next_report()
+    {
+        var builder = new MeterReportBuilder();
+        using var meter = new Meter("Reeve.Plugins.Test." + Guid.NewGuid().ToString("N"));
+        var first = meter.CreateCounter<int>("first");
+        var second = meter.CreateCounter<int>("second");
+        var firstState = builder.Admit(first).State!;
+        builder.Record(firstState, 1, default);
+        var warmup = builder.Take();
+        warmup.Answered(warmup.NextReport()!);
+        var secondState = builder.Admit(second).State!;
+        builder.Record(secondState, 1, default);
+        builder.Complete(firstState);
+        builder.Complete(secondState);
+
+        var flush = builder.Take();
+        var failing = flush.NextReport()!;
+        flush.Failed(failing);
+        var retry = builder.Take().NextReport()!;
+
+        failing.Wire.Instruments.Should().ContainSingle(announced => announced.Name == "second");
+        failing.Wire.Completed.Should().HaveCount(2);
+        retry.Wire.Meters.Should().ContainSingle(announced => announced.Name == meter.Name);
+        retry.Wire.Instruments.Should().ContainSingle(announced => announced.Name == "second");
+    }
+
+    [Fact]
+    public void Every_report_that_declares_an_instrument_declares_its_meter_whatever_earlier_reports_declared()
+    {
+        var builder = new MeterReportBuilder();
+        using var meter = new Meter("Reeve.Plugins.Test." + Guid.NewGuid().ToString("N"));
+        var first = builder.Admit(meter.CreateCounter<int>("first")).State!;
+        var second = builder.Admit(meter.CreateCounter<int>("second")).State!;
+        builder.Record(first, 1, default);
+        var flush = builder.Take();
+        flush.Answered(flush.NextReport()!);
+        builder.Record(first, 1, default);
+        builder.Record(second, 1, default);
+
+        var report = builder.Take().NextReport()!.Wire;
+
+        report.Instruments.Should().ContainSingle(announced => announced.Name == "second");
+        report.Meters.Should().ContainSingle(announced => announced.Name == meter.Name);
+        report.Points.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void When_the_meter_identifiers_run_out_the_instruments_of_held_meters_are_still_collected()
+    {
+        var builder = new MeterReportBuilder(int.MaxValue - 1, 0);
+        using var held = new Meter("Reeve.Plugins.Test." + Guid.NewGuid().ToString("N"));
+        using var beyond = new Meter("Reeve.Plugins.Test." + Guid.NewGuid().ToString("N"));
+
+        var heldFirst = builder.Admit(held.CreateCounter<int>("first"));
+        var refused = builder.Admit(beyond.CreateCounter<int>("other"));
+        var heldSecond = builder.Admit(held.CreateCounter<int>("second"));
+
+        heldFirst.State.Should().NotBeNull();
+        heldSecond.State.Should().NotBeNull();
+        refused.State.Should().BeNull();
+        refused.Refusal.Should().Contain("meter identifier");
+    }
+
+    [Fact]
     public async Task When_the_identifiers_run_out_new_instruments_are_not_collected_and_the_sibling_arrives()
     {
         await using var rig = new Rig(new MeterReportBuilder(int.MaxValue - 1, int.MaxValue - 1));

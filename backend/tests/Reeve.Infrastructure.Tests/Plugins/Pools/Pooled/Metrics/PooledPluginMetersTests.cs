@@ -389,6 +389,24 @@ public sealed class PooledPluginMetersTests
     }
 
     [Fact]
+    public async Task A_report_applied_twice_is_accepted_the_second_time_and_records_nothing_more()
+    {
+        await using var rig = new Rig();
+        using var recorder = rig.Record();
+        await rig.ReportAsync(new MetricsReport([new MetricMeter(1, MeterName, null, [])], [Counter(1, 1)], [], [], [], 0));
+        var applied = new MetricsReport([], [], [new MetricPoint(1, [], 1)], [], [1], 0);
+        var retry = new MetricsReport([new MetricMeter(1, MeterName, null, [])], [Counter(1, 1)], [], [], [1], 0);
+        await rig.ReportAsync(applied);
+        var measured = recorder.Measurements.Count;
+
+        await rig.ReportAsync(retry);
+
+        recorder.Measurements.Should().HaveCount(measured);
+        rig.Mirror.MeterCount.Should().Be(0);
+        rig.Mirror.InstrumentCount.Should().Be(0);
+    }
+
+    [Fact]
     public async Task A_held_identifier_declared_again_with_other_content_is_refused_whole()
     {
         await using var rig = new Rig();

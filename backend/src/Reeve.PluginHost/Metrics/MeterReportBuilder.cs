@@ -26,10 +26,6 @@ internal sealed class MeterState(int id, Meter source, MetricMeter wire, int cos
     public int Cost { get; } = cost;
 
     public int LiveInstruments { get; set; }
-
-    public int DeclaredInstruments { get; set; }
-
-    public bool Declared { get; set; }
 }
 
 internal sealed class InstrumentState(int id, MeterState meter, MeterShape shape, MetricInstrument wire, int cost)
@@ -667,24 +663,14 @@ internal sealed class MeterFlush
 
     public void Answered(PendingReport report)
     {
-        foreach (var meter in report.Meters)
-        {
-            meter.Declared = true;
-        }
-
         foreach (var instrument in report.Instruments)
         {
             instrument.Declared = true;
-            instrument.Meter.DeclaredInstruments++;
         }
 
         foreach (var instrument in report.Completed)
         {
             instrument.Retired = true;
-            if (--instrument.Meter.DeclaredInstruments == 0)
-            {
-                instrument.Meter.Declared = false;
-            }
         }
 
         foreach (var (state, hasSamples) in report.Observed)
@@ -798,18 +784,12 @@ internal sealed class MeterFlush
 
         public int DeclarationCost(InstrumentState state)
         {
-            var cost = 0;
-            if (!state.Meter.Declared && !meterStates.Contains(state.Meter))
+            if (state.Declared || instrumentStates.Contains(state))
             {
-                cost += state.Meter.Cost;
+                return 0;
             }
 
-            if (!state.Declared && !instrumentStates.Contains(state))
-            {
-                cost += state.Cost;
-            }
-
-            return cost;
+            return state.Cost + (meterStates.Contains(state.Meter) ? 0 : state.Meter.Cost);
         }
 
         public void Reserve(int bytes) => Bytes += bytes;
@@ -817,15 +797,15 @@ internal sealed class MeterFlush
         public void Declare(InstrumentState state)
         {
             state.Offered = true;
-            if (!state.Meter.Declared && !meterStates.Contains(state.Meter))
-            {
-                meterStates.Add(state.Meter);
-                meters.Add(state.Meter.Wire);
-                Bytes += state.Meter.Cost;
-            }
-
             if (!state.Declared && !instrumentStates.Contains(state))
             {
+                if (!meterStates.Contains(state.Meter))
+                {
+                    meterStates.Add(state.Meter);
+                    meters.Add(state.Meter.Wire);
+                    Bytes += state.Meter.Cost;
+                }
+
                 instrumentStates.Add(state);
                 instruments.Add(state.Wire);
                 Bytes += state.Cost;
