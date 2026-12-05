@@ -1665,8 +1665,13 @@ factory a host registered itself), refuses a `PooledPluginFactory` whose assembl
 for a type with no factory at all answers with the problem text of the latest registration occurrence of the type, or
 "is not loaded" when it has none. Creating the pooled plugin starts the pool part: waiting for the local replica of the
 default pool is bounded by `PooledPlugin.PoolComesUp` (20 s, read through the factory's `TimeProvider`), and a pool that
-has not come up within it fails the start with the code `pool_not_running` (`PluginCallCodes.PoolNotRunning`), which the
-existing recovery retries. The rest of the start is the identity check, the
+has not come up within it fails the start with the code `pool_not_running` (`PluginCallCodes.PoolNotRunning`). A start
+that fails because the pool was lost (`pool_not_running`, `session_ended`) records no failure in the recovery's backoff:
+the instance is due at every sweep while the pool is away, each sweep costs one start that waits up to `PoolComesUp`,
+and the instance starts at the first sweep after the pool is back. The instance stays faulted with the pool-not-running
+text meanwhile. The failure is logged at Error for the first of a stretch of lost-pool failures of an instance and at
+Debug while it repeats; a start that runs, a stop or an explicit start of the instance begins a new stretch. Every other
+failed start backs off as before. The rest of the start is the identity check, the
 sensitive fields and configuration, the host services, and the lifecycle-bounded start, in which `plugin.create` and
 `plugin.start` run in the pool. The backend holds no load context for the instance.
 

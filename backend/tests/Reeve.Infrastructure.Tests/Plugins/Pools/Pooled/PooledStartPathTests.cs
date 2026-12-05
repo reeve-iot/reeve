@@ -103,6 +103,73 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().Equal(_instanceId);
     }
 
+    [Theory]
+    [InlineData(PoolCallCodes.SessionEnded)]
+    [InlineData(PluginCallCodes.PoolNotRunning)]
+    public async Task An_instance_that_met_no_pool_three_times_is_due_again_at_the_next_sweep(string code)
+    {
+        InstallPoolFixture();
+        SetConfig();
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(new PooledPluginCallException(code, "the pool is away")));
+
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            await RecoverAsync();
+            manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().Equal([_instanceId], $"attempt {attempt + 1} met no pool");
+        }
+
+        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain("the pool is away");
+    }
+
+    [Fact]
+    public async Task A_start_that_failed_in_the_plugin_still_backs_off()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(new InvalidOperationException("the plugin refused")));
+
+        await RecoverAsync();
+        await RecoverAsync();
+
+        manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_repeated_start_without_a_pool_is_logged_as_an_error_once()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        var logger = new RecordingLogger<PluginInstanceManager>();
+        manager = NewManager(logger: logger, pooledTypes: TypesWhoseStartFails(PooledCallFailures.PoolNotRunning()));
+
+        await RecoverAsync();
+        await RecoverAsync();
+        await RecoverAsync();
+
+        logger.Entries.Count(entry => entry.Level == LogLevel.Error && entry.Message.Contains("Failed to start plugin instance", StringComparison.Ordinal))
+            .Should().Be(1);
+        logger.Entries.Count(entry => entry.Level == LogLevel.Debug && entry.Message.Contains("Failed to start plugin instance", StringComparison.Ordinal))
+            .Should().Be(2);
+    }
+
+    private async Task RecoverAsync()
+    {
+        manager!.TryRequestStart(_instanceId, out var completion).Should().BeTrue();
+        await completion.WaitAsync(HangGuard);
+    }
+
+    private IPooledPluginTypes TypesWhoseStartFails(Exception failure)
+    {
+        var plugin = Substitute.For<IReevePlugin>();
+        plugin.StartAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException(failure));
+        var factory = Substitute.For<IPluginFactory>();
+        factory.PluginTypeId.Returns(FixtureTypeId);
+        factory.Create(Arg.Any<Guid>(), Arg.Any<IReadOnlyDictionary<string, string>>(), Arg.Any<IPluginHostServices>()).Returns(plugin);
+        var types = Substitute.For<IPooledPluginTypes>();
+        types.FactoryAt(FixtureTypeId, Arg.Any<string>()).Returns(new PooledTypeSelection.Selected(factory, "1.0.0"));
+        return types;
+    }
+
     [Fact]
     public async Task A_pooled_instance_is_logged_as_started_in_the_default_pool_and_not_in_an_isolated_context()
     {

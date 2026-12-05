@@ -261,8 +261,10 @@ update refused at the gate answers 422 with the code. What to do for each:
   export the type. The text is the pool's and names a file, never a directory; for `preflight_host_type_missing` it
   names the host types the plugin lacks and needs a release built for this host. Reinstall or update the plugin.
 - `pool_not_running`: the default pool was not up for the start or the verification. It is not a refusal of the
-  plugin: nothing is kept, the recovery retries the start, and a workflow block fails with `plugin-pool-lost` and goes
-  through its retry policy. See the row about plugins that read `Faulted` for a pool that does not come up.
+  plugin: nothing is kept, a workflow block fails with `plugin-pool-lost` and goes through its retry policy, and the
+  recovery retries the start at every sweep without backing off, so the instance starts at the first sweep after the
+  pool is back. The failure is logged at Error once while it repeats and at Debug after that. See the row about plugins that read `Faulted` for a pool that
+  does not come up.
 - `manifest_missing`: at boot, a `Reeve.Plugins.*.dll` has no `reeve-plugin.json` beside it and is not loaded; the log
   names the file. Install the plugin from a repository, or pack it with `reeve-plugindev`, and remove the stray file.
   At an instance start, the assembly the install record resolved belongs to no installed plugin version (no manifest
