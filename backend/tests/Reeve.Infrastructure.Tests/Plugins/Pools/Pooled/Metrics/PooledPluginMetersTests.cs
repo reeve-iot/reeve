@@ -614,6 +614,7 @@ public sealed class PooledPluginMetersTests
     {
         private readonly SessionPair pair = new();
         private readonly PooledPluginMeters? owned;
+        private readonly Task started;
 
         public Rig(PooledPluginMeters? shared = null)
         {
@@ -622,7 +623,7 @@ public sealed class PooledPluginMetersTests
             ReplicaId = PoolReplicaId.New();
             Meters.Register(pair.A, ReplicaId);
             Mirror = Meters.MirrorOf(ReplicaId)!;
-            pair.StartAsync().GetAwaiter().GetResult();
+            started = pair.StartAsync().WaitAsync(Guard);
         }
 
         public PooledPluginMeters Meters { get; }
@@ -633,14 +634,22 @@ public sealed class PooledPluginMetersTests
 
         public MirrorRecorder Record() => new(Mirror);
 
-        public Task ReportAsync(MetricsReport report) =>
-            pair.B.CallAsync(MetricsTargets.Report, report, PoolPluginJson.Default.MetricsReport, PoolProtocolJson.Default.PoolEmpty, null, null, CancellationToken.None).WaitAsync(Guard);
+        public async Task ReportAsync(MetricsReport report)
+        {
+            await started;
+            await pair.B.CallAsync(MetricsTargets.Report, report, PoolPluginJson.Default.MetricsReport, PoolProtocolJson.Default.PoolEmpty, null, null, CancellationToken.None).WaitAsync(Guard);
+        }
 
-        public Task EndAsync() => pair.StopAAsync();
+        public async Task EndAsync()
+        {
+            await started;
+            await pair.StopAAsync().WaitAsync(Guard);
+        }
 
         public async ValueTask DisposeAsync()
         {
-            await pair.DisposeAsync();
+            await started;
+            await pair.DisposeAsync().AsTask().WaitAsync(Guard);
             owned?.Dispose();
         }
     }

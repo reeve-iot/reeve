@@ -956,7 +956,7 @@ public sealed class PluginMeterForwarderTests
 
         public async ValueTask DisposeAsync()
         {
-            await Forwarder.DisposeAsync();
+            await Forwarder.DisposeAsync().AsTask().WaitAsync(HangGuard);
             foreach (var meter in meters)
             {
                 meter.Dispose();
