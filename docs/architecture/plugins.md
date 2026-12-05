@@ -365,33 +365,48 @@ is possible, because the artifact is the layer blob and cannot be rebuilt from i
 
 ### An install reports one blocked outcome, and *Requires restart* only when a restart could help
 
-An install that leaves the committed version inactive on the serving replica reports exactly one of: *Requires restart*
-when the version is not active there and a restart could change that, *Backend too old* when the version declares a host
-floor this backend is below, or *Rejected* when the replica refused the artifact and repeats the refusal until the
-artifact changes or the backend restarts. The refusals are a registration the next boot would repeat, the pool's
-verification of the build against its declaration, and the manifest's selection of the build, at a start or at a reload;
-a kept verification refusal is per process, and `plugin_failed` and `factory_failed` are among the judging codes, so a
-restart is not a promise. A reload that the judgement refuses before it stops the instance leaves the old copy running
-until that copy stops for any reason; its next start is at the new version and meets the kept refusal. When the
-judgement could not reach a pool or was not answered within its budget, the old copy is stopped and the new copy's start
-verifies the type again: the answer depends on that verification, and it is *Rejected* with no copy running when the
-start meets the verdict. One classifier reads the activation both lanes build, so a WASM start that fails in a host
-step, a native start or reload that finds the pool lost (`pool_not_running`, `session_ended`) or whose verification
-describe overran its budget (`deadline_exceeded`) and a native version whose alert subscribers answered after restart
-all read *Requires restart*. The pool describes the workflow blocks, workflow triggers and alert subscribers of a native
-type and the backend registers them from the declaration, so an install reads *Requires restart* for none of them unless
-the alert subscribers' replacement failed. A start or reload that fails in the version's own code, in either lane, reads
-no outcome: it stays the instance's health, which the recovery sweep retries. A failure that carries no version, such as
-a lost pool, is not the version's own. A WASM call its caller cancels is a cancellation, decided from the call's token,
-because the runtime reports a cancel with the text its own timeout uses. The remedy is classified from the call results,
-not from the activation verdict: once the replica is stopping the verdict turns every non-ok result into an
-interruption, so a floor or a repeating refusal would read as a restart that could help.
+An install that leaves the committed version inactive on the serving replica reports exactly one of three outcomes:
+*Requires restart*, *Backend too old* or *Rejected*. One classifier reads the activation of the replica that served the
+install, which both lanes build from the results of their calls, and it decides in the order of this table. The first
+row that matches is the answer.
+
+| The activation | The install reads | The instance's badge | Where the cause is named |
+|---|---|---|---|
+| A call failed for a reason a host upgrade cures (`incompatible_host_version`, `target_framework_unsupported`) | *Backend too old* | That reason | The response (`hostUpgradeReason`), the badge and the replica's log |
+| A registration, start or reload was refused and the refusal repeats on boot | *Rejected* | The refusal's text | The response (`artifactRejectedReason`), the badge and the replica's log |
+| It failed with no host failure, and every call that did not succeed is a start or reload that failed at the target version, in the version's own code | No outcome | None; the badge is cleared | The instance's health and the replica's log |
+| It succeeded, and a part answered after restart (alert subscribers; a native type only) | *Requires restart* | `Version <v> is registered, but some of its parts load only after a restart. (<parts>)` | The badge and the replica's log |
+| It succeeded otherwise | None | None; the badge is cleared | Nothing to name |
+| Anything else: a call failed for another reason (a lost pool, `pool_not_running` or `session_ended`; a verification describe that overran its budget, `deadline_exceeded`; a WASM host step), a call left an instance at another version, the activation was cancelled or interrupted, or it did not run | *Requires restart* | Native: "Native plugin updated but could not be loaded without a service restart." when the instance's own start or reload fell short, otherwise "Native plugin updated, but its type could not be registered without a service restart." WASM: the activation's reason, which is the text of its first failure, or the registration's decline reason | The replica's log; the response carries only `requiresRestart` |
+
+A refusal that repeats on boot is a registration the next boot would repeat, the pool's verification of the build
+against its declaration, or the manifest's selection of the build, at a start or at a reload; a kept verification
+refusal is per process, and `plugin_failed` and `factory_failed` are among the judging codes, so a restart is not a
+promise. A reload that the judgement refuses before it stops the instance leaves the old copy running until that copy
+stops for any reason; its next start is at the new version and meets the kept refusal. When the judgement could not
+reach a pool or was not answered within its budget, the old copy is stopped and the new copy's start verifies the type
+again: the answer depends on that verification, and it is *Rejected* with no copy running when the start meets the
+verdict. A failure that carries no version, such as a lost pool, is not the version's own. A WASM call its caller
+cancels is a cancellation, decided from the call's token, because the runtime reports a cancel with the text its own
+timeout uses. The classifier reads the call results, not the activation verdict: once the replica is stopping the
+verdict turns every non-ok result into an interruption, so a floor or a repeating refusal would read as a restart that
+could help.
+
+The pool describes the workflow blocks, workflow triggers and alert subscribers of a native type and the backend
+registers them from the declaration, so of the parts only the alert subscribers' replacement can answer after restart.
+
+The table is the serving replica's. A native type is classified once per instance: each instance's badge is its own
+row, and the install response reads the most severe of them (*Backend too old*, then *Rejected*, then *Requires
+restart*). A WASM install is classified once and writes a badge only for the instance it was made for. A plugin
+without instances has no badge: the response and each replica's log carry the outcome. A replica applying the install
+from a peer builds its own activation, which can carry a host failure for a native type too, and writes no marker.
+Rolling the deployment converges the replicas.
 
 At most one of `RequiresRestart`, `HostUpgradeReason` and `ArtifactRejectedReason` is set, on the install
 response and on the instance badge, so no surface reconciles a restart promise with a deterministic refusal.
 The markers live in memory on the replica that served the install, and a successful start of the instance
 clears them; a peer applying the install writes none, because a surface reads the serving replica's markers
-and a peer's would flap. Rolling the deployment converges them.
+and a peer's would flap.
 
 The write that registers a native factory also replaces its matchers in the index.
 
@@ -401,29 +416,24 @@ changed shape, a dropped block and a new id all take effect at once. When the ac
 and no host failure cut it short, one registry write after them replaces the plugin's block set and the ledger records
 the blocks at the new version, so the swap leaves no part kind behind. Otherwise the blocks stay until an activation of
 the version that succeeds or the next boot (`blocks not swapped: <reason>`). A host failure or a call that did not
-succeed fails the activation, and an activation that does not succeed reads *Requires restart*, unless it failed with no
-host failure and every call that did not succeed is a start or reload that failed in the version's own code; then the
-activation reads no outcome and the instance has no badge. The badge of a WASM instance carries the activation's reason,
-which is the text of the first failure, or the registration's decline reason. The badge of a native instance carries a
-fixed text that says its load or its type registration fell short, and the failed call is named in the replica's warning
-log, not in the badge; a native activation has no host failure. The plugin's replica outcome (`blocks not swapped:
-<reason>`) and the log name a failure in the version's own code. Until an activation of the version succeeds or the
-backend starts, the type's blocks, triggers and alert subscribers keep running the code of the version before from its
-directory while the type list shows the new version, and the log line and the replica's outcome name the version that
-was not activated, not the one still running. A swap that the registry refused some ids for names them (`blocks swapped
-live, except …, which the block registry refused`), for an id another owner holds or a block that is not an action. A
-plugin that exports only blocks counts as registered at the new version once they are swapped, and a first install's
-blocks register at once. Each replica logs its own outcome and keeps the last one in its runtime records and in the
-state report it publishes, on every door, an uninstall clearing it. A type is reported while it has instances or a block
-outcome (the last update's or the uninstall's), and once more when its last outcome is cleared, so a plugin without
-instances is reported too; The plugin's admin page reads the serving replica's records and the peers' last reports for
-every counted member (`GET api/plugins/types/{id}/replica-outcomes`); a replica that does not serve the route answers
-`404`, and the page says the outcomes are not available there. The page reads them again every two seconds while a
-retirement waits for live runs, and for up to a minute from each new disagreement among the reporting replicas (one
-recorded the uninstall and another has not yet, or their last updates name different versions), since a peer's outcome
-arrives with its next report. A retirement outcome carries the block ids the replica retired, so the executions list's
-plugin filter finds the runs a peer's kept blocks serve after this replica removed or never loaded its own. A roll
-turn's reason carries the outcome only when the turn's activation succeeded. A plugin without instances has no badge.
+succeed fails the activation; the table above says what the install and the badge read then. The plugin's replica
+outcome (`blocks not swapped: <reason>`) and the log name a failure in the version's own code. Until an activation of
+the version succeeds or the backend starts, the type's blocks, triggers and alert subscribers keep running the code of
+the version before from its directory while the type list shows the new version, and the log line and the replica's
+outcome name the version that was not activated, not the one still running. A swap that the registry refused some ids
+for names them (`blocks swapped live, except …, which the block registry refused`), for an id another owner holds or a
+block that is not an action. A plugin that exports only blocks counts as registered at the new version once they are
+swapped, and a first install's blocks register at once. Each replica logs its own outcome and keeps the last one in its
+runtime records and in the state report it publishes, on every door, an uninstall clearing it. A type is reported while
+it has instances or a block outcome (the last update's or the uninstall's), and once more when its last outcome is
+cleared, so a plugin without instances is reported too; The plugin's admin page reads the serving replica's records and
+the peers' last reports for every counted member (`GET api/plugins/types/{id}/replica-outcomes`); a replica that does
+not serve the route answers `404`, and the page says the outcomes are not available there. The page reads them again
+every two seconds while a retirement waits for live runs, and for up to a minute from each new disagreement among the
+reporting replicas (one recorded the uninstall and another has not yet, or their last updates name different versions),
+since a peer's outcome arrives with its next report. A retirement outcome carries the block ids the replica retired, so
+the executions list's plugin filter finds the runs a peer's kept blocks serve after this replica removed or never loaded
+its own. A roll turn's reason carries the outcome only when the turn's activation succeeded.
 
 Alert subscribers are swapped in place after the same instance calls. The hot registration reads the subscriber types
 the new manifest declares; when the calls answered at the target and no host failure cut the activation short, the alert

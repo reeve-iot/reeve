@@ -545,24 +545,16 @@ which this build writes for alert subscribers alone. Workflow blocks reach the i
 the replica swaps them live: it builds them from the declaration of the installed manifest, and when every call of the
 activation answered at that version with no host failure it writes the new block set after those calls and records the
 blocks at the installed version. A changed or dropped block needs no restart. A call that did not succeed or left an
-instance at another version fails the activation, and the replica's log carries `blocks not swapped: <reason>`. An
-activation that does not succeed reads *Requires restart*, unless it failed and every call that did not succeed is a
-start or reload that failed in the version's own code; then the instance has no badge. The badge of a native instance
-does not carry the failed call's text. It reads "Native plugin updated but could not be loaded without a service
-restart." when the instance's own start or reload fell short, and "Native plugin updated, but its type could not be
-registered without a service restart." otherwise. The first failed call is named in the replica's warning log ("is not
-running version … a restart is required"); the install response carries only `requiresRestart`. A WASM instance's badge
-carries the activation's reason, which is the first failure's text, or the registration's decline reason. A plugin
-without instances has no badge and its install response carries only `requiresRestart`, so its block outcome is only in
-each replica's log. Alert subscribers reach the installed version the same way, after the same calls: the alert bus
-swaps each of the plugin's slots in place, adds a slot for a new type and withdraws a dropped type's slot, and records
-the kind at the installed version; a subscriber that cannot be built or activated leaves every slot of the plugin until
-the next boot, and the restart reason ends with `(alert subscribers after restart: <reason>)`. A WASM start that fails
-in a host step, and a native start or reload that finds the pool lost (`pool_not_running`, `session_ended`) or whose
-verification describe overran its budget (`deadline_exceeded`), read *Requires restart* too. A native artifact whose
-assembly or a dependency of it the pool cannot load is registered from its manifest like any other. Its first use
-describes the assembly in the pool, which answers with a judging code such as `assembly_not_loadable`, and the type is
-refused with that code and text and recorded as the type's registration occurrence ([first-use
+instance at another version fails the activation, and the replica's log carries `blocks not swapped: <reason>`. What the
+install reads and what an instance's badge shows after an activation is stated once, in [the table of an install's
+outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
+Alert subscribers reach the installed version the same way, after the same calls: the alert bus swaps each of the
+plugin's slots in place, adds a slot for a new type and withdraws a dropped type's slot, and records the kind at the
+installed version; a subscriber that cannot be built or activated leaves every slot of the plugin until the next boot,
+and the restart reason ends with `(alert subscribers after restart: <reason>)`. A native artifact whose assembly or a
+dependency of it the pool cannot load is registered from its manifest like any other. Its first use describes the
+assembly in the pool, which answers with a judging code such as `assembly_not_loadable`, and the type is refused with
+that code and text and recorded as the type's registration occurrence ([first-use
 verification](../architecture/plugins.md#the-pool-verifies-a-type-before-its-first-use)). When an update meets that
 refusal at the instance's reload or start, the install reads *Rejected* with the refusal's text and the running copy
 keeps serving when the judgement refused the reload before it stopped the instance. When the judgement could not reach a

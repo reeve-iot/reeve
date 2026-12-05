@@ -181,7 +181,8 @@ or the manifest's selection of the build) and repeats the refusal until the arti
 and the reason names the check — install a different version, or remove the conflict it names. *Backend too old*: the
 version declares a minimum host version this backend is below, so only upgrading the backend changes the answer. A start
 or reload that fails in the installed version's own code, in either lane, is none of the three, and shows as the
-instance's health.
+instance's health. The cases, in the order the classifier decides, are in
+[the table of an install's outcome](plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
 
 **Config flow** — an opt-in multi-step interactive setup a plugin drives, in place of a flat form.
 **Flow owner** is the process that started a config or repair flow and runs its every submit; another
