@@ -195,6 +195,22 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 - A plugin type that runs in the default pool is listed with its config flow, as a type in the backend is. Before, the
   listing showed no config flow for it.
 
+## [1.3.0-alpha.1] - 2026-12-05
+
+A prerelease for testing and for plugin authors who repack a native plugin before 1.3.0. It is not meant for
+production: what it introduces can still change before 1.3.0.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.3.0-alpha.1/CHANGELOG.md#unreleased)
+  lists.
+- **Breaking:** every native plugin type runs in the default pool, a `Reeve.PluginHost` process beside the backend,
+  and the backend registers it from the `declared` section of its `reeve-plugin.json`. A native plugin without the
+  section is refused. Repack a native plugin with `reeve-plugindev pack` from `Reeve.PluginDev` 1.3.0-alpha.1 against
+  the SDK packages of the same version; see [the declaration](docs/development/plugin-authoring.md#the-declaration).
+- A prerelease sorts below its release, so this build does not meet a `minBackendVersion` of `1.3.0`. A plugin to be
+  tested on this build declares `1.3.0-alpha.1` or lower.
+- `ReeveRollFrom` is 1.1.0, as in 1.2.0. The host roll harness has not run for this window; use this prerelease on a
+  test installation.
+
 ## [1.2.0] - 2026-12-01
 
 Upgrading from 1.1.0:
