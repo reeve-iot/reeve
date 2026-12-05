@@ -224,4 +224,69 @@ public sealed class NativePluginCatalogueTests : IDisposable
         refusal.PluginTypeId.Should().Be(PoolType);
         Directory.Exists(directory).Should().BeFalse();
     }
+
+    [Fact]
+    public void A_pinned_version_that_is_not_on_disk_is_refused_without_an_occurrence_version()
+    {
+        InstallInto(Path.Combine(_root, PoolType, "2.0.0"), "PluginForPool", PoolType, "2.0.0");
+
+        var scan = Catalogue().Scan(new Dictionary<string, string?> { [PoolType] = "1.0.0" });
+
+        var refusal = scan.Refusals.Should().ContainSingle().Subject;
+        refusal.Code.Should().Be(NativePluginRefusals.PinnedVersionMissing);
+        refusal.OccurrenceVersion.Should().BeNull();
+    }
+
+    [Fact]
+    public void A_selected_entry_assembly_that_is_gone_is_refused_without_an_occurrence_version()
+    {
+        var directory = Path.Combine(_root, PoolType, "1.0.0");
+        InstallInto(directory, "PluginForPool", PoolType);
+        File.Delete(Path.Combine(directory, "PluginForPool.dll"));
+
+        var scan = Catalogue().Scan(new Dictionary<string, string?> { [PoolType] = "1.0.0" });
+
+        var refusal = scan.Refusals.Should().ContainSingle().Subject;
+        refusal.Code.Should().Be(NativePluginRefusals.EntryDllMissing);
+        refusal.OccurrenceVersion.Should().BeNull();
+    }
+
+    [Fact]
+    public void An_entry_that_is_not_a_managed_assembly_is_refused_at_the_pinned_version()
+    {
+        var directory = Path.Combine(_root, PoolType, "1.0.0");
+        InstallInto(directory, "PluginForPool", PoolType);
+        File.WriteAllText(Path.Combine(directory, "PluginForPool.dll"), "not a managed assembly");
+
+        var scan = Catalogue().Scan(new Dictionary<string, string?> { [PoolType] = "1.0.0" });
+
+        var refusal = scan.Refusals.Should().ContainSingle().Subject;
+        refusal.Code.Should().Be(NativePluginRefusals.NotManagedAssembly);
+        refusal.OccurrenceVersion.Should().Be("1.0.0");
+    }
+
+    [Fact]
+    public void A_signature_refused_for_missing_signing_information_carries_no_occurrence_version()
+    {
+        InstallInto(Path.Combine(_root, PoolType, "1.0.0"), "PluginForPool", PoolType);
+        var options = new PluginsOptions { PluginsDirectory = _root, RequireSignature = true };
+
+        var scan = Catalogue(options).Scan(new Dictionary<string, string?> { [PoolType] = "1.0.0" });
+
+        scan.Entries.Should().BeEmpty();
+        var refusal = scan.Refusals.Should().ContainSingle().Subject;
+        refusal.Code.Should().Be(NativePluginRefusals.SignatureRejected);
+        refusal.OccurrenceVersion.Should().BeNull("a missing signing record says nothing about the artifact");
+    }
+
+    [Fact]
+    public void A_refusal_of_the_manifest_s_own_content_carries_its_version()
+    {
+        var manifest = InstallInto(Path.Combine(_root, PoolType, "1.0.0"), "PluginForPool", PoolType);
+        Edit(manifest, json => json.Remove(PluginDeclarationSchema.Member));
+
+        var scan = Catalogue().Scan(NoRecords);
+
+        scan.Refusals.Should().ContainSingle().Which.OccurrenceVersion.Should().Be("1.0.0");
+    }
 }

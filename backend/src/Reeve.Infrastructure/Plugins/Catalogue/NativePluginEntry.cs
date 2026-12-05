@@ -18,6 +18,8 @@ internal sealed record NativePluginRefusal(
     string Code,
     string Problem)
 {
+    public string? OccurrenceVersion { get; init; } = Version;
+
     public bool Audited { get; init; }
 }
 

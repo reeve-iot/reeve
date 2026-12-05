@@ -80,7 +80,7 @@ internal static class NativePluginBootReader
                 continue;
             }
 
-            ledger.RecordOccurrence(typeId, refusal.Version, $"{refusal.Code}: {refusal.Problem}");
+            ledger.RecordOccurrence(typeId, refusal.OccurrenceVersion, $"{refusal.Code}: {refusal.Problem}");
             if (!refusal.Audited)
             {
                 loader.AuditLoadFireAndForget("plugin.load.rejected", typeId, new { pluginTypeId = typeId, reason = refusal.Code });

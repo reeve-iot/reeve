@@ -95,13 +95,6 @@ public sealed class PluginLoadContextLifetimeTests : IDisposable
         PrivateDependencyIsLoadedIn(contextName).Should().BeTrue();
     }
 
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static Action HotLoadKeepingOnlyTheBlock(string dir)
-    {
-        var block = NewLoader().LoadInstalledNativeFactory(InstalledPluginManifest.TryRead(dir)!).Blocks.Single();
-        return () => block.Create();
-    }
-
     [Fact]
     public void A_context_whose_products_are_all_unreachable_is_still_unloaded()
     {

@@ -31,12 +31,15 @@ internal sealed class NativePluginCatalogue(
         var refusals = new List<NativePluginRefusal>(selection.Refusals);
         foreach (var (manifest, resolved) in selection.Accepted)
         {
-            if (!PassesSignature(resolved.EntryPath, manifest, installed, signingInfo, null))
+            if (!PassesSignature(resolved.EntryPath, manifest, installed, signingInfo, null, out var rejectedVersion))
             {
                 refusals.Add(new NativePluginRefusal(
                     manifest.PluginTypeId, manifest.Version, manifest.DirectoryPath,
                     NativePluginRefusals.SignatureRejected,
-                    NativePluginRefusals.SignatureRejectedProblem(manifest.PluginTypeId, manifest.Version)));
+                    NativePluginRefusals.SignatureRejectedProblem(manifest.PluginTypeId, manifest.Version))
+                {
+                    OccurrenceVersion = rejectedVersion,
+                });
                 continue;
             }
 
@@ -159,7 +162,10 @@ internal sealed class NativePluginCatalogue(
                 refusals.Add(new NativePluginRefusal(
                     pluginTypeId, installedVersion, candidates[0].DirectoryPath,
                     NativePluginRefusals.PinnedVersionMissing,
-                    NativePluginRefusals.PinnedVersionMissingProblem(pluginTypeId, installedVersion!)));
+                    NativePluginRefusals.PinnedVersionMissingProblem(pluginTypeId, installedVersion!))
+                {
+                    OccurrenceVersion = null,
+                });
                 continue;
             }
 
@@ -219,6 +225,7 @@ internal sealed class NativePluginCatalogue(
                     installManifest.PluginTypeId, installManifest.Version, installManifest.DirectoryPath,
                     refusal.Reason, refusal.Describe())
                 {
+                    OccurrenceVersion = PluginLoader.PinOf(installedVersionByTypeId, installManifest.PluginTypeId),
                     Audited = true,
                 });
                 continue;
@@ -235,7 +242,10 @@ internal sealed class NativePluginCatalogue(
                 refusals.Add(new NativePluginRefusal(
                     installManifest.PluginTypeId, installManifest.Version, installManifest.DirectoryPath,
                     NativePluginRefusals.EntryDllMissing,
-                    NativePluginRefusals.EntryDllMissingProblem(entry.EntryPath, installManifest.PluginTypeId, installManifest.Version)));
+                    NativePluginRefusals.EntryDllMissingProblem(entry.EntryPath, installManifest.PluginTypeId, installManifest.Version))
+                {
+                    OccurrenceVersion = null,
+                });
                 continue;
             }
             if (!PluginAssemblyValidator.IsManagedAssembly(entry.EntryPath, out var invalidReason))
@@ -252,7 +262,12 @@ internal sealed class NativePluginCatalogue(
                 refusals.Add(new NativePluginRefusal(
                     installManifest.PluginTypeId, installManifest.Version, installManifest.DirectoryPath,
                     NativePluginRefusals.NotManagedAssembly,
-                    NativePluginRefusals.NotManagedAssemblyProblem(installManifest.PluginTypeId, installManifest.Version)));
+                    NativePluginRefusals.NotManagedAssemblyProblem(installManifest.PluginTypeId, installManifest.Version))
+                {
+                    OccurrenceVersion = invalidReason?.StartsWith("unreadable", StringComparison.Ordinal) == true
+                        ? null
+                        : PluginLoader.PinOf(installedVersionByTypeId, installManifest.PluginTypeId),
+                });
                 continue;
             }
             assemblyPaths.Add(entry.EntryPath);
@@ -268,19 +283,22 @@ internal sealed class NativePluginCatalogue(
         InstalledPluginManifest? owner,
         Dictionary<string, string> installedVersionByTypeId,
         Dictionary<string, PluginLoader.DllSigningInfo> signingInfoByEntryPath,
-        NativeBootLedger? ledger)
+        NativeBootLedger? ledger,
+        out string? rejectedVersion)
     {
+        rejectedVersion = null;
         if (loader.VerifyAssemblySignature(
                 assemblyPath, signingInfoByEntryPath,
                 owner is not null && installedVersionByTypeId.ContainsKey(owner.PluginTypeId) ? owner.PluginTypeId : null,
                 out var signatureReason))
             return true;
 
+        rejectedVersion = owner is not null && PluginSignatureVerifier.JudgesArtifact(signatureReason)
+            ? PluginLoader.PinOf(installedVersionByTypeId, owner.PluginTypeId)
+            : null;
         ledger?.RecordOccurrence(
             owner?.PluginTypeId ?? Path.GetFileNameWithoutExtension(assemblyPath),
-            owner is not null && PluginSignatureVerifier.JudgesArtifact(signatureReason)
-                ? PluginLoader.PinOf(installedVersionByTypeId, owner.PluginTypeId)
-                : null,
+            rejectedVersion,
             "signature_rejected");
         return false;
     }

@@ -37,6 +37,19 @@ public sealed class PooledPartsLoaderTests : IDisposable
     }
 
     [Fact]
+    public void The_install_gate_does_not_construct_the_block_registration_in_the_backend()
+    {
+        var directory = rig.StageInstall("PluginForPool", "PluginForPool.dll", JsonTypeId);
+        var dll = Path.Combine(directory, "PluginForPool.dll");
+        using var mark = new EnvironmentMark(RegistrationMark);
+
+        var inspection = rig.Loader().InspectNativeRegistration(dll, JsonTypeId);
+
+        inspection.Inspected.Should().BeTrue();
+        inspection.DeclinedReason.Should().BeNull("the registration would have declined the plugin had the gate constructed it");
+    }
+
+    [Fact]
     public void A_hot_install_of_a_manifest_without_a_declaration_is_declined_as_missing()
     {
         var directory = rig.StageInstall("PluginForPool", "PluginForPool.dll", JsonTypeId);

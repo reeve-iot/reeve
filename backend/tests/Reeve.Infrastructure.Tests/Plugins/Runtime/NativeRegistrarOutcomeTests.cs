@@ -82,7 +82,7 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
     [Fact]
     public async Task A_factory_declaring_another_id_than_the_manifest_fails_at_the_version()
     {
-        var dir = StageFixture("PluginWithLazyDependency", FixtureDll, "some-other-type");
+        var dir = StageFixture("PluginWithLazyDependency", FixtureDll, "some-other-type", describable: false);
 
         var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
 
@@ -94,7 +94,7 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
     public async Task A_missing_entry_dll_fails_at_no_version()
     {
         var dir = NewDir();
-        WriteManifest(dir, "missing-dll", "Absent.dll");
+        WriteManifest(dir, "missing-dll", "Absent.dll", describable: false);
 
         var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
 
@@ -106,7 +106,7 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
     public async Task An_entry_dll_that_is_not_an_assembly_fails_at_the_version()
     {
         var dir = NewDir();
-        WriteManifest(dir, "garbage", "Garbage.dll");
+        WriteManifest(dir, "garbage", "Garbage.dll", describable: false);
         File.WriteAllBytes(Path.Combine(dir, "Garbage.dll"), [1, 2, 3, 4, 5, 6, 7, 8]);
 
         var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
@@ -132,7 +132,7 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
     [Fact]
     public async Task A_factory_the_manifest_validator_rejects_fails_at_the_version_not_as_a_kind_change()
     {
-        var dir = StageFixture("PluginWithInvalidManifest", "PluginWithInvalidManifest.dll", "invalid-manifest");
+        var dir = StageFixture("PluginWithInvalidManifest", "PluginWithInvalidManifest.dll", "invalid-manifest", describable: false);
         _targetable = new FakeTargetableTypes("invalid-manifest");
 
         var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
@@ -170,7 +170,7 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
     [Fact]
     public async Task A_factory_that_throws_when_its_id_is_read_is_blamed_on_the_version_and_asks_for_a_restart()
     {
-        var dir = StageFixture("PluginWithThrowingFactory", ThrowingFixtureDll, ThrowingFixtureTypeId);
+        var dir = StageFixture("PluginWithThrowingFactory", ThrowingFixtureDll, ThrowingFixtureTypeId, describable: false);
 
         var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
 
@@ -246,7 +246,7 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
     public async Task A_gate_decline_keeps_an_existing_instanceless_mark()
     {
         var dir = NewDir();
-        WriteManifest(dir, "trigger-now", "Missing.dll");
+        WriteManifest(dir, "trigger-now", "Missing.dll", describable: false);
         _registry.MarkInstanceless("trigger-now", "1.0.0");
 
         var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
@@ -298,7 +298,7 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
     public async Task A_reserved_type_id_fails_at_no_version()
     {
         var dir = NewDir();
-        WriteManifest(dir, "instances", "Reeve.Plugins.Dropped.dll");
+        WriteManifest(dir, "instances", "Reeve.Plugins.Dropped.dll", describable: false);
 
         var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
 
@@ -444,7 +444,7 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
     public async Task A_declined_registration_reports_no_boot_only_parts_pending()
     {
         var dir = NewDir();
-        WriteManifest(dir, "instances", "Reeve.Plugins.Dropped.dll");
+        WriteManifest(dir, "instances", "Reeve.Plugins.Dropped.dll", describable: false);
 
         var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
 
@@ -537,7 +537,7 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
     [Fact]
     public async Task A_partial_type_load_without_a_factory_records_a_fault_at_its_version()
     {
-        var dir = StagePartialTypeLoad("PluginWithPartialTypeLoad.NoFactory", NoFactoryDll, NoFactoryTypeId);
+        var dir = StagePartialTypeLoad("PluginWithPartialTypeLoad.NoFactory", NoFactoryDll, NoFactoryTypeId, describable: false);
 
         var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
 
@@ -555,7 +555,7 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
     [Fact]
     public async Task A_partial_type_load_whose_registration_is_refused_records_a_fault_at_its_version()
     {
-        var dir = StagePartialTypeLoad(pluginTypeId: "partial-mismatch");
+        var dir = StagePartialTypeLoad(pluginTypeId: "partial-mismatch", describable: false);
 
         var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
 
@@ -597,7 +597,8 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
         return dir;
     }
 
-    private string StageFixture(string fixture, string entryDll, string pluginTypeId, string permissions = "")
+    private string StageFixture(
+        string fixture, string entryDll, string pluginTypeId, string permissions = "", bool describable = true)
     {
 #if DEBUG
         const string config = "Debug";
@@ -614,14 +615,15 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
             File.Copy(file, Path.Combine(dir, Path.GetFileName(file)), overwrite: true);
         }
 
-        WriteManifest(dir, pluginTypeId, entryDll, permissions);
+        WriteManifest(dir, pluginTypeId, entryDll, permissions, describable);
         return dir;
     }
 
     private string StagePartialTypeLoad(
-        string fixture = "PluginWithPartialTypeLoad", string entryDll = PartialDll, string pluginTypeId = PartialTypeId)
+        string fixture = "PluginWithPartialTypeLoad", string entryDll = PartialDll, string pluginTypeId = PartialTypeId,
+        bool describable = true)
     {
-        var dir = StageFixture(fixture, entryDll, pluginTypeId);
+        var dir = StageFixture(fixture, entryDll, pluginTypeId, describable: describable);
         var missing = Path.Combine(dir, "PluginWithPartialTypeLoad.Missing.dll");
         if (File.Exists(missing))
             File.Delete(missing);
@@ -643,7 +645,7 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
             .Should().BeTrue();
     }
 
-    private void WriteManifest(string dir, string pluginTypeId, string entryDll, string permissions = "")
+    private void WriteManifest(string dir, string pluginTypeId, string entryDll, string permissions = "", bool describable = true)
     {
         _paths.Select(pluginTypeId, new PluginAssemblyPathSelection.Resolved(
             Path.GetFullPath(Path.Combine(dir, entryDll)), Version, false));
@@ -656,6 +658,10 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
               "dllAssetName": "{{entryDll}}"{{permissions}}
             }
             """);
-        Reeve.Tests.Shared.DeclaredManifests.Declare(Path.Combine(dir, InstalledPluginManifest.FileName));
+        var manifestPath = Path.Combine(dir, InstalledPluginManifest.FileName);
+        if (describable)
+            Reeve.Tests.Shared.DeclaredManifests.Declare(manifestPath);
+        else
+            Reeve.Tests.Shared.DeclaredManifests.DeclareEmpty(manifestPath);
     }
 }

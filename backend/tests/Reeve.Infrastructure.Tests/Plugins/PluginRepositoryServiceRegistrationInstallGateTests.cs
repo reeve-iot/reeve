@@ -82,18 +82,24 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
     }
 
     [Fact]
-    public async Task Installing_an_assembly_whose_block_the_library_refuses_is_refused()
+    public async Task Installing_an_assembly_whose_block_the_library_refuses_does_not_refuse_the_install_at_the_gate()
     {
         StageLayer("PluginWithRefusedBlock", "RefusedBlock.dll");
         SeedRelease("refused-block", "RefusedBlock.dll");
 
-        var act = () => CreateService().InstallAsync(_actorId, _repoId, Request(), CancellationToken.None);
+        Exception? caught = null;
+        try
+        {
+            await CreateService().InstallAsync(_actorId, _repoId, Request(), CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            caught = ex;
+        }
 
-        var thrown = await act.Should().ThrowAsync<PluginInstallFailedException>();
-        thrown.Which.Reason.Should().Be(PluginRepositoryService.BlockDeclarationRefusedReason);
-        thrown.Which.Message.Should().Contain("RefusedBlockRegistrationOfBlocks", "the operator is told which registration is refused");
-        (Directory.Exists(_pluginsRoot) ? Directory.GetFiles(_pluginsRoot, "RefusedBlock.dll", SearchOption.AllDirectories) : []).Should().BeEmpty(
-            "a refused artifact is not left on disk");
+        (caught as PluginInstallFailedException)?.Reason.Should()
+            .NotBe(PluginRepositoryService.BlockDeclarationRefusedReason,
+                "the gate constructs no block registration; the registrar refuses the block alone");
     }
 
     [Fact]

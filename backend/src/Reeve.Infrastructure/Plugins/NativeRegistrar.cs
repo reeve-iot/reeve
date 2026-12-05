@@ -210,13 +210,12 @@ internal sealed class NativeRegistrar(
         var registrar = pooledParts ?? throw new InvalidOperationException("The pooled parts of a plugin type need the pooled parts registrar.");
         if (!load.DeclaresPooledParts)
         {
-            registrar.Forget(pluginTypeId);
             return (
                 new(
                     NativeBlockSwap.PreparePooled(pluginTypeId, version, [], [], load.BootOnlyParts, blockRegistry, bootLedger, runtimeRecords, logger),
                     registrar.PrepareTriggerRemoval(pluginTypeId, version),
                     NativeAlertSubscriberSwap.PreparePooled(pluginTypeId, version, [], load.BootOnlyParts, alertSubscribers, bootLedger, runtimeRecords, logger)),
-                null);
+                commit => registrar.CommitForgetting(pluginTypeId, commit));
         }
 
         var owner = pooledOwner with { Version = version };

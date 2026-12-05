@@ -139,7 +139,7 @@ public sealed class PluginLoader(
             var pin = pinOwner is null ? null : PinOf(installedVersionByTypeId, pinOwner.PluginTypeId);
             var ownerTypeId = pinOwner?.PluginTypeId ?? Path.GetFileNameWithoutExtension(assemblyPath);
 
-            if (!catalogue.PassesSignature(assemblyPath, pinOwner, installedVersionByTypeId, signingInfoByEntryPath, ledger))
+            if (!catalogue.PassesSignature(assemblyPath, pinOwner, installedVersionByTypeId, signingInfoByEntryPath, ledger, out _))
                 continue;
 
             PluginLoadContext loadContext;
@@ -464,7 +464,6 @@ public sealed class PluginLoader(
                 census.DeclaresFactoriesWithoutRegistration,
                 census.FactoryTypeNames)
             {
-                DeclinedReason = ReadBlockDeclarations(census.Types, assemblyPath),
                 HostFaults = checksHosts ? ConfigHostFaults(assembly, assemblyPath, pluginTypeId!, manifestHosts!, logger) : [],
             };
         }

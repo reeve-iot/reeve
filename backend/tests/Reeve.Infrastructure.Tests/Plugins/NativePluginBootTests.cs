@@ -9,6 +9,7 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using Reeve.Application.Auditing;
 using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Seams;
@@ -33,6 +34,8 @@ public sealed class NativePluginBootTests : IDisposable
     private const string BlocksType = "blocks-only";
     private const string EchoBlock = "pool-fixture.echo";
     private const string CountingBlock = "blocks-only.counting";
+    private const string TriggerType = "trigger-only";
+    private const string FixtureTrigger = "fixture.trigger";
 
     private readonly string root = Path.Combine(Path.GetTempPath(), "native-boot-" + Guid.NewGuid().ToString("N"));
     private readonly string databaseName = "native_boot_" + Guid.NewGuid().ToString("N");
@@ -91,6 +94,7 @@ public sealed class NativePluginBootTests : IDisposable
 
         registry.Find(PoolType).Should().BeNull();
         var occurrence = records.Read(PoolType).Occurrences.Should().ContainSingle().Subject;
+        occurrence.Key.Version.Should().Be("1.0.0");
         occurrence.LatestReason.Should().Be(
             $"{NativePluginRefusals.DeclarationMissing}: {NativePluginRefusals.DeclarationMissingProblem(PoolType, "1.0.0")}");
         registry.IsInstanceless(BlocksType, "1.0.0").Should().BeTrue("the other plugins still boot");
@@ -132,7 +136,7 @@ public sealed class NativePluginBootTests : IDisposable
     }
 
     [Fact]
-    public async Task The_compilation_sweep_sees_a_declared_block()
+    public async Task Boot_registration_lists_the_declared_block_of_an_instanceless_plugin()
     {
         Install("PluginWithBlocksOnly", BlocksType);
         await using var provider = Provider();
@@ -143,6 +147,59 @@ public sealed class NativePluginBootTests : IDisposable
         provider.GetRequiredService<WorkflowBlockRegistry>().GetAll()
             .Select(block => block.BlockTypeId)
             .Should().Contain(CountingBlock);
+    }
+
+    [Fact]
+    public async Task Boot_registers_the_triggers_of_a_triggers_only_plugin_without_a_pool()
+    {
+        Install("PluginWithTrigger", TriggerType);
+        await using var provider = Provider();
+
+        var registry = provider.GetRequiredService<PluginRegistry>();
+        await provider.GetRequiredService<IPooledPartsBoot>().RegisterBootAsync(CancellationToken.None);
+
+        registry.Find(TriggerType).Should().BeNull();
+        registry.IsInstanceless(TriggerType, "1.0.0").Should().BeTrue();
+        provider.GetRequiredService<NativePluginBoot>().PartsOwners.Should().ContainSingle(owner => owner.PluginTypeId == TriggerType);
+        provider.GetRequiredService<TriggerPluginRegistry>().OwnedBy(TriggerType).Should().Equal(FixtureTrigger);
+    }
+
+    [Fact]
+    public async Task Boot_audits_the_refusal_of_a_type()
+    {
+        var directory = Install("PluginForPool", PoolType);
+        Edit(directory, manifest => manifest.Remove(PluginDeclarationSchema.Member));
+        var audit = Substitute.For<IAuditWriter>();
+        await using var provider = Provider(services =>
+        {
+            services.RemoveAll<IAuditWriter>();
+            services.AddSingleton(audit);
+        });
+
+        _ = provider.GetRequiredService<PluginRegistry>();
+
+        await Spin.UntilAsync(
+            () => audit.ReceivedCalls().Any(call => call.GetArguments()[0] is AuditEntry { Action: "plugin.load.rejected" }),
+            because: "the refusal of the type is audited");
+        var entry = audit.ReceivedCalls().Select(call => call.GetArguments()[0]).OfType<AuditEntry>()
+            .Single(candidate => candidate.Action == "plugin.load.rejected");
+        entry.EntityType.Should().Be("PluginType");
+        System.Text.Json.JsonSerializer.Serialize(entry.Metadata).Should()
+            .Contain(PoolType).And.Contain(NativePluginRefusals.DeclarationMissing);
+    }
+
+    [Fact]
+    public async Task Boot_records_a_missing_entry_assembly_without_a_version()
+    {
+        var directory = Install("PluginForPool", PoolType);
+        File.Delete(Path.Combine(directory, "PluginForPool.dll"));
+        await using var provider = Provider();
+
+        _ = provider.GetRequiredService<PluginRegistry>();
+
+        var occurrence = provider.GetRequiredService<PluginRuntimeRecords>().Read(PoolType).Occurrences.Should().ContainSingle().Subject;
+        occurrence.Key.Version.Should().BeNull();
+        occurrence.LatestReason.Should().StartWith(NativePluginRefusals.EntryDllMissing);
     }
 
     [Fact]

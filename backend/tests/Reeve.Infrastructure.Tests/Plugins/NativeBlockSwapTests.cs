@@ -40,6 +40,9 @@ public sealed class NativeBlockSwapTests : IDisposable
         timeProvider: TimeProvider.System,
         bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
 
+    public NativeBlockSwapTests() =>
+        _pooled = Pools.Pooled.PooledPartsRig.RegistrarOver(_paths, _blocks, _ledger, _records, _alertSubscribers);
+
     public void Dispose()
     {
         foreach (var dir in _dirs)
@@ -239,6 +242,73 @@ public sealed class NativeBlockSwapTests : IDisposable
     }
 
     [Fact]
+    public async Task A_changed_shape_of_a_pooled_owner_swaps_at_once_to_the_declared_shape()
+    {
+        var booted = Boot(LazyTypeId, TestBlockFactory.String(LazyBlock, "Count"));
+
+        var outcome = await RegisterAsync("PluginWithLazyDependency", "PluginWithLazyDependency.dll", LazyTypeId);
+        var completed = await outcome.AfterInstanceCallsAsync([Reload(new CallResult.Ok(Target))], RegistryCommits.Immediate);
+
+        completed.BlocksOutcome.Should().Be(BlockSwapOutcome.Live(Target));
+        var registered = _blocks.Find(LazyBlock).Should().BeOfType<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledWorkflowBlockFactory>().Subject;
+        registered.Should().NotBeSameAs(booted.Single());
+        registered.Inputs.Should().ContainSingle().Which.Type.Should().Be(PortValueType.Int);
+        _records.Read(LazyTypeId).Blocks.Should().Be(BlockSwapOutcome.Live(Target));
+    }
+
+    [Fact]
+    public async Task A_dropped_block_id_is_retired_with_the_swap_of_a_pooled_owner()
+    {
+        Boot(LazyTypeId, TestBlockFactory.Int(LazyBlock, "Count"), TestBlockFactory.Int("lazy-dependency-retired", "Count"));
+
+        var outcome = await RegisterAsync("PluginWithLazyDependency", "PluginWithLazyDependency.dll", LazyTypeId);
+        var completed = await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
+
+        completed.BlocksOutcome.Should().Be(BlockSwapOutcome.Live(Target));
+        _blocks.OwnedBy(LazyTypeId).Select(factory => factory.BlockTypeId).Should().Equal(LazyBlock);
+        _blocks.Find("lazy-dependency-retired").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_instanceless_update_whose_blocks_are_refused_stays_without_a_registration()
+    {
+        Boot(BlocksOnlyTypeId, TestBlockFactory.Int(Counting, "Count"));
+        var directory = Stage("PluginWithBlocksOnly", "PluginWithBlocksOnly.dll", BlocksOnlyTypeId);
+        _paths.Select(BlocksOnlyTypeId, new PluginAssemblyPathSelection.Resolved(Path.Combine(directory, "Elsewhere.dll"), Target, false));
+
+        var outcome = await Registrar().RegisterFromDirectoryAsync(directory, Target, CancellationToken.None);
+        var completed = await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
+
+        completed.BlocksOutcome!.Swapped.Should().BeFalse();
+        ActivationOutcome.Ran(Target, [completed.Call], hostFailure: null, stopping: false).Verdict
+            .Should().Be(ActivationVerdict.Failed);
+        _blocks.OwnedBy(BlocksOnlyTypeId).Should().BeEmpty("a refused selection retires the blocks of the type");
+    }
+
+    [Fact]
+    public async Task A_failed_activation_of_a_version_without_parts_leaves_the_previous_owner()
+    {
+        var first = await RegisterAsync("PluginWithLazyDependency", "PluginWithLazyDependency.dll", LazyTypeId);
+        await first.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
+        var previous = _pooled.CurrentOf(LazyTypeId);
+        previous.Should().NotBeNull();
+        var withoutParts = Stage("PluginWithLazyDependency", "PluginWithLazyDependency.dll", LazyTypeId);
+        var manifestPath = Path.Combine(withoutParts, InstalledPluginManifest.FileName);
+        var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(manifestPath))!.AsObject();
+        var parts = manifest["declared"]!["parts"]!.AsObject();
+        foreach (var name in parts.Select(part => part.Key).ToList())
+            parts[name] = new System.Text.Json.Nodes.JsonArray();
+        File.WriteAllText(manifestPath, manifest.ToJsonString());
+
+        var outcome = await Registrar().RegisterFromDirectoryAsync(withoutParts, "3.0.0", CancellationToken.None);
+        var completed = await outcome.AfterInstanceCallsAsync([Reload(new CallResult.Failed("the reload threw", "3.0.0"))], RegistryCommits.Immediate);
+
+        completed.BlocksOutcome!.Result.Should().Be(PartSwapResult.NotSwapped);
+        _pooled.CurrentOf(LazyTypeId).Should().BeSameAs(previous);
+        _blocks.Find(LazyBlock).Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task A_first_install_registers_its_blocks_without_a_restart()
     {
         var outcome = await RegisterAsync("PluginWithBlocksOnly", "PluginWithBlocksOnly.dll", BlocksOnlyTypeId);
@@ -304,9 +374,10 @@ public sealed class NativeBlockSwapTests : IDisposable
                 trustedKeysSource: new DatabaseTrustedKeysSource(Substitute.For<IServiceScopeFactory>())),
             _plugins,
             NullLogger<NativeRegistrar>.Instance, new FakeTargetableTypes(), _records, _ledger, _blocks, _alertSubscribers,
-            pooledParts: Pools.Pooled.PooledPartsRig.RegistrarOver(_paths, _blocks, _ledger, _records, _alertSubscribers));
+            pooledParts: _pooled);
 
     private readonly Pools.Pooled.FakeAssemblyPaths _paths = new();
+    private readonly Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar _pooled;
 
     private string Stage(string fixture, string entryDll, string pluginTypeId)
     {

@@ -170,6 +170,16 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
         });
     }
 
+    public RegistryCommit CommitForgetting(string pluginTypeId, RegistryCommit commit)
+    {
+        ArgumentNullException.ThrowIfNull(commit);
+        return write => commit(() =>
+        {
+            Forget(pluginTypeId);
+            write();
+        });
+    }
+
     internal PooledPartsOwner? CurrentOf(string pluginTypeId)
     {
         lock (sync)

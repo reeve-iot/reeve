@@ -41,19 +41,27 @@ internal static class DeclaredManifests
 
     public static void Declare(string manifestPath)
     {
+        var (manifest, pluginTypeId, assemblyPath) = Read(manifestPath);
+        var descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(assemblyPath, pluginTypeId));
+        Write(manifestPath, manifest, descriptor);
+    }
+
+    public static void DeclareEmpty(string manifestPath)
+    {
+        var (manifest, pluginTypeId, _) = Read(manifestPath);
+        Write(manifestPath, manifest, new PluginTypeDescriptor(pluginTypeId, null, new PluginPartsDescriptor([], [], [])));
+    }
+
+    private static (JsonObject Manifest, string PluginTypeId, string AssemblyPath) Read(string manifestPath)
+    {
         var manifest = JsonNode.Parse(File.ReadAllText(manifestPath))!.AsObject();
         var pluginTypeId = manifest["pluginTypeId"]!.GetValue<string>();
         var assemblyPath = Path.Combine(Path.GetDirectoryName(manifestPath)!, manifest["dllAssetName"]!.GetValue<string>());
-        PluginTypeDescriptor descriptor;
-        try
-        {
-            descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(assemblyPath, pluginTypeId));
-        }
-        catch (Exception exception) when (exception is PoolCallException or IOException or BadImageFormatException)
-        {
-            descriptor = new PluginTypeDescriptor(pluginTypeId, null, new PluginPartsDescriptor([], [], []));
-        }
+        return (manifest, pluginTypeId, assemblyPath);
+    }
 
+    private static void Write(string manifestPath, JsonObject manifest, PluginTypeDescriptor descriptor)
+    {
         manifest[PluginDeclarationSchema.Member] = PluginDeclarations.ToNode(PluginDeclarations.Of(descriptor));
         File.WriteAllText(manifestPath, manifest.ToJsonString());
     }

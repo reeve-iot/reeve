@@ -80,7 +80,7 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   sees no workflow type registry, at most 16 executions of one plugin type run at once, and the inputs and the outputs
   of one execution must fit one call of 1 MiB. A node whose pool is lost fails with the code `plugin-pool-lost` and goes
   through its retry and error policy. See [the workflow blocks of a pooled
-  type](docs/architecture/plugins.md#the-workflow-blocks-of-a-pooled-type-are-registered-from-the-description).
+  type](docs/architecture/plugins.md#the-workflow-blocks-of-a-pooled-type-are-registered-from-the-manifest).
 - The workflow triggers of a pooled plugin type are armed in the pool. A trigger is unarmed while its pool is down, the
   events of that window start no automation, and the trigger sync arms it again, without an alert, when a replica is
   published. The first arm after a pool restart opens the scope within the sync's 5 s start bound and can exceed it, and
