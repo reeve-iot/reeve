@@ -26,7 +26,7 @@ public sealed class PoolParkingBlock : IWorkflowBlockPlugin
         IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
     {
         var probe = (string)inputs["Probe"]!;
-        await File.AppendAllTextAsync(probe, "entered\n", CancellationToken.None);
+        FixtureProbe.Write(probe, "entered");
         try
         {
             if (inputs.TryGetValue("Gate", out var gate) && gate is string path)
@@ -40,7 +40,7 @@ public sealed class PoolParkingBlock : IWorkflowBlockPlugin
         }
         catch (OperationCanceledException)
         {
-            await File.AppendAllTextAsync(probe, "cancelled\n", CancellationToken.None);
+            FixtureProbe.Write(probe, "cancelled");
             throw;
         }
 

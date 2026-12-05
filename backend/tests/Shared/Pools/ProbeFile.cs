@@ -38,6 +38,7 @@ internal sealed class ProbeFile : IDisposable
 
         watcher.Changed += (_, _) => Check();
         watcher.Created += (_, _) => Check();
+        watcher.Error += (_, _) => Check();
         watcher.EnableRaisingEvents = true;
         Check();
         await reached.Task.WaitAsync(HangGuard);

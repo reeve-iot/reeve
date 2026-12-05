@@ -1,3 +1,4 @@
+using PluginForPool;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
@@ -6,7 +7,6 @@ namespace PoolLeasePlugin;
 
 public sealed class LeasePlugin : IInputPlugin
 {
-    private readonly object probeGate = new();
     private readonly CancellationTokenSource stopping = new();
     private readonly IPluginConnectionOwnership ownership;
     private readonly string resource;
@@ -147,9 +147,6 @@ public sealed class LeasePlugin : IInputPlugin
 
     private void Write(string line)
     {
-        lock (probeGate)
-        {
-            File.AppendAllText(probe, line + Environment.NewLine);
-        }
+        FixtureProbe.Write(probe, line);
     }
 }

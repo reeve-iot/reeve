@@ -153,7 +153,8 @@ public sealed class PoolTypeHostTests
         await entered.Task.WaitAsync(guard);
         await cancel.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => opening.WaitAsync(guard));
-
+        var processed = await Assert.ThrowsAsync<PoolCallException>(() => rig.HealthAsync(Guid.NewGuid()).WaitAsync(guard));
+        processed.Code.Should().Be(PluginCallCodes.InstanceUnknown);
         proceed.Set();
 
         await retired.Task.WaitAsync(guard);

@@ -53,19 +53,6 @@ public sealed class FixtureBackground
     }
 }
 
-public static class FixtureProbe
-{
-    private static readonly Lock Gate = new();
-
-    public static void Write(string path, string line)
-    {
-        lock (Gate)
-        {
-            File.AppendAllText(path, line + Environment.NewLine);
-        }
-    }
-}
-
 public sealed class FacadeContext(IReadOnlyDictionary<string, string> config, IPluginHostServices host, CancellationToken cancellationToken, FixtureBackground? background = null)
 {
     public void Probe(string line)
@@ -180,6 +167,7 @@ internal static class FixtureGates
         using var watcher = new FileSystemWatcher(Path.GetDirectoryName(path)!);
         watcher.Created += (_, _) => signal.Set();
         watcher.Changed += (_, _) => signal.Set();
+        watcher.Error += (_, _) => signal.Set();
         watcher.EnableRaisingEvents = true;
         var clock = Stopwatch.StartNew();
         while (!File.Exists(path))

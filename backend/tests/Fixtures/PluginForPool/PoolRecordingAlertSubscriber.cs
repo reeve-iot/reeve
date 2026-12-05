@@ -10,7 +10,7 @@ public sealed class PoolRecordingAlertSubscriber : ISystemAlertSubscriber
     {
         if (Environment.GetEnvironmentVariable(ConstructionLog) is { } path)
         {
-            File.AppendAllText(path, "constructed" + Environment.NewLine);
+            FixtureProbe.Write(path, "constructed");
         }
     }
 
