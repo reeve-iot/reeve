@@ -38,14 +38,14 @@ public sealed class WorkloadCrossReplicaFailureTests(RedisContainerFixture redis
         _harness.Device.Emit(4);
         await EventuallyAsync(() => _harness.Device.AckedBy(sessionB).Count == 4,
             "the new owner acked every frame, including the one its buffer had no room for");
+        await EventuallyAsync(() => b.HandoverOutcomes().Contains(ObservationHandover.BufferFullOutcome),
+            "the handover recorded the buffer's cap as what ended it while its drain was still held, not the drain timeout");
 
         slow.Release();
         await EventuallyAsync(() => b.Plugin.Gaps.Contains(ObservationGapReason.OwnerIncomplete)
                                     && b.Plugin.Delivered.Count(d => d.StartsWith("ingest:", StringComparison.Ordinal)) == 4,
             "the owner reported an incomplete view and then flushed what it held");
 
-        await EventuallyAsync(() => b.HandoverOutcomes().Contains(ObservationHandover.BufferFullOutcome),
-            "the handover recorded the buffer's cap as what ended it, not the drain timeout");
         b.HandoverOutcomes().Should().NotContain(ObservationHandover.TimeoutOutcome);
         (await _harness.OpensAsync()).Should().Contain($"open:{sessionB.Tag}:prior={sessionA.Tag}:clean=1",
             "its predecessor closed cleanly, so nothing but its buffer's cap can have left this owner unable to vouch");
