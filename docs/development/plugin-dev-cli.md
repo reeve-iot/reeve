@@ -55,9 +55,9 @@ reeve-plugindev watch \
 - After a successful build it POSTs to `<backend>/api/plugins/instances/<instance>/reload`, the same endpoint the
   admin interface calls.
 - It prints the response body, so a reload the host refuses before it stops the running instance (a manifest that is
-  missing, a declaration that differs from the build, a build the pool cannot load, a version floor above the host)
-  answers 409 and shows its reason in the terminal. The instance keeps running and its occurrence carries the
-  refusal's code.
+  missing, a declaration that differs from the build, a build the pool cannot load, a version floor above the host
+  under `Enforce`) answers 409 and shows its reason in the terminal. The instance keeps running and its occurrence
+  carries the refusal's code.
 
 ### `validate`: run pre-flight on a manifest + DLL pair locally
 

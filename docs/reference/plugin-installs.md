@@ -441,7 +441,7 @@ A disk pass runs once per completed update per replica, and it waits for the wri
    build loaded from `<version>/<framework>/`, holds below it) the assembly of a running instance, of a registered
    pooled type, of the current owner of a pooled type's workflow blocks, triggers and alert subscribers, or of an open
    scope. A scope holds its directory from the moment it opens until it is closed or the pool process that ran it is
-   lost. The in-process registry is what protects the running code of this replica, whatever versions the
+   lost. This replica's registry is what protects the running code of this replica, whatever versions the
    records named before.
 
 - The install root, after this replica has finished its own update. Each replica prunes its own root at the end

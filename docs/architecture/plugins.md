@@ -439,9 +439,10 @@ The verification asks the default pool to describe the build and creates nothing
 differs from the build and the builds the pool judges unloadable, and it records each refusal once, on the type and in
 the `plugin.load.rejected` audit entry. A verification that cannot reach the pool (the pool is not running, a deadline
 passes, the pool is busy) is not a verdict: the reload goes on, stops the running instance and lets the start verify
-again. A target with no installed path keeps the registry's factory and is not judged beforehand, and a factory a host
-registers itself and a WebAssembly type are reloaded without the verification. The metadata checks that need no pool,
-the manifest's capabilities against the code and the factory's type id against the manifest, belong to
+again. A target with no installed path keeps the registry's factory, and only its version floor is judged beforehand;
+a factory a host registers itself and a WebAssembly type are reloaded without the selection and the verification.
+The metadata checks that need no
+pool, the manifest's capabilities against the code and the factory's type id against the manifest, belong to
 `reeve-plugindev validate`.
 
 ## Instances at runtime

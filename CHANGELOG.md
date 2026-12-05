@@ -189,6 +189,8 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   workflow execution is no longer held while they register, and a pool that is not up does not delay the start.
 - A reload judges its target before it stops the running instance: the version floor at the target version, the
   manifest's selection of the build and the pool's verification of the build against the manifest's declaration. A
+  start or a reload refused by the floor under `Enforce` carries a reason that starts with `incompatible_host_version`,
+  and an install whose activation meets it answers that the host needs an upgrade, not that a restart is required. A
   refused reload leaves the instance running and answering, answers 409 with the refusal's reason and records the
   refusal at the target version. A refusal of the floor is audited as `plugin.compatibility.blocked` and of the
   verification as `plugin.load.rejected`. Under `Repositories:CompatibilityEnforcement = Warn` a reload above the
