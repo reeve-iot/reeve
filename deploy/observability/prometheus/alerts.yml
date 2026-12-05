@@ -69,6 +69,14 @@ groups:
           summary: "Reeve backend is down"
           description: "Backend metrics not received for 2 minutes. The service may be offline, unreachable, or metrics are disabled."
 
+      - alert: PluginPoolRestarting
+        expr: sum by (instance, pool_id) (increase(reeve_pool_restarts_total[15m])) >= 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "Plugin pool restarting repeatedly"
+          description: "The pool {{ $labels.pool_id }} on {{ $labels.instance }} was launched again {{ $value | humanize }} times in 15 minutes. A plugin in it crashes or hangs it; the Error entry 'Pool default replica … ended' names the cause."
+
   - name: reeve-cluster
     rules:
       - alert: ClusterReplicaNotServing
