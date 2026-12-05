@@ -1096,8 +1096,9 @@ meter, instrument and tag names. What the pool does:
   time, a gauge keeps its last value per tag set, and a histogram sends every value it recorded.
 - **Observable instruments.** The pool calls every callback of every plugin meter once every five seconds, one after the
   other on the pool's metrics loop. A callback that does not return holds back every plugin meter of that pool, so it
-  must return quickly and must not throw; a callback that throws is logged and its measurements of that round are
-  missing. A callback that never returns also holds back the pool's exit until the backend stops the pool.
+  must return quickly and must not throw; a callback that throws is logged when the number of failing callbacks changes,
+  not on every round, and its measurements of that round are missing. A callback that never returns also holds back
+  the pool's exit until the backend stops the pool.
 - **Disposal.** Dispose the meter when your instance is disposed. An undisposed meter keeps its instruments and series
   until the pool restarts; the backend drops them when the meter is disposed, and all of them when the pool's session
   ends. A restart of the pool starts every counter from zero, as a restart of the backend does.

@@ -20,6 +20,8 @@ internal sealed partial class PluginMeterForwarder : IAsyncDisposable
     private readonly CancellationTokenSource stopping = new();
     private MeterListener? listener;
     private Task loop = Task.CompletedTask;
+    private int lastFailedCallbacks;
+    private int failedRounds;
 
     public PluginMeterForwarder(IPoolCaller caller, TimeProvider timeProvider, ILogger logger, MeterReportBuilder? builder = null)
     {
@@ -168,17 +170,41 @@ internal sealed partial class PluginMeterForwarder : IAsyncDisposable
 
     private void PollObservableInstruments()
     {
+        var failed = 0;
+        Exception? failure = null;
         try
         {
             listener!.RecordObservableInstruments();
         }
         catch (ObjectDisposedException)
         {
+            return;
         }
         catch (Exception exception)
         {
-            LogObservableFailed(logger, exception is AggregateException aggregate ? aggregate.InnerExceptions.Count : 1, exception);
+            failure = exception;
+            failed = exception is AggregateException aggregate ? aggregate.InnerExceptions.Count : 1;
         }
+
+        if (failed > 0)
+        {
+            failedRounds++;
+            if (failed != lastFailedCallbacks)
+            {
+                LogObservableFailed(logger, failed, failure!);
+            }
+        }
+        else if (failedRounds > 0)
+        {
+            LogObservableRecovered(logger, failedRounds);
+        }
+
+        if (failed == 0)
+        {
+            failedRounds = 0;
+        }
+
+        lastFailedCallbacks = failed;
     }
 
     private async Task<bool> SendAsync(MeterFlush flush, CancellationToken token)
@@ -231,6 +257,9 @@ internal sealed partial class PluginMeterForwarder : IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "{Failed} observable instrument callbacks failed during the flush; the other callbacks are reported.")]
     private static partial void LogObservableFailed(ILogger logger, int failed, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The observable instrument callbacks ran without a failure again after {Rounds} rounds with failures.")]
+    private static partial void LogObservableRecovered(ILogger logger, int rounds);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A metrics report was not delivered: {Code}. Its measurements are counted as dropped.")]
     private static partial void LogReportFailed(ILogger logger, string code);

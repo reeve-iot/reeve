@@ -268,8 +268,11 @@ reaches the exporters up to five seconds after the plugin records it.
   - `A metrics report was not delivered: <code>. Its measurements are counted as dropped.` a report the backend
     answered with a failure, and `A metrics report was not delivered because of an unexpected error. Its measurements
     are counted as dropped.` one that failed otherwise.
-  - `<n> observable instrument callbacks failed during the flush; the other callbacks are reported.` a callback that
-    threw.
+  - `<n> observable instrument callbacks failed during the flush; the other callbacks are reported.` callbacks that
+    threw. The line appears when the number of failing callbacks differs from the previous flush's, not on every flush
+    while the same number keeps failing; a different set of failing callbacks of the same size stays silent.
+  - `The observable instrument callbacks ran without a failure again after <n> rounds with failures.` (Information)
+    the first flush without a failing callback after flushes with failures, logged once.
   - `The plugin metrics loop failed and reports no more measurements.` (Error) means the pool reports nothing more
     until it restarts.
 
