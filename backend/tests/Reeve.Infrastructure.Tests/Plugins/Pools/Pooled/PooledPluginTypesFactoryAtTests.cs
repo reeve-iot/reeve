@@ -214,11 +214,93 @@ public sealed class PooledPluginTypesFactoryAtTests : IDisposable
     {
         var assemblyPath = Path.Combine(Stage("PluginForPool", "PluginForPool.dll", "pool-fixture"), "PluginForPool.dll");
         var catalogue = SignedCatalogue(assemblyPath, out var signal, out var bus);
+        var types = TypesOver(catalogue);
+        types.FactoryAt("pool-fixture", assemblyPath).Should().BeOfType<PooledTypeSelection.Selected>();
 
         catalogue.Dispose();
+        signal.KeysChanged();
+        types.FactoryAt("pool-fixture", assemblyPath).Should().BeOfType<PooledTypeSelection.Selected>();
 
         bus.HandlerCount(Reeve.Application.Abstractions.ClusterChannels.TrustedKeysRevalidationRequested).Should().Be(0);
+        catalogue.StartVerifications.Should().Be(1);
+    }
+
+    [Fact]
+    public void A_verdict_made_while_the_keys_change_is_not_served_to_the_next_start()
+    {
+        var assemblyPath = Path.Combine(Stage("PluginForPool", "PluginForPool.dll", "pool-fixture"), "PluginForPool.dll");
+        var hook = new ScopeHook(SignedRecords(assemblyPath, "pool-fixture", "2.0.0"));
+        var catalogue = NativeCatalogues.Over(new PluginsOptions { PluginsDirectory = root, RequireSignature = true }, hook);
+        var types = TypesOver(catalogue);
+        hook.Once = catalogue.ForgetStartVerdicts;
+
+        types.FactoryAt("pool-fixture", assemblyPath).Should().BeOfType<PooledTypeSelection.Selected>();
+        types.FactoryAt("pool-fixture", assemblyPath).Should().BeOfType<PooledTypeSelection.Selected>();
+
+        catalogue.StartVerifications.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_refusal_kept_for_an_unchanged_assembly_writes_the_rejection_audit_once()
+    {
+        var audit = new RecordingAudit();
+        var assemblyPath = Path.Combine(Stage("PluginForPool", "PluginForPool.dll", "pool-fixture"), "PluginForPool.dll");
+        var bus = new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus();
+        var signal = new TrustedKeysRevalidationSignal(TimeProvider.System, bus);
+        var catalogue = NativeCatalogues.Over(
+            new PluginsOptions { PluginsDirectory = root, RequireSignature = true },
+            SignedRecords(assemblyPath, "pool-fixture", "2.0.0", tampered: true, audit)).ForgetStartVerdictsOnKeyChange(signal);
+        var types = TypesOver(catalogue);
+
+        types.FactoryAt("pool-fixture", assemblyPath).Should().BeOfType<PooledTypeSelection.Refused>().Which.Code.Should().Be("signature_rejected");
+        await audit.Written(1);
+        types.FactoryAt("pool-fixture", assemblyPath).Should().BeOfType<PooledTypeSelection.Refused>().Which.Code.Should().Be("signature_rejected");
+        catalogue.StartVerifications.Should().Be(1);
+
         signal.KeysChanged();
+        types.FactoryAt("pool-fixture", assemblyPath).Should().BeOfType<PooledTypeSelection.Refused>();
+        await audit.Written(2);
+        catalogue.StartVerifications.Should().Be(2);
+        audit.Actions.Should().Equal("plugin.signature.rejected", "plugin.signature.rejected");
+    }
+
+    private sealed class RecordingAudit : Reeve.Application.Auditing.IAuditWriter
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<string> actions = new();
+        private readonly SemaphoreSlim written = new(0);
+        private int awaited;
+
+        public IReadOnlyCollection<string> Actions => actions;
+
+        public Task WriteAsync(Reeve.Application.Auditing.AuditEntry entry, CancellationToken cancellationToken = default)
+        {
+            actions.Enqueue(entry.Action);
+            written.Release();
+            return Task.CompletedTask;
+        }
+
+        public async Task Written(int count)
+        {
+            while (awaited < count)
+            {
+                if (!await written.WaitAsync(TimeSpan.FromSeconds(30)))
+                    throw new TimeoutException($"Audit entry {awaited + 1} was never written.");
+                awaited++;
+            }
+        }
+    }
+
+    private sealed class ScopeHook(Microsoft.Extensions.DependencyInjection.IServiceScopeFactory inner) : Microsoft.Extensions.DependencyInjection.IServiceScopeFactory
+    {
+        public Action? Once { get; set; }
+
+        public Microsoft.Extensions.DependencyInjection.IServiceScope CreateScope()
+        {
+            var once = Once;
+            Once = null;
+            once?.Invoke();
+            return inner.CreateScope();
+        }
     }
 
     private NativePluginCatalogue SignedCatalogue(
@@ -231,16 +313,17 @@ public sealed class PooledPluginTypesFactoryAtTests : IDisposable
             SignedRecords(assemblyPath, "pool-fixture", "2.0.0")).ForgetStartVerdictsOnKeyChange(signal);
     }
 
-    private static Microsoft.Extensions.DependencyInjection.IServiceScopeFactory SignedRecords(string assemblyPath, string pluginTypeId, string version)
+    private static Microsoft.Extensions.DependencyInjection.IServiceScopeFactory SignedRecords(
+        string assemblyPath, string pluginTypeId, string version, bool tampered = false, Reeve.Application.Auditing.IAuditWriter? audit = null)
     {
-        var scopes = EmptyInstallRecords.Scopes(pluginTypeId, version, Guid.NewGuid());
+        var scopes = EmptyInstallRecords.Scopes(pluginTypeId, version, Guid.NewGuid(), audit);
         var build = Reeve.Application.Versioning.PluginBuildDigest.Compute(Path.GetDirectoryName(assemblyPath)!, Path.GetFileName(assemblyPath));
         using var key = NSec.Cryptography.Key.Create(
             NSec.Cryptography.SignatureAlgorithm.Ed25519,
             new NSec.Cryptography.KeyCreationParameters { ExportPolicy = NSec.Cryptography.KeyExportPolicies.AllowPlaintextExport });
         var publicKey = Convert.ToBase64String(key.PublicKey.Export(NSec.Cryptography.KeyBlobFormat.RawPublicKey));
         var signature = Convert.ToBase64String(NSec.Cryptography.SignatureAlgorithm.Ed25519.Sign(
-            key, Reeve.Application.Versioning.PluginBuildDigest.Payload(build.Digest)));
+            key, Reeve.Application.Versioning.PluginBuildDigest.Payload(tampered ? new string('0', build.Digest.Length) : build.Digest)));
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Persistence.ReeveDbContext>();
         var installation = db.PluginInstallations.Single();

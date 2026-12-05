@@ -51,7 +51,7 @@ public static class FeatureConfigServiceCollectionExtensions
         services.AddManagedFeatureServices(configuration);
         services.AddSingleton(new ManagedFeatureKey(feature, binding.Section));
         services.AddSingleton(sp => new ManagedFeatureConfig<TSection, TConfig>(
-            feature, binding, binding.Changed(sp), configuration, sp.GetRequiredService<ManagedDirectoryState>(), sp.GetRequiredService<ManagedSecretBindings>(),
+            feature, binding, binding.Changed(sp), binding.Applied?.Invoke(sp), configuration, sp.GetRequiredService<ManagedDirectoryState>(), sp.GetRequiredService<ManagedSecretBindings>(),
             sp.GetRequiredService<IManagedConfigurationReporter>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILoggerFactory>().CreateLogger($"Reeve.Managed.{feature}")));

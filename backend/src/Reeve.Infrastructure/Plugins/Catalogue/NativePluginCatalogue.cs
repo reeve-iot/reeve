@@ -127,17 +127,14 @@ internal sealed class NativePluginCatalogue(
 
         var key = file.FullName;
         var stamp = new FileStamp(file.Length, file.LastWriteTimeUtc.Ticks);
-        if (startVerdicts.TryGetValue(key, out var known) && known.Stamp == stamp)
+        var generation = Interlocked.Read(ref verdictGeneration);
+        if (startVerdicts.TryGetValue(key, out var known) && known.Stamp == stamp && known.Generation == generation)
             return known.Refusal;
 
         Interlocked.Increment(ref startVerifications);
-        var generation = Interlocked.Read(ref verdictGeneration);
         var refusal = Verify(manifest, entry, options.RequireSignature);
         if (refusal is null || refusal.RepeatsOnBoot)
-        {
-            if (Interlocked.Read(ref verdictGeneration) == generation)
-                startVerdicts[key] = new StartVerdict(stamp, refusal);
-        }
+            startVerdicts[key] = new StartVerdict(stamp, generation, refusal);
         else
             startVerdicts.TryRemove(key, out _);
         return refusal;
@@ -470,7 +467,7 @@ internal sealed class NativePluginCatalogue(
 
 internal readonly record struct FileStamp(long Length, long LastWriteTicks);
 
-internal sealed record StartVerdict(FileStamp Stamp, NativePluginRefusal? Refusal);
+internal sealed record StartVerdict(FileStamp Stamp, long Generation, NativePluginRefusal? Refusal);
 
 internal sealed record NativeSelection(
     IReadOnlyDictionary<string, PluginEntryResolution> EntryResolutions,

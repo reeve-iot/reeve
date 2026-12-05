@@ -1631,9 +1631,12 @@ builds the factory: the entry file is a managed assembly and, under `Plugins:Req
 A start keeps the verdict per entry file, its length and its last write time, and drops every verdict when the trusted
 signing keys change, on the wake every replica receives (the cluster-bus signal a trust or a revoke sends, and a
 managed key list's own reload), so an unchanged file is not verified again until the keys change and a changed one is;
-a revoke or a trust is judged again by the next start. A refusal that does not repeat at boot (an unreadable file,
-unavailable signing information, a key that is not configured) is not kept and is judged again on every start. Without
-`Plugins:RequireSignature` a start runs the managed-assembly check only, which reads the file's metadata and no code. An assembly with no owner is refused with `manifest_missing` and the text "belongs to no
+a revoke or a trust is judged again by the next start. The cluster-bus wake is best effort: a replica that misses it
+keeps its verdicts until the entry file changes or the replica restarts. A managed reload is local to each replica, so it
+does not depend on the wake. A refusal that does not repeat at boot (an unreadable file, unavailable signing
+information, a key that is not configured) is not kept and is judged again on every start. Without
+`Plugins:RequireSignature` a start runs the managed-assembly check only, which reads the file's metadata and no code.
+An assembly with no owner is refused with `manifest_missing` and the text "belongs to no
 installed plugin version": it sits under no configured root, under a root with no manifest on its path, under staging,
 or beside a manifest that cannot be read, which tells the operator to reinstall the plugin. A refusal of the manifest
 (`declaration_missing`, `invalid_declaration`, `entry_dll_missing`, a refused framework, `no_factory_declared` for a
