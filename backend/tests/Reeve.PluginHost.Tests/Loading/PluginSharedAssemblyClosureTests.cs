@@ -34,11 +34,16 @@ public sealed class PluginSharedAssemblyClosureTests
     [Fact]
     public void Every_assembly_the_pool_shares_with_plugins_is_built_at_the_sdks_version()
     {
-        var sdkVersion = typeof(IPluginHostServices).Assembly.GetName().Version;
+        var sdk = typeof(IPluginHostServices).Assembly;
+        var sdkVersion = sdk.GetName().Version;
+        var thisRepository = RepositoryUrl(sdk);
+
+        thisRepository.Should().NotBeNullOrEmpty("the build stamps the repository an assembly comes from, and the filter below depends on it");
 
         var builtHere = PoolPluginLoadContext.SharedAssemblies
-            .Where(IsFirstParty)
-            .Select(name => Assembly.Load(name).GetName())
+            .Select(Assembly.Load)
+            .Where(a => RepositoryUrl(a) == thisRepository)
+            .Select(a => a.GetName())
             .ToArray();
 
         builtHere.Select(a => a.Name).Should().Contain("Reeve.Adapters.Protocol");
@@ -59,6 +64,9 @@ public sealed class PluginSharedAssemblyClosureTests
     {
         PoolPluginLoadContext.IsShared(assemblyName).Should().Be(shared);
     }
+
+    private static string? RepositoryUrl(Assembly assembly) =>
+        assembly.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(m => m.Key == "RepositoryUrl")?.Value;
 
     private static bool IsFirstParty(string name) =>
         name.StartsWith("Reeve.", StringComparison.Ordinal) || name.StartsWith("ReeveWorkflow.", StringComparison.Ordinal);
