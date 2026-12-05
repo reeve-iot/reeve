@@ -1,0 +1,289 @@
+{
+  "schemaVersion": 1,
+  "factory": {
+    "displayName": "Every Declared Part",
+    "description": "Declares every part the declared section can hold.",
+    "category": "InputOutput",
+    "configurationSchema": [
+      {
+        "name": "mode",
+        "label": "Mode",
+        "type": "Select",
+        "required": true,
+        "sensitive": false,
+        "defaultValue": "fast",
+        "description": "How it runs.",
+        "options": [
+          {
+            "value": "fast",
+            "label": "Fast"
+          },
+          {
+            "value": "slow",
+            "label": "Slow"
+          }
+        ]
+      },
+      {
+        "name": "token",
+        "label": "Token",
+        "type": "Password",
+        "required": true,
+        "sensitive": true,
+        "defaultValue": "unset",
+        "description": "A secret value.",
+        "options": null
+      },
+      {
+        "name": "port",
+        "label": "Port",
+        "type": "Integer",
+        "required": false,
+        "sensitive": false,
+        "defaultValue": "8080",
+        "description": "Where it listens.",
+        "options": null
+      },
+      {
+        "name": "enabled",
+        "label": "Enabled",
+        "type": "Boolean",
+        "required": false,
+        "sensitive": false,
+        "defaultValue": "true",
+        "description": "Whether it runs.",
+        "options": null
+      },
+      {
+        "name": "notes",
+        "label": "Notes",
+        "type": "LargeText",
+        "required": false,
+        "sensitive": false,
+        "defaultValue": "none",
+        "description": "Free text.",
+        "options": null
+      }
+    ],
+    "discoveryMatchers": [
+      {
+        "type": "mdns",
+        "criteria": {
+          "service": "_every._tcp"
+        },
+        "prefill": {
+          "host": "every.local"
+        }
+      }
+    ],
+    "requestedPermissions": [
+      "devices.read",
+      "http.outbound"
+    ],
+    "requestedDeviceTypes": [
+      "Switch"
+    ],
+    "requestedHosts": [
+      "example.org"
+    ],
+    "supportsConfigFlow": true
+  },
+  "parts": {
+    "blocks": [
+      {
+        "blockTypeId": "every-declared-part.block",
+        "displayName": "Every Declared Part Block",
+        "description": "A block that sets every member of its description.",
+        "category": "Fixture",
+        "inputs": [
+          {
+            "name": "Items",
+            "displayName": "Items",
+            "type": "Collection<$T>",
+            "isRequired": true,
+            "allowedValues": null,
+            "scopeVariables": [],
+            "sensitive": false
+          },
+          {
+            "name": "Mode",
+            "displayName": "Mode",
+            "type": "String",
+            "isRequired": true,
+            "allowedValues": [
+              "One",
+              "Two"
+            ],
+            "scopeVariables": [
+              {
+                "name": "item",
+                "type": "$T"
+              }
+            ],
+            "sensitive": true
+          }
+        ],
+        "outputs": [
+          {
+            "name": "Result",
+            "displayName": "Result",
+            "type": "$T",
+            "isRequired": true,
+            "allowedValues": null,
+            "scopeVariables": [],
+            "sensitive": false
+          }
+        ],
+        "configurationSchema": [
+          {
+            "name": "Text",
+            "label": "Text",
+            "type": "String",
+            "required": true,
+            "defaultValue": "abc",
+            "description": "A string.",
+            "allowedValues": null
+          },
+          {
+            "name": "Ratio",
+            "label": "Ratio",
+            "type": "Number",
+            "required": true,
+            "defaultValue": "1.5",
+            "description": "A number.",
+            "allowedValues": null
+          },
+          {
+            "name": "Flag",
+            "label": "Flag",
+            "type": "Boolean",
+            "required": true,
+            "defaultValue": "true",
+            "description": "A flag.",
+            "allowedValues": null
+          },
+          {
+            "name": "Limit",
+            "label": "Limit",
+            "type": "Int",
+            "required": true,
+            "defaultValue": "3",
+            "description": "A count.",
+            "allowedValues": null
+          },
+          {
+            "name": "Script",
+            "label": "Script",
+            "type": "Code",
+            "required": true,
+            "defaultValue": "x",
+            "description": "Code.",
+            "allowedValues": null
+          },
+          {
+            "name": "Kind",
+            "label": "Kind",
+            "type": "Enum",
+            "required": true,
+            "defaultValue": "red",
+            "description": "A choice.",
+            "allowedValues": [
+              "red",
+              "green"
+            ]
+          }
+        ],
+        "isIdempotent": true,
+        "isPrivileged": true,
+        "source": "every-declared-part-source",
+        "hasDynamicPorts": true,
+        "supportsDeclaredOutputs": true,
+        "declaredOutputsCollect": true,
+        "typeParameters": [
+          {
+            "name": "T",
+            "constraints": [
+              "Comparable"
+            ]
+          }
+        ],
+        "subCanvases": [
+          {
+            "name": "Body",
+            "inputs": [
+              {
+                "name": "Entry",
+                "displayName": "Entry",
+                "type": "$T",
+                "isRequired": true,
+                "allowedValues": null,
+                "scopeVariables": [],
+                "sensitive": false
+              }
+            ],
+            "outputs": [
+              {
+                "name": "Exit",
+                "displayName": "Exit",
+                "type": "Boolean",
+                "isRequired": true,
+                "allowedValues": null,
+                "scopeVariables": [],
+                "sensitive": false
+              }
+            ]
+          }
+        ],
+        "onlyDrivesItsSubCanvases": true,
+        "canSuspend": true,
+        "portsAreResolvedElsewhere": true,
+        "runsWorkflowFrom": "Workflow"
+      }
+    ],
+    "triggers": [
+      {
+        "triggerTypeId": "every-declared-part.trigger",
+        "displayName": "Every Declared Part Trigger",
+        "description": "A trigger with a configuration and a payload.",
+        "configurationSchema": [
+          {
+            "name": "level",
+            "label": "Level",
+            "type": "Select",
+            "required": true,
+            "sensitive": false,
+            "defaultValue": "a",
+            "description": "Which level.",
+            "options": [
+              {
+                "value": "a",
+                "label": "Alpha"
+              },
+              {
+                "value": "b",
+                "label": "Beta"
+              }
+            ]
+          }
+        ],
+        "firePayloadSchema": [
+          {
+            "name": "deviceId",
+            "type": "String",
+            "description": "The device that fired."
+          },
+          {
+            "name": "level",
+            "type": "Number",
+            "description": "How strong it was."
+          }
+        ]
+      }
+    ],
+    "alertSubscribers": [
+      {
+        "typeName": "PluginWithEveryDeclaredPart.EveryDeclaredPartAlertSubscriber"
+      }
+    ]
+  }
+}
