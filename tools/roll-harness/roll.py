@@ -65,6 +65,13 @@ def sh(args: list[str], check: bool = True, input_text: str | None = None, timeo
     return result
 
 
+REDIS_CLI_SCRIPT = 'REDISCLI_AUTH="$(cat /run/secrets/redis_password)" exec redis-cli -e "$@"'
+
+
+def old_image_reference(pair: dict[str, str]) -> str:
+    return f"{os.environ['BACKEND_IMAGE']}:{pair['old_version']}"
+
+
 def until(what: str, predicate, timeout: float, interval: float = 2.0):
     deadline = time.monotonic() + timeout
     last = None
@@ -113,7 +120,7 @@ class Stack:
         return self.compose("exec", "-T", "timescaledb", "psql", "-At", "-U", "reeve", "-d", self.db, "-c", sql).stdout.strip()
 
     def redis(self, *args: str) -> str:
-        return self.compose("exec", "-T", "redis", "redis-cli", *args).stdout.strip()
+        return self.compose("exec", "-T", "redis", "sh", "-c", REDIS_CLI_SCRIPT, "redis-cli", *args).stdout.strip()
 
     def report_switch(self, payload: str) -> None:
         status, body = self.call("backend", "POST", f"/api/plugins/{SWITCH_PLUGIN}/switch", payload)
@@ -573,7 +580,7 @@ def main(argv: list[str]) -> int:
         parser.error("BACKEND_IMAGE (the registry path of the backend image, no tag) must be set")
     workdir = tempfile.mkdtemp(prefix="roll-")
     candidate = f"reeve-roll-candidate:{args.project}"
-    old_image = f"{os.environ['BACKEND_IMAGE']}:{pair['old_tag']}"
+    old_image = old_image_reference(pair)
     stack = Stack(args.project, workdir, {r: old_image for r in REPLICAS})
     run = Run(stack, pair, workdir)
     run.out = args.out
@@ -638,6 +645,40 @@ def self_test() -> int:
         if "__" in text:
             failures.append(f"{plugin} keeps a placeholder")
         json.loads(text)
+    os.environ["BACKEND_IMAGE"] = "r/b"
+    if old_image_reference({"old_tag": "v1.1.0", "old_version": "1.1.0"}) != "r/b:1.1.0":
+        failures.append("the old image reference is not the version without the v")
+    probe = Stack("t", "/nonexistent", {r: "i" for r in REPLICAS})
+    probe.secret_env = {"ROLL_SECRET_REDIS_PASSWORD": "sentinel-redis-password"}
+    formed: list[list[str]] = []
+    real_run = subprocess.run
+
+    def fake_run(args, **kwargs):
+        formed.append(list(args))
+        code = 1 if FAKE_REPLY[0] == "error" else 0
+        return subprocess.CompletedProcess(args, code, "OK\n", "NOAUTH Authentication required.")
+
+    FAKE_REPLY = ["ok"]
+    subprocess.run = fake_run
+    try:
+        probe.redis("--scan", "--pattern", "k:*")
+        FAKE_REPLY[0] = "error"
+        try:
+            probe.redis("EVAL", "return 1", "0")
+            failures.append("an error reply of Redis did not fault the step")
+        except Fault as exc:
+            if "sentinel-redis-password" in str(exc):
+                failures.append("the fault text carries the Redis password")
+    finally:
+        subprocess.run = real_run
+    if not formed:
+        failures.append("Stack.redis ran no command")
+    for command in formed:
+        if "sentinel-redis-password" in " ".join(command):
+            failures.append("the Redis password is on the command line")
+        script = command[command.index("-c") + 1] if "-c" in command else ""
+        if "redis-cli -e " not in script or "/run/secrets/redis_password" not in script:
+            failures.append("the Redis command carries no -e or does not read the secret file inside the container")
     refusing = Stack("t", "/nonexistent", {})
     refusing.call = lambda *args, **kwargs: (400, {"title": "refused"})
     try:

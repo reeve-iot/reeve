@@ -248,7 +248,10 @@ upgrade. It takes about 35 minutes forwards only and 55 as a round trip.
 
 **Running it.** It needs Docker with Compose and Buildx, `oras`, a full clone with the release tags, and the WASM
 fixtures under `backend/tests/Fixtures/wasm/`. `BACKEND_IMAGE` is the registry path of the
-backend image without a tag, `ghcr.io/reeve-iot/reeve-backend` for the published releases.
+backend image without a tag, `ghcr.io/reeve-iot/reeve-backend` for the published releases. The old side is pulled as
+`BACKEND_IMAGE:<version>`, the release's version without the `v`, and `--check-image` refuses when that reference is not
+in the registry. The harness reads Redis inside the Redis container with the password of the stack's secret, never from
+a command line of the host.
 
 ```bash
 export BACKEND_IMAGE=ghcr.io/reeve-iot/reeve-backend
