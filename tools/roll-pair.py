@@ -179,6 +179,10 @@ def select(repo: str, candidate_ref: str, env: dict[str, str]) -> dict[str, str]
     }
 
 
+def image_reference(base: str, pair: dict[str, str]) -> str:
+    return f"{base}:{pair['old_version']}"
+
+
 def image_exists(reference: str) -> bool:
     result = subprocess.run(["docker", "pull", "-q", reference], capture_output=True, text=True)
     if result.returncode != 0:
@@ -198,9 +202,10 @@ def run(argv: list[str]) -> int:
     try:
         pair = select(args.repo, args.candidate_ref, dict(os.environ))
         if args.check_image and pair["mode"] != "none":
-            image = f"{os.environ['BACKEND_IMAGE']}:{pair['old_tag']}"
+            image = image_reference(os.environ["BACKEND_IMAGE"], pair)
             if not image_exists(image):
-                raise Refusal(f"old build image {image} is not in the registry; tag {pair['old_tag']} was never published")
+                raise Refusal(f"old build image {image} is not in the registry; "
+                              "the reference could not be pulled")
     except Refusal as exc:
         print(f"roll-pair: refused: {exc}", file=sys.stderr)
         return 1
@@ -274,6 +279,10 @@ def self_test() -> int:
             for key, value in (want or {}).items():
                 if got.get(key) != value:
                     failures.append(f"{name}: {key}={got.get(key)!r}, wanted {value!r}")
+            if code == 0 and got["mode"] != "none":
+                want_image = f"r/b:{got['old_tag'][1:]}"
+                if image_reference("r/b", got) != want_image:
+                    failures.append(f"{name}: image reference is {image_reference('r/b', got)!r}, wanted {want_image!r}")
             for tag_name, _ in tags:
                 sh("tag", "-d", tag_name)
             sh("checkout", "-q", "-f", "main")
