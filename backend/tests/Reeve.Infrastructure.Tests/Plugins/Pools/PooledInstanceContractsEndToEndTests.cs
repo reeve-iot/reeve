@@ -42,7 +42,7 @@ public sealed class PooledInstanceContractsEndToEndTests : PooledManagerTestBase
 
     public async ValueTask InitializeAsync()
     {
-        container = PoolHostContainer.Build(new PoolHostContainerOptions());
+        container = PoolHostContainer.Build(new PoolHostContainerOptions { PluginsDirectory = _root });
         manager = NewManager(pooledTypes: container.Types);
         HostServicesAre(host.Host);
         InstallPoolFixture();

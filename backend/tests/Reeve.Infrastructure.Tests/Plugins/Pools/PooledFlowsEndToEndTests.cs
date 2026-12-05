@@ -53,6 +53,7 @@ public sealed class PooledFlowsEndToEndTests : PooledManagerTestBase, IAsyncLife
         instances.GetLoadedPlugin(Arg.Any<Guid>()).Returns(call => manager?.GetPlugin(call.Arg<Guid>()));
         container = PoolHostContainer.Build(new PoolHostContainerOptions()
         {
+            PluginsDirectory = _root,
             Replace = services =>
             {
                 services.RemoveAll<PluginRegistry>();

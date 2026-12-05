@@ -11,17 +11,14 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 
 public sealed class PooledPluginTypesFactoryAtTests : IDisposable
 {
-    private readonly List<string> directories = [];
+    private readonly string root = Path.Combine(Path.GetTempPath(), "factory-at-" + Guid.NewGuid().ToString("N"));
     private readonly IPoolReplicas replicas = Substitute.For<IPoolReplicas>();
 
     public void Dispose()
     {
-        foreach (var directory in directories)
-        {
-            try { Directory.Delete(directory, recursive: true); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-        }
+        try { Directory.Delete(root, recursive: true); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     [Fact]
@@ -48,8 +45,9 @@ public sealed class PooledPluginTypesFactoryAtTests : IDisposable
 
         var selection = Types(PooledFactories.EmptyRegistry(TimeProvider.System)).FactoryAt("pool-fixture", Path.Combine(directory, "Orphan.dll"));
 
-        selection.Should().Be(new PooledTypeSelection.Refused(
-            "manifest_missing", Reeve.Infrastructure.Plugins.Catalogue.NativePluginRefusals.ManifestMissingProblem("Orphan.dll")));
+        var refused = selection.Should().BeOfType<PooledTypeSelection.Refused>().Subject;
+        refused.Code.Should().Be("manifest_missing");
+        refused.Problem.Should().Contain("Orphan.dll");
     }
 
     [Fact]
@@ -67,7 +65,6 @@ public sealed class PooledPluginTypesFactoryAtTests : IDisposable
     [Fact]
     public void A_packed_install_whose_assembly_sits_under_a_framework_directory_is_selected_through_the_manifest_of_its_version_directory()
     {
-        var root = NewDirectory();
         var assemblyPath = PackedInstalls.Stage(root, Guid.NewGuid(), "1.0.1", "PluginForPool", "PluginForPool.dll", "pool-fixture");
 
         var selection = Types(PooledFactories.EmptyRegistry(TimeProvider.System)).FactoryAt("pool-fixture", assemblyPath);
@@ -77,28 +74,51 @@ public sealed class PooledPluginTypesFactoryAtTests : IDisposable
         ((PooledPluginFactory)selected.Factory).AssemblyPath.Should().Be(assemblyPath);
     }
 
+    [Fact]
+    public void An_assembly_outside_every_plugin_root_is_refused_even_when_a_directory_above_it_holds_a_manifest()
+    {
+        var outer = NewDirectory();
+        var pluginsRoot = Path.Combine(outer, "plugins");
+        var assemblyPath = PackedInstalls.Stage(pluginsRoot, Guid.NewGuid(), "1.0.1", "PluginForPool", "PluginForPool.dll", "pool-fixture");
+        var outside = Path.Combine(outer, "elsewhere", "Orphan.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(outside)!);
+        File.Copy(Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(assemblyPath))!, "reeve-plugin.json"), Path.Combine(outer, "reeve-plugin.json"));
+
+        var selection = PooledFactories.TypesOver(
+                replicas, Calls(), new PooledBindings(), TimeProvider.System, PooledFactories.EmptyRegistry(TimeProvider.System),
+                new PluginsOptions { PluginsDirectory = pluginsRoot })
+            .FactoryAt("pool-fixture", outside);
+
+        selection.Should().BeOfType<PooledTypeSelection.Refused>().Which.Code.Should().Be("manifest_missing");
+    }
+
+    [Fact]
+    public void A_manifest_nested_inside_a_version_directory_does_not_replace_the_manifest_the_scan_accepts()
+    {
+        var assemblyPath = PackedInstalls.Stage(root, Guid.NewGuid(), "1.0.1", "PluginForPool", "PluginForPool.dll", "pool-fixture");
+        File.WriteAllText(Path.Combine(Path.GetDirectoryName(assemblyPath)!, "reeve-plugin.json"),
+            """{"pluginTypeId":"pool-fixture","version":"9.9.9","dllAssetName":"PluginForPool.dll"}""");
+
+        var selection = Types(PooledFactories.EmptyRegistry(TimeProvider.System)).FactoryAt("pool-fixture", assemblyPath);
+
+        selection.Should().BeOfType<PooledTypeSelection.Selected>().Which.Version.Should().Be("1.0.1");
+    }
+
     private PoolCalls Calls() => new(() => replicas);
 
     private PooledPluginTypes Types(PluginRegistry registry) =>
-        PooledFactories.TypesOver(replicas, Calls(), new PooledBindings(), TimeProvider.System, registry);
+        PooledFactories.TypesOver(replicas, Calls(), new PooledBindings(), TimeProvider.System, registry, new PluginsOptions { PluginsDirectory = root });
 
     private string NewDirectory()
     {
-        var directory = Path.Combine(Path.GetTempPath(), "factory-at-" + Guid.NewGuid().ToString("N"));
+        var directory = Path.Combine(root, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
-        directories.Add(directory);
         return directory;
     }
 
     private string Stage(string fixture, string entryDll, string pluginTypeId)
     {
-#if DEBUG
-        const string config = "Debug";
-#else
-        const string config = "Release";
-#endif
-        var built = Path.GetFullPath(Path.Combine(
-            AppContext.BaseDirectory, "..", "..", "..", "..", "Fixtures", fixture, "bin", config, TestBuildOutput.FixtureTargetFramework));
+        var built = Path.GetDirectoryName(PoolFixtureAssemblies.PathOf(fixture))!;
         var directory = NewDirectory();
         foreach (var file in Directory.GetFiles(built))
             File.Copy(file, Path.Combine(directory, Path.GetFileName(file)), overwrite: true);

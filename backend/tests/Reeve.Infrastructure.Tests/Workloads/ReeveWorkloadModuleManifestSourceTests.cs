@@ -76,6 +76,18 @@ public sealed class ReeveWorkloadModuleManifestSourceTests : IDisposable
     }
 
     [Fact]
+    public async Task An_exact_version_is_read_off_the_directory_of_the_repository_asked_for()
+    {
+        var withMarker = Guid.NewGuid();
+        var withoutMarker = Guid.NewGuid();
+        WriteVersionDir("1.0.0", marker: true, repositoryId: withMarker);
+        WriteVersionDir("1.0.0", marker: false, repositoryId: withoutMarker);
+
+        HasMarker((await Source().GetAtVersionAsync(withMarker.ToString("D"), ModuleId, "1.0.0")).Manifest).Should().BeTrue();
+        HasMarker((await Source().GetAtVersionAsync(withoutMarker.ToString("D"), ModuleId, "1.0.0")).Manifest).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_version_with_no_directory_is_read_off_the_release_table()
     {
         var repositoryId = SeedRelease("2.0.0", ManifestJson("2.0.0", marker: true));
@@ -292,9 +304,11 @@ public sealed class ReeveWorkloadModuleManifestSourceTests : IDisposable
         return source;
     }
 
-    private void WriteVersionDir(string version, bool marker)
+    private void WriteVersionDir(string version, bool marker, Guid? repositoryId = null)
     {
-        var dir = Path.Combine(root, ModuleId + "-" + version);
+        var dir = repositoryId is { } repository
+            ? Path.Combine(root, repository.ToString("D"), version)
+            : Path.Combine(root, ModuleId + "-" + version);
         Directory.CreateDirectory(dir);
         File.WriteAllText(Path.Combine(dir, InstalledPluginManifest.FileName), ManifestJson(version, marker));
     }

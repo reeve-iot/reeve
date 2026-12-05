@@ -15,11 +15,11 @@ internal sealed class PooledPluginTypes(
             return new PooledTypeSelection.Selected(pooled, registered.Version);
         }
 
-        if (InstalledPluginManifest.TryReadOwning(assemblyPath) is not { } manifest)
+        if (catalogue.ReadOwning(assemblyPath) is not { } manifest)
         {
             return new PooledTypeSelection.Refused(
                 NativePluginRefusals.ManifestMissing,
-                NativePluginRefusals.ManifestMissingProblem(Path.GetFileName(assemblyPath)));
+                NativePluginRefusals.ManifestNotFoundProblem(Path.GetFileName(assemblyPath)));
         }
 
         return catalogue.Read(manifest) switch

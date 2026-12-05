@@ -19,6 +19,9 @@ internal static class NativePluginRefusals
     public static string ManifestMissingProblem(string fileName) =>
         $"The plugin assembly '{fileName}' has no reeve-plugin.json beside it and is not loaded. Pack the plugin with reeve-plugindev.";
 
+    public static string ManifestNotFoundProblem(string fileName) =>
+        $"The plugin assembly '{fileName}' belongs to no installed plugin version: no reeve-plugin.json owns it, so it is not loaded. Reinstall the plugin.";
+
     public static string DeclarationMissingProblem(string pluginTypeId, string? version) =>
         $"The plugin {Named(pluginTypeId, version)} was packed without its declaration. Update it to a release packed with Reeve.PluginDev 1.3.0 or later.";
 

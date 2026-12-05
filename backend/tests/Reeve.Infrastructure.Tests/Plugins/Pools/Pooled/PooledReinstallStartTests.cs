@@ -1,11 +1,7 @@
 using AwesomeAssertions;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
-using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -65,7 +61,7 @@ public sealed class PooledReinstallStartTests : IDisposable
         registry.TryRegister(reinstalled, PluginFactoryOrigin.HotNativeInstall, Version).Should().BeTrue();
 
         var resolved = new InstalledAssemblyPaths(
-            Options.Create(options), PinnedTo(reinstalledId), Reeve.Application.Versioning.HostRuntimeVersion.Current,
+            Options.Create(options), EmptyInstallRecords.Scopes(TypeId, Version, reinstalledId), Reeve.Application.Versioning.HostRuntimeVersion.Current,
             NullLogger<InstalledAssemblyPaths>.Instance).Resolve(TypeId);
 
         var path = resolved.Should().BeOfType<PluginAssemblyPathSelection.Resolved>().Subject.Path;
@@ -87,7 +83,7 @@ public sealed class PooledReinstallStartTests : IDisposable
             PackedInstalls.Stage(root, Guid.NewGuid(), Version, "PluginForPool", "PluginForPool.dll", TypeId);
         if (!recordedCreatedFirst)
             PackedInstalls.Stage(root, recorded, Version, "PluginForPool", "PluginForPool.dll", TypeId);
-        var catalogue = NativeCatalogues.Over(new PluginsOptions { PluginsDirectory = root }, PinnedTo(recorded));
+        var catalogue = NativeCatalogues.Over(new PluginsOptions { PluginsDirectory = root }, EmptyInstallRecords.Scopes(TypeId, Version, recorded));
 
         var scan = catalogue.Scan(
             new Dictionary<string, string?> { [TypeId] = Version },
@@ -97,18 +93,39 @@ public sealed class PooledReinstallStartTests : IDisposable
             .Should().Be(Path.Combine(root, recorded.ToString("D"), Version));
     }
 
-    private static IServiceScopeFactory PinnedTo(Guid repositoryId)
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Boot_and_the_resolver_choose_the_same_directory_when_a_bundled_root_and_the_install_root_hold_the_same_version(bool bundledCreatedFirst)
     {
-        var database = "reinstall-" + Guid.NewGuid().ToString("N");
-        var provider = new ServiceCollection()
-            .AddDbContext<ReeveDbContext>(builder => builder.UseInMemoryDatabase(database))
-            .BuildServiceProvider();
-        using (var scope = provider.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            db.PluginInstallations.Add(new PluginInstallation(repositoryId, TypeId, Version, Guid.NewGuid(), DateTimeOffset.UtcNow));
-            db.SaveChanges();
-        }
-        return provider.GetRequiredService<IServiceScopeFactory>();
+        var bundledRoot = Path.Combine(root, "bundled");
+        var installRoot = Path.Combine(root, "install");
+        var recorded = Guid.NewGuid();
+        if (bundledCreatedFirst)
+            PackedInstalls.Stage(bundledRoot, Guid.NewGuid(), Version, "PluginForPool", "PluginForPool.dll", TypeId);
+        PackedInstalls.Stage(installRoot, recorded, Version, "PluginForPool", "PluginForPool.dll", TypeId);
+        if (!bundledCreatedFirst)
+            PackedInstalls.Stage(bundledRoot, Guid.NewGuid(), Version, "PluginForPool", "PluginForPool.dll", TypeId);
+        var options = new PluginsOptions { PluginsDirectory = bundledRoot, CustomPluginsDirectory = installRoot };
+        var records = EmptyInstallRecords.Scopes(TypeId, Version, recorded);
+        var registry = PooledFactories.EmptyRegistry(TimeProvider.System);
+        var calls = new PoolCalls(() => replicas);
+        var factories = PooledFactories.FactoriesOver(replicas, calls, new PooledBindings(), TimeProvider.System, options);
+        var types = PooledFactories.TypesOver(replicas, calls, new PooledBindings(), TimeProvider.System, registry, options);
+
+        var booted = NativeCatalogues.Over(options, records)
+            .Scan(new Dictionary<string, string?> { [TypeId] = Version }, new Dictionary<string, Guid> { [TypeId] = recorded })
+            .Entries.Should().ContainSingle().Subject;
+        registry.TryRegister(factories.Create(booted), PluginFactoryOrigin.HotNativeInstall, Version).Should().BeTrue();
+
+        var resolved = new InstalledAssemblyPaths(
+            Options.Create(options), records, Reeve.Application.Versioning.HostRuntimeVersion.Current,
+            NullLogger<InstalledAssemblyPaths>.Instance).Resolve(TypeId);
+
+        var path = resolved.Should().BeOfType<PluginAssemblyPathSelection.Resolved>().Subject.Path;
+        Path.GetDirectoryName(Path.GetDirectoryName(path)).Should().Be(booted.DirectoryPath, "boot and the resolver choose one directory");
+        booted.DirectoryPath.Should().Be(Path.Combine(installRoot, recorded.ToString("D"), Version));
+        types.FactoryAt(TypeId, path).Should().BeOfType<PooledTypeSelection.Selected>().Which.Factory
+            .Should().BeSameAs(registry.FindRegistered(TypeId)!.Factory);
     }
 }

@@ -57,6 +57,7 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
         };
         container = PoolHostContainer.Build(new PoolHostContainerOptions()
         {
+            PluginsDirectory = _root,
             Replace = services =>
             {
                 services.RemoveAll<SsrfGuard>();

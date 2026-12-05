@@ -30,6 +30,7 @@ public sealed class WasmBootPinTests : IDisposable
         bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
     private readonly IWasmRegistrar _registrar = Substitute.For<IWasmRegistrar>();
     private readonly List<(string Directory, string? Version)> _registered = [];
+    private readonly List<string> _registeredParents = [];
     private readonly PluginRuntimeRecords _records;
 
     public WasmBootPinTests()
@@ -145,8 +146,6 @@ public sealed class WasmBootPinTests : IDisposable
         _registered.Should().Equal(("1.0.0", (string?)"1.0.0"));
         _registeredParents.Should().Equal(recorded.ToString("D"));
     }
-
-    private readonly List<string> _registeredParents = [];
 
     private void Install(string pluginTypeId, string version, string? installation = null)
     {

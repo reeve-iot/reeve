@@ -11,6 +11,9 @@ internal sealed class NativePluginCatalogue(
     IHostRuntimeVersion hostRuntime,
     PluginsOptions options)
 {
+    public InstalledPluginManifest? ReadOwning(string assemblyPath) =>
+        InstalledPluginManifest.TryReadOwning(assemblyPath, PluginRepositoryService.ResolveLoadRoots(options));
+
     public NativeCatalogueScan Scan(
         IReadOnlyDictionary<string, string?> installedVersionByTypeId, IReadOnlyDictionary<string, Guid>? installationByTypeId = null)
     {

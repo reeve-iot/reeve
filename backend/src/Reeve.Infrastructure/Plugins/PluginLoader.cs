@@ -58,7 +58,10 @@ public sealed class PluginLoader(
             foreach (var entry in LoadSigningInfo(root))
                 signingInfoByEntryPath.TryAdd(entry.Key, entry.Value);
 
-        return Load(pluginRoots, ledger, ReadInstalledVersionsByTypeId(), signingInfoByEntryPath, ReadInstallationIdsByTypeId());
+        var pins = ReadInstalledPinsByTypeId();
+        return Load(
+            pluginRoots, ledger, pins.ToDictionary(pin => pin.Key, pin => pin.Value.Version, StringComparer.OrdinalIgnoreCase),
+            signingInfoByEntryPath, pins.ToDictionary(pin => pin.Key, pin => pin.Value.InstallationId, StringComparer.OrdinalIgnoreCase));
     }
 
     internal (IReadOnlyDictionary<string, IPluginFactory> Factories,
@@ -763,6 +766,8 @@ public sealed class PluginLoader(
         return highest;
     }
 
+    internal readonly record struct InstalledPin(string Version, Guid InstallationId);
+
     internal static int InstallationRank(string versionDirectory, Guid? installationId)
     {
         var parent = Path.GetDirectoryName(versionDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
@@ -789,24 +794,18 @@ public sealed class PluginLoader(
         return string.CompareOrdinal(a ?? string.Empty, b ?? string.Empty);
     }
 
-    internal Dictionary<string, string> ReadInstalledVersionsByTypeId()
+    internal Dictionary<string, InstalledPin> ReadInstalledPinsByTypeId()
     {
         try
         {
             using var scope = scopeFactory.CreateScope();
-            return LoadInstalledVersionsByTypeId(scope.ServiceProvider.GetRequiredService<ReeveDbContext>());
+            return LoadInstalledPinsByTypeId(scope.ServiceProvider.GetRequiredService<ReeveDbContext>());
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "Could not read 'plugin_installations'; the boot stops rather than guess which version of each plugin was installed.");
             throw;
         }
-    }
-
-    internal Dictionary<string, Guid> ReadInstallationIdsByTypeId()
-    {
-        using var scope = scopeFactory.CreateScope();
-        return LoadInstallationIdsByTypeId(scope.ServiceProvider.GetRequiredService<ReeveDbContext>());
     }
 
     internal static string? PinOf(Dictionary<string, string> installedVersionByTypeId, string pluginTypeId) =>
@@ -824,8 +823,9 @@ public sealed class PluginLoader(
     internal static Dictionary<string, string> LoadInstalledVersionsByTypeId(ReeveDbContext db)
         => PickedInstallations(db).ToDictionary(i => i.PluginTypeId.Trim(), i => i.InstalledVersion, StringComparer.OrdinalIgnoreCase);
 
-    internal static Dictionary<string, Guid> LoadInstallationIdsByTypeId(ReeveDbContext db)
-        => PickedInstallations(db).ToDictionary(i => i.PluginTypeId.Trim(), i => i.RepositoryId, StringComparer.OrdinalIgnoreCase);
+    internal static Dictionary<string, InstalledPin> LoadInstalledPinsByTypeId(ReeveDbContext db)
+        => PickedInstallations(db).ToDictionary(
+            i => i.PluginTypeId.Trim(), i => new InstalledPin(i.InstalledVersion, i.RepositoryId), StringComparer.OrdinalIgnoreCase);
 
     private static IEnumerable<PluginInstallation> PickedInstallations(ReeveDbContext db)
         => db.PluginInstallations

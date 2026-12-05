@@ -8,13 +8,7 @@ internal static class PackedInstalls
 {
     public static string Stage(string root, Guid installationId, string version, string fixture, string entryDll, string pluginTypeId)
     {
-#if DEBUG
-        const string config = "Debug";
-#else
-        const string config = "Release";
-#endif
-        var built = Path.GetFullPath(Path.Combine(
-            AppContext.BaseDirectory, "..", "..", "..", "..", "Fixtures", fixture, "bin", config, TestBuildOutput.FixtureTargetFramework));
+        var built = Path.GetDirectoryName(PoolFixtureAssemblies.PathOf(fixture))!;
         var versionDirectory = Path.Combine(root, installationId.ToString("D"), version);
         var buildDirectory = Path.Combine(versionDirectory, TestBuildOutput.FixtureTargetFramework);
         Directory.CreateDirectory(buildDirectory);

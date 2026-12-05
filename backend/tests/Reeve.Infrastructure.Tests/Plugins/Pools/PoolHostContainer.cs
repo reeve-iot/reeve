@@ -134,6 +134,8 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
             TimeProvider.System,
             new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()));
+        if (options.PluginsDirectory is { } pluginsDirectory)
+            services.Configure<PluginsOptions>(plugins => plugins.PluginsDirectory = pluginsDirectory);
         options.Replace?.Invoke(services);
         return new PoolHostContainer(services.BuildServiceProvider(), launcher, logs, options, creates);
     }
@@ -232,6 +234,8 @@ internal sealed record PoolHostContainerOptions
     public ClusterMutexOptions? MutexOptions { get; init; }
 
     public bool CaptureCreates { get; init; }
+
+    public string? PluginsDirectory { get; init; }
 
     public Action<IServiceCollection>? Replace { get; init; }
 }

@@ -45,6 +45,7 @@ public sealed class PooledAdapterEndToEndTests : PooledManagerTestBase, IAsyncLi
             .Returns(_ => Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance.Create(WorkloadInstance, _instanceId, FixtureTypeId, WorkloadId, DateTimeOffset.UtcNow));
         container = PoolHostContainer.Build(new PoolHostContainerOptions()
         {
+            PluginsDirectory = _root,
             Replace = services =>
             {
                 services.RemoveAll<IPluginInstanceManager>();

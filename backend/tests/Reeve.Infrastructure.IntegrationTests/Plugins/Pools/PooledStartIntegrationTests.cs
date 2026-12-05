@@ -228,7 +228,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
         return new PooledPluginTypes(
             registry,
             new Reeve.Infrastructure.Plugins.Catalogue.NativePluginCatalogue(
-                loader, NullLogger<PluginLoader>.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current, new Reeve.Infrastructure.Plugins.PluginsOptions()),
+                loader, NullLogger<PluginLoader>.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current, new Reeve.Infrastructure.Plugins.PluginsOptions { PluginsDirectory = _root }),
             factories);
     }
 

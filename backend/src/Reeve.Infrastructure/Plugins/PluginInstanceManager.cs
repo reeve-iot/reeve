@@ -1015,41 +1015,28 @@ public sealed partial class PluginInstanceManager(
     {
         var hasTarget = !string.IsNullOrWhiteSpace(targetVersion);
 
-        foreach (var pluginsPath in pluginRoots)
+        var entries = new Dictionary<InstalledPluginManifest, Reeve.Application.Versioning.PluginEntry>(ReferenceEqualityComparer.Instance);
+        foreach (var pluginsPath in pluginRoots.Where(Directory.Exists))
         {
-            if (!Directory.Exists(pluginsPath))
-                continue;
-
-            var installedManifests = InstalledPluginManifest.ScanInstallRoot(pluginsPath, invalidManifestPath => logger.LogWarning(
+            foreach (var manifest in InstalledPluginManifest.ScanInstallRoot(pluginsPath, invalidManifestPath => logger.LogWarning(
                 "Ignoring malformed plugin manifest at '{Path}' while resolving '{PluginTypeId}'.",
-                invalidManifestPath, pluginTypeId));
-            var candidates = installedManifests
-                .Where(m => m.LoaderKind == PluginLoaderKind.Native
-                    && m.PluginTypeId.Equals(pluginTypeId, StringComparison.OrdinalIgnoreCase))
-                .Select(m => (Manifest: m, Entry: m.ResolveEntry(host).Entry))
-                .Where(candidate => candidate.Entry is Reeve.Application.Versioning.PluginEntry.Refused
-                    || (candidate.Entry is Reeve.Application.Versioning.PluginEntry.Resolved resolved
-                        && IsManagedEntry(resolved.EntryPath, logger)))
-                .ToList();
-
-            var chosen = hasTarget
-                ? candidates
-                    .Where(candidate =>
-                        string.Equals(DirectorySegmentName(candidate.Manifest.DirectoryPath), targetVersion, StringComparison.Ordinal)
-                        || string.Equals(candidate.Manifest.Version, targetVersion, StringComparison.Ordinal))
-                    .OrderBy(candidate => PluginLoader.InstallationRank(candidate.Manifest.DirectoryPath, installationId))
-                    .FirstOrDefault()
-                : candidates
-                    .OrderByDescending(candidate => candidate.Manifest.Version, Comparer<string?>.Create(PluginLoader.CompareInstalledVersions))
-                    .ThenByDescending(candidate => candidate.Manifest.DirectoryPath, StringComparer.Ordinal)
-                    .FirstOrDefault();
-            if (chosen.Manifest is not null)
+                invalidManifestPath, pluginTypeId)))
             {
-                return chosen.Entry is Reeve.Application.Versioning.PluginEntry.Refused refusal
-                    ? new PluginInstalledAssemblyResolution.Refused(refusal)
-                    : new PluginInstalledAssemblyResolution.Found(((Reeve.Application.Versioning.PluginEntry.Resolved)chosen.Entry).EntryPath);
+                if (manifest.LoaderKind != PluginLoaderKind.Native
+                    || !manifest.PluginTypeId.Equals(pluginTypeId, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var entry = manifest.ResolveEntry(host).Entry;
+                if (entry is Reeve.Application.Versioning.PluginEntry.Refused
+                    || (entry is Reeve.Application.Versioning.PluginEntry.Resolved resolved && IsManagedEntry(resolved.EntryPath, logger)))
+                    entries[manifest] = entry;
             }
+        }
 
+        if (PluginLoader.PickInstalledManifest(entries.Keys.ToList(), targetVersion, installationId) is { } chosen)
+        {
+            return entries[chosen] is Reeve.Application.Versioning.PluginEntry.Refused refusal
+                ? new PluginInstalledAssemblyResolution.Refused(refusal)
+                : new PluginInstalledAssemblyResolution.Found(((Reeve.Application.Versioning.PluginEntry.Resolved)entries[chosen]).EntryPath);
         }
 
         if (hasTarget)
@@ -1066,9 +1053,6 @@ public sealed partial class PluginInstanceManager(
         logger.LogWarning("Entry DLL '{Path}' is not a valid .NET assembly ({Reason}); skipping.", entryPath, invalidReason);
         return false;
     }
-
-    private static string DirectorySegmentName(string directoryPath)
-        => Path.GetFileName(directoryPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
 
     private string NotLoadedText(string pluginTypeId)
     {

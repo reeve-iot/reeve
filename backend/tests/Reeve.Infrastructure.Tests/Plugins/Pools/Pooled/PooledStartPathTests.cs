@@ -86,7 +86,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         InstallPoolFixture();
         SetConfig();
         var types = PooledFactories.TypesOver(
-            new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas()), rig.Bindings, rig.Time);
+            new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas()), rig.Bindings, rig.Time, options: new PluginsOptions { PluginsDirectory = _root });
         manager = NewManager(pooledTypes: types);
 
         var start = manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
@@ -229,7 +229,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         var newer = PooledFactories.FactoriesOver(rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time)
             .Create(FixtureTypeId, "2.0.0", Path.Combine(_root, "repo", "2.0.0", "PluginForPool.dll"), rig.Factory.Declared);
         registry.TryRegister(newer, PluginFactoryOrigin.HotNativeInstall, "2.0.0").Should().BeTrue();
-        var types = PooledFactories.TypesOver(rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time, registry);
+        var types = PooledFactories.TypesOver(rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time, registry, new PluginsOptions { PluginsDirectory = _root });
         manager = NewManager(pooledTypes: types);
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
@@ -582,7 +582,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     private PooledPluginTypes ManagerTypes() =>
-        PooledFactories.TypesOver(rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time);
+        PooledFactories.TypesOver(rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time, options: new PluginsOptions { PluginsDirectory = _root });
 
     private static List<PluginLoadContext> PluginContextsOf(Guid instanceId, string pluginTypeId = FixtureTypeId) =>
         AssemblyLoadContext.All.OfType<PluginLoadContext>().Where(context => context.Name == $"Plugin.{pluginTypeId}.{instanceId:N}").ToList();
