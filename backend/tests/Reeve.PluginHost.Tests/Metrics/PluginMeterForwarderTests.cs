@@ -203,14 +203,51 @@ public sealed class PluginMeterForwarderTests
         await using var rig = new Rig();
         var meter = rig.Meter();
         var counter = meter.CreateCounter<int>("c");
+        using var polled = new SemaphoreSlim(0);
+        var gauge = meter.CreateObservableGauge<int>(
+            "poll",
+            () =>
+            {
+                polled.Release();
+                return [];
+            });
 
         await rig.AdvanceAsync();
+        await polled.WaitAsync(HangGuard);
         await rig.AdvanceAsync();
+        await polled.WaitAsync(HangGuard);
+        await rig.AdvanceAsync();
+        await polled.WaitAsync(HangGuard);
         counter.Add(1);
         await rig.AdvanceAsync();
         var report = await rig.ReportAsync(1);
 
         report.Of(meter).Points.Should().ContainSingle();
+        GC.KeepAlive(gauge);
+    }
+
+    [Theory]
+    [InlineData("float")]
+    [InlineData("object")]
+    public async Task A_measurement_on_an_existing_series_allocates_nothing(string kind)
+    {
+        await using var rig = new Rig();
+        var meter = rig.Meter();
+        var counter = meter.CreateCounter<int>("c");
+        object value = kind == "float" ? 0.1f : new FreshText();
+        var tag = new KeyValuePair<string, object?>("k", value);
+        for (var warmup = 0; warmup < 1000; warmup++)
+        {
+            counter.Add(1, tag);
+        }
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var repeat = 0; repeat < 1000; repeat++)
+        {
+            counter.Add(1, tag);
+        }
+
+        GC.GetAllocatedBytesForCurrentThread().Should().Be(before);
     }
 
     [Fact]
@@ -255,6 +292,44 @@ public sealed class PluginMeterForwarderTests
         var instrument = part.Instruments.Single();
         part.Points.Single().Value.Should().Be(4);
         part.Completed.Should().Equal(instrument.InstrumentId);
+    }
+
+    [Fact]
+    public async Task An_instrument_that_never_recorded_anything_is_not_reported_as_completed()
+    {
+        await using var rig = new Rig();
+        var silent = rig.Meter();
+        silent.CreateCounter<int>("never");
+        var other = rig.Meter();
+        var counter = other.CreateCounter<int>("c");
+
+        silent.Dispose();
+        counter.Add(1);
+        var report = await rig.TickAsync();
+
+        report.Completed.Should().BeEmpty();
+        report.Meters.Should().NotContain(declared => declared.Name == silent.Name);
+        report.Of(other).Points.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_completion_follows_a_declaration_that_failed_in_the_same_report()
+    {
+        await using var rig = new Rig();
+        var calls = 0;
+        rig.Caller.Script(
+            MetricsTargets.Report,
+            _ => Interlocked.Increment(ref calls) == 1 ? throw new PoolCallException(PoolCallCodes.Busy, "busy") : new PoolEmpty());
+        var meter = rig.Meter();
+        var counter = meter.CreateCounter<int>("c");
+
+        counter.Add(1);
+        await rig.TickAsync();
+        meter.Dispose();
+        var part = (await rig.TickAsync(2)).Of(meter);
+
+        part.Meter.Should().NotBeNull();
+        part.Completed.Should().Equal(part.Instruments.Single().InstrumentId);
     }
 
     [Fact]
@@ -451,6 +526,7 @@ public sealed class PluginMeterForwarderTests
         var received = new List<MetricsReport>();
         var points = 0;
         var allArrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sessionStillServing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         pair.B.Handle(
             MetricsTargets.Report,
             PoolPluginJson.Default.MetricsReport,
@@ -465,6 +541,11 @@ public sealed class PluginMeterForwarderTests
                     {
                         allArrived.TrySetResult();
                     }
+
+                    if (points > Sets)
+                    {
+                        sessionStillServing.TrySetResult();
+                    }
                 }
 
                 return Task.FromResult(new PoolEmpty());
@@ -472,7 +553,8 @@ public sealed class PluginMeterForwarderTests
         await pair.StartAsync();
         using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
         var time = new ObservedTimeProvider();
-        await using var forwarder = new PluginMeterForwarder(caller, time, new RecordingLoggerFactory().CreateLogger("test"));
+        var logs = new RecordingLoggerFactory();
+        await using var forwarder = new PluginMeterForwarder(caller, time, logs.CreateLogger("test"));
         forwarder.Start();
         var meter = new Meter("Reeve.Plugins.Test." + Guid.NewGuid().ToString("N"));
         var counter = meter.CreateCounter<int>("c");
@@ -487,8 +569,7 @@ public sealed class PluginMeterForwarderTests
 
         await time.WhenTimerCreated(MetricsWireLimits.FlushInterval).WaitAsync(HangGuard);
         time.Advance(MetricsWireLimits.FlushInterval);
-        await allArrived.Task.WaitAsync(HangGuard);
-        meter.Dispose();
+        await Task.WhenAny(allArrived.Task, forwarder.Stopped, logs.WaitForAsync(entry => entry.Level >= LogLevel.Warning)).WaitAsync(HangGuard);
 
         List<MetricsReport> reports;
         lock (received)
@@ -496,14 +577,17 @@ public sealed class PluginMeterForwarderTests
             reports = [.. received];
         }
 
+        logs.Entries.Where(entry => entry.Level >= LogLevel.Warning).Should().BeEmpty();
+        forwarder.Stopped.IsCompleted.Should().BeFalse();
         reports.Should().HaveCountGreaterThan(1);
         reports.Sum(report => report.Points.Count).Should().Be(Sets);
         reports.Sum(report => report.Dropped).Should().Be(0);
         reports.Select(report => JsonSerializer.SerializeToUtf8Bytes(report, PoolPluginJson.Default.MetricsReport).Length)
-            .Should().OnlyContain(length => length < PoolFrameCodec.MaxFrameBytes);
-        reports.Select(report => JsonSerializer.SerializeToUtf8Bytes(report, PoolPluginJson.Default.MetricsReport).Length)
             .Should().OnlyContain(length => length <= MetricsWireLimits.MaxReportBytes);
-        forwarder.Stopped.IsCompleted.Should().BeFalse();
+        counter.Add(1, new KeyValuePair<string, object?>(keys[0], "after"));
+        time.Advance(MetricsWireLimits.FlushInterval);
+        await sessionStillServing.Task.WaitAsync(HangGuard);
+        meter.Dispose();
     }
 
     [Fact]
@@ -531,6 +615,11 @@ public sealed class PluginMeterForwarderTests
 
         counter.Enabled.Should().BeFalse();
         rig.Forwarder.Stopped.IsCompleted.Should().BeTrue();
+    }
+
+    private sealed class FreshText
+    {
+        public override string ToString() => new('x', 8);
     }
 
     private static void Count<T>(Meter meter)

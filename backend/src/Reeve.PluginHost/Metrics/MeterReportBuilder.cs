@@ -72,6 +72,7 @@ internal sealed class MeterReportBuilder
     public const int CompletedIdBytes = 16;
 
     private readonly object gate = new();
+    private readonly MeterTagValue[] scratch = new MeterTagValue[MetricsWireLimits.MaxTagsPerSet];
     private readonly Dictionary<Meter, MeterState> meters = [];
     private readonly List<InstrumentState> live = [];
     private readonly List<InstrumentState> completing = [];
@@ -132,7 +133,7 @@ internal sealed class MeterReportBuilder
 
     public void Record(InstrumentState state, double value, ReadOnlySpan<KeyValuePair<string, object?>> tags)
     {
-        if (!double.IsFinite(value) || !MeterTagSetComparer.Fits(tags))
+        if (!double.IsFinite(value))
         {
             CountDropped(1);
             return;
@@ -145,20 +146,33 @@ internal sealed class MeterReportBuilder
                 return;
             }
 
-            switch (state.Shape)
+            if (!MeterTagSetComparer.TryProbe(tags, scratch, out var probe))
             {
-                case MeterShape.Sum:
-                    Sum(state, value, tags);
-                    break;
-                case MeterShape.Last:
-                    Last(state, value, tags);
-                    break;
-                case MeterShape.Spread:
-                    Spread(state, value, tags);
-                    break;
-                default:
-                    Observe(state, value, tags);
-                    break;
+                CountDropped(1);
+                return;
+            }
+
+            try
+            {
+                switch (state.Shape)
+                {
+                    case MeterShape.Sum:
+                        Sum(state, value, probe);
+                        break;
+                    case MeterShape.Last:
+                        Last(state, value, probe);
+                        break;
+                    case MeterShape.Spread:
+                        Spread(state, value, probe);
+                        break;
+                    default:
+                        Observe(state, value, probe);
+                        break;
+                }
+            }
+            finally
+            {
+                probe.Values.Clear();
             }
         }
     }
@@ -234,10 +248,10 @@ internal sealed class MeterReportBuilder
         }
     }
 
-    private void Sum(InstrumentState state, double value, ReadOnlySpan<KeyValuePair<string, object?>> tags)
+    private void Sum(InstrumentState state, double value, MeterTagProbe tags)
     {
         var totals = state.Totals ??= new Dictionary<MeterTagSet, double>(MeterTagSetComparer.Instance);
-        var lookup = totals.GetAlternateLookup<ReadOnlySpan<KeyValuePair<string, object?>>>();
+        var lookup = totals.GetAlternateLookup<MeterTagProbe>();
         if (lookup.TryGetValue(tags, out var current))
         {
             lookup[tags] = current + value;
@@ -248,10 +262,10 @@ internal sealed class MeterReportBuilder
         }
     }
 
-    private void Last(InstrumentState state, double value, ReadOnlySpan<KeyValuePair<string, object?>> tags)
+    private void Last(InstrumentState state, double value, MeterTagProbe tags)
     {
         var totals = state.Totals ??= new Dictionary<MeterTagSet, double>(MeterTagSetComparer.Instance);
-        var lookup = totals.GetAlternateLookup<ReadOnlySpan<KeyValuePair<string, object?>>>();
+        var lookup = totals.GetAlternateLookup<MeterTagProbe>();
         if (lookup.ContainsKey(tags))
         {
             lookup[tags] = value;
@@ -265,11 +279,11 @@ internal sealed class MeterReportBuilder
     private void AddSeries(
         InstrumentState state,
         Dictionary<MeterTagSet, double> totals,
-        Dictionary<MeterTagSet, double>.AlternateLookup<ReadOnlySpan<KeyValuePair<string, object?>>> lookup,
+        Dictionary<MeterTagSet, double>.AlternateLookup<MeterTagProbe> lookup,
         double value,
-        ReadOnlySpan<KeyValuePair<string, object?>> tags)
+        MeterTagProbe tags)
     {
-        if (totals.Count >= MetricsWireLimits.MaxSeriesPerInstrument)
+        if (totals.Count >= MetricsWireLimits.MaxSeriesPerInstrument || !tags.ResolveObjects())
         {
             CountDropped(1);
             return;
@@ -278,10 +292,10 @@ internal sealed class MeterReportBuilder
         lookup[tags] = value;
     }
 
-    private void Spread(InstrumentState state, double value, ReadOnlySpan<KeyValuePair<string, object?>> tags)
+    private void Spread(InstrumentState state, double value, MeterTagProbe tags)
     {
         var spread = state.Spread ??= new Dictionary<MeterTagSet, List<double>>(MeterTagSetComparer.Instance);
-        var lookup = spread.GetAlternateLookup<ReadOnlySpan<KeyValuePair<string, object?>>>();
+        var lookup = spread.GetAlternateLookup<MeterTagProbe>();
         if (state.SpreadCount >= MetricsWireLimits.MaxHistogramValues)
         {
             CountDropped(1);
@@ -295,7 +309,7 @@ internal sealed class MeterReportBuilder
             return;
         }
 
-        if (spread.Count >= MetricsWireLimits.MaxSeriesPerInstrument)
+        if (spread.Count >= MetricsWireLimits.MaxSeriesPerInstrument || !tags.ResolveObjects())
         {
             CountDropped(1);
             return;
@@ -305,10 +319,10 @@ internal sealed class MeterReportBuilder
         state.SpreadCount++;
     }
 
-    private void Observe(InstrumentState state, double value, ReadOnlySpan<KeyValuePair<string, object?>> tags)
+    private void Observe(InstrumentState state, double value, MeterTagProbe tags)
     {
         var samples = state.Samples ??= [];
-        if (samples.Count >= MetricsWireLimits.MaxSeriesPerInstrument)
+        if (samples.Count >= MetricsWireLimits.MaxSeriesPerInstrument || !tags.ResolveObjects())
         {
             CountDropped(1);
             return;
@@ -470,7 +484,7 @@ internal sealed class MeterReportBuilder
         for (var index = 0; index < list.Count; index++)
         {
             var (key, rawValue) = (list[index].Key, list[index].Value);
-            var value = MeterTagValue.From(rawValue);
+            var value = MeterTagValue.From(rawValue).Resolve();
             if (key is null || key.Length > MetricsWireLimits.MaxTagKeyLength || !MeterText.IsWellFormed(key))
             {
                 refusal = $"a tag key that is not text or is longer than {MetricsWireLimits.MaxTagKeyLength} characters";

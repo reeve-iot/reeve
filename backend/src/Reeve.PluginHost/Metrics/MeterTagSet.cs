@@ -13,11 +13,38 @@ internal enum MeterTagKind : byte
     Whole,
     Unsigned,
     Number,
+    NonFinite,
+    Object,
 }
 
-internal readonly record struct MeterTagValue(MeterTagKind Kind, long Bits, string? Text)
+internal readonly struct MeterTagValue : IEquatable<MeterTagValue>
 {
-    public int TextLength => Text?.Length ?? 0;
+    private const int NonFiniteTextLength = 9;
+    private const int SingleBufferLength = 32;
+
+    private MeterTagValue(MeterTagKind kind, long bits, string? text, object? reference = null)
+    {
+        Kind = kind;
+        Bits = bits;
+        Text = text;
+        Reference = reference;
+    }
+
+    public MeterTagKind Kind { get; }
+
+    public long Bits { get; }
+
+    public string? Text { get; }
+
+    public object? Reference { get; }
+
+    public int TextLength => Kind == MeterTagKind.NonFinite ? NonFiniteTextLength : Text?.Length ?? 0;
+
+    public bool NeedsResolving => Kind == MeterTagKind.Object && Text is null;
+
+    public static bool operator ==(MeterTagValue left, MeterTagValue right) => left.Equals(right);
+
+    public static bool operator !=(MeterTagValue left, MeterTagValue right) => !left.Equals(right);
 
     public static MeterTagValue From(object? value) => value switch
     {
@@ -37,8 +64,21 @@ internal readonly record struct MeterTagValue(MeterTagKind Kind, long Bits, stri
         float single => FromSingle(single),
         double number => FromDouble(number),
         decimal exact => FromDouble((double)exact),
-        _ => new MeterTagValue(MeterTagKind.Text, 0, Convert.ToString(value, CultureInfo.InvariantCulture)),
+        _ => new MeterTagValue(MeterTagKind.Object, 0, null, value),
     };
+
+    public MeterTagValue Resolve() =>
+        NeedsResolving ? new MeterTagValue(MeterTagKind.Object, 0, Convert.ToString(Reference, CultureInfo.InvariantCulture), Reference) : this;
+
+    public bool Equals(MeterTagValue other) =>
+        Kind == other.Kind
+        && Bits == other.Bits
+        && (Kind == MeterTagKind.Object ? Reference!.Equals(other.Reference) : string.Equals(Text, other.Text, StringComparison.Ordinal));
+
+    public override bool Equals(object? obj) => obj is MeterTagValue other && Equals(other);
+
+    public override int GetHashCode() =>
+        HashCode.Combine(Kind, Bits, Kind == MeterTagKind.Object ? Reference!.GetHashCode() : Text is null ? 0 : string.GetHashCode(Text, StringComparison.Ordinal));
 
     public JsonElement ToElement()
     {
@@ -62,6 +102,12 @@ internal readonly record struct MeterTagValue(MeterTagKind Kind, long Bits, stri
                 case MeterTagKind.Unsigned:
                     writer.WriteNumberValue((ulong)Bits);
                     break;
+                case MeterTagKind.NonFinite:
+                    writer.WriteStringValue(Bits == 0 ? "NaN" : Bits > 0 ? "Infinity" : "-Infinity");
+                    break;
+                case MeterTagKind.Object:
+                    writer.WriteStringValue(Text);
+                    break;
                 default:
                     writer.WriteNumberValue(BitConverter.Int64BitsToDouble(Bits));
                     break;
@@ -77,15 +123,27 @@ internal readonly record struct MeterTagValue(MeterTagKind Kind, long Bits, stri
     private static MeterTagValue Unsigned(ulong value) =>
         value <= long.MaxValue ? Whole((long)value) : new MeterTagValue(MeterTagKind.Unsigned, (long)value, null);
 
-    private static MeterTagValue FromDouble(double value) =>
-        double.IsFinite(value)
-            ? new MeterTagValue(MeterTagKind.Number, BitConverter.DoubleToInt64Bits(value), null)
-            : new MeterTagValue(MeterTagKind.Text, 0, value.ToString(CultureInfo.InvariantCulture));
+    private static MeterTagValue FromDouble(double value)
+    {
+        if (double.IsFinite(value))
+        {
+            return new MeterTagValue(MeterTagKind.Number, BitConverter.DoubleToInt64Bits(value), null);
+        }
 
-    private static MeterTagValue FromSingle(float value) =>
-        float.IsFinite(value)
-            ? FromDouble(double.Parse(value.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture))
-            : new MeterTagValue(MeterTagKind.Text, 0, value.ToString(CultureInfo.InvariantCulture));
+        return new MeterTagValue(MeterTagKind.NonFinite, double.IsNaN(value) ? 0 : double.IsPositiveInfinity(value) ? 1 : -1, null);
+    }
+
+    private static MeterTagValue FromSingle(float value)
+    {
+        if (!float.IsFinite(value))
+        {
+            return FromDouble(value);
+        }
+
+        Span<char> buffer = stackalloc char[SingleBufferLength];
+        value.TryFormat(buffer, out var written, default, CultureInfo.InvariantCulture);
+        return FromDouble(double.Parse(buffer[..written], NumberStyles.Float, CultureInfo.InvariantCulture));
+    }
 }
 
 internal static class MeterText
@@ -155,7 +213,7 @@ internal sealed class MeterTagSet
 
         for (var index = 0; index < keys.Length; index++)
         {
-            if (!string.Equals(keys[index], other.keys[index], StringComparison.Ordinal) || values[index] != other.values[index])
+            if (!string.Equals(keys[index], other.keys[index], StringComparison.Ordinal) || !values[index].Equals(other.values[index]))
             {
                 return false;
             }
@@ -164,16 +222,16 @@ internal sealed class MeterTagSet
         return true;
     }
 
-    public bool Matches(ReadOnlySpan<KeyValuePair<string, object?>> tags)
+    public bool Matches(MeterTagProbe probe)
     {
-        if (tags.Length != keys.Length)
+        if (probe.Tags.Length != keys.Length)
         {
             return false;
         }
 
         for (var index = 0; index < keys.Length; index++)
         {
-            if (!string.Equals(keys[index], tags[index].Key, StringComparison.Ordinal) || values[index] != MeterTagValue.From(tags[index].Value))
+            if (!string.Equals(keys[index], probe.Tags[index].Key, StringComparison.Ordinal) || !values[index].Equals(probe.Values[index]))
             {
                 return false;
             }
@@ -200,39 +258,71 @@ internal sealed class MeterTagSet
     }
 }
 
-internal sealed class MeterTagSetComparer : IEqualityComparer<MeterTagSet>, IAlternateEqualityComparer<ReadOnlySpan<KeyValuePair<string, object?>>, MeterTagSet>
+internal readonly ref struct MeterTagProbe(ReadOnlySpan<KeyValuePair<string, object?>> tags, Span<MeterTagValue> values)
+{
+    public ReadOnlySpan<KeyValuePair<string, object?>> Tags { get; } = tags;
+
+    public Span<MeterTagValue> Values { get; } = values;
+
+    public bool ResolveObjects()
+    {
+        for (var index = 0; index < Values.Length; index++)
+        {
+            if (!Values[index].NeedsResolving)
+            {
+                continue;
+            }
+
+            var resolved = Values[index].Resolve();
+            if (resolved.TextLength > MetricsWireLimits.MaxTagValueLength || !MeterText.IsWellFormed(resolved.Text))
+            {
+                return false;
+            }
+
+            Values[index] = resolved;
+        }
+
+        return true;
+    }
+}
+
+internal sealed class MeterTagSetComparer : IEqualityComparer<MeterTagSet>, IAlternateEqualityComparer<MeterTagProbe, MeterTagSet>
 {
     public static readonly MeterTagSetComparer Instance = new();
 
     public static void AddTo(ref HashCode hash, string key, MeterTagValue value)
     {
         hash.Add(key, StringComparer.Ordinal);
-        hash.Add(value.Kind);
-        hash.Add(value.Bits);
-        hash.Add(value.Text, StringComparer.Ordinal);
+        hash.Add(value);
     }
 
-    public static bool Fits(ReadOnlySpan<KeyValuePair<string, object?>> tags)
+    public static bool TryProbe(ReadOnlySpan<KeyValuePair<string, object?>> tags, Span<MeterTagValue> scratch, out MeterTagProbe probe)
     {
-        if (tags.Length > MetricsWireLimits.MaxTagsPerSet)
+        probe = default;
+        if (tags.Length > MetricsWireLimits.MaxTagsPerSet || scratch.Length < tags.Length)
         {
             return false;
         }
 
-        foreach (var tag in tags)
+        var values = scratch[..tags.Length];
+        for (var index = 0; index < tags.Length; index++)
         {
-            if (tag.Key is null || tag.Key.Length > MetricsWireLimits.MaxTagKeyLength || !MeterText.IsWellFormed(tag.Key))
+            var key = tags[index].Key;
+            if (key is null || key.Length > MetricsWireLimits.MaxTagKeyLength || !MeterText.IsWellFormed(key))
             {
                 return false;
             }
 
-            var value = MeterTagValue.From(tag.Value);
+            var value = MeterTagValue.From(tags[index].Value);
             if (value.TextLength > MetricsWireLimits.MaxTagValueLength || !MeterText.IsWellFormed(value.Text))
             {
                 return false;
             }
+
+            values[index] = value;
         }
 
+        probe = new MeterTagProbe(tags, values);
         return true;
     }
 
@@ -240,27 +330,27 @@ internal sealed class MeterTagSetComparer : IEqualityComparer<MeterTagSet>, IAlt
 
     public int GetHashCode(MeterTagSet obj) => obj.Hash;
 
-    public bool Equals(ReadOnlySpan<KeyValuePair<string, object?>> alternate, MeterTagSet other) => other.Matches(alternate);
+    public bool Equals(MeterTagProbe alternate, MeterTagSet other) => other.Matches(alternate);
 
-    public int GetHashCode(ReadOnlySpan<KeyValuePair<string, object?>> alternate)
+    public int GetHashCode(MeterTagProbe alternate)
     {
         var hash = new HashCode();
-        foreach (var tag in alternate)
+        for (var index = 0; index < alternate.Tags.Length; index++)
         {
-            AddTo(ref hash, tag.Key, MeterTagValue.From(tag.Value));
+            AddTo(ref hash, alternate.Tags[index].Key, alternate.Values[index]);
         }
 
         return hash.ToHashCode();
     }
 
-    public MeterTagSet Create(ReadOnlySpan<KeyValuePair<string, object?>> alternate)
+    public MeterTagSet Create(MeterTagProbe alternate)
     {
-        var keys = new string[alternate.Length];
-        var values = new MeterTagValue[alternate.Length];
-        for (var index = 0; index < alternate.Length; index++)
+        var keys = new string[alternate.Tags.Length];
+        var values = new MeterTagValue[alternate.Tags.Length];
+        for (var index = 0; index < keys.Length; index++)
         {
-            keys[index] = alternate[index].Key;
-            values[index] = MeterTagValue.From(alternate[index].Value);
+            keys[index] = alternate.Tags[index].Key;
+            values[index] = alternate.Values[index].Resolve();
         }
 
         return new MeterTagSet(keys, values);

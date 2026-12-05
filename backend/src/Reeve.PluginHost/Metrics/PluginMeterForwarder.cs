@@ -143,6 +143,10 @@ internal sealed partial class PluginMeterForwarder : IAsyncDisposable
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
         }
+        catch (Exception exception)
+        {
+            LogLoopFailed(logger, exception);
+        }
     }
 
     private void PollObservableInstruments()
@@ -188,7 +192,14 @@ internal sealed partial class PluginMeterForwarder : IAsyncDisposable
                 }
 
                 flush.Failed(report);
-                LogReportFailed(logger, exception is PoolCallException call ? call.Code : exception.GetType().Name);
+                if (exception is PoolCallException call)
+                {
+                    LogReportFailed(logger, call.Code);
+                }
+                else
+                {
+                    LogReportFaulted(logger, exception);
+                }
             }
         }
 
@@ -206,4 +217,10 @@ internal sealed partial class PluginMeterForwarder : IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A metrics report was not delivered: {Code}. Its measurements are counted as dropped.")]
     private static partial void LogReportFailed(ILogger logger, string code);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A metrics report was not delivered because of an unexpected error. Its measurements are counted as dropped.")]
+    private static partial void LogReportFaulted(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The plugin metrics loop failed and reports no more measurements.")]
+    private static partial void LogLoopFailed(ILogger logger, Exception exception);
 }
