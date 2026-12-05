@@ -351,11 +351,7 @@ public sealed class SystemAlertBusSlotSwapTests
             services.AddSingleton(guard);
         var provider = services.BuildServiceProvider();
         var bus = new SystemAlertBus([], NullLogger<SystemAlertBus>.Instance, provider, time, new InProcessAlertSubscribers(provider));
-        foreach (var owner in entries.GroupBy(entry => entry.OwnerPluginTypeId))
-        {
-            await bus.ReplaceOwnedAsync(owner.Key, [.. owner], RegistryCommits.Immediate, CancellationToken.None);
-        }
-
+        await InProcessAlertSubscribers.SeedAsync(bus, entries);
         return bus;
     }
 

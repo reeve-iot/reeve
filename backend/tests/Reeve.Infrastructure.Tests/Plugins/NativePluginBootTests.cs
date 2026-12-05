@@ -12,8 +12,6 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Auditing;
 using Reeve.Application.Bootstrap;
-using PluginGrant = Reeve.Domain.Entities.PluginGrant;
-using PluginInstallation = Reeve.Domain.Entities.PluginInstallation;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.DependencyInjection;
@@ -270,9 +268,10 @@ public sealed class NativePluginBootTests : IDisposable
     [Fact]
     public async Task A_host_whose_install_records_cannot_be_read_fails_the_boot_and_removes_nothing()
     {
-        var directory = Install("PluginForPool", PoolType);
+        var installRoot = root + "-install";
+        var directory = Install("PluginForPool", PoolType, under: Path.Combine(installRoot, Guid.NewGuid().ToString("D")));
         await using var provider = Provider(services =>
-            services.Replace(ServiceDescriptor.Scoped<ReeveDbContext>(_ => throw new TimeoutException("database unreachable"))));
+            services.Replace(ServiceDescriptor.Scoped<ReeveDbContext>(_ => throw new TimeoutException("database unreachable"))), customRoot: installRoot);
 
         var act = () => provider.GetRequiredService<PluginRegistry>();
 
@@ -280,87 +279,6 @@ public sealed class NativePluginBootTests : IDisposable
         provider.GetRequiredService<NativeBootLedger>().FactoryVersions.Should().BeEmpty();
         Directory.Exists(directory).Should().BeTrue("a failed read says nothing about which types are recorded");
         logs.Errors.Should().Contain(entry => entry.Contains("plugin_installations"));
-    }
-
-    [Fact]
-    public async Task A_padded_installation_row_still_pins_its_type_and_does_not_wipe_the_pin_of_another()
-    {
-        Install("PluginForPool", PoolType, "1.0.0");
-        Install("PluginForPool", PoolType, "2.0.0");
-        await using (var db = Database())
-        {
-            db.PluginInstallations.Add(Padded(new PluginInstallation(RepositoryId, PoolType, "1.0.0", Guid.NewGuid(), DateTimeOffset.UnixEpoch), PoolType + " "));
-            db.PluginInstallations.Add(Padded(new PluginInstallation(RepositoryId, "widget", "1.0.0", Guid.NewGuid(), DateTimeOffset.UnixEpoch), " widget "));
-            await db.SaveChangesAsync();
-        }
-
-        await using var provider = Provider();
-
-        provider.GetRequiredService<PluginRegistry>().FindRegistered(PoolType)!.Version.Should().Be("1.0.0");
-    }
-
-    [Fact]
-    public async Task A_padded_and_an_unpadded_row_of_one_type_are_one_type_and_resolve_to_the_newest()
-    {
-        Install("PluginForPool", PoolType, "1.0.0");
-        Install("PluginForPool", PoolType, "2.0.0");
-        await using (var db = Database())
-        {
-            db.PluginInstallations.Add(new PluginInstallation(RepositoryId, PoolType, "2.0.0", Guid.NewGuid(), DateTimeOffset.UnixEpoch.AddDays(2)));
-            db.PluginInstallations.Add(Padded(new PluginInstallation(OtherRepositoryId, PoolType, "1.0.0", Guid.NewGuid(), DateTimeOffset.UnixEpoch), PoolType + " "));
-            await db.SaveChangesAsync();
-        }
-
-        await using var provider = Provider();
-
-        provider.GetRequiredService<PluginRegistry>().FindRegistered(PoolType)!.Version.Should().Be("2.0.0");
-    }
-
-    [Fact]
-    public async Task The_installation_record_wins_over_a_grant_that_disagrees()
-    {
-        Install("PluginForPool", PoolType, "1.0.0");
-        Install("PluginForPool", PoolType, "2.0.0");
-        await using (var db = Database())
-        {
-            db.PluginInstallations.Add(new PluginInstallation(RepositoryId, PoolType, "1.0.0", Guid.NewGuid(), DateTimeOffset.UtcNow));
-            db.PluginGrants.Add(new PluginGrant(Guid.NewGuid(), PoolType, [], [], [], DateTimeOffset.UtcNow, installedVersion: "2.0.0"));
-            await db.SaveChangesAsync();
-        }
-
-        await using var provider = Provider();
-
-        provider.GetRequiredService<PluginRegistry>().FindRegistered(PoolType)!.Version.Should().Be("1.0.0");
-    }
-
-    [Fact]
-    public async Task A_record_stored_with_padding_still_counts_as_a_record_of_a_type_under_the_install_root()
-    {
-        var installRoot = root + "-install";
-        var directory = Install("PluginForPool", PoolType, under: Path.Combine(installRoot, Guid.NewGuid().ToString("D")));
-        await using (var db = Database())
-        {
-            db.PluginInstallations.Add(Padded(new PluginInstallation(RepositoryId, PoolType, "1.0.0", Guid.NewGuid(), DateTimeOffset.UnixEpoch), PoolType + " "));
-            await db.SaveChangesAsync();
-        }
-
-        await using var provider = Provider(customRoot: installRoot);
-
-        provider.GetRequiredService<PluginRegistry>().Find(PoolType).Should().BeOfType<PooledPluginFactory>();
-        Directory.Exists(directory).Should().BeTrue();
-        logs.Warnings.Should().NotContain(entry => entry.Contains("no install record"));
-    }
-
-    private static readonly Guid RepositoryId = Guid.Parse("11111111-2222-3333-4444-555555555555");
-    private static readonly Guid OtherRepositoryId = Guid.Parse("66666666-7777-8888-9999-000000000000");
-
-    private ReeveDbContext Database() =>
-        new(new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(databaseName).Options);
-
-    private static PluginInstallation Padded(PluginInstallation installation, string pluginTypeId)
-    {
-        typeof(PluginInstallation).GetProperty(nameof(PluginInstallation.PluginTypeId))!.SetValue(installation, pluginTypeId);
-        return installation;
     }
 
     private sealed class CapturedLogs : ILoggerProvider

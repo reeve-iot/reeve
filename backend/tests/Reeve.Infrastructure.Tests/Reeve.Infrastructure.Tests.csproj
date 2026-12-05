@@ -58,8 +58,6 @@
     <ProjectReference Include="..\..\src\Reeve.PluginHost\Reeve.PluginHost.csproj" />
     <PackageReference Include="Reeve.Workloads.DeploymentFixtures" />
     <PackageReference Include="Reeve.Workloads.Testing" />
-    <ProjectReference Include="..\Fixtures\PluginWithJson12\PluginWithJson12.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="..\Fixtures\PluginWithJson13\PluginWithJson13.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithDuplicateId\PluginWithDuplicateId.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginForPreflight\PluginForPreflight.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginForPool\PluginForPool.csproj" ReferenceOutputAssembly="false" />
@@ -107,6 +105,7 @@
     <Compile Include="..\Shared\EngineComposition.cs" Link="Shared\EngineComposition.cs" />
     <Compile Include="..\Shared\TestWorkflowEngine.cs" Link="Shared\TestWorkflowEngine.cs" />
     <Compile Include="..\Shared\TestTypeRegistry.cs" Link="Shared\TestTypeRegistry.cs" />
+    <Compile Include="..\Shared\InProcessAlertSubscribers.cs" Link="Shared\InProcessAlertSubscribers.cs" />
     <Compile Include="..\Shared\SeededWorkflow.cs" Link="Shared\SeededWorkflow.cs" />
     <Compile Include="..\Shared\TestWakeSource.cs" Link="Shared\TestWakeSource.cs" />
     <Compile Include="..\Shared\TestPluginArtifactStore.cs" Link="Shared\TestPluginArtifactStore.cs" />

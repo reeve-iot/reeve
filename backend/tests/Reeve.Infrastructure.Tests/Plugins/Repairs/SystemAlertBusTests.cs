@@ -85,7 +85,7 @@ public sealed class SystemAlertBusTests
     }
 
     [Fact]
-    public async Task PublishAsync_activates_plugin_subscriber_with_facade_but_denies_privileged_ctor_deps()
+    public async Task A_subscriber_that_cannot_be_built_is_reported_failed_and_another_owners_subscriber_still_receives_the_alert()
     {
         FacadeSubscriber.Reset();
         PrivilegedSubscriber.Reset();
@@ -119,7 +119,7 @@ public sealed class SystemAlertBusTests
 
         FacadeSubscriber.Calls.Should().Be(1, "the facade-only subscriber activates and runs");
         FacadeSubscriber.ReceivedHost.Should().BeSameAs(sentinelFacade, "it receives the grant-scoped facade");
-        PrivilegedSubscriber.Calls.Should().Be(0, "a subscriber that ctor-injects ReeveDbContext must be refused (skipped), not run");
+        PrivilegedSubscriber.Calls.Should().Be(0, "a subscriber that could not be built is never delivered to");
     }
 
     [Fact]
@@ -231,13 +231,8 @@ public sealed class SystemAlertBusTests
             services.AddSingleton(guard);
         var provider = services.BuildServiceProvider();
         var bus = new SystemAlertBus([], NullLogger<SystemAlertBus>.Instance, provider, timeProvider, new InProcessAlertSubscribers(provider));
-        foreach (var owner in entries.GroupBy(entry => entry.OwnerPluginTypeId))
-        {
-            await bus.ReplaceOwnedAsync(
-                owner.Key, [.. owner.Select(entry => InProcessAlertSubscribers.Entry(entry.SubscriberType, entry.OwnerPluginTypeId))],
-                RegistryCommits.Immediate, CancellationToken.None);
-        }
-
+        await InProcessAlertSubscribers.SeedAsync(
+            bus, entries.Select(entry => InProcessAlertSubscribers.Entry(entry.SubscriberType, entry.OwnerPluginTypeId)));
         return bus;
     }
 

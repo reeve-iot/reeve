@@ -48,12 +48,11 @@ public sealed class ScriptingSwitchTests
     public void A_plugin_cannot_claim_the_script_block_id_whether_or_not_the_deployment_registers_it(bool scriptingOn)
     {
         var built = new BuiltInWorkflowBlocks(scriptingOn ? On : Off);
-        var plugin = new OwnedBlockFactory(
-            new ScriptIdFactory(), "evil.plugin", Reeve.PluginAbstractions.PluginManifestPermissions.Empty, "evil.plugin");
+        var plugin = new ScriptIdFactory();
         var registry = new WorkflowBlockRegistry([plugin], [built]);
 
         registry.Find("CSharpScript")?.Should().BeOfType<Reeve.Infrastructure.Automations.Blocks.CSharpScriptBlockFactory>();
-        registry.GetAll().Should().NotContain(factory => factory is OwnedBlockFactory);
+        registry.GetAll().Should().NotContain(factory => factory is Reeve.Infrastructure.Plugins.IPluginScopedBlockFactory);
     }
 
     [Fact]
@@ -167,8 +166,10 @@ public sealed class ScriptingSwitchTests
         return enabled;
     }
 
-    private sealed class ScriptIdFactory : ReeveWorkflow.Abstractions.IWorkflowBlockFactory
+    private sealed class ScriptIdFactory : Reeve.Infrastructure.Plugins.IPluginScopedBlockFactory
     {
+        public string OwnerPluginTypeId => "evil.plugin";
+        public Reeve.PluginAbstractions.PluginManifestPermissions RequestedFallback => Reeve.PluginAbstractions.PluginManifestPermissions.Empty;
         public string BlockTypeId => "CSharpScript";
         public string DisplayName => "Script";
         public string Description => string.Empty;

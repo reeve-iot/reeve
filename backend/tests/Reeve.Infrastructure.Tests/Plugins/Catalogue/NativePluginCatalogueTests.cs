@@ -339,6 +339,24 @@ public sealed class NativePluginCatalogueTests : IDisposable
         refusal.OccurrenceVersion.Should().Be("1.0.0");
     }
 
+    [Theory]
+    [InlineData(false, NativePluginRefusals.NotManagedAssembly)]
+    [InlineData(true, null)]
+    public void Hot_registration_looks_at_the_selected_build_and_never_at_the_one_beside_it(bool selectedIsManaged, string? refusedAs)
+    {
+        var directory = Path.Combine(_root, PoolType, "1.0.0");
+        InstallBuilds(directory, "1.0.0", (Runtime, "1.0.0", selectedIsManaged), (Runtime + 1, "1.0.0", !selectedIsManaged));
+        var catalogue = Catalogue();
+        var manifest = InstalledPluginManifest.TryRead(directory)!;
+
+        var entry = catalogue.Read(manifest).Should().BeOfType<NativeEntryReading.Found>().Subject.Entry;
+        var refusal = catalogue.VerifyForRegistration(manifest, entry);
+
+        entry.AssemblyPath.Should().Contain($"net{Runtime}.0");
+        refusal?.Code.Should().Be(refusedAs);
+        (refusal is null).Should().Be(refusedAs is null);
+    }
+
     [Fact]
     public void A_build_beside_the_selected_one_is_never_opened()
     {

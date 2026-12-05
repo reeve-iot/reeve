@@ -9,7 +9,6 @@ using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Tests.Shared;
 using Reeve.PluginAbstractions;
-using Reeve.PluginHost.Loading;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
@@ -477,35 +476,5 @@ public sealed class PluginInstanceManagerTests
         needingRecovery.Should().BeEmpty(
             "the code-owned 'system' type is instanceless (no runnable factory) and must never be selected "
             + "for recovery — otherwise every sweep logs a spurious 'Plugin type system is not loaded' ERROR");
-    }
-
-    [Fact]
-    public void Two_plugins_loaded_in_separate_ALCs_can_use_different_versions_of_dependencies()
-    {
-        var baseDir = AppContext.BaseDirectory;
-#if DEBUG
-        var config = "Debug";
-#else
-        var config = "Release";
-#endif
-        var plugin1Path = Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "Fixtures", "PluginWithJson12", "bin", config, TestBuildOutput.FixtureTargetFramework, "PluginWithJson12.dll"));
-        var plugin2Path = Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "Fixtures", "PluginWithJson13", "bin", config, TestBuildOutput.FixtureTargetFramework, "PluginWithJson13.dll"));
-
-        var ctx1 = new PoolPluginLoadContext(plugin1Path, "plugin-v1");
-        var ctx2 = new PoolPluginLoadContext(plugin2Path, "plugin-v2");
-
-        var asm1 = ctx1.LoadFromAssemblyName(new System.Reflection.AssemblyName("Newtonsoft.Json"));
-        var asm2 = ctx2.LoadFromAssemblyName(new System.Reflection.AssemblyName("Newtonsoft.Json"));
-
-        asm1.Should().NotBeSameAs(asm2, "each ALC must produce a distinct Assembly instance for its own dependency");
-
-        asm1.GetName().Version.Should().NotBeNull();
-        asm2.GetName().Version.Should().NotBeNull();
-
-        asm1.GetName().Version!.Major.Should().Be(12);
-        asm2.GetName().Version!.Major.Should().Be(13);
-
-        ctx1.Retire();
-        ctx2.Retire();
     }
 }

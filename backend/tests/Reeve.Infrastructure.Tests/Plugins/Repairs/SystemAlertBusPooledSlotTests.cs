@@ -56,7 +56,7 @@ public sealed class SystemAlertBusPooledSlotTests
     }
 
     [Fact]
-    public async Task A_retired_pooled_subscriber_s_scope_is_closed_before_its_facade_is_disposed_and_an_in_process_subscriber_is_not_disposed()
+    public async Task A_retired_pooled_subscriber_s_scope_is_closed_before_its_facade_is_disposed_and_a_subscriber_that_is_not_pooled_is_not_disposed()
     {
         await using var rig = await BusRig.StartAsync();
         var inProcess = InProcessAlertSubscribers.Entry(typeof(DisposableSubscriber), "com.example.in-process");
@@ -312,11 +312,7 @@ public sealed class SystemAlertBusPooledSlotTests
                 buses.Add(bus);
             }
 
-            foreach (var owner in entries.GroupBy(entry => entry.OwnerPluginTypeId))
-            {
-                await bus.ReplaceOwnedAsync(owner.Key, [.. owner], RegistryCommits.Immediate, CancellationToken.None);
-            }
-
+            await InProcessAlertSubscribers.SeedAsync(bus, entries);
             return bus;
         }
 

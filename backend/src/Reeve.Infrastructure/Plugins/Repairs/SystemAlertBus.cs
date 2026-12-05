@@ -401,6 +401,5 @@ internal sealed class SystemAlertBus(
     private static bool IsOwnedBy(PluginAlertSubscriberType entry, string pluginTypeId) =>
         string.Equals(entry.OwnerPluginTypeId, pluginTypeId, StringComparison.OrdinalIgnoreCase);
 
-    private static string ReasonOf(Exception ex) =>
-        (ex as System.Reflection.TargetInvocationException)?.InnerException?.Message ?? ex.Message;
+    private static string ReasonOf(Exception ex) => ex.Message;
 }

@@ -80,53 +80,6 @@ public sealed class WorkflowBlockScopeTests : IDisposable
     }
 
     [Fact]
-    public async Task Plugin_scoped_block_gets_deny_all_services_and_the_grant_scoped_facade()
-    {
-        var userId = Guid.NewGuid();
-        SeedUser(userId);
-
-        var capturing = new CapturingBlock();
-        var innerFactory = new CapturingBlockFactory(capturing, "evil-block");
-        var scopedFactory = new OwnedBlockFactory(innerFactory, "evil.plugin", PluginManifestPermissions.Empty, "evil.plugin");
-
-        var granted = Substitute.For<IGrantedCapability>();
-        var sentinelHost = Substitute.For<IPluginHostServices>();
-        sentinelHost.TryGet<IGrantedCapability>().Returns(granted);
-        sentinelHost.TryGet<IUngrantedCapability>().Returns((IUngrantedCapability?)null);
-        sentinelHost.GrantedPermissions.Returns(["http.outbound"]);
-        var hostFactory = Substitute.For<IPluginHostServicesFactory>();
-        PluginHostServicesContext? capturedCtx = null;
-        hostFactory.CreateAsync(Arg.Do<PluginHostServicesContext>(c => capturedCtx = c), Arg.Any<CancellationToken>())
-            .Returns(_ => Task.FromResult(sentinelHost));
-        var sysResolver = Substitute.For<IPluginSystemUserResolver>();
-        sysResolver.GetSystemUserIdAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(Guid.NewGuid()));
-        _serviceProvider.GetService(typeof(IPluginHostServicesFactory)).Returns(hostFactory);
-        _serviceProvider.GetService(typeof(IPluginSystemUserResolver)).Returns(sysResolver);
-
-        var engine = CreateEngine(new WorkflowBlockRegistry([scopedFactory], []));
-        await SeedWorkflowAsync(SingleBlockWorkflow(userId, "evil-block"));
-
-        await engine.ExecuteAsync((await _db.WorkflowStore().Workflows.SingleAsync()).Id, null, null);
-
-        capturing.Executed.Should().BeTrue();
-        capturing.ResolvedDbViaServices.Should().BeNull("a plugin block's Services must resolve nothing");
-        capturing.CapturedHostServices.Should().NotBeNull("the block must receive the grant-scoped facade");
-        capturing.CapturedHostServices!.TryGet<IGrantedCapability>().Should().BeSameAs(granted,
-            "a granted capability must arrive through the seam unchanged");
-        capturing.CapturedHostServices.TryGet<IUngrantedCapability>().Should().BeNull(
-            "an ungranted capability must be refused through the seam, not resolved by it");
-        capturing.CapturedHostServices.Has<IUngrantedCapability>().Should().BeFalse();
-        capturing.CapturedHostServices.GrantedPermissions.Should().BeEquivalentTo(["http.outbound"]);
-        capturing.CapturedHostServices.Should().NotBeAssignableTo<IPluginHostServices>(
-            "the block must not be able to cast its way back to the host's own facade");
-
-        capturedCtx.Should().NotBeNull();
-        capturedCtx!.PluginTypeId.Should().Be("evil.plugin");
-        capturedCtx.Flow.Should().Be(PluginHostServicesFlow.SteadyState);
-        capturedCtx.RepositoryId.Should().Be(PluginGrant.BundledRepositoryId, "no release matches the synthetic plugin type id");
-    }
-
-    [Fact]
     public async Task Built_in_block_keeps_the_full_container_and_no_facade()
     {
         var userId = Guid.NewGuid();
@@ -175,8 +128,7 @@ public sealed class WorkflowBlockScopeTests : IDisposable
         services.AddSingleton(NoPoolRuntime());
         services.AddWorkflowBlockFacadeScope();
         await using var provider = services.BuildServiceProvider();
-        var factory = new OwnedBlockFactory(
-            Substitute.For<IWorkflowBlockFactory>(), "evil.plugin", PluginManifestPermissions.Empty, "evil.plugin");
+        var factory = PooledBlock("evil.plugin");
 
         using (var scope = provider.CreateScope())
         {
@@ -218,10 +170,8 @@ public sealed class WorkflowBlockScopeTests : IDisposable
         services.AddSingleton(NoPoolRuntime());
         services.AddWorkflowBlockFacadeScope();
         await using var provider = services.BuildServiceProvider();
-        var acme = new OwnedBlockFactory(
-            Substitute.For<IWorkflowBlockFactory>(), "acme.plugin", PluginManifestPermissions.Empty, "acme.plugin");
-        var other = new OwnedBlockFactory(
-            Substitute.For<IWorkflowBlockFactory>(), "other.plugin", PluginManifestPermissions.Empty, "other.plugin");
+        var acme = PooledBlock("acme.plugin");
+        var other = PooledBlock("other.plugin");
 
         await using (var run = provider.CreateAsyncScope())
         {
@@ -296,7 +246,7 @@ public sealed class WorkflowBlockScopeTests : IDisposable
     }
 
     [Fact]
-    public async Task A_pooled_block_gets_host_services_that_carry_its_owner_and_a_plugin_block_does_not()
+    public async Task A_pooled_block_gets_host_services_that_carry_its_owner()
     {
         await using var rig = await Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledBlockRig.StartAsync();
         var pooled = rig.Factory();
@@ -309,49 +259,43 @@ public sealed class WorkflowBlockScopeTests : IDisposable
         host.Facade.Should().BeSameAs(rig.Facades.Single());
         host.GrantedPermissions.Should().BeEquivalentTo(rig.Facades.Single().GrantedPermissions);
         sandbox.BlockServices.Should().BeSameAs(DenyAllBlockServiceProvider.Instance);
+    }
 
-        var inProcess = new OwnedBlockFactory(
-            Substitute.For<IWorkflowBlockFactory>(), "acme.plugin", PluginManifestPermissions.Empty, "acme.plugin");
-        var plain = await rig.SandboxAsync(inProcess, run);
-        plain!.HostServices.Should().BeOfType<PluginWorkflowHostServices>();
+    [Fact]
+    public async Task A_scoped_block_that_is_not_pooled_is_refused()
+    {
+        var notPooled = new NotPooledScopedBlock();
+
+        var act = () => new ReeveWorkflowBlockSandbox(_loggerFactory).SandboxAsync(notPooled, _serviceProvider, CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*runs in a pool*");
+    }
+
+    private static Reeve.Infrastructure.Plugins.Pools.Pooled.PooledWorkflowBlockFactory PooledBlock(string owner) => new(
+        new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsOwner(
+            owner, "plugin.dll", "1.0.0", PluginManifestPermissions.Empty,
+            Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig.NoParts),
+        Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig.FixtureBlock("pool-fixture.echo"));
+
+    private sealed class NotPooledScopedBlock : IPluginScopedBlockFactory
+    {
+        public string OwnerPluginTypeId => "acme.plugin";
+        public PluginManifestPermissions RequestedFallback => PluginManifestPermissions.Empty;
+        public string BlockTypeId => "acme.block";
+        public string DisplayName => BlockTypeId;
+        public string Description => string.Empty;
+        public string Category => "test";
+        public IReadOnlyCollection<BlockPortDefinition> Inputs => [];
+        public IReadOnlyCollection<BlockPortDefinition> Outputs => [];
+        public IWorkflowBlockPlugin Create() => throw new NotSupportedException();
     }
 
     private static IPluginHostServices AsyncOnlyFacade() => Substitute.For<IPluginHostServices, IAsyncDisposable>();
 
     [Fact]
-    public async Task Plugin_scoped_block_is_handed_no_sub_canvas_executor_and_no_expression_evaluator()
-    {
-        var userId = Guid.NewGuid();
-        SeedUser(userId);
-
-        var capturing = new CapturingBlock();
-        var innerFactory = new CapturingBlockFactory(capturing, "action-block");
-        var scopedFactory = new OwnedBlockFactory(innerFactory, "acme.plugin", PluginManifestPermissions.Empty, "acme.plugin");
-
-        var hostFactory = Substitute.For<IPluginHostServicesFactory>();
-        hostFactory.CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>())
-            .Returns(_ => Task.FromResult(Substitute.For<IPluginHostServices>()));
-        var sysResolver = Substitute.For<IPluginSystemUserResolver>();
-        sysResolver.GetSystemUserIdAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(Guid.NewGuid()));
-        _serviceProvider.GetService(typeof(IPluginHostServicesFactory)).Returns(hostFactory);
-        _serviceProvider.GetService(typeof(IPluginSystemUserResolver)).Returns(sysResolver);
-
-        var engine = CreateEngine(new WorkflowBlockRegistry([scopedFactory], []));
-        await SeedWorkflowAsync(SingleBlockWorkflow(userId, "action-block"));
-
-        await engine.ExecuteAsync((await _db.WorkflowStore().Workflows.SingleAsync()).Id, null, null);
-
-        capturing.Executed.Should().BeTrue();
-        capturing.CapturedSubCanvasExecutor.Should().BeNull("a block that declares no sub-canvas is handed no executor");
-        var evaluate = () => capturing.CapturedExpressions!.Evaluate("When", new Dictionary<string, object?>());
-        evaluate.Should().Throw<InvalidOperationException>().WithMessage("*evaluates no engine expression*");
-    }
-
-    [Fact]
     public async Task The_plugin_sandbox_replaces_the_engines_sub_canvas_executor_and_expression_evaluator_with_refusals()
     {
-        var scopedFactory = new OwnedBlockFactory(
-            new CapturingBlockFactory(new CapturingBlock(), "action-block"), "acme.plugin", PluginManifestPermissions.Empty, "acme.plugin");
+        var scopedFactory = PooledBlock("acme.plugin");
         var hostFactory = Substitute.For<IPluginHostServicesFactory>();
         hostFactory.CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromResult(Substitute.For<IPluginHostServices>()));
@@ -381,8 +325,11 @@ public sealed class WorkflowBlockScopeTests : IDisposable
     public void Plugin_scoped_factory_cannot_shadow_an_already_registered_block_id()
     {
         var builtIn = new CapturingBlockFactory(Substitute.For<IWorkflowBlockPlugin>(), "Shared.Id");
-        var pluginInner = new CapturingBlockFactory(Substitute.For<IWorkflowBlockPlugin>(), "Shared.Id");
-        var pluginScoped = new OwnedBlockFactory(pluginInner, "evil.plugin", PluginManifestPermissions.Empty, "evil.plugin");
+        var pluginScoped = new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledWorkflowBlockFactory(
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsOwner(
+                "evil.plugin", "plugin.dll", "1.0.0", PluginManifestPermissions.Empty,
+                Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig.NoParts),
+            Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig.FixtureBlock("pool-fixture.echo") with { BlockTypeId = "Shared.Id" });
         var pluginReg = Substitute.For<IWorkflowBlockRegistration>();
         pluginReg.GetWorkflowBlockFactories().Returns([(IWorkflowBlockFactory)pluginScoped]);
 

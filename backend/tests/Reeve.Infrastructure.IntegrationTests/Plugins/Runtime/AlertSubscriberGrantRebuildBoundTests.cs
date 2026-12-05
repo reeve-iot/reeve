@@ -53,12 +53,9 @@ public sealed class AlertSubscriberGrantRebuildBoundTests : PluginInstanceManage
         using var provider = services.BuildServiceProvider();
 
         var bus = new SystemAlertBus(
-            [], NullLogger<SystemAlertBus>.Instance, provider, null, new InProcessSubscribers(provider));
-        await bus.ReplaceOwnedAsync(
-            GrantTypeId,
-            [InProcessSubscribers.Entry(typeof(RecordingSubscriber), GrantTypeId, Requested)],
-            RegistryCommits.Immediate,
-            CancellationToken.None);
+            [], NullLogger<SystemAlertBus>.Instance, provider, null, new InProcessAlertSubscribers(provider));
+        await InProcessAlertSubscribers.SeedAsync(
+            bus, [InProcessAlertSubscribers.Entry(typeof(RecordingSubscriber), GrantTypeId, Requested)]);
 
         var manager = NewManager();
         _records.MarkBootFinished();
@@ -181,35 +178,6 @@ public sealed class AlertSubscriberGrantRebuildBoundTests : PluginInstanceManage
             }
 
             return Task.CompletedTask;
-        }
-    }
-
-    private sealed class InProcessSubscribers(IServiceProvider root) : Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledAlertSubscribers
-    {
-        private static readonly Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsOwner Owner = new(
-            GrantTypeId, "in-process.dll", "1.0.0", PluginManifestPermissions.Empty,
-            new Reeve.PluginHost.Protocol.Plugins.PluginDeclaration(
-                Reeve.PluginHost.Protocol.Plugins.Declarations.PluginDeclarationSchema.Current, null,
-                new Reeve.PluginHost.Protocol.Plugins.PluginPartsDescriptor([], [], [])));
-
-        public static PluginAlertSubscriberType Entry(Type type, string owner, PluginManifestPermissions requested) =>
-            new(type, owner, requested) { Pooled = Owner };
-
-        public ISystemAlertSubscriber Create(PluginAlertSubscriberType entry, IPluginHostServices hostServices) =>
-            (ISystemAlertSubscriber)ActivatorUtilities.CreateInstance(new HostOnly(hostServices, root), entry.Type);
-
-        private sealed class HostOnly(IPluginHostServices host, IServiceProvider root) : IServiceProvider
-        {
-            public object? GetService(Type serviceType)
-            {
-                if (serviceType == typeof(IPluginHostServices))
-                    return host;
-                if (serviceType == typeof(Microsoft.Extensions.Logging.ILoggerFactory))
-                    return root.GetService(typeof(Microsoft.Extensions.Logging.ILoggerFactory));
-                if (serviceType.IsGenericType && serviceType.GetGenericTypeDefinition() == typeof(Microsoft.Extensions.Logging.ILogger<>))
-                    return root.GetService(serviceType);
-                return null;
-            }
         }
     }
 }

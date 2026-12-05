@@ -70,18 +70,11 @@ public sealed class WorkflowBlockRegistryTests
         public IWorkflowBlockPlugin Create() => throw new NotSupportedException();
     }
 
-    private static IWorkflowBlockRegistration PluginRegistration(string owner, params IWorkflowBlockFactory[] factories)
-    {
-        var inner = Substitute.For<IWorkflowBlockRegistration>();
-        inner.GetWorkflowBlockFactories().Returns(factories);
-        return new OwnedBlockRegistration(inner, owner, PluginManifestPermissions.Empty, owner);
-    }
-
     [Fact]
     public void A_plugin_block_that_is_not_an_action_is_refused_at_boot_and_its_siblings_register()
     {
         var registry = new WorkflowBlockRegistry(
-            [], [PluginRegistration("acme.plugin", new LoopBlockFactory("acme.loop"), new FakeBlockFactory("acme.action"))], NullLogger.Instance);
+            [], [new FakeRegistration(new FakeScopedBlockFactory("acme.loop", "acme.plugin", ["body"]), new FakeScopedBlockFactory("acme.action", "acme.plugin"))], NullLogger.Instance);
 
         registry.Find("acme.loop").Should().BeNull();
         registry.Find("acme.action").Should().NotBeNull();
@@ -108,8 +101,9 @@ public sealed class WorkflowBlockRegistryTests
         registry.Find("host.loop").Should().NotBeNull();
     }
 
-    private sealed class FakeScopedBlockFactory(string id, string owner) : IPluginScopedBlockFactory
+    private sealed class FakeScopedBlockFactory(string id, string owner, string[]? subCanvases = null) : IPluginScopedBlockFactory
     {
+        public IReadOnlyCollection<string> SubCanvasNames => subCanvases ?? [];
         public string BlockTypeId { get; } = id;
         public string OwnerPluginTypeId { get; } = owner;
         public PluginManifestPermissions RequestedFallback => PluginManifestPermissions.Empty;

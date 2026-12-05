@@ -11,36 +11,6 @@ internal static class PluginManifestValidator
     private static readonly HashSet<string> KnownMatcherTypes =
         new(StringComparer.OrdinalIgnoreCase) { "mdns", "ssdp", "usb", "ble", "dhcp", "bluetooth" };
 
-    public static IReadOnlyList<string> Validate(
-        IPluginFactory factory,
-        IReadOnlyCollection<string>? allowNonPkcePluginTypes = null,
-        IReadOnlyCollection<string>? manifestHosts = null,
-        IReadOnlyList<PluginDiscoveryMatcher>? declaredMatchers = null)
-    {
-        var errors = new List<string>();
-
-        if (string.IsNullOrWhiteSpace(factory.PluginTypeId))
-            errors.Add("PluginTypeId must not be empty.");
-
-        CheckDisplayName(factory.DisplayName, errors);
-        CheckFieldNames(factory.ConfigurationSchema.Select(field => field.Name), errors);
-        CheckMatchers(declaredMatchers ?? factory.DiscoveryMatchers, errors);
-
-        if (PluginCapabilities.Of<IConfigFlowFactory>(factory) is { StartStep: { } start })
-        {
-            ValidateOAuth2Recursively(start, factory.PluginTypeId, allowNonPkcePluginTypes, errors);
-        }
-
-        CheckRequests(
-            factory.RequestedPermissions ?? Array.Empty<string>(),
-            factory.RequestedDeviceTypes ?? Array.Empty<string>(),
-            factory.RequestedHosts ?? Array.Empty<string>(),
-            PluginConfigHostToken.FactoryFaults(factory, manifestHosts).Select(f => f.Message),
-            errors);
-
-        return errors;
-    }
-
     internal static IReadOnlyList<string> ValidateDeclared(string pluginTypeId, PluginFactoryDescriptor factory)
     {
         var errors = new List<string>();
@@ -137,32 +107,5 @@ internal static class PluginManifestValidator
             errors.Add($"RequestedHosts requires the '{hostScopedNames}' permission.");
         if (declaresHostScoped && hostTokenCount == 0)
             errors.Add($"Permission '{hostScopedNames}' requires a non-empty RequestedHosts list, or the explicit \"*\" token.");
-    }
-
-    private static void ValidateOAuth2Recursively(
-        ConfigFlowStep step,
-        string pluginTypeId,
-        IReadOnlyCollection<string>? allowNonPkcePluginTypes,
-        List<string> errors)
-    {
-        if (step.Mode != ConfigFlowStepMode.OAuth2) return;
-        if (step.OAuth2Definition is null)
-        {
-            errors.Add($"OAuth2 step '{step.Id}' has no OAuth2Definition.");
-            return;
-        }
-        var def = step.OAuth2Definition;
-        if (!string.Equals(def.AuthorizationEndpoint.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
-        {
-            errors.Add("oauth_endpoint_must_be_https");
-        }
-        if (!string.Equals(def.TokenEndpoint.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
-        {
-            errors.Add("oauth_endpoint_must_be_https");
-        }
-        if (!def.Pkce && (allowNonPkcePluginTypes is null || !allowNonPkcePluginTypes.Contains(pluginTypeId)))
-        {
-            errors.Add("non_pkce_disabled");
-        }
     }
 }

@@ -13,7 +13,7 @@ public sealed class PluginManifestValidationTests
     {
         var factory = new StubPluginFactory("my-plugin", "My Plugin", []);
 
-        var errors = PluginManifestValidator.Validate(factory);
+        var errors = FactoryValidation.Validate(factory);
 
         errors.Should().BeEmpty();
     }
@@ -23,7 +23,7 @@ public sealed class PluginManifestValidationTests
     {
         var factory = new StubPluginFactory("", "My Plugin", []);
 
-        var errors = PluginManifestValidator.Validate(factory);
+        var errors = FactoryValidation.Validate(factory);
 
         errors.Should().ContainSingle(e => e.Contains("PluginTypeId"));
     }
@@ -33,7 +33,7 @@ public sealed class PluginManifestValidationTests
     {
         var factory = new StubPluginFactory("   ", "My Plugin", []);
 
-        var errors = PluginManifestValidator.Validate(factory);
+        var errors = FactoryValidation.Validate(factory);
 
         errors.Should().ContainSingle(e => e.Contains("PluginTypeId"));
     }
@@ -43,7 +43,7 @@ public sealed class PluginManifestValidationTests
     {
         var factory = new StubPluginFactory("my-plugin", "", []);
 
-        var errors = PluginManifestValidator.Validate(factory);
+        var errors = FactoryValidation.Validate(factory);
 
         errors.Should().ContainSingle(e => e.Contains("DisplayName"));
     }
@@ -54,7 +54,7 @@ public sealed class PluginManifestValidationTests
         var badField = new PluginConfigField("", "Label", PluginConfigFieldType.Text, false, false, null, null);
         var factory = new StubPluginFactory("my-plugin", "My Plugin", [badField]);
 
-        var errors = PluginManifestValidator.Validate(factory);
+        var errors = FactoryValidation.Validate(factory);
 
         errors.Should().ContainSingle(e => e.Contains("Name"));
     }
@@ -65,7 +65,7 @@ public sealed class PluginManifestValidationTests
         var badField = new PluginConfigField("", "Label", PluginConfigFieldType.Text, false, false, null, null);
         var factory = new StubPluginFactory("", "", [badField]);
 
-        var errors = PluginManifestValidator.Validate(factory);
+        var errors = FactoryValidation.Validate(factory);
 
         errors.Should().HaveCount(3);
     }
@@ -76,7 +76,7 @@ public sealed class PluginManifestValidationTests
         var field = new PluginConfigField("apiKey", "API Key", PluginConfigFieldType.Password, true, true, null, null);
         var factory = new StubPluginFactory("my-plugin", "My Plugin", [field]);
 
-        var errors = PluginManifestValidator.Validate(factory);
+        var errors = FactoryValidation.Validate(factory);
 
         errors.Should().BeEmpty();
     }
@@ -88,7 +88,7 @@ public sealed class PluginManifestValidationTests
         var field2 = new PluginConfigField("host", "Host (duplicate)", PluginConfigFieldType.Text, false, false, null, null);
         var factory = new StubPluginFactory("my-plugin", "My Plugin", [field1, field2]);
 
-        var errors = PluginManifestValidator.Validate(factory);
+        var errors = FactoryValidation.Validate(factory);
 
         errors.Should().ContainSingle(e => e.Contains("host"));
     }
@@ -100,7 +100,7 @@ public sealed class PluginManifestValidationTests
         var field2 = new PluginConfigField("host", "Host lower", PluginConfigFieldType.Text, false, false, null, null);
         var factory = new StubPluginFactory("my-plugin", "My Plugin", [field1, field2]);
 
-        var errors = PluginManifestValidator.Validate(factory);
+        var errors = FactoryValidation.Validate(factory);
 
         errors.Should().ContainSingle(e => e.Contains("host"));
     }
@@ -116,7 +116,7 @@ public sealed class PluginManifestValidationTests
         };
         var factory = new StubPluginFactory("my-plugin", "My Plugin", fields);
 
-        var errors = PluginManifestValidator.Validate(factory);
+        var errors = FactoryValidation.Validate(factory);
 
         errors.Should().BeEmpty();
     }
@@ -127,7 +127,7 @@ public sealed class PluginManifestValidationTests
         var matcher = new PluginDiscoveryMatcher("", new Dictionary<string, string> { ["oui"] = "AABBCC" });
         var factory = new StubPluginFactory("my-plugin", "My Plugin", [], [matcher]);
 
-        var errors = PluginManifestValidator.Validate(factory);
+        var errors = FactoryValidation.Validate(factory);
 
         errors.Should().BeEmpty();
     }
@@ -138,7 +138,7 @@ public sealed class PluginManifestValidationTests
         var matcher = new PluginDiscoveryMatcher("unknown-protocol", new Dictionary<string, string> { ["serviceType"] = "_esp._tcp.local" });
         var factory = new StubPluginFactory("my-plugin", "My Plugin", [], [matcher]);
 
-        var errors = PluginManifestValidator.Validate(factory);
+        var errors = FactoryValidation.Validate(factory);
 
         errors.Should().ContainSingle(e => e.Contains("discoveryMatchers[0]") && e.Contains("unknown-protocol"));
     }
@@ -149,7 +149,7 @@ public sealed class PluginManifestValidationTests
         var matcher = new PluginDiscoveryMatcher("snmp", new Dictionary<string, string> { ["oid"] = "1.3.6.1.2.1.1" });
         var factory = new StubPluginFactory("my-plugin", "My Plugin", [], [matcher]);
 
-        var errors = PluginManifestValidator.Validate(factory);
+        var errors = FactoryValidation.Validate(factory);
 
         errors.Should().ContainSingle(e =>
             e.Contains("discoveryMatchers[0]") &&
@@ -168,7 +168,7 @@ public sealed class PluginManifestValidationTests
         var matcher = new PluginDiscoveryMatcher(type, criteria);
         var factory = new StubPluginFactory("my-plugin", "My Plugin", [], [matcher]);
 
-        var errors = PluginManifestValidator.Validate(factory);
+        var errors = FactoryValidation.Validate(factory);
 
         errors.Should().BeEmpty(because: $"'{type}' is a known matcher type and must be accepted");
     }
@@ -179,7 +179,7 @@ public sealed class PluginManifestValidationTests
         var matcher = new PluginDiscoveryMatcher("mdns", new Dictionary<string, string>());
         var factory = new StubPluginFactory("my-plugin", "My Plugin", [], [matcher]);
 
-        var errors = PluginManifestValidator.Validate(factory);
+        var errors = FactoryValidation.Validate(factory);
 
         errors.Should().ContainSingle(e => e.Contains("discoveryMatchers[0]") && e.Contains("criteria"));
     }
@@ -190,7 +190,7 @@ public sealed class PluginManifestValidationTests
         var matcher = new PluginDiscoveryMatcher("mdns", new Dictionary<string, string> { ["serviceType"] = "_esphomelib._tcp.local" });
         var factory = new StubPluginFactory("my-plugin", "My Plugin", [], [matcher]);
 
-        var errors = PluginManifestValidator.Validate(factory);
+        var errors = FactoryValidation.Validate(factory);
 
         errors.Should().BeEmpty();
     }
@@ -202,7 +202,7 @@ public sealed class PluginManifestValidationTests
         var invalidMatcher = new PluginDiscoveryMatcher("snmp", new Dictionary<string, string> { ["serviceType"] = "_esp._tcp.local" });
         var factory = new StubPluginFactory("my-plugin", "My Plugin", [], [validMatcher, invalidMatcher]);
 
-        var errors = PluginManifestValidator.Validate(factory);
+        var errors = FactoryValidation.Validate(factory);
 
         errors.Should().ContainSingle(e => e.Contains("discoveryMatchers[1]"));
     }
@@ -215,7 +215,7 @@ public sealed class PluginManifestValidationTests
             requestedDeviceTypes: ["Light", "Climate"],
             requestedHosts: ["*"]);
 
-        PluginManifestValidator.Validate(factory).Should().BeEmpty();
+        FactoryValidation.Validate(factory).Should().BeEmpty();
     }
 
     [Fact]
@@ -224,7 +224,7 @@ public sealed class PluginManifestValidationTests
         var factory = new StubPluginFactory("my-plugin", "My Plugin", [],
             requestedPermissions: [PluginPermissions.DevicesRead, "devices.manage"]);
 
-        PluginManifestValidator.Validate(factory)
+        FactoryValidation.Validate(factory)
             .Should().ContainSingle(e => e.Contains("devices.manage") && e.Contains("unknown permission code"));
     }
 
@@ -234,7 +234,7 @@ public sealed class PluginManifestValidationTests
         var factory = new StubPluginFactory("my-plugin", "My Plugin", [],
             requestedPermissions: [PluginPermissions.Settings, "mqtt.outbound"]);
 
-        PluginManifestValidator.Validate(factory)
+        FactoryValidation.Validate(factory)
             .Should().ContainSingle(e => e.Contains("mqtt.outbound") && e.Contains("unknown permission code"));
     }
 
@@ -244,7 +244,7 @@ public sealed class PluginManifestValidationTests
         var factory = new StubPluginFactory("my-plugin", "My Plugin", [],
             requestedDeviceTypes: ["Light", "Thermostat"]);
 
-        PluginManifestValidator.Validate(factory)
+        FactoryValidation.Validate(factory)
             .Should().ContainSingle(e => e.Contains("Thermostat") && e.Contains("device-type"));
     }
 
@@ -295,7 +295,7 @@ public sealed class PluginManifestValidationTests
             [.. factory.RequestedHosts],
             false);
 
-        var live = PluginManifestValidator.Validate(factory);
+        var live = FactoryValidation.Validate(factory);
         var declared = PluginManifestValidator.ValidateDeclared(factory.PluginTypeId, described);
 
         live.Should().NotBeEmpty();
