@@ -10,8 +10,18 @@ internal sealed class NativePluginCatalogue(
     PluginLoader loader,
     ILogger logger,
     IHostRuntimeVersion hostRuntime,
-    PluginsOptions options)
+    PluginsOptions options) : IDisposable
 {
+    private IDisposable? keyChangeSubscription;
+
+    public void Dispose() => keyChangeSubscription?.Dispose();
+
+    public NativePluginCatalogue ForgetStartVerdictsOnKeyChange(ITrustedKeysRevalidationSignal signal)
+    {
+        keyChangeSubscription = signal.ListenForKeyChanges(ForgetStartVerdicts);
+        return this;
+    }
+
     public InstalledPluginManifest? ReadOwning(string assemblyPath) =>
         InstalledPluginManifest.TryReadOwning(assemblyPath, PluginRepositoryService.ResolveLoadRoots(options));
 
@@ -96,6 +106,13 @@ internal sealed class NativePluginCatalogue(
 
     private readonly ConcurrentDictionary<string, StartVerdict> startVerdicts = new(StringComparer.Ordinal);
     private long startVerifications;
+    private long verdictGeneration;
+
+    internal void ForgetStartVerdicts()
+    {
+        Interlocked.Increment(ref verdictGeneration);
+        startVerdicts.Clear();
+    }
 
     internal long StartVerifications => Interlocked.Read(ref startVerifications);
 
@@ -114,9 +131,13 @@ internal sealed class NativePluginCatalogue(
             return known.Refusal;
 
         Interlocked.Increment(ref startVerifications);
+        var generation = Interlocked.Read(ref verdictGeneration);
         var refusal = Verify(manifest, entry, options.RequireSignature);
         if (refusal is null || refusal.RepeatsOnBoot)
-            startVerdicts[key] = new StartVerdict(stamp, refusal);
+        {
+            if (Interlocked.Read(ref verdictGeneration) == generation)
+                startVerdicts[key] = new StartVerdict(stamp, refusal);
+        }
         else
             startVerdicts.TryRemove(key, out _);
         return refusal;

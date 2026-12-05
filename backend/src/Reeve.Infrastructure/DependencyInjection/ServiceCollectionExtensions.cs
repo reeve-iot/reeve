@@ -2375,7 +2375,8 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<PluginLoader>(),
             sp.GetRequiredService<ILogger<PluginLoader>>(),
             sp.GetRequiredService<Reeve.Application.Versioning.IHostRuntimeVersion>(),
-            sp.GetRequiredService<IOptions<PluginsOptions>>().Value));
+            sp.GetRequiredService<IOptions<PluginsOptions>>().Value).ForgetStartVerdictsOnKeyChange(
+                sp.GetRequiredService<ITrustedKeysRevalidationSignal>()));
         services.AddSingleton(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(
             sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPluginAssemblyHashes>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>());

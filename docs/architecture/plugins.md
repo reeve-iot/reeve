@@ -1628,9 +1628,12 @@ configured plugin root that holds the assembly down to the assembly's directory 
 scan finds it, because a packed build sits under its framework directory. That is how an instance whose install record
 pins another version than the registered one starts. The manifest passes the checks a hot registration makes before it
 builds the factory: the entry file is a managed assembly and, under `Plugins:RequireSignature`, its signature verifies.
-A start keeps the verdict per entry file, its length and its last write time, so an unchanged file is not verified again
-and a changed one is; without `Plugins:RequireSignature` a start runs the managed-assembly check only, which reads the
-file's metadata and no code. An assembly with no owner is refused with `manifest_missing` and the text "belongs to no
+A start keeps the verdict per entry file, its length and its last write time, and drops every verdict when the trusted
+signing keys change, on the wake every replica receives (the cluster-bus signal a trust or a revoke sends, and a
+managed key list's own reload), so an unchanged file is not verified again until the keys change and a changed one is;
+a revoke or a trust is judged again by the next start. A refusal that does not repeat at boot (an unreadable file,
+unavailable signing information, a key that is not configured) is not kept and is judged again on every start. Without
+`Plugins:RequireSignature` a start runs the managed-assembly check only, which reads the file's metadata and no code. An assembly with no owner is refused with `manifest_missing` and the text "belongs to no
 installed plugin version": it sits under no configured root, under a root with no manifest on its path, under staging,
 or beside a manifest that cannot be read, which tells the operator to reinstall the plugin. A refusal of the manifest
 (`declaration_missing`, `invalid_declaration`, `entry_dll_missing`, a refused framework, `no_factory_declared` for a

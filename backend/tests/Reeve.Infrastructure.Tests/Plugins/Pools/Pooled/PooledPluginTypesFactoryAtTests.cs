@@ -6,6 +6,7 @@ using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.Tests.Shared;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
@@ -130,8 +131,7 @@ public sealed class PooledPluginTypesFactoryAtTests : IDisposable
         var types = TypesOver(catalogue);
         types.FactoryAt("pool-fixture", assemblyPath).Should().BeOfType<PooledTypeSelection.Selected>();
 
-        File.AppendAllText(assemblyPath, "trailing bytes");
-        File.SetLastWriteTimeUtc(assemblyPath, new DateTime(2026, 2, 2, 0, 0, 0, DateTimeKind.Utc));
+        Replace(assemblyPath, [.. File.ReadAllBytes(assemblyPath), .. "trailing bytes"u8], new DateTime(2026, 2, 2, 0, 0, 0, DateTimeKind.Utc));
         types.FactoryAt("pool-fixture", assemblyPath).Should().BeOfType<PooledTypeSelection.Selected>();
 
         catalogue.StartVerifications.Should().Be(2);
@@ -143,8 +143,7 @@ public sealed class PooledPluginTypesFactoryAtTests : IDisposable
         var directory = Stage("PluginForPool", "PluginForPool.dll", "pool-fixture");
         var assemblyPath = Path.Combine(directory, "PluginForPool.dll");
         var good = File.ReadAllBytes(assemblyPath);
-        File.WriteAllText(assemblyPath, "not an assembly");
-        File.SetLastWriteTimeUtc(assemblyPath, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        Replace(assemblyPath, "not an assembly"u8.ToArray(), new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
         var catalogue = NativeCatalogues.Over(new PluginsOptions { PluginsDirectory = root });
         var types = TypesOver(catalogue);
 
@@ -152,8 +151,7 @@ public sealed class PooledPluginTypesFactoryAtTests : IDisposable
         types.FactoryAt("pool-fixture", assemblyPath).Should().BeOfType<PooledTypeSelection.Refused>();
         catalogue.StartVerifications.Should().Be(1);
 
-        File.WriteAllBytes(assemblyPath, good);
-        File.SetLastWriteTimeUtc(assemblyPath, new DateTime(2026, 2, 2, 0, 0, 0, DateTimeKind.Utc));
+        Replace(assemblyPath, good, new DateTime(2026, 2, 2, 0, 0, 0, DateTimeKind.Utc));
         types.FactoryAt("pool-fixture", assemblyPath).Should().BeOfType<PooledTypeSelection.Selected>();
         catalogue.StartVerifications.Should().Be(2);
     }
@@ -174,6 +172,92 @@ public sealed class PooledPluginTypesFactoryAtTests : IDisposable
 
         catalogue.VerifyForRegistration(manifest, entry).Should().BeNull();
         scopes.ReceivedWithAnyArgs().CreateScope();
+    }
+
+    [Fact]
+    public void Under_RequireSignature_two_starts_of_an_unchanged_signed_assembly_verify_it_once()
+    {
+        var assemblyPath = Path.Combine(Stage("PluginForPool", "PluginForPool.dll", "pool-fixture"), "PluginForPool.dll");
+        var catalogue = SignedCatalogue(assemblyPath, out _, out _);
+        var types = TypesOver(catalogue);
+
+        types.FactoryAt("pool-fixture", assemblyPath).Should().BeOfType<PooledTypeSelection.Selected>();
+        types.FactoryAt("pool-fixture", assemblyPath).Should().BeOfType<PooledTypeSelection.Selected>();
+
+        catalogue.StartVerifications.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_trusted_key_change_on_this_replica_or_a_peer_makes_the_next_start_verify_again()
+    {
+        var assemblyPath = Path.Combine(Stage("PluginForPool", "PluginForPool.dll", "pool-fixture"), "PluginForPool.dll");
+        var catalogue = SignedCatalogue(assemblyPath, out var signal, out var bus);
+        var types = TypesOver(catalogue);
+        types.FactoryAt("pool-fixture", assemblyPath).Should().BeOfType<PooledTypeSelection.Selected>();
+        catalogue.StartVerifications.Should().Be(1);
+
+        signal.Request();
+        types.FactoryAt("pool-fixture", assemblyPath).Should().BeOfType<PooledTypeSelection.Selected>();
+        catalogue.StartVerifications.Should().Be(2, "a trust or a revoke on this replica drops the verdicts");
+
+        await bus.DeliverAsync(Reeve.Application.Abstractions.ClusterChannels.TrustedKeysRevalidationRequested, new Reeve.Application.Abstractions.ClusterSignal());
+        types.FactoryAt("pool-fixture", assemblyPath).Should().BeOfType<PooledTypeSelection.Selected>();
+        catalogue.StartVerifications.Should().Be(3, "the wake of a peer drops the verdicts");
+
+        signal.KeysChanged();
+        types.FactoryAt("pool-fixture", assemblyPath).Should().BeOfType<PooledTypeSelection.Selected>();
+        catalogue.StartVerifications.Should().Be(4, "a managed list's reload drops the verdicts");
+    }
+
+    [Fact]
+    public void A_disposed_catalogue_no_longer_listens_for_key_changes()
+    {
+        var assemblyPath = Path.Combine(Stage("PluginForPool", "PluginForPool.dll", "pool-fixture"), "PluginForPool.dll");
+        var catalogue = SignedCatalogue(assemblyPath, out var signal, out var bus);
+
+        catalogue.Dispose();
+
+        bus.HandlerCount(Reeve.Application.Abstractions.ClusterChannels.TrustedKeysRevalidationRequested).Should().Be(0);
+        signal.KeysChanged();
+    }
+
+    private NativePluginCatalogue SignedCatalogue(
+        string assemblyPath, out TrustedKeysRevalidationSignal signal, out Reeve.Infrastructure.Tests.Cluster.FakeClusterBus bus)
+    {
+        bus = new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus();
+        signal = new TrustedKeysRevalidationSignal(TimeProvider.System, bus);
+        return NativeCatalogues.Over(
+            new PluginsOptions { PluginsDirectory = root, RequireSignature = true },
+            SignedRecords(assemblyPath, "pool-fixture", "2.0.0")).ForgetStartVerdictsOnKeyChange(signal);
+    }
+
+    private static Microsoft.Extensions.DependencyInjection.IServiceScopeFactory SignedRecords(string assemblyPath, string pluginTypeId, string version)
+    {
+        var scopes = EmptyInstallRecords.Scopes(pluginTypeId, version, Guid.NewGuid());
+        var build = Reeve.Application.Versioning.PluginBuildDigest.Compute(Path.GetDirectoryName(assemblyPath)!, Path.GetFileName(assemblyPath));
+        using var key = NSec.Cryptography.Key.Create(
+            NSec.Cryptography.SignatureAlgorithm.Ed25519,
+            new NSec.Cryptography.KeyCreationParameters { ExportPolicy = NSec.Cryptography.KeyExportPolicies.AllowPlaintextExport });
+        var publicKey = Convert.ToBase64String(key.PublicKey.Export(NSec.Cryptography.KeyBlobFormat.RawPublicKey));
+        var signature = Convert.ToBase64String(NSec.Cryptography.SignatureAlgorithm.Ed25519.Sign(
+            key, Reeve.Application.Versioning.PluginBuildDigest.Payload(build.Digest)));
+        using var scope = scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Persistence.ReeveDbContext>();
+        var installation = db.PluginInstallations.Single();
+        installation.SetSignature(Reeve.Domain.Entities.SignatureStatus.Verified, publicKey);
+        installation.SetArtifactSnapshot(
+            new string('a', 64),
+            $$"""{"pluginTypeId":"{{pluginTypeId}}","version":"{{version}}","dllAssetName":"PluginForPool.dll","signature":"{{signature}}"}""");
+        db.SaveChanges();
+        return scopes;
+    }
+
+    private static void Replace(string path, byte[] content, DateTime lastWriteUtc)
+    {
+        var staged = path + ".replacement";
+        File.WriteAllBytes(staged, content);
+        File.SetLastWriteTimeUtc(staged, lastWriteUtc);
+        File.Move(staged, path, overwrite: true);
     }
 
     private PooledPluginTypes TypesOver(NativePluginCatalogue catalogue) =>

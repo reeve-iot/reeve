@@ -47,7 +47,9 @@ a signature requirement.
 - The recorded signature verdicts of the installed plugins (the Verified badge and the update anomaly check) are
   refreshed by one owned job, never by the request that wrote a key. A trust or revoke through the API wakes the job,
   so the verdicts follow within seconds (at most 30 seconds when the wake is lost); a declared change is picked up
-  on the job's next 30-second check. Verification and the loader do not wait for it: a revoke is in force at once.
+  on the job's next 30-second check. Verification and the loader do not wait for it: a revoke is in force at once. An instance start under
+  `Plugins:RequireSignature` keeps its signature verdict per entry file, and every replica drops those verdicts on the
+  same wake (and on a managed list's reload), so the next start after a revoke or a trust is judged again.
 - A repository with no key at all yields "unsigned", never "verified".
 - A key a publisher's index advertises is only a proposal: whoever can replace the index could replace the
   key, so only an operator trusts or pins one. A proposed key rotation waits for the operator rather than
