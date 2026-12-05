@@ -103,6 +103,7 @@ public sealed partial class PluginInstanceManager(
     private long readSequences;
 
     private readonly ConcurrentDictionary<string, string> loadedAssemblyShas = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, (long Length, DateTime Written)> hashedAssemblyStamps = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly ConcurrentDictionary<Guid, (ActivationRemedy Remedy, string? Reason)> remedies = new();
 
@@ -694,9 +695,17 @@ public sealed partial class PluginInstanceManager(
             {
                 try
                 {
-                    var sha = await PluginAssemblyShaHasher.ComputeAsync(assemblyPath, StoppingToken);
-                    loadedAssemblyShas[assemblyPath] = sha;
-                    logger.LogDebug("Computed SHA-256 for {AssemblyPath}: {Sha}", assemblyPath, sha);
+                    var file = new FileInfo(assemblyPath);
+                    var stamp = (file.Length, file.LastWriteTimeUtc);
+                    if (!loadedAssemblyShas.ContainsKey(assemblyPath)
+                        || !hashedAssemblyStamps.TryGetValue(assemblyPath, out var known)
+                        || known != stamp)
+                    {
+                        var sha = await PluginAssemblyShaHasher.ComputeAsync(assemblyPath, StoppingToken);
+                        loadedAssemblyShas[assemblyPath] = sha;
+                        hashedAssemblyStamps[assemblyPath] = stamp;
+                        logger.LogDebug("Computed SHA-256 for {AssemblyPath}: {Sha}", assemblyPath, sha);
+                    }
                 }
                 catch (Exception shaEx)
                 {

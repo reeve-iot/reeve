@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
@@ -30,6 +31,11 @@ internal sealed partial class PooledScopes(
     IOptions<PluginsOptions> pluginsOptions,
     ILogger<PooledScopes> logger) : IPooledScopes
 {
+    private readonly ConcurrentDictionary<Guid, (PooledBinding Binding, string AssemblyPath)> held = new();
+
+    public IReadOnlyCollection<string> OpenAssemblyPaths() =>
+        [.. held.Values.Where(entry => !entry.Binding.Ended.IsCancellationRequested).Select(entry => entry.AssemblyPath)];
+
     public async Task<PooledScope> OpenAsync(PooledScopeRequest request, CancellationToken cancellationToken)
     {
         var replica = await ReplicaFor(request.PluginTypeId, cancellationToken).ConfigureAwait(false);
@@ -50,6 +56,8 @@ internal sealed partial class PooledScopes(
                 settings,
                 pluginsOptions.Value.CacheMaxEntries);
             bindings.Bind(bound);
+            held[bound.BindingId] = (bound, request.AssemblyPath);
+            _ = bound.Ended.Register(() => held.TryRemove(bound.BindingId, out _));
         }
         catch
         {

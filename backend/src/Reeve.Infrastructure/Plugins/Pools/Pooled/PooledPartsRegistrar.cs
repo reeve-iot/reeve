@@ -173,6 +173,14 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
         });
     }
 
+    public IReadOnlyCollection<string> CurrentAssemblyPaths()
+    {
+        lock (sync)
+        {
+            return [.. current.Values.Select(owner => owner.AssemblyPath)];
+        }
+    }
+
     internal PooledPartsOwner? CurrentOf(string pluginTypeId)
     {
         lock (sync)

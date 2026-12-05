@@ -436,11 +436,15 @@ A disk pass runs once per completed update per replica, and it waits for the wri
    not skipping, is what keeps one update's pass from being lost to an install of the same type. No cluster lock is taken.
 2. It reads the installation record and the open update only once it holds the gate. A pass acts only when the record
    names the target and no update to another version is open; an unreadable record or update state deletes nothing.
-3. It skips every version directory that a plugin load context of this process was built from, or from a directory below
-   it (a build is loaded from `<version>/<framework>/`), and has not yet been collected:
-   the loader keeps its own list of them, because `Unload()` removes a context from `AssemblyLoadContext.All` at once,
-   long before its code is gone, and the list tracks resurrection so a context unloaded by its finalizer still protects
-   its directory. The in-process registry is what protects the running code of this replica, whatever versions the
+3. It skips every version directory that this process still uses, and logs that it kept it with the text `a running
+   plugin, an open scope or a registered type still uses it`. A version directory is in use when it holds (or, for a
+   build loaded from `<version>/<framework>/`, holds below it) the assembly of a running instance, of a registered
+   pooled type, of the current owner of a pooled type's workflow blocks, triggers and alert subscribers, or of an open
+   scope. A scope holds its directory from the moment it opens until it is closed or the pool process that ran it is
+   lost. A plugin load context of this process that has not yet been collected keeps its directory too: the loader
+   keeps its own list of them, because `Unload()` removes a context from `AssemblyLoadContext.All` at once, long before
+   its code is gone, and the list tracks resurrection so a context unloaded by its finalizer still protects its
+   directory. The in-process registry is what protects the running code of this replica, whatever versions the
    records named before.
 
 - The install root, after this replica has finished its own update. Each replica prunes its own root at the end

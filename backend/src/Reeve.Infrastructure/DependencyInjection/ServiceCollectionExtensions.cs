@@ -2012,6 +2012,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginInstallGate,
             Reeve.Infrastructure.Plugins.PluginInstallInFlight>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.PluginTypeActivationGate>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.PluginDirectoriesInUse>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginVersionPruner,
             Reeve.Infrastructure.Plugins.PluginVersionPruner>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginArtifactRetention,

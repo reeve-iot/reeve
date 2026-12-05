@@ -511,6 +511,48 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         manager.GetLoadedAssemblyPaths().Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task A_restart_of_an_instance_does_not_read_its_unchanged_assembly_again()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        manager = ManagerListing();
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
+        var assemblyPath = manager.GetLoadedAssemblyPaths().Single();
+        var firstSha = manager.GetLoadedAssemblySha(assemblyPath);
+        await manager.StopInstanceAsync(_instanceId, CancellationToken.None);
+        var written = File.GetLastWriteTimeUtc(assemblyPath);
+        var content = await File.ReadAllBytesAsync(assemblyPath);
+        content[^1] ^= 0xFF;
+        await File.WriteAllBytesAsync(assemblyPath, content);
+        File.SetLastWriteTimeUtc(assemblyPath, written);
+
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
+
+        manager.GetLoadedAssemblySha(assemblyPath).Should().Be(firstSha, "the file has the length and write time it was hashed at");
+    }
+
+    [Fact]
+    public async Task A_restart_of_an_instance_reads_an_assembly_that_was_written_since()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        manager = ManagerListing();
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
+        var assemblyPath = manager.GetLoadedAssemblyPaths().Single();
+        var firstSha = manager.GetLoadedAssemblySha(assemblyPath);
+        await manager.StopInstanceAsync(_instanceId, CancellationToken.None);
+        var written = File.GetLastWriteTimeUtc(assemblyPath);
+        var content = await File.ReadAllBytesAsync(assemblyPath);
+        content[^1] ^= 0xFF;
+        await File.WriteAllBytesAsync(assemblyPath, content);
+        File.SetLastWriteTimeUtc(assemblyPath, written.AddSeconds(5));
+
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
+
+        manager.GetLoadedAssemblySha(assemblyPath).Should().NotBe(firstSha);
+    }
+
     private PluginInstanceManager ManagerListing(Microsoft.Extensions.Logging.ILogger<PluginInstanceManager>? logger = null)
     {
         return NewManager(logger: logger, pooledTypes: ManagerTypes());
