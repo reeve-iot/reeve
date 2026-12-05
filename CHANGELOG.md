@@ -226,6 +226,10 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ### Fixed
 
+- `CatchUpAsync` on a replica that does not own the instance waits until the plugin has applied the observations the
+  owner had assigned. It compared the position the reader had read with the owner's high water, so with a plugin in a
+  pool, where each delivery is a round trip, it answered while a burst was still being delivered. A frame the plugin
+  threw on or that was skipped for a changed plugin load now makes the answer incomplete before the call returns.
 - A refused outbound connection of a subject that is no plugin instance raises its `egress.denied` alert. A workflow
   block or alert subscriber of a plugin type, the config flow of a new instance, a WASM trigger, the Matter bridge's
   host services and the OAuth token exchange of a config flow were recorded against an id that is no row of

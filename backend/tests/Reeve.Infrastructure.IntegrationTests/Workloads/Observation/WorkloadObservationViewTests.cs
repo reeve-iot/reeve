@@ -38,13 +38,15 @@ public sealed class WorkloadObservationViewTests(RedisContainerFixture redis) : 
         writer.Assign("m2", Encoding.UTF8.GetBytes("{\"v\":2}"));
         await EventuallyAsync(async () => (await Store.ReadCursorAsync(Instance))?.HighWaterQ == 2,
             "the owner assigned both observations");
+        await EventuallyAsync(() => h.Service.Find(Instance)?.Availability == ObservationAvailability.Replicated,
+            "the reader followed the owner");
 
         var caught = await View(h).CatchUpAsync(Instance, Deadline).AsTask().WaitAsync(Deadline);
 
         caught.Availability.Should().Be(ObservationAvailability.Replicated);
         caught.BehindOwner.Should().NotBeNull("a replicated view always says how far behind the owner it is");
-        h.Service.Find(Instance)!.LastQ.Should().BeGreaterThanOrEqualTo(2,
-            "the barrier only returns once the reader holds every q the owner had assigned");
+        h.Service.Find(Instance)!.Applied.Should().Be(new ObservationPosition(Session, 2),
+            "the barrier only returns once the plugin has applied every q the owner had assigned");
     }
 
     [Fact]

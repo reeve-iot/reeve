@@ -154,6 +154,13 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
 
     public long LastQ => _follower.LastQ;
 
+    internal ObservationPosition Applied => _queue.Applied;
+
+    internal bool ObserverHolePending
+    {
+        get { lock (_drainLock) return _observerHole is not null; }
+    }
+
     public ObservationReaderStatus Status => Volatile.Read(ref _status);
 
     public bool Complete => Status.Complete;
@@ -351,6 +358,7 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
     {
         _follower.Restore(checkpoint);
         SetPosition(_follower.Position);
+        _queue.Cover(ReadPosition());
     }
 
     private async ValueTask<ObservationCheckpointRecord?> ReadCheckpointAsync(CancellationToken ct)
@@ -431,11 +439,12 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
             SetPosition(_follower.Position);
             if (!Deliverable(entry.Id)) continue;
             if (result.Gap is { } gap) EnqueueGap(gap);
-            if (result.Deliver is not { } deliver || !_follower.OptOk) continue;
-            if (_queue.TryEnqueue(deliver) is not ObservationEnqueueResult.Enqueued)
+            if (result.Deliver is { } deliver && _follower.OptOk
+                && _queue.TryEnqueue(deliver, ReadPosition()) is not ObservationEnqueueResult.Enqueued)
                 _follower.OpenGap(ObservationGapReason.ReaderOverflow, deliver.Id);
         }
 
+        _queue.Cover(ReadPosition());
         return entries.Count >= count;
     }
 
@@ -509,7 +518,7 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
                 // The gate is still held: a delivery waiting behind the restore must find the queue already cleared,
                 // or it passes its generation check and lands on top of the state the plugin has just been given.
                 _localSessions.Forget(_instanceId);
-                _queue.Clear();
+                _queue.ClearTo(new ObservationPosition(checkpoint.SessionId, checkpoint.Q));
                 _follower.Restore(checkpoint);
                 SetPosition(checkpoint.ResumeId);
                 SeedOpt(_cursor);
@@ -578,7 +587,7 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
                 }
                 finally
                 {
-                    _queue.Finished();
+                    _queue.Finished(delivery);
                     TrySignalDrain();
                 }
             }
@@ -643,6 +652,8 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
         _follower.OpenGap(ObservationGapReason.ObserverFailed, failed.At);
         ReportGap(ObservationGapReason.ObserverFailed, failed.At);
     }
+
+    private ObservationPosition ReadPosition() => new(_follower.CurrentSession, _follower.LastQ);
 
     private AdapterObservation Observation(ObservationStreamEntry entry) =>
         new(_instance, entry.Session, entry.Q, entry.FrameKind, entry.PayloadJson ?? string.Empty, entry.MessageId,

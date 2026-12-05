@@ -3,6 +3,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Tests.Plugins.Pools;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using Reeve.PluginAbstractions;
@@ -55,7 +57,7 @@ public sealed class WorkloadObservationViewTests
         h.Reader(new ObservationReaderView(
             new ObservationReaderStatus(ObservationAvailability.Unavailable, false, null, h.Cursor(hwQ: 7, paused: "oom"), Now,
                 null, null),
-            Guid.NewGuid(), 2));
+            Guid.NewGuid(), 2, new ObservationPosition(Guid.NewGuid(), 2), false));
 
         var freshness = await h.View().GetFreshnessAsync(h.Instance);
 
@@ -221,7 +223,7 @@ public sealed class WorkloadObservationViewTests
     }
 
     [Fact]
-    public async Task A_catch_up_a_reader_has_already_overtaken_asks_for_no_poll()
+    public async Task A_catch_up_a_reader_has_already_applied_asks_for_no_poll()
     {
         var h = new Harness();
         h.Locality(WorkloadSessionLocality.Remote);
@@ -236,25 +238,30 @@ public sealed class WorkloadObservationViewTests
     }
 
     [Fact]
-    public async Task A_catch_up_polls_until_the_reader_holds_the_q_the_owner_had_assigned()
+    public async Task A_catch_up_polls_until_the_reader_has_read_the_q_and_then_waits_for_it_to_be_applied()
     {
-        var h = new Harness();
+        var time = new ObservedTimeProvider();
+        var h = new Harness(time: time);
         h.Locality(WorkloadSessionLocality.Remote);
-        var behind = Replicated(h.Cursor(hwQ: 7), behind: TimeSpan.FromSeconds(1)) with { LastQ = 2 };
-        var arrived = behind with { LastQ = 7 };
-        var current = behind;
+        var start = Replicated(h.Cursor(hwQ: 7), behind: TimeSpan.FromSeconds(1));
+        var current = Harness.Behind(start, 2, 2);
         h.Readers.Find(h.Instance).Returns(_ => current);
         h.Readers.PollNowAsync(h.Instance, Arg.Any<CancellationToken>()).Returns(_ =>
         {
-            current = arrived;
+            current = Harness.Behind(start, 7, 2);
             return Task.CompletedTask;
         });
         h.CursorRead(h.Cursor(hwQ: 7), TimeSpan.FromSeconds(1));
 
-        var caught = await h.View().CatchUpAsync(h.Instance, TimeSpan.FromMinutes(5));
+        var catchUp = h.View().CatchUpAsync(h.Instance, TimeSpan.FromMinutes(5)).AsTask();
+        await time.WaitForTimerAsync(WorkloadObservationView.CatchUpNudge).GuardedAsync("the catch-up to look again");
+        catchUp.IsCompleted.Should().BeFalse("the reader holds the frames but the plugin has not applied them");
+        current = Harness.Behind(start, 7, 7);
+        time.Advance(WorkloadObservationView.CatchUpNudge);
+        var caught = await catchUp.GuardedAsync("the catch-up to answer once the frames are applied");
 
         caught.Availability.Should().Be(ObservationAvailability.Replicated);
-        await h.Readers.Received().PollNowAsync(h.Instance, Arg.Any<CancellationToken>());
+        await h.Readers.Received(1).PollNowAsync(h.Instance, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -305,7 +312,7 @@ public sealed class WorkloadObservationViewTests
         h.Locality(WorkloadSessionLocality.Remote);
         var cursor = h.Cursor(hwQ: 7);
         h.Reader(new ObservationReaderView(new ObservationReaderStatus(ObservationAvailability.Replicated, true, null, cursor,
-            cursor.HighWaterAt + TimeSpan.FromSeconds(1), null, clock.GetTimestamp()), cursor.SessionId, cursor.HighWaterQ));
+            cursor.HighWaterAt + TimeSpan.FromSeconds(1), null, clock.GetTimestamp()), cursor.SessionId, cursor.HighWaterQ, new ObservationPosition(cursor.SessionId, cursor.HighWaterQ), false));
         clock.Advance(TimeSpan.FromSeconds(4));
 
         var freshness = await h.View().GetFreshnessAsync(h.Instance);
@@ -327,7 +334,8 @@ public sealed class WorkloadObservationViewTests
 
     private static ObservationReaderView Replicated(ObservationCursor cursor, TimeSpan behind, bool complete = true) =>
         new(new ObservationReaderStatus(ObservationAvailability.Replicated, complete, null, cursor,
-            cursor.HighWaterAt + behind, null, null), cursor.SessionId, cursor.HighWaterQ);
+            cursor.HighWaterAt + behind, null, null), cursor.SessionId, cursor.HighWaterQ,
+            new ObservationPosition(cursor.SessionId, cursor.HighWaterQ), false);
 
     private sealed class Harness
     {
@@ -359,7 +367,10 @@ public sealed class WorkloadObservationViewTests
             Sessions.GetLocalityAsync(Instance, Arg.Any<CancellationToken>()).Returns(locality);
 
         public void Reader(ObservationReaderView view, long? lastQ = null) =>
-            Readers.Find(Instance).Returns(lastQ is { } q ? view with { LastQ = q } : view);
+            Readers.Find(Instance).Returns(lastQ is { } q ? Behind(view, q, q) : view);
+
+        public static ObservationReaderView Behind(ObservationReaderView view, long read, long applied) =>
+            view with { LastQ = read, Applied = new ObservationPosition(view.CurrentSession, applied) };
 
         public void CursorRead(ObservationCursor cursor, TimeSpan behind) =>
             Store.ReadCursorsAsync(Arg.Any<IReadOnlyList<Guid>>(), Arg.Any<CancellationToken>()).Returns(

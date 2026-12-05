@@ -323,4 +323,52 @@ public sealed class ObservationDeliveryQueueTests
 
         queue.Count.Should().Be(1);
     }
+
+    [Fact]
+    public async Task The_applied_position_follows_the_deliveries_that_have_finished_and_never_passes_a_queued_one()
+    {
+        var queue = Queue();
+        queue.TryEnqueue(Entry(1), new ObservationPosition(Session, 1));
+        queue.TryEnqueue(Entry(2), new ObservationPosition(Session, 2));
+        queue.Cover(new ObservationPosition(Session, 2));
+        var first = (await queue.DequeueAsync(CancellationToken.None))!.Value;
+
+        queue.Applied.Should().Be(default(ObservationPosition), "nothing has finished");
+        queue.Finished(first);
+        queue.Applied.Should().Be(new ObservationPosition(Session, 1), "the second entry is still queued");
+        var second = (await queue.DequeueAsync(CancellationToken.None))!.Value;
+        queue.Finished(second);
+
+        queue.Applied.Should().Be(new ObservationPosition(Session, 2));
+    }
+
+    [Fact]
+    public async Task An_empty_queue_has_applied_whatever_the_reader_has_covered()
+    {
+        var queue = Queue();
+        queue.TryEnqueue(Entry(1), new ObservationPosition(Session, 1));
+        var taken = (await queue.DequeueAsync(CancellationToken.None))!.Value;
+        queue.Cover(new ObservationPosition(Session, 5));
+
+        queue.Applied.Should().Be(default(ObservationPosition), "an entry is still with the plugin");
+        queue.Finished(taken);
+
+        queue.Applied.Should().Be(new ObservationPosition(Session, 5), "the entries after it were read and never queued");
+    }
+
+    [Fact]
+    public async Task A_delivery_of_a_cleared_generation_that_finishes_later_does_not_move_the_applied_position()
+    {
+        var queue = Queue();
+        queue.TryEnqueue(Entry(1), new ObservationPosition(Session, 1));
+        var stale = (await queue.DequeueAsync(CancellationToken.None))!.Value;
+        var checkpoint = new ObservationPosition(Guid.NewGuid(), 40);
+
+        queue.ClearTo(checkpoint);
+        queue.Applied.Should().Be(checkpoint);
+        queue.TryEnqueue(Entry(41), new ObservationPosition(checkpoint.Session, 41));
+        queue.Finished(stale);
+
+        queue.Applied.Should().Be(checkpoint, "the stale delivery is of a queue that is gone and a newer entry is queued");
+    }
 }

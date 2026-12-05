@@ -14,7 +14,8 @@ internal interface IObservationViewStore
     Task<bool> RequestCheckpointAsync(Guid instanceId, TimeSpan minInterval, CancellationToken ct = default);
 }
 
-internal sealed record ObservationReaderView(ObservationReaderStatus Status, Guid CurrentSession, long LastQ);
+internal sealed record ObservationReaderView(ObservationReaderStatus Status, Guid CurrentSession, long LastQ,
+    ObservationPosition Applied, bool ObserverHolePending);
 
 internal interface IObservationReaderViews
 {
@@ -188,15 +189,23 @@ internal sealed class WorkloadObservationView(
     private async Task WaitAsync(Guid instanceId, ObservationCursor cursor, TimeSpan timeout, CancellationToken ct)
     {
         var readers = services.Readers();
-        if (Reached(readers.Find(instanceId), cursor) || timeout <= TimeSpan.Zero) return;
+        if (timeout <= TimeSpan.Zero || readers.Find(instanceId) is { ObserverHolePending: false } first && Reached(first, cursor)) return;
         using var limit = new CancellationTokenSource(timeout > MaxWait ? Timeout.InfiniteTimeSpan : timeout, services.Time);
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
         try
         {
-            while (!Reached(readers.Find(instanceId), cursor))
+            while (true)
             {
-                await readers.PollNowAsync(instanceId, bound.Token).ConfigureAwait(false);
-                if (Reached(readers.Find(instanceId), cursor)) return;
+                var reader = readers.Find(instanceId);
+                if (!Read(reader, cursor)) await readers.PollNowAsync(instanceId, bound.Token).ConfigureAwait(false);
+                reader = readers.Find(instanceId);
+                if (Reached(reader, cursor))
+                {
+                    if (reader!.ObserverHolePending)
+                        await readers.PollNowAsync(instanceId, bound.Token).ConfigureAwait(false);
+                    return;
+                }
+
                 await Task.Delay(CatchUpNudge, services.Time, bound.Token).ConfigureAwait(false);
             }
         }
@@ -205,8 +214,11 @@ internal sealed class WorkloadObservationView(
         }
     }
 
-    private static bool Reached(ObservationReaderView? reader, ObservationCursor cursor) =>
+    private static bool Read(ObservationReaderView? reader, ObservationCursor cursor) =>
         reader is not null && reader.CurrentSession == cursor.SessionId && reader.LastQ >= cursor.HighWaterQ;
+
+    private static bool Reached(ObservationReaderView? reader, ObservationCursor cursor) =>
+        reader is not null && reader.Applied.Session == cursor.SessionId && reader.Applied.Q >= cursor.HighWaterQ;
 
     private async ValueTask<bool> OwnsAsync(Guid instanceId, CancellationToken ct)
     {
