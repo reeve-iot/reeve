@@ -15,8 +15,7 @@ internal sealed class PooledPluginTypes(
             return new PooledTypeSelection.Selected(pooled, registered.Version);
         }
 
-        var directory = Path.GetDirectoryName(Path.GetFullPath(assemblyPath))!;
-        if (InstalledPluginManifest.TryRead(directory) is not { } manifest)
+        if (InstalledPluginManifest.TryReadOwning(assemblyPath) is not { } manifest)
         {
             return new PooledTypeSelection.Refused(
                 NativePluginRefusals.ManifestMissing,

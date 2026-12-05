@@ -1011,9 +1011,10 @@ public sealed partial class PluginInstanceManager(
 
     internal static PluginInstalledAssemblyResolution ResolveInstalledAssemblyPath(
         IReadOnlyList<string> pluginRoots, string pluginTypeId, string? targetVersion, ILogger logger,
-        Reeve.Application.Versioning.IHostRuntimeVersion host)
+        Reeve.Application.Versioning.IHostRuntimeVersion host, Guid? installationId = null)
     {
         var hasTarget = !string.IsNullOrWhiteSpace(targetVersion);
+        var installationDirectory = installationId?.ToString("D");
 
         foreach (var pluginsPath in pluginRoots)
         {
@@ -1033,9 +1034,14 @@ public sealed partial class PluginInstanceManager(
                 .ToList();
 
             var chosen = hasTarget
-                ? candidates.FirstOrDefault(candidate =>
-                    string.Equals(DirectorySegmentName(candidate.Manifest.DirectoryPath), targetVersion, StringComparison.Ordinal)
-                    || string.Equals(candidate.Manifest.Version, targetVersion, StringComparison.Ordinal))
+                ? candidates
+                    .Where(candidate =>
+                        string.Equals(DirectorySegmentName(candidate.Manifest.DirectoryPath), targetVersion, StringComparison.Ordinal)
+                        || string.Equals(candidate.Manifest.Version, targetVersion, StringComparison.Ordinal))
+                    .OrderBy(candidate => string.Equals(
+                        DirectorySegmentName(Path.GetDirectoryName(candidate.Manifest.DirectoryPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))!),
+                        installationDirectory, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+                    .FirstOrDefault()
                 : candidates
                     .OrderByDescending(candidate => candidate.Manifest.Version, Comparer<string?>.Create(PluginLoader.CompareInstalledVersions))
                     .ThenByDescending(candidate => candidate.Manifest.DirectoryPath, StringComparer.Ordinal)

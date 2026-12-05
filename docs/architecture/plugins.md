@@ -1604,9 +1604,11 @@ shares that process and its boundary; no configuration separates two pooled type
 An instance starts in the pool when the installed artifact is a native assembly. A WASM type runs in the backend and never in a pool.
 
 The backend resolves the installed assembly from the manifest persisted beside it, for the version the install record
-pins, and checks its compatibility as for any instance. It then asks for the type's factory at that path
+pins and, when several installations hold that version, from the installation directory the record names, and checks its
+compatibility as for any instance. It then asks for the type's factory at that path
 (`IPooledPluginTypes.FactoryAt`): the factory the registry holds when it is a `PooledPluginFactory` at that path, otherwise
-a factory made from the manifest beside the path, which is how an instance whose install record pins another version than
+a factory made from the manifest of the version directory that holds the assembly (the nearest enclosing directory with a
+`reeve-plugin.json`, because a packed build sits under its framework directory), which is how an instance whose install record pins another version than
 the registered one starts. A refusal of the manifest (`declaration_missing`, `invalid_declaration`, `entry_dll_missing`,
 a refused framework, `no_factory_declared` for a manifest that declares parts only) fails the start with its problem
 text and records the occurrence; it is logged at Error when it is new and below Error when the recovery sweep repeats it.

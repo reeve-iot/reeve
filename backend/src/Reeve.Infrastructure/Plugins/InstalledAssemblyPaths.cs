@@ -32,9 +32,10 @@ internal sealed class InstalledAssemblyPaths(
 
     public PluginAssemblyPathSelection Resolve(string pluginTypeId)
     {
-        var (pinned, readFailed) = ReadPinnedInstalledVersion(pluginTypeId);
+        var (installation, readFailed) = ReadInstallation(pluginTypeId);
+        var pinned = installation?.InstalledVersion;
         var selection = PluginInstanceManager.ResolveInstalledAssemblyPath(
-            pluginRoots, pluginTypeId, pinned, logger, hostRuntime);
+            pluginRoots, pluginTypeId, pinned, logger, hostRuntime, installation?.RepositoryId);
         var pin = string.IsNullOrWhiteSpace(pinned) ? null : pinned;
         return selection switch
         {
@@ -46,6 +47,12 @@ internal sealed class InstalledAssemblyPaths(
 
     public (string? Pin, bool ReadFailed) ReadPinnedInstalledVersion(string pluginTypeId)
     {
+        var (installation, readFailed) = ReadInstallation(pluginTypeId);
+        return (installation?.InstalledVersion, readFailed);
+    }
+
+    private (Reeve.Domain.Entities.PluginInstallation? Installation, bool ReadFailed) ReadInstallation(string pluginTypeId)
+    {
         try
         {
             using var scope = serviceScopeFactory.CreateScope();
@@ -53,8 +60,7 @@ internal sealed class InstalledAssemblyPaths(
 
             var installations = db.PluginInstallations.AsNoTracking().ToList();
 
-            return (Reeve.Domain.Entities.PluginInstallationPrecedence.Pick(installations, pluginTypeId)
-                ?.InstalledVersion, false);
+            return (Reeve.Domain.Entities.PluginInstallationPrecedence.Pick(installations, pluginTypeId), false);
         }
         catch (Exception ex)
         {

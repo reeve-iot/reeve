@@ -64,6 +64,19 @@ public sealed class PooledPluginTypesFactoryAtTests : IDisposable
             Reeve.Infrastructure.Plugins.Catalogue.NativePluginRefusals.NoFactoryDeclaredProblem("trigger-only", "2.0.0")));
     }
 
+    [Fact]
+    public void A_packed_install_whose_assembly_sits_under_a_framework_directory_is_selected_through_the_manifest_of_its_version_directory()
+    {
+        var root = NewDirectory();
+        var assemblyPath = PackedInstalls.Stage(root, Guid.NewGuid(), "1.0.1", "PluginForPool", "PluginForPool.dll", "pool-fixture");
+
+        var selection = Types(PooledFactories.EmptyRegistry(TimeProvider.System)).FactoryAt("pool-fixture", assemblyPath);
+
+        var selected = selection.Should().BeOfType<PooledTypeSelection.Selected>().Subject;
+        selected.Version.Should().Be("1.0.1");
+        ((PooledPluginFactory)selected.Factory).AssemblyPath.Should().Be(assemblyPath);
+    }
+
     private PoolCalls Calls() => new(() => replicas);
 
     private PooledPluginTypes Types(PluginRegistry registry) =>
