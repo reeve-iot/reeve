@@ -551,19 +551,19 @@ another instance's call failed. A plugin without instances has no badge and its 
 `requiresRestart`, so its block outcome is only in each replica's log. Alert subscribers reach the installed version the
 same way, after the same calls: the alert bus swaps each of the plugin's slots in place, adds a slot for a new type and
 withdraws a dropped type's slot, and records the kind at the installed version; a subscriber that cannot be built or
-activated leaves every slot of the plugin until the next boot, and the restart reason ends with
-`(alert subscribers after restart: <reason>)`. A WASM start that fails in a host step, and a native start or reload
-that finds the pool lost (`pool_not_running`, `session_ended`), read *Requires restart* too. A native artifact whose
-assembly or a dependency of it the pool cannot load is registered from its manifest like any other. Its first use
-describes the assembly in the pool, which answers with a judging code such as `assembly_not_loadable`, and the type is
-refused with that code and text and recorded as the type's registration occurrence ([first-use
-verification](../architecture/plugins.md#the-pool-verifies-a-type-before-its-first-use)). When an update meets that
-refusal at the instance's reload or start, the install reads *Rejected* with the refusal's text and the running copy
-keeps serving when the judgement refused the reload before it stopped the instance. When the judgement could not reach a
-pool, the old copy is stopped and the new copy's start meets the refusal: the install reads *Rejected* and no copy runs.
-A native or WASM start or reload that faults in the installed version's own code — or that the saved configuration
-blocks, lacking a field that version requires and gives no default for — writes no install marker at all: the instance's
-health reads *Faulted* with that reason, and the replica's recovery sweep re-attempts the start every
+activated leaves every slot of the plugin until the next boot, and the restart reason ends with `(alert subscribers
+after restart: <reason>)`. A WASM start that fails in a host step, and a native start or reload that finds the pool lost
+(`pool_not_running`, `session_ended`) or whose verification describe overran its budget (`deadline_exceeded`), read
+*Requires restart* too. A native artifact whose assembly or a dependency of it the pool cannot load is registered from
+its manifest like any other. Its first use describes the assembly in the pool, which answers with a judging code such as
+`assembly_not_loadable`, and the type is refused with that code and text and recorded as the type's registration
+occurrence ([first-use verification](../architecture/plugins.md#the-pool-verifies-a-type-before-its-first-use)). When an
+update meets that refusal at the instance's reload or start, the install reads *Rejected* with the refusal's text and
+the running copy keeps serving when the judgement refused the reload before it stopped the instance. When the judgement
+could not reach a pool, the old copy is stopped and the new copy's start meets the refusal: the install reads *Rejected*
+and no copy runs. A native or WASM start or reload that faults in the installed version's own code — or that the saved
+configuration blocks, lacking a field that version requires and gives no default for — writes no install marker at all:
+the instance's health reads *Faulted* with that reason, and the replica's recovery sweep re-attempts the start every
 `Plugins:InstanceSweepInterval`. A peer applying an install applied from the generation writes no marker, and points at
 the instance's health on that replica with a warning when an activation that ran did not succeed; one that never ran
 only logs.

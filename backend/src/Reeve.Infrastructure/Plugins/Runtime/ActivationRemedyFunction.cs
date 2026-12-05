@@ -47,7 +47,7 @@ public static class ActivationRemedyFunction
         return new ActivationClassification(ActivationRemedy.Restart, outcome.Reason ?? "the activation did not run");
     }
 
-    public static ActivationCall? RefusedCall(ActivationOutcome outcome)
+    private static ActivationCall? RefusedCall(ActivationOutcome outcome)
     {
         foreach (var call in outcome.Calls)
         {

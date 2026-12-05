@@ -213,7 +213,8 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   the judgement refuses before the stop leaves the old copy running; when the judgement could not reach a pool, the old
   copy is stopped and the new copy's start meets the refusal, and no copy runs. A native start or reload that fails in
   the new version's own code reads no install outcome and stays the instance's health, as a WASM start does; *Requires
-  restart* stays for a start or reload that finds the pool lost. See [an install reports one blocked
+  restart* stays for a start or reload that finds the pool lost or whose verification describe overran its budget.
+  See [an install reports one blocked
   outcome](docs/architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
 
 ### Removed

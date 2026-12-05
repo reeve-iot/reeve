@@ -371,19 +371,20 @@ floor this backend is below, or *Rejected* when the replica refused the artifact
 artifact changes or the backend restarts. The refusals are a registration the next boot would repeat, the pool's
 verification of the build against its declaration, and the manifest's selection of the build, at a start or at a reload;
 a kept verification refusal is per process, and `plugin_failed` and `factory_failed` are among the judging codes, so a
-restart is not a promise. A reload that the judgement refuses before it stops the instance leaves the old copy running.
-When the judgement could not reach a pool, the old copy is stopped and the new copy's start meets the verdict: the
-answer is *Rejected* and no copy runs. One classifier reads the activation both lanes build, so a WASM start that fails
-in a host step, a native start or reload that finds the pool lost (`pool_not_running`, `session_ended`) and a native
-version whose alert subscribers answered after restart all read *Requires restart*. The pool describes the workflow
-blocks, workflow triggers and alert subscribers of a native type and the backend registers them from the declaration, so
-an install reads *Requires restart* for none of them unless the alert subscribers' replacement failed. A start or reload
-that fails in the version's own code, in either lane, reads no outcome: it stays the instance's health, which the
-recovery sweep retries. A failure that carries no version, such as a lost pool, is not the version's own. A WASM call
-its caller cancels is a cancellation, decided from the call's token, because the runtime reports a cancel with the text
-its own timeout uses. The remedy is classified from the call results, not from the activation verdict: once the replica
-is stopping the verdict turns every non-ok result into an interruption, so a floor or a repeating refusal would read as
-a restart that could help.
+restart is not a promise. A reload that the judgement refuses before it stops the instance leaves the old copy running
+until that copy stops for any reason; its next start is at the new version and meets the kept refusal. When the
+judgement could not reach a pool, the old copy is stopped and the new copy's start meets the verdict: the answer is
+*Rejected* and no copy runs. One classifier reads the activation both lanes build, so a WASM start that fails in a host
+step, a native start or reload that finds the pool lost (`pool_not_running`, `session_ended`) or whose verification
+describe overran its budget (`deadline_exceeded`) and a native version whose alert subscribers answered after restart
+all read *Requires restart*. The pool describes the workflow blocks, workflow triggers and alert subscribers of a native
+type and the backend registers them from the declaration, so an install reads *Requires restart* for none of them unless
+the alert subscribers' replacement failed. A start or reload that fails in the version's own code, in either lane, reads
+no outcome: it stays the instance's health, which the recovery sweep retries. A failure that carries no version, such as
+a lost pool, is not the version's own. A WASM call its caller cancels is a cancellation, decided from the call's token,
+because the runtime reports a cancel with the text its own timeout uses. The remedy is classified from the call results,
+not from the activation verdict: once the replica is stopping the verdict turns every non-ok result into an
+interruption, so a floor or a repeating refusal would read as a restart that could help.
 
 At most one of `RequiresRestart`, `HostUpgradeReason` and `ArtifactRejectedReason` is set, on the install
 response and on the instance badge, so no surface reconciles a restart promise with a deterministic refusal.
@@ -398,11 +399,13 @@ the pooled parts registrar builds a factory for each; the replica compares them 
 changed shape, a dropped block and a new id all take effect at once. When the activation's calls answered at the target
 and no host failure cut it short, one registry write after them replaces the plugin's block set and the ledger records
 the blocks at the new version, so the swap leaves no part kind behind. Otherwise the blocks stay until an activation of
-the version that succeeds or the next boot (`blocks not swapped: <reason>`). A failed call or host failure fails the
-activation, so the badge names that failure and `blocks not swapped` is only in the replica's log. Until then the type's
-blocks, triggers and alert subscribers keep running the installed version's code from its directory while the type list
-shows the new version, and the log line and the replica's outcome name the version that was not activated, not the one
-still running. A swap that the registry refused some ids for names them (`blocks swapped live, except …, which the block
+the version that succeeds or the next boot (`blocks not swapped: <reason>`). A host failure or a call that fails with
+the pool lost fails the activation, and the badge names that call. A call that fails in the version's own code leaves no
+badge, because it reads no outcome; the plugin's replica outcome (`blocks not swapped: <reason>`) and the log name it.
+Until an activation of the version succeeds or the backend starts, the type's blocks, triggers and alert subscribers
+keep running the code of the version before from its directory while the type list shows the new version, and the log
+line and the replica's outcome name the version that was not activated, not the one still running. A swap that the
+registry refused some ids for names them (`blocks swapped live, except …, which the block
 registry refused`), for an id another owner holds or a block that is not an action. A plugin that exports only blocks
 counts as registered at the new version once they are swapped, and a first install's blocks register at once. Each
 replica logs its own outcome and keeps the last one in its runtime records and in the state report it publishes, on
@@ -1606,13 +1609,13 @@ listing shows the type with its occurrence until it is reinstalled. The instance
 text and the recovery retries them as it retries any start.
 
 A failure that does not judge the artifact keeps nothing: `pool_not_running` (a replica that was already lost when the
-describe was to be sent, a deadline or a pool that has not come up), `session_ended` (the pool ended while the describe
-was running), `busy` and `handler_failed`, a fault of the pool's handler, fail the use that asked, and the next use
-describes again; a block whose first use meets such a pool fails with the retryable `plugin-pool-lost` and the
-verification's text. A hot install and the release of a type forget the type's verdicts and its refusal. A text that an
-assembly builds from its runtime environment differs from the packed declaration on some hosts and is refused at its
-first use with `declaration_mismatch`, so a plugin builds its declared texts from constants ([the
-declaration](../development/plugin-authoring.md#the-declaration)).
+describe was to be sent, or a pool that has not come up), `deadline_exceeded` (the pool did not describe the type within
+30 s), `session_ended` (the pool ended while the describe was running), `busy` and `handler_failed`, a fault of the
+pool's handler, fail the use that asked, and the next use describes again; a block whose first use meets such a pool
+fails with the retryable `plugin-pool-lost` and the verification's text. A hot install and the release of a type forget
+the type's verdicts and its refusal. A text that an assembly builds from its runtime environment differs from the packed
+declaration on some hosts and is refused at its first use with `declaration_mismatch`, so a plugin builds its declared
+texts from constants ([the declaration](../development/plugin-authoring.md#the-declaration)).
 
 ### The pool process is the unit of isolation
 
@@ -1682,14 +1685,17 @@ the instance starts at the first sweep after the pool is back. The instance stay
 meanwhile. A start whose own `plugin.create` or `plugin.start` call was running when the pool ended (`session_ended`),
 and a start whose verification describe was running when the pool ended (`session_ended` as well), counts against the
 instance like any other failure and backs off, so a plugin that ends the pool in its own start or in its describe does
-not end it again at every sweep. A describe that ran past its budget is `pool_not_running`: the pool is still up, and
-the start is tried again at the next sweep. `PooledCallFailures.MetNoPool` is the predicate; `IsPoolLost` covers both
-codes. The first failed start of a stretch of "met no pool" failures of an instance is logged at Error, and the sweep's
-"re-attempting start" line, the repeated failure and the sweep's outcome line are Debug while the stretch lasts. The
-stretch ends when a start of the instance succeeds or fails for another reason, when the instance is stopped or started
-explicitly, or when a plugin grant convergence resets the recovery backoffs of every instance; the next "met no pool" is
-logged at Error again. The report has its own state in `PluginRecoveryBackoff` and does not disturb the one-time
-compatibility warning of the instance. The rest of the start is the identity check, the sensitive fields and
+not end it again at every sweep. A describe that ran past its budget (`deadline_exceeded`, with a text that says the
+type could not be verified because the pool did not describe it within 30 s) is a failure of the instance too and backs
+off: the pool is still up, and the describe holds a pool thread until the plugin's code returns, so the backoff bounds
+how often it is repeated. `PooledCallFailures.MetNoPool` is the predicate for a start that met no pool;
+`PooledCallFailures.CarriesNoVersion` covers `pool_not_running`, `session_ended` and the overrun, the failures that no
+version is held to. The first failed start of a stretch of "met no pool" failures of an instance is logged at Error, and
+the sweep's "re-attempting start" line, the repeated failure and the sweep's outcome line are Debug while the stretch
+lasts. The stretch ends when a start of the instance succeeds or fails for another reason, when the instance is stopped
+or started explicitly, or when a plugin grant convergence resets the recovery backoffs of every instance; the next "met
+no pool" is logged at Error again. The report has its own state in `PluginRecoveryBackoff` and does not disturb the
+one-time compatibility warning of the instance. The rest of the start is the identity check, the sensitive fields and
 configuration, the host services, and the lifecycle-bounded start, in which `plugin.create` and `plugin.start` run in
 the pool. The backend holds no load context for the instance.
 

@@ -181,15 +181,13 @@ internal sealed class PooledTypeVerification(
         }
         catch (PoolCallException exception) when (exception.Code == PoolCallCodes.DeadlineExceeded)
         {
-            throw PooledCallFailures.PoolNotRunningForVerification(
-                source.PluginTypeId, $"the pool did not describe the type within {DescribeBudget.TotalSeconds:0} s");
+            throw PooledCallFailures.DescribeOverran(source.PluginTypeId, DescribeBudget);
         }
         catch (OperationCanceledException) when (budget.IsCancellationRequested || replica.Lost.IsCancellationRequested)
         {
             throw replica.Lost.IsCancellationRequested
                 ? PooledCallFailures.PoolEndedDuringVerification(source.PluginTypeId)
-                : PooledCallFailures.PoolNotRunningForVerification(
-                    source.PluginTypeId, $"the pool did not describe the type within {DescribeBudget.TotalSeconds:0} s");
+                : PooledCallFailures.DescribeOverran(source.PluginTypeId, DescribeBudget);
         }
         catch (PoolCallException exception)
         {

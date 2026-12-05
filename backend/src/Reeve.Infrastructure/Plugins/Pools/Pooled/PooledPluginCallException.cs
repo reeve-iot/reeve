@@ -25,7 +25,7 @@ public sealed class PooledPluginCallException : Exception
 
     internal string? VerificationProblem { get; private init; }
 
-    internal bool IsVerificationVerdict => VerificationProblem is not null && !PooledCallFailures.IsPoolLost(this);
+    internal bool IsVerificationVerdict => VerificationProblem is not null && !PooledCallFailures.CarriesNoVersion(this);
 
     public new IReadOnlyDictionary<string, string> Data { get; }
 }

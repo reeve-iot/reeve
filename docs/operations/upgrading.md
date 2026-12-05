@@ -339,7 +339,7 @@ Removing a repository deletes the repository's cached release metadata and unins
 
 ### Hot installs and live swaps
 
-A hot native install whose activation succeeded reads `Requires restart` only when its alert subscribers could not be replaced and answered after restart. An instance whose start or reload fails in the installed version's own code reads no install outcome; its health shows the fault and the recovery sweep retries. `Requires restart` also reads when the pool was lost during the start or reload.
+A hot native install whose activation succeeded reads `Requires restart` only when its alert subscribers could not be replaced and answered after restart. An instance whose start or reload fails in the new version's own code reads no install outcome; its health shows the fault and the recovery sweep retries. `Requires restart` also reads when the pool was lost during the start or reload, or when the verification describe overran its budget.
 
 The backend registers the blocks, triggers and alert subscribers of a native plugin from its declaration, so an install does not read `Requires restart` for them unless the alert subscribers could not be replaced.
 
@@ -347,7 +347,7 @@ The backend registers the blocks, triggers and alert subscribers of a native plu
 - `blocks swapped live`
 - `blocks not swapped: <reason>` (a failed reload or start, which a retried turn can still swap)
 
-The instance badge and a roll turn's reason show the first. After a failed reload or start they name that call, and `blocks not swapped` is only in the replica's log, as is every outcome of a plugin without instances. A changed or dropped block needs no restart. After a failed reload or start the plugin's blocks, triggers and alert subscribers keep running the installed version's code from its directory while the type list shows the new version, until an activation of the new version succeeds or the backend starts again; the log line and the replica's outcome name the version that was not activated, not the one still running.
+The instance badge and a roll turn's reason show the first. After a start or reload that failed because the pool was lost, the badge names that call. After one that failed in the new version's own code there is no badge: the plugin's replica outcomes and the log carry `blocks not swapped`, as they do for every outcome of a plugin without instances. A changed or dropped block needs no restart. After a failed reload or start the plugin's blocks, triggers and alert subscribers keep running the code of the version before from its directory while the type list shows the new version, until an activation of the new version succeeds or the backend starts again; the log line and the replica's outcome name the version that was not activated, not the one still running.
 
 **Alert subscribers.** Each replica swaps them in place after its instance reload succeeded. A replica logs `alert subscribers swapped live`, `alert subscribers after restart: <reason>` (a subscriber that could not be built or activated) or `alert subscribers not swapped: <reason>`. A plugin with blocks and an alert subscriber (Ntfy, Discord webhook) reads no `Requires restart` when both swap. An uninstall withdraws the plugin's subscribers on each replica without a restart.
 

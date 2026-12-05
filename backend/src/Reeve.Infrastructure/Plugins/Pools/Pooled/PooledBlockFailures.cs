@@ -42,12 +42,12 @@ internal static class PooledBlockFailures
         var message = PoolCallLimits.CutMessage(exception.Message);
         if (exception.VerificationProblem is not null)
         {
-            return PooledCallFailures.IsPoolLost(exception)
+            return PooledCallFailures.CarriesNoVersion(exception)
                 ? new PooledBlockPoolLostException(message)
                 : new PooledBlockException(message);
         }
 
-        if (PooledCallFailures.IsPoolLost(exception))
+        if (PooledCallFailures.CarriesNoVersion(exception))
             return PoolLost(blockTypeId);
 
         return exception.Code switch

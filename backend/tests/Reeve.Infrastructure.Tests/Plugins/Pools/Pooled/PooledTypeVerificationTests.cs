@@ -151,7 +151,7 @@ public sealed class PooledTypeVerificationTests
     }
 
     [Fact]
-    public async Task A_describe_that_was_running_when_the_pool_ended_backs_the_instance_off()
+    public async Task A_describe_that_was_running_when_the_pool_ended_carries_no_version_and_met_a_pool()
     {
         var ended = new CancellationTokenSource();
         var replica = pool.Publish(ended.Token);
@@ -165,7 +165,7 @@ public sealed class PooledTypeVerificationTests
         var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => verifying).GuardedAsync("the describe that was running");
 
         failure.Code.Should().Be(PoolCallCodes.SessionEnded);
-        PooledCallFailures.IsPoolLost(failure).Should().BeTrue();
+        PooledCallFailures.CarriesNoVersion(failure).Should().BeTrue();
         PooledCallFailures.MetNoPool(failure).Should().BeFalse();
         failure.IsVerificationVerdict.Should().BeFalse();
         raised.Should().BeEmpty();
@@ -173,7 +173,7 @@ public sealed class PooledTypeVerificationTests
     }
 
     [Fact]
-    public async Task A_describe_cancelled_by_the_end_of_the_pool_backs_the_instance_off()
+    public async Task A_describe_cancelled_by_the_end_of_the_pool_carries_no_version_and_met_a_pool()
     {
         var ended = new CancellationTokenSource();
         var replica = pool.Publish(ended.Token);
@@ -187,7 +187,52 @@ public sealed class PooledTypeVerificationTests
         var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => verifying).GuardedAsync("the describe that was running");
 
         PooledCallFailures.MetNoPool(failure).Should().BeFalse();
-        PooledCallFailures.IsPoolLost(failure).Should().BeTrue();
+        PooledCallFailures.CarriesNoVersion(failure).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_describe_that_overran_its_budget_is_a_failure_that_met_a_pool_carries_no_version_and_keeps_nothing()
+    {
+        var replica = pool.Publish();
+        pool.Fail(new PoolCallException(PoolCallCodes.DeadlineExceeded, "The call did not finish in time."));
+
+        var overran = await Assert.ThrowsAsync<PooledPluginCallException>(
+            () => verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the overrun");
+        pool.Answer(Described(PooledFactories.MinimalDeclaration));
+        await verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None).GuardedAsync("the verification after the overrun");
+
+        overran.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+        overran.Message.Should().Contain(TypeId).And.Contain("30 s").And.NotContain("not running");
+        PooledCallFailures.MetNoPool(overran).Should().BeFalse();
+        PooledCallFailures.CarriesNoVersion(overran).Should().BeTrue();
+        overran.IsVerificationVerdict.Should().BeFalse();
+        pool.Requests.Should().HaveCount(2);
+        raised.Should().BeEmpty();
+        records.Occurrences.ForType(TypeId).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_describe_that_overran_its_budget_fails_a_block_with_the_retryable_pool_lost_code_and_the_text_of_the_verification()
+    {
+        pool.Fail(new PoolCallException(PoolCallCodes.DeadlineExceeded, "The call did not finish in time."));
+
+        var overran = await Assert.ThrowsAsync<PooledPluginCallException>(
+            () => verification.EnsureAsync(pool.Publish(), Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the overrun");
+
+        var failure = PooledBlockFailures.Map(overran, EchoId);
+        failure.Should().BeOfType<PooledBlockPoolLostException>().Which.Code.Should().Be(PooledBlockCodes.PoolLost);
+        failure.Message.Should().Be(overran.Message);
+    }
+
+    [Fact]
+    public async Task A_describe_that_overran_its_budget_does_not_depend_on_the_text_the_pool_sent()
+    {
+        pool.Fail(new PoolCallException(PoolCallCodes.DeadlineExceeded, "secret-from-the-pool"));
+
+        var overran = await Assert.ThrowsAsync<PooledPluginCallException>(
+            () => verification.EnsureAsync(pool.Publish(), Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the overrun");
+
+        overran.Message.Should().NotContain("secret-from-the-pool");
     }
 
     [Fact]
@@ -200,7 +245,7 @@ public sealed class PooledTypeVerificationTests
 
         failure.Code.Should().Be(PluginCallCodes.PoolNotRunning);
         PooledCallFailures.MetNoPool(failure).Should().BeTrue();
-        PooledCallFailures.IsPoolLost(failure).Should().BeTrue();
+        PooledCallFailures.CarriesNoVersion(failure).Should().BeTrue();
         failure.IsVerificationVerdict.Should().BeFalse();
         pool.Requests.Should().BeEmpty();
         raised.Should().BeEmpty();

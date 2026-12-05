@@ -132,6 +132,41 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_start_whose_describe_overran_its_budget_backs_off_and_the_next_sweep_skips_it()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(PooledCallFailures.DescribeOverran(FixtureTypeId, PooledTypeVerification.DescribeBudget)));
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
+
+        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
+        failed.Version.Should().BeNull("an overrun is not the version's own failure");
+        failed.RepeatsOnBoot.Should().BeFalse();
+        failed.Reason.Should().Contain(FixtureTypeId).And.NotContain("not running");
+        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(FixtureTypeId).And.NotContain("not running");
+        manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().Equal([_instanceId], "the first retry of a failed start is due at once");
+        await RecoverAsync();
+        manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().BeEmpty("the second failure was recorded and its back-off is not due");
+    }
+
+    [Fact]
+    public async Task A_start_whose_describe_ended_with_the_pool_backs_off_and_the_next_sweep_skips_it()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(PooledCallFailures.PoolEndedDuringVerification(FixtureTypeId)));
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
+
+        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
+        failed.Version.Should().BeNull();
+        failed.RepeatsOnBoot.Should().BeFalse();
+        await RecoverAsync();
+        manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_start_that_failed_in_the_plugin_still_backs_off()
     {
         InstallPoolFixture();

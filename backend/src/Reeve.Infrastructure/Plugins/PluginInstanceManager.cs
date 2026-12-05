@@ -763,7 +763,7 @@ public sealed partial class PluginInstanceManager(
             if (refusal.HostUpgradeCures)
                 MarkHostUpgradeRequired(instanceId, failure);
 
-            var occurrenceVersion = inPluginCode && !Pools.Pooled.PooledCallFailures.IsPoolLost(ex) ? loadedVersion : null;
+            var occurrenceVersion = inPluginCode && !Pools.Pooled.PooledCallFailures.CarriesNoVersion(ex) ? loadedVersion : null;
             if (string.IsNullOrEmpty(pluginTypeId))
                 return new CallExit(new CallResult.Failed(failure, null), ExceptionDispatchInfo.Capture(ex));
 
