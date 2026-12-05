@@ -377,7 +377,7 @@ row that matches is the answer.
 | It failed with no host failure, and every call that did not succeed is a start or reload that failed at the target version, in the version's own code | No outcome | None; the badge is cleared | The instance's health and the replica's log |
 | It succeeded, and a part answered after restart (alert subscribers; a native type only) | *Requires restart* | `Version <v> is registered, but some of its parts load only after a restart. (<parts>)` | The badge and the replica's log |
 | It succeeded otherwise | None | None; the badge is cleared | Nothing to name |
-| Anything else: a call failed for another reason (a lost pool, `pool_not_running` or `session_ended`; a verification describe that overran its budget, `deadline_exceeded`; a WASM host step), a call left an instance at another version, the activation was cancelled or interrupted, or it did not run | *Requires restart* | Native: "Native plugin updated but could not be loaded without a service restart." when the instance's own start or reload fell short, otherwise "Native plugin updated, but its type could not be registered without a service restart." WASM: the activation's reason, which is the text of its first failure, or the registration's decline reason | The replica's log; the response carries only `requiresRestart` |
+| Anything else: a call failed for another reason (a lost pool, `pool_not_running` or `session_ended`; a verification describe that overran its budget, `deadline_exceeded`; a WASM host step), a call left an instance at another version, or the activation was cancelled or interrupted | *Requires restart* | Native: "Native plugin updated but could not be loaded without a service restart." when the instance's own start or reload fell short, otherwise "Native plugin updated, but its type could not be registered without a service restart." WASM: the activation's reason, which is the text of its first failure, or the registration's decline reason | The replica's log, and a WASM instance's badge; the response carries only `requiresRestart` |
 
 A refusal that repeats on boot is a registration the next boot would repeat, the pool's verification of the build
 against its declaration, or the manifest's selection of the build, at a start or at a reload; a kept verification
@@ -399,14 +399,15 @@ The table is the serving replica's. A native type is classified once per instanc
 row, and the install response reads the most severe of them (*Backend too old*, then *Rejected*, then *Requires
 restart*). A WASM install is classified once and writes a badge only for the instance it was made for. A plugin
 without instances has no badge: the response and each replica's log carry the outcome. A replica applying the install
-from a peer builds its own activation, which can carry a host failure for a native type too, and writes no marker.
-Rolling the deployment converges the replicas.
+from a peer builds its own activation, which can carry a host failure for a native type too. Rolling the
+deployment converges the replicas.
 
-At most one of `RequiresRestart`, `HostUpgradeReason` and `ArtifactRejectedReason` is set, on the install
-response and on the instance badge, so no surface reconciles a restart promise with a deterministic refusal.
-The markers live in memory on the replica that served the install, and a successful start of the instance
-clears them; a peer applying the install writes none, because a surface reads the serving replica's markers
-and a peer's would flap.
+At most one of `RequiresRestart`, `HostUpgradeReason` and `ArtifactRejectedReason` is set, on the install response and
+on the instance badge, so no surface reconciles a restart promise with a deterministic refusal. The markers live in
+memory on each replica, and a successful start of the instance clears them. Only the install path of the replica that
+served the install writes *Requires restart* and *Rejected*. A peer's activation writes neither: a surface reads the
+serving replica's markers and a peer's would flap. A start or reload on any replica, at an install's activation, at boot
+or in the recovery sweep, writes *Backend too old* when it is refused for a reason a host upgrade cures.
 
 The write that registers a native factory also replaces its matchers in the index.
 
@@ -642,17 +643,18 @@ row for a plugin that no longer raises it would stay open with nothing to clear 
 
 ### A plugin call's path is redacted by default
 
-The host records every call through the vended HTTP client without any text from its path: in the log line and
-in the trace span's `url.full` the path becomes a per-process keyed fingerprint, unless the request names a
-path template (`PluginHttpRequestOptions.PathTemplate`), which is recorded instead, reduced to path characters
-and without its query. Credentials travel in paths (webhook tokens, bot tokens, bridge application keys), so no
-rule about which segments to keep is safe, and an opt-in "sensitive" marker would leave every plugin already
-published leaking until rebuilt. The fingerprint key is random per process, because an unkeyed hash of a short
-secret can be reversed by enumeration, so fingerprints correlate only within one process. A template that
-repeats a long segment of the real path is taken for a mistaken interpolation and replaced by the fingerprint;
-a short secret put in a template still leaks. WASM plugins cannot name a template, as their fetch call has no
-field for one. Workflow HTTP blocks and scripts keep their paths in the run log but not on the span, and the
-HTTP client factory's own request logging still writes workflow URLs to the backend log at Information.
+The host records every call through the vended HTTP client without any text from its path: in the log line, and for a
+call made in the backend process (a WASM plugin's) in the trace span's `url.full`, the path becomes a per-process keyed
+fingerprint (the pool process exports no span), unless the request names a path template
+(`PluginHttpRequestOptions.PathTemplate`), which is recorded instead, reduced to path characters and without its query.
+Credentials travel in paths (webhook tokens, bot tokens, bridge application keys), so no rule about which segments to
+keep is safe, and an opt-in "sensitive" marker would leave every plugin already published leaking until rebuilt. The
+fingerprint key is random per process, because an unkeyed hash of a short secret can be reversed by enumeration, so
+fingerprints correlate only within one process. A template that repeats a long segment of the real path is taken for a
+mistaken interpolation and replaced by the fingerprint; a short secret put in a template still leaks. WASM plugins
+cannot name a template, as their fetch call has no field for one. Workflow HTTP blocks and scripts keep their paths in
+the run log but not on the span, and the HTTP client factory's own request logging still writes workflow URLs to the
+backend log at Information.
 
 ## The default pool process
 
@@ -1497,20 +1499,23 @@ as a generic argument such as `List<IRemovedFacade>`. A plugin that uses such ty
 `preflight_host_type_missing` with "The plugin uses <type> (<assembly>), ..., which this host does not provide; install
 a release built for this host.", the types sorted and each named once. A nested type of a host type that exists is not
 seen: the runtime resolves it at first use and its own text names it, so the describe of such a plugin succeeds. The
-`reeve-plugindev validate` runs the same check before a build is installed. The pool checks host types each time it
-describes an assembly. An assembly that cannot be read is answered `assembly_not_loadable` with its file name.
+check reads the type references of the entry assembly only, so a member the host removed from a type that still exists,
+and a host type that only a second assembly of the artifact names, are not seen either; the plugin fails at the first
+call that touches them, with the runtime's text. The `reeve-plugindev validate` runs the same check before a build is
+installed. The pool checks host types each time it describes an assembly. An assembly that cannot be read is answered
+`assembly_not_loadable` with its file name.
 
 ### The manifest holds the declaration of a native plugin's code
 
-A native plugin's `reeve-plugin.json` can carry a top-level member `declared`, the persisted form of the type
-descriptor: the factory section and the parts section the pool describes, under `declared.schemaVersion` (1; this build
-reads 1 and later). Its records are a published contract that grows only by members a reader can do without; a member a
-reader requires raises `PluginDeclarationSchema.Minimum`. The backend builds the factory, the discovery matchers and the
-parts of a native type from the section: at boot, at a hot registration and when an instance starts, it loads no plugin
-assembly to do so. A native manifest without `declared`, or with a `DeclaredProblem`, is still read, but the type is
-refused where the backend builds it (`declaration_missing` or `invalid_declaration`, with a problem text that says to
-update the plugin) and where a release is admitted; its instances fault with that text and its registration occurrence
-carries it.
+A native plugin's `reeve-plugin.json` carries a top-level member `declared`, which a native plugin needs: the persisted
+form of the type descriptor, the factory section and the parts section the pool describes, under
+`declared.schemaVersion` (1; this build reads 1 and later). Its records are a published contract that grows only by
+members a reader can do without; a member a reader requires raises `PluginDeclarationSchema.Minimum`. The backend builds
+the factory, the discovery matchers and the parts of a native type from the section: at boot, at a hot registration and
+when an instance starts, it loads no plugin assembly to do so. A native manifest without `declared`, or with a
+`DeclaredProblem`, is still read, but the type is refused where the backend builds it (`declaration_missing` or
+`invalid_declaration`, with a problem text that says to update the plugin) and where a release is admitted; its
+instances fault with that text and its registration occurrence carries it.
 
 `ParseManifest` and `InstalledPluginManifest.TryRead` read the member and never refuse the manifest because of it. The
 manifest carries either `Declared` or, beside every other member read in full, `DeclaredProblem`: for a WASM
@@ -3029,11 +3034,11 @@ nothing for a Type binding. A start that fails, a dispose and the loss of the po
 that a restart's new copy replaces is cleaned up when the new copy binds, and the dispose of the old copy afterwards
 removes nothing. Bindings still held when the host shuts down are released when each instance is disposed. A restart
 waits for the next replica of the pool, so the instances come back when the supervisor has relaunched it. The wait is
-part of the 30 s start bound: when the relaunch outlasts it, the restart fails with the start bound's message and the
-manager's recovery sweep starts the instance again with its backoff. The service stops before the instances do and
-requests no restart once the host is stopping. Pool loss recovery starts before any instance binds: hosted services
-start in order, and the boot of instances waits for a serving replica. A replica that ends before the recovery starts
-is not recovered. Tests start the recovery before they bind instances.
+bounded by `PooledPlugin.PoolComesUp` (20 s): when the relaunch outlasts it, the restart fails with `pool_not_running`,
+and the manager's recovery sweep starts the instance again at every sweep, without backing off, until the pool is back.
+The service stops before the instances do and requests no restart once the host is stopping. Pool loss recovery starts
+before any instance binds: hosted services start in order, and the boot of instances waits for a serving replica. A
+replica that ends before the recovery starts is not recovered. Tests start the recovery before they bind instances.
 
 ### The pool process reports why it ended in its exit code
 
