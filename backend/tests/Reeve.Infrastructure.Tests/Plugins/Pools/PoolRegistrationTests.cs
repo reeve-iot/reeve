@@ -147,7 +147,7 @@ public sealed class PoolRegistrationTests
 
         var outcome = records.Read(WiredTypeId).Blocks!;
         outcome.Result.Should().Be(PartSwapResult.NotSwapped);
-        outcome.Reason.Should().Contain(PluginCallCodes.DeclarationMismatch);
+        outcome.Reason.Should().Contain("does not match its manifest at factory.displayName").And.NotContain(PluginCallCodes.DeclarationMismatch);
     }
 
     private sealed class DescribingPool(PluginTypeDescriptor answer) : IPoolCaller

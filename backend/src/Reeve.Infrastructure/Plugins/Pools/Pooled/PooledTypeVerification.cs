@@ -145,7 +145,7 @@ internal sealed class PooledTypeVerification(
 
         if (refusal is null)
         {
-            ClearRefusalOfOtherFile(source);
+            ClearRefusalOfSameFile(source);
             verdict.SetResult();
             return;
         }
@@ -212,12 +212,12 @@ internal sealed class PooledTypeVerification(
         }
     }
 
-    private void ClearRefusalOfOtherFile(PooledTypeSource source)
+    private void ClearRefusalOfSameFile(PooledTypeSource source)
     {
         lock (sync)
         {
             if (refusals.TryGetValue(source.PluginTypeId, out var kept)
-                && !string.Equals(kept.AssemblySha256, source.AssemblySha256, StringComparison.OrdinalIgnoreCase))
+                && string.Equals(kept.AssemblySha256, source.AssemblySha256, StringComparison.OrdinalIgnoreCase))
             {
                 refusals.Remove(source.PluginTypeId);
             }
@@ -299,7 +299,7 @@ internal sealed class PooledTypeVerification(
     }
 
     private static PooledPluginCallException Failure(PooledTypeRefusal refusal) =>
-        PooledCallFailures.Verification(refusal.Code, $"{refusal.Code}: {refusal.Problem}");
+        PooledCallFailures.Verification(refusal.Code, refusal.Problem);
 
     private static string KeyPrefix(string pluginTypeId) => pluginTypeId.ToLowerInvariant() + "\n";
 

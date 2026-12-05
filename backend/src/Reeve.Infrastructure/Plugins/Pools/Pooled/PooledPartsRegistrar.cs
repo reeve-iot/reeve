@@ -220,7 +220,7 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
     }
 
     internal void Withdraw(PooledTypeRefusal refusal) =>
-        _ = WithdrawAsync(refusal.PluginTypeId, refusal.Version, refusal.AssemblyPath, PoolCallLimits.CutMessage($"{refusal.Problem} ({refusal.Code})")!);
+        _ = WithdrawAsync(refusal.PluginTypeId, refusal.Version, refusal.AssemblyPath, PoolCallLimits.CutMessage(refusal.Problem)!);
 
     public RegistryCommit CommitForgetting(string pluginTypeId, RegistryCommit commit)
     {

@@ -5,8 +5,6 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal static class PooledCallFailures
 {
-    private const string VerificationKey = "verification";
-
     public static Exception Map(PoolCallException exception) => exception.Code switch
     {
         PluginCallCodes.PluginNotSupported => new NotSupportedException(exception.Message),
@@ -25,12 +23,10 @@ internal static class PooledCallFailures
     public static PooledPluginCallException PoolNotRunningForVerification(string pluginTypeId, string reason) =>
         Verification(
             PluginCallCodes.PoolNotRunning,
-            $"The plugin type '{pluginTypeId}' cannot be verified while the default pool is not running ({PluginCallCodes.PoolNotRunning}): {reason}.");
+            $"The plugin type '{pluginTypeId}' cannot be verified while the default pool is not running: {reason}.");
 
-    public static PooledPluginCallException Verification(string code, string message) =>
-        new(code, message, new Dictionary<string, string> { [VerificationKey] = string.Empty });
-
-    public static bool IsVerification(PooledPluginCallException exception) => exception.Data.ContainsKey(VerificationKey);
+    public static PooledPluginCallException Verification(string code, string problem) =>
+        PooledPluginCallException.OfVerification(code, problem);
 
     public static PooledPluginCallException PoolNotRunning() =>
         new(PoolCallCodes.SessionEnded, PooledPlugin.PoolNotRunningMessage);

@@ -308,6 +308,20 @@ public sealed class PooledTypeVerificationTests
     }
 
     [Fact]
+    public async Task A_withdrawal_for_a_refusal_records_the_problem_without_the_code()
+    {
+        using var rig = new PooledPartsRig();
+        var owner = rig.Owner(parts: PooledPartsRig.Parts(PooledPartsRig.FixtureBlock(EchoId)));
+        var registrar = rig.Registrar([owner]);
+        await registrar.RegisterBootAsync(CancellationToken.None);
+
+        registrar.Withdraw(new PooledTypeRefusal(PooledPartsRig.FixtureTypeId, owner.Version, owner.AssemblyPath, PluginCallCodes.DeclarationMismatch, "The plugin does not match its manifest at factory.displayName."));
+        await registrar.Withdrawn(PooledPartsRig.FixtureTypeId).GuardedAsync("the withdrawal");
+
+        rig.Records.Read(PooledPartsRig.FixtureTypeId).Blocks.Should().Be(BlockSwapOutcome.NotSwapped(owner.Version, "The plugin does not match its manifest at factory.displayName."));
+    }
+
+    [Fact]
     public async Task A_refusal_reads_the_same_in_the_fault_the_block_failure_and_the_occurrence()
     {
         pool.Answer(Described(WithBlock(Block() with { DisplayName = "Changed" })));
@@ -336,7 +350,7 @@ public sealed class PooledTypeVerificationTests
     }
 
     [Fact]
-    public async Task A_pool_that_is_not_running_during_the_verification_does_not_read_as_lost_while_executing()
+    public async Task A_pool_that_is_not_running_during_the_verification_is_retryable_with_the_text_of_the_verification()
     {
         pool.Fail(new PoolCallException(PoolCallCodes.SessionEnded, "The session ended."));
 
@@ -344,22 +358,23 @@ public sealed class PooledTypeVerificationTests
             () => verification.EnsureAsync(pool.Publish(), Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the transient failure");
 
         var failure = PooledBlockFailures.Map(transient, EchoId);
-        failure.Should().BeOfType<PooledBlockException>();
+        failure.Should().BeOfType<PooledBlockPoolLostException>().Which.Code.Should().Be(PooledBlockCodes.PoolLost);
         failure.Message.Should().Be(transient.Message).And.NotContain("was lost while the block was executing");
     }
 
     [Fact]
-    public async Task A_success_for_another_file_clears_the_refusal_of_the_earlier_one()
+    public async Task A_success_for_another_file_leaves_the_kept_refusal_of_the_registered_one()
     {
         var replica = pool.Publish();
         pool.Answer(Described(WithBlock(Block() with { DisplayName = "Changed" })));
         await Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(replica, Source(WithBlock(Block())), CancellationToken.None)).GuardedAsync("the refusal");
-        verification.RefusalOf(TypeId).Should().NotBeNull();
+        var kept = verification.RefusalOf(TypeId);
+        kept.Should().NotBeNull();
 
         pool.Answer(Described(WithBlock(Block())));
-        await verification.EnsureAsync(replica, Source(WithBlock(Block()), sha: "replaced"), CancellationToken.None).GuardedAsync("the verification of the replaced file");
+        await verification.EnsureAsync(replica, Source(WithBlock(Block()), sha: "pinned"), CancellationToken.None).GuardedAsync("the verification of the pinned file");
 
-        verification.RefusalOf(TypeId).Should().BeNull();
+        verification.RefusalOf(TypeId).Should().BeSameAs(kept);
     }
 
     [Fact]

@@ -743,7 +743,8 @@ public sealed partial class PluginInstanceManager(
                 return CallExit.Abandon();
             }
 
-            var failure = WarnedStartFailure(ex.Message, compatibilityWarning);
+            var verificationRefusal = ex as Pools.Pooled.PooledPluginCallException;
+            var failure = WarnedStartFailure(verificationRefusal?.VerificationProblem ?? ex.Message, compatibilityWarning);
             if (compatibilityWarning is null)
                 logger.LogError(ex, "Failed to start plugin instance {InstanceId} ({PluginTypeId}).", instanceId, pluginTypeId);
             else
@@ -758,7 +759,9 @@ public sealed partial class PluginInstanceManager(
             if (string.IsNullOrEmpty(pluginTypeId))
                 return new CallExit(new CallResult.Failed(failure, null), ExceptionDispatchInfo.Capture(ex));
 
-            var faulted = Faulted(instanceId, pluginTypeId, loadedVersion, occurrenceVersion, failure);
+            var faulted = Faulted(
+                instanceId, pluginTypeId, loadedVersion, occurrenceVersion, failure,
+                verificationRefusal?.VerificationProblem is null ? null : verificationRefusal.Message);
             return faulted with { Failure = ExceptionDispatchInfo.Capture(ex) };
         }
     }

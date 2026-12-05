@@ -1549,12 +1549,12 @@ example `parts.blocks[1].inputs[0].type`, and no value. A describe that fails wi
 `type_not_found`, `factory_failed`, `preflight_host_type_missing`, `plugin_failed`, `response_too_large` or
 `malformed_response` judges the artifact and refuses the type with the pool's code and text, which names the host types
 the plugin lacks for `preflight_host_type_missing`. The refusal is kept for the type and the hash until the type is
-reinstalled or released: every later use fails with it without a pool call. A later match for another file of the type
-clears it. The refusal reads `code: text` in the instance's fault, in a block's failure and in the registration
-occurrence, and a block failure keeps that text instead of the texts of an execution that ran out of room or lost its
-pool. When it is first kept, it is recorded as the
+reinstalled or released: every later use fails with it without a pool call, and only a match for the same file clears it,
+never a match for another file of the type. The refusal has one text, the problem: the instance faults with it, and the
+registration occurrence and a block's failure read `code: problem`. A block failure keeps that text instead of the
+texts of an execution that ran out of room or lost its pool. When it is first kept, it is recorded as the
 type's registration occurrence as `code: text`, audited as `plugin.load.rejected` with the type and the code, and the
-pooled parts registrar withdraws the type's workflow blocks, trigger types and alert subscribers with the refusal as the
+pooled parts registrar withdraws the type's workflow blocks, trigger types and alert subscribers with the problem as the
 reason. The withdrawal waits for the type's activation gate in the background, so the refused call, which can be a block
 execution or the open of a scope, never waits for a hot install that holds the gate, and it withdraws only while the owner
 that was refused, identified by its assembly path and version, is still the current owner of the type: a reinstall that
@@ -1564,7 +1564,7 @@ The instances of the type fault with the refusal's text and the recovery retries
 
 A failure that does not judge the artifact keeps nothing: `pool_not_running` (a lost session, a deadline or a pool that
 has not come up), `busy` and `handler_failed`, a fault of the pool's handler, fail the use that asked, and the next use
-describes again. A hot install and the release of a type forget the type's verdicts and its refusal. A text that an
+describes again; a block whose first use meets such a pool fails with the retryable `plugin-pool-lost` and the verification's text. A hot install and the release of a type forget the type's verdicts and its refusal. A text that an
 assembly builds from its runtime environment differs from the packed declaration on some hosts and is refused at its
 first use with `declaration_mismatch`.
 

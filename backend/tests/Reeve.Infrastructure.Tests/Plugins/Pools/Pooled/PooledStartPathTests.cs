@@ -135,6 +135,28 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_verification_refusal_of_the_start_faults_the_instance_with_the_problem_and_records_code_and_problem()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        const string problem = "The plugin does not match its manifest at factory.displayName.";
+        var plugin = Substitute.For<IReevePlugin>();
+        plugin.StartAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException(PooledCallFailures.Verification(PluginCallCodes.DeclarationMismatch, problem)));
+        var factory = Substitute.For<IPluginFactory>();
+        factory.PluginTypeId.Returns(FixtureTypeId);
+        factory.Create(Arg.Any<Guid>(), Arg.Any<IReadOnlyDictionary<string, string>>(), Arg.Any<IPluginHostServices>()).Returns(plugin);
+        var types = Substitute.For<IPooledPluginTypes>();
+        types.FactoryAt(FixtureTypeId, Arg.Any<string>()).Returns(new PooledTypeSelection.Selected(factory, "1.0.0"));
+        manager = NewManager(pooledTypes: types);
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
+
+        result.Should().BeOfType<CallResult.Failed>().Which.Reason.Should().Be(problem);
+        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Be(problem);
+        Occurrences(FixtureTypeId).Should().ContainSingle().Which.LatestReason.Should().Be($"{PluginCallCodes.DeclarationMismatch}: {problem}");
+    }
+
+    [Fact]
     public async Task A_refused_type_logs_an_error_once_and_a_recovery_start_with_the_same_refusal_does_not_log_it_again()
     {
         InstallPoolFixture();

@@ -158,9 +158,12 @@ public sealed class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLife
         var open = () => OpenAsync(
             assemblyPath: Path.Combine(staged, "PluginWithLazyDependency.dll"),
             typeId: LazyDependencyTypeId,
-            describedAssemblyPath: PoolFixtureAssemblies.PathOf("PluginWithLazyDependency"));
+            describedAssemblyPath: PoolFixtureAssemblies.PathOf("PluginWithLazyDependency"),
+            withEgressGate: true);
 
-        return (await open.Should().ThrowAsync<PooledPluginCallException>()).Which;
+        var refused = (await open.Should().ThrowAsync<PooledPluginCallException>()).Which;
+        container.Grants.Count.Should().Be(0, "a refused open binds nothing, so no scope was opened for it");
+        return refused;
     }
 
     [Fact]
