@@ -993,6 +993,12 @@ tell where the plugin ran. What differs:
   well-formed Unicode is refused. An instrument of a whole-number type (`byte`, `short`, `int`, `long`) is exact only
   up to 2^53 (9007199254740992): a value beyond ±2^53, and a counter or up-down counter sum that would go beyond it, is
   dropped and counted, and a whole-number histogram that advises a bucket boundary beyond ±2^53 is not collected. A
+  negative delta on a `Counter` is dropped and counted as well, although `Counter<T>.Add` accepts it: a counter only
+  goes up, so use an `UpDownCounter` for a value that falls. A value that is not finite is dropped and counted. A pool
+  numbers
+  its meters and instruments with 32-bit identifiers for as long as it lives and never reuses one, so after 2^31 - 1
+  instruments, or meters, new ones are not collected and the pool logs a warning that names them; a plugin that creates
+  and disposes meters continuously should keep its meters instead. A
   histogram whose bucket boundaries are not strictly ascending, as numbers of double precision, is not collected
   either. What is over a limit is left out, never cut: an instrument over a limit is not collected, and the pool logs
   a warning that names it and the reason; a measurement over a limit is counted, and the backend logs a warning with

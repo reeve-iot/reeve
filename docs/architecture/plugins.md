@@ -1264,7 +1264,9 @@ tag set holds at most 32 tags, a key at most 128 characters and a text value at 
 64 bucket boundaries; in one flush an instrument keeps at most 2000 tag sets and at most 8192 histogram values; an
 integral value, sum or bucket boundary is at most 2^53 in magnitude (`MaxExactInteger`); a report is at most 768 KiB,
 and the pool flushes every 5 s (`FlushInterval`). The pool leaves out what is over a limit, and the backend refuses a
-report that is.
+report that is. The pool also leaves out what the backend would refuse whatever the plugin did: a value that is not
+finite and a negative delta on a counter are dropped and counted when they are heard, and once the pool has used all
+2^31 - 1 meter or instrument identifiers it collects no new meter or instrument.
 
 A failed answer carries a code, a message and optionally error data. The sender cuts the code to 128 characters, the
 message to 2048 and the data to at most 8 entries, with keys and values of at most 512 characters each; an entry
@@ -1318,8 +1320,11 @@ calls every observable instrument once in the same round, on its metrics loop. I
 fit into one report of 768 KiB is sent as several, one after the other; the samples of an observable instrument are
 never split, and those that do not fit into the current report are dropped and counted. The report declares the meters
 and instruments the backend has not been told about, carries the measurements, and lists the instruments whose meter
-was disposed. The stream belongs to the session, not to an instance: an instance's disposal ends nothing of it, and a
-meter is completed when the plugin disposes it or when the session ends. The backend keeps a mirror per pool replica, a
+was disposed. A round that is split reports the completions first, so that the backend's mirror never holds the
+disposed and the new instruments together beyond its limits, and a meter whose declared instruments were all completed
+is declared again with its next instrument. The stream belongs to the session, not to an instance: an instance's
+disposal ends nothing of it, and a meter is
+completed when the plugin disposes it or when the session ends. The backend keeps a mirror per pool replica, a
 set of `Meter` objects of the same names, versions, tags, instruments, units and descriptions, so the exporters read
 them as they read a meter of a plugin that runs in the backend; the mirror is disposed with the session. It validates a
 whole report before it applies any of it: an identifier that is not positive or is declared twice, a meter outside the
