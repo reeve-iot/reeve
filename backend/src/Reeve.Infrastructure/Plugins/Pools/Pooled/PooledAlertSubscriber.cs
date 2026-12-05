@@ -191,7 +191,7 @@ internal sealed partial class PooledAlertSubscriber(
         }
 
         return await scopes.OpenAsync(
-            new PooledScopeRequest(owner.PluginTypeId, owner.AssemblyPath, PluginExtensionGrantScope.DeriveInstanceId(owner.PluginTypeId), hostServices),
+            owner.ScopeRequest(PluginExtensionGrantScope.DeriveInstanceId(owner.PluginTypeId), hostServices),
             token).ConfigureAwait(false);
     }
 

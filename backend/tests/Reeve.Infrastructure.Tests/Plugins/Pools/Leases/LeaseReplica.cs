@@ -69,7 +69,7 @@ internal sealed class LeaseReplica : IAsyncDisposable
             NullLogger<PluginHolderCalls>.Instance);
         Lifetime = new FakeHostLifetime();
         LeaseLogger = new RecordingLogger<PooledLeases>();
-        Container = PoolHostContainer.Build(new PoolHostContainerOptions(Substitute.For<IPluginTypeDescriptorStore>())
+        Container = PoolHostContainer.Build(new PoolHostContainerOptions()
         {
             Clock = cluster.Time,
             Lifetime = Lifetime,

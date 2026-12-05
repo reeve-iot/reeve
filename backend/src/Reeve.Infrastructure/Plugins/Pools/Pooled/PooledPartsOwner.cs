@@ -8,4 +8,8 @@ internal sealed record PooledPartsOwner(
     string AssemblyPath,
     string? Version,
     PluginManifestPermissions RequestedFallback,
-    PluginDeclaration Declared);
+    PluginDeclaration Declared)
+{
+    internal PooledScopeRequest ScopeRequest(Guid subjectId, IPluginHostServices hostServices) =>
+        new(PluginTypeId, AssemblyPath, subjectId, hostServices, Declared, Version);
+}

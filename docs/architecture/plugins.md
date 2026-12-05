@@ -150,10 +150,10 @@ The install order (hash, then signature, then anomaly acknowledgement) is fixed
 
 ### Artifact identity is verified by content, not by name
 
-The loader resolves an installed plugin's entry assembly from the manifest persisted into the install
+The backend resolves an installed plugin's entry assembly from the manifest persisted into the install
 directory, never from a filename pattern, so authors keep their own artifact names. The artifact must be a
-genuine managed assembly, the fetched bytes must match the declared hash, and after load the discovered
-factory's type id must equal the manifest's or the instance start is refused and audited. An assembly that
+genuine managed assembly and the fetched bytes must match the declared hash; the backend builds the type from the
+manifest's declaration and loads no plugin code. An assembly that
 declares factories but no registration is refused at install instead of installing and contributing nothing.
 Artifacts are streamed, hashed and extracted under path-containment and size caps. Every entry path, hash,
 signature and floor is read through one resolver
@@ -1398,9 +1398,7 @@ as a generic argument such as `List<IRemovedFacade>`. A plugin that uses such ty
 `preflight_host_type_missing` with "The plugin uses <type> (<assembly>), ..., which this host does not provide; install
 a release built for this host.", the types sorted and each named once. A nested type of a host type that exists is not
 seen: the runtime resolves it at first use and its own text names it, so the describe of such a plugin succeeds. The
-backend's preflight runs the same check before a reload. The pool checks host types when it describes an assembly that
-this host build has not described: a descriptor that this build stored for the assembly's hash is not described again,
-so the check runs again only for an assembly of another hash or under a host of another build. An assembly that cannot
+backend's preflight runs the same check before a reload. The pool checks host types each time it describes an assembly. An assembly that cannot
 be read is answered `assembly_not_loadable` with its file name.
 
 ### The manifest holds the declaration of a native plugin's code
@@ -1408,9 +1406,11 @@ be read is answered `assembly_not_loadable` with its file name.
 A native plugin's `reeve-plugin.json` can carry a top-level member `declared`, the persisted form of the type
 descriptor: the factory section and the parts section the pool describes, under `declared.schemaVersion` (1; this build
 reads 1 and later). Its records are a published contract that grows only by members a reader can do without; a member a
-reader requires raises `PluginDeclarationSchema.Minimum`. A manifest without `declared` is read, installed and run
-without regard to the section. Nothing acts on a parsed `Declared`; only the points that admit code act on a
-`DeclaredProblem`.
+reader requires raises `PluginDeclarationSchema.Minimum`. The backend builds the factory, the discovery matchers and the parts of a native type from the section: at boot, at a hot
+registration and when an instance starts, it loads no plugin code to do so. A native manifest without `declared`, or with
+a `DeclaredProblem`, is still read and installed, but the type is refused where the backend builds it
+(`declaration_missing` or `invalid_declaration`, with a problem text that says to update the plugin); its instances fault
+with that text and its registration occurrence carries it.
 
 `ParseManifest` and `InstalledPluginManifest.TryRead` read the member and never refuse the manifest because of it. The
 manifest carries either `Declared` or, beside every other member read in full, `DeclaredProblem`: for a WASM
@@ -1438,19 +1438,6 @@ The backend cuts the following texts a pool answers to 2048 characters, the limi
 the reason of a redescribe result, the message of the health report from a start and from a health read, and the channel
 name and error message of a test notification result, and the type, the identifier and the suggested plugin type of a
 discovered candidate and the node id and fabric id of a commission result.
-
-The descriptor is stored as data in `integration.plugin_type_descriptors`, keyed by the id of the pool that produced it
-(`default`), the lower-cased type id, the SHA-256 of the plugin assembly and the build of the backend that stored it
-(the version and the hash of the sources of the protocol project and the projects it references). A lookup names the
-pool and never reads a row another pool produced. A `plugin.describe` answer for a type id other than the requested one
-is refused before anything is stored, and the start fails with a message that names both ids. A row that does not
-deserialize counts as a miss and is logged once at Warning with its key; the describe that follows replaces it. A row
-belongs to one build: a replica reads only the rows of its own build and ignores the rows of other builds, so replicas
-of adjacent releases that run side by side each describe a pooled type once and keep their own row, and neither reads a
-descriptor written by a build whose records have members it does not know. A replica that finds a row for the installed
-assembly and its own build never asks the pool. On a miss the replica calls `plugin.describe` on its local default pool
-with a 30 s deadline and stores the answer; two replicas of one build that store the same key both succeed and keep one
-row. A row for an assembly that is not installed, or for another build, stays in place.
 
 Starting the plugin waits for the local replica of the default pool, opens the instance's egress credentials, binds the
 instance to the replica before it calls `plugin.create` with the 30 s lifecycle budget, so host calls made while the
@@ -1514,17 +1501,22 @@ shares that process and its boundary; no configuration separates two pooled type
 
 An instance starts in the pool when the installed artifact is a native assembly. A WASM type runs in the backend and never in a pool.
 
-The backend resolves the installed assembly and checks its compatibility as for any instance, then hashes the assembly
-and looks the type descriptor up by that hash. On a miss it asks its local pool to describe the type and stores the
-answer. Waiting for the local replica and the describe call share one 30 s budget. A pool that has not come up within
-it, a replica that is lost meanwhile and a describe call that misses the rest of the budget all fail the start with the
-one code `pool_not_running` (`PluginCallCodes.PoolNotRunning`), each with a message that says which of them happened,
-and the caller's cancellation still ends the wait. A failure of that step fails the start with the pool's code and
-message, for instance `assembly_not_loadable`, and does not fall back to loading the plugin in the backend. The rest of
-the start is the same as for a plugin in the backend: the identity check against the descriptor, the sensitive fields
-and configuration, the host services, the creation of the pooled plugin, and the lifecycle-bounded start, in which
-`plugin.create` and `plugin.start` run in the pool. The instance has no load context in the backend, so a reload
-allocates none and waits for none.
+The backend resolves the installed assembly from the manifest persisted beside it, for the version the install record
+pins, and checks its compatibility as for any instance. It then asks for the type's factory at that path
+(`IPooledPluginTypes.FactoryAt`): the factory the registry holds when it is a `PooledPluginFactory` at that path, otherwise
+a factory made from the manifest beside the path, which is how an instance whose install record pins another version than
+the registered one starts. A refusal of the manifest (`declaration_missing`, `invalid_declaration`, `entry_dll_missing`,
+a refused framework) fails the start with its problem text and records the occurrence; the backend never falls back to
+the registry's factory for an installed assembly. A start with no native path runs the registry's factory in place when it
+is not a `PooledPluginFactory` (a WASM type, or a factory a host registered itself), refuses a `PooledPluginFactory` whose
+assembly is gone with `assembly_missing`, and for a type with no factory at all answers with the latest registration
+occurrence of the type, or "is not loaded" when it has none. Creating the pooled plugin starts the pool part: waiting for
+the local replica of the default pool is bounded by `PoolDeadlines.PoolComesUp` (20 s, read through the factory's
+`TimeProvider`), and a pool that has not come up within it fails the start with the code `pool_not_running`
+(`PluginCallCodes.PoolNotRunning`), which the existing recovery retries. The rest of the start is the same as for a plugin
+in the backend: the identity check, the sensitive fields and configuration, the host services, and the lifecycle-bounded
+start, in which `plugin.create` and `plugin.start` run in the pool. The instance has no load context in the backend, so a
+reload allocates none and waits for none.
 
 A stop, restart, configuration change or reload stops and disposes the pooled plugin, which sends `plugin.dispose`,
 before the replacement starts, so the pool never meets a second create for an id that still has a slot. A pooled

@@ -83,7 +83,7 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
             [new BaselineHostEndpoints(new HostEndpoints(instances, NullLogger<HostEndpoints>.Instance))],
             new TestHostApplicationLifetime());
         var types = PooledFactories.TypesOver(
-            StoredFixtureDescriptor(), supervisor, new PoolCalls(() => supervisor), instances, TimeProvider.System);
+            supervisor, new PoolCalls(() => supervisor), instances, TimeProvider.System);
         var manager = NewManager(pooledTypes: types);
         var spy = Substitute.For<IPluginInstanceManager>();
         spy.StopAllAsync(Arg.Any<CancellationToken>()).Returns(call => manager.StopAllAsync(call.Arg<CancellationToken>()));

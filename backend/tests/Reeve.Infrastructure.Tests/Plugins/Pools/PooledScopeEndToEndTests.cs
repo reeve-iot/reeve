@@ -39,7 +39,7 @@ public sealed class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLife
 
     public async ValueTask InitializeAsync()
     {
-        container = PoolHostContainer.Build(new PoolHostContainerOptions(StoredFixtureDescriptor()));
+        container = PoolHostContainer.Build(new PoolHostContainerOptions());
         manager = NewManager(pooledTypes: container.Types);
         HostServicesAre(host.Host);
         InstallPoolFixture();
@@ -289,7 +289,7 @@ public sealed class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLife
         }
 
         var scope = await Scopes.OpenAsync(
-            new PooledScopeRequest(FixtureTypeId, assemblyPath ?? PoolFixtureAssemblies.PathOf("PluginForPool"), subjectId, scopeHost.Host),
+            PooledFactories.ScopeRequest(FixtureTypeId, assemblyPath ?? PoolFixtureAssemblies.PathOf("PluginForPool"), subjectId, scopeHost.Host),
             CancellationToken.None).WaitAsync(HangGuard);
         opened.Add(scope);
         return scope;

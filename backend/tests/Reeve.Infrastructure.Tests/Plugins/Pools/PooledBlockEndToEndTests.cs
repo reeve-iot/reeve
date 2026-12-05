@@ -346,7 +346,7 @@ public sealed class PooledBlockEndToEndTests
 
     private static async Task<string> InstanceStaticsAsync(PooledBlockEngineRig rig)
     {
-        var factory = await rig.Container.Types.ResolveAsync(FixtureTypeId, PooledBlockEngineRig.FixturePath, CancellationToken.None).WaitAsync(Guard);
+        var factory = rig.FixtureFactory();
         var fakes = PoolHostFakes.Create();
         var plugin = (PooledPlugin)factory.Create(Guid.NewGuid(), new Dictionary<string, string>(), fakes.Host);
         await plugin.StartAsync(CancellationToken.None).WaitAsync(Guard);

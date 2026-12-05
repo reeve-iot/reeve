@@ -12,7 +12,9 @@ using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.OAuth;
+using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginAbstractions;
+using Reeve.Tests.Shared;
 using Reeve.Workloads.Testing;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
@@ -130,22 +132,20 @@ public sealed class NativeHotInstallTypeVisibilityTests
     }
 
     [Fact]
-    public async Task A_factory_that_does_not_declare_the_manifests_type_id_is_declined()
+    public async Task A_manifest_without_a_declaration_is_declined_and_repeats_on_boot()
     {
         if (!FixtureIsBuilt()) return;
 
         var (_, registry, registrar, _) = CreateHarness(
-            nameof(A_factory_that_does_not_declare_the_manifests_type_id_is_declined));
+            nameof(A_manifest_without_a_declaration_is_declined_and_repeats_on_boot));
+        var undeclaredDir = CreateInstallDir(version: "1.0.0", declared: false);
 
-        var impostorDir = CreateInstallDir(version: "1.0.0", pluginTypeId: "someone-elses-type");
-
-        var outcome = await registrar.RegisterFromDirectoryAsync(impostorDir, null, CancellationToken.None);
+        var outcome = await registrar.RegisterFromDirectoryAsync(undeclaredDir, "1.0.0", CancellationToken.None);
 
         outcome.Registered.Should().BeFalse();
-        outcome.DeclineReason.Should().Be("plugin_type_id_mismatch");
-        registry.IsLoaded("someone-elses-type").Should().BeFalse();
-        registry.IsLoaded(FixtureTypeId).Should().BeFalse(
-            "a declined install must not register the factory under its OWN id either — the operator installed a manifest, not whatever the DLL happened to contain");
+        outcome.DeclineReason.Should().Be("declaration_missing");
+        outcome.Result.Should().Be(new CallResult.Failed("declaration_missing", "1.0.0") { RepeatsOnBoot = true });
+        registry.IsLoaded(FixtureTypeId).Should().BeFalse();
     }
 
     [Fact]
@@ -156,7 +156,9 @@ public sealed class NativeHotInstallTypeVisibilityTests
 
         var emptyDir = Path.Combine(CreateTempRoot(), Guid.NewGuid().ToString("D"), "1.0.0");
         Directory.CreateDirectory(emptyDir);
-        WriteManifest(emptyDir, FixtureTypeId, "1.0.0");
+        File.WriteAllText(
+            Path.Combine(emptyDir, "reeve-plugin.json"),
+            DeclaredManifests.Of(Path.Combine(FixtureOutputDir(), FixtureDll), FixtureTypeId).ToJsonString());
 
         var act = () => registrar.RegisterFromDirectoryAsync(emptyDir, null, CancellationToken.None);
 
@@ -212,7 +214,10 @@ public sealed class NativeHotInstallTypeVisibilityTests
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(scopeFactory));
 
         var registrar = new NativeRegistrar(
-            loader, registry, NullLogger<NativeRegistrar>.Instance, new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), bootLedger: new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger(), blockRegistry: new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []), alertSubscribers: new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots());
+            new Reeve.Infrastructure.Plugins.Catalogue.NativePluginCatalogue(
+                loader, NullLogger<PluginLoader>.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current, new PluginsOptions()),
+            Reeve.Tests.Shared.InertPooledFactories.Create(),
+            registry, NullLogger<NativeRegistrar>.Instance, new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), bootLedger: new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger(), blockRegistry: new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []), alertSubscribers: new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots());
 
         var settingsStore = Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(
             db,
@@ -248,7 +253,7 @@ public sealed class NativeHotInstallTypeVisibilityTests
         return (service, registry, registrar, CreateInstallDir());
     }
 
-    private static string CreateInstallDir(string version = "1.0.0", string? pluginTypeId = null)
+    private static string CreateInstallDir(string version = "1.0.0", bool declared = true)
     {
         var installDir = Path.Combine(CreateTempRoot(), Guid.NewGuid().ToString("D"), version);
         Directory.CreateDirectory(installDir);
@@ -256,21 +261,12 @@ public sealed class NativeHotInstallTypeVisibilityTests
         {
             File.Copy(dll, Path.Combine(installDir, Path.GetFileName(dll)), overwrite: true);
         }
-        WriteManifest(installDir, pluginTypeId ?? FixtureTypeId, version);
+        var manifest = DeclaredManifests.Of(Path.Combine(installDir, FixtureDll), FixtureTypeId, version);
+        if (!declared)
+            manifest.Remove(Reeve.PluginHost.Protocol.Plugins.Declarations.PluginDeclarationSchema.Member);
+        File.WriteAllText(Path.Combine(installDir, "reeve-plugin.json"), manifest.ToJsonString());
         return installDir;
     }
-
-    private static void WriteManifest(string installDir, string pluginTypeId, string version) =>
-        File.WriteAllText(Path.Combine(installDir, "reeve-plugin.json"), $$"""
-            {
-              "pluginTypeId": "{{pluginTypeId}}",
-              "version": "{{version}}",
-              "displayName": "Config Schema Fixture",
-              "loader": "native",
-              "dllAssetName": "{{FixtureDll}}",
-              "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
-            }
-            """);
 
     private static string CreateTempRoot()
     {

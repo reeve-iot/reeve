@@ -34,8 +34,7 @@ internal sealed class InstalledAssemblyPaths(
     {
         var (pinned, readFailed) = ReadPinnedInstalledVersion(pluginTypeId);
         var selection = PluginInstanceManager.ResolveInstalledAssemblyPath(
-            pluginRoots, pluginTypeId, pinned, logger, hostRuntime,
-            PluginOrphanArtifactBootReporter.ResolveReportableInstallRoot(pluginsOptions.Value));
+            pluginRoots, pluginTypeId, pinned, logger, hostRuntime);
         var pin = string.IsNullOrWhiteSpace(pinned) ? null : pinned;
         return selection switch
         {

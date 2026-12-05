@@ -15,7 +15,10 @@ internal static class PooledCallFailures
 
     public static PooledPluginCallException Malformed(string message) => new(PoolCallCodes.MalformedResponse, message);
 
-    public static PooledPluginCallException PoolNotRunningForResolve(string message) => new(PluginCallCodes.PoolNotRunning, message);
+    public static PooledPluginCallException PoolNotRunningForStart(string pluginTypeId, TimeSpan waited) =>
+        new(
+            PluginCallCodes.PoolNotRunning,
+            $"The plugin type '{pluginTypeId}' cannot start while the default pool is not running ({PluginCallCodes.PoolNotRunning}): the pool did not come up within {waited.TotalSeconds:0} s.");
 
     public static PooledPluginCallException PoolNotRunning() =>
         new(PoolCallCodes.SessionEnded, PooledPlugin.PoolNotRunningMessage);

@@ -53,7 +53,7 @@ public sealed class PooledAlertSubscriberEndToEndTests
         var instanceId = Guid.NewGuid();
         var fakes = PoolHostFakes.Create();
         fakes.Host.IssueRegistry.Returns(rig.IssueRegistryFor(instanceId));
-        var factory = await rig.Container.Types.ResolveAsync(FixtureTypeId, PooledBlockEngineRig.FixturePath, CancellationToken.None).WaitAsync(Guard);
+        var factory = rig.FixtureFactory();
         var plugin = (PooledPlugin)factory.Create(instanceId, new Dictionary<string, string> { ["emit"] = "issue" }, fakes.Host);
         try
         {
@@ -74,7 +74,7 @@ public sealed class PooledAlertSubscriberEndToEndTests
     {
         await using var rig = await PooledBlockEngineRig.StartLiveAsync();
         var fakes = PoolHostFakes.Create();
-        var factory = await rig.Container.Types.ResolveAsync(FixtureTypeId, PooledBlockEngineRig.FixturePath, CancellationToken.None).WaitAsync(Guard);
+        var factory = rig.FixtureFactory();
         var plugin = (PooledPlugin)factory.Create(Guid.NewGuid(), new Dictionary<string, string>(), fakes.Host);
         try
         {

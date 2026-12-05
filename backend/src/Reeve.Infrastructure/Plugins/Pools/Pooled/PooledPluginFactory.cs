@@ -53,6 +53,9 @@ internal sealed class PooledPluginFactory(
 
     public bool SupportsConfigFlow => factory.SupportsConfigFlow;
 
+    internal PooledScopeRequest ScopeRequest(Guid subjectId, IPluginHostServices hostServices) =>
+        new(pluginTypeId, assemblyPath, subjectId, hostServices, declared, version);
+
     public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host) =>
         new PooledPlugin(instanceId, pluginTypeId, assemblyPath, hashes, config, host, replicas, calls, bindings, timeProvider, egress, loggerFactory, contractBound, budgets, handles, cacheMaxEntries);
 

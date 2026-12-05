@@ -25,7 +25,8 @@ public sealed class NativeRegistrarRegistrationTests
         services.AddSingleton(Reeve.Tests.Shared.TestTypeRegistry.Create());
         services.AddSingleton<Reeve.Application.Versioning.IHostRuntimeVersion>(Reeve.Application.Versioning.HostRuntimeVersion.Current);
         services.AddSingleton<Reeve.Application.Plugins.ITrustedKeysSource>(new Reeve.Tests.Shared.FixedTrustedKeysSource(Reeve.Application.Plugins.TrustedKeysConfig.Empty));
-        services.AddSingleton<PluginLoader>();
+        services.AddSingleton(Pools.Pooled.NativeCatalogues.Over(new PluginsOptions()));
+        services.AddSingleton(Pools.Pooled.NativeCatalogues.InertFactories());
         services.AddSingleton(new PluginRegistry(
             new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()));
 

@@ -8,7 +8,7 @@ using Reeve.Infrastructure.Workloads.PluginRoll;
 
 namespace Reeve.Infrastructure.Plugins;
 
-using RunningEntry = (Reeve.PluginAbstractions.IReevePlugin Plugin, InfrastructureDeviceEventSink EventSink, string PluginTypeId, PluginLoadContext? LoadContext, string AssemblyPath, Reeve.PluginAbstractions.IPluginFactory Factory, Reeve.PluginAbstractions.IPluginHostServices HostServices, long Incarnation);
+using RunningEntry = (Reeve.PluginAbstractions.IReevePlugin Plugin, InfrastructureDeviceEventSink EventSink, string PluginTypeId, string AssemblyPath, Reeve.PluginAbstractions.IPluginFactory Factory, Reeve.PluginAbstractions.IPluginHostServices HostServices, long Incarnation);
 
 public sealed partial class PluginInstanceManager
 {
@@ -418,7 +418,7 @@ public sealed partial class PluginInstanceManager
     private Task<CallExit> ExecuteAsync(Guid id, InstanceLane lane, LaneOperation operation) => operation.Kind switch
     {
         LaneRequestKind.Start => operation.MayStart
-            ? StartInstanceInternalAsync(id, null, lane, operation)
+            ? StartInstanceInternalAsync(id, lane, operation)
             : Task.FromResult(CallExit.Abandon()),
         LaneRequestKind.Restart => RestartBodyAsync(id, lane, operation),
         LaneRequestKind.Stop => StopDetachedAsync(id, operation),

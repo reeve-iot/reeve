@@ -1072,14 +1072,16 @@ public sealed class PluginRepositoriesApiTests : IDisposable
     private string CreateValidManifest(string sha256) => CreateManifestFor(fixturePluginTypeId, sha256);
 
     private static string CreateManifestFor(string pluginTypeId, string sha256, string version = "1.0.0") =>
-        JsonSerializer.Serialize(new
-        {
-            pluginTypeId,
-            version,
-            displayName = "Hello World Plugin",
-            dllAssetName = FixtureDllAssetName,
-            sha256,
-        });
+        pluginTypeId == FactoryDeclaredPluginTypeId
+            ? HelloWorldManifest.Json(pluginTypeId, version, sha256)
+            : JsonSerializer.Serialize(new
+            {
+                pluginTypeId,
+                version,
+                displayName = "Hello World Plugin",
+                dllAssetName = FixtureDllAssetName,
+                sha256,
+            });
 
     [Fact]
     public async Task Install_FirstTimeUnsignedPlugin_Returns409RequiresConfirmation()

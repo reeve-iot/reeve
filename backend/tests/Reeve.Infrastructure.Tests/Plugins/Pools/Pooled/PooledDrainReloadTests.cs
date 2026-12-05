@@ -113,7 +113,7 @@ public sealed class PooledDrainReloadTests : PooledManagerTestBase, IAsyncLifeti
     private PluginInstanceManager ManagerListing()
     {
         var types = PooledFactories.TypesOver(
-            StoredFixtureDescriptor(), rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time);
+            rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time);
         return NewManager(pooledTypes: types);
     }
 }

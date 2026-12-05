@@ -578,13 +578,12 @@ installation record declines with `signing_info_unavailable`.
 The install gate and the auto-update pre-check run the same selection on a `builds` list, before any download, so the
 refusal and the floor it names are the selected ones. A `targetFramework` is `netN.0` with N below 1000.
 
-Only an unowned DLL is found by naming convention. A `Reeve.Plugins.*.dll` that no manifest owns is found by the
-convention, as one function serves the boot glob and the reload fallback: it skips everything in or below a directory
-that holds a manifest (a build's own subdirectory is never a second plugin) and the `.staging` area. When
+A `Reeve.Plugins.*.dll` that no manifest owns is not loaded and is not resolved by any path: an instance start, a
+reload, a flow and the pruner find a native type's assembly only through the manifest beside it. The boot scan reports such
+a DLL, skipping everything in or below a directory that holds a manifest (a build's own subdirectory is never a second
+plugin) and the `.staging` area: the host logs an error naming the file and audits it as `plugin.load.rejected` with the reason `manifest_missing`. When
 `Plugins:CustomPluginsDirectory` separates the install root from the image directory, the install root holds installs
-only and is not walked for convention DLLs; a development drop belongs in the image directory, which is walked. A
-DLL in the install root with no manifest beside it is not loaded: no install writes one, and the host logs an error naming
-the file at boot.
+only and is not walked for such DLLs; a development drop belongs in the image directory, which is walked.
 
 ## Reload
 

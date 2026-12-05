@@ -72,7 +72,7 @@ public sealed class PluginInstanceManagerDiscoveryTests
             .GetUninitializedObject(typeof(PluginInstanceManager));
 
         InitField(manager, "runningPlugins",
-            new ConcurrentDictionary<Guid, (IReevePlugin, InfrastructureDeviceEventSink, string, PluginLoadContext?, string, IPluginFactory, IPluginHostServices, long)>());
+            new ConcurrentDictionary<Guid, (IReevePlugin, InfrastructureDeviceEventSink, string, string, IPluginFactory, IPluginHostServices, long)>());
         InitField(manager, "<generationGuard>P", Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance);
         InitField(manager, "<eligibility>P", new Reeve.Infrastructure.Cluster.ReplicaEligibility());
         InitField(manager, "instanceRevisions", new ConcurrentDictionary<Guid, RunningInstanceRevision>());
@@ -91,8 +91,8 @@ public sealed class PluginInstanceManagerDiscoveryTests
             .GetField("runningPlugins", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("runningPlugins field not found");
 
-        var dict = (ConcurrentDictionary<Guid, (IReevePlugin, InfrastructureDeviceEventSink, string, PluginLoadContext?, string, IPluginFactory, IPluginHostServices, long)>)field.GetValue(manager)!;
-        dict[instanceId] = (plugin, null!, pluginTypeId, null, string.Empty, Substitute.For<IPluginFactory>(), Substitute.For<IPluginHostServices>(), 1L);
+        var dict = (ConcurrentDictionary<Guid, (IReevePlugin, InfrastructureDeviceEventSink, string, string, IPluginFactory, IPluginHostServices, long)>)field.GetValue(manager)!;
+        dict[instanceId] = (plugin, null!, pluginTypeId, string.Empty, Substitute.For<IPluginFactory>(), Substitute.For<IPluginHostServices>(), 1L);
     }
 
     private static void InitField(object target, string fieldName, object value)

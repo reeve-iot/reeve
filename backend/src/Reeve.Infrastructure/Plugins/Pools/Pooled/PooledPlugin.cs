@@ -104,7 +104,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        var running = await replicas.WaitForLocalAsync(PoolIds.Default, cancellationToken).ConfigureAwait(false);
+        var running = await WaitForPoolAsync(cancellationToken).ConfigureAwait(false);
         var replicaId = running.ReplicaId;
         var assemblySha256 = await hashes.OfAsync(assemblyPath, cancellationToken).ConfigureAwait(false);
         var bound = new PooledBinding(PooledBindingKind.Instance, pluginTypeId, InstanceId, replicaId, host);
@@ -179,6 +179,20 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
             }
 
             throw;
+        }
+    }
+
+    private async Task<PoolReplica> WaitForPoolAsync(CancellationToken cancellationToken)
+    {
+        using var budget = new CancellationTokenSource(PoolDeadlines.PoolComesUp, timeProvider);
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
+        try
+        {
+            return await replicas.WaitForLocalAsync(PoolIds.Default, waiting.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw PooledCallFailures.PoolNotRunningForStart(pluginTypeId, PoolDeadlines.PoolComesUp);
         }
     }
 

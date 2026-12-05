@@ -97,8 +97,6 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         services.RemoveAll<IPoolProcessLauncher>();
         services.AddSingleton<IPoolProcessLauncher>(launcher);
-        services.RemoveAll<IPluginTypeDescriptorStore>();
-        services.AddSingleton(options.DescriptorStore);
         services.RemoveAll<IHostApplicationLifetime>();
         services.AddSingleton(options.Lifetime);
         if (options.Clock is { } clock)
@@ -130,6 +128,12 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             });
         }
 
+        services.RemoveAll<PluginRegistry>();
+        services.AddSingleton(new PluginRegistry(
+            new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(StringComparer.OrdinalIgnoreCase),
+            new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
+            TimeProvider.System,
+            new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()));
         options.Replace?.Invoke(services);
         return new PoolHostContainer(services.BuildServiceProvider(), launcher, logs, options, creates);
     }
@@ -217,7 +221,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
     }
 }
 
-internal sealed record PoolHostContainerOptions(IPluginTypeDescriptorStore DescriptorStore)
+internal sealed record PoolHostContainerOptions
 {
     public IHostApplicationLifetime Lifetime { get; init; } = new TestHostApplicationLifetime();
 

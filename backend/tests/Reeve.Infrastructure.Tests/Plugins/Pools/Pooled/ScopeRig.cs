@@ -169,7 +169,7 @@ internal sealed class ScopeRig : IAsyncDisposable
     }
 
     public PooledScopeRequest RequestFor(IPluginHostServices? host = null, string typeId = TypeId, string? assemblyPath = null, Guid? subjectId = null) =>
-        new(typeId, assemblyPath ?? NewAssembly([1, 2, 3]), subjectId ?? Guid.NewGuid(), host ?? PoolHostFakes.Create().Host);
+        PooledFactories.ScopeRequest(typeId, assemblyPath ?? NewAssembly([1, 2, 3]), subjectId ?? Guid.NewGuid(), host ?? PoolHostFakes.Create().Host);
 
     public string NewAssembly(byte[] content)
     {

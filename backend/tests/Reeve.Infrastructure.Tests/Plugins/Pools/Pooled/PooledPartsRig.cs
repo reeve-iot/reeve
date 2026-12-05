@@ -166,8 +166,11 @@ internal sealed class PooledPartsRig : IDisposable
     public PooledTypeRelease Release(IPooledScopes scopes, PooledPartsRegistrar registrar, ILogger<PooledTypeRelease> log) =>
         new(scopes, registrar, TriggerTypes, Reloader, log);
 
-    public NativeRegistrar NativeRegistrar(PluginLoader loader, PooledPartsRegistrar? parts) =>
-        new(loader, Plugins, NullLogger<NativeRegistrar>.Instance, new FakeTargetableTypes(), Records, Ledger, Blocks, AlertSubscribers,
+    public NativeRegistrar NativeRegistrar(PooledPartsRegistrar? parts) =>
+        new(
+            NativeCatalogues.Over(new PluginsOptions()),
+            PooledFactories.FactoriesOver(Replicas, new PoolCalls(() => Replicas), new PooledBindings(), Time),
+            Plugins, NullLogger<NativeRegistrar>.Instance, new FakeTargetableTypes(), Records, Ledger, Blocks, AlertSubscribers,
             pooledParts: parts);
 
     public string StageInstall(

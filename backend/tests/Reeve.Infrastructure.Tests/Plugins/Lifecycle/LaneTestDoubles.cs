@@ -98,8 +98,8 @@ internal static class LaneHarness
     internal static void RegisterRunning(PluginInstanceManager manager, Guid id, IReevePlugin plugin, long revision)
     {
         var field = typeof(PluginInstanceManager).GetField("runningPlugins", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var entries = (ConcurrentDictionary<Guid, (IReevePlugin, InfrastructureDeviceEventSink, string, PluginLoadContext?, string, IPluginFactory, IPluginHostServices, long)>)field.GetValue(manager)!;
-        entries[id] = (plugin, CreateSink(id), "lazy-dependency", null, string.Empty,
+        var entries = (ConcurrentDictionary<Guid, (IReevePlugin, InfrastructureDeviceEventSink, string, string, IPluginFactory, IPluginHostServices, long)>)field.GetValue(manager)!;
+        entries[id] = (plugin, CreateSink(id), "lazy-dependency", string.Empty,
             Substitute.For<IPluginFactory>(), Substitute.For<IPluginHostServices>(), 1);
         var revisions = (ConcurrentDictionary<Guid, Reeve.Infrastructure.Plugins.RunningInstanceRevision>)typeof(PluginInstanceManager)
             .GetField("instanceRevisions", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(manager)!;

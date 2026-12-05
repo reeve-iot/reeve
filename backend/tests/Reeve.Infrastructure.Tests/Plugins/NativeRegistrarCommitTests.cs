@@ -102,12 +102,8 @@ public sealed class NativeRegistrarCommitTests : IDisposable
     }
 
     private NativeRegistrar Registrar() =>
-        new(new PluginLoader(
-                NullLogger<PluginLoader>.Instance,
-                Substitute.For<IServiceScopeFactory>(),
-                Options.Create(new PluginsOptions()),
-                Options.Create(new PluginOAuthOptions()), TestTypeRegistry.Create(),
-                hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(Substitute.For<IServiceScopeFactory>())),
+        new(
+            Pools.Pooled.NativeCatalogues.Over(new PluginsOptions()), Pools.Pooled.NativeCatalogues.InertFactories(),
             _registry, NullLogger<NativeRegistrar>.Instance, new FakeTargetableTypes(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
             bootLedger: new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger(),
             blockRegistry: new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []), alertSubscribers: new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots(),

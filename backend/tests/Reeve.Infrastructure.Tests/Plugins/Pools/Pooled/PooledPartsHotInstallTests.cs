@@ -28,7 +28,7 @@ public sealed class PooledPartsHotInstallTests : IDisposable
     public async Task A_first_install_of_a_pooled_owner_swaps_its_declared_blocks_in()
     {
         var directory = Stage(BlocksOnlyId);
-        var native = rig.NativeRegistrar(rig.Loader(), rig.Registrar());
+        var native = rig.NativeRegistrar(rig.Registrar());
         rig.Blocks.OwnedBy(BlocksOnlyId).Should().BeEmpty();
 
         var outcome = await native.RegisterFromDirectoryAsync(directory, Target, CancellationToken.None);
@@ -45,7 +45,7 @@ public sealed class PooledPartsHotInstallTests : IDisposable
     public async Task A_block_only_pooled_type_is_instanceless_and_its_registration_answers_ok()
     {
         var directory = Stage(BlocksOnlyId);
-        var native = rig.NativeRegistrar(rig.Loader(), rig.Registrar());
+        var native = rig.NativeRegistrar(rig.Registrar());
 
         var outcome = await native.RegisterFromDirectoryAsync(directory, Target, CancellationToken.None);
         var completed = await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
@@ -59,7 +59,7 @@ public sealed class PooledPartsHotInstallTests : IDisposable
     public async Task An_update_with_a_changed_shape_replaces_the_blocks_and_does_not_ask_for_a_restart()
     {
         var directory = Stage(BlocksOnlyId);
-        var native = rig.NativeRegistrar(rig.Loader(), rig.Registrar());
+        var native = rig.NativeRegistrar(rig.Registrar());
         await (await native.RegisterFromDirectoryAsync(directory, Target, CancellationToken.None)).AfterInstanceCallsAsync([], RegistryCommits.Immediate);
         var before = rig.Blocks.Find(Counting)!;
         Restage(directory, BlocksOnlyId, "2.1.0", descriptor => WithCountingInput(descriptor, "String"));
@@ -78,7 +78,7 @@ public sealed class PooledPartsHotInstallTests : IDisposable
     public async Task An_update_with_a_refused_block_drops_that_block_and_keeps_the_others()
     {
         var directory = Stage(BlocksOnlyId);
-        var native = rig.NativeRegistrar(rig.Loader(), rig.Registrar());
+        var native = rig.NativeRegistrar(rig.Registrar());
         await (await native.RegisterFromDirectoryAsync(directory, Target, CancellationToken.None)).AfterInstanceCallsAsync([], RegistryCommits.Immediate);
         rig.Blocks.Find(Counting).Should().NotBeNull();
         Restage(directory, BlocksOnlyId, "2.1.0", descriptor => WithCountingInput(descriptor, "NotAType"));
@@ -96,7 +96,7 @@ public sealed class PooledPartsHotInstallTests : IDisposable
     public async Task An_update_whose_assembly_is_refused_removes_the_previous_blocks_and_records_the_refusal()
     {
         var directory = Stage(BlocksOnlyId);
-        var native = rig.NativeRegistrar(rig.Loader(), rig.Registrar());
+        var native = rig.NativeRegistrar(rig.Registrar());
         await (await native.RegisterFromDirectoryAsync(directory, Target, CancellationToken.None)).AfterInstanceCallsAsync([], RegistryCommits.Immediate);
         rig.Blocks.OwnedBy(BlocksOnlyId).Should().NotBeEmpty();
         rig.Paths.Select(BlocksOnlyId, new PluginAssemblyPathSelection.Missing(false));
@@ -115,7 +115,7 @@ public sealed class PooledPartsHotInstallTests : IDisposable
     public async Task The_hot_install_verdict_names_no_block_kind_for_a_pooled_owner()
     {
         var directory = Stage("lazy-dependency", "PluginWithLazyDependency", "PluginWithLazyDependency.dll");
-        var native = rig.NativeRegistrar(rig.Loader(), rig.Registrar());
+        var native = rig.NativeRegistrar(rig.Registrar());
 
         var outcome = await native.RegisterFromDirectoryAsync(directory, Target, CancellationToken.None);
         var completed = await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
@@ -129,7 +129,7 @@ public sealed class PooledPartsHotInstallTests : IDisposable
     {
         const string typeId = "discovery-matcher-fixture";
         var blocksDirectory = Stage(typeId);
-        var native = rig.NativeRegistrar(rig.Loader(), rig.Registrar());
+        var native = rig.NativeRegistrar(rig.Registrar());
         await (await native.RegisterFromDirectoryAsync(blocksDirectory, "1.0.0", CancellationToken.None)).AfterInstanceCallsAsync([], RegistryCommits.Immediate);
         rig.Blocks.OwnedBy(typeId).Should().NotBeEmpty();
 
@@ -152,7 +152,7 @@ public sealed class PooledPartsHotInstallTests : IDisposable
         var plainDirectory = rig.StageInstall("PluginWithDiscoveryMatcher", "PluginWithDiscoveryMatcher.dll", typeId);
         var plainPath = Path.GetFullPath(Path.Combine(plainDirectory, "PluginWithDiscoveryMatcher.dll"));
         rig.Paths.Select(typeId, new PluginAssemblyPathSelection.Resolved(plainPath, Target, false));
-        var native = rig.NativeRegistrar(rig.Loader(), registrar);
+        var native = rig.NativeRegistrar(registrar);
 
         var outcome = await native.RegisterFromDirectoryAsync(plainDirectory, Target, CancellationToken.None);
 
@@ -163,7 +163,7 @@ public sealed class PooledPartsHotInstallTests : IDisposable
     public async Task A_hot_install_of_a_pooled_owner_with_triggers_and_no_block_or_subscriber_registers_them_when_its_commit_runs()
     {
         var directory = Stage(TriggerOnlyId, "PluginWithTrigger", "PluginWithTrigger.dll");
-        var native = rig.NativeRegistrar(rig.Loader(), rig.Registrar());
+        var native = rig.NativeRegistrar(rig.Registrar());
         using var sync = rig.Reloader.SubscribeSyncRequests();
 
         var outcome = await native.RegisterFromDirectoryAsync(directory, Target, CancellationToken.None);
@@ -187,7 +187,7 @@ public sealed class PooledPartsHotInstallTests : IDisposable
     public async Task A_superseded_hot_install_registers_no_trigger_type()
     {
         var directory = Stage(TriggerOnlyId, "PluginWithTrigger", "PluginWithTrigger.dll");
-        var native = rig.NativeRegistrar(rig.Loader(), rig.Registrar());
+        var native = rig.NativeRegistrar(rig.Registrar());
         var outcome = await native.RegisterFromDirectoryAsync(directory, Target, CancellationToken.None);
 
         var completed = await outcome.AfterInstanceCallsAsync([], _ => false);
@@ -201,7 +201,7 @@ public sealed class PooledPartsHotInstallTests : IDisposable
     public async Task An_activation_shortfall_registers_no_trigger_type()
     {
         var directory = Stage(TriggerOnlyId, "PluginWithTrigger", "PluginWithTrigger.dll");
-        var native = rig.NativeRegistrar(rig.Loader(), rig.Registrar());
+        var native = rig.NativeRegistrar(rig.Registrar());
         var outcome = await native.RegisterFromDirectoryAsync(directory, Target, CancellationToken.None);
         var failed = new ActivationCall(CallKind.Registration, new FaultSubject.Registration(TriggerOnlyId), new CallResult.Failed("boom", Target));
 
@@ -214,7 +214,7 @@ public sealed class PooledPartsHotInstallTests : IDisposable
     public async Task A_refused_update_with_an_activation_shortfall_keeps_the_installed_trigger_types()
     {
         var directory = Stage(TriggerOnlyId, "PluginWithTrigger", "PluginWithTrigger.dll");
-        var native = rig.NativeRegistrar(rig.Loader(), rig.Registrar());
+        var native = rig.NativeRegistrar(rig.Registrar());
         await (await native.RegisterFromDirectoryAsync(directory, "1.0.0", CancellationToken.None)).AfterInstanceCallsAsync([], RegistryCommits.Immediate);
         var installed = rig.TriggerTypes.Find(FixtureTriggerId);
         installed.Should().NotBeNull();
@@ -232,7 +232,7 @@ public sealed class PooledPartsHotInstallTests : IDisposable
     {
         const string typeId = "discovery-matcher-fixture";
         var directory = Stage(typeId, "PluginWithTrigger", "PluginWithTrigger.dll");
-        var native = rig.NativeRegistrar(rig.Loader(), rig.Registrar());
+        var native = rig.NativeRegistrar(rig.Registrar());
         await (await native.RegisterFromDirectoryAsync(directory, "1.0.0", CancellationToken.None)).AfterInstanceCallsAsync([], RegistryCommits.Immediate);
         rig.TriggerTypes.Find(FixtureTriggerId).Should().NotBeNull();
 
@@ -250,7 +250,7 @@ public sealed class PooledPartsHotInstallTests : IDisposable
     {
         const string typeId = "lazy-dependency";
         var directory = Stage(typeId, "PluginWithLazyDependency", "PluginWithLazyDependency.dll");
-        var native = rig.NativeRegistrar(rig.Loader(), rig.Registrar());
+        var native = rig.NativeRegistrar(rig.Registrar());
 
         var outcome = await native.RegisterFromDirectoryAsync(directory, Target, CancellationToken.None);
 
@@ -275,7 +275,7 @@ public sealed class PooledPartsHotInstallTests : IDisposable
         var plainDirectory = rig.StageInstall("PluginWithDiscoveryMatcher", "PluginWithDiscoveryMatcher.dll", typeId);
         var plainPath = Path.GetFullPath(Path.Combine(plainDirectory, "PluginWithDiscoveryMatcher.dll"));
         rig.Paths.Select(typeId, new PluginAssemblyPathSelection.Resolved(plainPath, Target, false));
-        var native = rig.NativeRegistrar(rig.Loader(), rig.Registrar());
+        var native = rig.NativeRegistrar(rig.Registrar());
 
         var outcome = await native.RegisterFromDirectoryAsync(plainDirectory, Target, CancellationToken.None);
         var completed = await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);

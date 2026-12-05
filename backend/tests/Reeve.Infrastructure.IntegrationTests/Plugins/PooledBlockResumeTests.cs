@@ -49,7 +49,7 @@ public sealed class PooledBlockResumeTests : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        container = PoolHostContainer.Build(new PoolHostContainerOptions(Substitute.For<IPluginTypeDescriptorStore>()));
+        container = PoolHostContainer.Build(new PoolHostContainerOptions());
         await container.StartAsync();
         await container.ReplicaAsync();
         owner = new PooledPartsOwner(

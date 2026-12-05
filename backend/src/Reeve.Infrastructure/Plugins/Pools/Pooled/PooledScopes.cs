@@ -9,7 +9,9 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed record PooledScopeRequest(string PluginTypeId, string AssemblyPath, Guid SubjectId, IPluginHostServices HostServices);
+internal sealed record PooledScopeRequest(
+    string PluginTypeId, string AssemblyPath, Guid SubjectId, IPluginHostServices HostServices,
+    PluginDeclaration Declared, string? Version);
 
 internal interface IPooledScopes
 {

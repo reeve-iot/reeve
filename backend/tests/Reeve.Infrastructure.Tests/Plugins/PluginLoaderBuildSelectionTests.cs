@@ -258,7 +258,7 @@ public sealed class PluginLoaderBuildSelectionTests : IDisposable
             ManagedAssembly(Path.Combine(d, $"net{_runtime}.0", "Reeve.Plugins.Future.dll"), _runtime));
 
         var resolved = PluginInstanceManager.ResolveInstalledAssemblyPath(
-            [_root], TypeId, null, NullLogger.Instance, HostRuntimeVersion.Current, null);
+            [_root], TypeId, null, NullLogger.Instance, HostRuntimeVersion.Current);
 
         resolved.Should().BeOfType<PluginInstalledAssemblyResolution.Missing>();
     }

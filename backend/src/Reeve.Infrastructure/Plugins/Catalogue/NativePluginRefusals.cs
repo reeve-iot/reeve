@@ -8,6 +8,7 @@ internal static class NativePluginRefusals
     public const string DeclarationMismatch = "declaration_mismatch";
     public const string AssemblyMissing = "assembly_missing";
     public const string NothingDeclared = "nothing_declared";
+    public const string NoFactoryDeclared = "no_factory_declared";
     public const string EntryDllMissing = "entry_dll_missing";
     public const string NotManagedAssembly = "not_a_managed_assembly";
     public const string SignatureRejected = "signature_rejected";
@@ -31,6 +32,9 @@ internal static class NativePluginRefusals
 
     public static string NothingDeclaredProblem(string pluginTypeId) =>
         $"The plugin '{pluginTypeId}' declares no plugin type, block, trigger or alert subscriber.";
+
+    public static string NoFactoryDeclaredProblem(string pluginTypeId, string? version) =>
+        $"The plugin {Named(pluginTypeId, version)} declares no plugin type that runs instances.";
 
     public static string NotManagedAssemblyProblem(string pluginTypeId, string? version) =>
         $"The installed assembly of the plugin {Named(pluginTypeId, version)} is not a valid .NET assembly. Reinstall the plugin.";

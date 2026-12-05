@@ -78,9 +78,9 @@ public sealed class PluginFactoryLaneParityTests : IDisposable
     }
 
     [Fact]
-    public void All_three_lanes_agree_on_an_assembly_that_declares_factories_without_a_registration()
+    public void Both_loader_lanes_agree_on_an_assembly_that_declares_factories_without_a_registration()
     {
-        var (dir, dllPath) = StageBareFactoryAssembly();
+        var (dir, _) = StageBareFactoryAssembly();
         WriteManifest(dir, BareFactoryTypeId, BareFactoryDll);
 
         var (factories, _, _, _, _, _) = NewLoader(new RecordingLogger()).Load(dir);
@@ -90,11 +90,8 @@ public sealed class PluginFactoryLaneParityTests : IDisposable
             .LoadInstalledNativeFactory(InstalledPluginManifest.TryRead(dir)!);
         var hotInstallTypeIds = hotInstall.Factory is null ? [] : new List<string> { hotInstall.Factory.PluginTypeId };
 
-        var hotStart = InvokeHotStartLane(dllPath, BareFactoryTypeId);
-        var hotStartTypeIds = hotStart is null ? [] : new List<string> { hotStart.PluginTypeId };
-
-        bootLaneTypeIds.Should().Equal(hotInstallTypeIds).And.Equal(hotStartTypeIds,
-            "the three lanes read the same DLL and must not disagree about which plugin types it exports");
+        bootLaneTypeIds.Should().Equal(hotInstallTypeIds,
+            "the two lanes read the same DLL and must not disagree about which plugin types it exports");
         bootLaneTypeIds.Should().BeEmpty(
             "a factory reaches the host only through an IPluginRegistration, and this assembly declares none");
     }
@@ -228,18 +225,6 @@ public sealed class PluginFactoryLaneParityTests : IDisposable
               "dllAssetName": "{{dllAssetName}}"
             }
             """);
-
-    private static IPluginFactory? InvokeHotStartLane(string assemblyPath, string pluginTypeId)
-    {
-        var manager = CreateMinimalManager();
-        var method = typeof(PluginInstanceManager).GetMethod(
-            "LoadFactoryFromAssemblyInContext",
-            BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-        method.Should().NotBeNull("the hot-start lane's factory loader must still exist under this name");
-
-        var context = new PluginLoadContext(assemblyPath);
-        return (IPluginFactory?)method!.Invoke(manager, [assemblyPath, context, pluginTypeId]);
-    }
 
     private static PluginInstanceManager CreateMinimalManager()
     {

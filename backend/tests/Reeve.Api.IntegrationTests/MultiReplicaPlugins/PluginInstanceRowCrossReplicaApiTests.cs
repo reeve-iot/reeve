@@ -262,14 +262,7 @@ public sealed class PluginInstanceRowCrossReplicaApiTests : IAsyncLifetime
                 PluginRepositoryProvider.GitHub, TestAuthHandler.UserId, now));
             db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
                 Guid.NewGuid(), repositoryId, Version, now,
-                JsonSerializer.Serialize(new
-                {
-                    pluginTypeId = PluginTypeId,
-                    version = Version,
-                    displayName = "Hello World Plugin",
-                    dllAssetName = FixtureDllAssetName,
-                    sha256,
-                }),
+                HelloWorldManifest.Json(PluginTypeId, Version, sha256),
                 $"https://github.com/octocat/xreplica-rows/releases/download/v{Version}/{FixtureDllAssetName}",
                 sha256, isYanked: false, now));
             await db.SaveChangesAsync();

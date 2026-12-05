@@ -16,6 +16,7 @@ using Reeve.PluginAbstractions.Configuration;
 using Reeve.PluginAbstractions.Repairs;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Plugins.Declarations;
 using Reeve.PluginHost.Protocol.Session;
 using Xunit;
 
@@ -29,7 +30,7 @@ public sealed class PluginFlowsRoutingTests
     private static readonly IReadOnlyDictionary<string, object?> NoAnswers = new Dictionary<string, object?>();
 
     private readonly IPooledScopes scopes = Substitute.For<IPooledScopes>();
-    private readonly IPluginAssemblyPaths paths = Substitute.For<IPluginAssemblyPaths>();
+    private readonly PluginRegistry registry = PooledFactories.EmptyRegistry(TimeProvider.System);
     private readonly IPluginInstanceManager instances = Substitute.For<IPluginInstanceManager>();
 
     public PluginFlowsRoutingTests()
@@ -39,38 +40,47 @@ public sealed class PluginFlowsRoutingTests
     }
 
     private PluginFlows Build() => new(
-        new InProcessPluginFlows(
-            new PluginRegistry(
-                new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase),
-                new DiscoveryMatcherIndex([]),
-                timeProvider: TimeProvider.System,
-                bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()),
-            instances),
-        new PooledPluginFlows(scopes, instances, paths, TimeProvider.System, NullLogger<PooledPluginFlows>.Instance),
-        paths,
+        new InProcessPluginFlows(registry, instances),
+        new PooledPluginFlows(scopes, instances, registry, TimeProvider.System, NullLogger<PooledPluginFlows>.Instance),
+        registry,
         instances);
 
-    [Fact]
-    public async Task A_type_with_a_native_assembly_goes_to_the_pool_with_its_resolved_path()
+    private PooledPluginFactory RegisterPooled(string? version = "2.1.0")
     {
-        paths.Resolve(TypeId).Returns(new PluginAssemblyPathSelection.Resolved(InstalledPath, null, false));
+        var replicas = Substitute.For<IPoolReplicas>();
+        var declared = new PluginDeclaration(
+            PluginDeclarationSchema.Current,
+            new PluginFactoryDescriptor("Routed", "A routed type", PluginCategory.InputOutput, [], [], [], [], [], true),
+            new PluginPartsDescriptor([], [], []));
+        var factory = PooledFactories.FactoriesOver(replicas, new PoolCalls(() => replicas), new PooledBindings(), TimeProvider.System)
+            .Create(TypeId, version, InstalledPath, declared);
+        registry.TryRegister(factory, PluginFactoryOrigin.HotNativeInstall, version).Should().BeTrue();
+        return factory;
+    }
+
+    [Fact]
+    public async Task A_config_flow_of_a_pooled_type_runs_in_the_pool_from_the_registered_factory()
+    {
+        var registered = RegisterPooled();
         var subject = Guid.NewGuid();
 
         var start = () => Build().ConfigStartAsync(TypeId, Substitute.For<IPluginFactory>(), subject, CancellationToken.None);
 
         await start.Should().ThrowAsync<ReachedThePool>();
         await scopes.Received(1).OpenAsync(
-            Arg.Is<PooledScopeRequest>(request => request.PluginTypeId == TypeId && request.AssemblyPath == InstalledPath && request.SubjectId == subject),
+            Arg.Is<PooledScopeRequest>(request =>
+                request.PluginTypeId == TypeId && request.AssemblyPath == InstalledPath && request.SubjectId == subject
+                && request.Version == "2.1.0" && ReferenceEquals(request.Declared, registered.Declared)),
             Arg.Any<CancellationToken>());
-        paths.Received(1).Resolve(TypeId);
     }
 
     [Fact]
-    public async Task A_type_without_a_native_assembly_runs_in_process()
+    public async Task A_type_whose_factory_a_host_registered_runs_in_process()
     {
-        paths.Resolve(TypeId).Returns(new PluginAssemblyPathSelection.Missing(false));
         var factory = Substitute.For<IPluginFactory, IConfigFlowFactory>();
+        factory.PluginTypeId.Returns(TypeId);
         ((IConfigFlowFactory)factory).StartStep.Returns(ConfigFlowStep.InfoMessage("in-process", "In process"));
+        registry.TryRegister(factory, PluginFactoryOrigin.HotNativeInstall, "1.0.0").Should().BeTrue();
 
         var answer = await Build().ConfigStartAsync(TypeId, factory, Guid.NewGuid(), CancellationToken.None);
 
@@ -90,7 +100,6 @@ public sealed class PluginFlowsRoutingTests
         await plugin.StartAsync(CancellationToken.None);
         instances.GetPlugin(instanceId).Returns(plugin);
         instances.GetLoadedPlugin(instanceId).Returns(plugin);
-        paths.Resolve(TypeId).Returns(new PluginAssemblyPathSelection.Missing(false));
         var flows = Build();
 
         var submit = () => flows.ActionSubmitAsync(TypeId, "step", NoAnswers, ActionContext(instanceId), TimeSpan.FromSeconds(30), CancellationToken.None);
@@ -122,13 +131,12 @@ public sealed class PluginFlowsRoutingTests
         answer.Value!.Id.Should().Be("action-step");
         flows.Actions(instanceId).Should().ContainSingle().Which.ActionId.Should().Be("action");
         await scopes.DidNotReceiveWithAnyArgs().OpenAsync(default!, default);
-        paths.DidNotReceiveWithAnyArgs().Resolve(default!);
     }
 
     [Fact]
     public async Task A_repair_of_a_pooled_type_goes_to_the_pool_though_its_instance_is_not_running()
     {
-        paths.Resolve(TypeId).Returns(new PluginAssemblyPathSelection.Resolved(InstalledPath, null, false));
+        RegisterPooled();
         var instanceId = Guid.NewGuid();
 
         var start = () => Build().RepairStartAsync(instanceId, TypeId, "repair", CancellationToken.None);

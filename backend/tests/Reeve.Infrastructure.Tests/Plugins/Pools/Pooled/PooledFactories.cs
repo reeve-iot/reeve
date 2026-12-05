@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Reeve.PluginAbstractions;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -61,11 +62,30 @@ internal static class PooledFactories
             new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance));
 
     public static PooledPluginTypes TypesOver(
-        IPluginTypeDescriptorStore store,
         IPoolReplicas replicas,
         PoolCalls calls,
         PooledBindings bindings,
         TimeProvider timeProvider,
+        PluginRegistry? registry = null,
         PluginsOptions? options = null) =>
-        new(store, Hashes, FactoriesOver(replicas, calls, bindings, timeProvider, options), replicas, calls, timeProvider);
+        new(
+            registry ?? EmptyRegistry(timeProvider),
+            NativeCatalogues.Over(options ?? new PluginsOptions()),
+            FactoriesOver(replicas, calls, bindings, timeProvider, options));
+
+    public static PluginDeclaration MinimalDeclaration { get; } = new(
+        PluginDeclarationSchema.Current,
+        new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [], [], [], true),
+        new PluginPartsDescriptor([], [], []));
+
+    public static PooledScopeRequest ScopeRequest(
+        string pluginTypeId, string assemblyPath, Guid subjectId, IPluginHostServices host, string? version = null) =>
+        new(pluginTypeId, assemblyPath, subjectId, host, MinimalDeclaration, version);
+
+    public static PluginRegistry EmptyRegistry(TimeProvider timeProvider) =>
+        new(
+            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase),
+            new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
+            timeProvider,
+            new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
 }

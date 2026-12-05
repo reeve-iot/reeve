@@ -141,7 +141,7 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
             instanceRows: new TablePluginInstanceRowStore(serviceScopeFactory),
             timeProvider: TimeProvider.System, eligibility: new Reeve.Infrastructure.Cluster.ReplicaEligibility(), generationGuard: PermissivePluginGenerationGuard.Instance,
             assemblyPaths: _assemblyPaths,
-            pooledTypes: Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>());
+            pooledTypes: new Reeve.Tests.Shared.ScriptedPooledTypes((_, _) => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Selected(new RegistryFactory(), null)));
 
     }
 
@@ -195,20 +195,6 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
     }
 
     [Fact]
-    public async Task An_instance_whose_install_exports_no_factory_runs_the_registrys_and_reports_no_version()
-    {
-        Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
-        var install = Install("2.7.4", fixture: WithoutFactory);
-        Pin("2.7.4");
-        var manager = NewManager(registryFactory: new RegistryFactory());
-
-        await manager.StartInstanceAsync(_instanceId, default);
-
-        Running(manager).Should().Be((install, (string?)null),
-                "the registry's factory is whatever version it was registered at, not the install the path names");
-    }
-
-    [Fact]
     public async Task A_reload_to_a_new_pin_reports_the_new_version()
     {
         Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
@@ -238,23 +224,6 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
 
         Running(manager).Should().Be((current, "1.0.0"),
                 "the reload fell back to the loaded path, so the replica still runs 1.0.0 and must say so");
-    }
-
-    [Fact]
-    public async Task A_reload_whose_new_install_yields_no_factory_reports_no_version()
-    {
-        Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
-        Install("1.0.0");
-        var next = Install("2.0.0", fixture: WithoutFactory);
-        Pin("1.0.0");
-        var manager = NewManager(registryFactory: new RegistryFactory());
-        await manager.StartInstanceAsync(_instanceId, default);
-        Pin("2.0.0", minutesFromNow: 5);
-
-        await manager.ReloadPluginInstanceAsync(_instanceId, default);
-
-        Running(manager).Should().Be((next, (string?)null),
-                "the registry's factory now runs, so neither 2.0.0 nor the 1.0.0 it replaced may be claimed");
     }
 
     [Fact]

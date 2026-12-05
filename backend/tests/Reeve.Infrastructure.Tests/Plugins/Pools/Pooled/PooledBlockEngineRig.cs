@@ -100,6 +100,11 @@ internal sealed partial class PooledBlockEngineRig : IAsyncDisposable
 
     public PoolHostContainer Container { get; }
 
+    public PooledPluginFactory FixtureFactory() =>
+        Container.Services.GetRequiredService<PooledPluginFactories>().Create(
+            FixtureTypeId, null, FixturePath,
+            PluginDeclarations.Of(new PluginTypeDescriber().Describe(new DescribeTypeRequest(FixturePath, FixtureTypeId))));
+
     public IReadOnlyList<PooledPartsOwner> Owners { get; }
 
     public WorkflowBlockRegistry Registry { get; }
@@ -139,8 +144,7 @@ internal sealed partial class PooledBlockEngineRig : IAsyncDisposable
     private static async Task<PooledBlockEngineRig> StartAsync(bool live, TimeProvider? clock, (string TypeId, string AssemblyPath)[] owners)
     {
         var chosen = owners.Length == 0 ? [(FixtureTypeId, FixturePath)] : owners;
-        var store = Substitute.For<IPluginTypeDescriptorStore>();
-        var container = PoolHostContainer.Build(new PoolHostContainerOptions(store) { Clock = clock });
+        var container = PoolHostContainer.Build(new PoolHostContainerOptions() { Clock = clock });
         var rig = new PooledBlockEngineRig(
             container, [.. chosen.Select(owner => OwnerOf(owner.TypeId, owner.AssemblyPath, "1.0.0"))], live);
         try

@@ -14,7 +14,6 @@ using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Tests.Automations;
 using Reeve.PluginAbstractions;
-using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.Tests.Shared;
 
@@ -23,7 +22,6 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 public abstract class PooledManagerTestBase : PluginInstanceManagerExitTestCore
 {
     private const string FixtureName = "PluginForPool/PluginForPool";
-    private const string InProcessFixtureName = "PluginWithJsonState/PluginWithJsonState";
     private const string FixtureTypeId = "pool-fixture";
     private const string InstalledVersion = "1.0.0";
 
@@ -68,29 +66,6 @@ public abstract class PooledManagerTestBase : PluginInstanceManagerExitTestCore
         db.SaveChanges();
     }
 
-    protected void InstallInProcessFixture()
-    {
-        Install(InstalledVersion, InProcessFixtureName);
-        using var db = NewDb();
-        db.PluginInstallations.Add(new PluginInstallation(
-            Guid.NewGuid(), TypeId, InstalledVersion, Guid.NewGuid(), DateTimeOffset.UtcNow));
-        db.PluginInstances.Add(new PluginInstance(_instanceId, TypeId, "Instance", true, DateTimeOffset.UtcNow));
-        db.SaveChanges();
-    }
-
-    private protected static IPluginTypeDescriptorStore StoredFixtureDescriptor()
-    {
-        var described = new PluginTypeDescriber().Describe(
-            new DescribeTypeRequest(PoolFixtureAssemblies.PathOf("PluginForPool"), FixtureTypeId));
-        var withoutSecrets = described with
-        {
-            Factory = described.Factory! with { ConfigurationSchema = described.Factory!.ConfigurationSchema.Select(field => field with { Sensitive = false }).ToList() },
-        };
-        var store = Substitute.For<IPluginTypeDescriptorStore>();
-        store.FindAsync(Arg.Any<string>(), FixtureTypeId, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(withoutSecrets);
-        return store;
-    }
-
     protected void SetConfig(params (string Key, string Value)[] config)
     {
         var key = _instanceId.ToString("N");
@@ -118,7 +93,7 @@ public abstract class PooledManagerTestBase : PluginInstanceManagerExitTestCore
     protected void HostServicesAre(IPluginHostServices host) =>
         _hostServices.CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>()).Returns(host);
 
-    private ReeveDbContext NewDb() => new(new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(database).ConfigureWarnings(IgnoreTransactions).Options);
+    protected ReeveDbContext NewDb() => new(new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(database).ConfigureWarnings(IgnoreTransactions).Options);
 
     private static void IgnoreTransactions(WarningsConfigurationBuilder warnings) =>
         warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning);

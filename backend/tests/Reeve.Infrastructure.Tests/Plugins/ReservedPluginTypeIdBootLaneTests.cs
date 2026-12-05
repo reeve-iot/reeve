@@ -39,7 +39,7 @@ public sealed class ReservedPluginTypeIdBootLaneTests : IDisposable
         var registry = EmptyPluginRegistry();
         var logger = new RecordingLogger<NativeRegistrar>();
 
-        var outcome = await new NativeRegistrar(NewLoader(), registry, logger, new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), bootLedger: new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger(), blockRegistry: new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []), alertSubscribers: new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots()).RegisterFromDirectoryAsync(dir, null, CancellationToken.None);
+        var outcome = await new NativeRegistrar(Pools.Pooled.NativeCatalogues.Over(new PluginsOptions()), Pools.Pooled.NativeCatalogues.InertFactories(), registry, logger, new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), bootLedger: new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger(), blockRegistry: new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []), alertSubscribers: new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots()).RegisterFromDirectoryAsync(dir, null, CancellationToken.None);
 
         outcome.Registered.Should().BeFalse();
         outcome.DeclineReason.Should().Be(Reason);
@@ -53,7 +53,7 @@ public sealed class ReservedPluginTypeIdBootLaneTests : IDisposable
         WriteNativeManifest(dir, ReservedId);
         var logger = new RecordingLogger<NativeRegistrar>();
 
-        await new NativeRegistrar(NewLoader(), EmptyPluginRegistry(), logger, new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), bootLedger: new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger(), blockRegistry: new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []), alertSubscribers: new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots()).RegisterFromDirectoryAsync(dir, null, CancellationToken.None);
+        await new NativeRegistrar(Pools.Pooled.NativeCatalogues.Over(new PluginsOptions()), Pools.Pooled.NativeCatalogues.InertFactories(), EmptyPluginRegistry(), logger, new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), bootLedger: new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger(), blockRegistry: new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []), alertSubscribers: new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots()).RegisterFromDirectoryAsync(dir, null, CancellationToken.None);
 
         logger.Errors.Should().Contain(e =>
             e.Contains(dir, StringComparison.Ordinal)

@@ -68,10 +68,10 @@ public sealed class ReloadGuardBracketTests
         var plugin = new TrivialPlugin(log);
         var factory = new TrivialFactory(log);
         var running = (System.Collections.Concurrent.ConcurrentDictionary<Guid,
-            (IReevePlugin Plugin, InfrastructureDeviceEventSink EventSink, string PluginTypeId, PluginLoadContext? LoadContext,
+            (IReevePlugin Plugin, InfrastructureDeviceEventSink EventSink, string PluginTypeId,
                 string AssemblyPath, IPluginFactory Factory, IPluginHostServices HostServices, long Incarnation)>)
             typeof(PluginInstanceManager).GetField("runningPlugins", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(manager)!;
-        running[instanceId] = (plugin, null!, PluginTypeId, null, entryPath, factory, null!, 1);
+        running[instanceId] = (plugin, null!, PluginTypeId, entryPath, factory, null!, 1);
         runtimeRecords.SetFinal(instanceId, PluginTypeId, "1.0.0", InstanceStatus.Running);
 
         try

@@ -460,16 +460,6 @@ Code that needs a plugin's or a factory's optional interface asks `PluginCapabil
 `PluginCapabilities.Has<T>`. A cast fails for a proxy, which implements only the interfaces its pool reported and
 answers the others through `IPluginCapabilitySource`.
 
-### A type descriptor is derived data outside the change log
-
-`integration.plugin_type_descriptors` holds what a pool reported about a plugin assembly, keyed by the producing pool,
-type id, assembly hash and the build that stored it (its version and a hash of the sources of the protocol project and
-the projects it references, so a change to the wire gives a different build). A row is never read for another pool than
-the one that produced it. A row belongs to one build and replicas read only the rows of their own build, so builds of
-adjacent releases that run side by side never read each other's rows. A row can always be rebuilt by describing the
-assembly again, so it is not recorded in the change log. A replica that finds no row for its build describes the
-assembly through its own pool and stores the answer.
-
 ## Devices and canonical contracts
 
 ### The canonical vocabulary is closed and core-owned

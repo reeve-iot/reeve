@@ -4,5 +4,14 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 public interface IPooledPluginTypes
 {
-    Task<IPluginFactory> ResolveAsync(string pluginTypeId, string assemblyPath, CancellationToken cancellationToken);
+    PooledTypeSelection FactoryAt(string pluginTypeId, string assemblyPath);
+}
+
+public abstract record PooledTypeSelection
+{
+    private PooledTypeSelection() { }
+
+    public sealed record Selected(IPluginFactory Factory, string? Version) : PooledTypeSelection;
+
+    public sealed record Refused(string Code, string Problem) : PooledTypeSelection;
 }
