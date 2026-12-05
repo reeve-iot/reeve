@@ -8,7 +8,7 @@ public sealed class PlainPostgresFixture : IAsyncLifetime
 {
     private const string User = "plain";
     private const string Password = "plain";
-    private const string Image = "postgres:18-alpine";
+    private const string Image = "postgres:19-alpine";
 
     private readonly string containerName = $"reeve-plain-pg-{Guid.NewGuid():N}";
     private readonly string databaseName = $"workflow_only_{Guid.NewGuid():N}";

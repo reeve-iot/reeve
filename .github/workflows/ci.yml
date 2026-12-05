@@ -265,7 +265,7 @@ jobs:
           set -euo pipefail
           docker run -d --name plain-postgres-ci -p 127.0.0.2:5432:5432 \
             -e POSTGRES_USER -e POSTGRES_PASSWORD -e POSTGRES_DB \
-            postgres:18-alpine
+            postgres:19-alpine
           for _ in $(seq 1 90); do
             docker exec plain-postgres-ci pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" >/dev/null 2>&1 && exit 0
             sleep 1
