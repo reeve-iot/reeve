@@ -1659,18 +1659,16 @@ public sealed partial class PluginRepositoryService(
         }
         else if (remedy == Runtime.ActivationRemedy.ReplaceArtifact)
         {
-            var refused = outcome.Calls.First(call =>
-                call.Kind is Runtime.CallKind.Registration or Runtime.CallKind.Start or Runtime.CallKind.Reload
-                && call.Result is Runtime.CallResult.Failed { RepeatsOnBoot: true });
+            var refused = Runtime.ActivationRemedyFunction.RefusedCall(outcome)!;
             logger.LogWarning(
-                "Plugin install: native instance {InstanceId} had its {Step} refused ({Reason}); a restart repeats the refusal until the artifact changes.",
-                loggedInstance, refused.Kind.ToString().ToLowerInvariant(), reason);
+                "Plugin install: native instance {InstanceId} had its {Step} refused ({Reason}); the replica repeats the refusal until the artifact changes or the backend restarts.",
+                loggedInstance, refused.Kind.ToString().ToLowerInvariant(), LogValue.Safe(reason));
         }
         else if (remedy == Runtime.ActivationRemedy.None && outcome.Verdict == Runtime.ActivationVerdict.Failed)
         {
             logger.LogInformation(
                 "Plugin install: native plugin at {Version} is registered; instance {InstanceId} failed in that version's own code ({Reason}). Its health shows the fault, and the replica retries the start.",
-                targetVersion, loggedInstance, outcome.Reason);
+                targetVersion, loggedInstance, LogValue.Safe(outcome.Reason));
         }
         else if (remedy == Runtime.ActivationRemedy.Restart && outcome.Verdict == Runtime.ActivationVerdict.Succeeded)
         {

@@ -368,18 +368,19 @@ floor this backend is below, or *Rejected* when the replica refused the artifact
 artifact changes or the backend restarts. The refusals are a registration the next boot would repeat, the pool's
 verification of the build against its declaration, and the manifest's selection of the build, at a start or at a reload;
 a kept verification refusal is per process, and `plugin_failed` and `factory_failed` are among the judging codes, so a
-restart is not a promise. A refused reload leaves the old copy running. One classifier reads the activation both lanes
-build, so a WASM start that fails in a host step, a native start or reload that finds the pool lost
-(`pool_not_running`, `session_ended`) and a native version whose alert subscribers answered after restart all read
-*Requires restart*. The pool describes the
-workflow blocks, workflow triggers and alert subscribers of a native type and the backend registers them from the
-declaration, so an install reads *Requires restart* for none of them unless the alert subscribers' replacement failed.
-A start or reload that fails in the version's own code, in either lane, reads no outcome: it stays the
-instance's health, which the recovery sweep retries. A failure that carries no version, such as a lost pool, is not
-the version's own. A WASM call its caller cancels is a cancellation, decided from the
-call's token, because the runtime reports a cancel with the text its own timeout uses. The remedy is classified from the
-call results, not from the activation verdict: once the replica is stopping the verdict turns every non-ok result into
-an interruption, so a floor or a repeating refusal would read as a restart that could help.
+restart is not a promise. A reload that the judgement refuses before it stops the instance leaves the old copy running.
+When the judgement could not reach a pool, the old copy is stopped and the new copy's start meets the verdict: the
+answer is *Rejected* and no copy runs. One classifier reads the activation both lanes build, so a WASM start that fails
+in a host step, a native start or reload that finds the pool lost (`pool_not_running`, `session_ended`) and a native
+version whose alert subscribers answered after restart all read *Requires restart*. The pool describes the workflow
+blocks, workflow triggers and alert subscribers of a native type and the backend registers them from the declaration, so
+an install reads *Requires restart* for none of them unless the alert subscribers' replacement failed. A start or reload
+that fails in the version's own code, in either lane, reads no outcome: it stays the instance's health, which the
+recovery sweep retries. A failure that carries no version, such as a lost pool, is not the version's own. A WASM call
+its caller cancels is a cancellation, decided from the call's token, because the runtime reports a cancel with the text
+its own timeout uses. The remedy is classified from the call results, not from the activation verdict: once the replica
+is stopping the verdict turns every non-ok result into an interruption, so a floor or a repeating refusal would read as
+a restart that could help.
 
 At most one of `RequiresRestart`, `HostUpgradeReason` and `ArtifactRejectedReason` is set, on the install
 response and on the instance badge, so no surface reconciles a restart promise with a deterministic refusal.

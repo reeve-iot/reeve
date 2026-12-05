@@ -159,6 +159,63 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_verification_verdict_at_start_marks_the_failed_start_as_repeating_at_the_target_version()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        var plugin = Substitute.For<IReevePlugin>();
+        plugin.StartAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException(
+            PooledCallFailures.Verification(PluginCallCodes.DeclarationMismatch, "The plugin does not match its manifest.")));
+        var factory = Substitute.For<IPluginFactory>();
+        factory.PluginTypeId.Returns(FixtureTypeId);
+        factory.Create(Arg.Any<Guid>(), Arg.Any<IReadOnlyDictionary<string, string>>(), Arg.Any<IPluginHostServices>()).Returns(plugin);
+        var types = Substitute.For<IPooledPluginTypes>();
+        types.FactoryAt(FixtureTypeId, Arg.Any<string>()).Returns(new PooledTypeSelection.Selected(factory, "1.0.0"));
+        manager = NewManager(pooledTypes: types);
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
+
+        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
+        failed.RepeatsOnBoot.Should().BeTrue();
+        failed.Version.Should().Be("1.0.0");
+    }
+
+    [Fact]
+    public async Task A_type_selection_refusal_at_start_marks_the_failed_start_as_repeating_at_the_target_version()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        var types = Substitute.For<IPooledPluginTypes>();
+        types.FactoryAt(FixtureTypeId, Arg.Any<string>())
+            .Returns(new PooledTypeSelection.Refused("no_manifest_names_the_build", "No manifest names this build."));
+        manager = NewManager(pooledTypes: types);
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
+
+        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
+        failed.RepeatsOnBoot.Should().BeTrue();
+        failed.Version.Should().Be("1.0.0");
+    }
+
+    [Fact]
+    public async Task An_entry_refusal_at_start_marks_the_failed_start_as_repeating_at_the_target_version()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        File.WriteAllText(
+            Path.Combine(_root, "repo", "1.0.0", InstalledPluginManifest.FileName),
+            $$"""{"pluginTypeId":"{{FixtureTypeId}}","version":"1.0.0","dllAssetName":"A.dll","builds":[{"runtime":"net10.0","dllAssetName":"A.dll"}]}""");
+        manager = NewManager(pooledTypes: Substitute.For<IPooledPluginTypes>());
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
+
+        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
+        failed.Reason.Should().Be("invalid_manifest");
+        failed.RepeatsOnBoot.Should().BeTrue();
+        failed.Version.Should().Be("1.0.0");
+    }
+
+    [Fact]
     public async Task Under_RequireSignature_an_instance_start_whose_assembly_signature_is_rejected_faults_with_signature_rejected_and_sends_no_create()
     {
         InstallPoolFixture();
@@ -520,6 +577,30 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         rig.Calls.CountOf(LifecycleTargets.Dispose).Should().Be(1);
         probe.Lines().Count(line => line == "creating").Should().Be(2);
         rig.Bindings.InstancesBoundTo(rig.ReplicaId).Should().Equal(_instanceId);
+    }
+
+    [Fact]
+    public async Task A_reload_to_the_same_version_whose_disposal_of_the_old_copy_fails_carries_no_version_and_asks_for_a_restart()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        var plugin = Substitute.For<IReevePlugin>();
+        plugin.StartAsync(Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+        plugin.DisposeAsync().Returns(ValueTask.FromException(new InvalidOperationException("dispose broke")));
+        var factory = Substitute.For<IPluginFactory>();
+        factory.PluginTypeId.Returns(FixtureTypeId);
+        factory.Create(Arg.Any<Guid>(), Arg.Any<IReadOnlyDictionary<string, string>>(), Arg.Any<IPluginHostServices>()).Returns(plugin);
+        var types = Substitute.For<IPooledPluginTypes>();
+        types.FactoryAt(FixtureTypeId, Arg.Any<string>()).Returns(new PooledTypeSelection.Selected(factory, "1.0.0"));
+        manager = NewManager(pooledTypes: types);
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
+
+        var result = await manager.ReloadPluginInstanceWithResultAsync(_instanceId, CancellationToken.None);
+
+        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
+        failed.Version.Should().BeNull("a failed stop of the old copy is not the target version's own code");
+        var outcome = ActivationOutcome.Ran("1.0.0", [new ActivationCall(CallKind.Reload, new FaultSubject.Instance(_instanceId), failed)], hostFailure: null, stopping: false);
+        ActivationRemedyFunction.Classify(outcome, partsAfterRestart: null).Remedy.Should().Be(ActivationRemedy.Restart);
     }
 
     [Fact]

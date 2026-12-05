@@ -102,7 +102,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     }
 
     [Fact]
-    public async Task Reload_that_throws_marks_requires_restart()
+    public async Task Reload_after_the_pool_was_lost_marks_requires_restart()
     {
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager

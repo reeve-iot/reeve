@@ -423,8 +423,8 @@ These are not security boundaries, but an operator reading the figures they affe
   detection, and only a log line says so.
 - **A camera motion stretch is announced once per hour.** A stretch longer than the one-hour edge claim is
   announced again.
-- **"Registration refused" disappears on restart.** The badge lives in memory; the refusal persists, but boot
-  does not raise the badge again.
+- **A *Rejected* badge disappears on restart.** The badge lives in memory, and boot does not raise it again; the
+  instance's health shows the refusal when its start meets it.
 - **A config-flow end hook can be skipped.** If Redis fails while the flow's end claim is taken, the flow ends
   without calling the plugin's end hook, and nobody is told.
 - **Matter exposure defaults to native device types.** Controllers that do not know the newer device types see

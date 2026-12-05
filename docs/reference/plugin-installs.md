@@ -559,7 +559,9 @@ describes the assembly in the pool, which answers with a judging code such as `a
 refused with that code and text and recorded as the type's registration occurrence
 ([first-use verification](../architecture/plugins.md#the-pool-verifies-a-type-before-its-first-use)). When an update
 meets that refusal at the instance's reload or start, the install reads *Rejected* with the refusal's text and the
-running copy keeps serving; a restart repeats the refusal. A native or WASM start or reload that faults in the
+running copy keeps serving when the judgement refused the reload before it stopped the instance. When the judgement
+could not reach a pool, the old copy is stopped and the new copy's start meets the refusal: the install reads *Rejected*
+and no copy runs. A native or WASM start or reload that faults in the
 installed version's own code — or that the saved configuration blocks, lacking a field that version requires and gives
 no default for — writes no install marker at all: the instance's health reads *Faulted* with that reason, and the
 replica's recovery sweep re-attempts the start every `Plugins:InstanceSweepInterval`. A peer applying an install applied

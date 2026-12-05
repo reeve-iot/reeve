@@ -22,13 +22,9 @@ public static class ActivationRemedyFunction
             }
         }
 
-        foreach (var call in outcome.Calls)
+        if (RefusedCall(outcome) is { Result: CallResult.Failed rejected })
         {
-            if (call.Kind is CallKind.Registration or CallKind.Start or CallKind.Reload
-                && call.Result is CallResult.Failed { RepeatsOnBoot: true } rejected)
-            {
-                return (ActivationRemedy.ReplaceArtifact, rejected.Reason);
-            }
+            return (ActivationRemedy.ReplaceArtifact, rejected.Reason);
         }
 
         if (FailedOnlyInTheVersionsOwnStarts(outcome))
@@ -47,6 +43,20 @@ public static class ActivationRemedyFunction
         }
 
         return (ActivationRemedy.Restart, outcome.Reason ?? "the activation did not run");
+    }
+
+    public static ActivationCall? RefusedCall(ActivationOutcome outcome)
+    {
+        foreach (var call in outcome.Calls)
+        {
+            if (call.Kind is CallKind.Registration or CallKind.Start or CallKind.Reload
+                && call.Result is CallResult.Failed { RepeatsOnBoot: true })
+            {
+                return call;
+            }
+        }
+
+        return null;
     }
 
     private static bool FailedOnlyInTheVersionsOwnStarts(ActivationOutcome outcome)
