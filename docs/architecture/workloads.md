@@ -589,7 +589,8 @@ earlier profile is put back, unless consent changed again meanwhile.
 
 The roll records the new version on the grant and the installation, then reloads the fleet one replica at a
 time, peers first and the leader last. Once entered it cannot be rolled back. A replica whose registered parts of the
-type are behind the version (alert subscribers that answered after restart, blocks kept for live runs) reports
+type are behind the version (alert subscribers that answered after restart, or blocks a swap left at the earlier
+version) reports
 "loaded at V, needs a restart" and the roll counts it as done.
 
 Replica placement is on [cluster](cluster.md), the operator's actions on a halted roll in

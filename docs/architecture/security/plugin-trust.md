@@ -45,15 +45,14 @@ a signature requirement.
   in memory, which its own configuration reload swaps; the choice is fixed until the next restart and a managed list is
   not writable through the API.
 - The recorded signature verdicts of the installed plugins (the Verified badge and the update anomaly check) are
-  refreshed by one owned job, never by the request that wrote a key. A trust or revoke through the API wakes the job,
-  so the verdicts follow within seconds (at most 30 seconds when the wake is lost); a declared change is picked up
-  on the job's next 30-second check. Verification and an instance start do not wait for it: a revoke is in force at
-  once,
+  refreshed by one owned job, never by the request that wrote a key. A trust or revoke through the API wakes the job, so
+  the verdicts follow within seconds (at most 30 seconds when the wake is lost); a declared change is picked up on the
+  job's next 30-second check. Verification and an instance start do not wait for it: a revoke is in force at once,
   except for an instance start's kept verdict on another replica, which is dropped when the wake arrives. An instance
   start under `Plugins:RequireSignature` keeps its signature verdict per entry file, and every replica drops those
-  verdicts on the same wake (and on a managed list's reload, which is local to each replica), so the next start after
-  a revoke or a trust is judged again. The cluster-bus wake is best effort: a replica that misses it keeps those
-  verdicts until the entry file changes or the replica restarts.
+  verdicts on the same wake (and on a managed list's reload, which is local to each replica), so the next start after a
+  revoke or a trust is judged again. The cluster-bus wake is best effort: a replica that misses it keeps those verdicts
+  until the entry file changes or the replica restarts.
 - A repository with no key at all yields "unsigned", never "verified".
 - A key a publisher's index advertises is only a proposal: whoever can replace the index could replace the
   key, so only an operator trusts or pins one. A proposed key rotation waits for the operator rather than
@@ -154,8 +153,7 @@ bind-mounts the host's root filesystem. That is root on the host, not a narrower
 
 **Who holds it.** Everything that runs in the backend process or in a pool process, its child: the host itself, every
 native plugin (see [the two lanes](#the-two-lanes)) and every workflow script. A native plugin needs no permission to
-reach
-the socket; it opens the same file the provider does. A remote-code-execution bug in the backend, or in any
+reach the socket; it opens the same file the provider does. A remote-code-execution bug in the backend, or in any
 library it loads, is root on the host too.
 
 **A read-only mount restricts nothing.** `:ro` on the socket's bind mount stops the container from replacing

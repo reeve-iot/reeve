@@ -970,9 +970,10 @@ answers of the prior steps by step id, and for a config flow the OAuth result an
 services are the scope's and never the running instance's own: the grant the backend built the scope with decides which
 facades a step has. An action step's flow object still belongs to the running instance, so what the plugin keeps in that
 object, it can reach with its own references. An answer value reaches the plugin as a `string` for a JSON string, as
-null for JSON null and as a `JsonElement` of its own, which does not depend on the request buffer, for anything else. In
-the backend a plain answer from the browser arrives as a `JsonElement` and only a decrypted secret or a client value as
-a `string`, so a plugin accepts either shape for a text answer, as the [plugin authoring
+null for JSON null and as a `JsonElement` of its own, which does not depend on the request buffer, for anything else. A
+plain
+answer from the browser is a JSON value and only a decrypted secret or a client value is a `string`, so a plugin accepts
+either shape for a text answer, as the [plugin authoring
 guide](../development/plugin-authoring.md) allows. The keys of the answers, those of a prior step included, are compared
 without regard to case (the step ids are not). A step's results cross as JSON: the values of
 a `Finish` configuration go through `PluginValues`, and a value it cannot write fails the call with `value_not_carried`,
@@ -998,8 +999,8 @@ only:
   `host.oauth.refresh-context.set` and `.clear` refuse a Type binding `facade_not_granted`.
 
 Every other facade the grant names works for a scope as it does for an instance: the backend answers it from the host
-services the scope was bound with, so the grant, the device type scope and the audit hold as for a plugin in the
-backend.
+services the scope was bound with, so the grant, the device type scope and the audit hold for the scope's
+services.
 
 `IPluginAssemblyPaths` gives the assembly of a plugin type through the lookup an instance start uses: the pinned
 installed version, else the newest. It answers `Resolved`, `Refused` or `Missing` and never guesses. `IPooledScopes`
@@ -1265,9 +1266,9 @@ execution (`plugin.block.execute`): it carries no deadline of its own, because t
 engine, which every leaf node has and which is at most a day, cancels the call's token. At a call's deadline, or when
 its caller cancels it, the backend goes on and the pool stops waiting for the plugin's member, but the member keeps
 running unless it honours its token. A member that ignores its token therefore runs on in the pool and can run
-concurrently with the next call of the same contract, so the order and the non-concurrency the backend gives a plugin in
-process, such as the frames of one adapter session one after the other, hold in a pool only for a plugin that honours
-its token.
+concurrently with the next call of the same contract, so the order and the non-concurrency the backend gives a plugin,
+such
+as the frames of one adapter session one after the other, hold only for a plugin that honours its token.
 
 The deadlines that both sides must agree on live in `PoolDeadlines` of the protocol library, and each side reads them
 from there: the 30 s call deadline, the 2 s health deadline, the 20 s scope close wait, the 25 s teardown clock, and the
@@ -1348,8 +1349,8 @@ declares one of its instruments. A round that is split reports the completions f
 holds the disposed and the new instruments together beyond its limits. The stream belongs to the session, not to an
 instance: an instance's disposal ends nothing of it, and a meter is completed when the plugin disposes it or when the
 session ends. The backend keeps a mirror per pool replica, a set of `Meter` objects of the same names, versions, tags,
-instruments, units and descriptions, so the exporters read them as they read a meter of a plugin that runs in the
-backend; the mirror is disposed with the session. It validates a whole report before it applies any of it: an identifier
+instruments, units and descriptions, so the exporters read them like any other meter; the mirror is disposed with the
+session. It validates a whole report before it applies any of it: an identifier
 that is not positive or is declared twice, a meter outside the namespace, a name, tag or instrument over a limit, a
 point on an observable instrument or an observation on another, a negative counter value, a value that is not finite or,
 for a whole-number instrument, not a whole number within 2^53, a bucket boundary that is not finite, boundaries that are
@@ -1469,8 +1470,7 @@ as a generic argument such as `List<IRemovedFacade>`. A plugin that uses such ty
 a release built for this host.", the types sorted and each named once. A nested type of a host type that exists is not
 seen: the runtime resolves it at first use and its own text names it, so the describe of such a plugin succeeds. The
 `reeve-plugindev validate` runs the same check before a build is installed. The pool checks host types each time it
-describes an assembly.
-An assembly that cannot be read is answered `assembly_not_loadable` with its file name.
+describes an assembly. An assembly that cannot be read is answered `assembly_not_loadable` with its file name.
 
 ### The manifest holds the declaration of a native plugin's code
 
@@ -1838,7 +1838,7 @@ owner, and both calls end after 10 s (`PooledCameraReads.Bound`), which the call
 | `plugin.camera.media-origin` | the instance id and the source id | the origin, or none | 10 s |
 | `plugin.camera.plane-ingest` | the instance id and the source id | the ingest, or none | 10 s |
 
-In process neither read has a bound. The origin is read for every snapshot and stream request, and a waiting read holds
+The origin is read for every snapshot and stream request, and a waiting read holds
 one of the instance's sixteen places, which its commands share, so a pooled read that the plugin does not answer fails
 with a `TimeoutException` after 10 s. The callers keep their own handling: the origin resolver and the plane paths log
 the failure at warning level and answer as for a camera that declares nothing, so a viewer's snapshot or stream request
@@ -1937,7 +1937,7 @@ snapshot is one call. A failure is thrown to the sink, which drops the frame and
 and the session stays open: the gateway's bound on a stalled dispatch closes a session only when one envelope's dispatch
 outlasts it, as a snapshot whose frames each wait their 30 s can. A frame that does not fit one pool frame once JSON
 has escaped it (a payload of quotation marks grows sixfold) is refused with `request_too_large`, which is such a
-failure: the frame is dropped and logged. In process neither call has a bound. With the instance's binding ended the
+failure: the frame is dropped and logged. With the instance's binding ended the
 proxies fail with the pool-not-running failure without a call. The proxies never log, print or put into an error a
 message or a payload: the request records print the instance id, the data kind and the payload's length.
 
@@ -2366,8 +2366,8 @@ plugin's `StartAsync` returned, and keeps no arm. An arm that finishes starting 
 `plugin.trigger.stop` cancels the lifetime and calls the trigger's `StopAsync` once; a second stop awaits the first and
 calls nothing, and a binding without an arm answers success. A scope close runs `StopAsync` before `DisposeAsync` on a
 trigger that was not stopped and runs `DisposeAsync` alone on one that was. A failure of one step is logged through the
-scope's logger and does not skip the next. A trigger whose `StopAsync` never returns holds its scope's close, as in
-process. The lifetime is cancelled before `StopAsync` is called, its callbacks run on the thread pool, and the close
+scope's logger and does not skip the next. A trigger whose `StopAsync` never returns holds its scope's close. The
+lifetime is cancelled before `StopAsync` is called, its callbacks run on the thread pool, and the close
 awaits them before it disposes the source, so a trigger waiting on its lifetime is woken at a close.
 
 The fire callback is what the plugin calls through `TriggerContext.FireAsync`, from any thread and from the moment the
@@ -2493,7 +2493,7 @@ An armed trigger holds one type scope of its plugin type, opened with the owner'
 the scope's subject (the `__triggerId` of the configuration the lane passes). The scope's host services hold a logger
 only, with the category `WorkflowTrigger.<plugin type id>`: no facade and no egress gate, and every other member answers
 as the host services of a WASM trigger do, with a message that names a workflow trigger. A client the trigger builds
-itself reaches the network from the pool process, as it does from the backend. The plugin records the arm (the
+itself reaches the network from the pool process, as the backend does. The plugin records the arm (the
 binding and the lane's `TriggerContext`) before it sends anything, because a trigger may fire before its arm call
 returns, and then sends `plugin.trigger.arm` with the decrypted configuration, the owner's user id, the owner
 `PoolOwners.Type` and a deadline of 30 s. A failed or cancelled arm call removes the record and starts the close of the

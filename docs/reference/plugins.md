@@ -73,8 +73,7 @@ refuses it (`preflight_assembly_missing`), so a plugin built against a newer SDK
 also refuses a plugin that uses a type of a shared assembly the host does not provide, such as a contract a later
 release removed (`preflight_host_type_missing`, naming each type); a pool runs the type check when it describes the
 build. A manifest's `minBackendVersion` states the lowest host the plugin accepts, and the host refuses to install or
-load it on
-an older one; see [version compatibility](plugin-distribution.md#version-compatibility).
+load it on an older one; see [version compatibility](plugin-distribution.md#version-compatibility).
 
 ## Lifecycle
 
@@ -597,25 +596,24 @@ change; it re-hashes a file only when its length or timestamp moved, plus a full
 an in-place replacement that kept both. It never auto-reloads. Auto-reload is unsafe mid-copy of
 a multi-file update and surprising, so reload is always operator-approved.
 
-A reload judges its target before it stops the running instance, in the order a start judges it: the
-version floor of the target version, the manifest's selection of the build, and the pool's verification of the build
-against the manifest's declaration. Under `Repositories:CompatibilityEnforcement = Enforce` a floor above the host
-refuses the reload with a reason that starts with `incompatible_host_version`; under `Warn` the reload runs, as a start
-does. A manifest that is missing, one that declares no factory or one whose signature is refused refuses the reload
-with the reason the selection gives. The verification asks the default pool to describe the build and refuses a
-declaration that differs from it (`declaration_mismatch`), a build the pool cannot load (`assembly_not_loadable`) and
-the other refusals a start's verification gives; it creates nothing in the pool. A verification that cannot reach the
-pool (the pool is not running, a deadline passes) is not a verdict: the reload goes on and the start verifies again. A
-refused reload fails at the target version naming the refusal, the running instance keeps running, is not marked
-faulted and keeps answering, and the request answers 409 with the refusal's reason. A verification refusal is
-recorded once on the type and in the `plugin.load.rejected` audit entry, and once on the instance; a floor refusal is
-audited `plugin.compatibility.blocked` (`plugin.compatibility.warned` under `Warn`). A factory a host registers
-itself and a WebAssembly type are reloaded without the verification. Metadata checks that need no running pool (the
-manifest's capabilities against the code, the type id against the manifest) are `reeve-plugindev validate`'s; the host
-refuses a type id mismatch when the instance starts. The hash is tracked per assembly path, not per
-instance, and is never persisted: one artifact backs many instances. Every device owned by the
-reloading instance is offline from stop until restart; the confirmation lists those devices and
-requires an explicit acknowledgement.
+A reload judges its target before it stops the running instance, in the order a start judges it: the version floor of
+the target version, the manifest's selection of the build, and the pool's verification of the build against the
+manifest's declaration. Under `Repositories:CompatibilityEnforcement = Enforce` a floor above the host refuses the
+reload with a reason that starts with `incompatible_host_version`; under `Warn` the reload runs, as a start does. A
+manifest that is missing, one that declares no factory or one whose signature is refused refuses the reload with the
+reason the selection gives. The verification asks the default pool to describe the build and refuses a declaration that
+differs from it (`declaration_mismatch`), a build the pool cannot load (`assembly_not_loadable`) and the other refusals
+a start's verification gives; it creates nothing in the pool. A verification that cannot reach the pool (the pool is not
+running, a deadline passes) is not a verdict: the reload goes on and the start verifies again. A refused reload fails at
+the target version naming the refusal, the running instance keeps running, is not marked faulted and keeps answering,
+and the request answers 409 with the refusal's reason. A verification refusal is recorded once on the type and in the
+`plugin.load.rejected` audit entry, and once on the instance; a floor refusal is audited `plugin.compatibility.blocked`
+(`plugin.compatibility.warned` under `Warn`). A factory a host registers itself and a WebAssembly type are reloaded
+without the verification. Metadata checks that need no running pool (the manifest's capabilities against the code, the
+type id against the manifest) are `reeve-plugindev validate`'s; the host refuses a type id mismatch when the instance
+starts. The hash is tracked per assembly path, not per instance, and is never persisted: one artifact backs many
+instances. Every device owned by the reloading instance is offline from stop until restart; the confirmation lists those
+devices and requires an explicit acknowledgement.
 
 A reload is an operation on the instance's lane. It queues behind the pending operations, so it runs against
 whatever those left. It ends `Gone` when the instance is not running, and `Cancelled` when a restart or a stop took

@@ -480,8 +480,7 @@ Integrations are plugins. The pages [Plugins](plugins.md), [Plugin distribution]
 ### Two lanes, one pipeline
 
 A plugin uses one of two loaders: native (a .NET assembly in its own load context in a pool process) or WebAssembly (a
-capability
-sandbox). Both share one manifest, one permission and consent model and one install pipeline. What each lane
+capability sandbox). Both share one manifest, one permission and consent model and one install pipeline. What each lane
 guarantees is in [plugin trust](../architecture/security/plugin-trust.md).
 
 A plugin ships no frontend code. It declares a configuration schema and server-driven views, which the web
@@ -1267,7 +1266,13 @@ Observability is exported, never bundled: a Prometheus scrape endpoint (optional
 
 ### Trusted certificate authorities
 
-The operator can add CA certificates as a PEM bundle in `Tls__TrustedCaCertificates` (chart `tls.trustedCaCertificates`). A block that does not parse, or a bundle over 64 KiB after normalisation, stops startup with an error naming the setting. The host trusts the list after the system roots for its own outbound TLS: HTTP clients, secret providers, MQTT connections, and the access it gives in-process plugins. A host name mismatch is never accepted. Database, Redis, Kubernetes, Docker and Loki connections keep their own trust settings. A workload gets the list only if its manifest declares the bootstrap key `trustedCaCertificates`. Changing the list takes a host restart. See [TLS trust](../operations/configuration.md#tls-trust).
+The operator can add CA certificates as a PEM bundle in `Tls__TrustedCaCertificates` (chart
+`tls.trustedCaCertificates`). A block that does not parse, or a bundle over 64 KiB after normalisation, stops startup
+with an error naming the setting. The host trusts the list after the system roots for its own outbound TLS: HTTP
+clients, secret providers, and the access it gives plugins. A host name mismatch is never accepted. Database, Redis,
+Kubernetes, Docker and Loki connections keep their own trust settings. A workload gets the list only if its manifest
+declares the bootstrap key `trustedCaCertificates`. Changing the list takes a host restart. See [TLS
+trust](../operations/configuration.md#tls-trust).
 
 ### Egress and certificate alerts
 

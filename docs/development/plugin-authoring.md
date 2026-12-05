@@ -503,8 +503,8 @@ your storage.
 
 What a plugin notices in a pool:
 
-- **Static state.** Statics are shared with the other plugins of the pool, never with the backend. A static field of
-  your assembly is not the backend's, and a static of the framework is the pool process's.
+- **Static state.** Never shared with the backend. The framework's statics are the pool process's, shared with the other
+  plugins of the pool; a static field of your own assembly is per load context.
 - **Working directory.** The working directory is the pool host's, so a relative path resolves there and not where the
   backend runs. Use a path the host services or your configuration give you.
 - **Environment.** The pool process sees only the environment variables of
@@ -690,7 +690,7 @@ The triggers of a native plugin run in the pool: the backend registers their typ
   cancelled before `StopAsync` is called.
 - Your `ILogger` is the only host service of the scope: there is no facade, no egress gate and no other capability, as
   in a WASM trigger, and its category is `WorkflowTrigger.<plugin type id>`. A client your trigger builds itself reaches
-  the network from the pool process, as it does from the backend.
+  the network from the pool process, as the backend does.
 - The runner gives your `StartAsync` its usual 5 s, and they also cover the opening of your scope, so the
   first arm of your type on a new pool process, which verifies your assembly there and loads it, can run out of them and
   is tried again at the next pass. With no pool running the arm fails at once, and a pool that restarts has each of its

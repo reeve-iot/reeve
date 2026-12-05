@@ -15,12 +15,10 @@ sidecar runs in a pool process like every native plugin.
 The rule is [Hardware-bound integrations run beside the backend](constraints.md#hardware-bound-integrations-run-beside-the-backend);
 how a sidecar is declared, consented to and updated is in [workloads.md](workloads.md).
 
-Protocol integrations live in their own repositories and release independently: the inbound Matter
-controller, Bluetooth, the discovery host, and the lightweight plugins that need no sidecar. **A change to the plugin
-SDK is
-therefore a cross-repository contract change, and a protocol claim is verified in the owning
-repository.** Only the Matter bridge sidecar, the shared session protocol and the BLE decoding library
-live in this repository.
+Protocol integrations live in their own repositories and release independently: the inbound Matter controller,
+Bluetooth, the discovery host, and the lightweight plugins that need no sidecar. **A change to the plugin SDK is
+therefore a cross-repository contract change, and a protocol claim is verified in the owning repository.** Only the
+Matter bridge sidecar, the shared session protocol and the BLE decoding library live in this repository.
 
 ## The session plane
 

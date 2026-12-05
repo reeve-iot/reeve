@@ -41,6 +41,7 @@ The first command restores the tools of the project. The project pins `Reeve.Plu
 
 Plugins are trusted code that shares its process with the other plugins of its pool, not sandboxed. The backend judges a
 reload's target (the version floor, the manifest's selection and the pool's verification of the build) before it stops
-the running instance. A refused reload answers 409 with the refusal's reason and the instance keeps running, but
+the running instance. A refused reload answers 409 with the refusal's reason, the instance keeps running and its
+occurrence carries the refusal's code, but
 anything that passes runs with the full privileges of the pool process, a child of the backend. See the [contribution
 kit](https://github.com/reeve-iot/reeve/blob/main/docs/development/plugin-contribution-kit.md).

@@ -403,8 +403,7 @@ A `host.*` endpoint that serves a gated facade gets the facade from the host ser
 `TryGet<T>()` and calls it. It never builds a facade, a store or a scope of its own, so the grant, the device type
 scope, the ownership checks and the audit of a pooled plugin are the ones of the host services bound to the binding, and
 a facade the host services do not hold is refused `facade_not_granted`. The pool performs no authorization or ownership
-check of its own:
-a stub turns a call into a request and the answer back into the SDK's result.
+check of its own: a stub turns a call into a request and the answer back into the SDK's result.
 
 ### A facade failure crosses as a code and named values
 

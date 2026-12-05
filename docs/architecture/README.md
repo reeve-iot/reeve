@@ -120,14 +120,12 @@ priority (the lowest priority number, ties broken by source id), whichever sourc
 
 ### Where plugins attach
 
-A plugin is a driver plus whatever it chooses to contribute: devices, trigger types, workflow blocks,
-discovery matchers, configuration flows and server-driven views. It is installed from an OCI registry behind
-the publisher index, verified by content, and run either as a .NET assembly in a collectible load context
-of a pool process or as a WebAssembly module. What it can reach is a set of capabilities keyed by the permission codes
-the
-operator granted, and an ungranted capability is absent. A plugin contributes no code to either client.
-Detail:
-[plugins](plugins.md), [plugin trust](security/plugin-trust.md).
+A plugin is a driver plus whatever it chooses to contribute: devices, trigger types, workflow blocks, discovery
+matchers, configuration flows and server-driven views. It is installed from an OCI registry behind the publisher index,
+verified by content, and run either as a .NET assembly in a collectible load context of a pool process or as a
+WebAssembly module. What it can reach is a set of capabilities keyed by the permission codes the operator granted, and
+an ungranted capability is absent. A plugin contributes no code to either client. Detail: [plugins](plugins.md), [plugin
+trust](security/plugin-trust.md).
 
 ### Where workloads attach
 

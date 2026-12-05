@@ -217,10 +217,9 @@ so a stale plugin never answers an event the new configuration ignores. Editing 
 rebuilds nothing, and the next run on any replica uses the new values, including one already queued. A changed plugin
 grant re-arms an armed WASM trigger.
 
-Each trigger's `StartAsync` gets 5 s. A start that throws or times out writes an in-memory failed-to-arm record
-(reason `TimedOut`, or `Faulted` with the exception message, and the UTC time), cleared when the trigger arms. An
-abandoned start is never armed and cannot fire an automation. A start that never finishes leaves a built-in or WASM
-trigger
+Each trigger's `StartAsync` gets 5 s. A start that throws or times out writes an in-memory failed-to-arm record (reason
+`TimedOut`, or `Faulted` with the exception message, and the UTC time), cleared when the trigger arms. An abandoned
+start is never armed and cannot fire an automation. A start that never finishes leaves a built-in or WASM trigger
 unarmed until the process restarts, and System status shows `automation.trigger_unarmed` (see [Traps](#traps)).
 
 A trigger of a plugin that runs in a pool is armed again after its pool restarted. The restart ends the trigger's scope
