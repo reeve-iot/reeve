@@ -229,6 +229,77 @@ public sealed class WorkloadObservationCatchUpTests
             "the plugin was handed the checkpoint, so it holds nothing after it");
     }
 
+    [Fact]
+    public async Task A_catch_up_is_not_complete_while_a_restore_in_its_closing_poll_holds_the_applied_position_below_the_cursor()
+    {
+        await using var rig = new Rig();
+        await rig.StartAsync();
+        rig.Consumer.FailAt(FirstSession, 3);
+        rig.Script.Add(rig.Data(FirstSession, 2), rig.Data(FirstSession, 3), rig.Data(FirstSession, 4), rig.Data(FirstSession, 5));
+        await rig.PollAsync();
+        await rig.Consumer.EndedAsync(FirstSession, 5);
+        await Spin.UntilAsync(() => rig.Reader.Applied == new ObservationPosition(FirstSession, 5), because: "the plugin's deliveries ended");
+        rig.CheckpointAt(FirstSession, 3, new StreamId(22, 0));
+
+        var caught = await rig.DriveAsync(rig.CatchUp());
+
+        if (caught.Complete)
+            rig.Reader.Applied.Should().Be(new ObservationPosition(FirstSession, 5),
+                "the answer vouches for the frames up to the cursor, and the restore took the plugin back to the checkpoint");
+        caught.Availability.Should().Be(ObservationAvailability.Replicated);
+        caught.Complete.Should().BeTrue("the frames after the checkpoint were read again and applied");
+        rig.Reader.Applied.Should().Be(new ObservationPosition(FirstSession, 5));
+        rig.Consumer.Finished.Should().EndWith([(FirstSession, 4L), (FirstSession, 5L)]);
+    }
+
+    [Fact]
+    public async Task A_catch_up_is_not_complete_while_a_restore_in_a_round_after_its_closing_poll_holds_the_position_below_the_cursor()
+    {
+        await using var rig = new Rig();
+        await rig.StartAsync();
+        rig.Consumer.FailAt(FirstSession, 3);
+        rig.Script.Add(rig.Data(FirstSession, 2), rig.Data(FirstSession, 3), rig.Data(FirstSession, 4), rig.Data(FirstSession, 5));
+        await rig.PollAsync();
+        await rig.Consumer.EndedAsync(FirstSession, 5);
+        await Spin.UntilAsync(() => rig.Reader.Applied == new ObservationPosition(FirstSession, 5), because: "the plugin's deliveries ended");
+        rig.RestoreInARoundAfterTheNextPoll(FirstSession, 3, new StreamId(22, 0));
+
+        var caught = await rig.DriveAsync(rig.CatchUp());
+
+        if (caught.Complete)
+            rig.Reader.Applied.Should().Be(new ObservationPosition(FirstSession, 5),
+                "the round after the closing poll restored the checkpoint and took the plugin back to it");
+        caught.Complete.Should().BeTrue("the frames after the checkpoint were read again and applied");
+        rig.Reader.Applied.Should().Be(new ObservationPosition(FirstSession, 5));
+        rig.Consumer.Finished.Should().EndWith([(FirstSession, 4L), (FirstSession, 5L)]);
+    }
+
+    [Fact]
+    public async Task A_catch_up_whose_cursor_cannot_be_read_is_not_complete()
+    {
+        await using var rig = new Rig();
+        await rig.StartAsync();
+        rig.CursorReadFails();
+
+        var caught = await rig.CatchUp().GuardedAsync("the catch-up to answer");
+
+        caught.Availability.Should().Be(ObservationAvailability.Replicated);
+        caught.Complete.Should().BeFalse("the catch-up could not read the cursor it was to reach");
+    }
+
+    [Fact]
+    public async Task A_catch_up_with_no_cursor_to_read_is_not_complete()
+    {
+        await using var rig = new Rig();
+        await rig.StartAsync();
+        rig.CursorIsMissing();
+
+        var caught = await rig.CatchUp().GuardedAsync("the catch-up to answer");
+
+        caught.Availability.Should().Be(ObservationAvailability.Replicated);
+        caught.Complete.Should().BeFalse("the owner has no cursor the catch-up could reach");
+    }
+
     private sealed class Rig : IAsyncDisposable
     {
         private readonly ObservationMetrics _metrics = ObservationTestTelemetry.Metrics();
@@ -236,6 +307,7 @@ public sealed class WorkloadObservationCatchUpTests
         private (Guid Session, long Q, StreamId ResumeId) _checkpoint = (FirstSession, 1, new StreamId(10, 0));
         private long _next = 20;
         private int _looks;
+        private CursorMode _cursorMode;
 
         public Rig()
         {
@@ -265,9 +337,13 @@ public sealed class WorkloadObservationCatchUpTests
             Script = new EntryScript();
             Views = new ScriptedReaders(this);
             var store = Substitute.For<IObservationViewStore>();
-            store.ReadCursorsAsync(Arg.Any<IReadOnlyList<Guid>>(), Arg.Any<CancellationToken>()).Returns(_ =>
-                Task.FromResult(new ObservationCursorBatch(
-                    new Dictionary<Guid, ObservationCursor?> { [Instance] = Cursor() }, RedisTime)));
+            store.ReadCursorsAsync(Arg.Any<IReadOnlyList<Guid>>(), Arg.Any<CancellationToken>()).Returns(_ => _cursorMode switch
+            {
+                CursorMode.Fails => Task.FromException<ObservationCursorBatch>(new InvalidOperationException("Redis is gone.")),
+                CursorMode.Missing => Task.FromResult(new ObservationCursorBatch(new Dictionary<Guid, ObservationCursor?>(), RedisTime)),
+                _ => Task.FromResult(new ObservationCursorBatch(
+                    new Dictionary<Guid, ObservationCursor?> { [Instance] = Cursor() }, RedisTime)),
+            });
             var repository = Substitute.For<IWorkloadInstanceRepository>();
             repository.ListByPluginInstanceAsync(Plugin, Arg.Any<CancellationToken>()).Returns(
                 Task.FromResult<IReadOnlyList<WorkloadInstance>>(
@@ -313,6 +389,17 @@ public sealed class WorkloadObservationCatchUpTests
         {
             lock (_checkpointLock) _checkpoint = (session, q, resumeId);
         }
+
+        public void CursorReadFails() => _cursorMode = CursorMode.Fails;
+
+        public void CursorIsMissing() => _cursorMode = CursorMode.Missing;
+
+        public void RestoreInARoundAfterTheNextPoll(Guid session, long q, StreamId resumeId) =>
+            Scripted.RestoreInARoundAfterTheNextPoll(() =>
+            {
+                CheckpointAt(session, q, resumeId);
+                Reader.ReportOwnerHole();
+            });
 
         public Task ArmPollSignal() => Scripted.ArmPollSignal();
 
@@ -394,14 +481,24 @@ public sealed class WorkloadObservationCatchUpTests
             return multiplexer;
         }
 
+        private enum CursorMode
+        {
+            Readable,
+            Fails,
+            Missing,
+        }
+
         private sealed class ScriptedReaders(Rig rig) : IObservationReaderViews
         {
+            private Action? _beforeRound;
             private readonly SemaphoreSlim _polling = new(1, 1);
             private TaskCompletionSource _requested = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
             public ObservationReaderView? Find(Guid instanceId) =>
                 new(rig.Reader.Status, rig.Reader.CurrentSession, rig.Reader.LastQ, rig.Reader.Applied,
                     rig.Reader.ObserverHolePending);
+
+            public void RestoreInARoundAfterTheNextPoll(Action beforeRound) => Volatile.Write(ref _beforeRound, beforeRound);
 
             public Task ArmPollSignal()
             {
@@ -417,6 +514,12 @@ public sealed class WorkloadObservationCatchUpTests
                 {
                     var request = await rig.Reader.PrepareAsync(rig.Cursor(), RedisTime, 1, 100, ct);
                     await ApplyAsync(request, ct);
+                    if (Interlocked.Exchange(ref _beforeRound, null) is { } beforeRound)
+                    {
+                        beforeRound();
+                        await ApplyAsync(await rig.Reader.PrepareAsync(rig.Cursor(), RedisTime, 1, 100, ct), ct);
+                    }
+
                     return true;
                 }
                 finally

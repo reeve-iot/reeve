@@ -133,25 +133,30 @@ internal sealed class WorkloadObservationView(
             if (!await OwnsAsync(instanceId, ct).ConfigureAwait(false)) return Nothing;
             freshness = await SnapshotAsync(instanceId, ct).ConfigureAwait(false);
             if (freshness.Availability != ObservationAvailability.Replicated) return freshness;
-            if (services.Readers().Find(instanceId) is null) return freshness;
+            if (services.Readers().Find(instanceId) is null) return NotReached(freshness);
 
             var batch = await services.Store.ReadCursorsAsync([instanceId], ct).ConfigureAwait(false);
-            if (batch.Cursors.GetValueOrDefault(instanceId) is not { } cursor) return freshness;
+            if (batch.Cursors.GetValueOrDefault(instanceId) is not { } cursor) return NotReached(freshness);
             var behind = Behind(batch.RedisTime, cursor.HighWaterAt);
             var paused = IsPaused(cursor);
             freshness = freshness with { BehindOwner = behind, OwnerPaused = paused };
             if (paused) return freshness;
 
             var reached = await WaitAsync(instanceId, cursor, timeout, ct).ConfigureAwait(false);
-            var caught = await SnapshotAsync(instanceId, ct).ConfigureAwait(false);
+            var (caught, reader) = await ObserveAsync(instanceId, ct).ConfigureAwait(false);
             return caught.Availability == ObservationAvailability.Replicated
-                ? caught with { Complete = caught.Complete && reached, BehindOwner = behind, OwnerPaused = paused }
+                ? caught with
+                {
+                    Complete = caught.Complete && reached && Reached(reader, cursor) && reader is { ObserverHolePending: false },
+                    BehindOwner = behind,
+                    OwnerPaused = paused,
+                }
                 : caught;
         }
         catch (Exception ex)
         {
             Degraded(ex, instanceId, "catch-up");
-            return freshness;
+            return NotReached(freshness);
         }
     }
 
@@ -170,21 +175,31 @@ internal sealed class WorkloadObservationView(
         }
     }
 
-    private async ValueTask<ObservationFreshness> SnapshotAsync(Guid instanceId, CancellationToken ct)
+    private async ValueTask<ObservationFreshness> SnapshotAsync(Guid instanceId, CancellationToken ct) =>
+        (await ObserveAsync(instanceId, ct).ConfigureAwait(false)).Freshness;
+
+    private async ValueTask<(ObservationFreshness Freshness, ObservationReaderView? Reader)> ObserveAsync(Guid instanceId,
+        CancellationToken ct)
     {
         var local = await services.Sessions.GetLocalityAsync(instanceId, ct).ConfigureAwait(false)
             == WorkloadSessionLocality.Local;
         if (!services.ReplicationMode.Enabled)
-            return local ? new ObservationFreshness(ObservationAvailability.Local, LocalComplete(instanceId), null, false) : Nothing;
+            return (local ? new ObservationFreshness(ObservationAvailability.Local, LocalComplete(instanceId), null, false) : Nothing,
+                null);
 
-        var status = services.Readers().Find(instanceId)?.Status;
+        var reader = services.Readers().Find(instanceId);
+        var status = reader?.Status;
         if (local)
-            return new ObservationFreshness(ObservationAvailability.Local, LocalComplete(instanceId), null, IsPaused(status?.Cursor));
+            return (new ObservationFreshness(ObservationAvailability.Local, LocalComplete(instanceId), null,
+                IsPaused(status?.Cursor)), reader);
         if (status is { Availability: ObservationAvailability.Replicated })
-            return new ObservationFreshness(ObservationAvailability.Replicated, status.Complete,
-                Behind(status.RedisTime, status.Cursor?.HighWaterAt) + Age(status.PolledAt), IsPaused(status.Cursor));
-        return Nothing with { OwnerPaused = IsPaused(status?.Cursor) };
+            return (new ObservationFreshness(ObservationAvailability.Replicated, status.Complete,
+                Behind(status.RedisTime, status.Cursor?.HighWaterAt) + Age(status.PolledAt), IsPaused(status.Cursor)), reader);
+        return (Nothing with { OwnerPaused = IsPaused(status?.Cursor) }, reader);
     }
+
+    private static ObservationFreshness NotReached(ObservationFreshness freshness) =>
+        freshness.Availability == ObservationAvailability.Replicated ? freshness with { Complete = false } : freshness;
 
     private async Task<bool> WaitAsync(Guid instanceId, ObservationCursor cursor, TimeSpan timeout, CancellationToken ct)
     {
@@ -199,7 +214,10 @@ internal sealed class WorkloadObservationView(
             {
                 if (!Read(readers.Find(instanceId), cursor)) await readers.PollNowAsync(instanceId, bound.Token).ConfigureAwait(false);
                 if (Reached(readers.Find(instanceId), cursor))
-                    return await readers.PollNowAsync(instanceId, bound.Token).ConfigureAwait(false);
+                {
+                    if (!await readers.PollNowAsync(instanceId, bound.Token).ConfigureAwait(false)) return false;
+                    if (Reached(readers.Find(instanceId), cursor)) return true;
+                }
 
                 await Task.Delay(CatchUpNudge, services.Time, bound.Token).ConfigureAwait(false);
             }

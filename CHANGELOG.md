@@ -230,7 +230,8 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   owner had assigned. It compared the position the reader had read with the owner's high water, so with a plugin in a
   pool, where each delivery is a round trip, it answered while a burst was still being delivered. A frame the plugin
   threw on or that was skipped for a changed plugin load makes the answer incomplete, and so does a wait that ended
-  at its timeout or a closing read that did not run to its publish.
+  at its timeout, a closing read that did not run to its publish, or a restore that left the plugin at a checkpoint
+  before the owner's position.
 - A refused outbound connection of a subject that is no plugin instance raises its `egress.denied` alert. A workflow
   block or alert subscriber of a plugin type, the config flow of a new instance, a WASM trigger, the Matter bridge's
   host services and the OAuth token exchange of a config flow were recorded against an id that is no row of

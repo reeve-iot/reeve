@@ -851,8 +851,11 @@ On a command path that translates against state, call `CatchUpAsync` with a shor
 has applied everything the owner had assigned when the call started, and then takes one more read of the owner's log
 so the answer describes the replica after that point. Use your state only when the result is `Local`, or `Replicated`
 with `Complete` and not `OwnerPaused`. `Complete` is `false` when the wait ended at its timeout with frames still
-unapplied, when the closing read failed, and when a frame the plugin threw on or skipped is not restored yet. A timeout
-of zero does not wait: it answers `Complete` only when nothing is outstanding. Otherwise read what you translate
+unapplied, when the closing read failed, when the owner's log could not be read at all, and when a frame the plugin
+threw on or skipped is not restored yet. A restore that takes the replica back to a checkpoint during the wait does not
+end it: the frames after the checkpoint are read and applied again first. A timeout of zero or less does not wait and
+takes no closing read: it answers from the status this replica last published, as `GetFreshnessAsync` does, and
+`Complete` is also `false` while frames the owner had assigned are not applied yet. Otherwise read what you translate
 against, as you would without replication. `GetFreshnessAsync` answers without waiting. `RequestCheckpointAsync` hints
 the owner to publish a checkpoint. It is lossy and rate-limited, so calling it in a loop costs one write.
 
