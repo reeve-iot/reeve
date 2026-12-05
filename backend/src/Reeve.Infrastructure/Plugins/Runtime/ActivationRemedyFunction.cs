@@ -26,13 +26,6 @@ public static class ActivationRemedyFunction
             {
                 return (ActivationRemedy.UpgradeHost, failed.Reason);
             }
-            if (call.Result is CallResult.Failed failedFloor
-                && PluginInstanceManager.PreflightDetailsOf(
-                    failedFloor, Reeve.Application.Plugins.Validation.PreflightValidationFailure.Codes.MinBackendVersionFail)
-                is { } floor)
-            {
-                return (ActivationRemedy.UpgradeHost, floor);
-            }
         }
 
         foreach (var call in outcome.Calls)

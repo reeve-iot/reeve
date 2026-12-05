@@ -14,7 +14,6 @@ using Reeve.Application.Configuration;
 using Reeve.Application.Devices;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Plugins;
-using Reeve.Application.Plugins.Validation;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
@@ -1418,11 +1417,6 @@ public sealed class PluginManagementService(
                 new { instanceId, reason = $"Plugin instance '{instanceId}' is not running." }), ct);
 
             throw new InvalidOperationException($"Plugin instance '{instanceId}' is not running. Enable it before attempting reload.");
-        }
-        catch (PluginPreflightException)
-        {
-            stopwatch.Stop();
-            throw;
         }
         catch (Exception ex)
         {

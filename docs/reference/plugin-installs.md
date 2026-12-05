@@ -120,7 +120,7 @@ repository, asking for what the installed version's manifest asked for (the reco
 version's release row when there is no snapshot; the factory's declared set when neither is readable), so the operator's
 narrowed grant clamps it whatever became of the catalogue. Only a type with no record and no declaring release is treated
 as bundled: it requests what the built-in declares, and a stored bundled grant row, when there is one, still clamps that.
-The start-time compatibility and pre-flight judgements and the update feasibility gate read the same snapshot.
+The start-time and reload-time compatibility judgements and the update feasibility gate read the same snapshot.
 
 Approving a parked update for a type with no instance requires `workloads.approve` when the candidate declares a
 deployment. The escalation diff the approve consults is addressed by instance, and an approve records the consented

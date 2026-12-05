@@ -81,6 +81,7 @@
     <ProjectReference Include="..\Fixtures\PluginWithDiscoveryMatcher\PluginWithDiscoveryMatcher.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithPartialTypeLoad\PluginWithPartialTypeLoad.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithPartialTypeLoad.NoFactory\PluginWithPartialTypeLoad.NoFactory.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\Fixtures\PluginWithPartialTypeLoad.NoneLoad\PluginWithPartialTypeLoad.NoneLoad.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithThrowingPart\PluginWithThrowingPart.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithBlocksOnly\PluginWithBlocksOnly.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>

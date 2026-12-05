@@ -17,7 +17,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Plugins.Validation;
 using Reeve.Application.Telemetry;
 using Reeve.Application.Versioning;
 using Reeve.Infrastructure.Cluster;
@@ -798,7 +797,6 @@ public sealed class PooledPluginTests
             Substitute.For<ISystemClock>(),
             NullLogger<PluginInstanceManager>.Instance,
             new DomainMetrics(new MeterFactory()),
-            Substitute.For<IPluginPreflightValidator>(),
             Substitute.For<ICompatibilityEnforcer>(),
             instanceRows: new TablePluginInstanceRowStore(scopeFactory),
             timeProvider: TimeProvider.System,

@@ -16,7 +16,6 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
 using Reeve.Application.Plugins;
-using Reeve.Application.Plugins.Validation;
 using Reeve.Application.Versioning;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
@@ -271,7 +270,7 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
         SeedRunningInstanceAwaitingUpdate(FloorAboveHost);
         instanceManager.ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>())
             .Returns(new Reeve.Infrastructure.Plugins.Runtime.CallResult.Failed(
-                $"{PreflightValidationFailure.Codes.MinBackendVersionFail}: Manifest requires backend >= {FloorAboveHost}; running host is {HostVersion}.",
+                $"incompatible_host_version: requires host >= {FloorAboveHost}; running host is {HostVersion}.",
                 "2.0.0"));
 
         var response = await CreateService(CompatibilityEnforcementMode.Warn)

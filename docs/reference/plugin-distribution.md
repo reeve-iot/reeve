@@ -354,7 +354,8 @@ a layer at or above the `MaxAssetSizeBytes` extraction cap that the install path
 A manifest states which hosts it runs on in three places, and the host checks all of them.
 
 - `minBackendVersion` is the lowest host version the plugin accepts. It must be a valid semantic version. A host
-  below it refuses the plugin with `incompatible_host_version` (pre-flight code `preflight_min_backend_version_fail`).
+  below it refuses the plugin with `incompatible_host_version` (`reeve-plugindev validate` reports it as
+  `preflight_min_backend_version_fail`).
   A list manifest carries `minBackendVersion` per build, and the host picks the build for its runtime: among the
   builds whose target framework the runtime can run, it loads the one with the highest framework whose floor the
   host meets. If no build qualifies, the release is refused. In warn mode the highest runnable build loads anyway.
@@ -363,15 +364,16 @@ A manifest states which hosts it runs on in three places, and the host checks al
   is absent, `minBackendVersion` serves as the lower bound.
 - A plugin must not reference a version of a shared SDK assembly newer than the host's. The host loads these
   assemblies once and shares them with every plugin: `Reeve.PluginAbstractions`, `ReeveWorkflow.Abstractions`,
-  `Reeve.Contracts`, `Reeve.Adapters.Protocol` and `Microsoft.Extensions.Logging.Abstractions`. Pre-flight compares
-  the assembly version each shared reference asks for with the version the host provides and refuses the plugin when
+  `Reeve.Contracts`, `Reeve.Adapters.Protocol` and `Microsoft.Extensions.Logging.Abstractions`. `reeve-plugindev validate`
+  compares the assembly version each shared reference asks for with the version the host provides and refuses the plugin when
   any reference is newer (`preflight_assembly_missing`: "The plugin references X 2.0.0.0; the host provides 1.0.0.0").
   A plugin built against a newer SDK package than the host therefore needs a host upgrade, even if it declares no
   `minBackendVersion`.
-- A plugin must not use a type of a shared SDK assembly that the host does not provide. Pre-flight reads every type the
+- A plugin must not use a type of a shared SDK assembly that the host does not provide. The tool reads every type the
   plugin references in a shared assembly and refuses the plugin when one is missing (`preflight_host_type_missing`: "The
-  plugin uses X, which this host does not provide"). The backend runs it before a reload, and the pool runs the same
-  check each time it describes an assembly, which is at the first use of a type on each pool process. A release built
+  plugin uses X, which this host does not provide"). The pool runs the same check each time it describes an assembly,
+  which is at the first use of a type on each pool process, and a reload runs that description before it stops the
+  running instance. A release built
   against a contract a later host removed, `IMqttEgress` for example, needs a rebuild against the current SDK.
   Publishers should set `minBackendVersion` to the host release that ships the SDK version they compiled against.
 

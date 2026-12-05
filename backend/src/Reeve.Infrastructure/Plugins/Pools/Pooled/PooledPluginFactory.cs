@@ -60,6 +60,10 @@ internal sealed class PooledPluginFactory(
     public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host) =>
         new PooledPlugin(instanceId, pluginTypeId, assemblyPath, version, declared, verification, hashes, config, host, replicas, calls, bindings, timeProvider, egress, loggerFactory, contractBound, budgets, handles, cacheMaxEntries);
 
+    internal async Task VerifyAsync(CancellationToken cancellationToken) =>
+        await PooledPlugin.VerifyTypeAsync(
+            replicas, timeProvider, verification, hashes, pluginTypeId, version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
+
     public T? TryGetCapability<T>()
         where T : class => null;
 }

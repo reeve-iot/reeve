@@ -424,8 +424,26 @@ slot](#the-backend-delivers-an-alert-to-a-pooled-subscriber-through-its-slot)).
 
 The assembly watcher notices when a loaded artifact changes on disk and flags a pending change; it never
 reloads. An automatic reload is unsafe in the middle of copying a multi-file update, so a reload is always an
-operator's action, preceded by a metadata-only pre-flight that leaves the running instance in place when it
-refuses.
+operator's action.
+
+### A reload judges its target before it stops the running instance
+
+A reload resolves its target build, then judges it by the members a start uses, in the order a start uses them: the
+version floor at the target version, the manifest's selection of the build and, for a build that runs in a pool, the
+pool's verification of the build against the manifest's declaration. Only a target that passes stops the running
+instance. A refused target ends the reload at the target version with the refusal's reason; the running instance keeps
+its status, is not marked faulted and keeps answering, and the refusal is recorded for the instance at the target
+version. Under `Warn` a floor above the host does not refuse the reload, as it does not refuse a start; under `Enforce`
+the reason starts with `incompatible_host_version`, so the activation answers that the host needs an upgrade.
+
+The verification asks the default pool to describe the build and creates nothing in it. It refuses a declaration that
+differs from the build and the builds the pool judges unloadable, and it records each refusal once, on the type and in
+the `plugin.load.rejected` audit entry. A verification that cannot reach the pool (the pool is not running, a deadline
+passes, the pool is busy) is not a verdict: the reload goes on, stops the running instance and lets the start verify
+again. A target with no installed path keeps the registry's factory and is not judged beforehand, and a factory a host
+registers itself and a WebAssembly type are reloaded without the verification. The metadata checks that need no pool,
+the manifest's capabilities against the code and the factory's type id against the manifest, belong to
+`reeve-plugindev validate`.
 
 ## Instances at runtime
 
@@ -3175,8 +3193,8 @@ architecture rests on three rules.
 - It runs the host's own code, never a fork. `deploy` validates and renders a manifest's deployment
   section offline with the parser and renderer registry the backend wires, against the published deployment
   schema embedded in the tool; the schema cannot express uniqueness, cross-field or path-policy rules, so the
-  parser is the authority for those. `validate` runs the host's pre-flight over manifest and DLL through a
-  metadata-only load context and refuses a `declared` section the install refuses; unless `--metadata-only` is
+  parser is the authority for those. `validate` runs the tool's own pre-flight over manifest and DLL through a
+  metadata-only load context (code only the tool carries; the host runs none of it) and refuses a `declared` section the install refuses; unless `--metadata-only` is
   given it then loads the plugin in the tool's own process and compares the section with the code, so only
   `--metadata-only` runs no plugin code. Nothing uploads, and it grades the floor of the selected build.
   `pack` writes the per-framework layout above, strips what is reachable only through

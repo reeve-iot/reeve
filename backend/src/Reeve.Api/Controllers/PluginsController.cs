@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Auditing;
 using Reeve.Application.Plugins;
-using Reeve.Application.Plugins.Validation;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
@@ -404,7 +403,6 @@ public sealed class PluginsController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-    [ProducesResponseType<PreflightValidationFailure>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<PluginReloadResponse>> ReloadInstance(Guid id, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
@@ -420,10 +418,6 @@ public sealed class PluginsController(
         catch (PluginInstanceNotFoundException)
         {
             return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Plugin instance not found"));
-        }
-        catch (PluginPreflightException preflight)
-        {
-            return UnprocessableEntity(preflight.Failure);
         }
         catch (InvalidOperationException exception) when (!DatabaseContention.IsDatabaseFault(exception))
         {

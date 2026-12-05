@@ -115,11 +115,9 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        var running = await WaitForPoolAsync(cancellationToken).ConfigureAwait(false);
+        var (running, assemblySha256) = await VerifyTypeAsync(
+            replicas, timeProvider, verification, hashes, pluginTypeId, version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
         var replicaId = running.ReplicaId;
-        var assemblySha256 = await hashes.OfAsync(assemblyPath, cancellationToken).ConfigureAwait(false);
-        await verification.EnsureAsync(
-            running, new PooledTypeSource(pluginTypeId, version, assemblyPath, assemblySha256, declared), cancellationToken).ConfigureAwait(false);
         var bound = new PooledBinding(PooledBindingKind.Instance, pluginTypeId, InstanceId, replicaId, host);
         binding = bound;
         bound.BeginStart(cancellationToken);
@@ -195,18 +193,35 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         }
     }
 
-    private async Task<PoolReplica> WaitForPoolAsync(CancellationToken cancellationToken)
+    internal static async Task<(PoolReplica Replica, string AssemblySha256)> VerifyTypeAsync(
+        IPoolReplicas replicas,
+        TimeProvider timeProvider,
+        IPooledTypeVerification verification,
+        PluginAssemblyHashes hashes,
+        string pluginTypeId,
+        string? version,
+        string assemblyPath,
+        PluginDeclaration declared,
+        CancellationToken cancellationToken)
     {
-        using var budget = new CancellationTokenSource(PoolComesUp, timeProvider);
-        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
-        try
+        PoolReplica running;
+        using (var budget = new CancellationTokenSource(PoolComesUp, timeProvider))
+        using (var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token))
         {
-            return await replicas.WaitForLocalAsync(PoolIds.Default, waiting.Token).ConfigureAwait(false);
+            try
+            {
+                running = await replicas.WaitForLocalAsync(PoolIds.Default, waiting.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            {
+                throw PooledCallFailures.PoolNotRunningForStart(pluginTypeId, PoolComesUp);
+            }
         }
-        catch (OperationCanceledException) when (budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-        {
-            throw PooledCallFailures.PoolNotRunningForStart(pluginTypeId, PoolComesUp);
-        }
+
+        var assemblySha256 = await hashes.OfAsync(assemblyPath, cancellationToken).ConfigureAwait(false);
+        await verification.EnsureAsync(
+            running, new PooledTypeSource(pluginTypeId, version, assemblyPath, assemblySha256, declared), cancellationToken).ConfigureAwait(false);
+        return (running, assemblySha256);
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)

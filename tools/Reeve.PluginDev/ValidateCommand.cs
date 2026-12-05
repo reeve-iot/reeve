@@ -2,10 +2,9 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
-using Reeve.Application.Plugins.Validation;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Validation;
 using Reeve.PluginDev.Declare;
+using Reeve.PluginDev.Preflight;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Plugins.Declarations;
 
@@ -106,7 +105,7 @@ internal static class ValidateCommand
                     if (c.ValueKind == JsonValueKind.String) caps.Add(c.GetString() ?? "");
                 }
             }
-            manifest = new PreflightManifest(typeId, caps, min) { AcceptsBootOnlyParts = true };
+            manifest = new PreflightManifest(typeId, caps, min);
         }
         catch (Exception ex)
         {

@@ -42,7 +42,7 @@ Reference only the published packages: the plugin abstractions, the contracts, t
 | `dllAssetName` | yes (native) | The entry assembly filename: a plain filename matching a strict pattern, with no path separators. |
 | `moduleAssetName` | yes (wasm) | The module filename, ending in `.wasm`. A native manifest must not set it. |
 | `abiVersion` | yes (wasm) | The WASM ABI the module targets. The host accepts major version 1 only. A native manifest must not set it. |
-| `capabilities` | no | Strings naming what the plugin provides: `input`, `output`, `notification`, `trigger` or `block`. The preflight refuses a declared `input`, `output` or `notification` the factory's plugin type does not implement, and the marketplace filters on the list. |
+| `capabilities` | no | Strings naming what the plugin provides: `input`, `output`, `notification`, `trigger` or `block`. `reeve-plugindev validate` refuses a declared `input`, `output` or `notification` the factory's plugin type does not implement, and the marketplace filters on the list. |
 | `sha256` | yes, unless `builds` | Lowercase hex digest of the artifact. |
 | `builds` | no | One entry per target framework, written by `reeve-plugindev pack`. See [publishing builds](#publishing-builds-for-several-runtimes-reeve-plugindev-pack). |
 | `signature` | no | Base64 Ed25519 over the artifact hash. See [distribution](../reference/plugin-distribution.md#signing). |
@@ -161,9 +161,9 @@ connection that publishes a retained status topic with a will is opened only by 
 instance's connection-ownership lease, so one replica's dropped link does not mark the topic offline for all.
 [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) has three plugins written this way.
 
-A plugin build that still uses `IMqttEgress` is refused with `preflight_host_type_missing`: the backend's pre-flight
-refuses it at a reload, and the pool refuses it when it describes an assembly that this host build has not
-described.
+A plugin build that still uses `IMqttEgress` is refused with `preflight_host_type_missing`: the pool refuses it when
+it describes an assembly that this host build has not described, and `reeve-plugindev validate` refuses it before the
+build is installed.
 
 ### Compatibility is enforced
 
@@ -281,7 +281,7 @@ public sealed class MyPluginFactory : IPluginFactory
 }
 ```
 
-Declare `PluginTypeId` as a string literal or a `const`. Pre-flight (on reload and in `reeve-plugindev validate`) compares it with the manifest's `pluginTypeId`, case-insensitively, and refuses a mismatch with `preflight_type_mismatch`. A fresh install is refused when the instance starts. A computed value or an auto-property initialiser cannot be read without running the plugin, so pre-flight skips the comparison and logs that it did. The start-time check still refuses a mismatch.
+Declare `PluginTypeId` as a string literal or a `const`. `reeve-plugindev validate` compares it with the manifest's `pluginTypeId`, case-insensitively, and refuses a mismatch with `preflight_type_mismatch`. A computed value or an auto-property initialiser cannot be read without running the plugin, so the tool skips the comparison and logs that it did. The host refuses a mismatch when the instance starts.
 
 Field types are text, integer, boolean, password, large text and select. Mark every secret `Sensitive`: sensitive values are encrypted at rest, masked in logs and decrypted when read back. The host withholds schema-declared sensitive fields from the guest config view. A field whose stored value is an encrypted envelope is sensitive even when this replica does not know the plugin type. It is masked on read, redacted in diagnostics, kept by a save that returns the mask, and withheld from the guest.
 
@@ -1106,4 +1106,4 @@ down after the session has ended.
 - Assert on secret shape, never on a real credential.
 - Cover the round trip: every controller-writable attribute needs an observer, every observed attribute must be reconciled by the state projection, and where one direction derives a value the other must use the identical rule.
 
-The developer tool can watch (rebuild and call the reload endpoint), test against the authoring test kit, validate (run the host's pre-flight validator locally), and validate and render a deployment. It drives the host's existing endpoints and never a parallel hot-reload path.
+The developer tool can watch (rebuild and call the reload endpoint), test against the authoring test kit, validate (run the pre-flight checks locally), and validate and render a deployment. It drives the host's existing endpoints and never a parallel hot-reload path.

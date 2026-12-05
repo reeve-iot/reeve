@@ -1,6 +1,5 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
-using Reeve.Application.Plugins.Validation;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
@@ -11,7 +10,7 @@ namespace Reeve.Infrastructure.Tests.Plugins;
 
 public sealed class PluginRepositoryServiceNativeHotLoadTests
 {
-    private const string FloorDetail = "Manifest requires backend >= 2.39.0; running host is 2.37.1.";
+    private const string FloorDetail = "requires host >= 2.39.0; running host is 2.37.1.";
     private const string Target = "2.0.0";
 
     private static readonly Rt.ActivationCall Registered = Registration(new Rt.CallResult.Ok(Target));
@@ -19,8 +18,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     private static Rt.ActivationCall Registration(Rt.CallResult result) =>
         new(Rt.CallKind.Registration, new Rt.FaultSubject.Registration("com.example.native"), result);
 
-    private static PluginPreflightException Preflight(Guid instanceId, string code, string detail) =>
-        new(instanceId, new PreflightValidationFailure(code, new[] { detail }));
+    private static readonly Rt.CallResult FloorRefused = new Rt.CallResult.Failed($"incompatible_host_version: {FloorDetail}", Target);
 
     [Fact]
     public async Task AlreadyRunning_native_instance_is_RELOADED_not_started()
@@ -582,16 +580,15 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
             (await PluginRepositoryService.HotLoadNativeInstanceAsync(
                 manager, id, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None, inSafeMode)).ReloadFailed;
         var id = Guid.NewGuid();
-        var floor = Preflight(id, PreflightValidationFailure.Codes.MinBackendVersionFail, FloorDetail);
 
         (await ReloadFailed(new RecordingInstanceManager { RunningIds = { id }, ReloadThrows = new InvalidOperationException("x") }, id))
             .Should().BeTrue();
-        (await ReloadFailed(new RecordingInstanceManager { RunningIds = { id }, ReloadThrows = floor }, id)).Should().BeTrue();
+        (await ReloadFailed(new RecordingInstanceManager { RunningIds = { id }, ReloadResult = FloorRefused }, id)).Should().BeTrue();
         (await ReloadFailed(new RecordingInstanceManager { RunningIds = { id }, LoadedVersion = "1.0.0" }, id))
             .Should().BeFalse("a reload that came back Ok did not fail");
         (await ReloadFailed(new RecordingInstanceManager { RunningIds = { id } }, id, inSafeMode: true)).Should().BeFalse();
         (await ReloadFailed(new RecordingInstanceManager { StartThrows = new InvalidOperationException("x") }, id)).Should().BeFalse();
-        (await ReloadFailed(new RecordingInstanceManager { StartThrows = floor }, id)).Should().BeFalse();
+        (await ReloadFailed(new RecordingInstanceManager { StartResult = FloorRefused }, id)).Should().BeFalse();
     }
 
     [Fact]
@@ -601,7 +598,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var manager = new RecordingInstanceManager
         {
             RunningIds = { instanceId },
-            ReloadThrows = Preflight(instanceId, PreflightValidationFailure.Codes.MinBackendVersionFail, FloorDetail),
+            ReloadResult = FloorRefused,
         };
 
         var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
@@ -632,7 +629,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var manager = new RecordingInstanceManager
         {
             RunningIds = { instanceId },
-            ReloadThrows = Preflight(instanceId, PreflightValidationFailure.Codes.MinBackendVersionFail, FloorDetail),
+            ReloadResult = FloorRefused,
         };
 
         var result = await PluginRepositoryService.HotLoadNativeInstanceAsync(
@@ -645,13 +642,13 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     }
 
     [Fact]
-    public async Task A_preflight_failure_that_is_not_a_version_floor_still_asks_for_a_restart()
+    public async Task A_refused_reload_that_is_not_a_version_floor_still_asks_for_a_restart()
     {
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager
         {
             RunningIds = { instanceId },
-            ReloadThrows = Preflight(instanceId, PreflightValidationFailure.Codes.FactoryMissing, "no IPluginFactory"),
+            ReloadResult = new Rt.CallResult.Failed("The declaration of 'com.example.native' differs from its build.", Target),
         };
 
         var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
@@ -883,8 +880,6 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         private Reeve.Infrastructure.Plugins.Runtime.CallResult ResultOf(Exception? failure) => failure switch
         {
             null => new Reeve.Infrastructure.Plugins.Runtime.CallResult.Ok(LoadedVersion),
-            PluginPreflightException preflight => new Reeve.Infrastructure.Plugins.Runtime.CallResult.Failed(
-                $"{preflight.Failure.Code}: {string.Join("; ", preflight.Failure.Details)}", Target),
             _ => new Reeve.Infrastructure.Plugins.Runtime.CallResult.Failed(failure.Message, Target),
         };
 

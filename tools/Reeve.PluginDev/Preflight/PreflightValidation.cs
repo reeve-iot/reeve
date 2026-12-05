@@ -1,37 +1,25 @@
-namespace Reeve.Application.Plugins.Validation;
+namespace Reeve.PluginDev.Preflight;
 
-public interface IPluginPreflightValidator
-{
-    Task<PreflightValidationResult> ValidateAsync(
-        string assemblyPath,
-        PreflightManifest manifest,
-        string hostVersion,
-        CancellationToken ct);
-}
-
-public sealed record PreflightManifest(
+internal sealed record PreflightManifest(
     string PluginTypeId,
     IReadOnlyCollection<string> Capabilities,
-    string? MinBackendVersion)
-{
-    public bool AcceptsBootOnlyParts { get; init; }
-}
+    string? MinBackendVersion);
 
-public abstract record PreflightValidationResult
+internal abstract record PreflightValidationResult
 {
     private PreflightValidationResult() { }
 
-    public sealed record Success : PreflightValidationResult
+    internal sealed record Success : PreflightValidationResult
     {
         public static readonly Success Instance = new();
     }
 
-    public sealed record Failure(PreflightValidationFailure Reason) : PreflightValidationResult;
+    internal sealed record Failure(PreflightValidationFailure Reason) : PreflightValidationResult;
 }
 
-public sealed record PreflightValidationFailure(string Code, IReadOnlyList<string> Details)
+internal sealed record PreflightValidationFailure(string Code, IReadOnlyList<string> Details)
 {
-    public static class Codes
+    internal static class Codes
     {
         public const string FactoryMissing = "preflight_factory_missing";
 

@@ -3,11 +3,11 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Reeve.Application.Plugins.Validation;
-using Reeve.Infrastructure.Plugins.Validation;
+using Reeve.PluginDev.Preflight;
+using Reeve.Tests.Shared;
 using Reeve.PluginAbstractions;
 
-namespace Reeve.Infrastructure.Tests.Plugins.Validation;
+namespace Reeve.PluginDev.Tests.Preflight;
 
 public sealed class PluginPreflightValidatorTests
 {
@@ -15,7 +15,7 @@ public sealed class PluginPreflightValidatorTests
     private static readonly string BuildConfig =
         BaseDir.Contains("Debug", StringComparison.OrdinalIgnoreCase) ? "Debug" : "Release";
     private static readonly string FixturesRoot =
-        Path.GetFullPath(Path.Combine(BaseDir, "..", "..", "..", "..", "Fixtures"));
+        Path.GetFullPath(Path.Combine(BaseDir, "..", "..", "..", "..", "..", "backend", "tests", "Fixtures"));
 
     private static string FixtureDllPath =>
         Path.GetFullPath(Path.Combine(

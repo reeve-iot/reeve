@@ -3,7 +3,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Plugins.Validation;
 using Reeve.Application.Versioning;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
@@ -27,7 +26,6 @@ internal static class PluginInstanceManagerTestHarness
         Substitute.For<ISystemClock>(),
         NullLogger<PluginInstanceManager>.Instance,
         TestDomainMetrics.Create(),
-        Substitute.For<IPluginPreflightValidator>(),
         Substitute.For<ICompatibilityEnforcer>(),
         Substitute.For<IPluginInstanceRowStore>(),
         TimeProvider.System,

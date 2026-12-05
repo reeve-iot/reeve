@@ -65,7 +65,6 @@
     <PackageReference Include="NSec.Cryptography" />
     <PackageReference Include="Polly" />
     <PackageReference Include="StackExchange.Redis" />
-    <PackageReference Include="System.Reflection.MetadataLoadContext" />
     <PackageReference Include="OpenTelemetry" />
 
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />

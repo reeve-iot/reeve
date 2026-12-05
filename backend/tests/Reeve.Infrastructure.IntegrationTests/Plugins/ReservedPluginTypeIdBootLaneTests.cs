@@ -58,7 +58,6 @@ public sealed class ReservedPluginTypeIdBootLaneTests
             Substitute.For<Reeve.Application.Abstractions.ISystemClock>(),
             logger,
             TestDomainMetrics.Create(),
-            Substitute.For<Reeve.Application.Plugins.Validation.IPluginPreflightValidator>(),
             new NoOpCompatibilityEnforcer(),
             new TablePluginInstanceRowStore(ScopeFactoryForTests.Handing(db)),
             TimeProvider.System,

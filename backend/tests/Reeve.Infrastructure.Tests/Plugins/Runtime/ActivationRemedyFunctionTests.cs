@@ -9,7 +9,7 @@ public sealed class ActivationRemedyFunctionTests
     private const string V = "2.0.0";
 
     private const string Floor =
-        "preflight_min_backend_version_fail: Manifest requires backend >= 2.39.0; running host is 2.37.1.";
+        "incompatible_host_version: requires host >= 2.39.0; running host is 2.37.1.";
 
     private static readonly FaultSubject Reg = new FaultSubject.Registration("zwave");
 
@@ -89,12 +89,12 @@ public sealed class ActivationRemedyFunctionTests
     }
 
     [Fact]
-    public void A_version_floor_needs_a_host_upgrade_and_carries_only_the_details()
+    public void A_version_floor_needs_a_host_upgrade_and_carries_the_refusal()
     {
         var (remedy, reason) = Classify(Ran(RegOk(), Start(new CallResult.Failed(Floor, V))));
 
         remedy.Should().Be(ActivationRemedy.UpgradeHost);
-        reason.Should().Be("Manifest requires backend >= 2.39.0; running host is 2.37.1.");
+        reason.Should().Be(Floor);
     }
 
     [Fact]
@@ -113,8 +113,8 @@ public sealed class ActivationRemedyFunctionTests
             .Should().Be(ActivationRemedy.UpgradeHost);
 
     [Fact]
-    public void A_preflight_failure_that_is_not_a_floor_needs_a_restart() =>
-        Classify(Ran(RegOk(), Start(new CallResult.Failed("preflight_other: x", V)))).Remedy
+    public void A_refusal_that_is_not_a_floor_needs_a_restart() =>
+        Classify(Ran(RegOk(), Start(new CallResult.Failed("The declaration of 'zwave' differs from its build.", V)))).Remedy
             .Should().Be(ActivationRemedy.Restart);
 
     [Fact]

@@ -1,3 +1,5 @@
+using Reeve.PluginHost.Protocol.Plugins;
+
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 public sealed class PooledPluginCallException : Exception
@@ -22,6 +24,9 @@ public sealed class PooledPluginCallException : Exception
     public string Code { get; }
 
     internal string? VerificationProblem { get; private init; }
+
+    internal bool IsVerificationVerdict =>
+        VerificationProblem is not null && !string.Equals(Code, PluginCallCodes.PoolNotRunning, StringComparison.Ordinal);
 
     public new IReadOnlyDictionary<string, string> Data { get; }
 }

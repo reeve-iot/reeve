@@ -74,7 +74,7 @@ the folder it loads the plugin from, and from the test process when that folder 
 
 - The plugin under test. You always load the real DLL through `PluginHarness`, so the factory, `Create`, `StartAsync`
   and the `IPluginHostServices` injection point are the production ones.
-- The host's pre-flight checks. The harness shares the same five assemblies with the plugin as the host does, but it
+- The tool's pre-flight checks. The harness shares the same five assemblies with the plugin as the host does, but it
   does not check the plugin's references against the host's copies. Run [`reeve-plugindev validate`](plugin-dev-cli.md#validate-run-pre-flight-on-a-manifest--dll-pair-locally) for that check.
 - The reload pipeline. Tests against reload behaviour belong in the host's integration tests, not the TestKit. The
   TestKit is for the offline unit-test loop.

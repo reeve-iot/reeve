@@ -68,10 +68,11 @@ itself loads (its `Reeve.PluginHost.deps.json`) and the shared frameworks. `reev
 `validate`, as `declaration_failed`) refuse a build that references any other assembly statically and does not ship it,
 and name the assembly.
 
-A plugin must not reference a newer version of a shared assembly than the host provides. Pre-flight refuses it
-(`preflight_assembly_missing`), so a plugin built against a newer SDK package needs a newer host. Pre-flight also
-refuses a plugin that uses a type of a shared assembly the host does not provide, such as a contract a later release
-removed (`preflight_host_type_missing`, naming each type); a pool runs the same check when it describes the build. A
+A plugin must not reference a newer version of a shared assembly than the host provides. `reeve-plugindev validate`
+refuses it (`preflight_assembly_missing`), so a plugin built against a newer SDK package needs a newer host. The tool
+also refuses a plugin that uses a type of a shared assembly the host does not provide, such as a contract a later
+release removed (`preflight_host_type_missing`, naming each type); a pool runs the type check when it describes the
+build. A
 manifest's `minBackendVersion` states the lowest host the plugin accepts, and the host refuses to install or load it on
 an older one; see [version compatibility](plugin-distribution.md#version-compatibility).
 
@@ -597,22 +598,28 @@ change; it re-hashes a file only when its length or timestamp moved, plus a full
 an in-place replacement that kept both. It never auto-reloads. Auto-reload is unsafe mid-copy of
 a multi-file update and surprising, so reload is always operator-approved.
 
-Pre-flight validation runs first and inspects metadata only — it never executes code from the
-candidate artifact. For an assembly the host shares with plugins (the list the plugin load context
-shares) it checks the host's copy, as the runtime binds it, and refuses a plugin that references a
-higher version than the host has. Other references resolve against the plugin's folder, then the host's
-own assemblies, so a plugin need not bundle the shared ones. It also compares the factory's `PluginTypeId`
-with the manifest's `pluginTypeId` (case-insensitively) when the getter is a plain string literal, and refuses a
-mismatch with `preflight_type_mismatch`; any other form is logged as not compared and left to the start-time
-check. On failure the running instance keeps
-running and the request returns a structured refusal. The hash is tracked per assembly path, not per
+A reload judges its target before it stops the running instance, in the order a start judges it: the
+version floor of the target version, the manifest's selection of the build, and the pool's verification of the build
+against the manifest's declaration. Under `Repositories:CompatibilityEnforcement = Enforce` a floor above the host
+refuses the reload with a reason that starts with `incompatible_host_version`; under `Warn` the reload runs, as a start
+does. A manifest that is missing, one that declares no factory or one whose signature is refused refuses the reload
+with the reason the selection gives. The verification asks the default pool to describe the build and refuses a
+declaration that differs from it (`declaration_mismatch`), a build the pool cannot load (`assembly_not_loadable`) and
+the other refusals a start's verification gives; it creates nothing in the pool. A verification that cannot reach the
+pool (the pool is not running, a deadline passes) is not a verdict: the reload goes on and the start verifies again. A
+refused reload fails at the target version naming the refusal, the running instance keeps running, is not marked
+faulted and keeps answering, and the request answers as any reload that failed at the target. The refusal is recorded once, on the type
+and in the `plugin.load.rejected` audit entry, and once on the instance. A factory a host registers itself and a
+WebAssembly type are reloaded without the verification. Metadata checks that need no running pool (the
+manifest's capabilities against the code, the type id against the manifest) are `reeve-plugindev validate`'s; the host
+refuses a type id mismatch when the instance starts. The hash is tracked per assembly path, not per
 instance, and is never persisted: one artifact backs many instances. Every device owned by the
 reloading instance is offline from stop until restart; the confirmation lists those devices and
 requires an explicit acknowledgement.
 
 A reload is an operation on the instance's lane. It queues behind the pending operations, so it runs against
 whatever those left. It ends `Gone` when the instance is not running, and `Cancelled` when a restart or a stop took
-the running copy first. Pre-flight runs before the copy leaves the running map; a refused pre-flight leaves it
+the running copy first. The judgement of the target runs before the copy leaves the running map; a refused target leaves it
 running. The reload takes the copy out of the map only when it is about to stop it, and from then on a restart or a
 stop cancels the new copy's start. A reload for a grant change compares the running grant with the current one when
 it runs, and ends `NotApplicable` when they agree.

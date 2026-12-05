@@ -6,7 +6,6 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Bootstrap;
-using Reeve.Application.Plugins.Validation;
 using Reeve.Application.Telemetry;
 using Reeve.Application.Versioning;
 using Reeve.Domain.Entities;
@@ -30,7 +29,6 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
     protected ICompatibilityEnforcer _enforcer = new FixedEnforcer(CompatibilityDecision.Allowed);
     protected int? _failingDbScope;
     protected PluginRuntimeRecords _records = null!;
-    protected readonly IPluginPreflightValidator _preflight = Substitute.For<IPluginPreflightValidator>();
     protected readonly Reeve.Application.Auditing.IAuditWriter _audit = Substitute.For<Reeve.Application.Auditing.IAuditWriter>();
     protected IPluginReloadGuard? _reloadGuard;
     protected readonly Reeve.Infrastructure.Cluster.ReplicaEligibility _eligibility = new();
@@ -133,7 +131,6 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
             clock,
             logger ?? NullLogger<PluginInstanceManager>.Instance,
             metrics ?? CreateMetrics(),
-            _preflight,
             _enforcer,
             reloadGuard: _reloadGuard,
             runtimeRecords: _records,

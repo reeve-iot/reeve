@@ -4,16 +4,15 @@ using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using Microsoft.Extensions.Logging;
-using Reeve.Application.Plugins.Validation;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Alerts;
 using ReeveWorkflow.Abstractions;
 
-namespace Reeve.Infrastructure.Plugins.Validation;
+namespace Reeve.PluginDev.Preflight;
 
-public sealed class PluginPreflightValidator(
+internal sealed class PluginPreflightValidator(
     ILogger<PluginPreflightValidator> logger,
-    Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime) : IPluginPreflightValidator
+    Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime)
 {
     public Task<PreflightValidationResult> ValidateAsync(
         string assemblyPath,
@@ -53,7 +52,7 @@ public sealed class PluginPreflightValidator(
                         PreflightValidationFailure.Codes.AssemblyUnreadable,
                         new[] { $"Assembly '{Path.GetFileName(assemblyPath)}' is not a valid managed PE." })));
         }
-        catch (Exception ex) when (PluginInstanceManager.IsReadFailure(ex))
+        catch (Exception ex) when (IsReadFailure(ex))
         {
             logger.LogWarning(ex, "Pre-flight: could not open assembly '{Path}' or a file it needs.", assemblyPath);
             return Task.FromResult<PreflightValidationResult>(
@@ -75,7 +74,7 @@ public sealed class PluginPreflightValidator(
 
     private PreflightValidationResult Validate(string assemblyPath, PreflightManifest manifest, string hostVersion)
     {
-        var shared = new HashSet<string>(PluginLoadContext.SharedAssemblies, StringComparer.OrdinalIgnoreCase);
+        var shared = new HashSet<string>(Reeve.PluginHost.Loading.PoolPluginLoadContext.SharedAssemblies, StringComparer.OrdinalIgnoreCase);
         var trusted = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string;
         var hostFiles = string.IsNullOrEmpty(trusted)
             ? Directory.GetFiles(System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory(), "*.dll")
@@ -149,7 +148,7 @@ public sealed class PluginPreflightValidator(
 
         if (factoryTypes.Count == 0)
         {
-            return manifest.AcceptsBootOnlyParts && ExportsBootOnlyParts(mlc, candidate)
+            return ExportsBootOnlyParts(mlc, candidate)
                 ? CheckMinBackendVersion(manifest, hostVersion)
                 : new PreflightValidationResult.Failure(
                     new PreflightValidationFailure(
@@ -286,6 +285,9 @@ public sealed class PluginPreflightValidator(
 
         return PreflightValidationResult.Success.Instance;
     }
+
+    private static bool IsReadFailure(Exception ex) =>
+        ex is UnauthorizedAccessException or (IOException and not FileLoadException);
 
     internal static string? MapInterfaceToCapability(string? interfaceFullName)
     {
