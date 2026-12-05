@@ -17,9 +17,7 @@ public sealed class PluginRegistryMatcherIndexTests
     private static PluginRegistry Registry(params MatcherFactory[] booted) =>
         new(
             booted.ToDictionary(f => f.PluginTypeId, f => (IPluginFactory)f, StringComparer.OrdinalIgnoreCase),
-            new DiscoveryMatcherIndex([.. booted.SelectMany(f => f.Matchers)]),
-            timeProvider: TimeProvider.System,
-            bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new DiscoveryMatcherIndex([.. booted.SelectMany(f => f.Matchers)]));
 
     private static bool Register(PluginRegistry registry, MatcherFactory factory) =>
         registry.TryRegister(factory, PluginFactoryOrigin.HotNativeInstall, "2.0.0", factory.Matchers);

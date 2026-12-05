@@ -101,12 +101,11 @@ otherwise orphan a connection.
 
 ### Native load contexts
 
-A native plugin loads into its own collectible assembly load context. A reload unloads the context explicitly, and a
-stop releases it so that it unloads once collected. The host logs whether a context unloaded after one, ten and sixty
-minutes, and reports one that is still alive at an hour as retained. A plugin whose own static field reaches its
-factory or registration (a singleton `Instance`, for example) keeps its old context until the process restarts, which
-costs one context per hot upgrade of such a plugin. See
-[the constraint](../architecture/constraints.md#what-the-host-keeps-from-a-load-context-keeps-the-context).
+A native plugin runs in a collectible assembly load context of the pool process, one for each instance. The pool
+retires the context when its instance ends: it unloads the context and releases `System.Text.Json`'s type caches
+([the constraint](../architecture/constraints.md#a-pool-retires-a-load-context-it-never-only-unloads-it)). A plugin
+whose own static field reaches its factory or registration (a singleton `Instance`, for example) keeps its old context
+until the pool process ends, which costs one context per reload of such a plugin.
 
 ### Instance operations
 

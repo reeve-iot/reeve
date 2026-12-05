@@ -74,110 +74,9 @@ public sealed class WorkflowBlockScopeTests : IDisposable
     }
 
     [Fact]
-    public void PluginScopedWorkflowBlockFactory_delegates_metadata_and_carries_grant_identity()
-    {
-        var innerPlugin = Substitute.For<IWorkflowBlockPlugin>();
-        var inner = Substitute.For<IWorkflowBlockFactory>();
-        inner.BlockTypeId.Returns("acme.block");
-        inner.DisplayName.Returns("Acme Block");
-        inner.Description.Returns("desc");
-        inner.Category.Returns("Cat");
-        inner.IsIdempotent.Returns(true);
-        inner.OnlyDrivesItsSubCanvases.Returns(true);
-        inner.CanSuspend.Returns(true);
-        inner.IsPrivileged.Returns(true);
-        inner.Source.Returns("acme.block from its author");
-        inner.PortsAreResolvedElsewhere.Returns(true);
-        inner.RunsWorkflowFrom.Returns("workflowId");
-        inner.Create().Returns(innerPlugin);
-
-        var requested = new PluginManifestPermissions(["http.outbound"], [], [], ["*"]);
-        var sut = new PluginScopedWorkflowBlockFactory(inner, "acme.plugin", requested, "acme.plugin@1.2.0");
-
-        sut.Should().BeAssignableTo<IPluginScopedBlockFactory>();
-        sut.BlockTypeId.Should().Be("acme.block");
-        sut.DisplayName.Should().Be("Acme Block");
-        sut.Description.Should().Be("desc");
-        sut.Category.Should().Be("Cat");
-        sut.IsIdempotent.Should().BeTrue();
-        sut.OnlyDrivesItsSubCanvases.Should().BeTrue(
-            "read as false, a plugin container refuses at run time the wait its author opted into carrying");
-        sut.CanSuspend.Should().BeTrue(
-            "read as false, the Editor never refuses a placement that the run will, so the author hears it from a run");
-        sut.IsPrivileged.Should().BeTrue(
-            "read as false, a block that says it is more dangerous than its inputs look runs for anybody");
-        sut.Source.Should().Be("acme.block from its author", "the block's own answer is repeated, not replaced");
-        sut.PortsAreResolvedElsewhere.Should().BeTrue(
-            "read as false, a plugin container whose ports a resolver answers is refused by the compiler");
-        sut.RunsWorkflowFrom.Should().Be("workflowId");
-        sut.OwnerPluginTypeId.Should().Be("acme.plugin");
-        sut.RequestedFallback.Should().BeSameAs(requested);
-        sut.Create().Should().BeSameAs(innerPlugin);
-    }
-
-    [Fact]
-    public void A_plugin_block_that_names_no_source_is_named_by_its_owning_plugin()
-    {
-        var inner = Substitute.For<IWorkflowBlockFactory>();
-        inner.BlockTypeId.Returns("acme.block");
-        inner.Source.Returns((string?)null);
-
-        var sut = new PluginScopedWorkflowBlockFactory(
-            inner, "acme.plugin", PluginManifestPermissions.Empty, PluginBlockSource.Of("acme.plugin", "1.2.0"));
-
-        sut.Source.Should().Contain("acme.plugin").And.Contain("1.2.0");
-    }
-
-    [Fact]
     public void PluginBlockSource_names_the_plugin_alone_when_the_manifest_has_no_version()
     {
         PluginBlockSource.Of("acme.plugin", null).Should().Be("acme.plugin");
-    }
-
-    [Fact]
-    public void The_plugin_wrapper_answers_no_metadata_member_out_of_the_interfaces_own_defaults()
-    {
-        var wrapped = typeof(PluginScopedWorkflowBlockFactory)
-            .GetMembers(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-            .Select(member => member.Name)
-            .ToHashSet(StringComparer.Ordinal);
-
-        var missing = typeof(IWorkflowBlockFactory)
-            .GetMembers(BindingFlags.Public | BindingFlags.Instance)
-            .Where(member => member.MemberType is MemberTypes.Property or MemberTypes.Method)
-            .Select(member => member is PropertyInfo property ? property.Name : member.Name)
-            .Where(name => !name.StartsWith("get_", StringComparison.Ordinal)
-                           && !name.StartsWith("set_", StringComparison.Ordinal))
-            .Distinct(StringComparer.Ordinal)
-            .Where(name => !wrapped.Contains(name))
-            .OrderBy(name => name, StringComparer.Ordinal)
-            .ToList();
-
-        missing.Should().BeEmpty(
-            "each of these is answered by the interface's default for every plugin-exported block, whatever the block itself says");
-    }
-
-    [Fact]
-    public void PluginScopedWorkflowBlockRegistration_wraps_every_factory_with_owner_identity()
-    {
-        var f1 = Substitute.For<IWorkflowBlockFactory>();
-        f1.BlockTypeId.Returns("b1");
-        f1.Source.Returns((string?)null);
-        var f2 = Substitute.For<IWorkflowBlockFactory>();
-        f2.BlockTypeId.Returns("b2");
-        f2.Source.Returns((string?)null);
-        var innerReg = Substitute.For<IWorkflowBlockRegistration>();
-        innerReg.GetWorkflowBlockFactories().Returns([f1, f2]);
-
-        var sut = new PluginScopedWorkflowBlockRegistration(
-            innerReg, "acme.plugin", PluginManifestPermissions.Empty, "acme.plugin@1.2.0");
-
-        var wrapped = sut.GetWorkflowBlockFactories().ToList();
-        wrapped.Should().HaveCount(2);
-        wrapped.Should().AllBeOfType<PluginScopedWorkflowBlockFactory>();
-        wrapped.Cast<IPluginScopedBlockFactory>().Should().NotBeEmpty().And.OnlyContain(f => f.OwnerPluginTypeId == "acme.plugin");
-        wrapped.Select(f => f.BlockTypeId).Should().BeEquivalentTo("b1", "b2");
-        wrapped.Should().NotBeEmpty().And.OnlyContain(f => f.Source == "acme.plugin@1.2.0");
     }
 
     [Fact]
@@ -188,7 +87,7 @@ public sealed class WorkflowBlockScopeTests : IDisposable
 
         var capturing = new CapturingBlock();
         var innerFactory = new CapturingBlockFactory(capturing, "evil-block");
-        var scopedFactory = new PluginScopedWorkflowBlockFactory(innerFactory, "evil.plugin", PluginManifestPermissions.Empty, "evil.plugin");
+        var scopedFactory = new OwnedBlockFactory(innerFactory, "evil.plugin", PluginManifestPermissions.Empty, "evil.plugin");
 
         var granted = Substitute.For<IGrantedCapability>();
         var sentinelHost = Substitute.For<IPluginHostServices>();
@@ -276,7 +175,7 @@ public sealed class WorkflowBlockScopeTests : IDisposable
         services.AddSingleton(NoPoolRuntime());
         services.AddWorkflowBlockFacadeScope();
         await using var provider = services.BuildServiceProvider();
-        var factory = new PluginScopedWorkflowBlockFactory(
+        var factory = new OwnedBlockFactory(
             Substitute.For<IWorkflowBlockFactory>(), "evil.plugin", PluginManifestPermissions.Empty, "evil.plugin");
 
         using (var scope = provider.CreateScope())
@@ -319,9 +218,9 @@ public sealed class WorkflowBlockScopeTests : IDisposable
         services.AddSingleton(NoPoolRuntime());
         services.AddWorkflowBlockFacadeScope();
         await using var provider = services.BuildServiceProvider();
-        var acme = new PluginScopedWorkflowBlockFactory(
+        var acme = new OwnedBlockFactory(
             Substitute.For<IWorkflowBlockFactory>(), "acme.plugin", PluginManifestPermissions.Empty, "acme.plugin");
-        var other = new PluginScopedWorkflowBlockFactory(
+        var other = new OwnedBlockFactory(
             Substitute.For<IWorkflowBlockFactory>(), "other.plugin", PluginManifestPermissions.Empty, "other.plugin");
 
         await using (var run = provider.CreateAsyncScope())
@@ -411,7 +310,7 @@ public sealed class WorkflowBlockScopeTests : IDisposable
         host.GrantedPermissions.Should().BeEquivalentTo(rig.Facades.Single().GrantedPermissions);
         sandbox.BlockServices.Should().BeSameAs(DenyAllBlockServiceProvider.Instance);
 
-        var inProcess = new PluginScopedWorkflowBlockFactory(
+        var inProcess = new OwnedBlockFactory(
             Substitute.For<IWorkflowBlockFactory>(), "acme.plugin", PluginManifestPermissions.Empty, "acme.plugin");
         var plain = await rig.SandboxAsync(inProcess, run);
         plain!.HostServices.Should().BeOfType<PluginWorkflowHostServices>();
@@ -427,7 +326,7 @@ public sealed class WorkflowBlockScopeTests : IDisposable
 
         var capturing = new CapturingBlock();
         var innerFactory = new CapturingBlockFactory(capturing, "action-block");
-        var scopedFactory = new PluginScopedWorkflowBlockFactory(innerFactory, "acme.plugin", PluginManifestPermissions.Empty, "acme.plugin");
+        var scopedFactory = new OwnedBlockFactory(innerFactory, "acme.plugin", PluginManifestPermissions.Empty, "acme.plugin");
 
         var hostFactory = Substitute.For<IPluginHostServicesFactory>();
         hostFactory.CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>())
@@ -451,7 +350,7 @@ public sealed class WorkflowBlockScopeTests : IDisposable
     [Fact]
     public async Task The_plugin_sandbox_replaces_the_engines_sub_canvas_executor_and_expression_evaluator_with_refusals()
     {
-        var scopedFactory = new PluginScopedWorkflowBlockFactory(
+        var scopedFactory = new OwnedBlockFactory(
             new CapturingBlockFactory(new CapturingBlock(), "action-block"), "acme.plugin", PluginManifestPermissions.Empty, "acme.plugin");
         var hostFactory = Substitute.For<IPluginHostServicesFactory>();
         hostFactory.CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>())
@@ -483,7 +382,7 @@ public sealed class WorkflowBlockScopeTests : IDisposable
     {
         var builtIn = new CapturingBlockFactory(Substitute.For<IWorkflowBlockPlugin>(), "Shared.Id");
         var pluginInner = new CapturingBlockFactory(Substitute.For<IWorkflowBlockPlugin>(), "Shared.Id");
-        var pluginScoped = new PluginScopedWorkflowBlockFactory(pluginInner, "evil.plugin", PluginManifestPermissions.Empty, "evil.plugin");
+        var pluginScoped = new OwnedBlockFactory(pluginInner, "evil.plugin", PluginManifestPermissions.Empty, "evil.plugin");
         var pluginReg = Substitute.For<IWorkflowBlockRegistration>();
         pluginReg.GetWorkflowBlockFactories().Returns([(IWorkflowBlockFactory)pluginScoped]);
 

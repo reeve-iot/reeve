@@ -63,7 +63,6 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         manager.GetInputPlugin(_instanceId).Should().NotBeNull();
         rig.Bindings.InstancesBoundTo(rig.ReplicaId).Should().Equal(_instanceId);
         rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(1);
-        PluginContextsOf(_instanceId).Should().BeEmpty();
     }
 
     [Fact]
@@ -130,7 +129,6 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain("factory.displayName");
         manager.IsInstanceRunning(_instanceId).Should().BeFalse();
         Occurrences(FixtureTypeId).Should().ContainSingle().Which.LatestReason.Should().StartWith("declaration_mismatch");
-        PluginContextsOf(_instanceId).Should().BeEmpty();
         rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
     }
 
@@ -518,7 +516,6 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         rig.Calls.CountOf(LifecycleTargets.Dispose).Should().Be(1);
         probe.Lines().Count(line => line == "creating").Should().Be(2);
         rig.Bindings.InstancesBoundTo(rig.ReplicaId).Should().Equal(_instanceId);
-        PluginContextsOf(_instanceId).Should().BeEmpty();
     }
 
     [Fact]
@@ -641,9 +638,6 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
 
     private PooledPluginTypes ManagerTypes() =>
         PooledFactories.TypesOver(rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time, options: new PluginsOptions { PluginsDirectory = _root });
-
-    private static List<PluginLoadContext> PluginContextsOf(Guid instanceId, string pluginTypeId = FixtureTypeId) =>
-        AssemblyLoadContext.All.OfType<PluginLoadContext>().Where(context => context.Name == $"Plugin.{pluginTypeId}.{instanceId:N}").ToList();
 
     private static async Task AdvanceUntilCompletedAsync(TimerCountingTimeProvider clock, Task<CallResult> start)
     {

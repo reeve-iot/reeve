@@ -345,7 +345,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
         });
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [PluginTypeId] = factory },
-            new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]));
 
         var (stored, read) = await InstallWithConfigAsync(
             registry, recordedSensitiveNames: null,
@@ -706,7 +706,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
         var lifetime = Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(new CancellationToken(canceled: true));
         var records = new Reeve.Infrastructure.Plugins.Runtime.PluginRuntimeRecords(
-            new PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()),
+            new PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])),
             new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger(), safeMode,
             Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
             new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>()), Substitute.For<ISystemClock>(), lifetime);

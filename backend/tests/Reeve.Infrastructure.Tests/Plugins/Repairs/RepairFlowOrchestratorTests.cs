@@ -60,7 +60,7 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
             new EphemeralDataProtectionProvider(), new Reeve.Infrastructure.Observability.KnownSecretRegistry());
 
     private static PluginRegistry EmptyRegistry() =>
-        new(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        new(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
 
     private static IRepairFlow FakeFlow(string repairFlowId, string stepId)
     {
@@ -117,7 +117,7 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         var factory = Substitute.For<IPluginFactory, IRepairFlowFactory>();
         ((IRepairFlowFactory)factory).RepairFlows.Returns(new[] { flow });
         var registry = new PluginRegistry(
-            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([]));
 
         var orchestrator = Build(registry);
 
@@ -137,7 +137,7 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         var here = new ReplicaProcess("here", Guid.NewGuid());
         relay.Local.Returns(here);
         var orchestrator = Build(new PluginRegistry(
-            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()));
+            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([])));
         var userId = Guid.NewGuid();
 
         var started = await orchestrator.StartAsync(userId, issueId, CancellationToken.None);
@@ -156,7 +156,7 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         ((IRepairFlowFactory)factory).RepairFlows.Returns(new[] { flow });
         relay.Local.Returns(new ReplicaProcess("here", Guid.NewGuid()));
         var orchestrator = Build(new PluginRegistry(
-            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()));
+            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([])));
         var userId = Guid.NewGuid();
         var started = await orchestrator.StartAsync(userId, issueId, CancellationToken.None);
 
@@ -175,7 +175,7 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         var flow = FakeFlow("restart_adapter", "confirm-restart");
         ((IRepairFlowFactory)factory).RepairFlows.Returns(new[] { flow });
         var registry = new PluginRegistry(
-            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([]));
         var store = new InMemoryRepairFlowSessionStore(clock);
         var userId = Guid.NewGuid();
         var gone = new ReplicaProcess("gone", Guid.NewGuid());
@@ -218,7 +218,7 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         ((IRepairFlowFactory)factory).RepairFlows.Returns(new[] { flow });
         var store = new InMemoryRepairFlowSessionStore(clock);
         var orchestrator = Build(new PluginRegistry(
-            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()), store);
+            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([])), store);
         var userId = Guid.NewGuid();
         var started = await orchestrator.StartAsync(userId, issueId, CancellationToken.None);
         using var callerGone = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
@@ -316,7 +316,7 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         hostServicesFactory.CreateAsync(instanceId, Arg.Any<CancellationToken>()).Returns(hostServices);
         var store = new InMemoryRepairFlowSessionStore(clock);
         var orchestrator = Build(new PluginRegistry(
-            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()), store);
+            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([])), store);
         var userId = Guid.NewGuid();
         var started = await orchestrator.StartAsync(userId, issueId, CancellationToken.None);
 
@@ -339,7 +339,7 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         services.GetRequiredService<IRepairFlowHostServicesFactory>()
             .CreateAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(Substitute.For<IPluginHostServices>());
         var orchestrator = Build(new PluginRegistry(
-            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()));
+            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([])));
         var userId = Guid.NewGuid();
         var started = await orchestrator.StartAsync(userId, issueId, CancellationToken.None);
 
@@ -459,7 +459,7 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         var factory = Substitute.For<IPluginFactory, IRepairFlowFactory>();
         ((IRepairFlowFactory)factory).RepairFlows.Returns(new[] { flow });
         var orchestrator = Build(new PluginRegistry(
-            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()), store);
+            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([])), store);
         var userId = Guid.NewGuid();
         flowId = (await orchestrator.StartAsync(userId, issueId, CancellationToken.None)).FlowId;
 
@@ -501,7 +501,7 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         var factory = Substitute.For<IPluginFactory, IRepairFlowFactory>();
         ((IRepairFlowFactory)factory).RepairFlows.Returns(new[] { flow });
         var orchestrator = Build(new PluginRegistry(
-            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()), store);
+            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([])), store);
         var userId = Guid.NewGuid();
         flowId = (await orchestrator.StartAsync(userId, issueId, CancellationToken.None)).FlowId;
 
@@ -535,7 +535,7 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         var factory = Substitute.For<IPluginFactory, IRepairFlowFactory>();
         ((IRepairFlowFactory)factory).RepairFlows.Returns(new[] { flow });
         var orchestrator = Build(new PluginRegistry(
-            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()), store);
+            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([])), store);
         var userId = Guid.NewGuid();
         flowId = (await orchestrator.StartAsync(userId, issueId, CancellationToken.None)).FlowId;
 
@@ -558,7 +558,7 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         var factory = Substitute.For<IPluginFactory, IRepairFlowFactory>();
         ((IRepairFlowFactory)factory).RepairFlows.Returns(new[] { flow });
         var orchestrator = Build(new PluginRegistry(
-            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()), store);
+            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([])), store);
         var userId = Guid.NewGuid();
         var started = await orchestrator.StartAsync(userId, issueId, CancellationToken.None);
 

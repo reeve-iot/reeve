@@ -63,7 +63,7 @@ public sealed class PluginConfigFlowOAuthApiTests : IAsyncLifetime
                             clientId: MockClientId,
                             clientSecret: MockClientSecret),
                     };
-                    return new PluginRegistry(factories, new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+                    return new PluginRegistry(factories, new DiscoveryMatcherIndex([]));
                 });
 
                 builder.UseSetting("Plugins:OAuth:PublicBaseUrl", "http://localhost");

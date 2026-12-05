@@ -129,7 +129,7 @@ public sealed class FlowSubmitOwnerApiTests : IAsyncLifetime
                     {
                         [PluginTypeId] = new StatefulPollingPluginFactory(name, log),
                     },
-                    new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()));
+                    new DiscoveryMatcherIndex([])));
             },
         };
         replica.Settings["Workflow:Engine:ReplicaId"] = $"{name}-{Guid.NewGuid():N}";

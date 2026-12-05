@@ -67,9 +67,7 @@ public sealed class WasmBootRegistrationActivatorReconcileTests
     private static PluginRegistry EmptyPluginRegistry() =>
         new(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase),
-            new DiscoveryMatcherIndex(new List<DiscoveryMatcher>()),
-            timeProvider: TimeProvider.System,
-            bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new DiscoveryMatcherIndex(new List<DiscoveryMatcher>()));
 
     private static WorkflowBlockRegistry EmptyBlockRegistry() =>
         new(Array.Empty<IWorkflowBlockFactory>(), Array.Empty<IWorkflowBlockRegistration>());

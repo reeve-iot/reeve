@@ -41,8 +41,6 @@ public sealed class NativeBootLedgerTests
         ledger.RecordPartsLoaded("acme.sink", BootOnlyPartKinds.WorkflowBlocks, "2.0.0");
         ledger.RecordPartsUnloaded("acme.sink", BootOnlyPartKinds.Triggers);
 
-        PluginRegistry.IsSameBootContext("acme.sink", typeof(NativeBootLedgerTests).Assembly, ledger.BootOnlyPartContexts)
-            .Should().BeTrue();
         ledger.BootOnlyPartVersions["acme.sink"].Should().Be("1.0.0");
     }
 

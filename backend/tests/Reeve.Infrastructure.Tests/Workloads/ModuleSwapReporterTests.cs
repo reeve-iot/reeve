@@ -38,9 +38,7 @@ public sealed class ModuleSwapReporterTests : IDisposable
     private readonly FakeTimeProvider _time = new(Now);
     private readonly CancellationTokenSource _stopping = new();
     private readonly PluginRegistry _registry = new(
-        new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]),
-        timeProvider: TimeProvider.System,
-        bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
     private readonly FakeTargetableTypes _targetable = new();
     private readonly PluginRuntimeRecords _records;
 

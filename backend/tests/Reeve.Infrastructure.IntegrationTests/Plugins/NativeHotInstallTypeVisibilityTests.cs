@@ -197,7 +197,7 @@ public sealed class NativeHotInstallTypeVisibilityTests
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(),
             new DiscoveryMatcherIndex([]),
-            instancelessPluginTypeIds: null, logger: NullLogger<PluginRegistry>.Instance, timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            instancelessPluginTypeIds: null, logger: NullLogger<PluginRegistry>.Instance);
 
         var serviceProvider = Substitute.For<IServiceProvider>();
         serviceProvider.GetService(typeof(Reeve.Infrastructure.Persistence.ReeveDbContext)).Returns((object?)null);
@@ -210,7 +210,6 @@ public sealed class NativeHotInstallTypeVisibilityTests
             NullLogger<PluginLoader>.Instance,
             scopeFactory,
             Options.Create(new PluginsOptions()),
-            Options.Create(new PluginOAuthOptions()), TestTypeRegistry.Create(),
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(scopeFactory));
 
         var runtimeRecords = Reeve.Tests.Shared.TestPluginRuntimeRecords.Create();

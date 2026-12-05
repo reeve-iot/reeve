@@ -68,7 +68,7 @@ public sealed class CompilationSweepNativeTypesTests
     }
 
     private static PluginRegistry NewPluginRegistry() => new(
-        new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), TimeProvider.System, new Dictionary<string, AssemblyLoadContext>());
+        new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
 
     private sealed class DeclaredBlock : IWorkflowBlockFactory
     {

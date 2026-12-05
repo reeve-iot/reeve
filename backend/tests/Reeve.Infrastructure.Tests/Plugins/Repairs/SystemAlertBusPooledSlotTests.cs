@@ -29,7 +29,7 @@ public sealed class SystemAlertBusPooledSlotTests
     public async Task A_pooled_entry_is_matched_by_its_class_name_across_a_replace()
     {
         await using var rig = await BusRig.StartAsync();
-        var bus = rig.NewBus(rig.Alerts.Entry());
+        var bus = await rig.NewBusAsync(rig.Alerts.Entry());
         await bus.PublishAsync(PooledAlertRig.Alert("before"));
         await rig.Alerts.WaitForDeliveriesAsync(1);
         var updated = rig.Alerts.Owner with { Version = "2.0.0" };
@@ -59,8 +59,8 @@ public sealed class SystemAlertBusPooledSlotTests
     public async Task A_retired_pooled_subscriber_s_scope_is_closed_before_its_facade_is_disposed_and_an_in_process_subscriber_is_not_disposed()
     {
         await using var rig = await BusRig.StartAsync();
-        var inProcess = new PluginAlertSubscriberType(typeof(DisposableSubscriber), "com.example.in-process", PluginManifestPermissions.Empty);
-        var bus = rig.NewBus(rig.Alerts.Entry(), inProcess);
+        var inProcess = InProcessAlertSubscribers.Entry(typeof(DisposableSubscriber), "com.example.in-process");
+        var bus = await rig.NewBusAsync(rig.Alerts.Entry(), inProcess);
         rig.Alerts.Scopes.OnClose = (_, _) =>
         {
             rig.Events.Enqueue("scope-closed");
@@ -80,10 +80,26 @@ public sealed class SystemAlertBusPooledSlotTests
     }
 
     [Fact]
+    public async Task An_entry_that_is_not_pooled_is_refused()
+    {
+        await using var rig = await BusRig.StartAsync();
+        var bus = await rig.NewBusAsync();
+        var inProcess = new PluginAlertSubscriberType(typeof(UnpooledSubscriber), ScopeRig.TypeId, PluginManifestPermissions.Empty);
+
+        var replacement = await bus.ReplaceOwnedAsync(ScopeRig.TypeId, [inProcess], RegistryCommits.Immediate, CancellationToken.None);
+        await bus.PublishAsync(PooledAlertRig.Alert("after"));
+
+        replacement.Result.Should().Be(AlertSubscriberReplacementResult.Failed);
+        replacement.Reason.Should().Contain("runs in a pool");
+        bus.HoldsSlotsOf(ScopeRig.TypeId).Should().BeFalse();
+        UnpooledSubscriber.Constructed.Should().BeFalse("the bus never builds a subscriber type in the backend process");
+    }
+
+    [Fact]
     public async Task An_uninstall_withdraws_pooled_slots_and_closes_their_scopes()
     {
         await using var rig = await BusRig.StartAsync();
-        var bus = rig.NewBus(rig.Alerts.Entry());
+        var bus = await rig.NewBusAsync(rig.Alerts.Entry());
         rig.Alerts.Scopes.OnClose = (_, _) =>
         {
             rig.Events.Enqueue("scope-closed");
@@ -106,7 +122,7 @@ public sealed class SystemAlertBusPooledSlotTests
     public async Task A_pooled_close_that_outlasts_the_drain_bound_does_not_hold_the_retire()
     {
         await using var rig = await BusRig.StartAsync();
-        var bus = rig.NewBus(rig.Alerts.Entry());
+        var bus = await rig.NewBusAsync(rig.Alerts.Entry());
         var closing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.Alerts.Scopes.OnClose = async (_, token) =>
         {
@@ -130,7 +146,7 @@ public sealed class SystemAlertBusPooledSlotTests
     public async Task Disposing_the_bus_closes_its_pooled_subscribers()
     {
         await using var rig = await BusRig.StartAsync();
-        var bus = rig.NewBus(rig.Alerts.Entry());
+        var bus = await rig.NewBusAsync(rig.Alerts.Entry());
         rig.Alerts.Scopes.OnClose = (_, _) =>
         {
             rig.Events.Enqueue("scope-closed");
@@ -149,7 +165,7 @@ public sealed class SystemAlertBusPooledSlotTests
     public async Task The_grant_of_a_pooled_slot_names_the_described_class()
     {
         await using var rig = await BusRig.StartAsync();
-        var bus = rig.NewBus(rig.Alerts.Entry());
+        var bus = await rig.NewBusAsync(rig.Alerts.Entry());
 
         await bus.PublishAsync(PooledAlertRig.Alert("build"));
 
@@ -162,7 +178,7 @@ public sealed class SystemAlertBusPooledSlotTests
     public async Task A_grant_rebuild_gives_the_slot_a_new_pooled_subscriber_with_the_new_facade()
     {
         await using var rig = await BusRig.StartAsync();
-        var bus = rig.NewBus(rig.Alerts.Entry());
+        var bus = await rig.NewBusAsync(rig.Alerts.Entry());
         await bus.PublishAsync(PooledAlertRig.Alert("before"));
         await rig.Alerts.WaitForDeliveriesAsync(1);
         var seen = bus.SubscriberGrants().Single();
@@ -185,7 +201,7 @@ public sealed class SystemAlertBusPooledSlotTests
     public async Task Building_a_pooled_slot_makes_no_pool_call()
     {
         await using var rig = await BusRig.StartAsync();
-        var bus = rig.NewBus();
+        var bus = await rig.NewBusAsync();
         var callsBefore = rig.Alerts.Scopes.Calls.Targets.Count;
 
         var replacement = await bus.ReplaceOwnedAsync(
@@ -203,8 +219,8 @@ public sealed class SystemAlertBusPooledSlotTests
         await using var rig = await BusRig.StartAsync();
         var parked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.Alerts.OnDeliver = async (_, _, token) => await parked.Task.WaitAsync(token);
-        var other = new PluginAlertSubscriberType(typeof(RecordingSubscriber), "com.example.other", PluginManifestPermissions.Empty);
-        var bus = rig.NewBus(rig.Alerts.Entry(), other);
+        var other = InProcessAlertSubscribers.Entry(typeof(RecordingSubscriber), "com.example.other");
+        var bus = await rig.NewBusAsync(rig.Alerts.Entry(), other);
         RecordingSubscriber.Seen.Clear();
 
         await bus.PublishAsync(PooledAlertRig.Alert("first")).WaitAsync(Guard);
@@ -215,6 +231,21 @@ public sealed class SystemAlertBusPooledSlotTests
         rig.Alerts.Delivered.Should().ContainSingle("the parked delivery holds the pooled slot's queue, not the bus");
         parked.SetResult();
         await rig.Alerts.WaitForDeliveriesAsync(2);
+    }
+
+    private sealed class MixedSubscribers(IPooledAlertSubscribers pooled, IPooledAlertSubscribers inProcess) : IPooledAlertSubscribers
+    {
+        public ISystemAlertSubscriber Create(PluginAlertSubscriberType entry, IPluginHostServices hostServices) =>
+            entry.Type == typeof(PooledAlertSubscriber) ? pooled.Create(entry, hostServices) : inProcess.Create(entry, hostServices);
+    }
+
+    internal sealed class UnpooledSubscriber : ISystemAlertSubscriber
+    {
+        public static bool Constructed { get; private set; }
+
+        public UnpooledSubscriber() => Constructed = true;
+
+        public Task OnAlertRaisedAsync(RepairsIssueRaisedEvent alert, CancellationToken ct) => Task.CompletedTask;
     }
 
     internal sealed class DisposableSubscriber : ISystemAlertSubscriber, IDisposable
@@ -262,7 +293,7 @@ public sealed class SystemAlertBusPooledSlotTests
             return rig;
         }
 
-        public SystemAlertBus NewBus(params PluginAlertSubscriberType[] entries)
+        public async Task<SystemAlertBus> NewBusAsync(params PluginAlertSubscriberType[] entries)
         {
             var systemUsers = Substitute.For<IPluginSystemUserResolver>();
             systemUsers.GetSystemUserIdAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(Guid.NewGuid()));
@@ -273,12 +304,17 @@ public sealed class SystemAlertBusPooledSlotTests
                 .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning)));
             services.AddSingleton(factory);
             services.AddSingleton(systemUsers);
-            IReadOnlyList<PluginAlertSubscriberType> loadResult = entries;
+            var provider = services.BuildServiceProvider();
             var bus = new SystemAlertBus(
-                [], NullLogger<SystemAlertBus>.Instance, loadResult, services.BuildServiceProvider(), BusTime, Alerts.Factory);
+                [], NullLogger<SystemAlertBus>.Instance, provider, BusTime, new MixedSubscribers(Alerts.Factory, new InProcessAlertSubscribers(provider)));
             lock (buses)
             {
                 buses.Add(bus);
+            }
+
+            foreach (var owner in entries.GroupBy(entry => entry.OwnerPluginTypeId))
+            {
+                await bus.ReplaceOwnedAsync(owner.Key, [.. owner], RegistryCommits.Immediate, CancellationToken.None);
             }
 
             return bus;

@@ -161,7 +161,7 @@ public sealed class ReloadGuardBracketTests
         factory = new TrivialFactory(log);
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [PluginTypeId] = factory },
-            new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new DiscoveryMatcherIndex([]));
         var serviceScopeFactory = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
 
         return new PluginInstanceManager(

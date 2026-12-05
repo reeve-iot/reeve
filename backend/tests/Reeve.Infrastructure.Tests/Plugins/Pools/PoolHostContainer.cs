@@ -131,9 +131,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         services.RemoveAll<PluginRegistry>();
         services.AddSingleton(new PluginRegistry(
             new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(StringComparer.OrdinalIgnoreCase),
-            new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
-            TimeProvider.System,
-            new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()));
+            new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])));
         if (options.PluginsDirectory is { } pluginsDirectory)
             services.Configure<PluginsOptions>(plugins => plugins.PluginsDirectory = pluginsDirectory);
         options.Replace?.Invoke(services);

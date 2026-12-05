@@ -328,7 +328,7 @@ public sealed class IntegrationSettingsStoreTests
         factory.ConfigurationSchema.Returns(schema);
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { ["plugin.test"] = factory },
-            new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new DiscoveryMatcherIndex([]));
         return new ResolvedIntegrationSettingsStore(inner, resolver, Substitute.For<IAuditWriter>(), registry);
     }
 

@@ -28,9 +28,7 @@ public sealed class WasmRegistrarEvictTests
         _registrar = new WasmRegistrar(
             _runtime,
             new PluginRegistry(
-                new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]),
-                timeProvider: TimeProvider.System,
-                bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()),
+                new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([])),
             _blocks, new TriggerPluginRegistry([], []),
             Substitute.For<IServiceScopeFactory>(), NullLoggerFactory.Instance,
             Microsoft.Extensions.Options.Options.Create(new PluginsOptions()),

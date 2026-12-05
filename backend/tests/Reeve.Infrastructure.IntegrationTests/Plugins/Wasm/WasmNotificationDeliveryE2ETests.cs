@@ -75,7 +75,7 @@ public sealed class WasmNotificationDeliveryE2ETests
             runtime);
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [PluginTypeId] = wasmFactory },
-            new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new DiscoveryMatcherIndex([]));
 
         var handler = new CapturingHandler();
         var egress = Substitute.For<IHttpEgress>();

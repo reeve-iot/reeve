@@ -221,7 +221,7 @@ public sealed class CatalogBadgeTests
         var db = TestDbContextFactory.Create(testName);
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory> { [factory.PluginTypeId] = factory },
-            new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new DiscoveryMatcherIndex([]));
         var settings = Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(
             db,
             TestDbContextFactory.DataProtectionProvider,

@@ -60,124 +60,13 @@ public sealed class PluginLoaderBuildSelectionTests : IDisposable
         return dir;
     }
 
-    private PluginLoader Loader(IHostRuntimeVersion? host = null, bool requireSignature = false)
+    private PluginLoader Loader(bool requireSignature = false)
     {
         var services = new ServiceCollection().BuildServiceProvider();
         return new PluginLoader(
             NullLogger<PluginLoader>.Instance, services.GetRequiredService<IServiceScopeFactory>(),
             Options.Create(new PluginsOptions { PluginsDirectory = _root, RequireSignature = requireSignature }),
-            Options.Create(new Reeve.Infrastructure.Plugins.OAuth.PluginOAuthOptions()), TestTypeRegistry.Create(),
-            host ?? HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(services.GetRequiredService<IServiceScopeFactory>()));
-    }
-
-    private string[] BootReasons(PluginLoader loader, bool installed = true)
-    {
-        var ledger = new NativeBootLedger();
-        loader.Load(new[] { _root }, ledger, installed
-            ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [TypeId] = "1.0.0" }
-            : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
-        return [.. ledger.Occurrences.Select(occurrence => occurrence.Reason)];
-    }
-
-    [Fact]
-    public void Boot_and_hot_registration_load_the_build_the_runtime_selects_and_never_the_one_it_cannot_run()
-    {
-        var dir = Write(Manifest(Build(_runtime, "1.0.0"), Build(_runtime + 1, "1.0.0")), d =>
-        {
-            NotAssembly(Path.Combine(d, $"net{_runtime}.0", "Reeve.Plugins.Future.dll"));
-            ManagedAssembly(Path.Combine(d, $"net{_runtime + 1}.0", "Reeve.Plugins.Future.dll"), _runtime + 1);
-        });
-
-        BootReasons(Loader()).Should().Contain("not_a_managed_assembly", "the build for this runtime is the one that was looked at");
-        Loader().LoadInstalledNativeFactory(InstalledPluginManifest.TryRead(dir)!).DeclineReason
-            .Should().Be("not_a_managed_assembly");
-    }
-
-    [Fact]
-    public void A_build_beside_the_selected_one_is_never_opened()
-    {
-        var dir = Write(Manifest(Build(_runtime, "1.0.0"), Build(_runtime + 1, "1.0.0")), d =>
-        {
-            ManagedAssembly(Path.Combine(d, $"net{_runtime}.0", "Reeve.Plugins.Future.dll"), _runtime);
-            NotAssembly(Path.Combine(d, $"net{_runtime + 1}.0", "Reeve.Plugins.Future.dll"));
-        });
-
-        BootReasons(Loader()).Should().NotContain("not_a_managed_assembly");
-        Loader().LoadInstalledNativeFactory(InstalledPluginManifest.TryRead(dir)!).DeclineReason
-            .Should().NotBe("not_a_managed_assembly");
-    }
-
-    [Fact]
-    public void A_release_none_of_whose_builds_the_runtime_can_run_is_not_loaded_and_names_the_runtime_it_needs()
-    {
-        var dir = Write(Manifest(Build(_runtime + 1, "1.0.0")), d =>
-            ManagedAssembly(Path.Combine(d, $"net{_runtime + 1}.0", "Reeve.Plugins.Future.dll"), _runtime + 1));
-
-        BootReasons(Loader()).Should().Equal("target_framework_unsupported");
-        Loader().LoadInstalledNativeFactory(InstalledPluginManifest.TryRead(dir)!).DeclineReason
-            .Should().Be($"target_framework_unsupported: requires .NET {_runtime + 1}");
-    }
-
-    [Fact]
-    public void A_release_whose_floors_the_host_misses_is_not_loaded_under_enforce()
-    {
-        var dir = Write(Manifest(Build(_runtime, "7.5.0")), d =>
-            ManagedAssembly(Path.Combine(d, $"net{_runtime}.0", "Reeve.Plugins.Future.dll"), _runtime));
-        var host = new HostRuntimeVersion(_runtime, new SemVer(7, 0, 0));
-
-        BootReasons(Loader(host)).Should().Equal("incompatible_host_version");
-        Loader(host).LoadInstalledNativeFactory(InstalledPluginManifest.TryRead(dir)!).DeclineReason
-            .Should().StartWith("incompatible_host_version: requires backend >= 7.5.0");
-    }
-
-    [Fact]
-    public void Under_warn_the_same_release_is_looked_at_instead_of_refused()
-    {
-        Write(Manifest(Build(_runtime, "7.5.0")), d =>
-            NotAssembly(Path.Combine(d, $"net{_runtime}.0", "Reeve.Plugins.Future.dll")));
-        var host = new HostRuntimeVersion(_runtime, new SemVer(7, 0, 0), WarnOnFloor: true);
-
-        BootReasons(Loader(host)).Should().Contain("not_a_managed_assembly").And.NotContain("incompatible_host_version");
-    }
-
-    [Fact]
-    public void Under_RequireSignature_boot_refuses_an_installed_type_whose_signing_information_cannot_be_read()
-    {
-        Write(Manifest(Build(_runtime, "1.0.0")), d =>
-            ManagedAssembly(Path.Combine(d, $"net{_runtime}.0", "Reeve.Plugins.Future.dll"), _runtime));
-
-        BootReasons(Loader(requireSignature: true), installed: true).Should().Contain("signature_rejected");
-    }
-
-    [Fact]
-    public void Hot_registration_under_RequireSignature_declines_when_the_installation_record_cannot_be_read()
-    {
-        var dir = Write(Manifest(Build(_runtime, "1.0.0")), d =>
-            ManagedAssembly(Path.Combine(d, $"net{_runtime}.0", "Reeve.Plugins.Future.dll"), _runtime));
-
-        var result = Loader(requireSignature: true).LoadInstalledNativeFactory(InstalledPluginManifest.TryRead(dir)!);
-
-        result.DeclineReason.Should().Be("signing_info_unavailable");
-        result.JudgesArtifact.Should().BeFalse("an unreadable record says nothing about the artifact");
-    }
-
-    [Fact]
-    public void Hot_registration_without_RequireSignature_never_needs_the_installation_record()
-    {
-        var dir = Write(Manifest(Build(_runtime, "1.0.0")), d =>
-            ManagedAssembly(Path.Combine(d, $"net{_runtime}.0", "Reeve.Plugins.Future.dll"), _runtime));
-
-        Loader().LoadInstalledNativeFactory(InstalledPluginManifest.TryRead(dir)!).DeclineReason
-            .Should().NotBe("signing_info_unavailable");
-    }
-
-    [Fact]
-    public void A_dev_drop_with_no_installation_record_is_not_refused_for_missing_signing_information()
-    {
-        Write(Manifest(Build(_runtime, "1.0.0")), d =>
-            ManagedAssembly(Path.Combine(d, $"net{_runtime}.0", "Reeve.Plugins.Future.dll"), _runtime));
-
-        BootReasons(Loader(requireSignature: true), installed: false).Should().NotContain("signature_rejected");
+            HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(services.GetRequiredService<IServiceScopeFactory>()));
     }
 
     [Theory]
@@ -191,7 +80,7 @@ public sealed class PluginLoaderBuildSelectionTests : IDisposable
         var dll = Path.Combine(_root, "x", "Reeve.Plugins.Future.dll");
         NotAssembly(dll);
 
-        var result = Loader(requireSignature: requireSignature).VerifyAssemblySignature(
+        var result = Loader(requireSignature).VerifyAssemblySignature(
             dll, new Dictionary<string, PluginLoader.DllSigningInfo>(), installedOwner, out var rejected);
 
         result.Should().Be(allowed);

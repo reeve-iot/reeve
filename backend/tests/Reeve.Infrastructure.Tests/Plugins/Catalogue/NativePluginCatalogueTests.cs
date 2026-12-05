@@ -44,7 +44,7 @@ public sealed class NativePluginCatalogueTests : IDisposable
         scopes ??= EmptyInstallRecords.Scopes();
         host ??= HostRuntimeVersion.Current;
         var loader = new PluginLoader(
-            _log, scopes, Options.Create(options), Options.Create(new PluginOAuthOptions()), TestTypeRegistry.Create(),
+            _log, scopes, Options.Create(options),
             host, new DatabaseTrustedKeysSource(scopes));
         return new NativePluginCatalogue(loader, _log, host, options);
     }

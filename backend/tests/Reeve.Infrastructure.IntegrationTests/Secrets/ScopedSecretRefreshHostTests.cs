@@ -46,7 +46,7 @@ public sealed class ScopedSecretRefreshHostTests
         services.AddScoped(provider => IntegrationSettingsStoreTestFactory.Create(provider.GetRequiredService<ReeveDbContext>(),
             TestDbContextFactory.DataProtectionProvider, NullLogger<IntegrationSettingsStore>.Instance));
         services.AddSingleton(workloads);
-        services.AddSingleton(new PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()));
+        services.AddSingleton(new PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(), new DiscoveryMatcherIndex([])));
         await using var provider = services.BuildServiceProvider();
         var host = new ScopedSecretRefreshHost(
             provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<ScopedSecretRefreshHost>.Instance,

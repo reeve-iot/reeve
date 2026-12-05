@@ -17,7 +17,7 @@ public sealed class PluginRuntimeRecordsTests
     private const string Type = "zwave";
     private readonly ReplicaProcessIdentity _process = new(ReplicaA());
 
-    private readonly PluginRegistry _registry = new(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+    private readonly PluginRegistry _registry = new(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
     private readonly NativeBootLedger _ledger = new();
     private readonly StubLifetime _lifetime = new();
 

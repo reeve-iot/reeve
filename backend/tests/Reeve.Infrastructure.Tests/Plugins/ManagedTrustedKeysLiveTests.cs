@@ -66,8 +66,7 @@ public sealed class ManagedTrustedKeysLiveTests : IDisposable
         var info = PluginLoader.SigningInfoOf(installation, manifest, repository, trusted, new PluginEntry.Resolved(dll));
         var loader = new PluginLoader(
             NullLogger<PluginLoader>.Instance, Substitute.For<IServiceScopeFactory>(),
-            Options.Create(new PluginsOptions { RequireSignature = true }), Options.Create(new PluginOAuthOptions()),
-            TestTypeRegistry.Create(), HostRuntimeVersion.Current, trustedKeysSource: harness.TrustedKeys);
+            Options.Create(new PluginsOptions { RequireSignature = true }), HostRuntimeVersion.Current, trustedKeysSource: harness.TrustedKeys);
         var map = new Dictionary<string, PluginLoader.DllSigningInfo> { [Path.GetFullPath(dll)] = info! };
         return (loader.VerifyAssemblySignature(dll, map, "acme", out var rejected), rejected);
     }

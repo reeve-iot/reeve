@@ -266,8 +266,7 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
         identity.ReplicaId.Returns("replica-A");
         var membership = new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>());
         var registry = new PluginRegistry(
-            new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System,
-            bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
         _records = new PluginRuntimeRecords(
             registry, new NativeBootLedger(), new SafeModeState(isActive: false, reason: null),
             identity, membership, Substitute.For<ISystemClock>(), lifetime);

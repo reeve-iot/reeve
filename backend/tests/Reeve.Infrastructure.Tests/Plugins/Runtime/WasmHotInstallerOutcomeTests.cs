@@ -39,9 +39,7 @@ public sealed class WasmHotInstallerOutcomeTests : IDisposable
     private readonly FakeEnabledPluginInstanceIds _enabled = new();
     private readonly CancellationTokenSource _stopping = new();
     private readonly PluginRegistry _registry = new(
-        new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]),
-        timeProvider: TimeProvider.System,
-        bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
     private readonly IPluginRollTurns _turns = Substitute.For<IPluginRollTurns>();
     private IPluginRollFenceCheck _fenceCheck = Substitute.For<IPluginRollFenceCheck>();
     private bool _safeMode;
@@ -631,9 +629,7 @@ public sealed class WasmHotInstallerOutcomeTests : IDisposable
             records ?? Records());
 
     private static PluginRegistry EmptyRegistry() => new(
-        new Dictionary<string, IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
-        timeProvider: TimeProvider.System,
-        bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        new Dictionary<string, IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]));
 
     private PluginRuntimeRecords Records()
     {

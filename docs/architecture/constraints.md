@@ -161,30 +161,20 @@ A probe failure counts as lease loss. A pooled plugin gets the same lease throug
 listed in [plugin authoring](../development/plugin-authoring.md#connection-ownership). Do not build a leader election on
 the broker or the distributed cache.
 
-### What the host keeps from a load context keeps the context
-
-Host code that creates a `PluginLoadContext` and keeps something built from it (a factory, a registration, a
-record naming a plugin type) without keeping the context itself passes that object through
-`PluginLoadContext.KeepAliveWith` before storing it. A collectible context nothing references is finalised, and
-every later assembly load through it throws "AssemblyLoadContext is unloading". Key the host's own object, never
-a plugin `Type`, which would pin the context for the life of the process.
-
 ### Native plugin code that ended is followed by a serializer cache release
 
-Every path that ends the code of an instance in the backend calls `FrameworkTypeCaches.Release` once the plugin and its
-host services are disposed, whatever its lane except WASM: a stop, the stop inside a reload, and every exit of a start
-attempt that does not publish a running instance. `System.Text.Json` caches a plugin type in process-wide state whenever
-the host or the plugin serializes it by reflection, and only the release removes it
-([the plugin host](plugins.md#the-host-releases-the-json-serializers-type-caches-when-native-plugin-code-ends)). The
-code of a native plugin runs in the pool, where a retired context releases the caches
-([a pool retires a load context](#a-pool-retires-a-load-context-it-never-only-unloads-it)); the release in the backend
-serves a factory a host registers itself. Do not replace the release with serializer options or a resolver that keep
-the host's own calls out of the cache: the plugin's calls fill the same caches.
+The code of a native plugin runs in the pool, where a retired context releases the caches
+([a pool retires a load context](#a-pool-retires-a-load-context-it-never-only-unloads-it)). `System.Text.Json` caches a
+plugin type in process-wide state whenever the pool or the plugin serializes it by reflection, and only the release
+removes it
+([the plugin host](plugins.md#the-pool-releases-the-json-serializers-type-caches-when-native-plugin-code-ends)). The
+backend runs no plugin code and makes no release. Do not replace the release with serializer options or a resolver that
+keep the pool's own calls out of the cache: the plugin's calls fill the same caches.
 
 ### Plugin-derived state keeps the plugin id, never the plugin
 
 A long-lived host component that holds state derived from a plugin (an observation holder, session, checkpointer,
-timer, cache or subscription) keeps the plugin instance id and load number and resolves the live plugin on every call through `IPluginDataFrameRouter`. It never stores the plugin object or any object, delegate or `Type` from the plugin's load context, and a resolve that finds the instance stopped or reloaded ends its work. A stored reference keeps the context reachable after the instance stops; operators see that as `reeve_plugin_alc_retained_total` (see [the plugin host](plugins.md)).
+timer, cache or subscription) keeps the plugin instance id and load number and resolves the live plugin on every call through `IPluginDataFrameRouter`. It never stores the plugin object or any object, delegate or `Type` from the plugin's load context, and a resolve that finds the instance stopped or reloaded ends its work. A stored reference outlives the instance it came from.
 
 ### A plugin's entry, hash, signature and floor come from one resolver
 

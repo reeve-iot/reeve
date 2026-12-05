@@ -44,9 +44,7 @@ public sealed class WasmRegistrarCommitTests
         public IWasmRuntime Runtime { get; } = Substitute.For<IWasmRuntime>();
         public IWasmModule[] Modules { get; }
         public PluginRegistry Plugins { get; } = new(
-            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]),
-            timeProvider: TimeProvider.System,
-            bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
         public WorkflowBlockRegistry Blocks { get; } = new([], []);
         public TriggerPluginRegistry Triggers { get; } = new([], []);
         public WasmRegistrar Registrar { get; }

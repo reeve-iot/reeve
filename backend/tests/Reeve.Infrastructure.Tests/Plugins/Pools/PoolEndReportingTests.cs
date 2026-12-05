@@ -13,6 +13,32 @@ public sealed class PoolEndReportingTests
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     [Fact]
+    public async Task The_restart_counter_is_published_on_the_meter_the_host_exports()
+    {
+        await using var rig = new SupervisorRig();
+        var published = new List<string>();
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, subscriber) =>
+        {
+            if (ReferenceEquals(instrument.Meter.Scope, rig.Supervisor.Metrics))
+            {
+                lock (published)
+                {
+                    published.Add($"{instrument.Meter.Name}/{instrument.Name}");
+                }
+            }
+        };
+        listener.Start();
+
+        await rig.StartAsync();
+
+        lock (published)
+        {
+            published.Should().Contain($"{PoolMeters.MeterName}/{RestartCounter}");
+        }
+    }
+
+    [Fact]
     public async Task A_pool_that_ends_unasked_is_logged_at_error_with_its_last_output()
     {
         await using var rig = new SupervisorRig();

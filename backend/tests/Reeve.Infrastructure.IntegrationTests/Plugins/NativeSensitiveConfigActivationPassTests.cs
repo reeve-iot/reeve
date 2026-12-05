@@ -128,7 +128,7 @@ public sealed class NativeSensitiveConfigActivationPassTests
             new PluginConfigField(FieldName, "Webhook URL", PluginConfigFieldType.Text, true, true, null, null),
         ]);
         return new PluginRegistry(new Dictionary<string, IPluginFactory> { [PluginTypeId] = factory },
-            new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new DiscoveryMatcherIndex([]));
     }
 
     private static async Task SeedAsync(ReeveDbContext db, Guid instanceId)

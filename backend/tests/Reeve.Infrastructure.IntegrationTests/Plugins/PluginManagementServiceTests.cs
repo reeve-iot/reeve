@@ -70,7 +70,7 @@ public sealed class PluginManagementServiceTests
         var dbContext = TestDbContextFactory.Create(testName, ensureFresh: freshDatabase);
         var registry = new PluginRegistry(
             factories ?? new Dictionary<string, IPluginFactory>(),
-            new DiscoveryMatcherIndex([]), instancelessPluginTypeIds: instancelessPluginTypeIds, timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new DiscoveryMatcherIndex([]), instancelessPluginTypeIds: instancelessPluginTypeIds);
         var settingsStore = Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(
             dbContext,
             TestDbContextFactory.DataProtectionProvider,

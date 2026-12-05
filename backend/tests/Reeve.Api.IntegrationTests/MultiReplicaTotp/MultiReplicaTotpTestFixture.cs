@@ -373,7 +373,7 @@ public sealed class TotpReplicaApiFactory : WebApplicationFactory<Program>
                 };
                 return new PluginRegistry(
                     factories,
-                    new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+                    new DiscoveryMatcherIndex([]));
             });
 
             services.AddHttpClient("github")

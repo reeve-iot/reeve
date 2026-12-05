@@ -2398,14 +2398,10 @@ public static class ServiceCollectionExtensions
             instancelessPluginTypeIds.UnionWith(PluginRegistry.BuiltInInstancelessPluginTypeIds);
             return new PluginRegistry(
                 matcherIndex: r.MatcherIndex,
-                timeProvider: sp.GetRequiredService<TimeProvider>(),
-                bootOnlyPartContexts: sp.GetRequiredService<NativeBootLedger>().BootOnlyPartContexts,
                 instancelessPluginTypeIds: instancelessPluginTypeIds,
                 logger: sp.GetRequiredService<ILoggerFactory>().CreateLogger<PluginRegistry>(),
                 versions: sp.GetRequiredService<NativeBootLedger>().FactoryVersions,
                 instancelessVersions: sp.GetRequiredService<NativeBootLedger>().TypesWithoutFactory,
-                stopping: sp.GetService<IHostApplicationLifetime>()?.ApplicationStopping ?? CancellationToken.None,
-                bootOnlyPartVersions: sp.GetRequiredService<NativeBootLedger>().BootOnlyPartVersions,
                 factories: r.Factories);
         });
         return services;

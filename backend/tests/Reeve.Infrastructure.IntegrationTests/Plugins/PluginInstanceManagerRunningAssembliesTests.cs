@@ -105,7 +105,7 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
         if (registryFactory is not null)
             factories[TypeId] = registryFactory;
 
-        var registry = new PluginRegistry(factories, new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        var registry = new PluginRegistry(factories, new DiscoveryMatcherIndex([]));
         var identity = Substitute.For<IReplicaIdentity>();
         identity.ReplicaId.Returns("replica-A");
         var membership = new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>());

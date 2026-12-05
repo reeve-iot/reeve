@@ -300,7 +300,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                     sp.GetRequiredService<IHttpClientFactory>());
                 factories[discordFactory.PluginTypeId] = discordFactory;
 
-                return new PluginRegistry(factories, new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+                return new PluginRegistry(factories, new DiscoveryMatcherIndex([]));
             });
 
             services.AddSingleton<NativePluginBoot>(_ => new NativePluginBoot(

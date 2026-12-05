@@ -45,7 +45,7 @@ public sealed class PluginLoaderSignatureAuditTests : IDisposable
 
         return new PluginLoader(
             NullLogger<PluginLoader>.Instance, _scopes,
-            Options.Create(new PluginsOptions()), Options.Create(new PluginOAuthOptions()), TestTypeRegistry.Create(),
+            Options.Create(new PluginsOptions()),
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(_scopes));
     }
 

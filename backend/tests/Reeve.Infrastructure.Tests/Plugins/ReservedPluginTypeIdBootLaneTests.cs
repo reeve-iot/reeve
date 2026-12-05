@@ -62,23 +62,6 @@ public sealed class ReservedPluginTypeIdBootLaneTests : IDisposable
     }
 
     [Fact]
-    public void Native_boot_scan_refuses_a_dropped_factory_declaring_a_reserved_plugin_type_id()
-    {
-        var dir = StageReservedFixtureAssembly();
-        WriteNativeManifest(dir, "reserved-fixture", "Reeve.Plugins.ReservedTypeId.dll");
-        var logger = new RecordingLogger<PluginLoader>();
-
-        var (factories, _, _, _, _, _) = NewLoader(logger).Load(dir);
-
-        factories.Keys.Should().NotContain(ReservedId);
-        factories.Keys.Should().Contain("reserved-fixture.sibling",
-            "only the reserved id is refused; a lane that dropped everything would pass the assertion above");
-        logger.Errors.Should().Contain(e =>
-            e.Contains(ReservedId, StringComparison.Ordinal)
-            && e.Contains("api/plugins", StringComparison.Ordinal));
-    }
-
-    [Fact]
     public async Task Wasm_gate_refuses_a_reserved_plugin_type_id()
     {
         var dir = NewTempDir();
@@ -115,18 +98,9 @@ public sealed class ReservedPluginTypeIdBootLaneTests : IDisposable
         return dir;
     }
 
-    private static PluginLoader NewLoader(ILogger<PluginLoader>? logger = null) =>
-        new(logger ?? NullLogger<PluginLoader>.Instance,
-            EmptyInstallRecords.Scopes(),
-            Options.Create(new PluginsOptions()),
-            Options.Create(new PluginOAuthOptions()), TestTypeRegistry.Create(),
-            hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(EmptyInstallRecords.Scopes()));
-
     private static PluginRegistry EmptyPluginRegistry() =>
         new(new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase),
-            new DiscoveryMatcherIndex([]),
-            timeProvider: TimeProvider.System,
-            bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new DiscoveryMatcherIndex([]));
 
     private static void WriteNativeManifest(string directory, string pluginTypeId, string dllAssetName = "Reeve.Plugins.Dropped.dll") =>
         File.WriteAllText(Path.Combine(directory, InstalledPluginManifest.FileName), $$"""
@@ -182,28 +156,6 @@ public sealed class ReservedPluginTypeIdBootLaneTests : IDisposable
             Options.Create(new PluginsOptions { PluginsDirectory = root }),
             NullLogger<WasmBootRegistrationActivator>.Instance,
             Reeve.Infrastructure.Tests.Plugins.EmptyInstallRecords.Scopes(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
-    }
-
-    private string StageReservedFixtureAssembly()
-    {
-#if DEBUG
-        const string config = "Debug";
-#else
-        const string config = "Release";
-#endif
-        var fixturePath = Path.GetFullPath(Path.Combine(
-            AppContext.BaseDirectory, "..", "..", "..", "..", "Fixtures", "PluginWithReservedTypeId", "bin", config, TestBuildOutput.FixtureTargetFramework));
-        Directory.Exists(fixturePath).Should().BeTrue($"the fixture must be built at {fixturePath}");
-
-        var dir = NewTempDir();
-        foreach (var dll in Directory.GetFiles(fixturePath, "*.dll"))
-            File.Copy(dll, Path.Combine(dir, Path.GetFileName(dll)), overwrite: true);
-
-        File.Move(
-            Path.Combine(dir, "PluginWithReservedTypeId.dll"),
-            Path.Combine(dir, "Reeve.Plugins.ReservedTypeId.dll"),
-            overwrite: true);
-        return dir;
     }
 
     private static NativeRegistrar Registrar(PluginRegistry registry, ILogger<NativeRegistrar> logger)

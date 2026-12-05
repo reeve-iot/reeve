@@ -36,9 +36,7 @@ public sealed class NativeBlockSwapTests : IDisposable
     private readonly PluginRuntimeRecords _records = TestPluginRuntimeRecords.Create();
     private readonly FakeAlertSubscriberSlots _alertSubscribers = new();
     private readonly PluginRegistry _plugins = new(
-        new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]),
-        timeProvider: TimeProvider.System,
-        bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
 
     public NativeBlockSwapTests() =>
         _pooled = Pools.Pooled.PooledPartsRig.RegistrarOver(_paths, _blocks, _ledger, _records, _alertSubscribers);
@@ -202,8 +200,6 @@ public sealed class NativeBlockSwapTests : IDisposable
             blocks.Should().Be(Target);
             parts.TryGetVersion(BootOnlyPartKinds.Triggers, out var triggers).Should().BeTrue();
             triggers.Should().Be(Booted);
-            PluginRegistry.IsSameBootContext(LazyTypeId, _plugins.Find(LazyTypeId)!.GetType().Assembly, _ledger.BootOnlyPartContexts)
-                .Should().BeFalse("the swapped version's factory is not held by boot parts, so its unload is re-checked");
         }
         finally
         {

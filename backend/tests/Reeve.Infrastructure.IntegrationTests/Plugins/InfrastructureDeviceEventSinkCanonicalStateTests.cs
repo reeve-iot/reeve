@@ -948,7 +948,7 @@ public sealed class InfrastructureDeviceEventSinkCanonicalStateTests
 
     private static DeviceService CreateDeviceService(ReeveDbContext db, TestClock clock)
     {
-        var registry = new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        var registry = new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
         var manager = new PluginInstanceManager(
             registry,
             Microsoft.Extensions.Options.Options.Create(new PluginsOptions()),

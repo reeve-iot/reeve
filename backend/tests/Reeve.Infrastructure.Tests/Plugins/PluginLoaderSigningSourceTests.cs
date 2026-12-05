@@ -67,8 +67,8 @@ public sealed class PluginLoaderSigningSourceTests : IDisposable
 
     private static PluginLoader Loader() => new(
         NullLogger<PluginLoader>.Instance, Substitute.For<IServiceScopeFactory>(),
-        Options.Create(new PluginsOptions { RequireSignature = true }), Options.Create(new PluginOAuthOptions()),
-        TestTypeRegistry.Create(), HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(Substitute.For<IServiceScopeFactory>()));
+        Options.Create(new PluginsOptions { RequireSignature = true }),
+        HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(Substitute.For<IServiceScopeFactory>()));
 
     private static Dictionary<string, PluginLoader.DllSigningInfo> Map(string dll, PluginLoader.DllSigningInfo? info) =>
         info is null ? [] : new() { [Path.GetFullPath(dll)] = info };
@@ -104,8 +104,7 @@ public sealed class PluginLoaderSigningSourceTests : IDisposable
         source.ReadAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException<TrustedKeysConfig>(new TrustedKeysNotReadException()));
         var log = new WarningLog();
         var loader = new PluginLoader(
-            log, scopes, Options.Create(new PluginsOptions { RequireSignature = true }), Options.Create(new PluginOAuthOptions()),
-            TestTypeRegistry.Create(), HostRuntimeVersion.Current, trustedKeysSource: source);
+            log, scopes, Options.Create(new PluginsOptions { RequireSignature = true }), HostRuntimeVersion.Current, trustedKeysSource: source);
 
         loader.LoadSigningInfo(_dir).Should().BeEmpty();
 

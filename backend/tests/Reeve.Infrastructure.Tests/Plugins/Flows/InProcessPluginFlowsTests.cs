@@ -20,8 +20,7 @@ public sealed class InProcessPluginFlowsTests
     private readonly Dictionary<string, IPluginFactory> registered = new(StringComparer.OrdinalIgnoreCase);
 
     private InProcessPluginFlows Build() => new(
-        new PluginRegistry(registered, new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System,
-            bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()),
+        new PluginRegistry(registered, new DiscoveryMatcherIndex([])),
         instanceManager);
 
     private static IPluginFactory PlainFactory()

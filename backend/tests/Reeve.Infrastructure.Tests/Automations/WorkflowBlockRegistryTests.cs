@@ -74,7 +74,7 @@ public sealed class WorkflowBlockRegistryTests
     {
         var inner = Substitute.For<IWorkflowBlockRegistration>();
         inner.GetWorkflowBlockFactories().Returns(factories);
-        return new PluginScopedWorkflowBlockRegistration(inner, owner, PluginManifestPermissions.Empty, owner);
+        return new OwnedBlockRegistration(inner, owner, PluginManifestPermissions.Empty, owner);
     }
 
     [Fact]

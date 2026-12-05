@@ -62,19 +62,3 @@ internal static class PluginExtensionGrantScope
         return new Guid(hash.AsSpan(0, 16));
     }
 }
-
-internal sealed class PluginScopedActivationProvider(IPluginHostServices host, IServiceProvider root) : IServiceProvider
-{
-    public object? GetService(Type serviceType)
-    {
-        if (serviceType == typeof(IPluginHostServices))
-            return host;
-
-        if (serviceType == typeof(ILoggerFactory))
-            return root.GetService(typeof(ILoggerFactory));
-        if (serviceType.IsGenericType && serviceType.GetGenericTypeDefinition() == typeof(ILogger<>))
-            return root.GetService(serviceType);
-
-        return null;
-    }
-}

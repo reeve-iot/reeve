@@ -226,9 +226,7 @@ public sealed class PluginInstanceRowCrossReplicaApiTests : IAsyncLifetime
                     return new PluginRegistry(
                         loaded.Factories,
                         loaded.MatcherIndex,
-                        TimeProvider.System,
-                        new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>(),
-                        instancelessPluginTypeIds: instanceless,
+                        instanceless,
                         sp.GetRequiredService<ILoggerFactory>().CreateLogger<PluginRegistry>(),
                         sp.GetRequiredService<NativeBootLedger>().FactoryVersions);
                 });

@@ -1,17 +1,7 @@
 using System;
 using System.IO;
-using System.Reflection;
-using System.Reflection.Emit;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using AwesomeAssertions;
-using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Runtime;
-using Reeve.Infrastructure.Persistence;
-using Reeve.Plugins.Testing;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
@@ -89,124 +79,6 @@ public sealed class PluginLoaderVersionSelectionTests
         finally
         {
             Directory.Delete(dir, recursive: true);
-        }
-    }
-
-    [Fact]
-    public void Boot_refuses_and_records_a_manifest_entry_for_a_newer_runtime()
-    {
-        var root = Path.Combine(Path.GetTempPath(), "reeve-future-runtime-boot-" + Guid.NewGuid().ToString("N"));
-        var install = Path.Combine(root, Guid.NewGuid().ToString("D"), "1.0.0");
-        Directory.CreateDirectory(install);
-        try
-        {
-            var entry = Path.Combine(install, "Reeve.Plugins.Future.dll");
-            var builder = new PersistedAssemblyBuilder(new AssemblyName("FuturePlugin"), typeof(object).Assembly);
-            var constructor = typeof(System.Runtime.Versioning.TargetFrameworkAttribute).GetConstructor([typeof(string)])!;
-            builder.SetCustomAttribute(new CustomAttributeBuilder(constructor, [$".NETCoreApp,Version=v{Reeve.Application.Versioning.HostRuntimeVersion.Current.Major + 1}.0"]));
-            builder.DefineDynamicModule("main");
-            using (var stream = File.Create(entry)) builder.Save(stream);
-            File.WriteAllText(Path.Combine(install, InstalledPluginManifest.FileName), """
-                {"pluginTypeId":"future","version":"2.0.0","dllAssetName":"Reeve.Plugins.Future.dll"}
-                """);
-            Reeve.Tests.Shared.DeclaredManifests.Declare(Path.Combine(install, InstalledPluginManifest.FileName));
-            using var services = new ServiceCollection().BuildServiceProvider();
-            var loader = new PluginLoader(
-                NullLogger<PluginLoader>.Instance,
-                services.GetRequiredService<IServiceScopeFactory>(),
-                Options.Create(new PluginsOptions { PluginsDirectory = root }),
-                Options.Create(new Reeve.Infrastructure.Plugins.OAuth.PluginOAuthOptions()),
-                TestTypeRegistry.Create(),
-                Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(services.GetRequiredService<IServiceScopeFactory>()));
-            var ledger = new NativeBootLedger();
-
-            var hot = loader.LoadInstalledNativeFactory(InstalledPluginManifest.TryRead(install)!);
-            var loaded = loader.Load(new[] { root }, ledger,
-                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["future"] = "1.0.0" });
-
-            hot.DeclineReason.Should().StartWith("target_framework_unsupported:");
-            loaded.Factories.Should().BeEmpty();
-            ledger.Occurrences.Should().ContainSingle()
-                .Which.Should().Be(new BootOccurrence("future", "1.0.0", "target_framework_unsupported"));
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
-
-    [Fact]
-    public void Boot_leaves_a_wasm_install_to_the_wasm_lane_without_a_refusal()
-    {
-        var root = Path.Combine(Path.GetTempPath(), "reeve-wasm-boot-" + Guid.NewGuid().ToString("N"));
-        var install = Path.Combine(root, Guid.NewGuid().ToString("D"), "1.0.0");
-        Directory.CreateDirectory(install);
-        try
-        {
-            File.WriteAllText(Path.Combine(install, InstalledPluginManifest.FileName), """
-                {"pluginTypeId":"wasmy","version":"1.0.0","loader":"wasm","moduleAssetName":"wasmy.wasm","abiVersion":"1.0.0"}
-                """);
-            using var services = new ServiceCollection().BuildServiceProvider();
-            var loader = new PluginLoader(
-                NullLogger<PluginLoader>.Instance,
-                services.GetRequiredService<IServiceScopeFactory>(),
-                Options.Create(new PluginsOptions { PluginsDirectory = root }),
-                Options.Create(new Reeve.Infrastructure.Plugins.OAuth.PluginOAuthOptions()),
-                TestTypeRegistry.Create(),
-                Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(services.GetRequiredService<IServiceScopeFactory>()));
-            var ledger = new NativeBootLedger();
-
-            var loaded = loader.Load(new[] { root }, ledger,
-                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["wasmy"] = "1.0.0" });
-
-            loaded.Factories.Should().BeEmpty();
-            ledger.Occurrences.Should().BeEmpty("a wasm module is not a native entry and has nothing to refuse here");
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
-
-    [Fact]
-    public void Naming_convention_glob_does_not_load_a_dependency_below_a_manifest_install()
-    {
-        var root = Path.Combine(Path.GetTempPath(), "reeve-nested-glob-" + Guid.NewGuid().ToString("N"));
-#if DEBUG
-        const string config = "Debug";
-#else
-        const string config = "Release";
-#endif
-        var fixture = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..",
-            "Fixtures", "PluginWithDuplicateId", "bin", config, TestBuildOutput.FixtureTargetFramework,
-            "PluginWithDuplicateId.dll"));
-        File.Exists(fixture).Should().BeTrue("the plugin fixtures are built by the fixture ProjectReference; a missing one must not pass this test silently");
-        var install = Path.Combine(root, "repo", "1.0.0");
-        var nested = Path.Combine(install, "dependencies");
-        Directory.CreateDirectory(nested);
-        try
-        {
-            File.Copy(fixture, Path.Combine(nested, "Reeve.Plugins.Dependency.dll"));
-            File.WriteAllText(Path.Combine(install, InstalledPluginManifest.FileName), """
-                {"pluginTypeId":"duplicate-id","version":"1.0.0","dllAssetName":"Missing.dll"}
-                """);
-            using var services = new ServiceCollection().BuildServiceProvider();
-            var loader = new PluginLoader(
-                NullLogger<PluginLoader>.Instance,
-                services.GetRequiredService<IServiceScopeFactory>(),
-                Options.Create(new PluginsOptions { PluginsDirectory = root }),
-                Options.Create(new Reeve.Infrastructure.Plugins.OAuth.PluginOAuthOptions()),
-                TestTypeRegistry.Create(),
-                Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(services.GetRequiredService<IServiceScopeFactory>()));
-
-            var loaded = loader.Load(new[] { root }, new NativeBootLedger(),
-                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["duplicate-id"] = "1.0.0" });
-
-            loaded.Factories.Should().NotContainKey("duplicate-id");
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
         }
     }
 

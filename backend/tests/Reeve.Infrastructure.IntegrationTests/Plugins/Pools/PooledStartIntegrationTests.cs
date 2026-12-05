@@ -218,13 +218,10 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
         var scopes = new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
         var loader = new PluginLoader(
             NullLogger<PluginLoader>.Instance, scopes, Options.Create(new Reeve.Infrastructure.Plugins.PluginsOptions()),
-            Options.Create(new Reeve.Infrastructure.Plugins.OAuth.PluginOAuthOptions()), TestTypeRegistry.Create(),
             Reeve.Application.Versioning.HostRuntimeVersion.Current, new DatabaseTrustedKeysSource(scopes));
         var registry = new PluginRegistry(
             new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(),
-            new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
-            TimeProvider.System,
-            new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]));
         return new PooledPluginTypes(
             registry,
             new Reeve.Infrastructure.Plugins.Catalogue.NativePluginCatalogue(

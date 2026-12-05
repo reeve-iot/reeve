@@ -96,7 +96,7 @@ internal sealed class WasmHotInstallHarness : IDisposable
         var pluginRegistry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase),
             new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex(
-                new List<Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcher>()), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+                new List<Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcher>()));
         var reloader = TestTriggerSync.Reloader();
         var runtimeRecords = Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(pluginRegistry);
 

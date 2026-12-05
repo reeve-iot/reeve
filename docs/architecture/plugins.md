@@ -498,11 +498,10 @@ never awaited under the instance gate or the pass locks: a slow start would stal
 every pass, and a newer edit could not cancel it. Boot waits a bounded time for each start
 ([constraints](constraints.md#boot-never-waits-unbounded-for-one-plugins-start)).
 
-### The host releases the JSON serializer's type caches when native plugin code ends
+### The pool releases the JSON serializer's type caches when native plugin code ends
 
 A native plugin's code runs in the pool, which retires a context through `PoolPluginLoadContext.Retire` and so releases
-the caches as described here; the backend's own release below serves the instances of a factory a host registers
-itself.
+the caches as described here. The backend runs no plugin code and releases nothing.
 
 `System.Text.Json` keeps the metadata it builds for a type by reflection in a cache per `JsonSerializerOptions`
 and the accessors it emits in a static cache. Both belong to the process, not to a load context. The
@@ -511,12 +510,10 @@ options instances that compare equal share one cache. A plugin type in any of th
 collectible load context loaded, whoever serialized it: the host writing a plugin's audit or issue metadata,
 or the plugin storing its own state or calling `System.Net.Http.Json`.
 
-After a native instance stops, and after a start attempt that ends without a running instance, the host
-invokes the cache-clearing handler `System.Text.Json` registers for metadata updates. The handler clears the
-metadata cache of every live options instance in the process and the emitted-accessor cache, so the next
-garbage collection frees the unloaded context. The unload re-check invokes it again before each forced
-collection, which frees a context that a task the plugin left running serialized into after the stop. The
-next serialization of each type in the process rebuilds that type's metadata; that is what a stop costs.
+When the pool retires a context, it invokes the cache-clearing handler `System.Text.Json` registers for
+metadata updates. The handler clears the metadata cache of every live options instance in the process and the
+emitted-accessor cache, so the next garbage collection frees the unloaded context. The next serialization of each
+type in the process rebuilds that type's metadata; that is what a retirement costs.
 
 The host does not build the contract of plugin types with a resolver of its own. A resolver covers only what
 the host serializes, and a plugin's own use of the shared singletons pins its context all the same. Metadata
@@ -524,9 +521,8 @@ from a source-generated `JsonSerializerContext` lives in the plugin's assembly a
 ([JSON source generation](../development/json-source-generation.md)).
 
 Only `System.Text.Json` is released. A context that another process-wide cache holds stays loaded until the pool process
-ends, and the backend's `reeve_plugin_alc_retained_total` ([observability](../operations/observability.md)) does not
-count it. On a runtime without the handler the host logs one warning, and plugin types stay cached until the framework
-prunes them ([constraints](constraints.md#native-plugin-code-that-ended-is-followed-by-a-serializer-cache-release)).
+ends. On a runtime without the handler, plugin types stay cached until the framework prunes them
+([constraints](constraints.md#native-plugin-code-that-ended-is-followed-by-a-serializer-cache-release)).
 
 ### Instance health is the fleet's verdict
 
@@ -556,9 +552,8 @@ fleet Degraded.
 
 Every plugin runs on every replica, so a plugin holds no device state in memory and takes the
 connection-ownership lease before opening a long-lived connection
-([constraints](constraints.md#plugins-hold-no-device-state-and-lease-before-connecting)). What the host keeps
-from a plugin's load context, and how plugin-derived state names its plugin, are constrained by
-[load-context lifetime](constraints.md#what-the-host-keeps-from-a-load-context-keeps-the-context) and
+([constraints](constraints.md#plugins-hold-no-device-state-and-lease-before-connecting)). How plugin-derived state
+names its plugin is constrained by
 [plugin-derived state](constraints.md#plugin-derived-state-keeps-the-plugin-id-never-the-plugin). The
 replica-level rules behind all of this are on the [cluster](cluster.md) page.
 

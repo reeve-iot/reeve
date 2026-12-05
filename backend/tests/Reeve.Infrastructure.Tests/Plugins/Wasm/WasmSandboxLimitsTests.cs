@@ -155,8 +155,7 @@ public sealed class WasmSandboxLimitsTests : IDisposable
             runtime,
             new PluginRegistry(
                 new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase),
-                new DiscoveryMatcherIndex(new List<DiscoveryMatcher>()), timeProvider: TimeProvider.System,
-                bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()),
+                new DiscoveryMatcherIndex(new List<DiscoveryMatcher>())),
             blocks,
             new TriggerPluginRegistry(Array.Empty<ITriggerPluginFactory>(), Array.Empty<ITriggerPluginRegistration>()),
             Substitute.For<IServiceScopeFactory>(),

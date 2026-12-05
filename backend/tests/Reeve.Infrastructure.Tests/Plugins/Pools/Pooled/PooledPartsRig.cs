@@ -122,9 +122,7 @@ internal sealed class PooledPartsRig : IDisposable
     public FakeAlertSubscriberSlots AlertSubscribers { get; } = new();
 
     public PluginRegistry Plugins { get; } = new(
-        new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
-        timeProvider: TimeProvider.System,
-        bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]));
 
     private ILogger BlockLog => BlockLogCapture;
 
@@ -153,15 +151,6 @@ internal sealed class PooledPartsRig : IDisposable
         new(
             Paths, TestTypeRegistry.Create(), Blocks, TriggerTypes, Reloader, Ledger, Records,
             new SafeModeState(safeMode, safeMode ? "test" : null), InertTriggerServices.Create(), AlertSubscribers, Gate, Log, bootOwners ?? []);
-
-    public PluginLoader Loader() =>
-        new(
-            NullLogger<PluginLoader>.Instance,
-            EmptyInstallRecords.Scopes(),
-            Options.Create(new PluginsOptions()),
-            Options.Create(new PluginOAuthOptions()), TestTypeRegistry.Create(),
-            hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
-            trustedKeysSource: new DatabaseTrustedKeysSource(Substitute.For<IServiceScopeFactory>()));
 
     public PooledTypeRelease Release(IPooledScopes scopes, PooledPartsRegistrar registrar, ILogger<PooledTypeRelease> log) =>
         new(scopes, InertTypeVerification.Instance, registrar, TriggerTypes, Reloader, log);

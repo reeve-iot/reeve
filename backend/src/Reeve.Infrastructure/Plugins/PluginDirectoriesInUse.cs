@@ -10,7 +10,7 @@ internal sealed class PluginDirectoriesInUse(
 {
     public IReadOnlySet<string> Snapshot()
     {
-        var directories = new HashSet<string>(PluginLoadContext.LoadedDirectories(), StringComparer.Ordinal);
+        var directories = new HashSet<string>(StringComparer.Ordinal);
         foreach (var assemblyPath in AssemblyPaths())
         {
             if (string.IsNullOrWhiteSpace(assemblyPath))

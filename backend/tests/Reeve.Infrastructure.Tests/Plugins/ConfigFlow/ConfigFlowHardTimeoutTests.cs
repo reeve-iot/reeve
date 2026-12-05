@@ -164,7 +164,7 @@ public sealed class ConfigFlowHardTimeoutTests(ITestOutputHelper output)
         {
             [factory.PluginTypeId] = factory,
         };
-        return new PluginRegistry(factories, new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        return new PluginRegistry(factories, new DiscoveryMatcherIndex([]));
     }
 
     private sealed class NonCooperativeEventuallyFaultsFactory(Exception toThrow) : IPluginFactory, IConfigFlowFactory

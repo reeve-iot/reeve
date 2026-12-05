@@ -11,8 +11,6 @@ internal static class TestPluginFlows
         new InProcessPluginFlows(
             new PluginRegistry(
                 new Dictionary<string, IPluginFactory>(),
-                new DiscoveryMatcherIndex([]),
-                timeProvider: TimeProvider.System,
-                bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()),
+                new DiscoveryMatcherIndex([])),
             instanceManager);
 }

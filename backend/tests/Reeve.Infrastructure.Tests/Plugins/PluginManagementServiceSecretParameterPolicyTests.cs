@@ -401,7 +401,7 @@ public sealed class PluginManagementServiceSecretParameterPolicyTests
             db,
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
-            new PluginRegistry(factoryLoaded ? new Dictionary<string, IPluginFactory> { [TypeId] = factory } : new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()),
+            new PluginRegistry(factoryLoaded ? new Dictionary<string, IPluginFactory> { [TypeId] = factory } : new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
             providers,
             instanceManager,
             Substitute.For<IPluginAssemblyChangeStore>(),

@@ -150,11 +150,6 @@ alert on the backend target.
 - `reeve_cluster_redis_policy_uses_total{policy="grant"}`: window claims admitted because Redis failed.
 - The count of automations parked in a suspended state, the depth of parked plugin updates, telemetry table growth on
   any history table with no retention policy, and the blocked-egress log.
-- `reeve_plugin_alc_retained_total`: native plugin load contexts still alive at the one-hour unload check. The
-  one-hour retention warning in the log names the plugin and context. Boot-only factory contexts are kept until restart
-  by design and do not enter these checks. A context a live block swap took a plugin's blocks from does: it unloads
-  once a later swap replaces those blocks, and counts as retained while a later fallback keeps them registered until
-  the replica restarts.
 
 ### Observation replication
 
@@ -239,7 +234,7 @@ Debug IDs come from the files' content, so upload from the same build that produ
 | `Reeve.MediaPlane` | Viewer negotiations through the media plane, when viewer STUN is configured |
 | `Reeve.Helpers` | Helper evaluation: requests triggered, requests dropped on queue overflow, dependency rows, queue depth |
 | `Reeve.Infrastructure.Observability` | The secret-masking registry (`reeve_known_secret_*`) |
-| `Reeve.Infrastructure.Plugins` | Native plugin load-context unloads (`reeve_plugin_alc_*`) and pool process restarts (`reeve_pool_restarts_total`) |
+| `Reeve.Infrastructure.Plugins` | Pool process restarts (`reeve_pool_restarts_total`) |
 | `Reeve.Wasm` | The embedded WASM runtime: compiled modules held in its cache |
 | `Reeve.Cluster` | The cluster library (membership, ownership, fencing, change log, request admission), exported by name. The `reeve_cluster_*` rows below list its instruments, names and tag values. Its histograms keep the library's second-sized bucket advice |
 | `Reeve.Plugins.*` | Any loaded plugin, by wildcard; a plugin in a pool is collected from its process |
@@ -376,8 +371,6 @@ data, use `tools/sql-plan-compare`.
 | `reeve_helper_evaluation_queue_depth` | observable gauge | — |
 | `reeve_wasm_cached_modules` | observable gauge | Compiled WASM modules in the runtime cache (native memory); one per live WASM block plugin |
 | `reeve_known_secret_oversized_registrations_total` | counter | Observed secret values skipped by the masking registry for size ([secret masking](#secret-masking)) |
-| `reeve_plugin_alc_unloading` | gauge | Native plugin load contexts that have begun unloading |
-| `reeve_plugin_alc_retained_total` | counter | Contexts still alive at the one-hour check |
 | `reeve_pool_restarts_total` | counter | `pool_id` (`default`): each relaunch the supervisor schedules after a pool process ended or failed to start. Not counted: a stop with the backend |
 | `reeve.analytics.routing` | counter | `source` (`raw \| hourly`) |
 | `reeve_cluster_replica_phase` | observable gauge | `phase` (`starting`, `loading`, `catching_up`, `activated`, `serving`, `fencing`, `fenced`, `draining`, `exited`): 1 for the current phase, 0 for the others |

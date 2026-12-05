@@ -198,6 +198,35 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
         StagingRootIsEmpty();
     }
 
+    private static Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactories InertFactories()
+    {
+        var replicas = Substitute.For<Reeve.Infrastructure.Plugins.Pools.IPoolReplicas>();
+        var ssrf = Options.Create(new Reeve.Infrastructure.Security.SsrfGuardOptions());
+        var grants = new Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressGrants(NullLogger<Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressGrants>.Instance);
+        var guard = new Reeve.Infrastructure.Security.SsrfGuard(
+            ssrf, NullLogger<Reeve.Infrastructure.Security.SsrfGuard>.Instance, Reeve.Infrastructure.Security.HostTlsTrust.None,
+            Reeve.Infrastructure.Security.CertificateRejectionAlertReporter.None);
+        var proxy = new Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressProxy(
+            grants, guard, ssrf, TimeProvider.System, NullLogger<Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressProxy>.Instance);
+        return new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactories(
+            Reeve.Tests.Shared.InertTypeVerification.Instance,
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance),
+            replicas,
+            new Reeve.Infrastructure.Plugins.Pools.PoolCalls(() => replicas),
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledBindings(),
+            TimeProvider.System,
+            new Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressAccess(grants, proxy, ssrf),
+            NullLoggerFactory.Instance,
+            Options.Create(new PluginsOptions()),
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledCallBudgets(
+                Options.Create(new Reeve.Infrastructure.Onboarding.DeviceOnboardingServiceOptions()),
+                Options.Create(new Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptions())),
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledHandles(TimeProvider.System, NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledHandles>.Instance));
+    }
+
+    private PluginsOptions BootOptions(bool requireSignature) =>
+        new() { PluginsDirectory = PluginsRoot, RequireSignature = requireSignature };
+
     private PluginLoader BootLoader(bool requireSignature)
     {
         var provider = new Microsoft.Extensions.DependencyInjection.ServiceCollection()
@@ -208,8 +237,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
         return new PluginLoader(
             NullLogger<PluginLoader>.Instance,
             provider.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
-            Options.Create(new PluginsOptions { PluginsDirectory = PluginsRoot, RequireSignature = requireSignature }),
-            Options.Create(new Reeve.Infrastructure.Plugins.OAuth.PluginOAuthOptions()), TestTypeRegistry.Create(),
+            Options.Create(BootOptions(requireSignature)),
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(provider.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>()));
     }
 
@@ -218,14 +246,24 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
     private (string[] Reasons, bool Loaded) BootAndReport(bool requireSignature)
     {
         var ledger = new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger();
-        BootLoader(requireSignature).Load(new[] { PluginsRoot }, ledger);
+        var options = BootOptions(requireSignature);
+        var loader = BootLoader(requireSignature);
+        Reeve.Infrastructure.Plugins.NativePluginBootReader.Read(
+            options,
+            loader,
+            new Reeve.Infrastructure.Plugins.Catalogue.NativePluginCatalogue(
+                loader, NullLogger<PluginLoader>.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current, options),
+            InertFactories(),
+            ledger,
+            NullLogger<PluginLoader>.Instance);
         return ([.. ledger.Occurrences.Select(occurrence => occurrence.Reason)], ledger.TypesWithoutFactory.ContainsKey(TypeId));
     }
 
     private void BootsLoaded(string because)
     {
         var (reasons, loaded) = BootAndReport(requireSignature: true);
-        reasons.Should().NotContain("signature_rejected").And.NotContain("not_a_managed_assembly", because);
+        reasons.Should().NotContain(reason => reason.StartsWith("signature_rejected", StringComparison.Ordinal), because)
+            .And.NotContain(reason => reason.StartsWith("not_a_managed_assembly", StringComparison.Ordinal), because);
         loaded.Should().BeTrue(because);
     }
 
@@ -243,7 +281,8 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
         BootsLoaded("the other build is not judged");
         File.WriteAllBytes(Path.Combine(VersionDir, $"net{_major}.0", Entry), Assembly("Replaced", _major));
         var refused = BootAndReport(requireSignature: true);
-        refused.Reasons.Should().Contain("signature_rejected").And.NotContain("not_a_managed_assembly");
+        refused.Reasons.Should().Contain(reason => reason.StartsWith("signature_rejected", StringComparison.Ordinal))
+            .And.NotContain(reason => reason.StartsWith("not_a_managed_assembly", StringComparison.Ordinal));
         refused.Loaded.Should().BeFalse("a rejected build never reaches the factory scan");
     }
 
@@ -260,7 +299,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
         BootsLoaded("the record's own signature and key verify the build");
 
         File.WriteAllBytes(Path.Combine(VersionDir, $"net{_major}.0", Entry), Assembly("Replaced", _major));
-        Boot(requireSignature: true).Should().Contain("signature_rejected", "the stored key still judges the build");
+        Boot(requireSignature: true).Should().Contain(reason => reason.StartsWith("signature_rejected", StringComparison.Ordinal), "the stored key still judges the build");
     }
 
     [Fact]

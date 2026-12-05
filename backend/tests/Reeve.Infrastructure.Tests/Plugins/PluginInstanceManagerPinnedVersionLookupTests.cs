@@ -20,7 +20,7 @@ public sealed class PluginInstanceManagerPinnedVersionLookupTests
 
     private static PluginInstanceManager BuildManager(
         IServiceScopeFactory scopeFactory, ILogger<InstalledAssemblyPaths>? assemblyPathsLogger = null) => new(
-        new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()),
+        new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
         Options.Create(new PluginsOptions()),
         new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
         new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),

@@ -569,7 +569,6 @@ public sealed partial class PluginInstanceManager(
                     metadata: new Dictionary<string, object?> { ["fields"] = unreadableSecretFields.OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToArray() },
                     cancellationToken: cancellationToken).ConfigureAwait(false);
                 faultedPlugins[instanceId] = (pluginTypeId, reason);
-                ReleaseFrameworkTypes(instanceId, factory, "failed to start");
                 return Faulted(instanceId, pluginTypeId, recordVersion: loadedVersion, occurrenceVersion: loadedVersion, reason);
             }
 
@@ -597,7 +596,6 @@ public sealed partial class PluginInstanceManager(
                     "Plugin instance {InstanceId} ({PluginTypeId}) was not started at {Version}: {Reason}",
                     instanceId, pluginTypeId, loadedVersion, missingReason);
                 faultedPlugins[instanceId] = (pluginTypeId, missingReason);
-                ReleaseFrameworkTypes(instanceId, factory, "failed to start");
                 return Faulted(instanceId, pluginTypeId, recordVersion: loadedVersion, occurrenceVersion: loadedVersion, missingReason);
             }
 
@@ -719,7 +717,6 @@ public sealed partial class PluginInstanceManager(
                 await DisposeQuietlyAsync(hostServicesDisposable, instanceId).ConfigureAwait(false);
             await DisposeQuietlyAsync(eventSink, instanceId).ConfigureAwait(false);
             await RetireWorkloadIngestionAsync(instanceId, blockFutureResolutions: false).ConfigureAwait(false);
-            ReleaseFrameworkTypes(instanceId, factory, "failed to start");
 
             if (IsCallerCancellation(ex, cancellationToken)
                 || (abandonedStart is not null && (cancellationToken.IsCancellationRequested || IsStopping)))
@@ -1268,18 +1265,7 @@ public sealed partial class PluginInstanceManager(
         await RetireWorkloadIngestionAsync(instanceId).ConfigureAwait(false);
         runtimeRecords.NoteStopCompleted(instanceId);
 
-        ReleaseFrameworkTypes(instanceId, entry.Factory, "stopped");
-
         return new CallExit(result, error);
-    }
-
-    private void ReleaseFrameworkTypes(Guid instanceId, IPluginFactory? factory, string outcome)
-    {
-        if (factory is Wasm.WasmPluginFactoryProxy)
-            return;
-
-        try { FrameworkTypeCaches.Release(logger); }
-        catch (Exception ex) { logger.LogWarning(ex, "Releasing plugin framework types after instance {InstanceId} {Outcome} failed.", instanceId, outcome); }
     }
 
     private CallResult FailedToStop(Guid instanceId, string pluginTypeId, string? version, string reason)

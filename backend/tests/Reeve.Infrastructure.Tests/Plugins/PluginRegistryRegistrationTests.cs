@@ -11,7 +11,7 @@ namespace Reeve.Infrastructure.Tests.Plugins;
 public sealed class PluginRegistryRegistrationTests
 {
     private static PluginRegistry EmptyRegistry() =>
-        new(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        new(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
 
     private static WasmPluginFactoryProxy WasmProxy(string id, WasmPluginKind kind = WasmPluginKind.NotificationSink) =>
         new(id, "/tmp/x.wasm",
@@ -153,7 +153,7 @@ public sealed class PluginRegistryRegistrationTests
     {
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(),
-            new DiscoveryMatcherIndex([]), instancelessPluginTypeIds: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "acme.block" }, timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new DiscoveryMatcherIndex([]), instancelessPluginTypeIds: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "acme.block" });
 
         registry.IsInstanceless("acme.block").Should().BeTrue();
         registry.IsInstanceless("ACME.BLOCK").Should().BeTrue("ids are compared OrdinalIgnoreCase");
@@ -210,7 +210,7 @@ public sealed class PluginRegistryRegistrationTests
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory> { ["seeded.sink"] = seed },
             new DiscoveryMatcherIndex([]),
-            instancelessPluginTypeIds: null, timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            instancelessPluginTypeIds: null);
 
         registry.Find("seeded.sink").Should().BeSameAs(seed);
         registry.GetAll().Should().ContainSingle().Which.Should().BeSameAs(seed);
@@ -230,7 +230,7 @@ public sealed class PluginRegistryRegistrationTests
                 ["seeded.a"] = sinkA,
                 ["seeded.b"] = sinkB,
             },
-            matchers, instancelessPluginTypeIds: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "seeded.b" }, timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            matchers, instancelessPluginTypeIds: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "seeded.b" });
 
         registry.GetAll().Should().HaveCount(2).And.Contain(new IPluginFactory[] { sinkA, sinkB });
         registry.Find("seeded.a").Should().BeSameAs(sinkA);

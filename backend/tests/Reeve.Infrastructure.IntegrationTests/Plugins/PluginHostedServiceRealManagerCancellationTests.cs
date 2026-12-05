@@ -51,7 +51,7 @@ public sealed class PluginHostedServiceRealManagerCancellationTests
         var plugin = new CancellingPlugin();
         var factory = new CancellingPluginFactory(pluginTypeId, plugin);
         var registry = new PluginRegistry(
-            new Dictionary<string, IPluginFactory> { [pluginTypeId] = factory }, new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new Dictionary<string, IPluginFactory> { [pluginTypeId] = factory }, new DiscoveryMatcherIndex([]));
         var logProvider = new RecordingLoggerProvider();
         using var loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(logProvider));
         using var metrics = TestDomainMetrics.Create();

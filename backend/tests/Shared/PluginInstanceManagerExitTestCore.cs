@@ -102,8 +102,8 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
             versions[registryTypeId ?? TypeId] = registeredAt;
         }
 
-        var registry = new PluginRegistry(factories, new DiscoveryMatcherIndex([]), ManagerTimeProvider,
-            new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>(), instancelessPluginTypeIds: instanceless,
+        var registry = new PluginRegistry(factories, new DiscoveryMatcherIndex([]),
+            instancelessPluginTypeIds: instanceless,
             versions: versions);
         Registry = registry;
         var identity = Substitute.For<IReplicaIdentity>();

@@ -35,7 +35,7 @@ public sealed class InstalledSigningRecordTests : IDisposable
 
     private PluginLoader Loader(PluginsOptions? options = null) => new(
         NullLogger<PluginLoader>.Instance, scopes, Options.Create(options ?? new PluginsOptions { PluginsDirectory = root }),
-        Options.Create(new PluginOAuthOptions()), TestTypeRegistry.Create(), HostRuntimeVersion.Current, new DatabaseTrustedKeysSource(scopes));
+        HostRuntimeVersion.Current, new DatabaseTrustedKeysSource(scopes));
 
     private ReeveDbContext Open() => scopes.CreateScope().ServiceProvider.GetRequiredService<ReeveDbContext>();
 

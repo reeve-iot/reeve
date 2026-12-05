@@ -1,10 +1,18 @@
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Alerts;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed class PooledAlertSubscribers(IPooledScopes scopes, Func<IPoolReplicas> replicas, TimeProvider time, ILoggerFactory loggers)
+internal interface IPooledAlertSubscribers
 {
+    ISystemAlertSubscriber Create(PluginAlertSubscriberType entry, IPluginHostServices hostServices);
+}
+
+internal sealed class PooledAlertSubscribers(IPooledScopes scopes, Func<IPoolReplicas> replicas, TimeProvider time, ILoggerFactory loggers) : IPooledAlertSubscribers
+{
+    ISystemAlertSubscriber IPooledAlertSubscribers.Create(PluginAlertSubscriberType entry, IPluginHostServices hostServices) => Create(entry, hostServices);
+
     public PooledAlertSubscriber Create(PluginAlertSubscriberType entry, IPluginHostServices hostServices)
     {
         ArgumentNullException.ThrowIfNull(entry);

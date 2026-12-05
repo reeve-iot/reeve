@@ -43,7 +43,7 @@ public sealed class PluginConfigFlowValidateApiTests : IAsyncLifetime
                     {
                         [ValidatePluginTypeId] = new StubValidatePluginFactory(),
                     };
-                    return new PluginRegistry(factories, new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+                    return new PluginRegistry(factories, new DiscoveryMatcherIndex([]));
                 });
             });
         });
