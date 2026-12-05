@@ -29,6 +29,7 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
         _config = config;
         _host = host;
         _instanceNumber = Interlocked.Increment(ref _loadedInstances);
+        StartMeter();
         Probe("creating");
         if (Setting("create", "").StartsWith("wait:", StringComparison.Ordinal))
         {
@@ -163,6 +164,7 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
 
     public async Task SendDeviceCommandAsync(string deviceSourceId, string commandName, string payloadJson, CancellationToken cancellationToken)
     {
+        CountCommand(commandName);
         await HolderCallAsync((ownership, resource) => ownership.SendDeviceCommandToHolderAsync(resource, deviceSourceId, commandName, payloadJson, cancellationToken));
         switch (commandName)
         {
@@ -226,6 +228,7 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
 
     public async ValueTask DisposeAsync()
     {
+        StopMeter();
         await _background.StopAsync();
         if (Setting("dispose", "").StartsWith("wait:", StringComparison.Ordinal))
         {
