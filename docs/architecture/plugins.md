@@ -1632,8 +1632,8 @@ A start keeps the verdict per entry file, its length and its last write time, an
 signing keys change, on the wake every replica receives (the cluster-bus signal a trust or a revoke sends, and a
 managed key list's own reload), so an unchanged file is not verified again until the keys change and a changed one is;
 a revoke or a trust is judged again by the next start. The cluster-bus wake is best effort: a replica that misses it
-keeps its verdicts until the entry file changes or the replica restarts. A managed reload is local to each replica, so it
-does not depend on the wake. A refusal that does not repeat at boot (an unreadable file, unavailable signing
+keeps its verdicts until the entry file changes or the replica restarts. A managed reload is local to each replica,
+so it does not depend on the wake. A refusal that does not repeat at boot (an unreadable file, unavailable signing
 information, a key that is not configured) is not kept and is judged again on every start. Without
 `Plugins:RequireSignature` a start runs the managed-assembly check only, which reads the file's metadata and no code.
 An assembly with no owner is refused with `manifest_missing` and the text "belongs to no
