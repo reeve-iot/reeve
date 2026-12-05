@@ -12,8 +12,31 @@ internal sealed record PooledParts(
     IReadOnlyList<string> AlertSubscribers,
     string? Refusal)
 {
-    public IReadOnlyList<string> Refused { get; init; } = [];
+    public IReadOnlyList<RefusedBlock> RefusedBlocks { get; init; } = [];
+
+    public IReadOnlyList<string> RefusedParts { get; init; } = [];
+
+    public IReadOnlyList<string> Refused => RefusedBlocks.Select(block => block.BlockTypeId).ToList();
 }
+
+internal sealed record RefusedBlock(string BlockTypeId, string Reason);
+
+internal static class PartRefusalReasons
+{
+    public const string NullEntry = "the description carries a null entry";
+    public const string SharedPort = "a port name is both an input and an output";
+    public const string TextMissing = "a text of the description is missing";
+    public const string TextTooLong = "a text of the description is too long";
+    public const string ShapeRefused = "the workflow library refuses its shape";
+    public const string DuplicateId = "the id is declared twice";
+    public const string DuplicateName = "the name is declared twice";
+
+    public static string Trigger(string reason) => $"trigger type: {reason}";
+
+    public static string AlertSubscriber(string reason) => $"alert subscriber: {reason}";
+}
+
+internal sealed record TextFault(string Reason, string Detail);
 
 public sealed class PooledPartsDescriber(IWorkflowTypeRegistry typeRegistry, ILogger logger)
 {
@@ -21,18 +44,19 @@ public sealed class PooledPartsDescriber(IWorkflowTypeRegistry typeRegistry, ILo
     {
         ArgumentNullException.ThrowIfNull(owner);
         var parts = owner.Declared.Parts;
-        var triggers = DescribedTriggers(owner, parts.Triggers);
-        var alertSubscribers = DescribedAlertSubscribers(owner, parts.AlertSubscribers);
+        var refusedParts = new List<string>();
+        var triggers = DescribedTriggers(owner, parts.Triggers, refusedParts);
+        var alertSubscribers = DescribedAlertSubscribers(owner, parts.AlertSubscribers, refusedParts);
         var factories = new List<IWorkflowBlockFactory>();
-        var refused = new List<string>();
+        var refused = new List<RefusedBlock>();
         foreach (var descriptor in parts.Blocks)
         {
             if (descriptor is null)
             {
                 logger.LogError(
-                    "Refusing a pooled block of '{PluginTypeId}': the description carries a null entry. The plugin's other blocks load.",
+                    "Refusing a pooled block of '{PluginTypeId}': the description carries a null entry. The block is left out.",
                     owner.PluginTypeId);
-                refused.Add("(null entry)");
+                refused.Add(new RefusedBlock("(null entry)", PartRefusalReasons.NullEntry));
                 continue;
             }
 
@@ -40,18 +64,18 @@ public sealed class PooledPartsDescriber(IWorkflowTypeRegistry typeRegistry, ILo
             if (SharedPortName(descriptor) is { } shared)
             {
                 logger.LogError(
-                    "Refusing the pooled block '{BlockTypeId}' of '{PluginTypeId}': the port '{Port}' is both an input and an output. The plugin's other blocks load.",
+                    "Refusing the pooled block '{BlockTypeId}' of '{PluginTypeId}': the port '{Port}' is both an input and an output. The block is left out.",
                     blockTypeId, owner.PluginTypeId, Cut(shared));
-                refused.Add(blockTypeId);
+                refused.Add(new RefusedBlock(blockTypeId, PartRefusalReasons.SharedPort));
                 continue;
             }
 
             if (TextRefusal(descriptor) is { } textRefusal)
             {
                 logger.LogError(
-                    "Refusing the pooled block '{BlockTypeId}' of '{PluginTypeId}': {Refusal}. The plugin's other blocks load.",
-                    blockTypeId, owner.PluginTypeId, textRefusal);
-                refused.Add(blockTypeId);
+                    "Refusing the pooled block '{BlockTypeId}' of '{PluginTypeId}': {Refusal}. The block is left out.",
+                    blockTypeId, owner.PluginTypeId, textRefusal.Detail);
+                refused.Add(new RefusedBlock(blockTypeId, textRefusal.Reason));
                 continue;
             }
 
@@ -64,18 +88,18 @@ public sealed class PooledPartsDescriber(IWorkflowTypeRegistry typeRegistry, ILo
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
                 logger.LogError(
-                    "Refusing the pooled block '{BlockTypeId}' of '{PluginTypeId}': {Refusal}. The plugin's other blocks load.",
+                    "Refusing the pooled block '{BlockTypeId}' of '{PluginTypeId}': {Refusal}. The block is left out.",
                     blockTypeId, owner.PluginTypeId, Cut(exception.Message));
-                refused.Add(blockTypeId);
+                refused.Add(new RefusedBlock(blockTypeId, PartRefusalReasons.ShapeRefused));
             }
         }
 
-        return new PooledParts(factories, triggers, alertSubscribers, null) { Refused = refused };
+        return new PooledParts(factories, triggers, alertSubscribers, null) { RefusedBlocks = refused, RefusedParts = refusedParts };
     }
 
     private static string Cut(string text) => PoolCallLimits.CutMessage(text)!;
 
-    private IReadOnlyList<TriggerTypeDescriptor> DescribedTriggers(PooledPartsOwner owner, IReadOnlyList<TriggerTypeDescriptor> descriptors)
+    private IReadOnlyList<TriggerTypeDescriptor> DescribedTriggers(PooledPartsOwner owner, IReadOnlyList<TriggerTypeDescriptor> descriptors, List<string> refusedParts)
     {
         var accepted = new List<TriggerTypeDescriptor>();
         var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -84,8 +108,9 @@ public sealed class PooledPartsDescriber(IWorkflowTypeRegistry typeRegistry, ILo
             if (descriptor is null)
             {
                 logger.LogError(
-                    "Refusing a pooled trigger type of '{PluginTypeId}': the description carries a null entry. The plugin's other trigger types are registered.",
+                    "Refusing a pooled trigger type of '{PluginTypeId}': the description carries a null entry. The trigger type is left out.",
                     owner.PluginTypeId);
+                refusedParts.Add(PartRefusalReasons.Trigger(PartRefusalReasons.NullEntry));
                 continue;
             }
 
@@ -93,16 +118,18 @@ public sealed class PooledPartsDescriber(IWorkflowTypeRegistry typeRegistry, ILo
             if (TextRefusal(TextsOf(descriptor)) is { } textRefusal)
             {
                 logger.LogError(
-                    "Refusing the pooled trigger type '{TriggerTypeId}' of '{PluginTypeId}': {Refusal}. The plugin's other trigger types are registered.",
-                    triggerTypeId, owner.PluginTypeId, textRefusal);
+                    "Refusing the pooled trigger type '{TriggerTypeId}' of '{PluginTypeId}': {Refusal}. The trigger type is left out.",
+                    triggerTypeId, owner.PluginTypeId, textRefusal.Detail);
+                refusedParts.Add(PartRefusalReasons.Trigger(textRefusal.Reason));
                 continue;
             }
 
             if (descriptor.TriggerTypeId is not { } describedId || !ids.Add(describedId))
             {
                 logger.LogError(
-                    "Refusing the pooled trigger type '{TriggerTypeId}' of '{PluginTypeId}': the description carries the id twice. The plugin's other trigger types are registered.",
+                    "Refusing the pooled trigger type '{TriggerTypeId}' of '{PluginTypeId}': the description carries the id twice. The trigger type is left out.",
                     triggerTypeId, owner.PluginTypeId);
+                refusedParts.Add(PartRefusalReasons.Trigger(PartRefusalReasons.DuplicateId));
                 continue;
             }
 
@@ -112,7 +139,7 @@ public sealed class PooledPartsDescriber(IWorkflowTypeRegistry typeRegistry, ILo
         return accepted;
     }
 
-    private IReadOnlyList<string> DescribedAlertSubscribers(PooledPartsOwner owner, IReadOnlyList<AlertSubscriberDescriptor> descriptors)
+    private IReadOnlyList<string> DescribedAlertSubscribers(PooledPartsOwner owner, IReadOnlyList<AlertSubscriberDescriptor> descriptors, List<string> refusedParts)
     {
         var accepted = new List<string>();
         foreach (var descriptor in descriptors)
@@ -120,24 +147,27 @@ public sealed class PooledPartsDescriber(IWorkflowTypeRegistry typeRegistry, ILo
             if (descriptor is null)
             {
                 logger.LogError(
-                    "Refusing a pooled alert subscriber of '{PluginTypeId}': the description carries a null entry. The plugin's other alert subscribers are registered.",
+                    "Refusing a pooled alert subscriber of '{PluginTypeId}': the description carries a null entry. The alert subscriber is left out.",
                     owner.PluginTypeId);
+                refusedParts.Add(PartRefusalReasons.AlertSubscriber(PartRefusalReasons.NullEntry));
                 continue;
             }
 
             if (descriptor.TypeName is not null && accepted.Contains(descriptor.TypeName, StringComparer.Ordinal))
             {
                 logger.LogError(
-                    "Refusing the pooled alert subscriber '{TypeName}' of '{PluginTypeId}': the description carries the name twice. The plugin's other alert subscribers are registered.",
+                    "Refusing the pooled alert subscriber '{TypeName}' of '{PluginTypeId}': the description carries the name twice. The alert subscriber is left out.",
                     Cut(descriptor.TypeName), owner.PluginTypeId);
+                refusedParts.Add(PartRefusalReasons.AlertSubscriber(PartRefusalReasons.DuplicateName));
                 continue;
             }
 
             if (TextRefusal([descriptor.TypeName]) is { } textRefusal)
             {
                 logger.LogError(
-                    "Refusing a pooled alert subscriber of '{PluginTypeId}': {Refusal}. The plugin's other alert subscribers are registered.",
-                    owner.PluginTypeId, textRefusal);
+                    "Refusing a pooled alert subscriber of '{PluginTypeId}': {Refusal}. The alert subscriber is left out.",
+                    owner.PluginTypeId, textRefusal.Detail);
+                refusedParts.Add(PartRefusalReasons.AlertSubscriber(textRefusal.Reason));
                 continue;
             }
 
@@ -152,20 +182,22 @@ public sealed class PooledPartsDescriber(IWorkflowTypeRegistry typeRegistry, ILo
         return accepted;
     }
 
-    private static string? TextRefusal(BlockTypeDescriptor descriptor) => TextRefusal(TextsOf(descriptor));
+    private static TextFault? TextRefusal(BlockTypeDescriptor descriptor) => TextRefusal(TextsOf(descriptor));
 
-    private static string? TextRefusal(IEnumerable<string?> texts)
+    private static TextFault? TextRefusal(IEnumerable<string?> texts)
     {
         foreach (var text in texts)
         {
             if (text is null)
             {
-                return "a text of the description is missing";
+                return new TextFault(PartRefusalReasons.TextMissing, "a text of the description is missing");
             }
 
             if (text.Length > PoolCallLimits.MaxErrorMessageLength)
             {
-                return $"the text '{Cut(text)}' is longer than {PoolCallLimits.MaxErrorMessageLength} characters";
+                return new TextFault(
+                    PartRefusalReasons.TextTooLong,
+                    $"the text '{Cut(text)}' is longer than {PoolCallLimits.MaxErrorMessageLength} characters");
             }
         }
 

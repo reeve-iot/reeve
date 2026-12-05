@@ -90,6 +90,26 @@ public sealed class PooledPartTextBoundTests : IDisposable
     }
 
     [Fact]
+    public void A_refused_block_carries_a_fixed_reason_without_the_text_it_was_refused_for()
+    {
+        var shared = PooledPartsRig.FixtureBlock("pool-fixture.echo") with
+        {
+            BlockTypeId = "pool-fixture.shared",
+            Inputs = [new BlockPortDescriptor("secret-port", "Port", "string", false, null, [], false)],
+            Outputs = [new BlockPortDescriptor("secret-port", "Port", "string", false, null, [], false)],
+        };
+        var tooLong = PooledPartsRig.FixtureBlock("pool-fixture.echo") with { BlockTypeId = "pool-fixture.long", Description = LongText };
+        var missing = PooledPartsRig.FixtureBlock("pool-fixture.echo") with { BlockTypeId = "pool-fixture.missing", DisplayName = null! };
+        var owner = rig.Owner(parts: new PluginPartsDescriptor([shared, tooLong, missing], [], []));
+
+        var described = rig.Registrar().Describe(owner);
+
+        described.RefusedBlocks.Select(block => block.BlockTypeId).Should().Equal("pool-fixture.shared", "pool-fixture.long", "pool-fixture.missing");
+        described.RefusedBlocks.Select(block => block.Reason).Should().OnlyHaveUniqueItems()
+            .And.NotContain(reason => reason.Contains("secret-port") || reason.Contains(LongText));
+    }
+
+    [Fact]
     public void Every_text_member_of_the_trigger_description_has_a_position()
     {
         var covered = Positions.Select(position => position.Key).Append("AlertSubscriberDescriptor.TypeName").ToHashSet();

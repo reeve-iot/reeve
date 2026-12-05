@@ -126,7 +126,18 @@ public class TestControllerMarketplaceManifestTests
     }
 
     [Fact]
-    public void NoDeploymentArgument_ProducesTheByteIdenticalPreChangeManifest()
+    public void TheGateAdmitsTheEmittedManifest()
+    {
+        var manifest = Reeve.Infrastructure.Plugins.PluginRepositoryService.ParseManifest(BuildSeedManifest(deployment: null));
+
+        Reeve.Infrastructure.Plugins.PluginRepositoryService.RefuseDeclarationProblem(manifest);
+
+        Assert.NotNull(manifest.Declared);
+        Assert.Null(manifest.DeclaredProblem);
+    }
+
+    [Fact]
+    public void NoDeploymentArgument_EmitsTheSameFieldsOutsideTheDeclaredSection()
     {
         var manifest = BuildSeedManifest(deployment: null);
 
@@ -135,7 +146,7 @@ public class TestControllerMarketplaceManifestTests
     }
 
     [Fact]
-    public void JsonBodyOmittingDeployment_ProducesTheByteIdenticalPreChangeManifest()
+    public void JsonBodyOmittingDeployment_EmitsTheSameFieldsOutsideTheDeclaredSection()
     {
         var manifest = SeedFromJsonBody(
             """
@@ -147,7 +158,7 @@ public class TestControllerMarketplaceManifestTests
     }
 
     [Fact]
-    public void JsonBodyWithExplicitNullDeployment_ProducesTheByteIdenticalPreChangeManifest()
+    public void JsonBodyWithExplicitNullDeployment_EmitsTheSameFieldsOutsideTheDeclaredSection()
     {
         var manifest = SeedFromJsonBody(
             """
@@ -160,7 +171,7 @@ public class TestControllerMarketplaceManifestTests
     }
 
     [Fact]
-    public void ExplicitJsonNullElement_ProducesTheByteIdenticalPreChangeManifest()
+    public void ExplicitJsonNullElement_EmitsTheSameFieldsOutsideTheDeclaredSection()
     {
         using var doc = JsonDocument.Parse("null");
 

@@ -3144,7 +3144,7 @@ public sealed partial class PluginRepositoryService(
         IReadOnlyList<PluginConfigHostFault> hostFaults = [];
         if (!isWasm)
         {
-            hostFaults = await JudgeNativeDeclarationAsync(actorUserId, repo, release, manifest, inspectedPath, cancellationToken);
+            hostFaults = await JudgeNativeDeclarationAsync(actorUserId, repo, release, manifest, inspectedPath, manifest.Declared!, cancellationToken);
         }
         else if (PluginConfigHostToken.AnyIn(manifest.Permissions.Hosts))
         {
@@ -4948,10 +4948,8 @@ public sealed partial class PluginRepositoryService(
 
     private async Task<IReadOnlyList<PluginConfigHostFault>> JudgeNativeDeclarationAsync(
         Guid actorUserId, PluginRepository repo, PluginRepositoryRelease release, ManifestDocument manifest,
-        string stagedPath, CancellationToken cancellationToken)
+        string stagedPath, Reeve.PluginHost.Protocol.Plugins.PluginDeclaration declared, CancellationToken cancellationToken)
     {
-        var declared = manifest.Declared
-            ?? throw new InvalidOperationException("A native manifest that reached the native block of the gate is declared.");
         var parts = declared.Parts;
 
         async Task<PluginInstallFailedException> RefusalAsync(string reason, string problem, string detail)
@@ -4977,16 +4975,16 @@ public sealed partial class PluginRepositoryService(
         {
             throw await RefusalAsync(
                 Catalogue.NativePluginRefusals.BlockDeclarationRefused,
-                Catalogue.NativePluginRefusals.BlockDeclarationRefusedProblem(manifest.PluginTypeId, manifest.Version, described.Refused),
-                string.Join(", ", described.Refused));
+                Catalogue.NativePluginRefusals.BlockDeclarationRefusedProblem(manifest.PluginTypeId, manifest.Version, described.RefusedBlocks.Select(block => (block.BlockTypeId, block.Reason))),
+                string.Join("; ", described.RefusedBlocks.Select(block => $"{block.BlockTypeId} ({block.Reason})")));
         }
 
-        if (described.Triggers.Count != parts.Triggers.Count || described.AlertSubscribers.Count != parts.AlertSubscribers.Count)
+        if (described.RefusedParts.Count > 0)
         {
             throw await RefusalAsync(
                 Catalogue.NativePluginRefusals.InvalidDeclaration,
-                Catalogue.NativePluginRefusals.PartsRefusedProblem(manifest.PluginTypeId, manifest.Version),
-                "a trigger type or alert subscriber is refused");
+                Catalogue.NativePluginRefusals.PartsRefusedProblem(manifest.PluginTypeId, manifest.Version, described.RefusedParts),
+                string.Join("; ", described.RefusedParts));
         }
 
         return PluginConfigHostToken.AnyIn(manifest.Permissions.Hosts)

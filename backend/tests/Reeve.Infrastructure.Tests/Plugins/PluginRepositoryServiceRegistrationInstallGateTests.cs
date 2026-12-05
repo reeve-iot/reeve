@@ -129,10 +129,51 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
         var refusal = caught.Should().BeOfType<PluginInstallFailedException>().Which;
         refusal.Reason.Should().Be(PluginRepositoryService.BlockDeclarationRefusedReason);
         refusal.Message.Should().Contain("refused.json-input", "the operator is told which block the host refuses");
+        refusal.Message.Should().Contain("refuses its shape", "the operator is told the category of the refusal");
+        refusal.Message.Should().NotContain("Exception", "the text of the block's own exception stays in the log");
         (await _db.PluginInstallations.CountAsync()).Should().Be(0);
         await _auditWriter.Received(1).WriteAsync(
             Arg.Is<Reeve.Application.Auditing.AuditEntry>(entry => entry.Action == "plugin.install.failed"
                 && AuditMetadataReader.Reason(entry) == PluginRepositoryService.BlockDeclarationRefusedReason),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task An_artifact_with_a_trigger_type_declared_twice_is_refused_naming_the_check()
+    {
+        var trigger = new Reeve.PluginHost.Protocol.Plugins.TriggerTypeDescriptor("fixture.twice", "Twice", "Declared twice.", [], []);
+        await AssertPartsRefusedAsync(
+            descriptor => descriptor with { Parts = descriptor.Parts with { Triggers = [trigger, trigger] } },
+            "trigger type", "twice");
+    }
+
+    [Fact]
+    public async Task An_artifact_with_an_alert_subscriber_declared_twice_is_refused_naming_the_check()
+    {
+        var subscriber = new Reeve.PluginHost.Protocol.Plugins.AlertSubscriberDescriptor("FixtureSubscriber");
+        await AssertPartsRefusedAsync(
+            descriptor => descriptor with { Parts = descriptor.Parts with { AlertSubscribers = [subscriber, subscriber] } },
+            "alert subscriber", "twice");
+    }
+
+    private async Task AssertPartsRefusedAsync(
+        Func<Reeve.PluginHost.Protocol.Plugins.PluginTypeDescriptor, Reeve.PluginHost.Protocol.Plugins.PluginTypeDescriptor> adjust,
+        params string[] namedInTheProblem)
+    {
+        StageLayer("PluginWithDuplicateId", "DuplicateId.dll");
+        SeedRelease(
+            "duplicate-id", "DuplicateId.dll",
+            declared: Reeve.Tests.Shared.DeclaredManifests.Section(FixtureDll("PluginWithDuplicateId", null), "duplicate-id", adjust));
+
+        var caught = await CatchInstallAsync();
+
+        var refusal = caught.Should().BeOfType<PluginInstallFailedException>().Which;
+        refusal.Reason.Should().Be("invalid_declaration");
+        refusal.Message.Should().ContainAll(namedInTheProblem);
+        (await _db.PluginInstallations.CountAsync()).Should().Be(0);
+        await _auditWriter.Received(1).WriteAsync(
+            Arg.Is<Reeve.Application.Auditing.AuditEntry>(entry => entry.Action == "plugin.install.failed"
+                && AuditMetadataReader.Reason(entry) == "invalid_declaration"),
             Arg.Any<CancellationToken>());
     }
 

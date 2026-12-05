@@ -1480,8 +1480,8 @@ signature. It refuses a native release without `declared` with `declaration_miss
 `invalid_declaration`, with the problem text; it audits the refusal as `plugin.install.failed` (an automatic update as
 `plugin.autoupdate.applied` with `success=false`) and writes nothing. After the signature and the update confirmation it
 judges what the section declares and loads no assembly: a section with no factory and no part is refused as
-`nothing_declared`; a block the workflow library refuses, as `block_declaration_refused`, naming the block ids; a trigger
-type or alert subscriber the backend refuses, as `invalid_declaration`; a `config:` host token that names no declared
+`nothing_declared`; a block the workflow library refuses, as `block_declaration_refused`, naming the block ids and a fixed reason category per block; a trigger
+type or alert subscriber the backend refuses, as `invalid_declaration`, naming the check that failed; a `config:` host token that names no declared
 text field, as `invalid_manifest`. A pending approval parked on a release without a declaration is refused the same
 way when it is approved.
 The GitHub and GitLab sync and the OCI walk skip such a release as they skip any release they cannot use: it is logged
