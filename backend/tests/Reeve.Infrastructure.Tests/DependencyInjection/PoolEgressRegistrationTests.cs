@@ -65,7 +65,7 @@ public sealed class PoolEgressRegistrationTests
         var host = Substitute.For<IPluginHostServices>();
         host.TryGet<PluginEgressGate>().Returns(new PluginEgressGate(
             new PluginConnectPolicy(PluginEgressScope.FromGrant(PluginHostScope.FromTokens(["*.example.test"])), LanOnlyThroughOwnerAddresses: false),
-            "p.type", id, NullLogger.Instance, new OpenEgressAlerts(), null, 1024));
+            "p.type", id, true, NullLogger.Instance, new OpenEgressAlerts(), null, 1024));
         var binding = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", id, PoolReplicaId.New(), host);
         var credentials = grants.Open(binding)!;
         instances.Bind(binding);

@@ -48,6 +48,7 @@ public sealed class PluginEnforcementGateTests
         var ctx = new PluginHostServicesContext(
             PluginHostServicesFlow.SteadyState,
             InstanceId: Guid.NewGuid(),
+            IdIsPluginInstance: true,
             RepositoryId: Guid.NewGuid(),
             PluginTypeId: "acme.bridge",
             Requested: requested,
@@ -71,6 +72,7 @@ public sealed class PluginEnforcementGateTests
         var ctx = new PluginHostServicesContext(
             PluginHostServicesFlow.SteadyState,
             InstanceId: Guid.NewGuid(),
+            IdIsPluginInstance: true,
             RepositoryId: Reeve.Domain.Entities.PluginGrant.BundledRepositoryId,
             PluginTypeId: "reeve.builtin",
             Requested: requestedDeclaration,

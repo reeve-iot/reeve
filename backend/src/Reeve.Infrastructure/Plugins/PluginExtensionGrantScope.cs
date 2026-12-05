@@ -44,6 +44,7 @@ internal static class PluginExtensionGrantScope
             new PluginHostServicesContext(
                 PluginHostServicesFlow.SteadyState,
                 InstanceId: DeriveInstanceId(ownerPluginTypeId),
+                IdIsPluginInstance: false,
                 RepositoryId: repositoryId,
                 PluginTypeId: ownerPluginTypeId,
                 Requested: requested,

@@ -20,7 +20,7 @@ public sealed class PoolEgressGrantsTests
 
     private static PluginEgressGate NewGate(Guid instanceId) => new(
         new PluginConnectPolicy(PluginEgressScope.FromGrant(PluginHostScope.FromTokens(["*.example.test"])), false),
-        "p.type", instanceId, NullLogger.Instance, new OpenEgressAlerts(), null, 1024);
+        "p.type", instanceId, true, NullLogger.Instance, new OpenEgressAlerts(), null, 1024);
 
     private static PooledBinding BindingWithGate(Guid? instanceId = null)
     {

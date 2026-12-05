@@ -28,14 +28,16 @@ public sealed class PluginEgressGateTests
 
     private sealed record Rig(PluginEgressGate Gate, RecordingBlockedEgress Recorded, OpenEgressAlerts Alerts, RecordingLogger Logger, Guid InstanceId);
 
-    private static Rig NewRig(params string[] granted)
+    private static Rig NewRig(params string[] granted) => NewRig(true, granted);
+
+    private static Rig NewRig(bool subjectIsPluginInstance, params string[] granted)
     {
         var recorded = new RecordingBlockedEgress();
         var alerts = new OpenEgressAlerts();
         var logger = new RecordingLogger();
         var instanceId = Guid.NewGuid();
         var policy = new PluginConnectPolicy(PluginEgressScope.FromGrant(PluginHostScope.FromTokens(granted)), LanOnlyThroughOwnerAddresses: false);
-        return new Rig(new PluginEgressGate(policy, PluginType, instanceId, logger, alerts, recorded, 1024), recorded, alerts, logger, instanceId);
+        return new Rig(new PluginEgressGate(policy, PluginType, instanceId, subjectIsPluginInstance, logger, alerts, recorded, 1024), recorded, alerts, logger, instanceId);
     }
 
     [Fact]
@@ -96,6 +98,52 @@ public sealed class PluginEgressGateTests
         var logged = rig.Logger.Entries.Should().ContainSingle().Subject;
         logged.Level.Should().Be(LogLevel.Warning);
         logged.Message.Should().Be($"Plugin '{PluginType}' egress to host elsewhere.invalid denied: not on the granted network allowlist.");
+    }
+
+    [Fact]
+    public void A_refused_host_of_an_instance_keeps_its_fingerprint()
+    {
+        var rig = NewRig("*.example.test");
+
+        rig.Gate.HostRefused("elsewhere.invalid", 8443);
+
+        var raised = EgressAlertFingerprint.TryCreate(rig.Recorded.Signals.Should().ContainSingle().Subject)!;
+        raised.Hash.Should().Be(EgressAlertFingerprint.TryCreate("plugin", rig.InstanceId, "elsewhere.invalid", 8443)!.Hash);
+        raised.Parameters["pluginInstanceId"].Should().Be(rig.InstanceId.ToString("D"));
+    }
+
+    [Fact]
+    public void A_refused_host_of_a_type_scope_is_recorded_with_its_type_and_no_instance()
+    {
+        var rig = NewRig(false, "*.example.test");
+
+        rig.Gate.HostRefused("elsewhere.invalid", 8443);
+        rig.Gate.AddressRefused(new SsrfBlockedException(SsrfBlockReason.BlockedPrivateIp, "api.example.test", 443, IPAddress.Parse("192.0.2.7"), "blocked"));
+
+        rig.Recorded.Signals.Should().HaveCount(2).And.OnlyContain(signal =>
+            signal.Subsystem == "plugin" && signal.PluginTypeId == PluginType && signal.PluginInstanceId == null);
+        rig.Recorded.Signals.Select(signal => EgressAlertFingerprint.TryCreate(signal)!.Parameters.ContainsKey("pluginInstanceId"))
+            .Should().AllBeEquivalentTo(false);
+    }
+
+    [Fact]
+    public void A_later_allowed_call_of_the_type_clears_its_alert_and_no_other()
+    {
+        var rig = NewRig(false, "*.example.test");
+        var policy = new PluginConnectPolicy(PluginEgressScope.FromGrant(PluginHostScope.FromTokens(["*.example.test"])), LanOnlyThroughOwnerAddresses: false);
+        var otherType = new PluginEgressGate(policy, "other.type", Guid.NewGuid(), false, rig.Logger, rig.Alerts, rig.Recorded, 1024);
+        var instance = new PluginEgressGate(policy, PluginType, Guid.NewGuid(), true, rig.Logger, rig.Alerts, rig.Recorded, 1024);
+        rig.Gate.HostRefused("a.example.test", 443);
+        var denied = EgressAlertFingerprint.TryCreate(rig.Recorded.Signals.Single())!;
+        rig.Alerts.MarkOpen(denied);
+
+        otherType.Connected("a.example.test", 443);
+        instance.Connected("a.example.test", 443);
+        rig.Gate.Connected("a.example.test", 8443);
+        rig.Alerts.Contains(denied).Should().BeTrue("another type, an instance and another port are other subjects");
+
+        rig.Gate.Connected("a.example.test", 443);
+        rig.Alerts.Contains(denied).Should().BeFalse();
     }
 
     [Fact]
@@ -207,7 +255,7 @@ public sealed class PluginEgressGateTests
 
         var bag = wiring.Wire(
             [permission], PluginDeviceTypeScope.AllTypes, PluginEgressScope.FromGrant(PluginHostScope.FromTokens(["a.example.test"])),
-            new PluginHostServicesContext(PluginHostServicesFlow.SteadyState, instanceId, RepositoryId: Guid.NewGuid(),
+            new PluginHostServicesContext(PluginHostServicesFlow.SteadyState, instanceId, true, RepositoryId: Guid.NewGuid(),
                 PluginTypeId: PluginType, Requested: PluginManifestPermissions.Empty, SystemUserId: Guid.NewGuid(),
                 Logger: NullLogger.Instance));
 

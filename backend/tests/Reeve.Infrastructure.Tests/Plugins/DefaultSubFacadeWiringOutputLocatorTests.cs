@@ -42,7 +42,7 @@ public sealed class DefaultSubFacadeWiringOutputLocatorTests
     }
 
     private static PluginHostServicesContext Ctx(string pluginTypeId) =>
-        new(PluginHostServicesFlow.SteadyState, Guid.NewGuid(), RepositoryId: Guid.NewGuid(), PluginTypeId: pluginTypeId,
+        new(PluginHostServicesFlow.SteadyState, Guid.NewGuid(), true, RepositoryId: Guid.NewGuid(), PluginTypeId: pluginTypeId,
             Requested: PluginManifestPermissions.Empty, SystemUserId: Guid.NewGuid(), Logger: NullLogger.Instance);
 
     internal static DefaultSubFacadeWiring Build(IOutputPluginsByType running)

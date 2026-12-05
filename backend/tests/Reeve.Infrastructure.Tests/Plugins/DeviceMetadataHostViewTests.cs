@@ -59,7 +59,7 @@ public sealed class DeviceMetadataHostViewTests
             Substitute.For<Reeve.Infrastructure.Workloads.Gateway.Observation.IWorkloadObservationViews>(),
             new OpenEgressAlerts(),
             Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Plugins.PluginEgressOptions()));
-        var context = new PluginHostServicesContext(PluginHostServicesFlow.ConfigFlow, instanceId, RepositoryId: Guid.NewGuid(),
+        var context = new PluginHostServicesContext(PluginHostServicesFlow.ConfigFlow, instanceId, true, RepositoryId: Guid.NewGuid(),
             PluginTypeId: "p.type", Requested: PluginManifestPermissions.Empty, SystemUserId: Guid.NewGuid(), Logger: NullLogger.Instance);
         var bag = wiring.Wire([PluginPermissions.DevicesRead], PluginDeviceTypeScope.AllTypes, PluginEgressScope.DenyAll, context);
         return ((IDeviceReadAccess)bag[typeof(IDeviceReadAccess)]).DeviceMetadata;

@@ -226,6 +226,12 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ### Fixed
 
+- A refused outbound connection of a subject that is no plugin instance raises its `egress.denied` alert. A workflow
+  block or alert subscriber of a plugin type, the config flow of a new instance, a WASM trigger, the Matter bridge's
+  host services and the OAuth token exchange of a config flow were recorded against an id that is no row of
+  `plugin_instances`, so the alert's insert violated its foreign key and the alert was lost. Their blocked-egress rows
+  and alerts now name the plugin type and no instance, with one alert per plugin type, host and port, which the type's
+  next allowed call to them clears.
 - An observation that completes just as an idle session writer starts waiting is appended to the stream at once. Before,
   the writer could miss the wake-up and hold the observation until its next heartbeat, up to one heartbeat interval
   (1 s by default) later.

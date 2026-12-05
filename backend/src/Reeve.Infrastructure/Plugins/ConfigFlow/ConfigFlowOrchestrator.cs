@@ -101,6 +101,7 @@ public sealed class ConfigFlowOrchestrator(
             new PluginHostServicesContext(
                 PluginHostServicesFlow.ConfigFlow,
                 InstanceId: pendingInstanceId,
+                IdIsPluginInstance: false,
                 RepositoryId: repositoryId,
                 PluginTypeId: pluginTypeId,
                 Requested: requested,
@@ -142,6 +143,7 @@ public sealed class ConfigFlowOrchestrator(
             new PluginHostServicesContext(
                 PluginHostServicesFlow.Repair,
                 InstanceId: instanceId,
+                IdIsPluginInstance: true,
                 RepositoryId: repositoryId,
                 PluginTypeId: pluginTypeId,
                 Requested: requested,

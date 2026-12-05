@@ -19,6 +19,7 @@ public interface IPluginHostServicesFactory
 public sealed record PluginHostServicesContext(
     PluginHostServicesFlow Flow,
     Guid InstanceId,
+    bool IdIsPluginInstance,
     Guid RepositoryId,
     string PluginTypeId,
     PluginManifestPermissions Requested,

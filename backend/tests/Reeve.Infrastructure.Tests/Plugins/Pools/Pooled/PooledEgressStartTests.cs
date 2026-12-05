@@ -246,7 +246,7 @@ public sealed class PooledEgressStartTests
     private static PluginEgressGate NewGate(Guid instanceId) =>
         new(
             new PluginConnectPolicy(PluginEgressScope.FromGrant(PluginHostScope.FromTokens(["*.example.test"])), LanOnlyThroughOwnerAddresses: false),
-            "p.type", instanceId, NullLogger.Instance, new OpenEgressAlerts(), null, Rig.GateBufferBytes);
+            "p.type", instanceId, true, NullLogger.Instance, new OpenEgressAlerts(), null, Rig.GateBufferBytes);
 
     private sealed class ThrowingLogger : ILogger<PooledBindings>
     {

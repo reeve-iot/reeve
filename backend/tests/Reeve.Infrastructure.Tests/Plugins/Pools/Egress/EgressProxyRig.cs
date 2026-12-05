@@ -96,7 +96,7 @@ internal sealed class EgressProxyRig : IAsyncDisposable
         var id = Guid.NewGuid();
         var scope = PluginEgressScope.FromGrant(PluginHostScope.FromTokens(granted));
         var gate = new PluginEgressGate(
-            new PluginConnectPolicy(scope, LanOnlyThroughOwnerAddresses: false), PluginType, id,
+            new PluginConnectPolicy(scope, LanOnlyThroughOwnerAddresses: false), PluginType, id, true,
             Logs.CreateLogger("gate"), Alerts, Blocked, 1024);
         var services = Substitute.For<IPluginHostServices>();
         services.TryGet<PluginEgressGate>().Returns(gate);

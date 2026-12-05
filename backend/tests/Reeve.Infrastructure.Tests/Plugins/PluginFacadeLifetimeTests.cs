@@ -194,7 +194,7 @@ public sealed class PluginFacadeLifetimeTests
     }
 
     private static PluginHostServicesContext ConfigFlowContext(params string[] hosts) =>
-        new(PluginHostServicesFlow.ConfigFlow, InstanceId: Guid.NewGuid(), RepositoryId: Guid.NewGuid(),
+        new(PluginHostServicesFlow.ConfigFlow, InstanceId: Guid.NewGuid(), IdIsPluginInstance: true, RepositoryId: Guid.NewGuid(),
             PluginTypeId: "acme.thermostat",
             Requested: new PluginManifestPermissions(
                 hosts.Length == 0 ? [] : [PluginPermissions.HttpOutbound], [], [], hosts),

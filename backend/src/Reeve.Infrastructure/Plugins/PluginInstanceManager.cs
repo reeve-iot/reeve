@@ -631,6 +631,7 @@ public sealed partial class PluginInstanceManager(
                 new PluginHostServicesContext(
                     PluginHostServicesFlow.SteadyState,
                     InstanceId: instanceId,
+                    IdIsPluginInstance: true,
                     RepositoryId: repositoryId,
                     PluginTypeId: pluginTypeId,
                     Requested: requestedPermissions,

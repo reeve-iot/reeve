@@ -22,7 +22,7 @@ public sealed class DefaultSubFacadeWiringConnectionOwnershipTests
 
 
     private static PluginHostServicesContext Ctx() =>
-        new(PluginHostServicesFlow.SteadyState, Instance, RepositoryId: Guid.NewGuid(), PluginTypeId: "p.type",
+        new(PluginHostServicesFlow.SteadyState, Instance, true, RepositoryId: Guid.NewGuid(), PluginTypeId: "p.type",
             Requested: PluginManifestPermissions.Empty, SystemUserId: SystemUser, Logger: NullLogger.Instance);
 
     private static DefaultSubFacadeWiring Build()

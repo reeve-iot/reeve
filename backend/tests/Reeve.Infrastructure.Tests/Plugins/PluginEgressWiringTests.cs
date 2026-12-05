@@ -63,10 +63,79 @@ public sealed class PluginEgressWiringTests
         var bag = wiring.Wire(
             [PluginPermissions.HttpOutbound], PluginDeviceTypeScope.AllTypes,
             PluginEgressScope.FromGrant(PluginHostScope.FromTokens([LanTarget])),
-            new PluginHostServicesContext(PluginHostServicesFlow.SteadyState, Guid.NewGuid(), RepositoryId: Guid.NewGuid(),
+            new PluginHostServicesContext(PluginHostServicesFlow.SteadyState, Guid.NewGuid(), true, RepositoryId: Guid.NewGuid(),
                 PluginTypeId: "p.type", Requested: PluginManifestPermissions.Empty, SystemUserId: Guid.NewGuid(),
                 Logger: NullLogger.Instance));
         return ((IHttpEgress)bag[typeof(IHttpEgress)]).CreateHttpClient();
+    }
+
+    private sealed class RecordingBlockedEgress : IBlockedEgressRecorder
+    {
+        public List<BlockedEgressSignal> Signals { get; } = [];
+
+        public void Record(BlockedEgressSignal signal) => Signals.Add(signal);
+    }
+
+    [Fact]
+    public void A_refused_host_in_the_config_flow_of_a_new_instance_raises_its_alert()
+    {
+        var (signal, _) = RefuseHost(PluginHostServicesFlow.ConfigFlow, idIsPluginInstance: false);
+
+        signal.PluginTypeId.Should().Be("p.type");
+        signal.PluginInstanceId.Should().BeNull("the pending id of a new instance is no plugin instance row");
+        var alert = EgressAlertFingerprint.TryCreate(signal)!;
+        alert.Parameters.Should().NotContainKey("pluginInstanceId");
+        alert.Parameters["subsystem"].Should().Be("plugin:p.type");
+    }
+
+    [Theory]
+    [InlineData(PluginHostServicesFlow.ConfigFlow, false)]
+    [InlineData(PluginHostServicesFlow.SteadyState, false)]
+    [InlineData(PluginHostServicesFlow.SteadyState, true)]
+    [InlineData(PluginHostServicesFlow.Repair, true)]
+    public void A_refused_host_is_attributed_to_an_instance_only_when_the_context_says_its_id_is_one(
+        PluginHostServicesFlow flow, bool idIsPluginInstance)
+    {
+        var (signal, subjectId) = RefuseHost(flow, idIsPluginInstance);
+
+        signal.PluginTypeId.Should().Be("p.type");
+        signal.PluginInstanceId.Should().Be(idIsPluginInstance ? subjectId : null);
+        EgressAlertFingerprint.TryCreate(signal)!.Parameters.ContainsKey("pluginInstanceId").Should().Be(idIsPluginInstance);
+    }
+
+    private static (BlockedEgressSignal Signal, Guid SubjectId) RefuseHost(PluginHostServicesFlow flow, bool idIsPluginInstance)
+    {
+        var recorder = new RecordingBlockedEgress();
+        var services = new ServiceCollection();
+        services.AddSingleton(Substitute.For<IPluginInstanceManager>());
+        services.AddSingleton<IBlockedEgressRecorder>(recorder);
+        var provider = services.BuildServiceProvider();
+        var ssrfOptions = Options.Create(new SsrfGuardOptions());
+        var wiring = ActivatorUtilities.CreateInstance<DefaultSubFacadeWiring>(provider,
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            Substitute.For<IConnectionMultiplexer>(),
+            new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
+            new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
+            new PluginDeviceOwnershipIndex(),
+            new SsrfGuard(ssrfOptions, NullLogger<SsrfGuard>.Instance, HostTlsTrust.None, CertificateRejectionAlertReporter.None),
+            ssrfOptions, HostTlsTrust.None,
+            NullLoggerFactory.Instance,
+            Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(), Reeve.Infrastructure.Tests.Plugins.Cluster.HolderCalls.PluginHolderCallDoubles.Unused(),
+            Substitute.For<Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry>(),
+            Reeve.Infrastructure.Workloads.Gateway.Observation.NoWorkloadObservationViews.Instance,
+            new OpenEgressAlerts(),
+            Options.Create(new PluginEgressOptions()));
+        var subjectId = Guid.NewGuid();
+        var bag = wiring.Wire(
+            [PluginPermissions.HttpOutbound], PluginDeviceTypeScope.AllTypes,
+            PluginEgressScope.FromGrant(PluginHostScope.FromTokens(["granted.example.test"])),
+            new PluginHostServicesContext(flow, subjectId, idIsPluginInstance, RepositoryId: Guid.NewGuid(),
+                PluginTypeId: "p.type", Requested: PluginManifestPermissions.Empty, SystemUserId: Guid.NewGuid(),
+                Logger: NullLogger.Instance));
+
+        ((PluginEgressGate)bag[typeof(PluginEgressGate)]).HostRefused("elsewhere.invalid", 443);
+
+        return (recorder.Signals.Should().ContainSingle().Subject, subjectId);
     }
 
     private static SsrfBlockedException? BlockIn(Exception? error)
