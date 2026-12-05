@@ -203,8 +203,8 @@ public sealed class WasmHotInstallerCommitTests : IDisposable
             .Returns(_ => new NativeRegisterOutcome(true, "acme.native", null)
             {
                 Result = new CallResult.Ok("5.0.0"),
-                AlertSubscribers = NativeAlertSubscriberSwap.PreparePooled(
-                    "acme.native", "5.0.0", subscribers, BootOnlyPartKinds.AlertSubscribers, slots, new NativeBootLedger(), _records, NullLogger.Instance),
+                AlertSubscribers = NativeAlertSubscriberSwap.Prepare(
+                    "acme.native", "5.0.0", subscribers, slots, new NativeBootLedger(), _records, NullLogger.Instance),
             });
         var swapsAtReload = -1;
         _instances.ReloadPluginInstanceWithResultAsync(running, Arg.Any<CancellationToken>())
@@ -226,7 +226,7 @@ public sealed class WasmHotInstallerCommitTests : IDisposable
     }
 
     private NativeBlockSwap Swap(IReadOnlyList<IWorkflowBlockFactory> incoming) =>
-        new("acme.native", "5.0.0", incoming, BootOnlyPartKinds.WorkflowBlocks, _blocks, new NativeBootLedger(),
+        new("acme.native", "5.0.0", incoming, _blocks, new NativeBootLedger(),
             _records, NullLogger.Instance);
 
     [Fact]

@@ -205,7 +205,7 @@ public sealed class WasmHotInstallerOutcomeTests : IDisposable
 
         var outcome = await Activate(WasmType);
 
-        ActivationRemedyFunction.Classify(outcome, ActivationLane.Wasm, bootOnlyPartsPending: false).Remedy
+        ActivationRemedyFunction.Classify(outcome, ActivationLane.Wasm, partsAfterRestart: false).Remedy
             .Should().Be(ActivationRemedy.None);
     }
 

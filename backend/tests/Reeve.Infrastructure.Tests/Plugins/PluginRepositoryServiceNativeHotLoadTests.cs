@@ -318,63 +318,54 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         manager.MarkedRequiresRestartIds.Should().BeEmpty();
     }
 
+    private static readonly Rt.AlertSubscriberSwapOutcome SubscribersAfterRestart =
+        Rt.AlertSubscriberSwapOutcome.AfterRestart(Target, "`Notify` could not be built: boom");
+
+    private static Task<NativeActivationTail> AfterRestartTail(IReadOnlyList<Rt.ActivationCall> loads) =>
+        Task.FromResult(new NativeActivationTail(Registered, AlertSubscribers: SubscribersAfterRestart));
+
     [Fact]
-    public async Task A_reloaded_instance_whose_boot_only_parts_are_pending_needs_a_restart_naming_them()
+    public async Task A_reloaded_instance_whose_alert_subscribers_answered_after_restart_needs_a_restart_naming_them()
     {
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager { RunningIds = { instanceId } };
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
-            manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None,
-            bootOnlyPartsPending: true);
+        var outcome = await PluginRepositoryService.HotLoadNativeInstancesAsync(
+            manager, [instanceId], [instanceId], "com.example.native", Target, Registered, NullLogger.Instance,
+            CancellationToken.None, afterLoads: AfterRestartTail);
 
         outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
         manager.ReloadedIds.Should().Equal(instanceId);
         manager.MarkedRequiresRestartIds.Should().Equal(instanceId);
-        manager.RequiresRestartReasons.Should().Equal(Rt.ActivationRemedyFunction.BootOnlyPartsReason(Target));
+        manager.RequiresRestartReasons.Should().ContainSingle().Which.Should().Contain("alert subscribers after restart").And.Contain("boom");
         outcome.ReloadFailed.Should().BeFalse("the reload itself came back Ok");
     }
 
     [Fact]
-    public async Task A_reloaded_instance_whose_pending_parts_are_triggers_is_badged_naming_triggers()
-    {
-        var instanceId = Guid.NewGuid();
-        var manager = new RecordingInstanceManager { RunningIds = { instanceId } };
-
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
-            manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None,
-            bootOnlyPartsPending: true, pendingBootOnlyParts: Rt.BootOnlyPartKinds.Triggers);
-
-        outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
-        manager.RequiresRestartReasons.Should().Equal(
-            Rt.ActivationRemedyFunction.BootOnlyPartsReason(Target, Rt.BootOnlyPartKinds.Triggers));
-        outcome.Reason.Should().Contain("triggers");
-    }
-
-    [Fact]
-    public async Task A_disabled_instance_whose_boot_only_parts_are_pending_is_badged_requires_restart()
+    public async Task A_disabled_instance_whose_alert_subscribers_answered_after_restart_is_badged_requires_restart()
     {
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager();
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
-            manager, instanceId, isEnabled: false, Target, Registered, NullLogger.Instance, CancellationToken.None,
-            bootOnlyPartsPending: true);
+        var outcome = await PluginRepositoryService.HotLoadNativeInstancesAsync(
+            manager, [instanceId], [], "com.example.native", Target, Registered, NullLogger.Instance,
+            CancellationToken.None, afterLoads: AfterRestartTail);
 
         outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
-        manager.RequiresRestartReasons.Should().Equal(Rt.ActivationRemedyFunction.BootOnlyPartsReason(Target));
+        manager.MarkedRequiresRestartIds.Should().Equal(instanceId);
+        manager.RequiresRestartReasons.Should().ContainSingle().Which.Should().Contain("alert subscribers after restart");
         manager.StartedIds.Should().BeEmpty();
         manager.ReloadedIds.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task Without_an_instance_pending_boot_only_parts_need_a_restart_and_badge_nothing()
+    public async Task Without_an_instance_alert_subscribers_answered_after_restart_need_a_restart_and_badge_nothing()
     {
         var manager = new RecordingInstanceManager();
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
-            manager, instanceId: null, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None,
-            bootOnlyPartsPending: true);
+        var outcome = await PluginRepositoryService.HotLoadNativeInstancesAsync(
+            manager, [], [], "com.example.native", Target, Registered, NullLogger.Instance,
+            CancellationToken.None, afterLoads: AfterRestartTail);
 
         outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
         manager.MarkedRequiresRestartIds.Should().BeEmpty("no instance exists to carry the badge");
@@ -382,7 +373,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     }
 
     [Fact]
-    public async Task Pending_boot_only_parts_do_not_replace_a_failed_loads_badge_text()
+    public async Task Parts_that_answered_after_restart_do_not_replace_a_failed_loads_badge_text()
     {
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager
@@ -390,9 +381,9 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
             StartThrows = new InvalidOperationException("start failed"),
         };
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
-            manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None,
-            bootOnlyPartsPending: true);
+        var outcome = await PluginRepositoryService.HotLoadNativeInstancesAsync(
+            manager, [instanceId], [instanceId], "com.example.native", Target, Registered, NullLogger.Instance,
+            CancellationToken.None, afterLoads: AfterRestartTail);
 
         outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
         manager.RequiresRestartReasons.Should().Equal(
@@ -400,14 +391,14 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     }
 
     [Fact]
-    public async Task In_safe_mode_pending_boot_only_parts_still_need_a_restart()
+    public async Task In_safe_mode_alert_subscribers_that_answered_after_restart_still_need_a_restart()
     {
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager { RunningIds = { instanceId } };
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
-            manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None,
-            inSafeMode: true, bootOnlyPartsPending: true);
+        var outcome = await PluginRepositoryService.HotLoadNativeInstancesAsync(
+            manager, [instanceId], [instanceId], "com.example.native", Target, Registered, NullLogger.Instance,
+            CancellationToken.None, inSafeMode: true, afterLoads: AfterRestartTail);
 
         outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
         manager.StartedIds.Should().BeEmpty();
@@ -618,7 +609,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
             hostFailure: null,
             stopping: false);
 
-        Rt.ActivationRemedyFunction.Classify(outcome, Rt.ActivationLane.Native, bootOnlyPartsPending: false)
+        Rt.ActivationRemedyFunction.Classify(outcome, Rt.ActivationLane.Native, partsAfterRestart: false)
             .Remedy.Should().Be(Rt.ActivationRemedy.UpgradeHost);
     }
 
@@ -668,8 +659,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
 
         var result = await PluginRepositoryService.HotLoadNativeInstancesAsync(
             manager, [instanceId], [instanceId], "com.example.native", Target, registration.Call, NullLogger.Instance,
-            CancellationToken.None, bootOnlyPartsPending: registration.BootOnlyPartsPending,
-            pendingBootOnlyParts: registration.PendingBootOnlyPartKinds,
+            CancellationToken.None,
             afterLoads: loads =>
             {
                 reloadsBeforeWrite = manager.ReloadedIds.Count;
@@ -695,8 +685,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
 
         var result = await PluginRepositoryService.HotLoadNativeInstancesAsync(
             manager, [instanceId], [instanceId], "com.example.native", Target, registration.Call, NullLogger.Instance,
-            CancellationToken.None, bootOnlyPartsPending: registration.BootOnlyPartsPending,
-            pendingBootOnlyParts: registration.PendingBootOnlyPartKinds,
+            CancellationToken.None,
             afterLoads: loads => NativeActivationTail.AfterAsync(registration, loads, CancellationToken.None));
 
         registry.Find(SwapBlock).Should().BeSameAs(booted);
@@ -704,7 +693,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     }
 
     [Fact]
-    public async Task The_install_door_names_alert_subscribers_that_could_not_be_built_on_the_restart_badge()
+    public async Task A_succeeded_activation_whose_alert_subscribers_answered_after_restart_needs_a_restart()
     {
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager { RunningIds = { instanceId } };
@@ -714,25 +703,25 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
                 Reeve.Infrastructure.Plugins.Repairs.AlertSubscriberReplacementResult.Failed, "`Notify` could not be built: boom"),
         };
         var ledger = new Rt.NativeBootLedger();
-        ledger.RecordBootOnlyParts("com.example.native", Rt.BootOnlyPartKinds.AlertSubscribers, "1.0.0");
+        ledger.RecordPartsLoaded("com.example.native", Rt.BootOnlyPartKinds.AlertSubscribers, "1.0.0");
         IReadOnlyList<PluginAlertSubscriberType> subscribers =
             [new PluginAlertSubscriberType(typeof(object), "com.example.native", PluginManifestPermissions.Empty)];
         var registration = new NativeRegisterOutcome(true, "com.example.native", null)
         {
             Result = new Rt.CallResult.Ok(Target),
-            BootOnlyPartsPending = true,
-            PendingBootOnlyPartKinds = Rt.BootOnlyPartKinds.AlertSubscribers,
-            AlertSubscribers = NativeAlertSubscriberSwap.PreparePooled(
-                "com.example.native", Target, subscribers, Rt.BootOnlyPartKinds.AlertSubscribers, slots, ledger, Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), NullLogger.Instance),
+            AlertSubscribers = NativeAlertSubscriberSwap.Prepare(
+                "com.example.native", Target, subscribers, slots, ledger,
+                Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), NullLogger.Instance),
         };
 
         var result = await PluginRepositoryService.HotLoadNativeInstancesAsync(
             manager, [instanceId], [instanceId], "com.example.native", Target, registration.Call, NullLogger.Instance,
-            CancellationToken.None, bootOnlyPartsPending: registration.BootOnlyPartsPending,
-            pendingBootOnlyParts: registration.PendingBootOnlyPartKinds,
+            CancellationToken.None,
             afterLoads: loads => NativeActivationTail.AfterAsync(registration, loads, CancellationToken.None));
 
         result.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
+        result.ReloadFailed.Should().BeFalse();
+        manager.MarkedRequiresRestartIds.Should().Equal(instanceId);
         manager.RequiresRestartReasons.Should().ContainSingle().Which.Should().Contain("alert subscribers after restart").And.Contain("boom");
     }
 
@@ -744,8 +733,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
 
         var result = await PluginRepositoryService.HotLoadNativeInstancesAsync(
             manager, [], [], "com.example.native", Target, registration.Call, NullLogger.Instance,
-            CancellationToken.None, bootOnlyPartsPending: registration.BootOnlyPartsPending,
-            pendingBootOnlyParts: registration.PendingBootOnlyPartKinds,
+            CancellationToken.None,
             afterLoads: loads => NativeActivationTail.AfterAsync(registration, loads, CancellationToken.None));
 
         result.Remedy.Should().Be(Rt.ActivationRemedy.None);
@@ -760,8 +748,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
 
         var result = await PluginRepositoryService.HotLoadNativeInstancesAsync(
             manager, [], [], "com.example.native", Target, registration.Call, NullLogger.Instance,
-            CancellationToken.None, bootOnlyPartsPending: registration.BootOnlyPartsPending,
-            pendingBootOnlyParts: registration.PendingBootOnlyPartKinds,
+            CancellationToken.None,
             afterLoads: loads => NativeActivationTail.AfterAsync(registration, loads, CancellationToken.None));
 
         result.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
@@ -776,14 +763,12 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
 
         var result = await PluginRepositoryService.HotLoadNativeInstancesAsync(
             manager, [], [], "com.example.native", Target, registration.Call, NullLogger.Instance,
-            CancellationToken.None, bootOnlyPartsPending: registration.BootOnlyPartsPending,
-            pendingBootOnlyParts: registration.PendingBootOnlyPartKinds,
+            CancellationToken.None,
             afterLoads: async loads =>
             {
                 var completed = await registration.AfterInstanceCallsAsync([registration.Call, .. loads], _ => false);
                 return new NativeActivationTail(
-                    completed.Call, completed.BootOnlyPartsPending, completed.PendingBootOnlyPartKinds,
-                    completed.BlocksOutcome, completed.AlertSubscribersOutcome);
+                    completed.Call, completed.BlocksOutcome, completed.AlertSubscribersOutcome);
             });
 
         result.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
@@ -821,16 +806,13 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var booted = TestBlockFactory.Int(SwapBlock, "Count");
         registry.ReplaceOwnedBlocks("com.example.native", [booted]);
         var ledger = new Rt.NativeBootLedger();
-        ledger.RecordBootOnlyParts("com.example.native", Rt.BootOnlyPartKinds.WorkflowBlocks, "1.0.0");
+        ledger.RecordPartsLoaded("com.example.native", Rt.BootOnlyPartKinds.WorkflowBlocks, "1.0.0");
         var swap = new NativeBlockSwap(
-            "com.example.native", Target, [incoming], Rt.BootOnlyPartKinds.WorkflowBlocks, registry, ledger,
+            "com.example.native", Target, [incoming], registry, ledger,
             Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), NullLogger.Instance);
-        var verdict = swap.Verdict();
         return (registry, booted, new NativeRegisterOutcome(true, "com.example.native", null)
         {
             Result = new Rt.CallResult.Ok(Target),
-            BootOnlyPartsPending = verdict.Pending,
-            PendingBootOnlyPartKinds = verdict.NamedKinds,
             Blocks = swap,
         });
     }

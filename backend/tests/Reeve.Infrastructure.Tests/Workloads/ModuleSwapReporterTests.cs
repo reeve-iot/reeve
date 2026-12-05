@@ -461,7 +461,7 @@ public sealed class ModuleSwapReporterTests : IDisposable
 
     public static TheoryData<BlockSwapOutcome> BlockOutcomesThatFellBack => new()
     {
-        BlockSwapOutcome.AfterRestart(V, "block `zwave.set` changed shape"),
+        new BlockSwapOutcome(V, PartSwapResult.AfterRestart, "block `zwave.set` changed shape"),
         BlockSwapOutcome.NotSwapped(V, "the reload of instance x did not succeed"),
     };
 
@@ -561,6 +561,16 @@ public sealed class ModuleSwapReporterTests : IDisposable
 
     private ModuleSwapAck ReportingAck() =>
         new("replica-B", TypeId, V, Now) { State = "loadedAt", SafeMode = "off", Incarnation = Incarnation, Sequence = 1 };
+
+    [Fact]
+    public void A_peer_report_with_the_restart_state_is_read()
+    {
+        var ack = ReportingAck() with { State = "loadedAtNeedsRestart" };
+        var wire = JsonSerializer.Serialize(ack, RedisClusterBus.JsonOptions);
+
+        JsonSerializer.Deserialize<ModuleSwapAck>(wire, RedisClusterBus.JsonOptions)!.ToReport()!.State
+            .Should().Be(ReplicaTypeState.LoadedAtNeedsRestart);
+    }
 
     [Fact]
     public void An_older_build_s_ack_carries_no_report()

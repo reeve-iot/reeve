@@ -366,10 +366,10 @@ An install that leaves the committed version inactive on the serving replica rep
 when the version is not active there and a restart could change that, *Backend too old* when the version declares a host
 floor this backend is below, or *Rejected* when the replica refused the artifact's registration for a reason the next
 boot would repeat. One classifier reads the activation both lanes build, so a WASM start that fails in a host step and a
-native version one of whose part swaps did not take place both read *Requires restart*. A native type has no boot-only
-workflow block, workflow trigger or alert subscriber, because the pool describes them and the backend registers them
-from its declaration, so an install reads *Requires restart* for none of them unless a swap that did not take place
-leaves a kind at the version before. A WASM start that fails in the version's own code reads no outcome: it stays the
+native version whose alert subscribers answered after restart both read *Requires restart*. The pool describes the
+workflow blocks, workflow triggers and alert subscribers of a native type and the backend registers them from the
+declaration, so an install reads *Requires restart* for none of them unless the alert subscribers' replacement failed.
+A WASM start that fails in the version's own code reads no outcome: it stays the
 instance's health, which the recovery sweep retries. A WASM call its caller cancels is a cancellation, decided from the
 call's token, because the runtime reports a cancel with the text its own timeout uses. The remedy is classified from the
 call results, not from the activation verdict: once the replica is stopping the verdict turns every non-ok result into
@@ -2432,8 +2432,7 @@ scope closes.
 
 ### The backend delivers an alert to a pooled subscriber through its slot
 
-The loader wraps no alert subscriber type of an owner that runs in a pool and records no alert-subscriber boot-only
-kind for it, at boot and at a hot install. The registrar builds one slot entry for each class the declaration
+The loader wraps no alert subscriber type of an owner that runs in a pool, at boot and at a hot install. The registrar builds one slot entry for each class the declaration
 lists, named by its full name, and hands them to the subscriber swap wherever it hands the owner's blocks to the block
 swap: boot, and a hot install or update. The swap replaces the owner's slots, records the
 ledger and the outcome as it does for subscribers in process, and an entry is matched to the slot of an earlier version

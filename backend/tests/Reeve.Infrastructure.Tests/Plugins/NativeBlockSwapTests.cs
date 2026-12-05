@@ -182,29 +182,19 @@ public sealed class NativeBlockSwapTests : IDisposable
     }
 
     [Fact]
-    public async Task A_swap_records_the_blocks_version_and_keeps_the_boot_context_record()
+    public async Task A_swap_records_the_blocks_version_and_keeps_the_versions_of_the_other_parts()
     {
-        var bootContext = new System.Runtime.Loader.AssemblyLoadContext("boot-parts", isCollectible: true);
-        try
-        {
-            _ledger.RecordBootOnlyParts(LazyTypeId, BootOnlyPartKinds.Triggers | BootOnlyPartKinds.WorkflowBlocks, Booted, bootContext);
-            Boot(LazyTypeId, TestBlockFactory.Int(LazyBlock, "Count"));
+        _ledger.RecordPartsLoaded(LazyTypeId, BootOnlyPartKinds.Triggers | BootOnlyPartKinds.WorkflowBlocks, Booted);
+        Boot(LazyTypeId, TestBlockFactory.Int(LazyBlock, "Count"));
 
-            var outcome = await RegisterAsync("PluginWithLazyDependency", "PluginWithLazyDependency.dll", LazyTypeId);
-            (await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate)).BlocksOutcome!.Swapped.Should().BeTrue();
+        var outcome = await RegisterAsync("PluginWithLazyDependency", "PluginWithLazyDependency.dll", LazyTypeId);
+        (await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate)).BlocksOutcome!.Swapped.Should().BeTrue();
 
-            _ledger.BootOnlyPartContexts[LazyTypeId].Should().BeSameAs(bootContext);
-            _ledger.BootOnlyPartVersions[LazyTypeId].Should().Be(Booted);
-            var parts = _ledger.BootOnlyPartsOf(LazyTypeId)!;
-            parts.TryGetVersion(BootOnlyPartKinds.WorkflowBlocks, out var blocks).Should().BeTrue();
-            blocks.Should().Be(Target);
-            parts.TryGetVersion(BootOnlyPartKinds.Triggers, out var triggers).Should().BeTrue();
-            triggers.Should().Be(Booted);
-        }
-        finally
-        {
-            bootContext.Unload();
-        }
+        var parts = _ledger.BootOnlyPartsOf(LazyTypeId)!;
+        parts.TryGetVersion(BootOnlyPartKinds.WorkflowBlocks, out var blocks).Should().BeTrue();
+        blocks.Should().Be(Target);
+        parts.TryGetVersion(BootOnlyPartKinds.Triggers, out var triggers).Should().BeTrue();
+        triggers.Should().Be(Booted);
     }
 
     [Fact]
@@ -234,7 +224,6 @@ public sealed class NativeBlockSwapTests : IDisposable
 
         ActivationOutcome.Ran(Target, [completed.Call], hostFailure: null, stopping: false).Verdict
             .Should().Be(ActivationVerdict.Succeeded);
-        completed.BootOnlyPartsPending.Should().BeFalse();
     }
 
     [Fact]
@@ -316,16 +305,15 @@ public sealed class NativeBlockSwapTests : IDisposable
     }
 
     [Fact]
-    public async Task A_swap_of_a_plugin_whose_only_boot_part_is_blocks_needs_no_restart()
+    public async Task A_swap_of_a_plugin_whose_only_registered_part_is_blocks_swaps_them_live()
     {
-        _ledger.RecordBootOnlyParts(BlocksOnlyTypeId, BootOnlyPartKinds.WorkflowBlocks, Booted);
+        _ledger.RecordPartsLoaded(BlocksOnlyTypeId, BootOnlyPartKinds.WorkflowBlocks, Booted);
         Boot(BlocksOnlyTypeId, TestBlockFactory.Int(Counting, "Count"), TestBlockFactory.String(Naming, "Name"));
 
         var outcome = await RegisterAsync("PluginWithBlocksOnly", "PluginWithBlocksOnly.dll", BlocksOnlyTypeId);
         var completed = await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
 
-        completed.BootOnlyPartsPending.Should().BeFalse();
-        completed.PendingBootOnlyPartKinds.Should().Be(BootOnlyPartKinds.None);
+        completed.BlocksOutcome!.Swapped.Should().BeTrue();
     }
 
     [Fact]

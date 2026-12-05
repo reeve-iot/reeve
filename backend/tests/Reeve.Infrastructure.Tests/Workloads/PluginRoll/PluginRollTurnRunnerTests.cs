@@ -527,7 +527,7 @@ public sealed class PluginRollTurnRunnerTests : IDisposable
                 return new NativeRegisterOutcome(true, Type, null)
                 {
                     Result = new CallResult.Ok(Target),
-                    Blocks = new NativeBlockSwap(Type, Target, [incoming], BootOnlyPartKinds.WorkflowBlocks, blocks,
+                    Blocks = new NativeBlockSwap(Type, Target, [incoming], blocks,
                         new NativeBootLedger(), _records, NullLogger.Instance),
                 };
             });

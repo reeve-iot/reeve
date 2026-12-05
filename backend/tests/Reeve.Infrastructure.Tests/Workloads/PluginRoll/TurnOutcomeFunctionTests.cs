@@ -88,8 +88,8 @@ public sealed class TurnOutcomeFunctionTests
     [Fact]
     public void A_succeeded_turn_names_the_blocks_outcome_this_replica_recorded_at_the_target()
     {
-        var fallback = BlockSwapOutcome.AfterRestart(V, "block `zwave.set` changed shape");
-        var stale = BlockSwapOutcome.AfterRestart("2.5.0", "block `zwave.old` changed shape");
+        var fallback = new BlockSwapOutcome(V, PartSwapResult.AfterRestart, "block `zwave.set` changed shape");
+        var stale = new BlockSwapOutcome("2.5.0", PartSwapResult.AfterRestart, "block `zwave.old` changed shape");
         var ran = Ran(RegistrationResult(new CallResult.Ok(V)));
 
         Decide(ran, State(ReplicaTypeState.LoadedAt, V) with { Blocks = fallback }).Reason.Should().Contain(fallback.Describe());

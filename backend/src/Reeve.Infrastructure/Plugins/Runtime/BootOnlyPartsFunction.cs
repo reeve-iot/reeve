@@ -46,14 +46,3 @@ public sealed class BootOnlyParts
     private static IEnumerable<BootOnlyPartKinds> SinglesOf(BootOnlyPartKinds kinds) =>
         SingleKinds.Where(kind => kinds.HasFlag(kind));
 }
-
-public readonly record struct BootOnlyPartsVerdict(bool Pending, BootOnlyPartKinds NamedKinds);
-
-public static class BootOnlyPartsFunction
-{
-    public static BootOnlyPartsVerdict Decide(BootOnlyPartKinds declared, BootOnlyParts? loaded, string? version)
-    {
-        var behind = (loaded ?? BootOnlyParts.None).BehindOf(declared, version);
-        return new BootOnlyPartsVerdict(behind != BootOnlyPartKinds.None, behind & declared);
-    }
-}

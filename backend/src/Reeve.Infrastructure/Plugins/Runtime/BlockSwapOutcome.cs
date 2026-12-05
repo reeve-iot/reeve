@@ -19,8 +19,6 @@ public sealed record BlockSwapOutcome(string? Version, PartSwapResult Result, st
             Refused = refused is { Count: > 0 } ? [.. refused.Order(StringComparer.OrdinalIgnoreCase)] : [],
         };
 
-    public static BlockSwapOutcome AfterRestart(string? version, string reason) => new(version, PartSwapResult.AfterRestart, reason);
-
     public static BlockSwapOutcome NotSwapped(string? version, string reason) => new(version, PartSwapResult.NotSwapped, reason);
 
     public bool Equals(BlockSwapOutcome? other) =>

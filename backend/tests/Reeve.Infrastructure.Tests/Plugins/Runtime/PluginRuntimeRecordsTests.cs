@@ -69,7 +69,7 @@ public sealed class PluginRuntimeRecordsTests
 
         records.Read(Type).Should().Match<TypeRuntimeState>(s => s.State == ReplicaTypeState.LoadedAt && s.Version == "2.0.0");
 
-        _ledger.RecordBootOnlyParts(Type, BootOnlyPartKinds.Triggers, "1.9.0");
+        _ledger.RecordPartsLoaded(Type, BootOnlyPartKinds.Triggers, "1.9.0");
 
         records.Read(Type).Should().Match<TypeRuntimeState>(
             s => s.State == ReplicaTypeState.LoadedAtNeedsRestart && s.Version == "2.0.0");
@@ -82,7 +82,7 @@ public sealed class PluginRuntimeRecordsTests
         records.MarkBootFinished();
         _registry.TryRegister(Factory(Type), PluginFactoryOrigin.HotNativeInstall, "2.0.0");
         records.SetFinal(Guid.NewGuid(), Type, "2.0.0", InstanceStatus.Running);
-        _ledger.RecordBootOnlyParts(Type, BootOnlyPartKinds.WorkflowBlocks | BootOnlyPartKinds.AlertSubscribers, "1.9.0");
+        _ledger.RecordPartsLoaded(Type, BootOnlyPartKinds.WorkflowBlocks | BootOnlyPartKinds.AlertSubscribers, "1.9.0");
 
         _ledger.RecordPartsLoaded(Type, BootOnlyPartKinds.WorkflowBlocks, "2.0.0");
 

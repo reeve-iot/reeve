@@ -148,7 +148,7 @@ public sealed class PluginInstanceManagerWarnedStartTests : PluginInstanceManage
         var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
         failed.Reason.Should().StartWith("incompatible_host_version");
         var outcome = ActivationOutcome.Ran(Registered, [new ActivationCall(CallKind.Start, new FaultSubject.Instance(_instanceId), failed)], hostFailure: null, stopping: false);
-        ActivationRemedyFunction.Classify(outcome, ActivationLane.Native, bootOnlyPartsPending: false).Remedy
+        ActivationRemedyFunction.Classify(outcome, ActivationLane.Native, partsAfterRestart: false).Remedy
             .Should().Be(ActivationRemedy.UpgradeHost);
     }
 }

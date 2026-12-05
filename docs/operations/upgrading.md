@@ -335,9 +335,9 @@ Removing a repository deletes the repository's cached release metadata and unins
 
 ### Hot installs and live swaps
 
-A hot native install reads `Requires restart` only when a part kind the replica holds stays at the version before: a block or alert subscriber swap that did not take place leaves its kind there.
+A hot native install whose activation succeeded reads `Requires restart` only when its alert subscribers could not be replaced and answered after restart.
 
-The blocks, triggers and alert subscribers of a native plugin are never boot-only: the backend registers them from the plugin's declaration, so an install does not read `Requires restart` for them.
+The backend registers the blocks, triggers and alert subscribers of a native plugin from its declaration, so an install does not read `Requires restart` for them unless the alert subscribers could not be replaced.
 
 **Workflow blocks.** Each replica swaps them live from the installed manifest's declaration when the instance reload succeeded, whatever changed in their shapes. A replica logs one of:
 - `blocks swapped live`

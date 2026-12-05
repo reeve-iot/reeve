@@ -28,20 +28,18 @@ public sealed class NativeAlertSubscriberSwapTests
     public async Task A_plugin_with_blocks_and_an_alert_subscriber_that_both_swap_needs_no_restart()
     {
         var registration = Prepared(BootOnlyPartKinds.WorkflowBlocks | BootOnlyPartKinds.AlertSubscribers, withBlocks: true);
-        registration.PendingBootOnlyPartKinds.Should().HaveFlag(BootOnlyPartKinds.AlertSubscribers);
 
         var completed = await registration.AfterInstanceCallsAsync([Reload(new CallResult.Ok(Target))], RegistryCommits.Immediate);
 
         completed.AlertSubscribersOutcome.Should().Be(AlertSubscriberSwapOutcome.Live(Target));
         completed.BlocksOutcome!.Swapped.Should().BeTrue();
-        completed.BootOnlyPartsPending.Should().BeFalse();
         _slots.Replacements.Should().ContainSingle().Which.Types.Should().ContainSingle()
             .Which.Type.Should().Be(typeof(NotifySubscriber));
         _records.Read(TypeId).AlertSubscribers.Should().Be(AlertSubscriberSwapOutcome.Live(Target));
     }
 
     [Fact]
-    public async Task A_subscriber_that_cannot_be_built_keeps_the_kind_pending_and_names_the_reason()
+    public async Task A_subscriber_that_cannot_be_built_answers_after_restart_and_names_the_reason()
     {
         var registration = Prepared(BootOnlyPartKinds.WorkflowBlocks | BootOnlyPartKinds.AlertSubscribers, withBlocks: true);
         _slots.Answer = new AlertSubscriberReplacement(AlertSubscriberReplacementResult.Failed, "`NotifySubscriber` could not be built: boom");
@@ -49,8 +47,7 @@ public sealed class NativeAlertSubscriberSwapTests
         var completed = await registration.AfterInstanceCallsAsync([Reload(new CallResult.Ok(Target))], RegistryCommits.Immediate);
 
         completed.AlertSubscribersOutcome!.Describe().Should().StartWith("alert subscribers after restart:").And.Contain("boom");
-        completed.BootOnlyPartsPending.Should().BeTrue();
-        completed.PendingBootOnlyPartKinds.Should().Be(BootOnlyPartKinds.AlertSubscribers, "the blocks swapped, so only the subscribers wait for a restart");
+        completed.BlocksOutcome!.Swapped.Should().BeTrue("only the subscribers wait for a restart");
         _records.Read(TypeId).AlertSubscribers!.Result.Should().Be(PartSwapResult.AfterRestart);
     }
 
@@ -64,7 +61,6 @@ public sealed class NativeAlertSubscriberSwapTests
 
         _slots.Replacements.Should().BeEmpty();
         completed.AlertSubscribersOutcome!.Result.Should().Be(PartSwapResult.NotSwapped);
-        completed.PendingBootOnlyPartKinds.Should().Be(BootOnlyPartKinds.AlertSubscribers);
     }
 
     public static TheoryData<CallResult> InstanceCallsThatStopTheSwap => new()
@@ -102,18 +98,16 @@ public sealed class NativeAlertSubscriberSwapTests
     [Fact]
     public async Task A_version_that_drops_every_subscriber_withdraws_them_and_leaves_nothing_behind()
     {
-        _ledger.RecordBootOnlyParts(TypeId, BootOnlyPartKinds.AlertSubscribers, Booted);
+        _ledger.RecordPartsLoaded(TypeId, BootOnlyPartKinds.AlertSubscribers, Booted);
         _slots.Holding.Add(TypeId);
-        var swap = NativeAlertSubscriberSwap.PreparePooled(
-            TypeId, Target, [], BootOnlyPartKinds.None, _slots, _ledger, _records, NullLogger.Instance);
+        var swap = NativeAlertSubscriberSwap.Prepare(
+            TypeId, Target, [], _slots, _ledger, _records, NullLogger.Instance);
         var registration = new NativeRegisterOutcome(true, TypeId, null) { Result = new CallResult.Ok(Target), AlertSubscribers = swap };
 
         var completed = await registration.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
 
         _slots.Replacements.Should().ContainSingle().Which.Types.Should().BeEmpty();
-        completed.BootOnlyPartsPending.Should().BeFalse();
-        BootOnlyPartsFunction.Decide(BootOnlyPartKinds.None, _ledger.BootOnlyPartsOf(TypeId), "3.0.0").Pending
-            .Should().BeFalse("a later version without subscribers finds no subscriber loaded at an older one");
+        _ledger.BootOnlyPartsOf(TypeId)!.Loaded.Should().Be(BootOnlyPartKinds.None, "a version without subscribers leaves no subscriber recorded at an older one");
     }
 
     [Fact]
@@ -134,14 +128,14 @@ public sealed class NativeAlertSubscriberSwapTests
     [Fact]
     public void A_plugin_that_never_had_a_subscriber_prepares_no_swap()
     {
-        NativeAlertSubscriberSwap.PreparePooled(
-                TypeId, Target, [], BootOnlyPartKinds.None, _slots, _ledger, _records, NullLogger.Instance)
+        NativeAlertSubscriberSwap.Prepare(
+                TypeId, Target, [], _slots, _ledger, _records, NullLogger.Instance)
             .Should().BeNull();
     }
 
-    private NativeRegisterOutcome Prepared(BootOnlyPartKinds declared, bool withBlocks)
+    private NativeRegisterOutcome Prepared(BootOnlyPartKinds booted, bool withBlocks)
     {
-        _ledger.RecordBootOnlyParts(TypeId, declared, Booted);
+        _ledger.RecordPartsLoaded(TypeId, booted, Booted);
         IReadOnlyList<PluginAlertSubscriberType> subscribers =
             [new PluginAlertSubscriberType(typeof(NotifySubscriber), TypeId, PluginManifestPermissions.Empty)];
         NativeBlockSwap? blocks = null;
@@ -149,17 +143,14 @@ public sealed class NativeAlertSubscriberSwapTests
         {
             _blocks.ReplaceOwnedBlocks(TypeId, [TestBlockFactory.Int(SwapBlock, "Count")]);
             blocks = new NativeBlockSwap(
-                TypeId, Target, [TestBlockFactory.Int(SwapBlock, "Count")], declared, _blocks, _ledger, _records, NullLogger.Instance);
+                TypeId, Target, [TestBlockFactory.Int(SwapBlock, "Count")], _blocks, _ledger, _records, NullLogger.Instance);
         }
 
-        var verdict = BootOnlyPartsFunction.Decide(declared, _ledger.BootOnlyPartsOf(TypeId), Target);
         return new NativeRegisterOutcome(true, TypeId, null)
         {
             Result = new CallResult.Ok(Target),
-            BootOnlyPartsPending = verdict.Pending,
-            PendingBootOnlyPartKinds = verdict.NamedKinds,
             Blocks = blocks,
-            AlertSubscribers = NativeAlertSubscriberSwap.PreparePooled(TypeId, Target, subscribers, declared, _slots, _ledger, _records, NullLogger.Instance),
+            AlertSubscribers = NativeAlertSubscriberSwap.Prepare(TypeId, Target, subscribers, _slots, _ledger, _records, NullLogger.Instance),
         };
     }
 

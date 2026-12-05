@@ -88,8 +88,8 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
             return RefusedParts(owner, version, refusal);
         }
 
-        var blocks = NativeBlockSwap.PreparePooled(
-            owner.PluginTypeId, version, described.Blocks, described.Refused, BootOnlyPartKinds.None, blockRegistry, ledger, records, logger);
+        var blocks = NativeBlockSwap.Prepare(
+            owner.PluginTypeId, version, described.Blocks, described.Refused, blockRegistry, ledger, records, logger);
         var subscribers = PrepareSubscribers(owner, version, described.AlertSubscribers);
         var triggerFactories = described.Triggers
             .Select(descriptor => new PooledTriggerFactory(owner, descriptor, triggerServices))
@@ -265,7 +265,7 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
 
     private PreparedPooledParts RefusedParts(PooledPartsOwner owner, string? version, string refusal) =>
         new(
-            NativeBlockSwap.PooledRefusal(owner.PluginTypeId, version, refusal, BootOnlyPartKinds.None, blockRegistry, ledger, records, logger, retiresOwnedBlocks: true),
+            NativeBlockSwap.PooledRefusal(owner.PluginTypeId, version, refusal, blockRegistry, ledger, records, logger, retiresOwnedBlocks: true),
             triggerRegistry.OwnedBy(owner.PluginTypeId).Count == 0
                 ? null
                 : new PooledTriggerSwap(owner.PluginTypeId, version, [], triggerRegistry, triggerReloader, logger),
@@ -273,11 +273,10 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
 
     private NativeAlertSubscriberSwap? PrepareSubscribers(
         PooledPartsOwner owner, string? version, IReadOnlyList<string> names, string? refusal = null) =>
-        NativeAlertSubscriberSwap.PreparePooled(
+        NativeAlertSubscriberSwap.Prepare(
             owner.PluginTypeId,
             version,
             [.. names.Select(name => new PluginAlertSubscriberType(typeof(PooledAlertSubscriber), owner.PluginTypeId, owner.RequestedFallback) { Name = name, Pooled = owner })],
-            BootOnlyPartKinds.None,
             alertSlots,
             ledger,
             records,

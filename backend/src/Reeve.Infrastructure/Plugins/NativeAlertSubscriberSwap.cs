@@ -7,7 +7,6 @@ namespace Reeve.Infrastructure.Plugins;
 public sealed class NativeAlertSubscriberSwap
 {
     private readonly IReadOnlyList<PluginAlertSubscriberType> _types;
-    private readonly BootOnlyPartKinds _declared;
     private readonly IAlertSubscriberSlots _slots;
     private readonly NativeBootLedger _ledger;
     private readonly PluginRuntimeRecords _records;
@@ -18,7 +17,6 @@ public sealed class NativeAlertSubscriberSwap
         string pluginTypeId,
         string? version,
         IReadOnlyList<PluginAlertSubscriberType> types,
-        BootOnlyPartKinds declared,
         IAlertSubscriberSlots slots,
         NativeBootLedger ledger,
         PluginRuntimeRecords records,
@@ -29,7 +27,6 @@ public sealed class NativeAlertSubscriberSwap
         PluginTypeId = pluginTypeId;
         Version = version;
         _types = types;
-        _declared = declared;
         _slots = slots;
         _ledger = ledger;
         _records = records;
@@ -40,11 +37,10 @@ public sealed class NativeAlertSubscriberSwap
 
     public string? Version { get; }
 
-    internal static NativeAlertSubscriberSwap? PreparePooled(
+    internal static NativeAlertSubscriberSwap? Prepare(
         string pluginTypeId,
         string? version,
         IReadOnlyList<PluginAlertSubscriberType> entries,
-        BootOnlyPartKinds declared,
         IAlertSubscriberSlots slots,
         NativeBootLedger ledger,
         PluginRuntimeRecords records,
@@ -52,7 +48,7 @@ public sealed class NativeAlertSubscriberSwap
         string? refusal = null) =>
         entries.Count == 0 && !slots.HoldsSlotsOf(pluginTypeId)
             ? null
-            : new NativeAlertSubscriberSwap(pluginTypeId, version, entries, declared, slots, ledger, records, logger, refusal);
+            : new NativeAlertSubscriberSwap(pluginTypeId, version, entries, slots, ledger, records, logger, refusal);
 
     internal async Task<AlertSubscriberSwapOutcome?> CompleteAsync(
         IReadOnlyList<ActivationCall> calls, string? hostFailure, RegistryCommit commit, CancellationToken cancellationToken)
@@ -89,9 +85,6 @@ public sealed class NativeAlertSubscriberSwap
             ? AlertSubscriberSwapOutcome.NotSwapped(Version, refusal)
             : AlertSubscriberSwapOutcome.Live(Version));
     }
-
-    internal BootOnlyPartsVerdict Verdict() =>
-        BootOnlyPartsFunction.Decide(_declared, _ledger.BootOnlyPartsOf(PluginTypeId), Version);
 
     private AlertSubscriberSwapOutcome Record(AlertSubscriberSwapOutcome outcome)
     {
