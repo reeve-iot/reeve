@@ -123,7 +123,6 @@ internal sealed class ObservationReaderService : BackgroundService, IObservation
         }
     }
 
-
     internal long Rounds
     {
         get { lock (_roundLock) return _rounds; }

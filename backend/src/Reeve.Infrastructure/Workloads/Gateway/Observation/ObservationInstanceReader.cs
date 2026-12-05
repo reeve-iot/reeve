@@ -157,7 +157,7 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
 
     internal ObservationPosition Applied => _queue.Applied;
 
-    internal bool ObserverHolePending
+    internal bool LossPending
     {
         get { lock (_drainLock) return _observerHole is not null || _overflowPending; }
     }
@@ -716,7 +716,7 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
     {
         var replicated = _started && !_pollFaulted && !_notReplicating && _follower.OptOk;
         var applied = _queue.Applied;
-        var holePending = ObserverHolePending;
+        var holePending = LossPending;
         var complete = _follower.Complete && !holePending;
         _incompleteSince = complete ? null : _incompleteSince ?? _time.GetUtcNow();
         ReportIncomplete(!complete);

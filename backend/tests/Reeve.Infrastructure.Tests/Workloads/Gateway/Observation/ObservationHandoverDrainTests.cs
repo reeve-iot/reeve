@@ -96,7 +96,7 @@ public sealed class ObservationHandoverDrainTests
     }
 
     [Fact]
-    public async Task A_status_published_after_a_drain_ended_with_frames_stranded_is_never_complete_over_the_raised_position()
+    public async Task A_status_published_after_a_drain_ended_with_frames_stranded_is_incomplete_before_and_after_the_dropped_delivery_ends_and_the_next_round_opens_the_overflow_gap()
     {
         await using var rig = new Rig();
         await rig.StartAsync();
@@ -107,14 +107,14 @@ public sealed class ObservationHandoverDrainTests
         await rig.Consumer.StartedAsync(2);
 
         rig.Reader.EndDrain();
-        await rig.Reader.ApplyReadAsync([], 100, CancellationToken.None);
+        await rig.Reader.ApplyReadAsync([], 100, CancellationToken.None).AsTask().GuardedAsync("the read to be applied");
         rig.Reader.Status.Complete.Should().BeFalse("frames were dropped and no round has folded the loss yet");
 
         rig.Consumer.Release();
         await rig.Consumer.EndedAsync(2);
         await Spin.UntilAsync(() => rig.Reader.Applied == new ObservationPosition(SecondSession, 0),
             because: "the delivery in flight ended and the queue is idle");
-        await rig.Reader.ApplyReadAsync([], 100, CancellationToken.None);
+        await rig.Reader.ApplyReadAsync([], 100, CancellationToken.None).AsTask().GuardedAsync("the read to be applied");
 
         rig.Reader.Status.Applied.Should().Be(new ObservationPosition(SecondSession, 0));
         rig.Reader.Status.Complete.Should().BeFalse("the position includes frames the plugin never got");

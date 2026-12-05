@@ -198,7 +198,7 @@ public sealed class WorkloadObservationCatchUpTests
         await rig.Consumer.EndedAsync(FirstSession, 3);
         await Spin.UntilAsync(() => rig.Reader.Applied == new ObservationPosition(FirstSession, 3), because: "the plugin's delivery ended");
         var round = await rig.HoldRoundAsync();
-        rig.Reader.ObserverHolePending.Should().BeFalse("the round has folded the failure and not yet published it");
+        rig.Reader.LossPending.Should().BeFalse("the round has folded the failure and not yet published it");
 
         var polled = rig.ArmPollSignal();
         var catchUp = rig.CatchUp();
@@ -361,13 +361,13 @@ public sealed class WorkloadObservationCatchUpTests
 
         await rig.Reader.ApplyReadAsync([], 100, CancellationToken.None);
 
-        rig.Reader.ObserverHolePending.Should().BeTrue("the round has not folded the failure yet");
+        rig.Reader.LossPending.Should().BeTrue("the round has not folded the failure yet");
         rig.Reader.Status.Complete.Should().BeFalse("a frame up to the published position was thrown on");
         rig.Reader.Status.Applied.Should().Be(new ObservationPosition(FirstSession, 3));
 
         await rig.PollAsync();
 
-        rig.Reader.ObserverHolePending.Should().BeFalse();
+        rig.Reader.LossPending.Should().BeFalse();
         rig.Reader.Status.Complete.Should().BeFalse("the failure is now a gap of the follower");
         rig.Reader.Status.OpenGapReason.Should().Be(ObservationGapReason.ObserverFailed);
         rig.Reader.Status.Applied.Should().Be(new ObservationPosition(FirstSession, 3));
@@ -524,7 +524,7 @@ public sealed class WorkloadObservationCatchUpTests
             await Spin.UntilAsync(() => Reader.Applied == new ObservationPosition(FirstSession, 5),
                 because: "the plugin's deliveries ended");
             await PollAsync();
-            Reader.ObserverHolePending.Should().BeFalse("the poll folded the failure");
+            Reader.LossPending.Should().BeFalse("the poll folded the failure");
             Reader.Status.OpenGapReason.Should().Be(ObservationGapReason.ObserverFailed);
         }
 
