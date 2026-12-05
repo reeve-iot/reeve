@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.Sockets;
 using Npgsql;
@@ -11,13 +12,12 @@ public sealed class PlainPostgresFixture : IAsyncLifetime
     private const string Image = "postgres:18-alpine";
 
     private readonly string containerName = $"reeve-plain-pg-{Guid.NewGuid():N}";
-    private readonly string databaseName = $"workflow_only_{Guid.NewGuid():N}";
+    private readonly ConcurrentQueue<string> databaseNames = new();
+    private string connectionTemplate = string.Empty;
     private bool ownsContainer;
     private int port;
 
     private static string? ServiceHost => Environment.GetEnvironmentVariable("CI_PLAIN_POSTGRES_HOST");
-
-    public string ConnectionString { get; private set; } = string.Empty;
 
     public string AdminConnectionString { get; private set; } = string.Empty;
 
@@ -29,8 +29,8 @@ public sealed class PlainPostgresFixture : IAsyncLifetime
             var password = Environment.GetEnvironmentVariable("POSTGRES_PASSWORD") ?? "postgres";
             AdminConnectionString =
                 $"Host={serviceHost};Port=5432;Database=postgres;Username={user};Password={password};Pooling=false";
-            ConnectionString =
-                $"Host={serviceHost};Port=5432;Database={databaseName};Username={user};Password={password};Pooling=false;Include Error Detail=true";
+            connectionTemplate =
+                $"Host={serviceHost};Port=5432;Database={{0}};Username={user};Password={password};Pooling=false;Include Error Detail=true";
         }
         else
         {
@@ -47,8 +47,8 @@ public sealed class PlainPostgresFixture : IAsyncLifetime
 
             AdminConnectionString =
                 $"Host=127.0.0.1;Port={port};Database=postgres;Username={User};Password={Password};Pooling=false";
-            ConnectionString =
-                $"Host=127.0.0.1;Port={port};Database={databaseName};Username={User};Password={Password};Pooling=false;Include Error Detail=true";
+            connectionTemplate =
+                $"Host=127.0.0.1;Port={port};Database={{0}};Username={User};Password={Password};Pooling=false;Include Error Detail=true";
         }
 
         var deadline = DateTime.UtcNow.AddSeconds(90);
@@ -65,11 +65,17 @@ public sealed class PlainPostgresFixture : IAsyncLifetime
                 await Task.Delay(500);
             }
         }
+    }
 
+    public async Task<string> CreateDatabaseAsync()
+    {
+        var name = $"plain_{Guid.NewGuid():N}";
         await using var connection = new NpgsqlConnection(AdminConnectionString);
         await connection.OpenAsync();
-        await using var create = new NpgsqlCommand($"CREATE DATABASE \"{databaseName}\";", connection);
+        await using var create = new NpgsqlCommand($"CREATE DATABASE \"{name}\";", connection);
         await create.ExecuteNonQueryAsync();
+        databaseNames.Enqueue(name);
+        return string.Format(connectionTemplate, name);
     }
 
     public async ValueTask DisposeAsync()
@@ -82,8 +88,11 @@ public sealed class PlainPostgresFixture : IAsyncLifetime
 
         await using var connection = new NpgsqlConnection(AdminConnectionString);
         await connection.OpenAsync();
-        await using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{databaseName}\" WITH (FORCE);", connection);
-        await drop.ExecuteNonQueryAsync();
+        while (databaseNames.TryDequeue(out var name))
+        {
+            await using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE);", connection);
+            await drop.ExecuteNonQueryAsync();
+        }
     }
 
     private static int GetFreeTcpPort()
