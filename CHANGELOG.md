@@ -125,6 +125,14 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 - A project generated from the plugin template pins `Reeve.PluginDev` in `.config/dotnet-tools.json` and declares itself
   on every build into the copy of `reeve-plugin.json` in the build output. A build without the restored tool fails
   with a message that names `dotnet tool restore`.
+- The meters a plugin names in `Reeve.Plugins.*` are collected from the pool that runs the plugin and exported by the
+  backend under the same meter, instrument and tag names. The pool reports every five seconds, so a value reaches the
+  exporters up to five seconds after the plugin records it, and the measurements of the last seconds before a pool stops
+  are lost; a restart of the pool resets the plugin's counters. A pool collects at most 256 meters and 1024 instruments,
+  with bounded names, tag sets and series; what is over a limit is left out and counted in a warning of the backend's
+  log, never cut. A plugin that ships its own copy of `System.Diagnostics.DiagnosticSource` is not collected. See
+  [the meters of a plugin](docs/development/plugin-authoring.md#user-interface-diagnostics-and-telemetry) and
+  [plugin meters](docs/operations/observability.md#plugin-meters).
 
 ### Changed
 

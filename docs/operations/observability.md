@@ -242,7 +242,31 @@ Debug IDs come from the files' content, so upload from the same build that produ
 | `Reeve.Infrastructure.Plugins` | Native plugin load-context unloads (`reeve_plugin_alc_*`) and pool process restarts (`reeve_pool_restarts_total`) |
 | `Reeve.Wasm` | The embedded WASM runtime: compiled modules held in its cache |
 | `Reeve.Cluster` | The cluster library (membership, ownership, fencing, change log, request admission), exported by name. The `reeve_cluster_*` rows below list its instruments, names and tag values. Its histograms keep the library's second-sized bucket advice |
-| `Reeve.Plugins.*` | Any loaded plugin. Subscribed by wildcard, so a plugin naming its meter in that namespace is collected with no host change; the host knows about no specific plugin |
+| `Reeve.Plugins.*` | Any loaded plugin, by wildcard; a plugin in a pool is collected from its process |
+
+### Plugin meters
+
+A plugin names its meter in `Reeve.Plugins.*` and is collected with no host change; the host knows about no specific
+plugin. A plugin that runs in the backend is heard in the backend process. A plugin that runs in a pool is heard in the
+pool process: the pool reports what it hears to the backend every five seconds, and the backend records it on meters of
+the same names, instruments and tags, which the exporters read like any other. A dashboard or an alert does not tell
+where the plugin ran, and a value reaches the exporters up to five seconds after the plugin records it.
+
+- **A restart of the pool resets the plugin's counters**, as a restart of the backend does. The meters of a pool that
+  has ended are removed from the backend with its session, so the series of its plugins stop.
+- **The measurements of the last seconds before a pool stops are lost.** The pool sends no final report: it tears down
+  after its session has ended.
+- **A pool collects at most 256 meters and 1024 instruments** of the namespace, with bounded names, tags and series per
+  instrument (the limits are listed in
+  [plugin authoring](../development/plugin-authoring.md#user-interface-diagnostics-and-telemetry)). What is over a
+  limit is left out, never cut.
+- **The warning `The pool dropped <n> plugin measurements before they reached the backend.`** means the pool left out or
+  lost n measurements since its last report: a measurement over a limit, or a report the backend did not receive or
+  refused. The pool process logs the cause beside it: `The instrument <name> of the meter <meter> is not collected:
+  <reason>.` names an instrument it refuses, `A metrics report was not delivered: <code>. Its measurements are counted
+  as dropped.` a lost report, and `<n> observable instrument callbacks failed during the flush` a callback that threw.
+  `The plugin metrics loop failed and reports no more measurements.` at Error means the pool reports nothing more until
+  it restarts.
 
 ### Conventions
 
@@ -274,8 +298,10 @@ limits itself:
 
 The per-instrument values are floors: a configured default above them applies to those instruments too. A stream that
 sees more label combinations than its limit keeps counting; further measurements land in one extra series tagged
-`otel.metric.overflow="true"`, so totals stay correct while the breakdown is lost. If that series appears on a
-dashboard, raise `OpenTelemetry:MetricCardinalityLimit`; each step costs memory for every metric, per enabled reader.
+`otel.metric.overflow="true"`, so totals stay correct while the breakdown is lost. A pool keeps at most 2000 label
+combinations of one plugin instrument in each five-second report; the limit above applies to what the backend records.
+If that series appears on a dashboard, raise `OpenTelemetry:MetricCardinalityLimit`; each step costs memory for every
+metric, per enabled reader.
 The price is paid per reader: the two readers of a pod with about 100 instruments hold about 4 MiB of points between
 them, and turning off the reader nobody consumes halves that. Histograms keep the bucket boundaries their instrument
 advises.
