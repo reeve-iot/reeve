@@ -17,8 +17,10 @@ public sealed class InstalledPluginWithoutDeclarationTests : IDisposable
 
     public void Dispose()
     {
-        try { Directory.Delete(root, recursive: true); }
-        catch (IOException) { }
+        if (Directory.Exists(root))
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     private static string Manifest(string version, string protocol) => $$"""

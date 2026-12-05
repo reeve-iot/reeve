@@ -6,6 +6,7 @@ namespace Reeve.Infrastructure.Plugins;
 internal enum InstalledManifestOutcome
 {
     Chosen,
+    NoInstalledVersion,
     OnlyUnrecorded,
     PinnedVersionMissing,
     NotNative,
@@ -31,6 +32,7 @@ internal sealed record InstalledManifestChoice(
 
     public string? Code => Outcome switch
     {
+        InstalledManifestOutcome.NoInstalledVersion => NativePluginRefusals.AssemblyMissing,
         InstalledManifestOutcome.OnlyUnrecorded => NativePluginRefusals.NoInstallRecord,
         InstalledManifestOutcome.PinnedVersionMissing => NativePluginRefusals.PinnedVersionMissing,
         InstalledManifestOutcome.EntryRefused => ((PluginEntry.Refused)Entry!).Reason,
@@ -62,7 +64,11 @@ internal static class InstalledManifestSelection
     {
         var pick = Pick(candidates, pinnedVersion, installationId, refusalRoot);
         if (pick.Considered.Count == 0)
-            return new InstalledManifestChoice(InstalledManifestOutcome.OnlyUnrecorded, pick, null, null);
+        {
+            var outcome = pick.Unrecorded.Count > 0 ? InstalledManifestOutcome.OnlyUnrecorded : InstalledManifestOutcome.NoInstalledVersion;
+            return new InstalledManifestChoice(outcome, pick, null, null);
+        }
+
         if (pick.Winner is not { } winner)
             return new InstalledManifestChoice(InstalledManifestOutcome.PinnedVersionMissing, pick, null, null);
 

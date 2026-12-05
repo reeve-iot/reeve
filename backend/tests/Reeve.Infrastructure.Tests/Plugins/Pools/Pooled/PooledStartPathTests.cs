@@ -157,6 +157,37 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     [Fact]
+    public async Task Under_RequireSignature_an_instance_start_whose_assembly_signature_is_rejected_faults_with_signature_rejected_and_sends_no_create()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        RecordInstallationSigned(wrong: true);
+        manager = NewManager(pooledTypes: SigningTypes());
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
+
+        result.Should().BeOfType<CallResult.Failed>().Which.Reason
+            .Should().Be(Reeve.Infrastructure.Plugins.Catalogue.NativePluginRefusals.SignatureRejectedProblem(FixtureTypeId, "1.0.0"));
+        manager.IsInstanceRunning(_instanceId).Should().BeFalse();
+        Occurrences(FixtureTypeId).Should().ContainSingle().Which.LatestReason.Should().StartWith("signature_rejected: ");
+        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Under_RequireSignature_an_instance_start_of_a_correctly_signed_assembly_starts_in_the_pool()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        RecordInstallationSigned(wrong: false);
+        manager = NewManager(pooledTypes: SigningTypes());
+
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
+
+        manager.IsInstanceRunning(_instanceId).Should().BeTrue();
+        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(1);
+    }
+
+    [Fact]
     public async Task A_refused_type_logs_an_error_once_and_a_recovery_start_with_the_same_refusal_does_not_log_it_again()
     {
         InstallPoolFixture();
@@ -506,7 +537,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
 
         var result = await manager.ReloadPluginInstanceWithResultAsync(_instanceId, CancellationToken.None);
 
-        result.Should().BeOfType<CallResult.Failed>();
+        result.Should().BeOfType<CallResult.Failed>().Which.Reason.Should().Be($"Plugin type '{FixtureTypeId}' is not loaded.");
         manager.IsInstanceRunning(_instanceId).Should().BeFalse();
         manager.GetLoadedAssemblyPaths().Should().BeEmpty();
     }
@@ -579,6 +610,33 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     private PluginInstanceManager ManagerListing(Microsoft.Extensions.Logging.ILogger<PluginInstanceManager>? logger = null)
     {
         return NewManager(logger: logger, pooledTypes: ManagerTypes());
+    }
+
+    private PooledPluginTypes SigningTypes() =>
+        PooledFactories.TypesOver(
+            rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
+            options: new PluginsOptions { PluginsDirectory = _root, RequireSignature = true },
+            installRecords: InstallRecordScopes());
+
+    private void RecordInstallationSigned(bool wrong)
+    {
+        var assemblyPath = Directory.GetFiles(_root, "PluginForPool.dll", SearchOption.AllDirectories).Single();
+        var build = Reeve.Application.Versioning.PluginBuildDigest.Compute(Path.GetDirectoryName(assemblyPath)!, Path.GetFileName(assemblyPath));
+        using var key = NSec.Cryptography.Key.Create(
+            NSec.Cryptography.SignatureAlgorithm.Ed25519,
+            new NSec.Cryptography.KeyCreationParameters { ExportPolicy = NSec.Cryptography.KeyExportPolicies.AllowPlaintextExport });
+        var publicKey = Convert.ToBase64String(key.PublicKey.Export(NSec.Cryptography.KeyBlobFormat.RawPublicKey));
+        var signed = wrong
+            ? System.Text.Encoding.UTF8.GetBytes("not the digest of the build")
+            : Reeve.Application.Versioning.PluginBuildDigest.Payload(build.Digest);
+        var signature = Convert.ToBase64String(NSec.Cryptography.SignatureAlgorithm.Ed25519.Sign(key, signed));
+        using var db = NewDb();
+        var installation = db.PluginInstallations.Single(row => row.PluginTypeId == FixtureTypeId);
+        installation.SetSignature(SignatureStatus.Verified, publicKey);
+        installation.SetArtifactSnapshot(
+            new string('a', 64),
+            $$"""{"pluginTypeId":"{{FixtureTypeId}}","version":"1.0.0","dllAssetName":"PluginForPool.dll","signature":"{{signature}}"}""");
+        db.SaveChanges();
     }
 
     private PooledPluginTypes ManagerTypes() =>

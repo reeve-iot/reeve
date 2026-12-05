@@ -131,10 +131,10 @@ public sealed class PoolRegistrationTests
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
         await using var provider = services.BuildServiceProvider();
 
-        provider.GetRequiredService<Reeve.Infrastructure.Plugins.PluginRegistry>().Should().NotBeNull();
-        provider.GetRequiredService<PluginInstanceManager>().Should().NotBeNull();
-        provider.GetRequiredService<IPluginVersionPruner>().Should().NotBeNull();
-        provider.GetRequiredService<PluginDirectoriesInUse>().Snapshot().Should().NotBeNull();
+        _ = provider.GetRequiredService<Reeve.Infrastructure.Plugins.PluginRegistry>();
+        _ = provider.GetRequiredService<PluginInstanceManager>();
+        _ = provider.GetRequiredService<IPluginVersionPruner>();
+        var directoriesInUse = provider.GetRequiredService<PluginDirectoriesInUse>();
         provider.GetRequiredService<IPluginAssemblyHashes>().Should().BeSameAs(provider.GetRequiredService<PluginAssemblyHashes>());
         var verification = provider.GetRequiredService<IPooledTypeVerification>();
         var registrar = provider.GetRequiredService<PooledPartsRegistrar>();
@@ -144,6 +144,7 @@ public sealed class PoolRegistrationTests
         var declared = PooledFactories.MinimalDeclaration;
         var owner = new PooledPartsOwner(WiredTypeId, WiredAssemblyPath, "1.0.0", PluginManifestPermissions.Empty, declared);
         registrar.CommitMakingCurrent(owner, RegistryCommits.Immediate)(() => { });
+        directoriesInUse.Snapshot().Should().Contain(Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(Path.GetFullPath(WiredAssemblyPath))!));
         var describing = new DescribingPool(new PluginTypeDescriptor(WiredTypeId, declared.Factory! with { DisplayName = "Another plugin" }, declared.Parts));
         var source = new PooledTypeSource(WiredTypeId, "1.0.0", WiredAssemblyPath, "a1b2c3", declared);
         await Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(describing.Publish(), source, CancellationToken.None)).WaitAsync(TimeSpan.FromSeconds(60));

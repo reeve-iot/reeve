@@ -22,9 +22,10 @@ public sealed class PooledReinstallStartTests : IDisposable
 
     public void Dispose()
     {
-        try { Directory.Delete(root, recursive: true); }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
+        if (Directory.Exists(root))
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     [Theory]

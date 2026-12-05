@@ -93,6 +93,10 @@ public abstract class PooledManagerTestBase : PluginInstanceManagerExitTestCore
     protected void HostServicesAre(IPluginHostServices host) =>
         _hostServices.CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>()).Returns(host);
 
+    protected IServiceScopeFactory InstallRecordScopes() => new ServiceCollection()
+        .AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(database).ConfigureWarnings(IgnoreTransactions))
+        .BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+
     protected ReeveDbContext NewDb() => new(new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(database).ConfigureWarnings(IgnoreTransactions).Options);
 
     private static void IgnoreTransactions(WarningsConfigurationBuilder warnings) =>

@@ -69,10 +69,11 @@ internal static class PooledFactories
         PooledBindings bindings,
         TimeProvider timeProvider,
         PluginRegistry? registry = null,
-        PluginsOptions? options = null) =>
+        PluginsOptions? options = null,
+        Microsoft.Extensions.DependencyInjection.IServiceScopeFactory? installRecords = null) =>
         new(
             registry ?? EmptyRegistry(timeProvider),
-            NativeCatalogues.Over(options ?? new PluginsOptions()),
+            NativeCatalogues.Over(options ?? new PluginsOptions(), installRecords ?? Reeve.Infrastructure.Tests.Plugins.EmptyInstallRecords.Scopes()),
             FactoriesOver(replicas, calls, bindings, timeProvider, options));
 
     public static PluginDeclaration MinimalDeclaration { get; } = new(

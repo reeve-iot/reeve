@@ -223,7 +223,7 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
 
         var result = await manager.ReloadPluginInstanceWithResultAsync(_instanceId, default);
 
-        result.Should().BeOfType<CallResult.Failed>();
+        result.Should().BeOfType<CallResult.Failed>().Which.Reason.Should().Contain($"Plugin type '{TypeId}' is not loaded.");
         manager.IsInstanceRunning(_instanceId).Should().BeFalse();
         manager.GetLoadedAssemblyPaths().Should().BeEmpty();
     }

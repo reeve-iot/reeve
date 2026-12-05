@@ -1,14 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using NSubstitute;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Catalogue;
-using Reeve.Infrastructure.Plugins.OAuth;
-using Reeve.Infrastructure.Security;
-using Reeve.Infrastructure.Plugins.Pools;
-using Reeve.Infrastructure.Plugins.Pools.Pooled;
-using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Tests.Shared;
 using Xunit;
 
@@ -22,9 +15,10 @@ public sealed class InstalledManifestSelectionTests : IDisposable
 
     public void Dispose()
     {
-        try { Directory.Delete(root, recursive: true); }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
+        if (Directory.Exists(root))
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     private string BundledRoot => Path.Combine(root, "bundled");
@@ -57,6 +51,16 @@ public sealed class InstalledManifestSelectionTests : IDisposable
     }
 
     [Fact]
+    public void An_empty_candidate_list_is_answered_as_no_installed_version_and_not_as_an_unrecorded_install()
+    {
+        var choice = InstalledManifestSelection.Choose([], "1.0.0", null, InstallRoot, _ => throw new InvalidOperationException("nothing is resolved"));
+
+        choice.Outcome.Should().Be(InstalledManifestOutcome.NoInstalledVersion);
+        choice.Code.Should().Be(NativePluginRefusals.AssemblyMissing);
+        choice.Unrecorded.Should().BeEmpty();
+    }
+
+    [Fact]
     public void A_recorded_installation_whose_entry_is_missing_is_refused_on_both_roads_and_no_other_directory_runs_in_its_place()
     {
         var recorded = Guid.NewGuid();
@@ -75,26 +79,28 @@ public sealed class InstalledManifestSelectionTests : IDisposable
     }
 
     [Fact]
-    public void The_boot_reader_prefers_the_recorded_installation_when_the_record_spells_the_type_id_in_another_case()
+    public void The_pins_the_boot_reader_hands_the_catalogue_are_found_in_any_case_and_pick_the_recorded_installation_whatever_the_scan_order()
     {
         var recorded = Guid.NewGuid();
-        foreach (var _ in Enumerable.Range(0, 8))
-            PackedInstalls.Stage(BundledRoot, Guid.NewGuid(), "1.0.1", "PluginForPool", "PluginForPool.dll", TypeId);
         PackedInstalls.Stage(BundledRoot, recorded, "1.0.1", "PluginForPool", "PluginForPool.dll", TypeId);
-        var options = new PluginsOptions { PluginsDirectory = BundledRoot };
-        var records = EmptyInstallRecords.Scopes(TypeId.ToUpperInvariant(), "1.0.1", recorded);
-        var loader = new PluginLoader(
-            NullLogger<PluginLoader>.Instance, records, Microsoft.Extensions.Options.Options.Create(options),
-            Microsoft.Extensions.Options.Options.Create(new PluginOAuthOptions()),
-            TestTypeRegistry.Create(), Reeve.Application.Versioning.HostRuntimeVersion.Current, new DatabaseTrustedKeysSource(records));
-        var catalogue = new NativePluginCatalogue(
-            loader, NullLogger<PluginLoader>.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current, options);
-        var replicas = Substitute.For<IPoolReplicas>();
-        var factories = PooledFactories.FactoriesOver(replicas, new PoolCalls(() => replicas), new PooledBindings(), TimeProvider.System, options);
+        PackedInstalls.Stage(BundledRoot, Guid.NewGuid(), "1.0.1", "PluginForPool", "PluginForPool.dll", TypeId);
+        var candidates = InstalledPluginManifest.ScanInstallRoot(BundledRoot, _ => { })
+            .OrderBy(manifest => manifest.DirectoryPath.Contains(recorded.ToString("D"), StringComparison.Ordinal) ? 1 : 0)
+            .ToList();
+        var pins = new Dictionary<string, PluginLoader.InstalledPin>(StringComparer.Ordinal)
+        {
+            [TypeId.ToUpperInvariant()] = new("1.0.1", recorded),
+        };
 
-        var boot = NativePluginBootReader.Read(options, loader, catalogue, factories, new NativeBootLedger(), NullLogger.Instance);
+        var inputs = NativePluginBootReader.CatalogueInputs(pins);
+        var choice = InstalledManifestSelection.Choose(
+            candidates,
+            inputs.Versions.GetValueOrDefault(TypeId),
+            inputs.Installations.TryGetValue(TypeId, out var installationId) ? installationId : null,
+            null,
+            manifest => manifest.ResolveEntry(Reeve.Application.Versioning.HostRuntimeVersion.Current));
 
-        boot.Factories[TypeId].Should().BeOfType<PooledPluginFactory>().Which.AssemblyPath
-            .Should().Be(Path.Combine(BundledRoot, recorded.ToString("D"), "1.0.1", TestBuildOutput.FixtureTargetFramework, "PluginForPool.dll"));
+        candidates[0].DirectoryPath.Should().NotContain(recorded.ToString("D"), "the unrecorded installation is scanned first");
+        choice.Winner!.DirectoryPath.Should().Contain(recorded.ToString("D"));
     }
 }
