@@ -56,7 +56,7 @@ public sealed class SystemAlertBusPooledSlotTests
     }
 
     [Fact]
-    public async Task A_retired_pooled_subscriber_s_scope_is_closed_before_its_facade_is_disposed_and_a_subscriber_that_is_not_pooled_is_not_disposed()
+    public async Task A_retired_pooled_subscriber_s_scope_is_closed_before_its_facade_is_disposed_and_the_bus_never_disposes_a_subscriber_that_is_not_a_pooled_one()
     {
         await using var rig = await BusRig.StartAsync();
         var inProcess = InProcessAlertSubscribers.Entry(typeof(DisposableSubscriber), "com.example.in-process");

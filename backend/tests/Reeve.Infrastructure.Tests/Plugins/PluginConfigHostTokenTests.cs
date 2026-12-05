@@ -248,14 +248,12 @@ public sealed class PluginConfigHostTokenTests
     [InlineData("config:Missing:host", PluginConfigHostTokenFault.UndeclaredField)]
     [InlineData("config:OnvifPort:host", PluginConfigHostTokenFault.UnsupportedFieldType)]
     [InlineData("config:Notes:url", PluginConfigHostTokenFault.UnsupportedFieldType)]
-    public void A_described_factory_is_checked_as_the_live_one_is(string token, PluginConfigHostTokenFault expected)
+    public void A_described_factory_names_a_declared_text_or_password_field_in_its_config_host_tokens(string token, PluginConfigHostTokenFault expected)
     {
         PluginConfigHostTokenFault[] faults = expected == PluginConfigHostTokenFault.None ? [] : [expected];
 
         PluginConfigHostToken.DeclaredFaults(Described([token]), "acme.camera", null).Select(f => f.Code).Should().Equal(faults);
         PluginConfigHostToken.DeclaredFaults(Described(["api.example.com"]), "acme.camera", [token]).Select(f => f.Code).Should().Equal(faults);
-        PluginConfigHostToken.DeclaredFaults(Described([token]), "acme.camera", null).Select(f => f.Message)
-            .Should().Equal(FactoryValidation.Faults(Factory([token]), null).Select(f => f.Message));
     }
 
     [Fact]

@@ -102,10 +102,9 @@ public sealed class NativeCatalogueInstallRecordTests : IDisposable
         Pad(db, older, PoolType + " ");
         await db.SaveChangesAsync();
 
-        var act = () => Scan(new PluginsOptions { PluginsDirectory = _root });
+        var scan = Scan(new PluginsOptions { PluginsDirectory = _root });
 
-        act.Should().NotThrow("two rows of one type are one type");
-        act().Entries.Should().ContainSingle().Which.Version.Should().Be("2.0.0");
+        scan.Entries.Should().ContainSingle("two rows of one type are one type").Which.Version.Should().Be("2.0.0");
     }
 
     [Fact]

@@ -262,6 +262,27 @@ public sealed class WorkflowBlockScopeTests : IDisposable
     }
 
     [Fact]
+    public async Task The_sandbox_builds_a_pooled_blocks_facade_for_its_owner_in_steady_state_and_hands_the_block_no_services()
+    {
+        var hostFactory = Substitute.For<IPluginHostServicesFactory>();
+        PluginHostServicesContext? captured = null;
+        hostFactory.CreateAsync(Arg.Do<PluginHostServicesContext>(context => captured = context), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult(Substitute.For<IPluginHostServices>()));
+        var sysResolver = Substitute.For<IPluginSystemUserResolver>();
+        sysResolver.GetSystemUserIdAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(Guid.NewGuid()));
+        _serviceProvider.GetService(typeof(IPluginHostServicesFactory)).Returns(hostFactory);
+        _serviceProvider.GetService(typeof(IPluginSystemUserResolver)).Returns(sysResolver);
+
+        var sandbox = await new ReeveWorkflowBlockSandbox(_loggerFactory).SandboxAsync(PooledBlock("evil.plugin"), _serviceProvider, CancellationToken.None);
+
+        captured.Should().NotBeNull();
+        captured!.PluginTypeId.Should().Be("evil.plugin");
+        captured.Flow.Should().Be(PluginHostServicesFlow.SteadyState);
+        captured.RepositoryId.Should().Be(PluginGrant.BundledRepositoryId, "no release matches the synthetic plugin type id");
+        sandbox!.BlockServices.Should().BeSameAs(DenyAllBlockServiceProvider.Instance);
+    }
+
+    [Fact]
     public async Task A_scoped_block_that_is_not_pooled_is_refused()
     {
         var notPooled = new NotPooledScopedBlock();

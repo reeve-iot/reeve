@@ -256,7 +256,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
             InertFactories(),
             ledger,
             NullLogger<PluginLoader>.Instance);
-        return ([.. ledger.Occurrences.Select(occurrence => occurrence.Reason)], ledger.TypesWithoutFactory.ContainsKey(TypeId));
+        return ([.. ledger.Occurrences.Select(occurrence => occurrence.Reason)], ledger.FactoryVersions.ContainsKey(TypeId));
     }
 
     private void BootsLoaded(string because)
