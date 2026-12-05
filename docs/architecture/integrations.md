@@ -86,7 +86,8 @@ permission code, and a manifest that requests `mqtt.outbound` is refused as an u
 connection is its own socket, so the plugin egress
 host list and address check do not cover it ([only the vended HTTP client is gated](constraints.md#only-the-vended-http-client-is-gated)).
 A plugin build that still uses the removed `IMqttEgress` is refused with `preflight_host_type_missing`: the pool refuses
-it when it describes an assembly that this host build has not described, and `reeve-plugindev validate` checks the same
+it when it describes the assembly, at the first use of the type on each pool process, and
+`reeve-plugindev validate` checks the same
 before the build is installed.
 
 A plugin that talks to a broker follows these rules, because every replica loads it:
