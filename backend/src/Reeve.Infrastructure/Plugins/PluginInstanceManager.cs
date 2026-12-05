@@ -374,7 +374,7 @@ public sealed partial class PluginInstanceManager(
                 if (frameworkRefusal.Reason.UpgradeHostCures)
                     MarkHostUpgradeRequired(instanceId, reason);
                 return Faulted(instanceId, pluginTypeId, frameworkRefusal.Pin, frameworkRefusal.Pin, reason,
-                    occurrenceReason: code);
+                    occurrenceReason: code, repeatsOnBoot: true);
             }
             if (resolved is PluginAssemblyPathSelection.Resolved selectedEntry)
             {
@@ -411,7 +411,8 @@ public sealed partial class PluginInstanceManager(
                 {
                     case Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Refused typeRefusal:
                         faultedPlugins[instanceId] = (pluginTypeId, typeRefusal.Problem);
-                        return Faulted(instanceId, pluginTypeId, pin, pin, typeRefusal.Problem, occurrenceReason: typeRefusal.Occurrence);
+                        return Faulted(
+                            instanceId, pluginTypeId, pin, pin, typeRefusal.Problem, occurrenceReason: typeRefusal.Occurrence, repeatsOnBoot: true);
                     case Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Selected selected:
                         factory = selected.Factory;
                         loadedVersion = selected.Version ?? pin;
@@ -747,12 +748,13 @@ public sealed partial class PluginInstanceManager(
             if (refusal.HostUpgradeCures)
                 MarkHostUpgradeRequired(instanceId, failure);
 
-            var occurrenceVersion = inPluginCode ? loadedVersion : null;
+            var occurrenceVersion = inPluginCode && !Pools.Pooled.PooledCallFailures.IsPoolLost(ex) ? loadedVersion : null;
             if (string.IsNullOrEmpty(pluginTypeId))
                 return new CallExit(new CallResult.Failed(failure, null), ExceptionDispatchInfo.Capture(ex));
 
             var faulted = Faulted(
-                instanceId, pluginTypeId, loadedVersion, occurrenceVersion, failure, refusal.Occurrence);
+                instanceId, pluginTypeId, loadedVersion, occurrenceVersion, failure, refusal.Occurrence,
+                repeatsOnBoot: (ex as Pools.Pooled.PooledPluginCallException)?.IsVerificationVerdict == true);
             return faulted with { Failure = ExceptionDispatchInfo.Capture(ex) };
         }
     }
@@ -861,12 +863,12 @@ public sealed partial class PluginInstanceManager(
     }
 
     private CallExit Faulted(Guid instanceId, string pluginTypeId, string? recordVersion, string? occurrenceVersion,
-        string reason, string? occurrenceReason = null)
+        string reason, string? occurrenceReason = null, bool repeatsOnBoot = false)
     {
         runtimeRecords.SetFinal(instanceId, pluginTypeId, recordVersion, InstanceStatus.Faulted);
         runtimeRecords.RecordOccurrence(pluginTypeId, new FaultSubject.Instance(instanceId), occurrenceVersion,
             occurrenceReason ?? reason);
-        return new CallExit(new CallResult.Failed(reason, occurrenceVersion), null);
+        return new CallExit(new CallResult.Failed(reason, occurrenceVersion) { RepeatsOnBoot = repeatsOnBoot }, null);
     }
 
     private bool IsStopping => runtimeRecords.IsStopping || StoppingToken.IsCancellationRequested;
@@ -1467,7 +1469,9 @@ public sealed partial class PluginInstanceManager(
         runtimeRecords.RecordOccurrence(pluginTypeId, new FaultSubject.Instance(instanceId), version, occurrenceReason);
         if (hostUpgradeCures)
             MarkHostUpgradeRequired(instanceId, reason);
-        return new CallExit(new CallResult.Failed(reason, version), ExceptionDispatchInfo.Capture(new InvalidOperationException(reason)));
+        return new CallExit(
+            new CallResult.Failed(reason, version) { RepeatsOnBoot = true },
+            ExceptionDispatchInfo.Capture(new InvalidOperationException(reason)));
     }
 
     private async Task<CallExit?> JudgeReloadTargetAsync(
@@ -1532,7 +1536,7 @@ public sealed partial class PluginInstanceManager(
         var stopped = await StopCoreAsync(instanceId, op.TakeDetached(), stopToken);
         if (stopped.Failure is not null)
         {
-            var failedStop = stopped.Result is CallResult.FailedToStop f ? new CallResult.Failed(f.Reason, f.Version) : stopped.Result;
+            var failedStop = stopped.Result is CallResult.FailedToStop f ? new CallResult.Failed(f.Reason, null) : stopped.Result;
             return new ReloadSwap(new CallExit(failedStop, stopped.Failure), null);
         }
 

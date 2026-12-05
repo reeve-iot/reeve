@@ -205,6 +205,12 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   declaration.
 - The log category `Reeve.Infrastructure.Plugins.PluginLoader` is renamed
   `Reeve.Infrastructure.Plugins.InstalledPluginFiles`, with the class it names.
+- An update of a native plugin that the pool refuses (the build differs from its declaration, the assembly does not
+  load, the manifest names no build) reads *Rejected* with the refusal's text and leaves the old copy running, instead
+  of *Requires restart*: a restart repeats the refusal. A native start or reload that fails in the new version's own
+  code reads no install outcome and stays the instance's health, as a WASM start does; *Requires restart* stays for a
+  start or reload that finds the pool lost. See [an install reports one blocked
+  outcome](docs/architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
 
 ### Removed
 

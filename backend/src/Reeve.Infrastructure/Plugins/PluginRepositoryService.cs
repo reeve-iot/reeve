@@ -169,7 +169,7 @@ public sealed partial class PluginRepositoryService(
         var outcome = activation?.Outcome
             ?? Runtime.ActivationOutcome.Ran(
                 targetVersion, [], hostFailure ?? "the hot installer returned no outcome", stopping);
-        var (remedy, reason) = Runtime.ActivationRemedyFunction.Classify(outcome, Runtime.ActivationLane.Wasm, partsAfterRestart: null);
+        var (remedy, reason) = Runtime.ActivationRemedyFunction.Classify(outcome, partsAfterRestart: null);
         if (remedy != Runtime.ActivationRemedy.None)
         {
             logger.LogWarning(
@@ -1648,8 +1648,7 @@ public sealed partial class PluginRepositoryService(
 
         Runtime.ActivationCall[] calls = [.. new[] { tail.Registration, load }.OfType<Runtime.ActivationCall>()];
         var outcome = Runtime.ActivationOutcome.Ran(targetVersion, calls, hostFailure: null, stopping);
-        var (remedy, reason) = Runtime.ActivationRemedyFunction.Classify(
-            outcome, Runtime.ActivationLane.Native, tail.PartsAfterRestart);
+        var (remedy, reason) = Runtime.ActivationRemedyFunction.Classify(outcome, tail.PartsAfterRestart);
 
         var loggedInstance = instanceId?.ToString() ?? "(no instance)";
         if (remedy == Runtime.ActivationRemedy.UpgradeHost)
@@ -1660,9 +1659,18 @@ public sealed partial class PluginRepositoryService(
         }
         else if (remedy == Runtime.ActivationRemedy.ReplaceArtifact)
         {
+            var refused = outcome.Calls.First(call =>
+                call.Kind is Runtime.CallKind.Registration or Runtime.CallKind.Start or Runtime.CallKind.Reload
+                && call.Result is Runtime.CallResult.Failed { RepeatsOnBoot: true });
             logger.LogWarning(
-                "Plugin install: native instance {InstanceId} had its registration refused ({Reason}); a restart repeats the refusal.",
-                loggedInstance, reason);
+                "Plugin install: native instance {InstanceId} had its {Step} refused ({Reason}); a restart repeats the refusal until the artifact changes.",
+                loggedInstance, refused.Kind.ToString().ToLowerInvariant(), reason);
+        }
+        else if (remedy == Runtime.ActivationRemedy.None && outcome.Verdict == Runtime.ActivationVerdict.Failed)
+        {
+            logger.LogInformation(
+                "Plugin install: native plugin at {Version} is registered; instance {InstanceId} failed in that version's own code ({Reason}). Its health shows the fault, and the replica retries the start.",
+                targetVersion, loggedInstance, outcome.Reason);
         }
         else if (remedy == Runtime.ActivationRemedy.Restart && outcome.Verdict == Runtime.ActivationVerdict.Succeeded)
         {

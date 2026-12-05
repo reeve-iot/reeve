@@ -8,16 +8,10 @@ public enum ActivationRemedy
     ReplaceArtifact,
 }
 
-public enum ActivationLane
-{
-    Native,
-    Wasm,
-}
-
 public static class ActivationRemedyFunction
 {
     public static (ActivationRemedy Remedy, string? Reason) Classify(
-        ActivationOutcome outcome, ActivationLane lane, string? partsAfterRestart)
+        ActivationOutcome outcome, string? partsAfterRestart)
     {
         foreach (var call in outcome.Calls)
         {
@@ -30,13 +24,14 @@ public static class ActivationRemedyFunction
 
         foreach (var call in outcome.Calls)
         {
-            if (call.Kind == CallKind.Registration && call.Result is CallResult.Failed { RepeatsOnBoot: true } rejected)
+            if (call.Kind is CallKind.Registration or CallKind.Start or CallKind.Reload
+                && call.Result is CallResult.Failed { RepeatsOnBoot: true } rejected)
             {
                 return (ActivationRemedy.ReplaceArtifact, rejected.Reason);
             }
         }
 
-        if (lane == ActivationLane.Wasm && FailedOnlyInTheVersionsOwnStarts(outcome))
+        if (FailedOnlyInTheVersionsOwnStarts(outcome))
         {
             return (ActivationRemedy.None, null);
         }
@@ -65,7 +60,7 @@ public static class ActivationRemedyFunction
         var withoutOwnFaults = new List<ActivationCall>(outcome.Calls.Count);
         foreach (var call in outcome.Calls)
         {
-            if (call.Kind == CallKind.Start
+            if (call.Kind is CallKind.Start or CallKind.Reload
                 && call.Result is CallResult.Failed failed
                 && string.Equals(failed.Version, outcome.TargetVersion, StringComparison.Ordinal))
             {

@@ -667,7 +667,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
         SeedRunningInstanceAwaitingUpdate();
         instanceManager.IsInstanceRunning(instanceId).Returns(false);
         instanceManager.StartInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>())
-            .Returns(new Reeve.Infrastructure.Plugins.Runtime.CallResult.Failed("port in use", NewVersion));
+            .Returns(new Reeve.Infrastructure.Plugins.Runtime.CallResult.Failed("The pool process that ran this plugin is not running.", null));
 
         var response = await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);
 
@@ -679,7 +679,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
     {
         SeedRunningInstanceAwaitingUpdate();
         instanceManager.ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>())
-            .Returns(new Reeve.Infrastructure.Plugins.Runtime.CallResult.Failed("the assembly file is locked", NewVersion));
+            .Returns(new Reeve.Infrastructure.Plugins.Runtime.CallResult.Failed("The pool process that ran this plugin is not running.", null));
 
         var response = await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);
 

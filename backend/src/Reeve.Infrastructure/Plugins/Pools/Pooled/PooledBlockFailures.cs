@@ -42,14 +42,16 @@ internal static class PooledBlockFailures
         var message = PoolCallLimits.CutMessage(exception.Message);
         if (exception.VerificationProblem is not null)
         {
-            return exception.Code == PluginCallCodes.PoolNotRunning
+            return PooledCallFailures.IsPoolLost(exception)
                 ? new PooledBlockPoolLostException(message)
                 : new PooledBlockException(message);
         }
 
+        if (PooledCallFailures.IsPoolLost(exception))
+            return PoolLost(blockTypeId);
+
         return exception.Code switch
         {
-            PoolCallCodes.SessionEnded or PluginCallCodes.PoolNotRunning => PoolLost(blockTypeId),
             PoolCallCodes.RequestTooLarge => new PooledBlockCodedException(
                 PooledBlockCodes.InputTooLarge,
                 $"The inputs of the block '{blockTypeId}' do not fit into one pool call of {PoolFrameCodec.MaxFrameBytes} bytes."),

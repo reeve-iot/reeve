@@ -5,6 +5,9 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal static class PooledCallFailures
 {
+    public static bool IsPoolLost(Exception exception) =>
+        exception is PooledPluginCallException { Code: PoolCallCodes.SessionEnded or PluginCallCodes.PoolNotRunning };
+
     public static Exception Map(PoolCallException exception) => exception.Code switch
     {
         PluginCallCodes.PluginNotSupported => new NotSupportedException(exception.Message),

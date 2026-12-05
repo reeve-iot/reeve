@@ -75,8 +75,10 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
 
-        var reason = result.Should().BeOfType<CallResult.Failed>().Which.Reason;
-        reason.Should().Contain(PooledPlugin.PoolNotRunningMessage).And.NotContain("cannot run in the pool");
+        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
+        failed.Reason.Should().Contain(PooledPlugin.PoolNotRunningMessage).And.NotContain("cannot run in the pool");
+        failed.Version.Should().BeNull("a lost pool is not the version's own failure");
+        failed.RepeatsOnBoot.Should().BeFalse();
     }
 
     [Fact]
@@ -92,8 +94,10 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         await rig.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp);
         rig.Time.Advance(PooledPlugin.PoolComesUp);
 
-        var reason = (await start.WaitAsync(HangGuard)).Should().BeOfType<CallResult.Failed>().Which.Reason;
-        reason.Should().Contain(PluginCallCodes.PoolNotRunning).And.NotContain("cannot run in the pool");
+        var failed = (await start.WaitAsync(HangGuard)).Should().BeOfType<CallResult.Failed>().Subject;
+        failed.Reason.Should().Contain(PluginCallCodes.PoolNotRunning).And.NotContain("cannot run in the pool");
+        failed.Version.Should().BeNull("a pool that never came up is not the version's own failure");
+        failed.RepeatsOnBoot.Should().BeFalse();
         manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PluginCallCodes.PoolNotRunning);
         manager.IsInstanceRunning(_instanceId).Should().BeFalse();
         manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().Equal(_instanceId);

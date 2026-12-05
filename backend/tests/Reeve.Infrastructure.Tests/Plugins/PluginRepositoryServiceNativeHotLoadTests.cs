@@ -18,6 +18,8 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     private static Rt.ActivationCall Registration(Rt.CallResult result) =>
         new(Rt.CallKind.Registration, new Rt.FaultSubject.Registration("com.example.native"), result);
 
+    private static readonly Rt.CallResult PoolLost = new Rt.CallResult.Failed("The pool process that ran this plugin is not running.", null);
+
     private static readonly Rt.CallResult FloorRefused = new Rt.CallResult.Failed($"incompatible_host_version: {FloorDetail}", Target);
 
     [Fact]
@@ -106,7 +108,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var manager = new RecordingInstanceManager
         {
             RunningIds = { instanceId },
-            ReloadThrows = new InvalidOperationException("the assembly file is locked"),
+            ReloadResult = PoolLost,
         };
 
         var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
@@ -135,16 +137,13 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     public async Task A_failed_fresh_start_is_not_reported_as_ok()
     {
         var instanceId = Guid.NewGuid();
-        var manager = new RecordingInstanceManager
-        {
-            StartThrows = new InvalidOperationException("start failed"),
-        };
+        var manager = new RecordingInstanceManager { StartResult = PoolLost };
 
         var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
             manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
 
         outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
-        outcome.Reason.Should().Contain("start failed");
+        outcome.Reason.Should().Contain("is not running");
         manager.MarkedRequiresRestartIds.Should().ContainSingle().Which.Should().Be(instanceId);
     }
 
@@ -376,10 +375,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     public async Task Parts_that_answered_after_restart_do_not_replace_a_failed_loads_badge_text()
     {
         var instanceId = Guid.NewGuid();
-        var manager = new RecordingInstanceManager
-        {
-            StartThrows = new InvalidOperationException("start failed"),
-        };
+        var manager = new RecordingInstanceManager { StartResult = PoolLost };
 
         var outcome = await PluginRepositoryService.HotLoadNativeInstancesAsync(
             manager, [instanceId], [instanceId], "com.example.native", Target, Registered, NullLogger.Instance,
@@ -609,7 +605,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
             hostFailure: null,
             stopping: false);
 
-        Rt.ActivationRemedyFunction.Classify(outcome, Rt.ActivationLane.Native, partsAfterRestart: null)
+        Rt.ActivationRemedyFunction.Classify(outcome, partsAfterRestart: null)
             .Remedy.Should().Be(Rt.ActivationRemedy.UpgradeHost);
     }
 
@@ -633,20 +629,80 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     }
 
     [Fact]
-    public async Task A_refused_reload_that_is_not_a_version_floor_still_asks_for_a_restart()
+    public async Task A_refused_reload_that_is_not_a_version_floor_is_rejected_not_a_restart()
     {
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager
         {
             RunningIds = { instanceId },
-            ReloadResult = new Rt.CallResult.Failed("The declaration of 'com.example.native' differs from its build.", Target),
+            ReloadResult = new Rt.CallResult.Failed("The declaration of 'com.example.native' differs from its build.", Target)
+            {
+                RepeatsOnBoot = true,
+            },
         };
 
         var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
             manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
 
-        outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.ReplaceArtifact);
         manager.MarkedHostUpgradeIds.Should().BeEmpty();
+        manager.MarkedRequiresRestartIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_update_the_pool_refuses_answers_rejected_and_leaves_the_old_copy_running()
+    {
+        var instanceId = Guid.NewGuid();
+        const string refusal = "declaration_mismatch: The plugin 'com.example.native' 2.0.0 does not match its manifest at factory.displayName.";
+        var manager = new RecordingInstanceManager
+        {
+            RunningIds = { instanceId },
+            ReloadResult = new Rt.CallResult.Failed(refusal, Target) { RepeatsOnBoot = true },
+        };
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
+
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.ReplaceArtifact);
+        outcome.Reason.Should().Be(refusal);
+        outcome.ReloadFailed.Should().BeTrue();
+        manager.MarkedArtifactRejectedIds.Should().Equal(instanceId);
+        manager.ArtifactRejectedReasons.Should().Equal(refusal);
+        manager.MarkedRequiresRestartIds.Should().BeEmpty("a restart repeats the refusal");
+        manager.IsInstanceRunning(instanceId).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task An_update_that_met_no_pool_still_asks_for_a_restart()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager { RunningIds = { instanceId }, ReloadResult = PoolLost };
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
+
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
+        manager.MarkedRequiresRestartIds.Should().Equal(instanceId);
+        manager.MarkedArtifactRejectedIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_update_whose_new_copy_faults_in_its_own_code_asks_for_nothing_and_leaves_the_fault_to_the_instances_health()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager
+        {
+            RunningIds = { instanceId },
+            ReloadThrows = new InvalidOperationException("device unreachable"),
+        };
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
+
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.None);
+        outcome.ReloadFailed.Should().BeTrue();
+        manager.MarkedRequiresRestartIds.Should().BeEmpty();
+        manager.MarkedArtifactRejectedIds.Should().BeEmpty();
     }
 
     [Fact]
@@ -679,7 +735,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var manager = new RecordingInstanceManager
         {
             RunningIds = { instanceId },
-            ReloadThrows = new InvalidOperationException("the assembly file is locked"),
+            ReloadResult = PoolLost,
         };
         var (registry, booted, registration) = PreparedBlocks(TestBlockFactory.Int(SwapBlock, "Count"));
 

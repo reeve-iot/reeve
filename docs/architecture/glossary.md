@@ -175,14 +175,15 @@ an acknowledgement bound to that exact release.
 left inactive, at most one per install or per instance: the response carries one, and the instance carries
 the one the latest install judged, which the next install judgement replaces or clears. *Requires restart*: the
 committed version is not active on the replica that served the install, and a restart could change that —
-which includes a native version whose triggers load only at
-boot, and one whose workflow blocks or alert subscribers could not be swapped live.
-*Rejected*: the replica refused the artifact's registration for a reason the next boot refuses again, and
-the reason names the check — install a different version, or remove the conflict it names.
+which includes a native start or reload that found the pool lost, and one whose alert
+subscribers could not be swapped live.
+*Rejected*: the replica refused the artifact (its registration, the pool's verification of a native build, or
+the manifest's selection of the build) and repeats the refusal until the artifact changes or the backend restarts,
+and the reason names the check — install a different version, or remove the conflict it names.
 *Backend too old*: the version declares a minimum host version this backend is below, so only upgrading the
 backend changes the answer.
-A WASM start that fails in the installed version's own code is none of the three, and shows as the
-instance's health.
+A start or reload that fails in the installed version's own code, in either lane, is none of the three, and shows
+as the instance's health.
 
 **Config flow** — an opt-in multi-step interactive setup a plugin drives, in place of a flat form.
 **Flow owner** is the process that started a config or repair flow and runs its every submit; another

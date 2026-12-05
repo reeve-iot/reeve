@@ -325,7 +325,7 @@ Auto-update is stricter: `Warn` is an override for an operator's own install. Au
 
 An instance whose version loaded only because of `Warn` and whose start then fails is faulted as `incompatible_host_version`, naming the floor and the start error, and carries `Backend too old`. The host does not fall back to an earlier version, because the installation record pins one version and loading another would run code the cluster did not install. Upgrade the backend, or install a release this host supports from the marketplace page.
 
-A version the replica refuses to register for a reason the next boot refuses again (the artifact is not the lane's kind, a module path escapes the install directory, a signature check fails) carries `Rejected` naming that refusal, not `Requires restart`.
+A version the replica refuses for a reason it repeats until the artifact changes or the backend restarts (the artifact is not the lane's kind, a module path escapes the install directory, a signature check fails, or the pool's verification of a native build against its declaration refuses it at the instance's start or reload) carries `Rejected` naming that refusal, not `Requires restart`. A refused reload leaves the running copy serving. Restarting does not cure the refusal: a restarted backend meets it again at the instance's first start. A kept verification refusal is per process, and `plugin_failed` and `factory_failed` are among the judging codes.
 
 A WASM instance whose installed version requires a configuration field its saved configuration lacks, with no default, does not start. Its health reads `Faulted` and names the fields. A required field with a default is filled at start without saving it.
 
@@ -339,7 +339,7 @@ Removing a repository deletes the repository's cached release metadata and unins
 
 ### Hot installs and live swaps
 
-A hot native install whose activation succeeded reads `Requires restart` only when its alert subscribers could not be replaced and answered after restart.
+A hot native install whose activation succeeded reads `Requires restart` only when its alert subscribers could not be replaced and answered after restart. An instance whose start or reload fails in the installed version's own code reads no install outcome; its health shows the fault and the recovery sweep retries. `Requires restart` also reads when the pool was lost during the start or reload.
 
 The backend registers the blocks, triggers and alert subscribers of a native plugin from its declaration, so an install does not read `Requires restart` for them unless the alert subscribers could not be replaced.
 

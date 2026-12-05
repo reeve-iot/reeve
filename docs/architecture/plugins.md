@@ -364,13 +364,19 @@ is possible, because the artifact is the layer blob and cannot be rebuilt from i
 
 An install that leaves the committed version inactive on the serving replica reports exactly one of: *Requires restart*
 when the version is not active there and a restart could change that, *Backend too old* when the version declares a host
-floor this backend is below, or *Rejected* when the replica refused the artifact's registration for a reason the next
-boot would repeat. One classifier reads the activation both lanes build, so a WASM start that fails in a host step and a
-native version whose alert subscribers answered after restart both read *Requires restart*. The pool describes the
+floor this backend is below, or *Rejected* when the replica refused the artifact and repeats the refusal until the
+artifact changes or the backend restarts. The refusals are a registration the next boot would repeat, the pool's
+verification of the build against its declaration, and the manifest's selection of the build, at a start or at a reload;
+a kept verification refusal is per process, and `plugin_failed` and `factory_failed` are among the judging codes, so a
+restart is not a promise. A refused reload leaves the old copy running. One classifier reads the activation both lanes
+build, so a WASM start that fails in a host step, a native start or reload that finds the pool lost
+(`pool_not_running`, `session_ended`) and a native version whose alert subscribers answered after restart all read
+*Requires restart*. The pool describes the
 workflow blocks, workflow triggers and alert subscribers of a native type and the backend registers them from the
 declaration, so an install reads *Requires restart* for none of them unless the alert subscribers' replacement failed.
-A WASM start that fails in the version's own code reads no outcome: it stays the
-instance's health, which the recovery sweep retries. A WASM call its caller cancels is a cancellation, decided from the
+A start or reload that fails in the version's own code, in either lane, reads no outcome: it stays the
+instance's health, which the recovery sweep retries. A failure that carries no version, such as a lost pool, is not
+the version's own. A WASM call its caller cancels is a cancellation, decided from the
 call's token, because the runtime reports a cancel with the text its own timeout uses. The remedy is classified from the
 call results, not from the activation verdict: once the replica is stopping the verdict turns every non-ok result into
 an interruption, so a floor or a repeating refusal would read as a restart that could help.

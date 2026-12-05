@@ -87,6 +87,7 @@ public sealed class PooledReloadVerificationTests : PooledManagerTestBase, IAsyn
         refusal.Code.Should().Be(PluginCallCodes.DeclarationMismatch);
         failed.Reason.Should().Be(refusal.Problem);
         failed.Version.Should().Be(Target);
+        failed.RepeatsOnBoot.Should().BeTrue("the pool's refusal repeats until the artifact changes");
         TypeOccurrences().Should().ContainSingle().Which.LatestReason.Should().StartWith($"{PluginCallCodes.DeclarationMismatch}: ");
         await AssertOldInstanceStillRunsAsync(before);
     }
@@ -100,7 +101,9 @@ public sealed class PooledReloadVerificationTests : PooledManagerTestBase, IAsyn
 
         var result = await Reload();
 
-        result.Should().BeOfType<CallResult.Failed>().Which.Version.Should().Be(Target);
+        var refused = result.Should().BeOfType<CallResult.Failed>().Subject;
+        refused.Version.Should().Be(Target);
+        refused.RepeatsOnBoot.Should().BeTrue();
         container.Services.GetRequiredService<IPooledTypeVerification>().RefusalOf(FixtureTypeId)!.Code
             .Should().Be(PluginCallCodes.AssemblyNotLoadable);
         TypeOccurrences().Should().ContainSingle().Which.LatestReason.Should().StartWith($"{PluginCallCodes.AssemblyNotLoadable}: ");
@@ -123,6 +126,7 @@ public sealed class PooledReloadVerificationTests : PooledManagerTestBase, IAsyn
         var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
         failed.Reason.Should().StartWith("No manifest names");
         failed.Version.Should().Be(Target);
+        failed.RepeatsOnBoot.Should().BeTrue();
         Occurrences(FixtureTypeId).Should().ContainSingle(occurrence => occurrence.Key.Subject is FaultSubject.Instance)
             .Which.LatestReason.Should().StartWith("manifest_missing: ");
         verification.Asked.Should().NotContain(source => source.Version == Target);
@@ -156,7 +160,9 @@ public sealed class PooledReloadVerificationTests : PooledManagerTestBase, IAsyn
 
         var result = await Reload();
 
-        RequireFailed(result);
+        var failed = result.Should().BeOfType<CallResult.Failed>(result.ToString()).Subject;
+        failed.Version.Should().BeNull("a pool that could not be reached is not the version's own failure");
+        failed.RepeatsOnBoot.Should().BeFalse();
         verification.Asked.Count(source => source.Version == Target).Should().Be(2, "the reload asked once before the stop and the start asked again");
         manager.IsInstanceRunning(_instanceId).Should().BeFalse("the old instance was stopped and the start of the target failed");
     }
