@@ -36,9 +36,14 @@ To check before starting, compare the running version (`/version`, or the Cluste
   before you upgrade the platform. The backend reads a native plugin's code from the `declared` section of its
   manifest, and an install or update answers 409 `host_builds_mixed` while host builds are split. A plugin that was
   not updated stays installed with its grant, consent, files and workloads, but its type is refused with
-  `declaration_missing` at boot: every instance reads `Faulted` with the text that says to update the plugin, and an
-  auto-update offers no release that was synced before the upgrade and has no declaration. Update it after the upgrade
-  from a release that has one ([troubleshooting](troubleshooting.md#a-native-plugin-type-the-backend-refuses)).
+  `declaration_missing` at boot: every instance reads `Faulted` with the text that says to update the plugin, its
+  devices read Offline and the device list shows them without the plugin's name, and an auto-update offers no release
+  that was synced before the upgrade and has no declaration. Update it after the upgrade from a release that has one
+  ([troubleshooting](troubleshooting.md#a-native-plugin-type-the-backend-refuses)). A plugin that has no such release
+  yet does not hold the upgrade back: it stays installed, its instances faulted, until you update it. An auto-update
+  that follows patch releases takes no release of a higher minor, so a plugin whose declared release raises the
+  minor is updated by hand. [The changelog](../../CHANGELOG.md) holds a query, in its upgrade notes for 1.3.0, that
+  lists the native plugins an installation holds without a declaration.
 - Check that the fleet is healthy: every replica `active` on the Cluster tab and no `cluster.start_refused` alert.
 - Confirm someone holds `workloads.approve`, so a workload that asks for consent can be approved.
 - Read the changelog of every release in between, for a prerequisite or a behaviour that differs while the builds are mixed.
@@ -182,6 +187,8 @@ Anything a replica derives from what it received, rather than reads from a share
 **Plugin outcomes.** A replica of a release before 1.3 loads the assembly of a native plugin to register its workflow blocks, triggers and alert subscribers, and may report a part as loading after a restart: the block outcome *After restart* (`blocks after restart: <reason>`) and the replica state "loaded at V, needs a restart". A replica of this release reports *After restart* only for alert subscribers, and the state "loaded at V, needs a restart" when alert subscribers answered after restart or a block swap left the blocks at the earlier version. The roll counts a replica that needs a restart as done, and the reports converge when the last replica of the earlier release is gone.
 
 **Plugin metrics.** The backend exports no `reeve_plugin_alc_*` instrument, so remove a dashboard or an alert built on `reeve_plugin_alc_unloading` or `reeve_plugin_alc_retained_total`. A native plugin runs in the pool, whose restarts are counted by `reeve_pool_restarts_total`.
+A native plugin's HTTP calls export no trace span and have no entry in the plugin call log, and the runtime metrics the
+backend exports do not cover plugin code ([traces](observability.md#traces)).
 
 **Matter bridge.** The scene export flag, the light, plug or switch choice and a vacuum's area labels are read by the replica that owns the bridge link and by its sidecar. As link ownership moves between old and new replicas, scenes can appear and disappear in the paired ecosystems. An older sidecar ignores fields it does not know until it is redeployed.
 
@@ -339,7 +346,7 @@ Removing a repository deletes the repository's cached release metadata and unins
 
 ### Hot installs and live swaps
 
-A hot native install whose activation succeeded reads `Requires restart` only when its alert subscribers could not be replaced and answered after restart. An instance whose start or reload fails in the new version's own code reads no install outcome; its health shows the fault and the recovery sweep retries. [The table of an install's outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help) lists every other case, in the order the classifier decides.
+A hot native install whose activation succeeded reads `Requires restart` only when its alert subscribers could not be replaced and answered after restart. An instance whose start or reload fails in the new version's own code reads no install outcome when every call of the install that did not succeed is such a failure and no earlier row of the table matches; its health shows the fault and the recovery sweep retries. [The table of an install's outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help) lists every case, in the order the classifier decides.
 
 The backend registers the blocks, triggers and alert subscribers of a native plugin from its declaration, so an install does not read `Requires restart` for them unless the alert subscribers could not be replaced.
 
