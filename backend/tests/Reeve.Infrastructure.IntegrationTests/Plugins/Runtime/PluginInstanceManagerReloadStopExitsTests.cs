@@ -230,6 +230,7 @@ public sealed class PluginInstanceManagerReloadStopExitsTests : PluginInstanceMa
         var manager = NewManager(pooledTypes: types);
         await manager.StartInstanceAsync(_instanceId, default);
         manager.IsInstanceRunning(_instanceId).Should().BeTrue();
+        types.Asked.Clear();
 
         Disable();
 
@@ -237,6 +238,7 @@ public sealed class PluginInstanceManagerReloadStopExitsTests : PluginInstanceMa
 
         result.Should().Be(new CallResult.NotStarted(NotStartedReason.RowDisabled));
         manager.IsInstanceRunning(_instanceId).Should().BeFalse();
+        types.Asked.Should().ContainSingle();
     }
 
     private void Disable()
