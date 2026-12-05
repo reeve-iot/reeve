@@ -16,7 +16,7 @@ internal interface IObservationReaders
 
     Task RefreshNowAsync(CancellationToken ct);
 
-    Task PollNowAsync(Guid instanceId, CancellationToken ct);
+    Task<bool> PollNowAsync(Guid instanceId, CancellationToken ct);
 }
 
 internal sealed class ObservationHandover : IDisposable
@@ -260,8 +260,9 @@ internal sealed class ObservationHandover : IDisposable
 
             await drain.Completed.WaitAsync(ct).ConfigureAwait(false);
             if (_open.Reopened.IsCompleted) return Reopened();
-            if (!Reached(reader, drain, open.OpenId)) return false;
+            if (!await _readers.PollNowAsync(_instanceId, ct).ConfigureAwait(false)) return Unpublished();
             var status = reader.Status;
+            if (!Reached(reader, drain, open.OpenId)) return false;
             return open.PriorClosed && status.OpenGapReason is null && status.Complete;
         }
         finally
@@ -277,6 +278,13 @@ internal sealed class ObservationHandover : IDisposable
             return true;
         _logger.LogWarning("The observation drain of session {SessionId} of workload instance {InstanceId} ended before it reached " +
                            "{OpenId}; its owner reports an incomplete view", _sessionId, _instanceId, openId);
+        return false;
+    }
+
+    private bool Unpublished()
+    {
+        _logger.LogWarning("The observation reader of workload instance {InstanceId} could not publish after the drain of session " +
+                           "{SessionId} ended; its owner reports an incomplete view", _instanceId, _sessionId);
         return false;
     }
 
