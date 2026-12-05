@@ -203,6 +203,7 @@ public sealed class PooledTriggerPluginTests
             answer.TrySetResult();
         }
 
+        await plugin.DisposeAsync().AsTask().WaitAsync(Guard);
         rig.Scopes.Closed.Should().ContainSingle().Which.BindingId.Should().Be(rig.Armed.Single().BindingId);
         rig.Scopes.Arms.Find(binding!).Should().BeNull();
         var late = () => rig.FireAsync(rig.Armed.Single().BindingId, triggerId, "late", null);
