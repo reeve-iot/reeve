@@ -1265,8 +1265,10 @@ tag set holds at most 32 tags, a key at most 128 characters and a text value at 
 integral value, sum or bucket boundary is at most 2^53 in magnitude (`MaxExactInteger`); a report is at most 768 KiB,
 and the pool flushes every 5 s (`FlushInterval`). The pool leaves out what is over a limit, and the backend refuses a
 report that is. The pool also leaves out what the backend would refuse whatever the plugin did: a value that is not
-finite and a negative delta on a counter are dropped and counted when they are heard, and once the pool has used all
-2^31 - 1 meter or instrument identifiers it collects no new meter or instrument.
+finite and a negative delta on a counter are dropped and counted when they are heard, a double counter sum that
+overflows to infinity is dropped and counted when the round is flushed, once the pool has used all 2^31 - 1 instrument
+identifiers it collects no new instrument, and once it has used all 2^31 - 1 meter identifiers it collects no new meter
+but still the new instruments of the meters it holds.
 
 A failed answer carries a code, a message and optionally error data. The sender cuts the code to 128 characters, the
 message to 2048 and the data to at most 8 entries, with keys and values of at most 512 characters each; an entry
@@ -1318,30 +1320,31 @@ of five seconds (counters and up-down counters summed per tag set, a gauge's las
 calls every observable instrument once in the same round, on its metrics loop. It then reports the round with
 `host.metrics.report`, owner `pool:metrics`, a 30 s deadline and one call in flight at a time; a round that does not
 fit into one report of 768 KiB is sent as several, one after the other; the samples of an observable instrument are
-never split, and those that do not fit into the current report are dropped and counted. The report declares the meters
-and instruments the backend has not been told about, carries the measurements, and lists the instruments whose meter
-was disposed. A round that is split reports the completions first, so that the backend's mirror never holds the
-disposed and the new instruments together beyond its limits, and a meter whose declared instruments were all completed
-is declared again with its next instrument. The stream belongs to the session, not to an instance: an instance's
-disposal ends nothing of it, and a meter is
-completed when the plugin disposes it or when the session ends. The backend keeps a mirror per pool replica, a
-set of `Meter` objects of the same names, versions, tags, instruments, units and descriptions, so the exporters read
-them as they read a meter of a plugin that runs in the backend; the mirror is disposed with the session. It validates a
-whole report before it applies any of it: an identifier that is not positive or is declared twice, a meter outside the
-namespace, a name, tag or instrument over a limit, a point on an observable instrument or an observation on another, a
-negative counter value, a value that is not finite or, for a whole-number instrument, not a whole number within 2^53, a
-bucket boundary that is not finite, boundaries that are not strictly ascending or, for a whole-number instrument, a
-boundary that is not a whole number within 2^53, an observation of more than 2000 samples, an instrument that names no
-meter, a measurement of an instrument that is unknown or completed, and a mirror that would exceed 256 meters or 1024
-instruments refuse the report as a whole with `malformed_request`, and nothing of it is applied. Two cases are accepted
-and change nothing, because they come from a report whose answer the pool did not receive and that it sends again: a
-declaration that repeats a held one with the same content, and the completion of an instrument the backend no longer
-holds. A declaration under a held identifier with other content is refused. The measurements of a report that fails are
-not sent again: the pool counts them as dropped and states the count in its next report, and the backend logs a warning
-with it; the declarations of the failed report are sent again. The pool sends no final report: it tears down after its
-session has ended, so the measurements of the last seconds are lost, and a pool that restarts starts its counters from
-zero. A plugin that ships its own copy of `System.Diagnostics.DiagnosticSource` creates instruments the pool does not
-hear.
+never split, and those that do not fit into the current report are dropped and counted. The report declares the
+instruments the backend has not been told about, each with its meter, carries the measurements, and lists the
+instruments whose meter was disposed. The pool does not track which meters the backend holds: every report that
+declares an instrument declares its meter too, and the backend takes a declaration it already holds with the same
+content as no change, so a meter the backend disposed with its last instrument is created again by the next report that
+declares one of its instruments. A round that is split reports the completions first, so that the backend's mirror never
+holds the disposed and the new instruments together beyond its limits. The stream belongs to the session, not to an
+instance: an instance's disposal ends nothing of it, and a meter is completed when the plugin disposes it or when the
+session ends. The backend keeps a mirror per pool replica, a set of `Meter` objects of the same names, versions, tags,
+instruments, units and descriptions, so the exporters read them as they read a meter of a plugin that runs in the
+backend; the mirror is disposed with the session. It validates a whole report before it applies any of it: an identifier
+that is not positive or is declared twice, a meter outside the namespace, a name, tag or instrument over a limit, a
+point on an observable instrument or an observation on another, a negative counter value, a value that is not finite or,
+for a whole-number instrument, not a whole number within 2^53, a bucket boundary that is not finite, boundaries that are
+not strictly ascending or, for a whole-number instrument, a boundary that is not a whole number within 2^53, an
+observation of more than 2000 samples, an instrument that names no meter, a measurement of an instrument that is unknown
+or completed, and a mirror that would exceed 256 meters or 1024 instruments refuse the report as a whole with
+`malformed_request`, and nothing of it is applied. Two cases are accepted and change nothing, because they come from a
+report whose answer the pool did not receive and that it sends again: a declaration that repeats a held one with the
+same content, and the completion of an instrument the backend no longer holds. A declaration under a held identifier
+with other content is refused. The measurements of a report that fails are not sent again: the pool counts them as
+dropped and states the count in its next report, and the backend logs a warning with it; the declarations of the failed
+report are sent again. The pool sends no final report: it tears down after its session has ended, so the measurements of
+the last seconds are lost, and a pool that restarts starts its counters from zero. A plugin that ships its own copy of
+`System.Diagnostics.DiagnosticSource` creates instruments the pool does not hear.
 
 ### The backend answers the pool's host calls and stands in for the plugin
 

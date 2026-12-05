@@ -976,9 +976,9 @@ tell where the plugin ran. What differs:
   exporter up to five seconds after the plugin records it. A counter or up-down counter is summed per tag set over that
   time, a gauge keeps its last value per tag set, and a histogram sends every value it recorded.
 - **Observable instruments.** The pool calls every callback of every plugin meter once every five seconds, one after the
-  other on the pool's metrics loop. A callback that does not return holds back every plugin meter of
-  that pool, so it must return quickly and must not throw; a callback that throws is logged and its measurements of that
-  round are missing.
+  other on the pool's metrics loop. A callback that does not return holds back every plugin meter of that pool, so it
+  must return quickly and must not throw; a callback that throws is logged and its measurements of that round are
+  missing.
 - **Disposal.** Dispose the meter when your instance is disposed. An undisposed meter keeps its instruments and series
   until the pool restarts; the backend drops them when the meter is disposed, and all of them when the pool's session
   ends. A restart of the pool starts every counter from zero, as a restart of the backend does.
@@ -994,18 +994,19 @@ tell where the plugin ran. What differs:
   up to 2^53 (9007199254740992): a value beyond ±2^53, and a counter or up-down counter sum that would go beyond it, is
   dropped and counted, and a whole-number histogram that advises a bucket boundary beyond ±2^53 is not collected. A
   negative delta on a `Counter` is dropped and counted as well, although `Counter<T>.Add` accepts it: a counter only
-  goes up, so use an `UpDownCounter` for a value that falls. A value that is not finite is dropped and counted. A pool
-  numbers
-  its meters and instruments with 32-bit identifiers for as long as it lives and never reuses one, so after 2^31 - 1
-  instruments, or meters, new ones are not collected and the pool logs a warning that names them; a plugin that creates
-  and disposes meters continuously should keep its meters instead. A
-  histogram whose bucket boundaries are not strictly ascending, as numbers of double precision, is not collected
-  either. What is over a limit is left out, never cut: an instrument over a limit is not collected, and the pool logs
-  a warning that names it and the reason; a measurement over a limit is counted, and the backend logs a warning with
-  the count of the measurements the pool dropped (`The pool dropped <n> plugin measurements before they reached the
-  backend.`). The pool's own warnings reach the backend's log as lines of the pool's output at Information, each
-  prefixed `Pool default:`, so an installation that keeps Warning and above sees only the backend's warning; see
-  [the troubleshooting entry for a pool's output](../operations/troubleshooting.md#plugins).
+  goes up, so use an `UpDownCounter` for a value that falls. A value that is not finite is dropped and counted when it
+  is recorded, and so is a double counter sum that overflows to infinity, when the round is reported. A pool numbers
+  its meters and instruments with 32-bit identifiers for as long as it lives and never reuses one. After 2^31 - 1
+  instruments no new instrument is collected, and after 2^31 - 1 meters no new meter is, although a new instrument of
+  a meter the pool already holds still is; the pool logs a warning that names each one it leaves out. A plugin that
+  creates and disposes meters continuously should keep its meters instead. A histogram whose bucket boundaries are not
+  strictly ascending, as numbers of double precision, is not collected either. What is over a limit is left out, never
+  cut: an instrument over a limit is not collected, and the pool logs a warning that names it and the reason; a
+  measurement over a limit is counted, and the backend logs a warning with the count of the measurements the pool
+  dropped (`The pool dropped <n> plugin measurements before they reached the backend.`). The pool's own warnings reach
+  the backend's log as lines of the pool's output at Information, each prefixed `Pool default:`, so an installation
+  that keeps Warning and above sees only the backend's warning; see [the troubleshooting entry for a pool's
+  output](../operations/troubleshooting.md#plugins).
 - **Your own copy of the framework assembly.** The pool hears the instruments of the framework's
   `System.Diagnostics.DiagnosticSource`. A plugin that ships its own copy of that assembly creates instruments the pool
   does not hear, so they are not collected; do not ship it.
