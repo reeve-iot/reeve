@@ -34,6 +34,8 @@
     <ProjectReference Include="..\..\backend\tests\Fixtures\PluginWithObserverNoCheckpoint\PluginWithObserverNoCheckpoint.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\backend\tests\Fixtures\PluginForPool\PluginForPool.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\backend\tests\Fixtures\PluginWithBlocksOnly\PluginWithBlocksOnly.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\backend\tests\Fixtures\PluginWithConfigSchema\PluginWithConfigSchema.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\backend\tests\Fixtures\PluginWithEveryDeclaredPart\PluginWithEveryDeclaredPart.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\backend\tests\Fixtures\PluginWithThrowingFactory\PluginWithThrowingFactory.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\backend\tests\Fixtures\PluginForPreflight\PluginForPreflight.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\backend\tests\Fixtures\PluginWithWorkflowBlock\PluginWithWorkflowBlock.csproj" ReferenceOutputAssembly="false" />
@@ -47,6 +49,9 @@
     <None Include="..\..\backend\tests\Reeve.Infrastructure.Tests\Plugins\Workloads\fixtures\*.json"
           CopyToOutputDirectory="PreserveNewest"
           Link="fixtures\%(Filename)%(Extension)" />
+    <None Include="Declared\*.json"
+          CopyToOutputDirectory="PreserveNewest"
+          Link="declared\%(Filename)%(Extension)" />
     <None Include="..\..\schemas\deployment.schema.json"
           CopyToOutputDirectory="PreserveNewest"
           Link="deployment.schema.json" />
