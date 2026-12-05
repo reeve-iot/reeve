@@ -59,7 +59,7 @@ public sealed class NativeBlockSwapTests : IDisposable
         var booted = Boot(LazyTypeId, TestBlockFactory.Int(LazyBlock, "Count"));
 
         var outcome = await RegisterAsync("PluginWithLazyDependency", "PluginWithLazyDependency.dll", LazyTypeId);
-        outcome.Blocks!.CriterionFailure.Should().BeNull();
+        outcome.Blocks.Should().NotBeNull();
         var completed = await outcome.AfterInstanceCallsAsync([Reload(new CallResult.Ok(Target))], RegistryCommits.Immediate);
 
         completed.BlocksOutcome.Should().Be(BlockSwapOutcome.Live(Target));

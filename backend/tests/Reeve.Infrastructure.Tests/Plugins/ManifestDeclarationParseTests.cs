@@ -100,7 +100,9 @@ public sealed class ManifestDeclarationParseTests
     [Fact]
     public void A_declaration_whose_hosts_lack_the_host_scoped_permission_is_a_problem()
     {
-        var parsed = Parse(DeclaredManifests.Of(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-fixture"));
+        var parsed = Parse(DeclaredManifests.Of(
+            PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-fixture",
+            adjust: descriptor => descriptor with { Factory = descriptor.Factory! with { RequestedPermissions = ["devices.read"] } }));
 
         parsed.Declared.Should().BeNull();
         parsed.DeclaredProblem.Should().Contain("RequestedHosts");

@@ -412,7 +412,8 @@ public sealed partial class PluginInstanceManager(
                 {
                     case Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Refused typeRefusal:
                         faultedPlugins[instanceId] = (pluginTypeId, typeRefusal.Problem);
-                        logger.LogError(
+                        logger.Log(
+                            recoveryBackoff.IsNewRefusal(instanceId, $"{typeRefusal.Code}: {typeRefusal.Problem}") ? LogLevel.Error : LogLevel.Debug,
                             "Plugin instance {InstanceId} ({PluginTypeId}) NOT started ({Code}): {Problem}",
                             instanceId, pluginTypeId, typeRefusal.Code, typeRefusal.Problem);
                         return Faulted(instanceId, pluginTypeId, pin, pin, typeRefusal.Problem, occurrenceReason: $"{typeRefusal.Code}: {typeRefusal.Problem}");
@@ -1004,9 +1005,6 @@ public sealed partial class PluginInstanceManager(
     internal string? ResolvePinnedInstalledVersion(string pluginTypeId) =>
         assemblyPaths.ReadPinnedInstalledVersion(pluginTypeId).Pin;
 
-    internal static string ResolveReloadAssemblyPath(string? resolvedInstalledPath, string currentEntryPath)
-        => string.IsNullOrEmpty(resolvedInstalledPath) ? currentEntryPath : resolvedInstalledPath;
-
     internal static PluginInstalledAssemblyResolution ResolveInstalledAssemblyPath(
         IReadOnlyList<string> pluginRoots, string pluginTypeId, string? targetVersion, ILogger logger,
         Reeve.Application.Versioning.IHostRuntimeVersion host)
@@ -1070,7 +1068,7 @@ public sealed partial class PluginInstanceManager(
         var latest = runtimeRecords.Read(pluginTypeId).Occurrences
             .Where(occurrence => occurrence.Key.Subject is FaultSubject.Registration)
             .MaxBy(occurrence => occurrence.LatestSequence);
-        return latest is null ? $"Plugin type '{pluginTypeId}' is not loaded." : latest.LatestReason;
+        return latest is null ? $"Plugin type '{pluginTypeId}' is not loaded." : Catalogue.NativePluginRefusals.ProblemOf(latest.LatestReason);
     }
 
     private static string PreflightReason(PreflightValidationFailure failure) =>

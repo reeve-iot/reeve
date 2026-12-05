@@ -573,7 +573,10 @@ without `RequireSignature` a missing entry loads as unsigned. The signature and 
 installation record itself: the manifest it stored at install (the release row only for a record that has none) and its
 repository's keys, so a removed repository does not unload what it installed; with the repository gone the key that
 verified the install is the candidate, unless it has since been revoked. A hot registration that cannot read the
-installation record declines with `signing_info_unavailable`.
+installation record declines with `signing_info_unavailable`. A hot registration verifies as boot does, before it
+registers anything and without loading the assembly: it refuses an entry that is not a managed assembly
+(`not_a_managed_assembly`) and, under `Plugins:RequireSignature`, a signature that does not verify
+(`signature_rejected`); a manifest of another loader is declined as `not_native`.
 
 The install gate and the auto-update pre-check run the same selection on a `builds` list, before any download, so the
 refusal and the floor it names are the selected ones. A `targetFramework` is `netN.0` with N below 1000.

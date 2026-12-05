@@ -1,5 +1,6 @@
 using System.Runtime.Loader;
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Infrastructure.Plugins;
@@ -89,8 +90,8 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         manager = NewManager(pooledTypes: types);
 
         var start = manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
-        await rig.Time.WaitForTimerAsync(PoolDeadlines.PoolComesUp);
-        rig.Time.Advance(PoolDeadlines.PoolComesUp);
+        await rig.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp);
+        rig.Time.Advance(PooledPlugin.PoolComesUp);
 
         var reason = (await start.WaitAsync(HangGuard)).Should().BeOfType<CallResult.Failed>().Which.Reason;
         reason.Should().Contain(PluginCallCodes.PoolNotRunning).And.NotContain("cannot run in the pool");
@@ -130,6 +131,49 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         manager.IsInstanceRunning(_instanceId).Should().BeFalse();
         Occurrences(FixtureTypeId).Should().ContainSingle().Which.LatestReason.Should().StartWith("declaration_mismatch");
         PluginContextsOf(_instanceId).Should().BeEmpty();
+        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_refused_type_logs_an_error_once_and_a_recovery_start_with_the_same_refusal_does_not_log_it_again()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        var types = Substitute.For<IPooledPluginTypes>();
+        types.FactoryAt(FixtureTypeId, Arg.Any<string>())
+            .Returns(new PooledTypeSelection.Refused("declaration_mismatch", "The plugin does not match its manifest at factory.displayName."));
+        var logger = new RecordingLogger<PluginInstanceManager>();
+        manager = NewManager(logger: logger, pooledTypes: types);
+
+        await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
+        _records.MarkBootFinished();
+        (await manager.RecoverEnabledInstancesAsync(CancellationToken.None)).Should().Be(1, "the refused instance is selected by the recovery sweep");
+        await Spin.UntilAsync(
+            () => logger.Entries.Count(entry => entry.Message.Contains("NOT started (declaration_mismatch)", StringComparison.Ordinal)) == 2,
+            HangGuard, "the recovery start never ran");
+
+        logger.Entries.Where(entry => entry.Level == LogLevel.Error && entry.Message.Contains("NOT started (declaration_mismatch)", StringComparison.Ordinal))
+            .Should().ContainSingle("the repeated refusal of the recovery sweep is not new");
+    }
+
+    [Fact]
+    public async Task A_type_with_no_assembly_path_and_no_registry_factory_faults_with_the_problem_text_of_its_registration_occurrence()
+    {
+        SetConfig();
+        using (var db = NewDb())
+        {
+            db.PluginInstances.Add(new PluginInstance(_instanceId, FixtureTypeId, "Instance", true, DateTimeOffset.UtcNow));
+            db.SaveChanges();
+        }
+
+        const string problem = "The entry assembly 'PluginForPool.dll' of the plugin 'pool-fixture' 2.0.0 is missing. Reinstall the plugin.";
+        manager = NewManager(pooledTypes: ManagerTypes());
+        _records.RecordOccurrence(FixtureTypeId, new FaultSubject.Registration(FixtureTypeId), "2.0.0", $"entry_dll_missing: {problem}");
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
+
+        result.Should().BeOfType<CallResult.Failed>().Which.Reason.Should().Be(problem);
+        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Be(problem);
         rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
     }
 
@@ -422,6 +466,27 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         probe.Lines().Count(line => line == "creating").Should().Be(2);
         rig.Bindings.InstancesBoundTo(rig.ReplicaId).Should().Equal(_instanceId);
         PluginContextsOf(_instanceId).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_reload_whose_new_pin_is_not_on_disk_fails_and_leaves_the_instance_not_running()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        manager = ManagerListing();
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
+        using (var db = NewDb())
+        {
+            db.PluginInstallations.Add(new PluginInstallation(
+                Guid.NewGuid(), FixtureTypeId, "3.0.0", Guid.NewGuid(), DateTimeOffset.UtcNow.AddMinutes(5)));
+            db.SaveChanges();
+        }
+
+        var result = await manager.ReloadPluginInstanceWithResultAsync(_instanceId, CancellationToken.None);
+
+        result.Should().BeOfType<CallResult.Failed>();
+        manager.IsInstanceRunning(_instanceId).Should().BeFalse();
+        manager.GetLoadedAssemblyPaths().Should().BeEmpty();
     }
 
     private PluginInstanceManager ManagerListing(Microsoft.Extensions.Logging.ILogger<PluginInstanceManager>? logger = null)

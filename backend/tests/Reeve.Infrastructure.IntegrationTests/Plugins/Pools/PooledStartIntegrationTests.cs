@@ -139,7 +139,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
     {
         if (!_db.PluginInstallations.Any(installation => installation.PluginTypeId == FixtureTypeId))
         {
-            Install(InstalledVersion, FixtureName, FixtureTypeId, keepSensitiveFields: true);
+            Install(InstalledVersion, FixtureName, FixtureTypeId);
             _db.PluginInstallations.Add(new PluginInstallation(
                 Guid.NewGuid(), FixtureTypeId, InstalledVersion, Guid.NewGuid(), DateTimeOffset.UtcNow));
         }

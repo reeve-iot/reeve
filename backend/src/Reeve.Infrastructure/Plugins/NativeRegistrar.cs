@@ -87,8 +87,8 @@ internal sealed class NativeRegistrar(
     NativeBootLedger bootLedger,
     Reeve.Infrastructure.Automations.WorkflowBlockRegistry blockRegistry,
     Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots alertSubscribers,
-    NativeBlockRetirements? blockRetirements = null,
-    Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar? pooledParts = null) : INativePluginTypeRegistrar
+    Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar pooledParts,
+    NativeBlockRetirements? blockRetirements = null) : INativePluginTypeRegistrar
 {
     public Task<NativeRegisterOutcome> RegisterFromDirectoryAsync(string installDir, string? version, CancellationToken cancellationToken) =>
         RegisterFromDirectoryAsync(installDir, version, RegistryCommits.Immediate, cancellationToken);
@@ -132,6 +132,9 @@ internal sealed class NativeRegistrar(
             return Declined(manifest.PluginTypeId, "reserved_plugin_type_id", version: null, repeatsOnBoot: true);
         }
 
+        if (manifest.LoaderKind != Reeve.PluginAbstractions.PluginLoaderKind.Native)
+            return Declined(manifest.PluginTypeId, "not_native", version, repeatsOnBoot: true);
+
         var reading = catalogue.Read(manifest);
         if (reading is NativeEntryReading.Refused refused)
         {
@@ -142,6 +145,13 @@ internal sealed class NativeRegistrar(
         }
 
         var entry = ((NativeEntryReading.Found)reading).Entry;
+        if (catalogue.VerifyForRegistration(manifest, entry) is { } rejection)
+        {
+            return Declined(
+                manifest.PluginTypeId, rejection.Code, rejection.RepeatsOnBoot ? version : null, rejection.RepeatsOnBoot,
+                occurrence: $"{rejection.Code}: {rejection.Problem}");
+        }
+
         if (entry.Declared.Factory is not { } descriptor)
         {
             var kind = TargetableTypes.InstancelessKindResult(
@@ -207,7 +217,7 @@ internal sealed class NativeRegistrar(
         NativePluginEntry entry, string? version)
     {
         var pluginTypeId = entry.PluginTypeId;
-        var registrar = pooledParts ?? throw new InvalidOperationException("The pooled parts of a plugin type need the pooled parts registrar.");
+        var registrar = pooledParts;
         var parts = entry.Declared.Parts;
         if (parts.Blocks.Count + parts.Triggers.Count + parts.AlertSubscribers.Count == 0)
         {

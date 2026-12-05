@@ -46,7 +46,7 @@ public sealed class PooledPluginTests
         factory.Category.Should().Be(PluginCategory.InputOutput);
         factory.ConfigurationSchema.Select(field => field.Name).Should().Equal("mode", "token");
         factory.DiscoveryMatchers.Should().ContainSingle().Which.Type.Should().Be("mdns");
-        factory.RequestedPermissions.Should().Equal("devices.read");
+        factory.RequestedPermissions.Should().Equal("devices.read", "http.outbound");
         factory.RequestedDeviceTypes.Should().Equal("Switch");
         factory.RequestedHosts.Should().Equal("example.org");
         factory.TryGetCapability<IInputPlugin>().Should().BeNull();

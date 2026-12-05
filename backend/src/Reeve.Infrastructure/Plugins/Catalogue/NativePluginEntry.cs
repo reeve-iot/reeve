@@ -21,6 +21,8 @@ internal sealed record NativePluginRefusal(
     public string? OccurrenceVersion { get; init; } = Version;
 
     public bool Audited { get; init; }
+
+    public bool RepeatsOnBoot { get; init; } = true;
 }
 
 internal abstract record NativeEntryReading

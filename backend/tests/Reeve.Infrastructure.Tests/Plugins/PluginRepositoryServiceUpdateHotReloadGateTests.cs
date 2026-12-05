@@ -746,19 +746,6 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
     }
 
     [Fact]
-    public async Task An_update_whose_blocks_changed_shape_keeps_them_and_names_the_block_on_the_restart_badge()
-    {
-        SeedRunningInstanceAwaitingUpdate();
-        var (blocks, booted) = PrepareBlockSwap(instanceless: false, TestBlockFactory.String(DoorBlock, "Count"));
-
-        var response = await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);
-
-        blocks.Find(DoorBlock).Should().BeSameAs(booted);
-        response.RequiresRestart.Should().BeTrue();
-        instanceManager.Received(1).MarkRequiresRestart(instanceId, Arg.Is<string>(reason => reason.Contains(DoorBlock)));
-    }
-
-    [Fact]
     public async Task A_plugin_without_instances_installs_its_blocks_live_on_the_serving_replica()
     {
         db.PluginRepositories.Add(new PluginRepository(

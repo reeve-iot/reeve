@@ -39,7 +39,7 @@ public sealed class ReservedPluginTypeIdBootLaneTests : IDisposable
         var registry = EmptyPluginRegistry();
         var logger = new RecordingLogger<NativeRegistrar>();
 
-        var outcome = await new NativeRegistrar(Pools.Pooled.NativeCatalogues.Over(new PluginsOptions()), Pools.Pooled.NativeCatalogues.InertFactories(), registry, logger, new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), bootLedger: new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger(), blockRegistry: new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []), alertSubscribers: new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots()).RegisterFromDirectoryAsync(dir, null, CancellationToken.None);
+        var outcome = await Registrar(registry, logger).RegisterFromDirectoryAsync(dir, null, CancellationToken.None);
 
         outcome.Registered.Should().BeFalse();
         outcome.DeclineReason.Should().Be(Reason);
@@ -53,7 +53,7 @@ public sealed class ReservedPluginTypeIdBootLaneTests : IDisposable
         WriteNativeManifest(dir, ReservedId);
         var logger = new RecordingLogger<NativeRegistrar>();
 
-        await new NativeRegistrar(Pools.Pooled.NativeCatalogues.Over(new PluginsOptions()), Pools.Pooled.NativeCatalogues.InertFactories(), EmptyPluginRegistry(), logger, new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), bootLedger: new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger(), blockRegistry: new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []), alertSubscribers: new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots()).RegisterFromDirectoryAsync(dir, null, CancellationToken.None);
+        await Registrar(EmptyPluginRegistry(), logger).RegisterFromDirectoryAsync(dir, null, CancellationToken.None);
 
         logger.Errors.Should().Contain(e =>
             e.Contains(dir, StringComparison.Ordinal)
@@ -204,6 +204,18 @@ public sealed class ReservedPluginTypeIdBootLaneTests : IDisposable
             Path.Combine(dir, "Reeve.Plugins.ReservedTypeId.dll"),
             overwrite: true);
         return dir;
+    }
+
+    private static NativeRegistrar Registrar(PluginRegistry registry, ILogger<NativeRegistrar> logger)
+    {
+        var records = Reeve.Tests.Shared.TestPluginRuntimeRecords.Create();
+        var ledger = new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger();
+        var blocks = new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []);
+        var slots = new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots();
+        return new NativeRegistrar(
+            Pools.Pooled.NativeCatalogues.Over(new PluginsOptions()), Pools.Pooled.NativeCatalogues.InertFactories(), registry, logger,
+            new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), records, ledger, blocks, slots,
+            Pools.Pooled.PooledPartsRig.RegistrarOver(new Pools.Pooled.FakeAssemblyPaths(), blocks, ledger, records, slots));
     }
 
     private sealed class RecordingLogger<T> : ILogger<T>

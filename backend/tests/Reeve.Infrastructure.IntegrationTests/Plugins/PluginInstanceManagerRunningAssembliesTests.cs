@@ -211,19 +211,20 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
     }
 
     [Fact]
-    public async Task A_reload_whose_pin_is_not_on_disk_keeps_reporting_the_version_still_running()
+    public async Task A_reload_whose_pin_is_not_on_disk_fails_and_reports_no_running_assembly()
     {
         Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
-        var current = Install("1.0.0");
+        Install("1.0.0");
         Pin("1.0.0");
         var manager = NewManager();
         await manager.StartInstanceAsync(_instanceId, default);
         Pin("3.0.0", minutesFromNow: 5);
 
-        await manager.ReloadPluginInstanceAsync(_instanceId, default);
+        var result = await manager.ReloadPluginInstanceWithResultAsync(_instanceId, default);
 
-        Running(manager).Should().Be((current, "1.0.0"),
-                "the reload fell back to the loaded path, so the replica still runs 1.0.0 and must say so");
+        result.Should().BeOfType<CallResult.Failed>();
+        manager.IsInstanceRunning(_instanceId).Should().BeFalse();
+        manager.GetLoadedAssemblyPaths().Should().BeEmpty();
     }
 
     [Fact]

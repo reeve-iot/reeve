@@ -33,7 +33,7 @@ public abstract class PooledManagerTestBase : PluginInstanceManagerExitTestCore
         services.AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(database).ConfigureWarnings(IgnoreTransactions));
         services.AddScoped(_ => _audit);
         services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
-        services.AddScoped<PluginSensitiveConfigMigrator>();
+        services.AddScoped<PluginSensitiveConfigMigrator, Reeve.Infrastructure.Tests.Plugins.ConfigMigratorWithoutDatabaseLocks>();
         services.AddScoped(provider => IntegrationSettingsStoreTestFactory.Create(
             provider.GetRequiredService<ReeveDbContext>(), new EphemeralDataProtectionProvider(),
             NullLogger<IntegrationSettingsStore>.Instance));

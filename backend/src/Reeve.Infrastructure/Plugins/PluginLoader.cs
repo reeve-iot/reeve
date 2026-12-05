@@ -935,13 +935,16 @@ public sealed class PluginLoader(
             : Reeve.Application.Versioning.PluginEntryResolver.ReadRelease(releaseManifestJson).Signature;
     }
 
-    private bool? HasInstallationRecord(string pluginTypeId)
+    private bool? HasInstallationRecord(string pluginTypeId) =>
+        InstalledVersionsOrNull(pluginTypeId)?.ContainsKey(pluginTypeId.Trim());
+
+    internal Dictionary<string, string>? InstalledVersionsOrNull(string pluginTypeId)
     {
         try
         {
             using var scope = scopeFactory.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            return LoadInstalledVersionsByTypeId(db).ContainsKey(pluginTypeId.Trim());
+            return LoadInstalledVersionsByTypeId(db);
         }
         catch (Exception ex)
         {

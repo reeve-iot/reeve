@@ -42,11 +42,25 @@ internal static class NativePluginRefusals
     public static string SignatureRejectedProblem(string pluginTypeId, string? version) =>
         $"The signature of the plugin {Named(pluginTypeId, version)} was rejected. Reinstall or update the plugin from a trusted repository.";
 
+    public static string SigningInfoUnavailableProblem(string pluginTypeId, string? version) =>
+        $"The signature of the plugin {Named(pluginTypeId, version)} could not be checked because its install record could not be read. Try again.";
+
     public static string NoInstallRecordProblem(string pluginTypeId) =>
         $"The plugin '{pluginTypeId}' has no install record and is not loaded. Install the plugin again from its repository.";
 
     public static string PinnedVersionMissingProblem(string pluginTypeId, string pinnedVersion) =>
         $"The install record of the plugin '{pluginTypeId}' pins version {pinnedVersion}, which this node's plugin volume does not hold. Reinstall the pinned version.";
+
+    public static string ProblemOf(string occurrence)
+    {
+        var separator = occurrence.IndexOf(": ", StringComparison.Ordinal);
+        return separator > 0 && occurrence.AsSpan(0, separator).IndexOfAnyExcept(CodeCharacters) < 0
+            ? occurrence[(separator + 2)..]
+            : occurrence;
+    }
+
+    private static readonly System.Buffers.SearchValues<char> CodeCharacters =
+        System.Buffers.SearchValues.Create("abcdefghijklmnopqrstuvwxyz_");
 
     private static string Named(string pluginTypeId, string? version) =>
         string.IsNullOrWhiteSpace(version) ? $"'{pluginTypeId}'" : $"'{pluginTypeId}' {version}";

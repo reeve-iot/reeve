@@ -23,6 +23,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
 {
     public const string PoolNotRunningMessage = "The pool process that ran this plugin is not running.";
 
+    public static readonly TimeSpan PoolComesUp = TimeSpan.FromSeconds(20);
+
     private readonly string pluginTypeId;
     private readonly string assemblyPath;
     private readonly PluginAssemblyHashes hashes;
@@ -184,7 +186,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
 
     private async Task<PoolReplica> WaitForPoolAsync(CancellationToken cancellationToken)
     {
-        using var budget = new CancellationTokenSource(PoolDeadlines.PoolComesUp, timeProvider);
+        using var budget = new CancellationTokenSource(PoolComesUp, timeProvider);
         using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
         try
         {
@@ -192,7 +194,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         }
         catch (OperationCanceledException) when (budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
-            throw PooledCallFailures.PoolNotRunningForStart(pluginTypeId, PoolDeadlines.PoolComesUp);
+            throw PooledCallFailures.PoolNotRunningForStart(pluginTypeId, PoolComesUp);
         }
     }
 

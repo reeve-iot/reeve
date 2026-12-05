@@ -155,19 +155,6 @@ public sealed class WasmHotInstallerCommitTests : IDisposable
     }
 
     [Fact]
-    public async Task A_changed_shape_leaves_the_blocks_on_the_peer_and_names_the_block()
-    {
-        var running = Guid.NewGuid();
-        var (booted, _) = PrepareNativeSwap(running, TestBlockFactory.String(Block, "Count"));
-        _instances.ReloadPluginInstanceWithResultAsync(running, Arg.Any<CancellationToken>()).Returns(new CallResult.Ok("5.0.0"));
-
-        await Installer().EnsureLocalAndActivateAsync(Event("acme.native"), CancellationToken.None);
-
-        _blocks.Find(Block).Should().BeSameAs(booted);
-        _records.Read("acme.native").Blocks!.Reason.Should().Contain(Block);
-    }
-
-    [Fact]
     public async Task An_instanceless_peer_activation_whose_blocks_swap_succeeds_at_the_target()
     {
         var dir = Stage("""{"pluginTypeId":"acme.native","loader":"native","dllAssetName":"plugin.dll","version":"5.0.0"}""");
@@ -209,18 +196,15 @@ public sealed class WasmHotInstallerCommitTests : IDisposable
         var running = Guid.NewGuid();
         var dir = Stage("""{"pluginTypeId":"acme.native","loader":"native","dllAssetName":"plugin.dll","version":"5.0.0"}""");
         var slots = new FakeAlertSubscriberSlots();
-        var load = new PluginLoader.NativeFactoryLoadResult(null, null)
-        {
-            BootOnlyParts = BootOnlyPartKinds.AlertSubscribers,
-            AlertSubscribers = [new PluginAlertSubscriberType(typeof(object), "acme.native", PluginManifestPermissions.Empty)],
-        };
+        IReadOnlyList<PluginAlertSubscriberType> subscribers =
+            [new PluginAlertSubscriberType(typeof(object), "acme.native", PluginManifestPermissions.Empty)];
         _instances.GetRunningInstanceIds("acme.native").Returns(new[] { running });
         _native.RegisterFromDirectoryAsync(dir, "5.0.0", Arg.Any<RegistryCommit>(), Arg.Any<CancellationToken>())
             .Returns(_ => new NativeRegisterOutcome(true, "acme.native", null)
             {
                 Result = new CallResult.Ok("5.0.0"),
-                AlertSubscribers = NativeAlertSubscriberSwap.Prepare(
-                    "acme.native", "5.0.0", load, slots, new NativeBootLedger(), _records, NullLogger.Instance),
+                AlertSubscribers = NativeAlertSubscriberSwap.PreparePooled(
+                    "acme.native", "5.0.0", subscribers, BootOnlyPartKinds.AlertSubscribers, slots, new NativeBootLedger(), _records, NullLogger.Instance),
             });
         var swapsAtReload = -1;
         _instances.ReloadPluginInstanceWithResultAsync(running, Arg.Any<CancellationToken>())

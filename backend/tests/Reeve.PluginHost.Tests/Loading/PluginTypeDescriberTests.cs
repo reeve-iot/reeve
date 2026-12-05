@@ -33,7 +33,7 @@ public sealed class PluginTypeDescriberTests : IDisposable
         mode.Options!.Select(option => option.Value).Should().Equal("ok", "throw", "hang");
         factory.ConfigurationSchema[1].Sensitive.Should().BeTrue();
         factory.DiscoveryMatchers.Should().ContainSingle();
-        factory.RequestedPermissions.Should().Equal("devices.read");
+        factory.RequestedPermissions.Should().Equal("devices.read", "http.outbound");
         factory.RequestedDeviceTypes.Should().Equal("Switch");
         factory.RequestedHosts.Should().Equal("example.org");
         factory.SupportsConfigFlow.Should().BeTrue();

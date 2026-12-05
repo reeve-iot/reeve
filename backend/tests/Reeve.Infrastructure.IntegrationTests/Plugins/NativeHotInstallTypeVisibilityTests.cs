@@ -213,11 +213,16 @@ public sealed class NativeHotInstallTypeVisibilityTests
             Options.Create(new PluginOAuthOptions()), TestTypeRegistry.Create(),
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(scopeFactory));
 
+        var runtimeRecords = Reeve.Tests.Shared.TestPluginRuntimeRecords.Create();
+        var ledger = new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger();
+        var blocks = new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []);
+        var slots = new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots();
         var registrar = new NativeRegistrar(
             new Reeve.Infrastructure.Plugins.Catalogue.NativePluginCatalogue(
                 loader, NullLogger<PluginLoader>.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current, new PluginsOptions()),
             Reeve.Tests.Shared.InertPooledFactories.Create(),
-            registry, NullLogger<NativeRegistrar>.Instance, new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), bootLedger: new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger(), blockRegistry: new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []), alertSubscribers: new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots());
+            registry, NullLogger<NativeRegistrar>.Instance, new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), runtimeRecords: runtimeRecords, bootLedger: ledger, blockRegistry: blocks, alertSubscribers: slots,
+            pooledParts: Reeve.Tests.Shared.InertPartsRegistrar.Create(blocks, ledger, runtimeRecords, slots));
 
         var settingsStore = Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(
             db,

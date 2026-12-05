@@ -85,25 +85,6 @@ public sealed class PluginInstanceManagerReloadVersionResolutionTests : IDisposa
     }
 
     [Fact]
-    public void ReloadAssemblyPath_prefers_the_freshly_resolved_installed_path()
-    {
-        var loaded = "/var/lib/reeve/plugins/repo/1.0.0/Acme.dll";
-        var resolvedNew = "/var/lib/reeve/plugins/repo/2.0.0/Acme.dll";
-
-        PluginInstanceManager.ResolveReloadAssemblyPath(resolvedNew, loaded)
-            .Should().Be(resolvedNew, "a resolved installed path wins over the currently-loaded path");
-    }
-
-    [Fact]
-    public void ReloadAssemblyPath_falls_back_to_the_loaded_path_when_resolution_yields_nothing()
-    {
-        var loaded = "/var/lib/reeve/plugins/manual-drop/Acme.dll";
-
-        PluginInstanceManager.ResolveReloadAssemblyPath(null, loaded)
-            .Should().Be(loaded, "a manifest-less manual drop must still reload from where it was loaded");
-    }
-
-    [Fact]
     public void Resolver_picks_the_exact_pinned_version_even_when_a_newer_dir_is_on_disk()
     {
         Assert.SkipUnless(FixtureAvailable(),

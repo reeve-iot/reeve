@@ -89,6 +89,57 @@ internal sealed class NativePluginCatalogue(
         }
     }
 
+    public NativePluginRefusal? VerifyForRegistration(InstalledPluginManifest manifest, NativePluginEntry entry)
+    {
+        if (!PluginAssemblyValidator.IsManagedAssembly(entry.AssemblyPath, out var invalidReason))
+        {
+            var unreadable = invalidReason?.StartsWith("unreadable", StringComparison.Ordinal) == true;
+            return new NativePluginRefusal(
+                manifest.PluginTypeId, manifest.Version, manifest.DirectoryPath,
+                NativePluginRefusals.NotManagedAssembly,
+                NativePluginRefusals.NotManagedAssemblyProblem(manifest.PluginTypeId, manifest.Version))
+            {
+                RepeatsOnBoot = !unreadable,
+            };
+        }
+
+        Dictionary<string, string> installed = new(StringComparer.OrdinalIgnoreCase);
+        if (options.RequireSignature)
+        {
+            if (loader.InstalledVersionsOrNull(manifest.PluginTypeId) is not { } records)
+            {
+                loader.AuditLoadFireAndForget("plugin.signature.rejected", manifest.PluginTypeId,
+                    new { pluginTypeId = manifest.PluginTypeId, reason = PluginSignatureVerifier.SigningInfoUnavailable });
+                return new NativePluginRefusal(
+                    manifest.PluginTypeId, manifest.Version, manifest.DirectoryPath,
+                    PluginSignatureVerifier.SigningInfoUnavailable,
+                    NativePluginRefusals.SigningInfoUnavailableProblem(manifest.PluginTypeId, manifest.Version))
+                {
+                    RepeatsOnBoot = false,
+                };
+            }
+
+            installed = new Dictionary<string, string>(records, StringComparer.OrdinalIgnoreCase);
+        }
+
+        var signingInfo = loader.LoadSigningInfo(
+            manifest.DirectoryPath,
+            new Dictionary<string, PluginEntryResolution>(StringComparer.Ordinal)
+            {
+                [Path.GetFullPath(manifest.DirectoryPath)] = manifest.ResolveEntry(hostRuntime),
+            });
+        if (PassesSignature(entry.AssemblyPath, manifest, installed, signingInfo, null, out var rejectedVersion))
+            return null;
+
+        return new NativePluginRefusal(
+            manifest.PluginTypeId, manifest.Version, manifest.DirectoryPath,
+            NativePluginRefusals.SignatureRejected,
+            NativePluginRefusals.SignatureRejectedProblem(manifest.PluginTypeId, manifest.Version))
+        {
+            RepeatsOnBoot = rejectedVersion is not null,
+        };
+    }
+
     internal NativeSelection Select(
         IReadOnlyList<string> roots,
         Dictionary<string, string> installedVersionByTypeId,

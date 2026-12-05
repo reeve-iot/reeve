@@ -36,6 +36,12 @@ public sealed class NativeRegistrarRegistrationTests
         services.AddSingleton<Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger>();
         services.AddSingleton(new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots>(new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots());
+        services.AddSingleton(sp => Pools.Pooled.PooledPartsRig.RegistrarOver(
+            new Pools.Pooled.FakeAssemblyPaths(),
+            sp.GetRequiredService<Reeve.Infrastructure.Automations.WorkflowBlockRegistry>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Runtime.PluginRuntimeRecords>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots>()));
         services.AddSingleton<NativeRegistrar>();
         services.AddSingleton<INativePluginTypeRegistrar>(sp => sp.GetRequiredService<NativeRegistrar>());
 

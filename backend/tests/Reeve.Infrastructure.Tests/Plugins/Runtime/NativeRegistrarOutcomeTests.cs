@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -76,7 +77,7 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
     [Fact]
     public async Task A_hot_install_registers_a_pooled_factory_and_its_parts_without_loading_code()
     {
-        var dir = StageFixture("PluginForPool", "PluginForPool.dll", "pool-fixture", adjust: HostsWithoutPermission);
+        var dir = StageFixture("PluginForPool", "PluginForPool.dll", "pool-fixture");
         var uniqueDll = $"PluginForPool.{Guid.NewGuid():N}.dll";
         File.Move(Path.Combine(dir, "PluginForPool.dll"), Path.Combine(dir, uniqueDll));
         var manifestPath = Path.Combine(dir, InstalledPluginManifest.FileName);
@@ -129,6 +130,92 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
 
         outcome.Result.Should().Be(new CallResult.Failed("invalid_declaration", Version) { RepeatsOnBoot = true });
         _registry.IsLoaded(FixtureTypeId).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_hot_install_whose_signature_is_rejected_under_RequireSignature_is_declined_and_repeats_on_boot()
+    {
+        var dir = StageFixture("PluginWithLazyDependency", FixtureDll, FixtureTypeId);
+        var databaseName = "installation-records-" + Guid.NewGuid().ToString("N");
+        var scopes = new ServiceCollection()
+            .AddDbContext<Reeve.Infrastructure.Persistence.ReeveDbContext>(options => options.UseInMemoryDatabase(databaseName))
+            .BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+        await RecordInstallationSignedWrongAsync(scopes, dir);
+
+        var outcome = await Registrar(catalogue: Pools.Pooled.NativeCatalogues.Over(new PluginsOptions { RequireSignature = true }, scopes))
+            .RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
+
+        outcome.Registered.Should().BeFalse();
+        outcome.Result.Should().Be(new CallResult.Failed("signature_rejected", Version) { RepeatsOnBoot = true });
+        _registry.IsLoaded(FixtureTypeId).Should().BeFalse();
+        SingleOccurrence(FixtureTypeId).LatestReason.Should().StartWith("signature_rejected: ");
+    }
+
+    [Fact]
+    public async Task A_hot_install_under_RequireSignature_whose_installation_record_cannot_be_read_is_declined_at_no_version()
+    {
+        var dir = StageFixture("PluginWithLazyDependency", FixtureDll, FixtureTypeId);
+        var noDatabase = new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+
+        var outcome = await Registrar(catalogue: Pools.Pooled.NativeCatalogues.Over(new PluginsOptions { RequireSignature = true }, noDatabase))
+            .RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
+
+        outcome.Result.Should().Be(new CallResult.Failed("signing_info_unavailable", null));
+        _registry.IsLoaded(FixtureTypeId).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_hot_install_with_no_installation_record_registers_under_RequireSignature()
+    {
+        var dir = StageFixture("PluginWithLazyDependency", FixtureDll, FixtureTypeId);
+
+        var outcome = await Registrar(catalogue: Pools.Pooled.NativeCatalogues.Over(new PluginsOptions { RequireSignature = true }))
+            .RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
+
+        outcome.Result.Should().Be(new CallResult.Ok(Version));
+    }
+
+    [Fact]
+    public async Task A_hot_install_whose_entry_dll_is_not_a_managed_assembly_is_declined_and_repeats_on_boot()
+    {
+        var dir = StageFixture("PluginWithLazyDependency", FixtureDll, FixtureTypeId);
+        var garbage = $"Garbage.{Guid.NewGuid():N}.dll";
+        File.WriteAllText(Path.Combine(dir, garbage), "not a managed assembly");
+        var manifestPath = Path.Combine(dir, InstalledPluginManifest.FileName);
+        var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(manifestPath))!.AsObject();
+        manifest["dllAssetName"] = garbage;
+        File.WriteAllText(manifestPath, manifest.ToJsonString());
+
+        var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
+
+        outcome.Registered.Should().BeFalse();
+        outcome.Result.Should().Be(new CallResult.Failed("not_a_managed_assembly", Version) { RepeatsOnBoot = true });
+        _registry.IsLoaded(FixtureTypeId).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_wasm_manifest_is_declined_as_not_native_and_repeats_on_boot()
+    {
+        var dir = NewDir();
+        File.WriteAllText(Path.Combine(dir, "module.wasm"), "\0asm-not-really");
+        File.WriteAllText(Path.Combine(dir, InstalledPluginManifest.FileName), $$"""
+            {
+              "pluginTypeId": "wasm-thing",
+              "version": "{{Version}}",
+              "displayName": "Wasm thing",
+              "loader": "wasm",
+              "moduleAssetName": "module.wasm",
+              "abiVersion": "1.0.0",
+              "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+            """);
+
+        var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
+
+        outcome.Registered.Should().BeFalse();
+        outcome.DeclineReason.Should().Be("not_native");
+        outcome.Result.Should().Be(new CallResult.Failed("not_native", Version) { RepeatsOnBoot = true });
+        _registry.IsLoaded("wasm-thing").Should().BeFalse();
     }
 
     [Fact]
@@ -303,42 +390,6 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
     }
 
     [Fact]
-    public async Task A_first_install_names_no_boot_only_kind_because_the_parts_run_in_the_pool()
-    {
-        var dir = StageFixture("PluginWithLazyDependency", FixtureDll, FixtureTypeId);
-
-        var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
-
-        outcome.Registered.Should().BeTrue();
-        outcome.BootOnlyPartsPending.Should().BeFalse();
-        outcome.PendingBootOnlyPartKinds.Should().Be(BootOnlyPartKinds.None);
-    }
-
-    [Fact]
-    public async Task A_version_whose_boot_only_parts_booted_at_it_has_none_pending()
-    {
-        var dir = StageFixture("PluginWithLazyDependency", FixtureDll, FixtureTypeId);
-        var ledger = new NativeBootLedger();
-        ledger.RecordBootOnlyParts(FixtureTypeId, BootOnlyPartKinds.Registrations, Version);
-
-        var outcome = await Registrar(ledger).RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
-
-        outcome.Registered.Should().BeTrue();
-        outcome.BootOnlyPartsPending.Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task A_version_without_boot_only_parts_over_nothing_booted_has_none_pending()
-    {
-        var dir = StageFixture("PluginWithConfigSchema", SchemaDll, SchemaTypeId);
-
-        var outcome = await Registrar(new NativeBootLedger()).RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
-
-        outcome.Registered.Should().BeTrue();
-        outcome.BootOnlyPartsPending.Should().BeFalse();
-    }
-
-    [Fact]
     public async Task A_first_install_with_discovery_matchers_puts_them_in_the_index_with_nothing_pending()
     {
         var dir = StageFixture("PluginWithDiscoveryMatcher", MatcherDll, MatcherTypeId);
@@ -346,8 +397,6 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
         var outcome = await Registrar(new NativeBootLedger()).RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
 
         outcome.Registered.Should().BeTrue();
-        outcome.BootOnlyPartsPending.Should().BeFalse();
-        outcome.PendingBootOnlyPartKinds.Should().Be(BootOnlyPartKinds.None);
         _registry.MatcherIndex.Match(FixtureCandidate()).Should().Be(MatcherTypeId);
     }
 
@@ -360,7 +409,6 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
         var outcome = await Registrar(new NativeBootLedger()).RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
 
         outcome.Registered.Should().BeTrue();
-        outcome.BootOnlyPartsPending.Should().BeFalse();
         _registry.MatcherIndex.Match(FixtureCandidate()).Should().Be(MatcherTypeId);
         _registry.MatcherIndex.Match(PreviousVersionCandidate()).Should().BeNull();
     }
@@ -374,7 +422,6 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
         var outcome = await Registrar(new NativeBootLedger()).RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
 
         outcome.Registered.Should().BeTrue();
-        outcome.BootOnlyPartsPending.Should().BeFalse();
         _registry.MatcherIndex.HasMatchersFor(SchemaTypeId).Should().BeFalse();
     }
 
@@ -391,62 +438,30 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
         _registry.MatcherIndex.Match(FixtureCandidate()).Should().BeNull();
     }
 
-    [Fact]
-    public async Task A_declined_registration_reports_no_boot_only_parts_pending()
+    private static async Task RecordInstallationSignedWrongAsync(IServiceScopeFactory scopes, string dir)
     {
-        var dir = NewDir();
-        WriteManifest(dir, "instances", "Reeve.Plugins.Dropped.dll", describable: false);
-
-        var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
-
-        outcome.Registered.Should().BeFalse();
-        outcome.BootOnlyPartsPending.Should().BeFalse();
+        var manifest = InstalledPluginManifest.TryRead(dir)!;
+        using var key = NSec.Cryptography.Key.Create(
+            NSec.Cryptography.SignatureAlgorithm.Ed25519,
+            new NSec.Cryptography.KeyCreationParameters { ExportPolicy = NSec.Cryptography.KeyExportPolicies.AllowPlaintextExport });
+        var publicKey = Convert.ToBase64String(key.PublicKey.Export(NSec.Cryptography.KeyBlobFormat.RawPublicKey));
+        var wrongSignature = Convert.ToBase64String(
+            NSec.Cryptography.SignatureAlgorithm.Ed25519.Sign(key, System.Text.Encoding.UTF8.GetBytes("not the hash of the entry assembly")));
+        var installation = new Reeve.Domain.Entities.PluginInstallation(
+            Guid.NewGuid(), manifest.PluginTypeId, Version, Guid.NewGuid(), DateTimeOffset.UnixEpoch);
+        installation.SetSignature(Reeve.Domain.Entities.SignatureStatus.Verified, publicKey);
+        installation.SetArtifactSnapshot(
+            new string('a', 64),
+            $$"""{"pluginTypeId":"{{manifest.PluginTypeId}}","version":"{{Version}}","dllAssetName":"{{manifest.DllAssetName}}","signature":"{{wrongSignature}}"}""");
+        using var scope = scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Persistence.ReeveDbContext>();
+        db.PluginInstallations.Add(installation);
+        await db.SaveChangesAsync();
     }
 
-    [Fact]
-    public async Task Parts_booted_at_the_version_are_not_named()
-    {
-        var dir = StageFixture("PluginWithLazyDependency", FixtureDll, FixtureTypeId);
-        var ledger = new NativeBootLedger();
-        ledger.RecordBootOnlyParts(FixtureTypeId, BootOnlyPartKinds.Registrations, Version);
-
-        var outcome = await Registrar(ledger).RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
-
-        outcome.BootOnlyPartsPending.Should().BeFalse();
-        outcome.PendingBootOnlyPartKinds.Should().Be(BootOnlyPartKinds.None);
-    }
-
-    [Fact]
-    public async Task Every_kind_recorded_at_the_version_after_boot_leaves_nothing_pending()
-    {
-        var dir = StageFixture("PluginWithLazyDependency", FixtureDll, FixtureTypeId);
-        var ledger = new NativeBootLedger();
-        ledger.RecordBootOnlyParts(FixtureTypeId, BootOnlyPartKinds.Registrations, "1.0.0");
-        ledger.RecordPartsLoaded(FixtureTypeId, BootOnlyPartKinds.Triggers, Version);
-        ledger.RecordPartsLoaded(FixtureTypeId, BootOnlyPartKinds.WorkflowBlocks | BootOnlyPartKinds.AlertSubscribers, Version);
-
-        var outcome = await Registrar(ledger).RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
-
-        outcome.BootOnlyPartsPending.Should().BeFalse();
-        outcome.PendingBootOnlyPartKinds.Should().Be(BootOnlyPartKinds.None);
-    }
-
-    [Fact]
-    public async Task A_kind_unloaded_after_boot_that_the_version_no_longer_declares_leaves_nothing_pending()
-    {
-        var dir = StageFixture("PluginWithConfigSchema", SchemaDll, SchemaTypeId);
-        var ledger = new NativeBootLedger();
-        ledger.RecordBootOnlyParts(SchemaTypeId, BootOnlyPartKinds.WorkflowBlocks, "1.0.0");
-
-        ledger.RecordPartsUnloaded(SchemaTypeId, BootOnlyPartKinds.WorkflowBlocks);
-
-        var outcome = await Registrar(ledger).RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
-        outcome.BootOnlyPartsPending.Should().BeFalse();
-    }
-
-    private NativeRegistrar Registrar(NativeBootLedger? ledger = null) =>
+    private NativeRegistrar Registrar(NativeBootLedger? ledger = null, Reeve.Infrastructure.Plugins.Catalogue.NativePluginCatalogue? catalogue = null) =>
         new(
-            Pools.Pooled.NativeCatalogues.Over(new PluginsOptions()), Pools.Pooled.NativeCatalogues.InertFactories(),
+            catalogue ?? Pools.Pooled.NativeCatalogues.Over(new PluginsOptions()), Pools.Pooled.NativeCatalogues.InertFactories(),
             _registry,
             NullLogger<NativeRegistrar>.Instance,
             _targetable,
@@ -509,10 +524,6 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
             [new DiscoveryMatcher(pluginTypeId, "mdns", new Dictionary<string, string> { ["service"] = "_previous._tcp" }, null)])
             .Should().BeTrue();
     }
-
-    private static Reeve.PluginHost.Protocol.Plugins.PluginTypeDescriptor HostsWithoutPermission(
-        Reeve.PluginHost.Protocol.Plugins.PluginTypeDescriptor descriptor) =>
-        descriptor with { Factory = descriptor.Factory! with { RequestedHosts = [] } };
 
     private void WriteManifest(
         string dir, string pluginTypeId, string entryDll, string permissions = "", bool describable = true,

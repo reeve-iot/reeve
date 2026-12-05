@@ -22,7 +22,7 @@ public sealed partial class PoolFixtureFactory : IPluginFactory
     public IReadOnlyList<PluginDiscoveryMatcher> DiscoveryMatchers =>
         [new PluginDiscoveryMatcher("mdns", new Dictionary<string, string> { ["service"] = "_pool-fixture._tcp" })];
 
-    public IReadOnlyList<string> RequestedPermissions => ["devices.read"];
+    public IReadOnlyList<string> RequestedPermissions => ["devices.read", "http.outbound"];
     public IReadOnlyList<string> RequestedDeviceTypes => ["Switch"];
     public IReadOnlyList<string> RequestedHosts => ["example.org"];
 

@@ -71,7 +71,7 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
         new TablePluginInstanceRowStore(scopeFactory);
 
 
-    protected void Install(string version, string fixture, string? pluginTypeId = null, string? describedAs = null, bool keepSensitiveFields = false)
+    protected void Install(string version, string fixture, string? pluginTypeId = null, string? describedAs = null)
     {
         var installDir = Path.Combine(_root, "repo", version);
         Directory.CreateDirectory(installDir);
@@ -79,28 +79,7 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
             File.Copy(dll, Path.Combine(installDir, Path.GetFileName(dll)), overwrite: true);
         DeclaredManifests.Write(
             installDir, Path.Combine(installDir, Path.GetFileName(FixtureDll(fixture))), pluginTypeId ?? TypeId, version,
-            adjust: descriptor => ForTheRig(descriptor, keepSensitiveFields), describedAs: describedAs);
-    }
-
-    private static Reeve.PluginHost.Protocol.Plugins.PluginTypeDescriptor ForTheRig(
-        Reeve.PluginHost.Protocol.Plugins.PluginTypeDescriptor descriptor, bool keepSensitiveFields)
-    {
-        if (descriptor.Factory is not { } factory)
-            return descriptor;
-
-        var hosts = factory.RequestedHosts.Count > 0 && !factory.RequestedPermissions.Contains("http.outbound")
-            ? []
-            : factory.RequestedHosts;
-        return descriptor with
-        {
-            Factory = factory with
-            {
-                RequestedHosts = hosts,
-                ConfigurationSchema = keepSensitiveFields
-                    ? factory.ConfigurationSchema
-                    : factory.ConfigurationSchema.Select(field => field with { Sensitive = false }).ToList(),
-            },
-        };
+            describedAs: describedAs);
     }
 
     private protected InfrastructureDeviceStateFeed StateFeed { get; private set; } = null!;

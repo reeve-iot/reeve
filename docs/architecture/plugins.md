@@ -645,8 +645,7 @@ The build is the informational version, a `+`, and a 16-character hash over the 
 of every project it references, directly or transitively (the plugin SDK, the contracts and the adapter protocol),
 stamped into the protocol assembly as a constant at compile time. When the informational version already has a `+` part,
 the hash follows it after a `.`. A change to a record that crosses the pipes, in any of those projects, gives a
-different build, so a pool and a backend built from different sources refuse each other and a descriptor row stored by
-one is not read by the other. The hash covers source text with line endings normalised, never a path, a time or a
+different build, so a pool and a backend built from different sources refuse each other. The hash covers source text with line endings normalised, never a path, a time or a
 machine name, so the two ends of one build agree; builds made on other machines or operating systems are not promised to
 agree. A peer that reports only the version number is refused. The backend and the pool process load the protocol
 assembly of the same build.
@@ -1252,7 +1251,8 @@ The deadlines that both sides must agree on live in `PoolDeadlines` of the proto
 from there: the 30 s call deadline, the 2 s health deadline, the 20 s scope close wait, the 25 s teardown clock, and the
 lease check's 5 s interval and 5 s deadline with its 2 s margin. The backend's close of a type scope and its dispose of
 an instance have the 30 s call deadline, which covers the 25 s teardown clock. A deadline only one side uses stays
-beside the code that uses it. The payload limits live in `PoolPayloadLimits`: the body of an HTTP endpoint request is at
+beside the code that uses it: the backend's 20 s wait for the local replica of the default pool to come up is
+`PooledPlugin.PoolComesUp`. The payload limits live in `PoolPayloadLimits`: the body of an HTTP endpoint request is at
 most 512 KiB (`MaxEndpointBodyBytes`).
 
 A failed answer carries a code, a message and optionally error data. The sender cuts the code to 128 characters, the
@@ -1385,11 +1385,10 @@ with no factory section; an assembly whose plugin registrations export no factor
 refused `type_not_found`, and the backend refuses to create an instance from a descriptor without a factory section. A
 registration whose constructor, `GetWorkflowBlockFactories()` or `GetTriggerPluginFactories()` throws, and a block
 factory or trigger factory whose getter throws, fail the describe with `factory_failed` naming the class. A describe
-answers for the whole assembly, so one block or trigger that cannot be described fails the start of every pooled type of
-that assembly, as the in-process loader declines the whole plugin for such a block. The in-process loader reads no
-trigger's description: it constructs the trigger registration, and the trigger registry reads the registration's
-factories and their trigger type ids when it is built, with no guard per registration. The backend stores and reads the
-descriptor as one value, so the parts section is described once per assembly hash and type id.
+answers for the whole assembly, so one block or trigger that cannot be described fails that describe. The backend keeps
+no copy of a descriptor and does not call `plugin.describe` when it starts an instance, registers a type or installs a
+plugin: it reads what a plugin declares from the `declared` section of its manifest. A manifest whose declaration has
+no factory section never runs an instance (`no_factory_declared`).
 
 Before it loads the assembly, `plugin.describe` checks that the host has every type the plugin uses of a host-shared
 assembly. It reads the assembly's type references from its metadata, runs no plugin code and resolves each reference to
@@ -1506,12 +1505,13 @@ pins, and checks its compatibility as for any instance. It then asks for the typ
 (`IPooledPluginTypes.FactoryAt`): the factory the registry holds when it is a `PooledPluginFactory` at that path, otherwise
 a factory made from the manifest beside the path, which is how an instance whose install record pins another version than
 the registered one starts. A refusal of the manifest (`declaration_missing`, `invalid_declaration`, `entry_dll_missing`,
-a refused framework) fails the start with its problem text and records the occurrence; the backend never falls back to
-the registry's factory for an installed assembly. A start with no native path runs the registry's factory in place when it
+a refused framework, `no_factory_declared` for a manifest that declares parts only) fails the start with its problem
+text and records the occurrence; it is logged at Error when it is new and below Error when the recovery sweep repeats it.
+The backend never falls back to the registry's factory for an installed assembly. A start with no native path runs the registry's factory in place when it
 is not a `PooledPluginFactory` (a WASM type, or a factory a host registered itself), refuses a `PooledPluginFactory` whose
-assembly is gone with `assembly_missing`, and for a type with no factory at all answers with the latest registration
-occurrence of the type, or "is not loaded" when it has none. Creating the pooled plugin starts the pool part: waiting for
-the local replica of the default pool is bounded by `PoolDeadlines.PoolComesUp` (20 s, read through the factory's
+assembly is gone with `assembly_missing`, and for a type with no factory at all answers with the problem text of the latest
+registration occurrence of the type, or "is not loaded" when it has none. Creating the pooled plugin starts the pool part: waiting for
+the local replica of the default pool is bounded by `PooledPlugin.PoolComesUp` (20 s, read through the factory's
 `TimeProvider`), and a pool that has not come up within it fails the start with the code `pool_not_running`
 (`PluginCallCodes.PoolNotRunning`), which the existing recovery retries. The rest of the start is the same as for a plugin
 in the backend: the identity check, the sensitive fields and configuration, the host services, and the lifecycle-bounded

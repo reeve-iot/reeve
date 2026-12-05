@@ -6,7 +6,7 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Plugins;
 
-public sealed class PluginSensitiveConfigMigrator(
+public class PluginSensitiveConfigMigrator(
     ReeveDbContext db,
     IDataProtectionProvider dataProtectionProvider,
     ILogger<PluginSensitiveConfigMigrator> logger)
@@ -34,7 +34,7 @@ public sealed class PluginSensitiveConfigMigrator(
         }
     }
 
-    public async Task EncryptInstanceAsync(Guid instanceId, string pluginTypeId, IReadOnlyCollection<string> sensitiveFieldNames, CancellationToken ct)
+    public virtual async Task EncryptInstanceAsync(Guid instanceId, string pluginTypeId, IReadOnlyCollection<string> sensitiveFieldNames, CancellationToken ct)
     {
         var sensitive = new HashSet<string>(sensitiveFieldNames, StringComparer.OrdinalIgnoreCase);
         if (sensitive.Count == 0)

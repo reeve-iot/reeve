@@ -26,7 +26,6 @@ public sealed class NativeBlockSwap
         NativeBootLedger ledger,
         PluginRuntimeRecords records,
         ILogger logger,
-        bool pooled = false,
         string? refusal = null,
         IReadOnlyCollection<string>? refused = null,
         bool retiresOwnedBlocks = false)
@@ -42,26 +41,11 @@ public sealed class NativeBlockSwap
         _refusal = refusal;
         _retiresOwnedBlocks = retiresOwnedBlocks;
         _refused = refused ?? [];
-        CriterionFailure = pooled ? null : BlockSwapCriterion.FirstDifference(registry.OwnedBy(pluginTypeId), blocks);
     }
 
     public string PluginTypeId { get; }
 
     public string? Version { get; }
-
-    public string? CriterionFailure { get; }
-
-    internal static NativeBlockSwap? Prepare(
-        string pluginTypeId,
-        string? version,
-        PluginLoader.NativeFactoryLoadResult load,
-        WorkflowBlockRegistry registry,
-        NativeBootLedger ledger,
-        PluginRuntimeRecords records,
-        ILogger logger) =>
-        load.Blocks.Count == 0 && registry.OwnedBy(pluginTypeId).Count == 0
-            ? null
-            : new NativeBlockSwap(pluginTypeId, version, load.Blocks, load.BootOnlyParts, registry, ledger, records, logger);
 
     internal static NativeBlockSwap? PreparePooled(
         string pluginTypeId,
@@ -75,7 +59,7 @@ public sealed class NativeBlockSwap
         ILogger logger) =>
         blocks.Count == 0 && refused.Count == 0 && registry.OwnedBy(pluginTypeId).Count == 0
             ? null
-            : new NativeBlockSwap(pluginTypeId, version, blocks, declared, registry, ledger, records, logger, pooled: true, refused: refused);
+            : new NativeBlockSwap(pluginTypeId, version, blocks, declared, registry, ledger, records, logger, refused: refused);
 
     internal static NativeBlockSwap PooledRefusal(
         string pluginTypeId,
@@ -87,7 +71,7 @@ public sealed class NativeBlockSwap
         PluginRuntimeRecords records,
         ILogger logger,
         bool retiresOwnedBlocks) =>
-        new(pluginTypeId, version, [], declared, registry, ledger, records, logger, pooled: true, refusal: reason, retiresOwnedBlocks: retiresOwnedBlocks);
+        new(pluginTypeId, version, [], declared, registry, ledger, records, logger, refusal: reason, retiresOwnedBlocks: retiresOwnedBlocks);
 
     internal BlockSwapOutcome? Complete(IReadOnlyList<ActivationCall> calls, string? hostFailure, RegistryCommit commit)
     {
@@ -99,8 +83,6 @@ public sealed class NativeBlockSwap
             return Record(BlockSwapOutcome.NotSwapped(Version, refusal));
         }
 
-        if (CriterionFailure is { } changed)
-            return Record(BlockSwapOutcome.AfterRestart(Version, changed));
         if (ActivationShortfall.Of(calls, hostFailure, Version) is { } shortfall)
             return Record(BlockSwapOutcome.NotSwapped(Version, shortfall));
 

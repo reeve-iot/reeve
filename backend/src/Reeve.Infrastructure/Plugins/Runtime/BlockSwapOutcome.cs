@@ -1,6 +1,3 @@
-using ReeveWorkflow.Abstractions;
-using ReeveWorkflow.Core.Compilation;
-
 namespace Reeve.Infrastructure.Plugins.Runtime;
 
 public enum PartSwapResult
@@ -43,30 +40,4 @@ public sealed record BlockSwapOutcome(string? Version, PartSwapResult Result, st
         PartSwapResult.AfterRestart => $"blocks after restart: {Reason}",
         _ => $"blocks not swapped: {Reason}",
     };
-}
-
-public static class BlockSwapCriterion
-{
-    private static readonly CompilationOptions ShapeOptions = new();
-
-    public static string? FirstDifference(
-        IEnumerable<IWorkflowBlockFactory> registered, IEnumerable<IWorkflowBlockFactory> offered)
-    {
-        var offeredShapes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var factory in offered)
-            offeredShapes[factory.BlockTypeId] = ShapeKey(factory);
-
-        foreach (var factory in registered.OrderBy(f => f.BlockTypeId, StringComparer.OrdinalIgnoreCase))
-        {
-            if (!offeredShapes.TryGetValue(factory.BlockTypeId, out var offeredShape))
-                return $"block `{factory.BlockTypeId}` is no longer exported";
-            if (!string.Equals(offeredShape, ShapeKey(factory), StringComparison.Ordinal))
-                return $"block `{factory.BlockTypeId}` changed shape";
-        }
-
-        return null;
-    }
-
-    private static string ShapeKey(IWorkflowBlockFactory factory) =>
-        DependencyFingerprint.Compute([BlockShape.From(factory)], ShapeOptions, NodePortEnvironment.Empty);
 }

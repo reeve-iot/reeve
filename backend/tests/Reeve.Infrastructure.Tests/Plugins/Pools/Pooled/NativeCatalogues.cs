@@ -19,9 +19,10 @@ internal static class NativeCatalogues
             replicas, new Reeve.Infrastructure.Plugins.Pools.PoolCalls(() => replicas), new PooledBindings(), TimeProvider.System);
     }
 
-    public static NativePluginCatalogue Over(PluginsOptions options)
+    public static NativePluginCatalogue Over(PluginsOptions options) => Over(options, EmptyInstallRecords.Scopes());
+
+    public static NativePluginCatalogue Over(PluginsOptions options, Microsoft.Extensions.DependencyInjection.IServiceScopeFactory scopes)
     {
-        var scopes = EmptyInstallRecords.Scopes();
         var loader = new PluginLoader(
             NullLogger<PluginLoader>.Instance, scopes, Options.Create(options), Options.Create(new PluginOAuthOptions()),
             TestTypeRegistry.Create(), HostRuntimeVersion.Current, new DatabaseTrustedKeysSource(scopes));
