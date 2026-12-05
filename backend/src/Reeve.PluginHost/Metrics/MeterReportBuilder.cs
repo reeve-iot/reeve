@@ -133,7 +133,7 @@ internal sealed class MeterReportBuilder
 
     public void Record(InstrumentState state, double value, ReadOnlySpan<KeyValuePair<string, object?>> tags)
     {
-        if (!double.IsFinite(value))
+        if (!double.IsFinite(value) || (state.Wire.Integral && Math.Abs(value) > MetricsWireLimits.MaxExactInteger))
         {
             CountDropped(1);
             return;
@@ -254,7 +254,14 @@ internal sealed class MeterReportBuilder
         var lookup = totals.GetAlternateLookup<MeterTagProbe>();
         if (lookup.TryGetValue(tags, out var current))
         {
-            lookup[tags] = current + value;
+            var sum = current + value;
+            if (state.Wire.Integral && (Math.Abs(sum) > MetricsWireLimits.MaxExactInteger || sum - current != value))
+            {
+                CountDropped(1);
+                return;
+            }
+
+            lookup[tags] = sum;
         }
         else
         {
@@ -394,6 +401,16 @@ internal sealed class MeterReportBuilder
         if (boundaries is not null && (boundaries.Length > MetricsWireLimits.MaxBucketBoundaries || boundaries.Any(boundary => !double.IsFinite(boundary))))
         {
             return $"it has more than {MetricsWireLimits.MaxBucketBoundaries} bucket boundaries or a boundary that is not a finite number";
+        }
+
+        if (boundaries is not null && boundaries.Zip(boundaries.Skip(1)).Any(pair => pair.Second <= pair.First))
+        {
+            return "its bucket boundaries are not strictly ascending as numbers of double precision";
+        }
+
+        if (instrument is Histogram<long> { Advice.HistogramBucketBoundaries: { } wide } && wide.Any(boundary => boundary > MetricsWireLimits.MaxExactInteger || boundary < -MetricsWireLimits.MaxExactInteger))
+        {
+            return $"it has a bucket boundary beyond ±{MetricsWireLimits.MaxExactInteger} (2^53), the limit of an integral instrument";
         }
 
         return null;
@@ -653,7 +670,15 @@ internal sealed class MeterFlush
         }
     }
 
-    public void Failed(PendingReport report) => builder.CountDropped(report.Wire.Dropped + report.Lost);
+    public void Failed(PendingReport report)
+    {
+        foreach (var (state, hasSamples) in report.Observed)
+        {
+            state.BackendHoldsSamples |= hasSamples;
+        }
+
+        builder.CountDropped(report.Wire.Dropped + report.Lost);
+    }
 
     private bool Fill(ReportAssembly assembly, FlushItem item)
     {

@@ -40,7 +40,7 @@ internal sealed partial class PluginMeterForwarder : IAsyncDisposable
         Listen<byte>(created);
         Listen<short>(created);
         Listen<int>(created);
-        Listen<long>(created);
+        ListenLong(created);
         Listen<float>(created);
         Listen<double>(created);
         Listen<decimal>(created);
@@ -62,6 +62,22 @@ internal sealed partial class PluginMeterForwarder : IAsyncDisposable
             stopping.Dispose();
         }
     }
+
+    private void ListenLong(MeterListener target) =>
+        target.SetMeasurementEventCallback<long>((_, measurement, tags, state) =>
+        {
+            if (measurement > MetricsWireLimits.MaxExactInteger || measurement < -MetricsWireLimits.MaxExactInteger)
+            {
+                if (state is InstrumentState)
+                {
+                    builder.CountDropped(1);
+                }
+
+                return;
+            }
+
+            Measure(state, measurement, tags);
+        });
 
     private void Listen<T>(MeterListener target)
         where T : struct, INumber<T> =>

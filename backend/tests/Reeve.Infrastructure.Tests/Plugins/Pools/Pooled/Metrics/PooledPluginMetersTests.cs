@@ -224,6 +224,51 @@ public sealed class PooledPluginMetersTests
     }
 
     [Fact]
+    public async Task A_completed_observable_instrument_reports_nothing_while_its_meter_lives_on()
+    {
+        await using var rig = new Rig();
+        using var recorder = rig.Record();
+        await rig.ReportAsync(new MetricsReport(
+            [new MetricMeter(1, MeterName, null, [])],
+            [Of(1, MetricInstrumentKind.ObservableGauge, false, "first"), Of(2, MetricInstrumentKind.ObservableGauge, false, "second")],
+            [],
+            [new MetricObservation(1, [new MetricSample([], 1)]), new MetricObservation(2, [new MetricSample([], 2)])],
+            [],
+            0));
+        recorder.Poll();
+        recorder.TakeMeasurements().Select(measurement => measurement.Instrument).Should().BeEquivalentTo(["first", "second"]);
+
+        await rig.ReportAsync(new MetricsReport([], [], [], [], [1], 0));
+        recorder.Poll();
+
+        recorder.TakeMeasurements().Select(measurement => (measurement.Instrument, measurement.Value)).Should().Equal(("second", 2d));
+        rig.Mirror.MeterCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_report_that_changes_a_held_meter_and_declares_new_ones_creates_nothing()
+    {
+        await using var rig = new Rig();
+        using var recorder = rig.Record();
+        await rig.ReportAsync(new MetricsReport([new MetricMeter(1, MeterName, "1", [])], [Counter(1, 1)], [], [], [], 0));
+        var published = recorder.Published.Count;
+
+        var changed = () => rig.Mirror.Apply(new MetricsReport(
+            [new MetricMeter(1, MeterName, "2", []), new MetricMeter(2, MeterName, null, [])],
+            [Counter(2, 2)],
+            [new MetricPoint(1, [], 1)],
+            [],
+            [],
+            0));
+
+        changed.Should().Throw<PoolCallException>().Which.Code.Should().Be(PoolCallCodes.MalformedRequest);
+        recorder.Published.Should().HaveCount(published);
+        recorder.Measurements.Should().BeEmpty();
+        rig.Mirror.MeterCount.Should().Be(1);
+        rig.Mirror.InstrumentCount.Should().Be(1);
+    }
+
+    [Fact]
     public async Task A_point_and_the_completion_of_its_instrument_in_one_report_record_the_point()
     {
         await using var rig = new Rig();
@@ -467,6 +512,9 @@ public sealed class PooledPluginMetersTests
     private static MetricInstrument Of(int id, MetricInstrumentKind kind, bool integral, string name) =>
         new(id, 1, name, kind, integral, null, null, [], null);
 
+    private static MetricInstrument Spread(bool integral, params double[] boundaries) =>
+        Of(2, MetricInstrumentKind.Histogram, integral, "spread") with { BucketBoundaries = boundaries };
+
     private static MetricsReport Observing(params MetricSample[] samples) =>
         new([], [], [], [new MetricObservation(1, samples)], [], 0);
 
@@ -520,6 +568,18 @@ public sealed class PooledPluginMetersTests
             ["a tag value that is an object"] = Valid(meters: [new MetricMeter(2, MeterName, null, [ObjectTag("k")])]),
             ["a sample tag value that is an array"] = Valid(instruments: [observable], observations: [new MetricObservation(2, [new MetricSample([ArrayTag("k")], 1)])]),
             ["a boundary list over its limit"] = Valid(instruments: [Of(2, MetricInstrumentKind.Histogram, false, "spread") with { BucketBoundaries = [.. Enumerable.Range(1, MetricsWireLimits.MaxBucketBoundaries + 1).Select(index => (double)index)] }]),
+            ["a boundary that is not a number"] = Valid(instruments: [Spread(false, 1, double.NaN)]),
+            ["a boundary that is infinite"] = Valid(instruments: [Spread(false, 1, double.PositiveInfinity)]),
+            ["boundaries that descend"] = Valid(instruments: [Spread(false, 5, 1)]),
+            ["boundaries that repeat"] = Valid(instruments: [Spread(false, 1, 1)]),
+            ["a fractional boundary of an integral instrument"] = Valid(instruments: [Spread(true, 1, 2.5)]),
+            ["a boundary beyond 2^53 on an integral instrument"] = Valid(instruments: [Spread(true, 1, 9007199254740994d)]),
+            ["an instrument tag key over its limit"] = Valid(instruments: [Counter(2, 1) with { Tags = [Tag(Long(MetricsWireLimits.MaxTagKeyLength + 1), "v")] }]),
+            ["an instrument identifier that is negative"] = Valid(instruments: [Counter(-1, 1)]),
+            ["a completion identifier that is negative"] = Valid(completed: [-1]),
+            ["a meter version over its limit"] = Valid(meters: [new MetricMeter(2, MeterName, Long(MetricsWireLimits.MaxNameLength + 1), [])]),
+            ["a fractional sample on an integral instrument"] = Valid(instruments: [Of(2, MetricInstrumentKind.ObservableGauge, true, "whole")], observations: [new MetricObservation(2, [new MetricSample([], 1.5)])]),
+            ["an observation over the series limit"] = Valid(instruments: [observable], observations: [new MetricObservation(2, [.. Enumerable.Range(0, MetricsWireLimits.MaxSeriesPerInstrument + 1).Select(index => new MetricSample([], index))])]),
             ["a point value that is not a number"] = Valid(points: [new MetricPoint(1, [], double.NaN)]),
             ["a point value that is infinite"] = Valid(points: [new MetricPoint(1, [], double.PositiveInfinity)]),
             ["a sample value that is not a number"] = Valid(instruments: [observable], observations: [new MetricObservation(2, [new MetricSample([], double.NaN)])]),

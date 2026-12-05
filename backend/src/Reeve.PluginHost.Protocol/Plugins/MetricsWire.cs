@@ -23,6 +23,7 @@ public static class MetricsWireLimits
     public const int MaxSeriesPerInstrument = 2000;
     public const int MaxHistogramValues = 8192;
     public const int MaxReportBytes = 768 * 1024;
+    public const long MaxExactInteger = 9007199254740992;
     public static readonly TimeSpan FlushInterval = TimeSpan.FromSeconds(5);
 }
 

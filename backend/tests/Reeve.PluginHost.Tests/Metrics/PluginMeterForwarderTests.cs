@@ -464,6 +464,101 @@ public sealed class PluginMeterForwarderTests
             && entry.Message.Contains(MetricsWireLimits.MaxNameLength.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task An_integral_histogram_with_a_boundary_beyond_2_to_the_53_is_not_collected_and_a_warning_names_it()
+    {
+        await using var rig = new Rig();
+        var meter = rig.Meter();
+
+        var beyond = meter.CreateHistogram<long>("wide", advice: new InstrumentAdvice<long> { HistogramBucketBoundaries = [1, MetricsWireLimits.MaxExactInteger + 1] });
+        var within = meter.CreateHistogram<long>("narrow", advice: new InstrumentAdvice<long> { HistogramBucketBoundaries = [1, MetricsWireLimits.MaxExactInteger] });
+
+        beyond.Enabled.Should().BeFalse();
+        within.Enabled.Should().BeTrue();
+        await rig.Logs.WaitForAsync(entry => entry.Level == LogLevel.Warning
+            && entry.Message.Contains("wide", StringComparison.Ordinal)
+            && entry.Message.Contains(meter.Name, StringComparison.Ordinal)
+            && entry.Message.Contains(MetricsWireLimits.MaxExactInteger.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_histogram_whose_boundaries_meet_when_converted_to_double_is_not_collected_and_a_warning_names_it()
+    {
+        await using var rig = new Rig();
+        var meter = rig.Meter();
+
+        var close = meter.CreateHistogram<decimal>("close", advice: new InstrumentAdvice<decimal> { HistogramBucketBoundaries = [1.00000000000000000001m, 1.00000000000000000002m] });
+
+        close.Enabled.Should().BeFalse();
+        await rig.Logs.WaitForAsync(entry => entry.Level == LogLevel.Warning
+            && entry.Message.Contains("close", StringComparison.Ordinal)
+            && entry.Message.Contains(meter.Name, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_integral_value_beyond_2_to_the_53_is_dropped_and_counted()
+    {
+        await using var rig = new Rig();
+        var meter = rig.Meter();
+        var counter = meter.CreateCounter<long>("c");
+        var gauge = meter.CreateGauge<long>("g");
+
+        counter.Add(MetricsWireLimits.MaxExactInteger + 1);
+        counter.Add(3);
+        gauge.Record(-MetricsWireLimits.MaxExactInteger - 1);
+        gauge.Record(7);
+        var report = await rig.TickAsync();
+
+        report.Of(meter).Points.Select(point => point.Value).Should().BeEquivalentTo([3d, 7d]);
+        report.Dropped.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_sum_that_a_measurement_would_push_beyond_2_to_the_53_drops_that_measurement(bool negative)
+    {
+        await using var rig = new Rig();
+        var meter = rig.Meter();
+        var sign = negative ? -1 : 1;
+        var counter = meter.CreateUpDownCounter<long>("c");
+        var fractional = meter.CreateUpDownCounter<double>("f");
+
+        counter.Add(sign * (MetricsWireLimits.MaxExactInteger - 1));
+        counter.Add(sign * 2);
+        counter.Add(sign * 1);
+        fractional.Add(sign * 9e15);
+        fractional.Add(sign * 9e15);
+        var report = await rig.TickAsync();
+
+        var points = report.Of(meter).Points;
+        points.Should().Contain(point => point.Value == sign * MetricsWireLimits.MaxExactInteger);
+        points.Should().Contain(point => point.Value == sign * 1.8e16);
+        points.Should().HaveCount(2);
+        report.Dropped.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task An_observable_gauge_whose_first_report_failed_after_the_deadline_is_cleared_when_it_goes_quiet()
+    {
+        await using var rig = new Rig();
+        var calls = 0;
+        rig.Caller.Script(
+            MetricsTargets.Report,
+            _ => Interlocked.Increment(ref calls) == 1 ? throw new PoolCallException(PoolCallCodes.DeadlineExceeded, "late") : new PoolEmpty());
+        var meter = rig.Meter();
+        IEnumerable<Measurement<int>> samples = [new Measurement<int>(4, new KeyValuePair<string, object?>("room", "a"))];
+        var gauge = meter.CreateObservableGauge("level", () => Volatile.Read(ref samples));
+
+        var first = (await rig.TickAsync()).Of(meter);
+        Volatile.Write(ref samples, []);
+        var second = rig.Part(await rig.TickAsync(2), meter);
+
+        first.Observations.Single().Samples.Should().ContainSingle();
+        second.Observations.Single().Samples.Should().BeEmpty();
+        GC.KeepAlive(gauge);
+    }
+
     [Theory]
     [InlineData("tags")]
     [InlineData("key")]

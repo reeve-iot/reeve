@@ -8,7 +8,7 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled.Metrics;
 
 internal sealed class MirroredMeters : IDisposable
 {
-    private const double MaxExactInteger = 9007199254740992d;
+    private const double MaxExactInteger = MetricsWireLimits.MaxExactInteger;
 
     private readonly Lock gate = new();
     private readonly Dictionary<int, MirroredMeter> meters = [];
@@ -231,7 +231,34 @@ internal sealed class MirroredMeters : IDisposable
             throw Refused($"An instrument holds more than {MetricsWireLimits.MaxBucketBoundaries} bucket boundaries.");
         }
 
+        CheckBoundaries(instrument);
         DecodeTags(instrument.Tags);
+    }
+
+    private static void CheckBoundaries(MetricInstrument instrument)
+    {
+        if (instrument.BucketBoundaries is not { } boundaries)
+        {
+            return;
+        }
+
+        for (var index = 0; index < boundaries.Count; index++)
+        {
+            if (!double.IsFinite(boundaries[index]))
+            {
+                throw Refused("A bucket boundary is not a finite number.");
+            }
+
+            if (index > 0 && boundaries[index] <= boundaries[index - 1])
+            {
+                throw Refused("The bucket boundaries are not strictly ascending.");
+            }
+
+            if (instrument.Integral && (Math.Truncate(boundaries[index]) != boundaries[index] || Math.Abs(boundaries[index]) > MaxExactInteger))
+            {
+                throw Refused("A bucket boundary of an integral instrument is not a whole number within 2^53.");
+            }
+        }
     }
 
     private ReportPlan Validate(MetricsReport report)
@@ -318,6 +345,11 @@ internal sealed class MirroredMeters : IDisposable
             if (!IsObservable(instrument.Kind))
             {
                 throw Refused("An observation names a synchronous instrument.");
+            }
+
+            if (observation.Samples.Count > MetricsWireLimits.MaxSeriesPerInstrument)
+            {
+                throw Refused($"An observation holds more than {MetricsWireLimits.MaxSeriesPerInstrument} samples.");
             }
 
             var samples = new List<PlannedPoint>(observation.Samples.Count);
