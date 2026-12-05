@@ -976,7 +976,7 @@ tell where the plugin ran. What differs:
   exporter up to five seconds after the plugin records it. A counter or up-down counter is summed per tag set over that
   time, a gauge keeps its last value per tag set, and a histogram sends every value it recorded.
 - **Observable instruments.** The pool calls every callback of every plugin meter once every five seconds, one after the
-  other on one thread of the pool, the metrics loop. A callback that does not return holds back every plugin meter of
+  other on the pool's metrics loop. A callback that does not return holds back every plugin meter of
   that pool, so it must return quickly and must not throw; a callback that throws is logged and its measurements of that
   round are missing.
 - **Disposal.** Dispose the meter when your instance is disposed. An undisposed meter keeps its instruments and series
@@ -985,15 +985,21 @@ tell where the plugin ran. What differs:
 - **Tag values.** A tag value is sent as a string, a boolean, a whole number or a number, and `null` stays `null`. A
   value of any other type is told apart from the others by its own `Equals` and is sent as its text in the invariant
   culture, so give such a type value equality. Strings, numbers, booleans, enums, `Guid`, `Uri` and records behave as
-  you expect.
+  you expect. A `float` or `double` that is not finite is sent as the text `NaN`, `Infinity` or `-Infinity`.
 - **Limits.** A pool collects at most 256 meters and 1024 instruments of the namespace. A meter or instrument name is at
   most 255 characters, a unit 63, a description 1024; a tag set holds at most 32 tags, a key at most 128 characters and
   a text value at most 256; a histogram advises at most 64 bucket boundaries with finite values. Per instrument and
   five-second round, at most 2000 distinct tag sets are kept and at most 8192 histogram values. A text that is not
-  well-formed Unicode is refused. What is over a limit is left out, never cut: an instrument over a limit is not
-  collected, and the pool logs a warning that names it and the limit; a measurement over a limit is counted, and the
-  backend logs a warning with the count of the measurements the pool dropped (`The pool dropped <n> plugin measurements
-  before they reached the backend.`).
+  well-formed Unicode is refused. An instrument of a whole-number type (`byte`, `short`, `int`, `long`) is exact only
+  up to 2^53 (9007199254740992): a value beyond ±2^53, and a counter or up-down counter sum that would go beyond it, is
+  dropped and counted, and a whole-number histogram that advises a bucket boundary beyond ±2^53 is not collected. A
+  histogram whose bucket boundaries are not strictly ascending, as numbers of double precision, is not collected
+  either. What is over a limit is left out, never cut: an instrument over a limit is not collected, and the pool logs
+  a warning that names it and the reason; a measurement over a limit is counted, and the backend logs a warning with
+  the count of the measurements the pool dropped (`The pool dropped <n> plugin measurements before they reached the
+  backend.`). The pool's own warnings reach the backend's log as lines of the pool's output at Information, each
+  prefixed `Pool default:`, so an installation that keeps Warning and above sees only the backend's warning; see
+  [the troubleshooting entry for a pool's output](../operations/troubleshooting.md#plugins).
 - **Your own copy of the framework assembly.** The pool hears the instruments of the framework's
   `System.Diagnostics.DiagnosticSource`. A plugin that ships its own copy of that assembly creates instruments the pool
   does not hear, so they are not collected; do not ship it.

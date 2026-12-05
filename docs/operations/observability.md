@@ -261,12 +261,22 @@ where the plugin ran, and a value reaches the exporters up to five seconds after
   [plugin authoring](../development/plugin-authoring.md#user-interface-diagnostics-and-telemetry)). What is over a
   limit is left out, never cut.
 - **The warning `The pool dropped <n> plugin measurements before they reached the backend.`** means the pool left out or
-  lost n measurements since its last report: a measurement over a limit, or a report the backend did not receive or
-  refused. The pool process logs the cause beside it: `The instrument <name> of the meter <meter> is not collected:
-  <reason>.` names an instrument it refuses, `A metrics report was not delivered: <code>. Its measurements are counted
-  as dropped.` a lost report, and `<n> observable instrument callbacks failed during the flush` a callback that threw.
-  `The plugin metrics loop failed and reports no more measurements.` at Error means the pool reports nothing more until
-  it restarts.
+  lost n measurements since its last report: a measurement over a limit (a whole-number value beyond 2^53 included),
+  or a report the backend did not receive or refused.
+- **The pool's own warnings.** The pool process writes them to its output, and the backend logs each line of that
+  output at Information as `Pool default: <line>`, with the pool's level and category in the line. An installation that
+  keeps Warning and above sees none of them, only the backend's warning above; to read the cause, keep Information for
+  the pool supervisor (see [troubleshooting plugins](troubleshooting.md#plugins)). The lines are:
+  - `The instrument <name> of the meter <meter> is not collected: <reason>.` names an instrument the pool refuses.
+  - `An instrument of a plugin meter could not be handled and is not collected.` an instrument that failed while the
+    pool took it up.
+  - `A metrics report was not delivered: <code>. Its measurements are counted as dropped.` a report the backend
+    answered with a failure, and `A metrics report was not delivered because of an unexpected error. Its measurements
+    are counted as dropped.` one that failed otherwise.
+  - `<n> observable instrument callbacks failed during the flush; the other callbacks are reported.` a callback that
+    threw.
+  - `The plugin metrics loop failed and reports no more measurements.` (Error) means the pool reports nothing more
+    until it restarts.
 
 ### Conventions
 
