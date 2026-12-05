@@ -42,8 +42,8 @@ To check before starting, compare the running version (`/version`, or the Cluste
   ([troubleshooting](troubleshooting.md#a-native-plugin-type-the-backend-refuses)). A plugin that has no such release
   yet does not hold the upgrade back: it stays installed, its instances faulted, until you update it. An auto-update
   that follows patch releases takes no release of a higher minor, so a plugin whose declared release raises the
-  minor is updated by hand. [The changelog](../../CHANGELOG.md) holds a query, in its upgrade notes for 1.3.0, that lists the native plugins
-  an installation holds without a declaration.
+  minor is updated by hand. [The changelog](../../CHANGELOG.md) holds a query, in its upgrade notes for 1.3.0, that
+  lists the native plugins an installation holds without a declaration.
 - Check that the fleet is healthy: every replica `active` on the Cluster tab and no `cluster.start_refused` alert.
 - Confirm someone holds `workloads.approve`, so a workload that asks for consent can be approved.
 - Read the changelog of every release in between, for a prerequisite or a behaviour that differs while the builds are mixed.
