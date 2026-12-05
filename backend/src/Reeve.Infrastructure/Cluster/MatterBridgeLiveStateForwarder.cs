@@ -414,7 +414,7 @@ public sealed class MatterBridgeLiveStateForwarder : IHostedService, IAsyncDispo
         var services = await hostServicesFactory.CreateAsync(new PluginHostServicesContext(
             PluginHostServicesFlow.ConfigFlow,
             MatterBridgeWellKnownIds.MatterBridge,
-            false,
+            IdIsPluginInstance: false,
             PluginGrant.BundledRepositoryId,
             MatterBridgeWellKnownIds.AdapterType,
             ReadPermissions,

@@ -251,7 +251,7 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
     {
         var gate = new PluginEgressGate(
             new PluginConnectPolicy(PluginEgressScope.FromGrant(PluginHostScope.FromTokens(hosts)), LanOnlyThroughOwnerAddresses: false),
-            "pool-fixture", _instanceId, true, container.Logs.CreateLogger("gate"), new OpenEgressAlerts(), blocked, 1024 * 1024);
+            "pool-fixture", _instanceId, _instanceId, container.Logs.CreateLogger("gate"), new OpenEgressAlerts(), blocked, 1024 * 1024);
         host.Host.TryGet<PluginEgressGate>().Returns(gate);
         host.Host.Has<IHttpEgress>().Returns(true);
     }

@@ -133,7 +133,7 @@ public sealed class ConfigFlowOrchestrator(
     }
 
     private async Task<IPluginHostServices> CreateActionFlowHostServicesAsync(
-        string flowId, Guid instanceId, string pluginTypeId, CancellationToken ct)
+        string flowId, Guid? instanceId, string pluginTypeId, CancellationToken ct)
     {
         var flowLogger = loggerFactory.CreateLogger($"ActionFlow.Plugin.{flowId}");
         var systemUserId = await systemUserResolver.GetSystemUserIdAsync(ct).ConfigureAwait(false);
@@ -142,8 +142,8 @@ public sealed class ConfigFlowOrchestrator(
         return await hostServicesFactory.CreateAsync(
             new PluginHostServicesContext(
                 PluginHostServicesFlow.Repair,
-                InstanceId: instanceId,
-                IdIsPluginInstance: true,
+                InstanceId: instanceId ?? Guid.Empty,
+                IdIsPluginInstance: instanceId.HasValue,
                 RepositoryId: repositoryId,
                 PluginTypeId: pluginTypeId,
                 Requested: requested,
@@ -393,7 +393,7 @@ public sealed class ConfigFlowOrchestrator(
         IReadOnlyDictionary<string, object?> answers,
         CancellationToken ct)
     {
-        var instanceId = state.ActionFlowInstanceId ?? Guid.Empty;
+        var instanceId = state.ActionFlowInstanceId;
         var actionId = state.ActionId ?? string.Empty;
 
         var sensitiveFieldsForStep = SensitiveFieldsForSubmit(state, stepId);
@@ -417,7 +417,7 @@ public sealed class ConfigFlowOrchestrator(
         {
             FlowId = flowId,
             UserId = userId,
-            PluginInstanceId = instanceId,
+            PluginInstanceId = instanceId ?? Guid.Empty,
             ActionId = actionId,
             PriorStepAnswers = decryptedPriorAnswers,
             HostServices = hostSvcs,

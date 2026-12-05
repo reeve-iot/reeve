@@ -37,7 +37,7 @@ public sealed class PluginEgressGateTests
         var logger = new RecordingLogger();
         var instanceId = Guid.NewGuid();
         var policy = new PluginConnectPolicy(PluginEgressScope.FromGrant(PluginHostScope.FromTokens(granted)), LanOnlyThroughOwnerAddresses: false);
-        return new Rig(new PluginEgressGate(policy, PluginType, instanceId, subjectIsPluginInstance, logger, alerts, recorded, 1024), recorded, alerts, logger, instanceId);
+        return new Rig(new PluginEgressGate(policy, PluginType, instanceId, subjectIsPluginInstance ? instanceId : null, logger, alerts, recorded, 1024), recorded, alerts, logger, instanceId);
     }
 
     [Fact]
@@ -131,8 +131,8 @@ public sealed class PluginEgressGateTests
     {
         var rig = NewRig(false, "*.example.test");
         var policy = new PluginConnectPolicy(PluginEgressScope.FromGrant(PluginHostScope.FromTokens(["*.example.test"])), LanOnlyThroughOwnerAddresses: false);
-        var otherType = new PluginEgressGate(policy, "other.type", Guid.NewGuid(), false, rig.Logger, rig.Alerts, rig.Recorded, 1024);
-        var instance = new PluginEgressGate(policy, PluginType, Guid.NewGuid(), true, rig.Logger, rig.Alerts, rig.Recorded, 1024);
+        var otherType = new PluginEgressGate(policy, "other.type", Guid.NewGuid(), null, rig.Logger, rig.Alerts, rig.Recorded, 1024);
+        var instance = new PluginEgressGate(policy, PluginType, Guid.NewGuid(), Guid.NewGuid(), rig.Logger, rig.Alerts, rig.Recorded, 1024);
         rig.Gate.HostRefused("a.example.test", 443);
         var denied = EgressAlertFingerprint.TryCreate(rig.Recorded.Signals.Single())!;
         rig.Alerts.MarkOpen(denied);

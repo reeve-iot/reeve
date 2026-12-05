@@ -47,7 +47,7 @@ public sealed class PooledScopesTests
     private static PluginEgressGate NewGate(Guid subjectId) =>
         new(
             new PluginConnectPolicy(PluginEgressScope.FromGrant(PluginHostScope.FromTokens(["*.example.test"])), LanOnlyThroughOwnerAddresses: false),
-            ScopeRig.TypeId, subjectId, false, NullLogger.Instance, new OpenEgressAlerts(), null, 4096);
+            ScopeRig.TypeId, subjectId, null, NullLogger.Instance, new OpenEgressAlerts(), null, 4096);
 
     [Fact]
     public async Task Opening_a_scope_binds_before_the_open_call_and_unbinds_when_it_fails()

@@ -29,7 +29,10 @@ public sealed record PluginHostServicesContext(
     IPluginIssueRegistry? IssueRegistry = null,
     Reeve.Cluster.IGeneration? BuiltOn = null,
     IReadOnlyDictionary<string, string>? Config = null,
-    IReadOnlyCollection<PluginConfigField>? ConfigSchema = null);
+    IReadOnlyCollection<PluginConfigField>? ConfigSchema = null)
+{
+    public Guid? PluginInstanceId => IdIsPluginInstance ? InstanceId : null;
+}
 
 public interface IPluginGrantStore
 {

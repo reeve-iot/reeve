@@ -94,15 +94,15 @@ internal sealed class DefaultSubFacadeWiring(
                             trustedCertificates: pins, tlsSubsystem: tlsSubsystem);
                     var egressLogger = loggerFactory.CreateLogger($"Plugin.{context.PluginTypeId}.{context.InstanceId:N}");
                     var sink = new PluginHttpCallSink(
-                        egressLogger, openEgressAlerts, context.PluginTypeId,
-                        context.IdIsPluginInstance ? context.InstanceId : null, _blockedEgress.Value);
+                        egressLogger, openEgressAlerts, context.PluginTypeId, context.PluginInstanceId,
+                        _blockedEgress.Value);
                     bag[typeof(IHttpEgress)] = new PooledHttpEgress(
                         egress, context.PluginTypeId, egressLogger, sink, guardedInner, PinnedHandler,
                         egressOptions.Value.MaxResponseContentBufferBytes);
                     bag.Own(guardedInner);
                     bag[typeof(PluginEgressGate)] = new PluginEgressGate(
-                        connectPolicy, context.PluginTypeId, context.InstanceId, context.IdIsPluginInstance, egressLogger, openEgressAlerts,
-                        _blockedEgress.Value, egressOptions.Value.MaxResponseContentBufferBytes);
+                        connectPolicy, context.PluginTypeId, context.InstanceId, context.PluginInstanceId, egressLogger,
+                        openEgressAlerts, _blockedEgress.Value, egressOptions.Value.MaxResponseContentBufferBytes);
                     break;
                 }
                 case PluginPermissions.Cache:
