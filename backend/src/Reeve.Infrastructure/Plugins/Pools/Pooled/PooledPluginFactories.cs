@@ -1,0 +1,41 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Reeve.Infrastructure.Plugins.Catalogue;
+using Reeve.Infrastructure.Plugins.Pools.Egress;
+using Reeve.PluginHost.Protocol.Plugins;
+
+namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
+
+internal sealed class PooledPluginFactories(
+    PluginAssemblyHashes hashes,
+    IPoolReplicas replicas,
+    PoolCalls calls,
+    PooledBindings bindings,
+    TimeProvider timeProvider,
+    PoolEgressAccess egress,
+    ILoggerFactory loggerFactory,
+    IOptions<PluginsOptions> pluginsOptions,
+    PooledCallBudgets budgets,
+    PooledHandles handles)
+{
+    public PooledPluginFactory Create(NativePluginEntry entry) =>
+        Create(entry.PluginTypeId, entry.Version, entry.AssemblyPath, entry.Declared);
+
+    public PooledPluginFactory Create(string pluginTypeId, string? version, string assemblyPath, PluginDeclaration declared) =>
+        new(
+            pluginTypeId,
+            version,
+            assemblyPath,
+            declared,
+            hashes,
+            replicas,
+            calls,
+            bindings,
+            timeProvider,
+            egress,
+            loggerFactory,
+            TimeSpan.FromSeconds(pluginsOptions.Value.Diagnostics.CollectTimeoutSeconds),
+            budgets,
+            handles,
+            pluginsOptions.Value.CacheMaxEntries);
+}

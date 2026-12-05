@@ -87,8 +87,9 @@ public sealed class PluginRegistry
 
     public bool IsLoadedFromDirectory(string pluginTypeId, string directory)
     {
+        var factory = Find(pluginTypeId);
         string? location;
-        try { location = Find(pluginTypeId)?.GetType().Assembly.Location; }
+        try { location = factory is Pools.Pooled.PooledPluginFactory pooled ? pooled.AssemblyPath : factory?.GetType().Assembly.Location; }
         catch (NotSupportedException) { return false; }
         if (string.IsNullOrWhiteSpace(location))
             return false;

@@ -67,10 +67,10 @@ public sealed partial class PluginInstanceManager(
     Reeve.Infrastructure.Plugins.Cluster.IPluginGenerationGuard generationGuard,
     PluginRuntimeRecords runtimeRecords,
     IPluginAssemblyPaths assemblyPaths,
+    Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes pooledTypes,
     ISystemAlertBus? systemAlertBus = null,
     IPluginReloadGuard? reloadGuard = null,
-    IHostApplicationLifetime? lifetime = null,
-    Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes? pooledTypes = null) : IPluginInstanceManager, IOutputPluginsByType, IRunningPluginGrants, IRunningPluginInstances, IPluginFaultSnapshot, Reeve.Infrastructure.Plugins.Cluster.IPluginInstanceStarter
+    IHostApplicationLifetime? lifetime = null) : IPluginInstanceManager, IOutputPluginsByType, IRunningPluginGrants, IRunningPluginInstances, IPluginFaultSnapshot, Reeve.Infrastructure.Plugins.Cluster.IPluginInstanceStarter
 {
     internal static readonly TimeSpan DrainCaptureBudget = TimeSpan.FromSeconds(5);
     internal TimeSpan UnloadWait { get; set; } = TimeSpan.FromSeconds(5);
@@ -1102,7 +1102,7 @@ public sealed partial class PluginInstanceManager(
         Guid instanceId, string pluginTypeId, string assemblyPath, string? pin, PluginLoadContext? existingLoadContext,
         CancellationToken cancellationToken)
     {
-        if (RunsInPool(pluginTypeId, assemblyPath))
+        if (RunsInPool(assemblyPath))
         {
             var pooled = await ResolvePooledFactoryAsync(pluginTypeId, assemblyPath, cancellationToken).ConfigureAwait(false);
             return (pooled, null, false);
@@ -1138,14 +1138,13 @@ public sealed partial class PluginInstanceManager(
         }
     }
 
-    internal bool RunsInPool(string pluginTypeId, string assemblyPath) =>
-        pooledTypes is not null && !string.IsNullOrEmpty(assemblyPath) && pooledTypes.RunsInPool(pluginTypeId);
+    internal static bool RunsInPool(string assemblyPath) => !string.IsNullOrEmpty(assemblyPath);
 
     private async Task<IPluginFactory> ResolvePooledFactoryAsync(string pluginTypeId, string assemblyPath, CancellationToken cancellationToken)
     {
         try
         {
-            return await pooledTypes!.ResolveAsync(pluginTypeId, assemblyPath, cancellationToken).ConfigureAwait(false);
+            return await pooledTypes.ResolveAsync(pluginTypeId, assemblyPath, cancellationToken).ConfigureAwait(false);
         }
         catch (Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginCallException exception)
         {
@@ -1678,7 +1677,7 @@ public sealed partial class PluginInstanceManager(
                 logger.LogInformation("Plugin instance {InstanceId} had no isolated ALC; reloading without an unload wait.", instanceId);
             }
 
-            if (!string.IsNullOrEmpty(assemblyPath) && !RunsInPool(pluginTypeId, assemblyPath))
+            if (!string.IsNullOrEmpty(assemblyPath) && !RunsInPool(assemblyPath))
             {
                 newLoadContext = new PluginLoadContext(assemblyPath, $"Plugin.{pluginTypeId}.{instanceId:N}");
             }

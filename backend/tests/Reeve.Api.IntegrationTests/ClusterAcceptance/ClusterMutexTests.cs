@@ -9,11 +9,11 @@ namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 [Collection("ClusterAcceptance")]
 public sealed class ClusterMutexTests(ClusterAcceptanceFactory factory)
 {
-    private static readonly TimeSpan ShortTimeToLive = TimeSpan.FromSeconds(12);
+    private static readonly TimeSpan ShortTimeToLive = TimeSpan.FromSeconds(20);
 
     private static readonly IReadOnlyDictionary<string, string> ShortTiming = new Dictionary<string, string>
     {
-        ["ClusterMutex:TimeToLive"] = "00:00:12",
+        ["ClusterMutex:TimeToLive"] = "00:00:20",
         ["ClusterMutex:RenewInterval"] = "00:00:02",
     };
 

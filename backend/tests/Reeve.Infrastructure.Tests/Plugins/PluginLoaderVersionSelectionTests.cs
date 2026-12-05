@@ -109,6 +109,7 @@ public sealed class PluginLoaderVersionSelectionTests
             File.WriteAllText(Path.Combine(install, InstalledPluginManifest.FileName), """
                 {"pluginTypeId":"future","version":"2.0.0","dllAssetName":"Reeve.Plugins.Future.dll"}
                 """);
+            Reeve.Tests.Shared.DeclaredManifests.Declare(Path.Combine(install, InstalledPluginManifest.FileName));
             using var services = new ServiceCollection().BuildServiceProvider();
             var loader = new PluginLoader(
                 NullLogger<PluginLoader>.Instance,

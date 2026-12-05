@@ -112,7 +112,6 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             pools.Default.HostPath = Path.Combine(AppContext.BaseDirectory, DefaultPoolOptions.HostFileName);
             pools.Default.RestartDelay = RestartDelay;
             pools.Default.HeartbeatSeconds = options.HeartbeatSeconds;
-            pools.Default.Types = [.. options.Types];
         });
         if (options.MutexOptions is { } mutex)
         {
@@ -218,7 +217,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
     }
 }
 
-internal sealed record PoolHostContainerOptions(IPluginTypeDescriptorStore DescriptorStore, IReadOnlyList<string> Types)
+internal sealed record PoolHostContainerOptions(IPluginTypeDescriptorStore DescriptorStore)
 {
     public IHostApplicationLifetime Lifetime { get; init; } = new TestHostApplicationLifetime();
 

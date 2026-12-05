@@ -3,7 +3,7 @@ using ReeveWorkflow.Core.Hosting;
 
 namespace Reeve.Infrastructure.Automations.Seams;
 
-public sealed class ReeveWorkflowExecutionGate(ISafeModeState safeModeState, IWorkflowBootHold bootHold) : IWorkflowExecutionGate
+public sealed class ReeveWorkflowExecutionGate(ISafeModeState safeModeState) : IWorkflowExecutionGate
 {
-    public bool IsExecutionSuspended => safeModeState.IsActive || bootHold.IsHolding;
+    public bool IsExecutionSuspended => safeModeState.IsActive;
 }

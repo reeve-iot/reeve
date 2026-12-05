@@ -820,7 +820,8 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         PreparedPooledTrigger(Rt.CallResult result)
     {
         var owner = new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsOwner(
-            "com.example.native", "/plugins/Native.dll", Target, PluginManifestPermissions.Empty);
+            "com.example.native", "/plugins/Native.dll", Target, PluginManifestPermissions.Empty,
+            Pools.Pooled.PooledPartsRig.NoParts);
         var factory = new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTriggerFactory(
             owner, Pools.Pooled.PooledTriggerFactoryTests.Descriptor(PooledTriggerTypeId), Pools.Pooled.InertTriggerServices.Create());
         var registry = new Reeve.Infrastructure.Automations.TriggerPluginRegistry([], []);

@@ -146,7 +146,7 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
             instanceRows: CreateInstanceRowStore(scopeFactory),
             timeProvider: ManagerTimeProvider, assemblyPaths: new InstalledAssemblyPaths(Options.Create(new PluginsOptions { PluginsDirectory = _root }), failingScopes, ManagerRuntimeVersion, NullLogger<InstalledAssemblyPaths>.Instance), eligibility: _eligibility,
             generationGuard: CreateGenerationGuard(),
-            pooledTypes: pooledTypes);
+            pooledTypes: pooledTypes ?? Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>());
     }
 
     protected virtual Reeve.Infrastructure.Plugins.Cluster.IPluginGenerationGuard CreateGenerationGuard() => PermissivePluginGenerationGuard.Instance;

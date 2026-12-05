@@ -60,12 +60,12 @@ public sealed class PoolRegistrationTests
     }
 
     [Fact]
-    public async Task The_alert_bus_and_the_workflow_boot_hold_are_built_from_the_real_registration_with_a_pool_host()
+    public async Task The_alert_bus_and_the_pooled_parts_boot_are_built_from_the_real_registration_with_a_pool_host()
     {
         await using var provider = BuildLeaseProvider(hostPath: typeof(PoolRegistrationTests).Assembly.Location);
 
         provider.GetRequiredService<ISystemAlertBus>().Should().BeOfType<SystemAlertBus>();
-        provider.GetRequiredService<IWorkflowBootHold>().Should().BeOfType<PooledPartsRegistrar>();
+        provider.GetRequiredService<IPooledPartsBoot>().Should().BeOfType<PooledPartsRegistrar>();
     }
 
     [Fact]

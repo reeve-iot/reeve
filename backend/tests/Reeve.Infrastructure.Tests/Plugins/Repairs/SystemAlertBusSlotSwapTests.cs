@@ -363,8 +363,7 @@ public sealed class SystemAlertBusSlotSwapTests
         services.AddSingleton(systemUsers);
         if (guard is not null)
             services.AddSingleton(guard);
-        var loadResult = new PluginLoadResult(
-            PluginBootFactories.None, new DiscoveryMatcherIndex([]), [], entries, [], new HashSet<string>());
+        IReadOnlyList<PluginAlertSubscriberType> loadResult = entries;
         return new SystemAlertBus([], NullLogger<SystemAlertBus>.Instance, loadResult, services.BuildServiceProvider(), time);
     }
 

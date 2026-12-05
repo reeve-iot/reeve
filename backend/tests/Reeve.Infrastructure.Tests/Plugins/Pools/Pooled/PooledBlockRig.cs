@@ -31,7 +31,7 @@ internal sealed class PooledBlockRig : IAsyncDisposable
     private PooledBlockRig(ScopeRig scopes)
     {
         Scopes = scopes;
-        Owner = new PooledPartsOwner(ScopeRig.TypeId, scopes.NewAssembly([1, 2, 3]), "1.0.0", PluginManifestPermissions.Empty);
+        Owner = new PooledPartsOwner(ScopeRig.TypeId, scopes.NewAssembly([1, 2, 3]), "1.0.0", PluginManifestPermissions.Empty, PooledPartsRig.NoParts);
         var hostFactory = Substitute.For<IPluginHostServicesFactory>();
         hostFactory.CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>())
             .Returns(call =>

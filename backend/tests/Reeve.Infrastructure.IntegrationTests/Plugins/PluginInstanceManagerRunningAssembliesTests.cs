@@ -140,7 +140,8 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
             runtimeRecords: _records,
             instanceRows: new TablePluginInstanceRowStore(serviceScopeFactory),
             timeProvider: TimeProvider.System, eligibility: new Reeve.Infrastructure.Cluster.ReplicaEligibility(), generationGuard: PermissivePluginGenerationGuard.Instance,
-            assemblyPaths: _assemblyPaths);
+            assemblyPaths: _assemblyPaths,
+            pooledTypes: Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>());
 
     }
 

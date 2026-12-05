@@ -1,0 +1,98 @@
+using Microsoft.Extensions.Logging;
+using Reeve.Infrastructure.Discovery.Matchers;
+using Reeve.Infrastructure.Plugins.Catalogue;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Plugins.Runtime;
+using Reeve.PluginAbstractions;
+
+namespace Reeve.Infrastructure.Plugins;
+
+internal static class NativePluginBootReader
+{
+    internal const string ReservedPluginTypeId = "reserved_plugin_type_id";
+
+    public static NativePluginBoot Read(
+        PluginsOptions options,
+        PluginLoader loader,
+        NativePluginCatalogue catalogue,
+        PooledPluginFactories factories,
+        NativeBootLedger ledger,
+        ILogger logger)
+    {
+        var roots = PluginLoader.ExistingRoots(PluginRepositoryService.ResolveLoadRoots(options));
+        if (roots.Count == 0)
+        {
+            logger.LogInformation("No existing plugin root. No plugins will be registered.");
+            return new NativePluginBoot(
+                new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase),
+                new DiscoveryMatcherIndex([]),
+                new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+                [],
+                []);
+        }
+
+        var scan = catalogue.Scan(loader.ReadInstalledVersionsByTypeId().ToDictionary(entry => entry.Key, entry => (string?)entry.Value));
+        var registered = new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase);
+        var matchers = new List<DiscoveryMatcher>();
+        var instanceless = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var owners = new List<PooledPartsOwner>();
+        var refusals = new List<NativePluginRefusal>(scan.Refusals);
+        foreach (var entry in scan.Entries)
+        {
+            if (PluginRepositoryService.IsReservedPluginTypeId(entry.PluginTypeId))
+            {
+                logger.LogError(
+                    "Refusing plugin type '{PluginTypeId}' from '{Assembly}': it is reserved (an api/plugins route segment or the platform's own plugin type id). The type is NOT registered; rename it in the plugin and re-install it.",
+                    entry.PluginTypeId, Path.GetFileName(entry.AssemblyPath));
+                refusals.Add(new NativePluginRefusal(
+                    entry.PluginTypeId, entry.Version, entry.DirectoryPath,
+                    ReservedPluginTypeId, ReservedProblem(entry.PluginTypeId)));
+                continue;
+            }
+
+            if (entry.Declared.Factory is { } descriptor)
+            {
+                registered[entry.PluginTypeId] = factories.Create(entry);
+                ledger.RecordFactory(entry.PluginTypeId, entry.Version);
+                matchers.AddRange(DiscoveryMatcher.From(entry.PluginTypeId, descriptor.DiscoveryMatchers));
+            }
+            else
+            {
+                instanceless.Add(entry.PluginTypeId);
+                ledger.RecordNoFactory(entry.PluginTypeId, entry.Version);
+            }
+
+            if (DeclaresParts(entry))
+            {
+                owners.Add(new PooledPartsOwner(
+                    entry.PluginTypeId, entry.AssemblyPath, entry.Version, entry.RequestedFallback, entry.Declared));
+            }
+
+            logger.LogInformation(
+                "Registered plugin type {PluginTypeId} {Version} from its manifest",
+                entry.PluginTypeId, entry.Version ?? "(no version)");
+        }
+
+        foreach (var refusal in refusals)
+        {
+            if (refusal.PluginTypeId is not { } typeId)
+            {
+                continue;
+            }
+
+            ledger.RecordOccurrence(typeId, refusal.Version, $"{refusal.Code}: {refusal.Problem}");
+            if (!refusal.Audited)
+            {
+                loader.AuditLoadFireAndForget("plugin.load.rejected", typeId, new { pluginTypeId = typeId, reason = refusal.Code });
+            }
+        }
+
+        return new NativePluginBoot(registered, new DiscoveryMatcherIndex(matchers), instanceless, owners, refusals);
+    }
+
+    private static bool DeclaresParts(NativePluginEntry entry) =>
+        entry.Declared.Parts.Blocks.Count + entry.Declared.Parts.Triggers.Count + entry.Declared.Parts.AlertSubscribers.Count > 0;
+
+    private static string ReservedProblem(string pluginTypeId) =>
+        $"The plugin type '{pluginTypeId}' is reserved and is not registered. Rename the plugin type and reinstall it.";
+}

@@ -12,7 +12,7 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 
 public sealed class PooledTriggerFactoryTests
 {
-    private static readonly PooledPartsOwner Owner = new("pool-fixture", "/plugins/PluginForPool.dll", "1.0.0", PluginManifestPermissions.Empty);
+    private static readonly PooledPartsOwner Owner = new("pool-fixture", "/plugins/PluginForPool.dll", "1.0.0", PluginManifestPermissions.Empty, PooledPartsRig.NoParts);
 
     internal static TriggerTypeDescriptor Descriptor(string triggerTypeId = "pool-fixture.described-trigger") => new(
         triggerTypeId,

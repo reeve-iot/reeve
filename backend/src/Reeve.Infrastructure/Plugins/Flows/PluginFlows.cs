@@ -9,7 +9,6 @@ namespace Reeve.Infrastructure.Plugins.Flows;
 internal sealed class PluginFlows(
     InProcessPluginFlows inProcess,
     PooledPluginFlows pooled,
-    IPooledPluginTypes types,
     IPluginAssemblyPaths assemblyPaths,
     IPluginInstanceManager instances) : IPluginFlows
 {
@@ -84,7 +83,7 @@ internal sealed class PluginFlows(
             : inProcess.ActionEndedAsync(instanceId, actionId, flowId, reason, cancellationToken);
 
     private string? PoolPathOf(string pluginTypeId) =>
-        types.RunsInPool(pluginTypeId) && assemblyPaths.Resolve(pluginTypeId) is PluginAssemblyPathSelection.Resolved resolved
+        assemblyPaths.Resolve(pluginTypeId) is PluginAssemblyPathSelection.Resolved resolved
             ? resolved.Path
             : null;
 }

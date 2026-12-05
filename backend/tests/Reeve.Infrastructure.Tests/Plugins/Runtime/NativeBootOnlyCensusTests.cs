@@ -49,11 +49,12 @@ public sealed class NativeBootOnlyCensusTests : IDisposable
     }
 
     [Fact]
-    public void An_artifact_with_endpoints_blocks_triggers_and_alert_subscribers_names_all_four_kinds()
+    public void An_artifact_with_blocks_triggers_and_alert_subscribers_names_no_boot_only_kind_because_its_parts_run_in_the_pool()
     {
         var result = Load("PluginWithLazyDependency", "PluginWithLazyDependency.dll", "lazy-dependency");
 
-        result.BootOnlyParts.Should().Be(BootOnlyPartKinds.Registrations);
+        result.BootOnlyParts.Should().Be(BootOnlyPartKinds.None);
+        result.PooledOwner!.Declared.Parts.AlertSubscribers.Should().NotBeEmpty();
     }
 
     [Fact]
@@ -179,7 +180,8 @@ public sealed class NativeBootOnlyCensusTests : IDisposable
         return dir;
     }
 
-    private static void WriteManifest(string dir, string pluginTypeId, string entryDll) =>
+    private static void WriteManifest(string dir, string pluginTypeId, string entryDll)
+    {
         File.WriteAllText(Path.Combine(dir, InstalledPluginManifest.FileName), $$"""
             {
               "pluginTypeId": "{{pluginTypeId}}",
@@ -189,4 +191,6 @@ public sealed class NativeBootOnlyCensusTests : IDisposable
               "dllAssetName": "{{entryDll}}"
             }
             """);
+        Reeve.Tests.Shared.DeclaredManifests.Declare(Path.Combine(dir, InstalledPluginManifest.FileName));
+    }
 }

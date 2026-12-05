@@ -531,12 +531,10 @@ public sealed class PooledPluginFlowsTests
     {
         await using var rig = await FlowRig.StartAsync();
         rig.Script.On<RepairStartRequest, FlowStepAnswer>(FlowTargets.RepairStart, _ => new FlowStepAnswer(WireStep));
-        var types = Substitute.For<IPooledPluginTypes>();
-        types.RunsInPool(TypeId).Returns(true);
         var running = Guid.NewGuid();
         var stopped = Guid.NewGuid();
         rig.Serve(running, "/plugins/older-version.dll");
-        var router = new PluginFlows(rig.InProcess, rig.Pooled, types, rig.Paths, rig.Instances);
+        var router = new PluginFlows(rig.InProcess, rig.Pooled, rig.Paths, rig.Instances);
 
         await router.RepairStartAsync(running, TypeId, "repair", CancellationToken.None).WaitAsync(HangGuard);
         await router.RepairStartAsync(stopped, TypeId, "repair", CancellationToken.None).WaitAsync(HangGuard);
@@ -885,7 +883,7 @@ public sealed class PooledPluginFlowsTests
                 instanceId,
                 TypeId,
                 assemblyPath,
-                "sha",
+                PooledFactories.Hashes,
                 new Dictionary<string, string>(),
                 PoolHostFakes.Create().Host,
                 replicas,
@@ -961,8 +959,8 @@ public sealed class PooledPluginFlowsTests
             Plugin = new PooledPlugin(
                 Guid.NewGuid(),
                 TypeId,
-                "/plugins/fixture.dll",
-                "sha",
+                PoolFixtureAssemblies.PathOf("PluginForPool"),
+                PooledFactories.Hashes,
                 new Dictionary<string, string>(),
                 PoolHostFakes.Create().Host,
                 replicas,

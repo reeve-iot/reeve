@@ -16,7 +16,10 @@ internal sealed record NativePluginRefusal(
     string? Version,
     string DirectoryPath,
     string Code,
-    string Problem);
+    string Problem)
+{
+    public bool Audited { get; init; }
+}
 
 internal abstract record NativeEntryReading
 {

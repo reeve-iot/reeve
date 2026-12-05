@@ -219,12 +219,12 @@ public sealed class PluginInstanceRowCrossReplicaApiTests : IAsyncLifetime
                 services.RemoveAll<PluginRegistry>();
                 services.AddSingleton<PluginRegistry>(sp =>
                 {
-                    var loaded = sp.GetRequiredService<PluginLoadResult>();
+                    var loaded = sp.GetRequiredService<NativePluginBoot>();
                     var instanceless = new HashSet<string>(
                         loaded.InstancelessPluginTypeIds, StringComparer.OrdinalIgnoreCase);
                     instanceless.UnionWith(PluginRegistry.BuiltInInstancelessPluginTypeIds);
                     return new PluginRegistry(
-                        loaded.Factories.Take(),
+                        loaded.Factories,
                         loaded.MatcherIndex,
                         TimeProvider.System,
                         new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>(),

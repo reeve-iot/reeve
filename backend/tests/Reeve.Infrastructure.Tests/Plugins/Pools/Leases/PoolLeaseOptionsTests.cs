@@ -14,10 +14,9 @@ public sealed class PoolLeaseOptionsTests
     private static ClusterMutexOptions Mutex(double timeToLive, double renewInterval) =>
         new() { TimeToLive = TimeSpan.FromSeconds(timeToLive), RenewInterval = TimeSpan.FromSeconds(renewInterval) };
 
-    private static IOptions<ClusterMutexOptions> Resolve(ClusterMutexOptions mutex, double safetyMargin, params string[] pooledTypes)
+    private static IOptions<ClusterMutexOptions> Resolve(ClusterMutexOptions mutex, double safetyMargin)
     {
         var services = new ServiceCollection();
-        services.AddSingleton(Options.Create(new PluginPoolsOptions { Default = new DefaultPoolOptions { Types = pooledTypes } }));
         services.AddSingleton(Options.Create(new ClusterOptions { SafetyMargin = TimeSpan.FromSeconds(safetyMargin) }));
         services.AddOptions<ClusterMutexOptions>().Configure(options =>
         {
@@ -39,7 +38,7 @@ public sealed class PoolLeaseOptionsTests
     [Fact]
     public void A_timing_that_leaves_exactly_12_seconds_after_a_renewal_is_accepted()
     {
-        var options = Resolve(Mutex(30, 15), 3, "example.type");
+        var options = Resolve(Mutex(30, 15), 3);
 
         options.Value.RenewInterval.Should().Be(TimeSpan.FromSeconds(15));
     }
@@ -47,7 +46,7 @@ public sealed class PoolLeaseOptionsTests
     [Fact]
     public void A_start_is_refused_when_a_renewal_leaves_under_twelve_seconds()
     {
-        var options = Resolve(Mutex(30, 16), 3, "example.type");
+        var options = Resolve(Mutex(30, 16), 3);
 
         var read = () => options.Value;
 
@@ -58,7 +57,7 @@ public sealed class PoolLeaseOptionsTests
     [Fact]
     public void A_timing_that_leaves_under_12_seconds_after_a_renewal_is_refused_with_a_message_that_names_both_numbers()
     {
-        var options = Resolve(Mutex(15, 4), 3, "example.type");
+        var options = Resolve(Mutex(15, 4), 3);
 
         var read = () => options.Value;
 
@@ -67,17 +66,19 @@ public sealed class PoolLeaseOptionsTests
     }
 
     [Fact]
-    public void A_timing_under_12_seconds_is_accepted_when_no_type_runs_in_a_pool()
+    public void A_timing_under_12_seconds_is_refused_whether_or_not_a_plugin_is_installed()
     {
         var options = Resolve(Mutex(15, 4), 3);
 
-        options.Value.TimeToLive.Should().Be(TimeSpan.FromSeconds(15));
+        var read = () => options.Value;
+
+        read.Should().Throw<OptionsValidationException>();
     }
 
     [Fact]
     public void The_safety_margin_counts_against_the_validity()
     {
-        var options = Resolve(Mutex(30, 10), 11, "example.type");
+        var options = Resolve(Mutex(30, 10), 11);
 
         var read = () => options.Value;
 

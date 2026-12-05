@@ -62,7 +62,8 @@ public sealed class ReloadGuardBracketTests
             new TablePluginInstanceRowStore(services.GetRequiredService<IServiceScopeFactory>()), TimeProvider.System,
             new Reeve.Infrastructure.Cluster.ReplicaEligibility(),
             PermissivePluginGenerationGuard.Instance, runtimeRecords,
-            new InstalledAssemblyPaths(Options.Create(new PluginsOptions { PluginsDirectory = root }), services.GetRequiredService<IServiceScopeFactory>(), new HostRuntimeVersion(runtimeMajor), NullLogger<InstalledAssemblyPaths>.Instance));
+            new InstalledAssemblyPaths(Options.Create(new PluginsOptions { PluginsDirectory = root }), services.GetRequiredService<IServiceScopeFactory>(), new HostRuntimeVersion(runtimeMajor), NullLogger<InstalledAssemblyPaths>.Instance),
+            NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>());
         var instanceId = Guid.NewGuid();
         var plugin = new TrivialPlugin(log);
         var factory = new TrivialFactory(log);
@@ -180,7 +181,7 @@ public sealed class ReloadGuardBracketTests
             instanceRows: new TablePluginInstanceRowStore(Substitute.For<IServiceScopeFactory>()),
             timeProvider: TimeProvider.System
         , eligibility: new Reeve.Infrastructure.Cluster.ReplicaEligibility(), generationGuard: PermissivePluginGenerationGuard.Instance, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(registry),
-        assemblyPaths: new InstalledAssemblyPaths(Options.Create(new PluginsOptions()), Substitute.For<IServiceScopeFactory>(), Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance));
+        assemblyPaths: new InstalledAssemblyPaths(Options.Create(new PluginsOptions()), Substitute.For<IServiceScopeFactory>(), Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance), pooledTypes: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>());
     }
 
     private sealed class RecordingGuard(List<string> log) : IPluginReloadGuard

@@ -42,6 +42,7 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
         bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
     private readonly PluginRuntimeRecords _records;
     private FakeTargetableTypes _targetable = new();
+    private readonly Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.FakeAssemblyPaths _paths = new();
 
     public NativeRegistrarOutcomeTests()
     {
@@ -325,14 +326,15 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
     }
 
     [Fact]
-    public async Task A_first_install_of_a_version_with_boot_only_parts_has_them_pending()
+    public async Task A_first_install_names_no_boot_only_kind_because_the_parts_run_in_the_pool()
     {
         var dir = StageFixture("PluginWithLazyDependency", FixtureDll, FixtureTypeId);
 
         var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
 
         outcome.Registered.Should().BeTrue();
-        outcome.BootOnlyPartsPending.Should().BeTrue();
+        outcome.BootOnlyPartsPending.Should().BeFalse();
+        outcome.PendingBootOnlyPartKinds.Should().Be(BootOnlyPartKinds.None);
     }
 
     [Fact]
@@ -451,17 +453,6 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
     }
 
     [Fact]
-    public async Task A_first_install_names_every_kind_its_version_declares()
-    {
-        var dir = StageFixture("PluginWithLazyDependency", FixtureDll, FixtureTypeId);
-
-        var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
-
-        outcome.BootOnlyPartsPending.Should().BeTrue();
-        outcome.PendingBootOnlyPartKinds.Should().Be(BootOnlyPartKinds.Registrations);
-    }
-
-    [Fact]
     public async Task An_update_that_drops_the_booted_parts_names_no_kind()
     {
         var dir = StageFixture("PluginWithConfigSchema", SchemaDll, SchemaTypeId);
@@ -485,20 +476,6 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
 
         outcome.BootOnlyPartsPending.Should().BeFalse();
         outcome.PendingBootOnlyPartKinds.Should().Be(BootOnlyPartKinds.None);
-    }
-
-    [Fact]
-    public async Task A_kind_recorded_at_the_version_after_boot_drops_out_of_the_named_kinds()
-    {
-        var dir = StageFixture("PluginWithLazyDependency", FixtureDll, FixtureTypeId);
-        var ledger = new NativeBootLedger();
-        ledger.RecordBootOnlyParts(FixtureTypeId, BootOnlyPartKinds.Registrations, "1.0.0");
-        ledger.RecordPartsLoaded(FixtureTypeId, BootOnlyPartKinds.WorkflowBlocks, Version);
-
-        var outcome = await Registrar(ledger).RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
-
-        outcome.BootOnlyPartsPending.Should().BeTrue();
-        outcome.PendingBootOnlyPartKinds.Should().Be(BootOnlyPartKinds.Registrations & ~BootOnlyPartKinds.WorkflowBlocks);
     }
 
     [Fact]
@@ -527,20 +504,6 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
 
         var outcome = await Registrar(ledger).RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
         outcome.BootOnlyPartsPending.Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task A_kind_unloaded_after_boot_that_the_version_declares_is_named()
-    {
-        var dir = StageFixture("PluginWithLazyDependency", FixtureDll, FixtureTypeId);
-        var ledger = new NativeBootLedger();
-        ledger.RecordBootOnlyParts(FixtureTypeId, BootOnlyPartKinds.Registrations, Version);
-
-        ledger.RecordPartsUnloaded(FixtureTypeId, BootOnlyPartKinds.WorkflowBlocks);
-
-        var outcome = await Registrar(ledger).RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
-        outcome.BootOnlyPartsPending.Should().BeTrue();
-        outcome.PendingBootOnlyPartKinds.Should().Be(BootOnlyPartKinds.WorkflowBlocks);
     }
 
     [Fact]
@@ -615,6 +578,12 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
             _records,
             ledger ?? new NativeBootLedger(),
             new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []),
+            new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots(),
+            pooledParts: PooledParts(ledger));
+
+    private Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar PooledParts(NativeBootLedger? ledger) =>
+        Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig.RegistrarOver(
+            _paths, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []), ledger ?? new NativeBootLedger(), _records,
             new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots());
 
     private FaultOccurrences SingleOccurrence(string pluginTypeId) =>
@@ -674,7 +643,10 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
             .Should().BeTrue();
     }
 
-    private static void WriteManifest(string dir, string pluginTypeId, string entryDll, string permissions = "") =>
+    private void WriteManifest(string dir, string pluginTypeId, string entryDll, string permissions = "")
+    {
+        _paths.Select(pluginTypeId, new PluginAssemblyPathSelection.Resolved(
+            Path.GetFullPath(Path.Combine(dir, entryDll)), Version, false));
         File.WriteAllText(Path.Combine(dir, InstalledPluginManifest.FileName), $$"""
             {
               "pluginTypeId": "{{pluginTypeId}}",
@@ -684,4 +656,6 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
               "dllAssetName": "{{entryDll}}"{{permissions}}
             }
             """);
+        Reeve.Tests.Shared.DeclaredManifests.Declare(Path.Combine(dir, InstalledPluginManifest.FileName));
+    }
 }

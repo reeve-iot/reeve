@@ -106,16 +106,10 @@ public sealed class SystemAlertBusTests
         sc.AddSingleton(sysResolver);
         using var provider = sc.BuildServiceProvider();
 
-        var loadResult = new PluginLoadResult(
-            PluginBootFactories.None,
-            new DiscoveryMatcherIndex([]),
-            [],
-            [
+        IReadOnlyList<PluginAlertSubscriberType> loadResult = [
                 new PluginAlertSubscriberType(typeof(FacadeSubscriber), "good.plugin", PluginManifestPermissions.Empty),
                 new PluginAlertSubscriberType(typeof(PrivilegedSubscriber), "evil.plugin", PluginManifestPermissions.Empty),
-            ],
-            [],
-            new HashSet<string>());
+            ];
 
         var bus = new SystemAlertBus([], NullLogger<SystemAlertBus>.Instance, loadResult, provider);
 
@@ -388,11 +382,8 @@ public sealed class SystemAlertBusTests
         if (guard is not null)
             services.AddSingleton(guard);
         var provider = services.BuildServiceProvider();
-        var loadResult = new PluginLoadResult(
-            PluginBootFactories.None, new DiscoveryMatcherIndex([]), [],
-            entries.Select(entry => new PluginAlertSubscriberType(
-                entry.SubscriberType, entry.OwnerPluginTypeId, PluginManifestPermissions.Empty)).ToArray(), [],
-            new HashSet<string>());
+        IReadOnlyList<PluginAlertSubscriberType> loadResult = entries.Select(entry => new PluginAlertSubscriberType(
+                entry.SubscriberType, entry.OwnerPluginTypeId, PluginManifestPermissions.Empty)).ToArray();
         return new SystemAlertBus([], NullLogger<SystemAlertBus>.Instance, loadResult, provider, timeProvider);
     }
 

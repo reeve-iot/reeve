@@ -217,7 +217,10 @@ internal sealed class NativePluginCatalogue(
                 });
                 refusals.Add(new NativePluginRefusal(
                     installManifest.PluginTypeId, installManifest.Version, installManifest.DirectoryPath,
-                    refusal.Reason, refusal.Describe()));
+                    refusal.Reason, refusal.Describe())
+                {
+                    Audited = true,
+                });
                 continue;
             }
             var entry = (PluginEntry.Resolved)resolution;

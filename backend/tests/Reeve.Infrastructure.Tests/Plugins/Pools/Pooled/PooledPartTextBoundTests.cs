@@ -31,7 +31,7 @@ public sealed class PooledPartTextBoundTests : IDisposable
         ("TriggerPayloadFieldDescriptor.Description", false, (trigger, text) => WithPayload(trigger, field => field with { Description = text! })),
     ];
 
-    private readonly PooledPartsRig rig = new(PooledPartsRig.FixtureTypeId);
+    private readonly PooledPartsRig rig = new();
 
     public static TheoryData<string, bool> OverlongPositions => new(Positions.Select(position => (position.Key, false)));
 
@@ -44,16 +44,15 @@ public sealed class PooledPartTextBoundTests : IDisposable
     [MemberData(nameof(MissingPositions))]
     public async Task A_trigger_text_that_is_null_or_over_the_bound_refuses_that_trigger_type_alone(string position, bool missing)
     {
-        var owner = rig.Owner();
         var bad = Positions.Single(candidate => candidate.Key == position).Set(Described(BadId), missing ? null : LongText);
         if (position == "TriggerTypeDescriptor.TriggerTypeId")
         {
             bad = bad with { TriggerTypeId = missing ? null! : BadId + LongText };
         }
 
-        rig.Types.Parts = (_, _, _) => Task.FromResult(new PluginPartsDescriptor([], [Described(GoodId), bad], []));
+        var owner = rig.Owner(parts: new PluginPartsDescriptor([], [Described(GoodId), bad], []));
 
-        await rig.Registrar([owner]).RegisterAtBootAsync(CancellationToken.None);
+        await rig.Registrar([owner]).RegisterBootAsync(CancellationToken.None);
 
         rig.TriggerTypes.GetAll().Select(factory => factory.TriggerTypeId).Should().Equal(GoodId);
         rig.Log.At(LogLevel.Error).Should().ContainSingle().Which.Should().NotContain(LongText);
@@ -61,31 +60,28 @@ public sealed class PooledPartTextBoundTests : IDisposable
     }
 
     [Fact]
-    public async Task An_alert_subscriber_text_that_is_null_or_over_the_bound_refuses_that_subscriber_alone()
+    public void An_alert_subscriber_text_that_is_null_or_over_the_bound_refuses_that_subscriber_alone()
     {
-        var owner = rig.Owner();
-        rig.Types.Parts = (_, _, _) => Task.FromResult(new PluginPartsDescriptor(
+        var owner = rig.Owner(parts: new PluginPartsDescriptor(
             [], [], [new AlertSubscriberDescriptor("Good"), new AlertSubscriberDescriptor(null!), new AlertSubscriberDescriptor(LongText)]));
 
-        var described = await rig.Registrar().DescribeAsync(owner, CancellationToken.None);
+        var described = rig.Registrar().Describe(owner);
 
         described.AlertSubscribers.Should().Equal("Good");
         rig.Log.At(LogLevel.Error).Should().HaveCount(2).And.NotContain(line => line.Contains(LongText));
     }
 
     [Fact]
-    public async Task A_null_element_in_a_described_list_refuses_that_part_alone()
+    public void A_null_element_in_a_declared_list_refuses_that_part_alone()
     {
-        var owner = rig.Owner();
-        rig.Types.Parts = (_, _, _) => Task.FromResult(new PluginPartsDescriptor(
+        var owner = rig.Owner(parts: new PluginPartsDescriptor(
             [PooledPartsRig.FixtureBlock("pool-fixture.echo"), null!, PooledPartsRig.FixtureBlock("pool-fixture.echo") with { BlockTypeId = "pool-fixture.hollow", Inputs = [null!] }],
             [Described(GoodId), null!, Described(BadId) with { ConfigurationSchema = [null!] }],
             [new AlertSubscriberDescriptor("Good"), null!]));
 
-        var described = await rig.Registrar().DescribeAsync(owner, CancellationToken.None);
+        var described = rig.Registrar().Describe(owner);
 
         described.Refusal.Should().BeNull();
-        described.BlockRefusal.Should().BeNull();
         described.Blocks.Select(block => block.BlockTypeId).Should().Equal("pool-fixture.echo");
         described.Triggers.Select(trigger => trigger.TriggerTypeId).Should().Equal(GoodId);
         described.AlertSubscribers.Should().Equal("Good");

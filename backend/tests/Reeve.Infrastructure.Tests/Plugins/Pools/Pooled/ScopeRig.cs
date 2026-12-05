@@ -43,7 +43,7 @@ internal sealed class ScopeRig : IAsyncDisposable
 
     private readonly Action<PoolSession>? extraTargets;
 
-    private ScopeRig(PooledEgressParts parts, string[] listed, Action<PoolSession>? extraTargets, int cacheMaxEntries)
+    private ScopeRig(PooledEgressParts parts, Action<PoolSession>? extraTargets, int cacheMaxEntries)
     {
         this.extraTargets = extraTargets;
         Parts = parts;
@@ -65,7 +65,7 @@ internal sealed class ScopeRig : IAsyncDisposable
             new StorageHostEndpoints(hostEndpoints, Handles),
             new BlockHostEndpoints(hostEndpoints, Handles),
             new TriggerHostEndpoints(hostEndpoints, Arms));
-        Scopes = new PooledScopes(new ListedTypes(listed), replicas, calls, Bindings, parts.Access, Options.Create(new PluginsOptions { CacheMaxEntries = cacheMaxEntries }), loggers.CreateLogger<PooledScopes>());
+        Scopes = new PooledScopes(PooledFactories.Hashes, replicas, calls, Bindings, parts.Access, Options.Create(new PluginsOptions { CacheMaxEntries = cacheMaxEntries }), loggers.CreateLogger<PooledScopes>());
     }
 
     public SupervisorRig Supervisor { get; }
@@ -132,13 +132,13 @@ internal sealed class ScopeRig : IAsyncDisposable
 
     public RecordingPoolCaller Calls => CallerOf(Replica);
 
-    public static Task<ScopeRig> StartAsync(params string[] listed) => StartAsync(null, listed);
+    public static Task<ScopeRig> StartAsync() => StartAsync(null);
 
-    public static async Task<ScopeRig> StartAsync(Action<PoolSession>? extraTargets, params string[] listed) => await StartAsync(extraTargets, new PluginsOptions().CacheMaxEntries, listed);
+    public static async Task<ScopeRig> StartAsync(Action<PoolSession>? extraTargets) => await StartAsync(extraTargets, new PluginsOptions().CacheMaxEntries);
 
-    public static async Task<ScopeRig> StartAsync(Action<PoolSession>? extraTargets, int cacheMaxEntries, params string[] listed)
+    public static async Task<ScopeRig> StartAsync(Action<PoolSession>? extraTargets, int cacheMaxEntries)
     {
-        var rig = new ScopeRig(await PooledEgressParts.StartAsync(), listed.Length == 0 ? [TypeId] : listed, extraTargets, cacheMaxEntries);
+        var rig = new ScopeRig(await PooledEgressParts.StartAsync(), extraTargets, cacheMaxEntries);
         await rig.Supervisor.StartAsync();
         await rig.PublishAsync(1);
         return rig;
@@ -272,17 +272,6 @@ internal sealed class ScopeRig : IAsyncDisposable
             return Task.FromResult(new PoolEmpty());
         });
         extraTargets?.Invoke(session);
-    }
-
-    private sealed class ListedTypes(string[] listed) : IPooledPluginTypes
-    {
-        public bool RunsInPool(string pluginTypeId) => listed.Contains(pluginTypeId, StringComparer.OrdinalIgnoreCase);
-
-        public Task<IPluginFactory> ResolveAsync(string pluginTypeId, string assemblyPath, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public Task<PluginPartsDescriptor> ResolvePartsAsync(string pluginTypeId, string assemblyPath, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
     }
 
     internal sealed class CountingReplicas(IPoolReplicas inner) : IPoolReplicas

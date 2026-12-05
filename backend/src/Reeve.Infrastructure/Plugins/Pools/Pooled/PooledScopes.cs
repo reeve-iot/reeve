@@ -19,7 +19,7 @@ internal interface IPooledScopes
 }
 
 internal sealed partial class PooledScopes(
-    IPooledPluginTypes types,
+    PluginAssemblyHashes hashes,
     IPoolReplicas replicas,
     PoolCalls calls,
     PooledBindings bindings,
@@ -29,13 +29,8 @@ internal sealed partial class PooledScopes(
 {
     public async Task<PooledScope> OpenAsync(PooledScopeRequest request, CancellationToken cancellationToken)
     {
-        if (!types.RunsInPool(request.PluginTypeId))
-        {
-            throw new InvalidOperationException($"The plugin type '{request.PluginTypeId}' does not run in a pool.");
-        }
-
         var replica = await ReplicaFor(request.PluginTypeId, cancellationToken).ConfigureAwait(false);
-        var hash = await PluginAssemblyHash.ComputeAsync(request.AssemblyPath, cancellationToken).ConfigureAwait(false);
+        var hash = await hashes.OfAsync(request.AssemblyPath, cancellationToken).ConfigureAwait(false);
         var bound = new PooledBinding(PooledBindingKind.Type, request.PluginTypeId, request.SubjectId, replica.ReplicaId, request.HostServices);
         var settings = egress.Open(bound);
         ScopeGrant grant;

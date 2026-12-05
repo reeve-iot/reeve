@@ -10,7 +10,7 @@ namespace Reeve.Infrastructure.Plugins.Repairs;
 internal sealed class SystemAlertBus(
     IEnumerable<ISystemAlertSubscriber> subscribers,
     ILogger<SystemAlertBus> logger,
-    PluginLoadResult? pluginLoadResult = null,
+    IReadOnlyList<PluginAlertSubscriberType>? inProcessSubscriberTypes = null,
     IServiceProvider? serviceProvider = null,
     TimeProvider? timeProvider = null,
     PooledAlertSubscribers? pooledSubscribers = null) : ISystemAlertBus, IAlertSubscriberGrants, IAlertSubscriberSlots, IDisposable, IAsyncDisposable
@@ -23,7 +23,7 @@ internal sealed class SystemAlertBus(
     private readonly PooledAlertSubscribers? _pooledSubscribers = pooledSubscribers;
     private volatile SubscriberSlot[]? _slots;
     private readonly SemaphoreSlim _buildGate = new(1, 1);
-    private IReadOnlyList<PluginAlertSubscriberType> _pendingEntries = pluginLoadResult?.SystemAlertSubscriberTypes ?? [];
+    private IReadOnlyList<PluginAlertSubscriberType> _pendingEntries = inProcessSubscriberTypes ?? [];
 
     private sealed class SubscriberSlot(PluginAlertSubscriberType entry)
     {
@@ -91,7 +91,7 @@ internal sealed class SystemAlertBus(
             await _buildGate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                _slots ??= (pluginLoadResult is null || serviceProvider is null)
+                _slots ??= serviceProvider is null
                     ? []
                     : await BuildSlotsAsync(ct).ConfigureAwait(false);
             }

@@ -29,7 +29,6 @@ public sealed class PluginFlowsRoutingTests
     private static readonly IReadOnlyDictionary<string, object?> NoAnswers = new Dictionary<string, object?>();
 
     private readonly IPooledScopes scopes = Substitute.For<IPooledScopes>();
-    private readonly IPooledPluginTypes types = Substitute.For<IPooledPluginTypes>();
     private readonly IPluginAssemblyPaths paths = Substitute.For<IPluginAssemblyPaths>();
     private readonly IPluginInstanceManager instances = Substitute.For<IPluginInstanceManager>();
 
@@ -48,14 +47,12 @@ public sealed class PluginFlowsRoutingTests
                 bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()),
             instances),
         new PooledPluginFlows(scopes, instances, paths, TimeProvider.System, NullLogger<PooledPluginFlows>.Instance),
-        types,
         paths,
         instances);
 
     [Fact]
-    public async Task A_listed_type_with_a_native_assembly_goes_to_the_pool_with_its_resolved_path()
+    public async Task A_type_with_a_native_assembly_goes_to_the_pool_with_its_resolved_path()
     {
-        types.RunsInPool(TypeId).Returns(true);
         paths.Resolve(TypeId).Returns(new PluginAssemblyPathSelection.Resolved(InstalledPath, null, false));
         var subject = Guid.NewGuid();
 
@@ -69,9 +66,8 @@ public sealed class PluginFlowsRoutingTests
     }
 
     [Fact]
-    public async Task A_listed_type_without_a_native_assembly_runs_in_process()
+    public async Task A_type_without_a_native_assembly_runs_in_process()
     {
-        types.RunsInPool(TypeId).Returns(true);
         paths.Resolve(TypeId).Returns(new PluginAssemblyPathSelection.Missing(false));
         var factory = Substitute.For<IPluginFactory, IConfigFlowFactory>();
         ((IConfigFlowFactory)factory).StartStep.Returns(ConfigFlowStep.InfoMessage("in-process", "In process"));
@@ -79,22 +75,6 @@ public sealed class PluginFlowsRoutingTests
         var answer = await Build().ConfigStartAsync(TypeId, factory, Guid.NewGuid(), CancellationToken.None);
 
         answer.Value!.Id.Should().Be("in-process");
-        await scopes.DidNotReceiveWithAnyArgs().OpenAsync(default!, default);
-    }
-
-    [Fact]
-    public async Task An_unlisted_type_runs_in_process_and_is_never_resolved()
-    {
-        types.RunsInPool(TypeId).Returns(false);
-        var factory = Substitute.For<IPluginFactory, IConfigFlowFactory>();
-        ((IConfigFlowFactory)factory).StartStep.Returns(ConfigFlowStep.InfoMessage("in-process", "In process"));
-        var flows = Build();
-
-        var answer = await flows.ConfigStartAsync(TypeId, factory, Guid.NewGuid(), CancellationToken.None);
-        await flows.ConfigEndedAsync(TypeId, factory, "flow", ConfigFlowEndReason.Aborted, CancellationToken.None);
-
-        answer.Value!.Id.Should().Be("in-process");
-        paths.DidNotReceiveWithAnyArgs().Resolve(default!);
         await scopes.DidNotReceiveWithAnyArgs().OpenAsync(default!, default);
     }
 
@@ -148,7 +128,6 @@ public sealed class PluginFlowsRoutingTests
     [Fact]
     public async Task A_repair_of_a_pooled_type_goes_to_the_pool_though_its_instance_is_not_running()
     {
-        types.RunsInPool(TypeId).Returns(true);
         paths.Resolve(TypeId).Returns(new PluginAssemblyPathSelection.Resolved(InstalledPath, null, false));
         var instanceId = Guid.NewGuid();
 
@@ -168,8 +147,8 @@ public sealed class PluginFlowsRoutingTests
         return new PooledPlugin(
             instanceId,
             TypeId,
-            InstalledPath,
-            "sha",
+            PoolFixtureAssemblies.PathOf("PluginForPool"),
+            PooledFactories.Hashes,
             new Dictionary<string, string>(),
             PoolHostFakes.Create().Host,
             replicas,

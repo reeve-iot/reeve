@@ -494,17 +494,6 @@ public sealed class PooledScopesTests
     }
 
     [Fact]
-    public async Task A_type_that_does_not_run_in_a_pool_is_refused()
-    {
-        await using var rig = await ScopeRig.StartAsync();
-
-        var open = () => rig.OpenAsync(rig.RequestFor(typeId: "other.type"));
-
-        await open.Should().ThrowAsync<InvalidOperationException>();
-        rig.Opened.Should().BeEmpty();
-    }
-
-    [Fact]
     public async Task Releasing_a_type_sends_the_release_to_the_published_replica_and_does_nothing_without_one()
     {
         await using var rig = await ScopeRig.StartAsync();

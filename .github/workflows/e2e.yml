@@ -16,26 +16,16 @@ env:
 
 jobs:
   e2e:
-    name: Full Playwright suite${{ matrix.title }}
+    name: Full Playwright suite
     runs-on: ubuntu-latest
     timeout-minutes: 240
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - leg: full
-            title: ""
-            compose_file: deploy/docker-compose.e2e.yml
-          - leg: pooled
-            title: " (plugin types in the pool)"
-            compose_file: deploy/docker-compose.e2e.yml:deploy/docker-compose.e2e.pooled.yml
     env:
-      COMPOSE_FILE: ${{ matrix.compose_file }}
-      COMPOSE_PROJECT_NAME: reeve-e2e-${{ matrix.leg }}
-      E2E_STACK_PREFIX: reeve-e2e-${{ matrix.leg }}
-      E2E_RUN_ID: ${{ matrix.leg }}-${{ github.run_id }}
-      E2E_COMPOSE_NETWORK: reeve-e2e-${{ matrix.leg }}_default
-      E2E_WORKLOAD_GATEWAY_URL: ws://reeve-e2e-${{ matrix.leg }}-backend:8080
+      COMPOSE_FILE: deploy/docker-compose.e2e.yml
+      COMPOSE_PROJECT_NAME: reeve-e2e-full
+      E2E_STACK_PREFIX: reeve-e2e-full
+      E2E_RUN_ID: full-${{ github.run_id }}
+      E2E_COMPOSE_NETWORK: reeve-e2e-full_default
+      E2E_WORKLOAD_GATEWAY_URL: ws://reeve-e2e-full-backend:8080
       E2E_APP_BASE_URL: http://127.0.0.1:5173
       E2E_API_BASE_URL: http://127.0.0.1:5000
       E2E_MAILHOG_BASE_URL: http://127.0.0.1:8025
@@ -110,7 +100,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-reports-${{ matrix.leg }}
+          name: e2e-reports-full
           path: |
             frontend/playwright-report/
             frontend/test-results/

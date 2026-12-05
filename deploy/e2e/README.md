@@ -39,7 +39,7 @@ default before a spec run.
 
 `VIRTUAL_DEVICES_VERSION` is the only pin. The preflight `docker pull` of the CI job, `fetch-device-source.sh`,
 `mirror-artifacts.sh` and `tools/visual-stack.sh` all read it and must agree, because a mismatch is invisible from inside the stack: the boot
-check greps for `Loaded plugin type 'virtual-devices'`, which any version satisfies. What surfaces instead is
+check greps for `Registered plugin type virtual-devices`, which any version satisfies. What surfaces instead is
 `virtual-devices releases in the mirror: Expected > 0, Received 0` in the suite's global setup, long after the
 mirrored release was refused at sync.
 
@@ -51,7 +51,7 @@ A pin goes bad in two ways.
 
 - **The plugin was built against an older SDK.** The release lists and installs, then every start attempt fails with
   `System.MissingMethodException: Method not found: ...` and the harness reports `Timed out waiting for plugin to be
-  healthy`. The backend log shows `Loaded plugin type 'virtual-devices'` followed by `Failed to start plugin instance`
+  healthy`. The backend log shows `Registered plugin type virtual-devices` followed by `Failed to start plugin instance`
   and a retry loop, so "the plugin is missing" is the wrong theory. Confirm it with:
 
   ```bash
@@ -86,18 +86,14 @@ on exit, never on the command line.
 image, runs `deploy/e2e/up.sh`, and sets `E2E_COMPOSE_NETWORK` and `E2E_WORKLOAD_GATEWAY_URL` so the orchestrator
 places workloads on the stack's network.
 
-The job has two legs, `full` and `pooled`, each on its own runner with its own compose project, network and report
-artifact (`e2e-reports-full`, `e2e-reports-pooled`). Both run the same suite against the same services. The `pooled` leg
-adds `deploy/docker-compose.e2e.pooled.yml`, which sets `Plugins__Pools__Default__Types__0` and `__1` on the backend
-to `virtual-devices` and `notifications`, so the two plugin types the stack installs run in the pool process
-(`Reeve.PluginHost`) of the published e2e image instead of in the backend. The suite exercises, through the pool, the
-install and start of both plugins, device commands and notifications, so it proves that the released builds of both
-plugins load and run there.
+Every native plugin type runs in the pool process (`Reeve.PluginHost`) of the published e2e image, so the one suite
+proves that the released builds of both plugins the stack installs load and run there: their install and start, device
+commands and notifications. The job has one leg with its own compose project, network and report artifact
+(`e2e-reports-full`).
 
 `up.sh` and the log and teardown steps take the compose files from `COMPOSE_FILE`, which defaults to
 `deploy/docker-compose.e2e.yml`; `up.sh` refuses a `COMPOSE_FILE` whose first entry is not a path ending in
-`deploy/docker-compose.e2e.yml`, so an exported `COMPOSE_FILE` never brings up another stack. From the repository
-root, set it to `deploy/docker-compose.e2e.yml:deploy/docker-compose.e2e.pooled.yml` to run the pooled stack by hand.
+`deploy/docker-compose.e2e.yml`, so an exported `COMPOSE_FILE` never brings up another stack.
 
 The full suite runs every night, on a pull request or a push to `main` that changes the backend, the frontend,
 `services/adapter-protocol/` or the E2E stack in `deploy/`, and by hand (Actions, E2E).

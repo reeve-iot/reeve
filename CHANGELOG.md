@@ -141,6 +141,15 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   the declaration unless `--metadata-only` is given, and only that flag runs no plugin code.
 - A manifest over 1 MiB is refused at install and at update as `manifest_too_large`, and skipped by the GitHub, GitLab
   and OCI syncs, before it is parsed. The OCI client reads the config blob up to the same cap.
+- **Breaking:** every native plugin type runs in the default pool, and the backend registers it from the `declared`
+  section of its `reeve-plugin.json` at start, without loading its assembly. `Plugins:Pools:Default:Types` is gone and a
+  setting under that name is ignored. A plugin installed before this release has no `declared` section: boot refuses its
+  type with `declaration_missing` and records the text that says to update the plugin to a release packed with
+  Reeve.PluginDev 1.3.0 or later, and the plugin stays installed with its grant. The check of the cluster mutex timing
+  (`ClusterMutex:TimeToLive` minus the cluster `SafetyMargin` minus `ClusterMutex:RenewInterval` must be at least 12 s)
+  now applies to every deployment, so a deployment whose timing leaves less fails its start with the validator's text.
+  The pool's workflow blocks, trigger types and alert subscribers are registered before the first hosted service starts,
+  workflow execution is no longer held while they register, and a pool that is not up does not delay the start.
 
 ### Removed
 

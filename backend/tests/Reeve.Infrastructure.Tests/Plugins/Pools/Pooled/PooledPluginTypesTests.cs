@@ -22,10 +22,8 @@ public sealed class PooledPluginTypesTests
 
     private static readonly string FixturePath = PoolFixtureAssemblies.PathOf("PluginForPool");
 
-    private static PooledPluginTypes TypesOver(PooledRig rig, IPluginTypeDescriptorStore store, params string[] listed) => TypesOver(rig, store, new Reeve.Infrastructure.Plugins.PluginsOptions(), listed);
-
-    private static PooledPluginTypes TypesOver(PooledRig rig, IPluginTypeDescriptorStore store, Reeve.Infrastructure.Plugins.PluginsOptions pluginsOptions, string[] listed) =>
-        new(store, rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time, Options.Create(new PluginPoolsOptions { Default = { Types = listed } }), PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, Options.Create(pluginsOptions), PooledTestBudgets.Defaults, new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance));
+    private static PooledPluginTypes TypesOver(PooledRig rig, IPluginTypeDescriptorStore store, Reeve.Infrastructure.Plugins.PluginsOptions? pluginsOptions = null) =>
+        PooledFactories.TypesOver(store, rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time, pluginsOptions);
 
     private static IPoolCaller Throwing(PoolCallException exception)
     {
@@ -61,10 +59,8 @@ public sealed class PooledPluginTypesTests
         var replica = new PoolReplica(PoolIds.Default, PoolReplicaId.New(), Environment.ProcessId, caller, CancellationToken.None);
         replicas.WaitForLocalAsync(PoolIds.Default, Arg.Any<CancellationToken>()).Returns(replica);
         replicas.Find(replica.ReplicaId).Returns(replica);
-        return new PooledPluginTypes(
-            store ?? Substitute.For<IPluginTypeDescriptorStore>(), replicas, new PoolCalls(() => replicas), new PooledBindings(), TimeProvider.System,
-            Options.Create(new PluginPoolsOptions()),
-            PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, Options.Create(new Reeve.Infrastructure.Plugins.PluginsOptions()), PooledTestBudgets.Defaults, new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance));
+        return PooledFactories.TypesOver(
+            store ?? Substitute.For<IPluginTypeDescriptorStore>(), replicas, new PoolCalls(() => replicas), new PooledBindings(), TimeProvider.System);
     }
 
     [Fact]
@@ -108,7 +104,7 @@ public sealed class PooledPluginTypesTests
         var hash = await PluginAssemblyShaHasher.ComputeAsync(FixturePath, CancellationToken.None);
         var store = Substitute.For<IPluginTypeDescriptorStore>();
         store.FindAsync(PoolIds.Default, PooledRig.FixtureTypeId, hash, Arg.Any<CancellationToken>()).Returns(rig.Descriptor);
-        var factory = await TypesOver(rig, store, new Reeve.Infrastructure.Plugins.PluginsOptions { CacheMaxEntries = 7 }, []).ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
+        var factory = await TypesOver(rig, store, new Reeve.Infrastructure.Plugins.PluginsOptions { CacheMaxEntries = 7 }).ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
         var plugin = factory.Create(Guid.NewGuid(), new Dictionary<string, string>(), PoolHostFakes.Create().Host);
 
         await plugin.StartAsync(CancellationToken.None);
@@ -153,7 +149,7 @@ public sealed class PooledPluginTypesTests
     }
 
     [Fact]
-    public async Task Parts_are_read_from_the_store_and_described_once_per_hash()
+    public async Task A_type_is_described_once_per_hash()
     {
         await using var rig = await PooledRig.StartAsync();
         var hash = await PluginAssemblyShaHasher.ComputeAsync(FixturePath, CancellationToken.None);
@@ -168,13 +164,11 @@ public sealed class PooledPluginTypesTests
             });
         var types = TypesOver(rig, store);
 
-        var first = await types.ResolvePartsAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
-        var second = await types.ResolvePartsAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
-        await types.ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
+        var first = await types.ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
+        var second = await types.ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
 
         rig.Calls.CountOf(LifecycleTargets.Describe).Should().Be(1);
-        first.Blocks.Select(block => block.BlockTypeId).Should().Contain("pool-fixture.echo");
-        second.Should().BeEquivalentTo(first, options => options.ComparingRecordsByMembers());
+        second.DisplayName.Should().Be(first.DisplayName);
     }
 
     [Fact]
@@ -239,37 +233,13 @@ public sealed class PooledPluginTypesTests
     }
 
     [Fact]
-    public async Task No_type_runs_in_the_pool_unless_it_is_listed()
-    {
-        await using var rig = await PooledRig.StartAsync();
-
-        TypesOver(rig, Substitute.For<IPluginTypeDescriptorStore>()).RunsInPool(PooledRig.FixtureTypeId).Should().BeFalse();
-        TypesOver(rig, Substitute.For<IPluginTypeDescriptorStore>(), "other").RunsInPool(PooledRig.FixtureTypeId).Should().BeFalse();
-    }
-
-    [Theory]
-    [InlineData("pool-fixture")]
-    [InlineData("POOL-Fixture")]
-    public async Task A_listed_type_runs_in_the_pool_ignoring_case(string listed)
-    {
-        await using var rig = await PooledRig.StartAsync();
-
-        var types = TypesOver(rig, Substitute.For<IPluginTypeDescriptorStore>(), listed);
-
-        types.RunsInPool(PooledRig.FixtureTypeId).Should().BeTrue();
-        types.RunsInPool("Pool-Fixture").Should().BeTrue();
-    }
-
-    [Fact]
     public async Task A_resolve_fails_with_pool_not_running_when_no_replica_appears_within_the_describe_budget()
     {
         await using var rig = await PooledRig.StartAsync();
         var clock = new FakeTimeProvider();
         var replicas = new LateReplicas(rig.Replicas);
-        var types = new PooledPluginTypes(
-            Substitute.For<IPluginTypeDescriptorStore>(), replicas, new PoolCalls(() => replicas), rig.Bindings, clock,
-            Options.Create(new PluginPoolsOptions()),
-            PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, Options.Create(new Reeve.Infrastructure.Plugins.PluginsOptions()), PooledTestBudgets.Defaults, new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance));
+        var types = PooledFactories.TypesOver(
+            Substitute.For<IPluginTypeDescriptorStore>(), replicas, new PoolCalls(() => replicas), rig.Bindings, clock);
 
         var resolve = types.ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
         await replicas.Asked.WaitAsync(TimeSpan.FromSeconds(60));
@@ -320,10 +290,8 @@ public sealed class PooledPluginTypesTests
         await using var rig = await PooledRig.StartAsync();
         var clock = new FakeTimeProvider();
         var replicas = new LateReplicas(rig.Replicas);
-        var types = new PooledPluginTypes(
-            Substitute.For<IPluginTypeDescriptorStore>(), replicas, new PoolCalls(() => replicas), rig.Bindings, clock,
-            Options.Create(new PluginPoolsOptions()),
-            PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, Options.Create(new Reeve.Infrastructure.Plugins.PluginsOptions()), PooledTestBudgets.Defaults, new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance));
+        var types = PooledFactories.TypesOver(
+            Substitute.For<IPluginTypeDescriptorStore>(), replicas, new PoolCalls(() => replicas), rig.Bindings, clock);
 
         var resolve = types.ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
         await replicas.Asked.WaitAsync(TimeSpan.FromSeconds(60));

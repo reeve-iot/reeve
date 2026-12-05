@@ -14,53 +14,12 @@ using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Plugins.Declarations;
 using Reeve.Tests.Shared;
 using Reeve.Tests.Shared.Fakes;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
-
-internal sealed class FakePooledTypes : IPooledPluginTypes
-{
-    private readonly HashSet<string> listed;
-    private readonly SemaphoreSlim called = new(0);
-    private readonly Lock gate = new();
-    private readonly List<(string TypeId, string AssemblyPath)> partsCalls = [];
-
-    public FakePooledTypes(params string[] listed) => this.listed = new HashSet<string>(listed, StringComparer.OrdinalIgnoreCase);
-
-    public Func<string, string, CancellationToken, Task<PluginPartsDescriptor>> Parts { get; set; } =
-        (_, _, _) => Task.FromResult(new PluginPartsDescriptor([], [], []));
-
-    public IReadOnlyList<(string TypeId, string AssemblyPath)> PartsCalls
-    {
-        get
-        {
-            lock (gate)
-            {
-                return partsCalls.ToList();
-            }
-        }
-    }
-
-    public Task WaitForCallAsync(TimeSpan guard) => called.WaitAsync(guard);
-
-    public bool RunsInPool(string pluginTypeId) => listed.Contains(pluginTypeId);
-
-    public Task<IPluginFactory> ResolveAsync(string pluginTypeId, string assemblyPath, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
-
-    public Task<PluginPartsDescriptor> ResolvePartsAsync(string pluginTypeId, string assemblyPath, CancellationToken cancellationToken)
-    {
-        lock (gate)
-        {
-            partsCalls.Add((pluginTypeId, assemblyPath));
-        }
-
-        called.Release();
-        return Parts(pluginTypeId, assemblyPath, cancellationToken);
-    }
-}
 
 internal sealed class FakeAssemblyPaths : IPluginAssemblyPaths
 {
@@ -127,17 +86,16 @@ internal sealed class PooledPartsRig : IDisposable
 
     private readonly List<string> directories = [];
 
-    public PooledPartsRig(params string[] listed)
+    public PooledPartsRig()
     {
-        Types = new FakePooledTypes(listed);
         Blocks = new WorkflowBlockRegistry([], [], BlockLog);
     }
+
+    public static PluginDeclaration NoParts { get; } = new(PluginDeclarationSchema.Current, null, new PluginPartsDescriptor([], [], []));
 
     public static string FixturePath { get; } = PoolFixtureAssemblies.PathOf("PluginForPool");
 
     public static string BlocksOnlyPath { get; } = PoolFixtureAssemblies.PathOf("PluginWithBlocksOnly");
-
-    public FakePooledTypes Types { get; }
 
     public FakeAssemblyPaths Paths { get; } = new();
 
@@ -175,41 +133,47 @@ internal sealed class PooledPartsRig : IDisposable
 
     public static PluginPartsDescriptor Parts(params BlockTypeDescriptor[] blocks) => new(blocks, [], []);
 
-    public PooledPartsOwner Owner(string pluginTypeId = FixtureTypeId, string? path = null, string? version = Version)
+    public PooledPartsOwner Owner(
+        string pluginTypeId = FixtureTypeId, string? path = null, string? version = Version, PluginPartsDescriptor? parts = null)
     {
-        var owner = new PooledPartsOwner(pluginTypeId, path ?? FixturePath, version, PluginManifestPermissions.Empty);
+        var owner = new PooledPartsOwner(
+            pluginTypeId, path ?? FixturePath, version, PluginManifestPermissions.Empty,
+            new PluginDeclaration(PluginDeclarationSchema.Current, null, parts ?? new PluginPartsDescriptor([], [], [])));
         Paths.Select(pluginTypeId, new PluginAssemblyPathSelection.Resolved(owner.AssemblyPath, version, false));
         return owner;
     }
 
-    public PooledPartsRegistrar Registrar(
-        IReadOnlyList<PooledPartsOwner>? bootOwners = null, IPooledPluginTypes? types = null, bool safeMode = false) =>
+    public static PooledPartsRegistrar RegistrarOver(
+        IPluginAssemblyPaths paths, WorkflowBlockRegistry blocks, NativeBootLedger ledger, PluginRuntimeRecords records, Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots slots) =>
         new(
-            types ?? Types, Paths, TestTypeRegistry.Create(), Blocks, TriggerTypes, Reloader, Ledger, Records, Replicas,
-            new SafeModeState(safeMode, safeMode ? "test" : null), Time, Gate, InertTriggerServices.Create(), AlertSubscribers, Log, bootOwners ?? []);
+            paths, TestTypeRegistry.Create(), blocks, new TriggerPluginRegistry([], []), new AutomationTriggerReloader(), ledger, records,
+            new SafeModeState(false, null), InertTriggerServices.Create(), slots, NullLogger<PooledPartsRegistrar>.Instance, []);
 
-    public PluginLoader Loader(params string[] pooledTypes) =>
+    public PooledPartsRegistrar Registrar(IReadOnlyList<PooledPartsOwner>? bootOwners = null, bool safeMode = false) =>
+        new(
+            Paths, TestTypeRegistry.Create(), Blocks, TriggerTypes, Reloader, Ledger, Records,
+            new SafeModeState(safeMode, safeMode ? "test" : null), InertTriggerServices.Create(), AlertSubscribers, Log, bootOwners ?? []);
+
+    public PluginLoader Loader() =>
         new(
             NullLogger<PluginLoader>.Instance,
             EmptyInstallRecords.Scopes(),
             Options.Create(new PluginsOptions()),
             Options.Create(new PluginOAuthOptions()), TestTypeRegistry.Create(),
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
-            trustedKeysSource: new DatabaseTrustedKeysSource(Substitute.For<IServiceScopeFactory>()),
-            pooledTypes: pooledTypes.Length == 0 ? null : new FakePooledTypes(pooledTypes));
+            trustedKeysSource: new DatabaseTrustedKeysSource(Substitute.For<IServiceScopeFactory>()));
 
-    public PooledTypeRelease Release(IPooledPluginTypes types, IPooledScopes scopes, PooledPartsRegistrar registrar, ILogger<PooledTypeRelease> log) =>
-        new(types, scopes, registrar, TriggerTypes, Reloader, log);
+    public PooledTypeRelease Release(IPooledScopes scopes, PooledPartsRegistrar registrar, ILogger<PooledTypeRelease> log) =>
+        new(scopes, registrar, TriggerTypes, Reloader, log);
 
     public NativeRegistrar NativeRegistrar(PluginLoader loader, PooledPartsRegistrar? parts) =>
         new(loader, Plugins, NullLogger<NativeRegistrar>.Instance, new FakeTargetableTypes(), Records, Ledger, Blocks, AlertSubscribers,
             pooledParts: parts);
 
-    public string StageInstall(string fixtureName, string entryDll, string pluginTypeId, string version = Version)
+    public string StageInstall(
+        string fixtureName, string entryDll, string pluginTypeId, string version = Version,
+        Func<PluginTypeDescriptor, PluginTypeDescriptor>? adjust = null)
     {
-        var declared = fixtureName == "PluginForPool"
-            ? ",\n  \"permissions\": [\"devices.read\", \"http.outbound\"],\n  \"deviceTypes\": [\"Switch\"],\n  \"hosts\": [\"example.org\"]"
-            : string.Empty;
 #if DEBUG
         const string config = "Debug";
 #else
@@ -227,24 +191,24 @@ internal sealed class PooledPartsRig : IDisposable
             File.Copy(file, Path.Combine(directory, Path.GetFileName(file)), overwrite: true);
         }
 
-        File.WriteAllText(Path.Combine(directory, InstalledPluginManifest.FileName), $$"""
-            {
-              "pluginTypeId": "{{pluginTypeId}}",
-              "version": "{{version}}",
-              "displayName": "{{pluginTypeId}}",
-              "loader": "native",
-              "dllAssetName": "{{entryDll}}"{{declared}}
-            }
-            """);
+        var manifest = DeclaredManifests.Of(Path.Combine(directory, entryDll), pluginTypeId, version, adjust);
+        if (fixtureName == "PluginForPool")
+        {
+            manifest["permissions"] = new System.Text.Json.Nodes.JsonArray("devices.read", "http.outbound");
+            manifest["deviceTypes"] = new System.Text.Json.Nodes.JsonArray("Switch");
+            manifest["hosts"] = new System.Text.Json.Nodes.JsonArray("example.org");
+        }
+
+        File.WriteAllText(Path.Combine(directory, InstalledPluginManifest.FileName), manifest.ToJsonString());
         return directory;
     }
 
-    public string StageInstallRoot(string fixtureName, string entryDll, string pluginTypeId, string version = Version)
+    public string StageInstallRoot(string fixtureName, string entryDll, string pluginTypeId, string version = Version, Func<PluginTypeDescriptor, PluginTypeDescriptor>? adjust = null)
     {
         var root = Path.Combine(Path.GetTempPath(), "pooled-root-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         directories.Add(root);
-        var installed = StageInstall(fixtureName, entryDll, pluginTypeId, version);
+        var installed = StageInstall(fixtureName, entryDll, pluginTypeId, version, adjust);
         Directory.Move(installed, Path.Combine(root, pluginTypeId + "-" + version));
         return root;
     }

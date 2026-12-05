@@ -42,11 +42,11 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     [Fact]
-    public async Task An_instance_of_a_listed_type_starts_in_the_pool()
+    public async Task An_instance_of_a_native_type_starts_in_the_pool()
     {
         InstallPoolFixture();
         SetConfig();
-        manager = ManagerListing(FixtureTypeId);
+        manager = ManagerListing();
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
 
@@ -63,10 +63,8 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     {
         InstallPoolFixture();
         SetConfig();
-        var types = new PooledPluginTypes(
-            Substitute.For<IPluginTypeDescriptorStore>(), rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
-            Options.Create(new PluginPoolsOptions { Default = { Types = [FixtureTypeId] } }),
-            PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, Options.Create(new Reeve.Infrastructure.Plugins.PluginsOptions()), PooledTestBudgets.Defaults, new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance));
+        var types = PooledFactories.TypesOver(
+            Substitute.For<IPluginTypeDescriptorStore>(), rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time);
         manager = NewManager(pooledTypes: types);
         await rig.LoseReplica();
 
@@ -82,7 +80,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         InstallPoolFixture();
         SetConfig();
         var logger = new RecordingLogger<PluginInstanceManager>();
-        manager = ManagerListing(FixtureTypeId, logger);
+        manager = ManagerListing(logger);
 
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
 
@@ -91,42 +89,10 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     [Fact]
-    public async Task An_instance_of_an_unlisted_type_starts_in_process()
+    public void A_type_without_an_assembly_path_is_not_started_in_the_pool()
     {
-        InstallInProcessFixture();
-        manager = ManagerListing(FixtureTypeId);
-
-        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
-
-        RequireOk(result);
-        manager.IsInstanceRunning(_instanceId).Should().BeTrue();
-        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
-        rig.Bindings.InstancesBoundTo(rig.ReplicaId).Should().BeEmpty();
-        PluginContextsOf(_instanceId, TypeId).Should().ContainSingle();
-    }
-
-    [Fact]
-    public void A_listed_type_without_an_assembly_path_is_not_started_in_the_pool()
-    {
-        manager = ManagerListing(FixtureTypeId);
-
-        manager.RunsInPool(FixtureTypeId, string.Empty).Should().BeFalse();
-        manager.RunsInPool(FixtureTypeId, "native.dll").Should().BeTrue();
-        manager.RunsInPool("unlisted", "native.dll").Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task The_listed_type_is_matched_ignoring_case()
-    {
-        InstallPoolFixture();
-        SetConfig();
-        manager = ManagerListing("POOL-Fixture");
-
-        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
-
-        RequireOk(result);
-        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(1);
-        PluginContextsOf(_instanceId).Should().BeEmpty();
+        PluginInstanceManager.RunsInPool(string.Empty).Should().BeFalse();
+        PluginInstanceManager.RunsInPool("native.dll").Should().BeTrue();
     }
 
     [Fact]
@@ -135,7 +101,6 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         InstallPoolFixture();
         SetConfig();
         var types = Substitute.For<IPooledPluginTypes>();
-        types.RunsInPool(FixtureTypeId).Returns(true);
         types.ResolveAsync(FixtureTypeId, Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns<IPluginFactory>(_ => throw new PooledPluginCallException(PluginCallCodes.AssemblyNotLoadable, "The assembly cannot be loaded."));
         manager = NewManager(pooledTypes: types);
@@ -158,7 +123,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         ManagerTimeProvider = clock;
         var logger = new RecordingLogger<PluginInstanceManager>();
         SetConfig(("start", "wait"), ("probe", probe.Path));
-        manager = ManagerListing(FixtureTypeId, logger);
+        manager = ManagerListing(logger);
 
         var start = manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
         await rig.Calls.WaitForCallAsync(LifecycleTargets.Start);
@@ -202,7 +167,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
             });
         HostServicesAre(disposable.Host);
         SetConfig(("start", "wait"), ("probe", probe.Path), ("dispose", "wait:" + releaseDispose), ("dispose-emit", "event"));
-        manager = ManagerListing(FixtureTypeId);
+        manager = ManagerListing();
         try
         {
             var start = manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
@@ -231,7 +196,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     {
         InstallPoolFixture();
         SetConfig(("peer", "echo"));
-        manager = ManagerListing(FixtureTypeId);
+        manager = ManagerListing();
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
         var callerId = Guid.NewGuid();
         var access = new PluginPeerInvokeAccess(callerId, manager, Substitute.For<IPluginAuditSink>());
@@ -261,7 +226,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     {
         InstallPoolFixture();
         SetConfig(("peer", "hidden"));
-        manager = ManagerListing(FixtureTypeId);
+        manager = ManagerListing();
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
         var access = new PluginPeerInvokeAccess(Guid.NewGuid(), manager, Substitute.For<IPluginAuditSink>());
 
@@ -288,7 +253,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         InstallPoolFixture();
         var probe = rig.NewProbe();
         SetConfig(("probe", probe.Path));
-        manager = ManagerListing(FixtureTypeId);
+        manager = ManagerListing();
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
 
         var result = await manager.StopInstanceWithResultAsync(_instanceId, CancellationToken.None);
@@ -307,7 +272,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         InstallPoolFixture();
         var probe = rig.NewProbe();
         SetConfig(("probe", probe.Path));
-        manager = ManagerListing(FixtureTypeId);
+        manager = ManagerListing();
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
 
         var result = await manager.ReloadPluginInstanceWithResultAsync(_instanceId, CancellationToken.None);
@@ -321,12 +286,10 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         PluginContextsOf(_instanceId).Should().BeEmpty();
     }
 
-    private PluginInstanceManager ManagerListing(string listed, Microsoft.Extensions.Logging.ILogger<PluginInstanceManager>? logger = null)
+    private PluginInstanceManager ManagerListing(Microsoft.Extensions.Logging.ILogger<PluginInstanceManager>? logger = null)
     {
-        var types = new PooledPluginTypes(
-            StoredFixtureDescriptor(), rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
-            Options.Create(new PluginPoolsOptions { Default = { Types = [listed] } }),
-            PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, Options.Create(new Reeve.Infrastructure.Plugins.PluginsOptions()), PooledTestBudgets.Defaults, new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance));
+        var types = PooledFactories.TypesOver(
+            StoredFixtureDescriptor(), rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time);
         return NewManager(logger: logger, pooledTypes: types);
     }
 

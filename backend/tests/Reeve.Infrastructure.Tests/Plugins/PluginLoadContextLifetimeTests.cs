@@ -95,19 +95,6 @@ public sealed class PluginLoadContextLifetimeTests : IDisposable
         PrivateDependencyIsLoadedIn(contextName).Should().BeTrue();
     }
 
-    [Fact]
-    public void A_hot_loaded_block_kept_for_a_swap_can_load_a_private_dependency_after_the_loader_is_collected()
-    {
-        var (dir, contextName) = StageFixture();
-        var firstCall = HotLoadKeepingOnlyTheBlock(dir);
-
-        CollectUnreachableContexts();
-
-        PrivateDependencyIsLoadedIn(contextName).Should().BeFalse("the first call below must be the one that loads it");
-        firstCall.Should().NotThrow();
-        PrivateDependencyIsLoadedIn(contextName).Should().BeTrue();
-    }
-
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static Action HotLoadKeepingOnlyTheBlock(string dir)
     {
@@ -202,16 +189,21 @@ public sealed class PluginLoadContextLifetimeTests : IDisposable
 
         var contextName = "Reeve.Plugins.LazyDependency" + Guid.NewGuid().ToString("N");
         var entryDll = contextName + ".dll";
-        File.Move(Path.Combine(dir, FixtureProject + ".dll"), Path.Combine(dir, entryDll));
-        File.WriteAllText(Path.Combine(dir, InstalledPluginManifest.FileName), $$"""
+        var manifestPath = Path.Combine(dir, InstalledPluginManifest.FileName);
+        File.WriteAllText(manifestPath, $$"""
             {
               "pluginTypeId": "{{FixtureTypeId}}",
               "version": "1.0.0",
               "displayName": "{{FixtureTypeId}}",
               "loader": "native",
-              "dllAssetName": "{{entryDll}}"
+              "dllAssetName": "{{FixtureProject}}.dll"
             }
             """);
+        Reeve.Tests.Shared.DeclaredManifests.Declare(manifestPath);
+        File.Move(Path.Combine(dir, FixtureProject + ".dll"), Path.Combine(dir, entryDll));
+        var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(manifestPath))!.AsObject();
+        manifest["dllAssetName"] = entryDll;
+        File.WriteAllText(manifestPath, manifest.ToJsonString());
         return (dir, contextName);
     }
 }

@@ -44,7 +44,7 @@ binding, so a binding can name any binding its pool hosts on every `host.*` call
 names, that includes reading its tokens and configuration, using its egress grant, taking its leases and setting its
 OAuth refresh context; it can also read the proxy credentials of every binding in the process from memory, so one
 binding can borrow another's egress and file certificate reports for it. Proxy credentials isolate a binding only from
-other local processes. The backend runs one pool, the default, and every type listed in `Plugins:Pools:Default:Types`
+other local processes. The backend runs one pool, the default, and every native type
 shares that process; no configuration separates two pooled types from each other. See
 [the pool process is the unit of isolation](../plugins.md#the-pool-process-is-the-unit-of-isolation).
 

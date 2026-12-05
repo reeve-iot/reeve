@@ -64,7 +64,7 @@ public sealed class ReservedPluginTypeIdBootLaneTests
             TimeProvider.System,
             new Reeve.Infrastructure.Cluster.ReplicaEligibility(),
             Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            assemblyPaths: new InstalledAssemblyPaths(Options.Create(new PluginsOptions()), ScopeFactoryForTests.Handing(db), Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance));
+            assemblyPaths: new InstalledAssemblyPaths(Options.Create(new PluginsOptions()), ScopeFactoryForTests.Handing(db), Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance), pooledTypes: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>());
 
     private sealed class RecordingLogger<T> : ILogger<T>
     {

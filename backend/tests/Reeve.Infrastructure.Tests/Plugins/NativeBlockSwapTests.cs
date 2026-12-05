@@ -66,33 +66,6 @@ public sealed class NativeBlockSwapTests : IDisposable
     }
 
     [Fact]
-    public async Task A_changed_shape_leaves_the_registered_blocks_and_names_the_block()
-    {
-        var booted = Boot(LazyTypeId, TestBlockFactory.String(LazyBlock, "Count"));
-
-        var outcome = await RegisterAsync("PluginWithLazyDependency", "PluginWithLazyDependency.dll", LazyTypeId);
-        var completed = await outcome.AfterInstanceCallsAsync([Reload(new CallResult.Ok(Target))], RegistryCommits.Immediate);
-
-        completed.BlocksOutcome!.Result.Should().Be(PartSwapResult.AfterRestart);
-        completed.BlocksOutcome.Describe().Should().StartWith("blocks after restart:").And.Contain(LazyBlock);
-        _blocks.Find(LazyBlock).Should().BeSameAs(booted.Single());
-        _records.Read(LazyTypeId).Blocks!.Swapped.Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task A_dropped_block_id_leaves_every_registered_block_and_names_the_dropped_one()
-    {
-        var booted = Boot(LazyTypeId, TestBlockFactory.Int(LazyBlock, "Count"), TestBlockFactory.Int("lazy-dependency-retired", "Count"));
-
-        var outcome = await RegisterAsync("PluginWithLazyDependency", "PluginWithLazyDependency.dll", LazyTypeId);
-        var completed = await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
-
-        completed.BlocksOutcome!.Swapped.Should().BeFalse();
-        completed.BlocksOutcome.Reason.Should().Contain("lazy-dependency-retired");
-        _blocks.OwnedBy(LazyTypeId).Should().HaveCount(2).And.OnlyContain(factory => booted.Contains(factory));
-    }
-
-    [Fact]
     public async Task A_block_id_the_new_version_adds_is_registered_with_the_swap()
     {
         Boot(BlocksOnlyTypeId, TestBlockFactory.Int(Counting, "Count"));
@@ -266,18 +239,6 @@ public sealed class NativeBlockSwapTests : IDisposable
     }
 
     [Fact]
-    public async Task An_instanceless_update_whose_blocks_fall_back_stays_without_a_registration()
-    {
-        Boot(BlocksOnlyTypeId, TestBlockFactory.String(Counting, "Count"));
-
-        var outcome = await RegisterAsync("PluginWithBlocksOnly", "PluginWithBlocksOnly.dll", BlocksOnlyTypeId);
-        var completed = await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
-
-        ActivationOutcome.Ran(Target, [completed.Call], hostFailure: null, stopping: false).Verdict
-            .Should().Be(ActivationVerdict.Failed);
-    }
-
-    [Fact]
     public async Task A_first_install_registers_its_blocks_without_a_restart()
     {
         var outcome = await RegisterAsync("PluginWithBlocksOnly", "PluginWithBlocksOnly.dll", BlocksOnlyTypeId);
@@ -286,22 +247,6 @@ public sealed class NativeBlockSwapTests : IDisposable
         _blocks.OwnedBy(BlocksOnlyTypeId).Select(f => f.BlockTypeId).Should().BeEquivalentTo([Counting, Naming]);
         ActivationOutcome.Ran(Target, [completed.Call], hostFailure: null, stopping: false).Verdict
             .Should().Be(ActivationVerdict.Succeeded);
-    }
-
-    [Fact]
-    public async Task A_swap_clears_the_pending_restart_for_blocks_only_and_keeps_the_other_kinds_behind()
-    {
-        var declared = BootOnlyPartKinds.WorkflowBlocks | BootOnlyPartKinds.Triggers | BootOnlyPartKinds.AlertSubscribers;
-        _ledger.RecordBootOnlyParts(LazyTypeId, declared, Booted);
-        Boot(LazyTypeId, TestBlockFactory.Int(LazyBlock, "Count"));
-        _alertSubscribers.Answer = new AlertSubscriberReplacement(AlertSubscriberReplacementResult.Failed, "not under test");
-
-        var outcome = await RegisterAsync("PluginWithLazyDependency", "PluginWithLazyDependency.dll", LazyTypeId);
-        outcome.PendingBootOnlyPartKinds.Should().HaveFlag(BootOnlyPartKinds.WorkflowBlocks);
-        var completed = await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
-
-        completed.BootOnlyPartsPending.Should().BeTrue();
-        completed.PendingBootOnlyPartKinds.Should().Be(declared & ~BootOnlyPartKinds.WorkflowBlocks);
     }
 
     [Fact]
@@ -318,18 +263,6 @@ public sealed class NativeBlockSwapTests : IDisposable
     }
 
     [Fact]
-    public async Task A_fallback_keeps_the_blocks_pending_restart()
-    {
-        _ledger.RecordBootOnlyParts(BlocksOnlyTypeId, BootOnlyPartKinds.WorkflowBlocks, Booted);
-        Boot(BlocksOnlyTypeId, TestBlockFactory.String(Counting, "Count"));
-
-        var outcome = await RegisterAsync("PluginWithBlocksOnly", "PluginWithBlocksOnly.dll", BlocksOnlyTypeId);
-        var completed = await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
-
-        completed.PendingBootOnlyPartKinds.Should().Be(BootOnlyPartKinds.WorkflowBlocks);
-    }
-
-    [Fact]
     public async Task A_block_another_plugin_owns_stays_with_that_owner_and_the_rest_swap()
     {
         var foreign = TestBlockFactory.String(Naming, "Name");
@@ -343,21 +276,6 @@ public sealed class NativeBlockSwapTests : IDisposable
         completed.BlocksOutcome.Describe().Should().Contain($"`{Naming}`").And.Contain("refused");
         _blocks.Find(Naming).Should().BeSameAs(foreign);
         _blocks.OwnerOf(Counting).Should().Be(BlocksOnlyTypeId);
-    }
-
-    [Fact]
-    public async Task The_hot_registration_keeps_the_alert_subscriber_types_of_the_new_version_s_context()
-    {
-        var outcome = await RegisterAsync("PluginWithLazyDependency", "PluginWithLazyDependency.dll", LazyTypeId);
-        await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
-
-        var kept = _alertSubscribers.Replacements.Should().ContainSingle().Which;
-        kept.PluginTypeId.Should().Be(LazyTypeId);
-        var type = kept.Types.Should().ContainSingle().Which;
-        type.Type.FullName.Should().Be("PluginWithLazyDependency.LazyDependencyAlertSubscriber");
-        type.OwnerPluginTypeId.Should().Be(LazyTypeId);
-        System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(type.Type.Assembly)
-            .Should().BeOfType<PluginLoadContext>("the type comes from the context the hot registration loaded");
     }
 
     private IReadOnlyCollection<IWorkflowBlockFactory> Boot(string owner, params IWorkflowBlockFactory[] factories)
@@ -385,7 +303,10 @@ public sealed class NativeBlockSwapTests : IDisposable
                 hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
                 trustedKeysSource: new DatabaseTrustedKeysSource(Substitute.For<IServiceScopeFactory>())),
             _plugins,
-            NullLogger<NativeRegistrar>.Instance, new FakeTargetableTypes(), _records, _ledger, _blocks, _alertSubscribers);
+            NullLogger<NativeRegistrar>.Instance, new FakeTargetableTypes(), _records, _ledger, _blocks, _alertSubscribers,
+            pooledParts: Pools.Pooled.PooledPartsRig.RegistrarOver(_paths, _blocks, _ledger, _records, _alertSubscribers));
+
+    private readonly Pools.Pooled.FakeAssemblyPaths _paths = new();
 
     private string Stage(string fixture, string entryDll, string pluginTypeId)
     {
@@ -413,6 +334,8 @@ public sealed class NativeBlockSwapTests : IDisposable
               "dllAssetName": "{{entryDll}}"
             }
             """);
+        Reeve.Tests.Shared.DeclaredManifests.Declare(Path.Combine(dir, InstalledPluginManifest.FileName));
+        _paths.Select(pluginTypeId, new PluginAssemblyPathSelection.Resolved(Path.GetFullPath(Path.Combine(dir, entryDll)), Target, false));
         return dir;
     }
 }

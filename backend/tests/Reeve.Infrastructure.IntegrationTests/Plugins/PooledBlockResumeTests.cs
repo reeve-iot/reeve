@@ -19,6 +19,9 @@ using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Tests.Plugins.Pools;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Loading;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Plugins.Declarations;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
@@ -46,11 +49,12 @@ public sealed class PooledBlockResumeTests : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        container = PoolHostContainer.Build(new PoolHostContainerOptions(Substitute.For<IPluginTypeDescriptorStore>(), [FixtureTypeId]));
+        container = PoolHostContainer.Build(new PoolHostContainerOptions(Substitute.For<IPluginTypeDescriptorStore>()));
         await container.StartAsync();
         await container.ReplicaAsync();
         owner = new PooledPartsOwner(
-            FixtureTypeId, PoolFixtureAssemblies.PathOf("PluginForPool"), "1.0.0", PluginManifestPermissions.Empty);
+            FixtureTypeId, PoolFixtureAssemblies.PathOf("PluginForPool"), "1.0.0", PluginManifestPermissions.Empty,
+            PluginDeclarations.Of(new PluginTypeDescriber().Describe(new DescribeTypeRequest(PoolFixtureAssemblies.PathOf("PluginForPool"), FixtureTypeId))));
         paths.Select(FixtureTypeId, new PluginAssemblyPathSelection.Resolved(owner.AssemblyPath, owner.Version, false));
         facadeScope = new WorkflowBlockFacadeScope(
             container.Services.GetRequiredService<PooledBlockRuntime>(), NullLogger<WorkflowBlockFacadeScope>.Instance);
@@ -80,9 +84,9 @@ public sealed class PooledBlockResumeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_parked_run_due_at_start_is_resumed_after_the_blocks_are_registered()
+    public async Task A_parked_run_is_resumed_once_the_blocks_are_registered()
     {
-        var db = TestDbContextFactory.Create(nameof(A_parked_run_due_at_start_is_resumed_after_the_blocks_are_registered));
+        var db = TestDbContextFactory.Create(nameof(A_parked_run_is_resumed_once_the_blocks_are_registered));
         WorkflowContextForTests.ServedBy(serviceProvider, db);
         var userId = Guid.NewGuid();
         await db.SeedUserAsync(userId);
@@ -91,7 +95,7 @@ public sealed class PooledBlockResumeTests : IAsyncLifetime
         await db.SeedWorkflowAsync(workflow);
         await db.SeedWaitableTriggerAsync(workflow.Id, userId, TriggerId);
         var beforeTheRestart = Registrar(new WorkflowBlockRegistry([new WaitForTriggerBlockFactory()], []), out var firstRegistry);
-        await beforeTheRestart.RegisterAtBootAsync(CancellationToken.None).WaitAsync(Guard);
+        await beforeTheRestart.RegisterBootAsync(CancellationToken.None).WaitAsync(Guard);
         var suspended = await Engine(firstRegistry).ExecuteAsync(workflow.Id, null, null).WaitAsync(Guard);
         suspended.Should().BeEmpty("the run is parked at its wait");
         db.ClearBoth();
@@ -108,19 +112,10 @@ public sealed class PooledBlockResumeTests : IAsyncLifetime
             SuspendedAtUtc = suspension.SuspendedAtUtc,
         };
         var afterTheRestart = Registrar(new WorkflowBlockRegistry([new WaitForTriggerBlockFactory()], []), out var secondRegistry);
-        var gate = new ReeveWorkflowExecutionGate(new SafeModeState(false, null), afterTheRestart);
+        var gate = new ReeveWorkflowExecutionGate(new SafeModeState(false, null));
         var resumer = Resumer(secondRegistry, gate);
 
-        afterTheRestart.IsHolding.Should().BeTrue("the boot pass has not ended");
-        var held = await resumer.ResumeFromSuspensionAsync(resume, CancellationToken.None).WaitAsync(Guard);
-        db.ClearBoth();
-
-        held.Should().Be(WorkflowResumeOutcome.Deferred, "a resume that meets the gate before the blocks are registered is deferred, never abandoned");
-        (await db.WorkflowStore().WorkflowExecutionLogs.AsNoTracking().SingleAsync(row => row.Id == suspension.ExecutionLogId))
-            .Status.Should().Be(WorkflowExecutionStatus.Running);
-
-        await afterTheRestart.RegisterAtBootAsync(CancellationToken.None).WaitAsync(Guard);
-        afterTheRestart.IsHolding.Should().BeFalse();
+        await afterTheRestart.RegisterBootAsync(CancellationToken.None).WaitAsync(Guard);
         var resumed = await resumer.ResumeFromSuspensionAsync(resume, CancellationToken.None).WaitAsync(Guard);
         db.ClearBoth();
 
@@ -164,8 +159,8 @@ public sealed class PooledBlockResumeTests : IAsyncLifetime
     {
         same = registry;
         return new PooledPartsRegistrar(
-            container.Types, paths, TestTypeRegistry.Create(), registry, new TriggerPluginRegistry([], []), new AutomationTriggerReloader(), new NativeBootLedger(), TestPluginRuntimeRecords.Create(),
-            container.Replicas, new SafeModeState(false, null), TimeProvider.System, new PluginTypeActivationGate(),
+            paths, TestTypeRegistry.Create(), registry, new TriggerPluginRegistry([], []), new AutomationTriggerReloader(), new NativeBootLedger(), TestPluginRuntimeRecords.Create(),
+            new SafeModeState(false, null),
             container.Services.GetRequiredService<PooledTriggerServices>(), new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots(), NullLogger<PooledPartsRegistrar>.Instance, [owner]);
     }
 

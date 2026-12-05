@@ -43,7 +43,7 @@ public sealed class PooledAdapterEndToEndTests : PooledManagerTestBase, IAsyncLi
         var rows = Substitute.For<IWorkloadInstanceRepository>();
         rows.GetByIdAsync(WorkloadInstance, Arg.Any<CancellationToken>())
             .Returns(_ => Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance.Create(WorkloadInstance, _instanceId, FixtureTypeId, WorkloadId, DateTimeOffset.UtcNow));
-        container = PoolHostContainer.Build(new PoolHostContainerOptions(StoredFixtureDescriptor(), [FixtureTypeId])
+        container = PoolHostContainer.Build(new PoolHostContainerOptions(StoredFixtureDescriptor())
         {
             Replace = services =>
             {

@@ -25,6 +25,8 @@ public sealed record NativeRegisterOutcome(bool Registered, string PluginTypeId,
 
     internal Pools.Pooled.PooledTriggerSwap? Triggers { get; init; }
 
+    internal Func<RegistryCommit, RegistryCommit>? MakesOwnerCurrent { get; init; }
+
     public bool SwapsParts => Blocks is not null || AlertSubscribers is not null || Triggers is not null;
 
     public async Task<NativeRegisterOutcome> AfterInstanceCallsAsync(
@@ -34,6 +36,7 @@ public sealed record NativeRegisterOutcome(bool Registered, string PluginTypeId,
         if (!SwapsParts)
             return this;
 
+        commit = MakesOwnerCurrent?.Invoke(commit) ?? commit;
         var blocks = Blocks?.Complete(calls, hostFailure, commit);
         var alertSubscribers = AlertSubscribers is { } subscriberSwap
             ? await subscriberSwap.CompleteAsync(calls, hostFailure, commit, cancellationToken).ConfigureAwait(false)
@@ -149,13 +152,14 @@ internal sealed class NativeRegistrar(
                 if (!commit(() => pluginRegistry.MarkInstanceless(manifest.PluginTypeId, version)))
                     return Superseded(manifest.PluginTypeId);
 
-                var prepared = await PreparePartsAsync(manifest.PluginTypeId, version, load, cancellationToken).ConfigureAwait(false);
+                var prepared = PrepareParts(manifest.PluginTypeId, version, load);
                 return new NativeRegisterOutcome(false, manifest.PluginTypeId, reason)
                 {
                     Instanceless = true,
-                    Blocks = prepared.Blocks,
-                    Triggers = prepared.Triggers,
-                    AlertSubscribers = prepared.AlertSubscribers,
+                    Blocks = prepared.Parts.Blocks,
+                    Triggers = prepared.Parts.Triggers,
+                    AlertSubscribers = prepared.Parts.AlertSubscribers,
+                    MakesOwnerCurrent = prepared.MakesOwnerCurrent,
                 };
             }
 
@@ -186,42 +190,38 @@ internal sealed class NativeRegistrar(
             "Hot-registered native plugin type '{PluginTypeId}' ({DisplayName}) version {Version} from '{Directory}'; it is usable without a restart.",
             manifest.PluginTypeId, factory.DisplayName, manifest.Version ?? "?", manifest.DirectoryPath);
         var bootOnlyParts = BootOnlyPartsFunction.Decide(load.BootOnlyParts, bootLedger.BootOnlyPartsOf(manifest.PluginTypeId), version);
-        var preparedParts = await PreparePartsAsync(manifest.PluginTypeId, version, load, cancellationToken).ConfigureAwait(false);
+        var preparedParts = PrepareParts(manifest.PluginTypeId, version, load);
         return new NativeRegisterOutcome(true, manifest.PluginTypeId, null)
         {
             Result = new CallResult.Ok(version),
             BootOnlyPartsPending = bootOnlyParts.Pending,
             PendingBootOnlyPartKinds = bootOnlyParts.NamedKinds,
-            Blocks = preparedParts.Blocks,
-            Triggers = preparedParts.Triggers,
-            AlertSubscribers = preparedParts.AlertSubscribers,
+            Blocks = preparedParts.Parts.Blocks,
+            Triggers = preparedParts.Parts.Triggers,
+            AlertSubscribers = preparedParts.Parts.AlertSubscribers,
+            MakesOwnerCurrent = preparedParts.MakesOwnerCurrent,
         };
     }
 
-    private async Task<Reeve.Infrastructure.Plugins.Pools.Pooled.PreparedPooledParts> PreparePartsAsync(
-        string pluginTypeId, string? version, PluginLoader.NativeFactoryLoadResult load, CancellationToken cancellationToken)
+    private (Reeve.Infrastructure.Plugins.Pools.Pooled.PreparedPooledParts Parts, Func<RegistryCommit, RegistryCommit>? MakesOwnerCurrent) PrepareParts(
+        string pluginTypeId, string? version, PluginLoader.NativeFactoryLoadResult load)
     {
-        if (load.PooledOwner is not { } pooledOwner)
-        {
-            return new(NativeBlockSwap.Prepare(pluginTypeId, version, load, blockRegistry, bootLedger, runtimeRecords, logger), null, PrepareAlertSubscribers(pluginTypeId, version, load));
-        }
-
+        var pooledOwner = load.PooledOwner ?? throw new InvalidOperationException("A native type that loads has a pooled parts owner.");
         var registrar = pooledParts ?? throw new InvalidOperationException("The pooled parts of a plugin type need the pooled parts registrar.");
         if (!load.DeclaresPooledParts)
         {
             registrar.Forget(pluginTypeId);
-            return new(
-                NativeBlockSwap.PreparePooled(pluginTypeId, version, [], [], load.BootOnlyParts, blockRegistry, bootLedger, runtimeRecords, logger),
-                registrar.PrepareTriggerRemoval(pluginTypeId, version),
-                NativeAlertSubscriberSwap.PreparePooled(pluginTypeId, version, [], load.BootOnlyParts, alertSubscribers, bootLedger, runtimeRecords, logger));
+            return (
+                new(
+                    NativeBlockSwap.PreparePooled(pluginTypeId, version, [], [], load.BootOnlyParts, blockRegistry, bootLedger, runtimeRecords, logger),
+                    registrar.PrepareTriggerRemoval(pluginTypeId, version),
+                    NativeAlertSubscriberSwap.PreparePooled(pluginTypeId, version, [], load.BootOnlyParts, alertSubscribers, bootLedger, runtimeRecords, logger)),
+                null);
         }
 
-        return await registrar.PrepareAsync(pooledOwner with { Version = version }, version, load.BootOnlyParts, cancellationToken).ConfigureAwait(false);
+        var owner = pooledOwner with { Version = version };
+        return (registrar.Prepare(owner, version), commit => registrar.CommitMakingCurrent(owner, commit));
     }
-
-    private NativeAlertSubscriberSwap? PrepareAlertSubscribers(
-        string pluginTypeId, string? version, PluginLoader.NativeFactoryLoadResult load) =>
-        NativeAlertSubscriberSwap.Prepare(pluginTypeId, version, load, alertSubscribers, bootLedger, runtimeRecords, logger);
 
     private static NativeRegisterOutcome Superseded(string pluginTypeId) =>
         new(false, pluginTypeId, "superseded") { Result = new CallResult.Cancelled() };

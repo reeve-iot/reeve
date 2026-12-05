@@ -554,7 +554,6 @@ jobs:
               - 'services/adapter-protocol/**'
               - 'deploy/e2e/**'
               - 'deploy/docker-compose.e2e.yml'
-              - 'deploy/docker-compose.e2e.pooled.yml'
               - 'deploy/test-broker/**'
               - 'tools/Reeve.PluginDev/**'
               - 'tools/Directory.Build.targets'

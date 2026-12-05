@@ -21,7 +21,9 @@ using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Plugins.Declarations;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
@@ -110,8 +112,6 @@ internal sealed partial class PooledBlockEngineRig : IAsyncDisposable
 
     public PooledLiveParts? Live { get; }
 
-    public Func<PluginPartsDescriptor, PluginPartsDescriptor> Described { get; set; } = parts => parts;
-
     public WorkflowEngine Engine { get; }
 
     public Func<IPluginHostServices> Host { get; set; } = () => PoolHostFakes.Create(disposable: true).Host;
@@ -140,9 +140,9 @@ internal sealed partial class PooledBlockEngineRig : IAsyncDisposable
     {
         var chosen = owners.Length == 0 ? [(FixtureTypeId, FixturePath)] : owners;
         var store = Substitute.For<IPluginTypeDescriptorStore>();
-        var container = PoolHostContainer.Build(new PoolHostContainerOptions(store, [.. chosen.Select(owner => owner.TypeId)]) { Clock = clock });
+        var container = PoolHostContainer.Build(new PoolHostContainerOptions(store) { Clock = clock });
         var rig = new PooledBlockEngineRig(
-            container, [.. chosen.Select(owner => new PooledPartsOwner(owner.TypeId, owner.AssemblyPath, "1.0.0", PluginManifestPermissions.Empty))], live);
+            container, [.. chosen.Select(owner => OwnerOf(owner.TypeId, owner.AssemblyPath, "1.0.0"))], live);
         try
         {
             foreach (var owner in rig.Owners)
@@ -158,7 +158,7 @@ internal sealed partial class PooledBlockEngineRig : IAsyncDisposable
                 await parts.StartRunnerAsync(rig.runs).WaitAsync(Guard);
             }
 
-            await rig.Registrar.RegisterAtBootAsync(CancellationToken.None).WaitAsync(Guard);
+            await rig.Registrar.RegisterBootAsync(CancellationToken.None).WaitAsync(Guard);
             return rig;
         }
         catch (Exception startFailure)
@@ -176,18 +176,29 @@ internal sealed partial class PooledBlockEngineRig : IAsyncDisposable
         }
     }
 
-    public PooledPartsOwner Owner(string typeId, string assemblyPath, string version)
+    public PooledPartsOwner Owner(string typeId, string assemblyPath, string version, Func<PluginPartsDescriptor, PluginPartsDescriptor>? described = null)
     {
-        var owner = new PooledPartsOwner(typeId, assemblyPath, version, PluginManifestPermissions.Empty);
+        var owner = OwnerOf(typeId, assemblyPath, version);
+        if (described is not null)
+        {
+            owner = owner with { Declared = owner.Declared with { Parts = described(owner.Declared.Parts) } };
+        }
+
         Paths.Select(typeId, new PluginAssemblyPathSelection.Resolved(assemblyPath, version, false));
         return owner;
     }
 
-    public async Task InstallAsync(PooledPartsOwner owner)
+    public Task InstallAsync(PooledPartsOwner owner)
     {
-        var swap = await Registrar.PrepareAsync(owner, owner.Version, BootOnlyPartKinds.None, CancellationToken.None).WaitAsync(Guard);
+        var swap = Registrar.Prepare(owner, owner.Version);
         swap.Blocks!.Complete([], null, RegistryCommits.Immediate);
+        return Task.CompletedTask;
     }
+
+    private static PooledPartsOwner OwnerOf(string typeId, string assemblyPath, string version) =>
+        new(
+            typeId, assemblyPath, version, PluginManifestPermissions.Empty,
+            PluginDeclarations.Of(new PluginTypeDescriber().Describe(new DescribeTypeRequest(assemblyPath, typeId))));
 
     public ProbeFile NewProbe()
     {
@@ -266,9 +277,9 @@ internal sealed partial class PooledBlockEngineRig : IAsyncDisposable
 
     private PooledPartsRegistrar NewRegistrar(IReadOnlyList<PooledPartsOwner> owners) =>
         new(
-            new DescribedTypes(Container.Types, parts => Described(parts)), Paths, TestTypeRegistry.Create(), Registry,
+            Paths, TestTypeRegistry.Create(), Registry,
             Live?.TriggerRegistry ?? new TriggerPluginRegistry([], []), Live?.Reloader ?? new AutomationTriggerReloader(), new NativeBootLedger(), TestPluginRuntimeRecords.Create(),
-            Container.Replicas, new SafeModeState(false, null), TimeProvider.System, new PluginTypeActivationGate(),
+            new SafeModeState(false, null),
             Live?.TriggerServices ?? InertTriggerServices.Create(), (Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots?)Live?.Bus ?? new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots(), NullLogger<PooledPartsRegistrar>.Instance, owners);
 
     private ReeveDbContext NewDb() =>
@@ -290,17 +301,6 @@ internal sealed partial class PooledBlockEngineRig : IAsyncDisposable
         await db.SaveBothAsync();
         return workflow;
     }
-}
-
-internal sealed class DescribedTypes(IPooledPluginTypes inner, Func<PluginPartsDescriptor, PluginPartsDescriptor> describe) : IPooledPluginTypes
-{
-    public bool RunsInPool(string pluginTypeId) => inner.RunsInPool(pluginTypeId);
-
-    public Task<IPluginFactory> ResolveAsync(string pluginTypeId, string assemblyPath, CancellationToken cancellationToken) =>
-        inner.ResolveAsync(pluginTypeId, assemblyPath, cancellationToken);
-
-    public async Task<PluginPartsDescriptor> ResolvePartsAsync(string pluginTypeId, string assemblyPath, CancellationToken cancellationToken) =>
-        describe(await inner.ResolvePartsAsync(pluginTypeId, assemblyPath, cancellationToken).ConfigureAwait(false));
 }
 
 internal sealed record Take(string Input, string Output, string? Path = null);

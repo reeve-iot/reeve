@@ -39,7 +39,7 @@ public sealed class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLife
 
     public async ValueTask InitializeAsync()
     {
-        container = PoolHostContainer.Build(new PoolHostContainerOptions(StoredFixtureDescriptor(), [FixtureTypeId]));
+        container = PoolHostContainer.Build(new PoolHostContainerOptions(StoredFixtureDescriptor()));
         manager = NewManager(pooledTypes: container.Types);
         HostServicesAre(host.Host);
         InstallPoolFixture();

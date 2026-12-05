@@ -342,7 +342,7 @@ public Task SendDeviceCommandAsync(string deviceSourceId, DeviceCommand command,
 
 **One hop per async flow.** While the holder runs a forwarded call, any holder member called on the same async flow throws `PluginHolderUnavailableException` with `AlreadyForwarded`. The mark flows with the async context, so work your plugin starts during a forwarded call (a `Task.Run`, a timer, a cancellation callback) inherits it. Start such work from your own loops, not from inside the command. Work handed to a loop that was already running does not carry the mark, so a connection worker that forwards a queued command again sends a second hop. Forward only from the method the host called. When your own method calls a holder member after it already acted, an `AlreadyForwarded` refusal does not mean nothing ran.
 
-A pooled plugin, one whose type is listed in `Plugins:Pools:Default:Types`, takes the same lease and gets the same behaviour: `TryAcquireAsync`, `Lost` and `DisposeAsync` work as above, and the holder members run your own method on the replica that holds the lease. The differences are these:
+A pooled plugin, which is every native plugin, takes the same lease and gets the same behaviour: `TryAcquireAsync`, `Lost` and `DisposeAsync` work as above, and the holder members run your own method on the replica that holds the lease. The differences are these:
 
 - A holder call that another replica's pool ran fails with a reason code, as it does between in-process replicas: your exception does not cross, only its code (`not-supported`, `invalid-argument`, `timeout`, `forwarded-again`, `error`) in `PluginHolderCallFailedException`. A holder call that waits longer than 45 s in your own pool is a `PluginHolderCallUnconfirmedException`.
 - A holder member called inside a call that was forwarded to you throws `PluginHolderUnavailableException` with `AlreadyForwarded`, as in process, and your pool refuses it without a call.
@@ -451,7 +451,7 @@ Motion on a camera is an event, not a state, and the host decides when a stretch
 
 Write a native plugin so that it does not depend on sharing a process with the host. The unit is one package. Every instance of the package and its type-level parts (trigger and workflow-block registrations, alert subscribers, config, repair and action flows) share it, and nothing else is guaranteed to share it, neither the host nor another package. Do not rely on static state either way: an instance loaded from its assembly runs in a load context of its own, while a built-in instance, or one the host falls back to the boot factory for, shares the boot context with the type-level parts. Keep shared state behind the host facade or in your storage. 
 
-- A plugin an operator lists in `Plugins:Pools:Default:Types` runs in the pool process, not in the host process. That process sees only the environment variables of [the allowlist](../operations/configuration.md#the-default-pool-process) (`PATH`, `HOME`, `USER`, `TMPDIR`, `TMP`, `TEMP`, `LANG`, `LC_ALL`, `TZ`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `XDG_CACHE_HOME`, `SystemRoot`) and every `DOTNET_` variable, so any other variable set for the container, `LD_LIBRARY_PATH` included, does not reach it. Take configuration from the plugin's own settings, not from the environment. The pool shares the container's memory limit with the host, so a leak in a pooled plugin can end the replica.
+- A native plugin runs in the pool process, not in the host process. That process sees only the environment variables of [the allowlist](../operations/configuration.md#the-default-pool-process) (`PATH`, `HOME`, `USER`, `TMPDIR`, `TMP`, `TEMP`, `LANG`, `LC_ALL`, `TZ`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `XDG_CACHE_HOME`, `SystemRoot`) and every `DOTNET_` variable, so any other variable set for the container, `LD_LIBRARY_PATH` included, does not reach it. Take configuration from the plugin's own settings, not from the environment. The pool shares the container's memory limit with the host, so a leak in a pooled plugin can end the replica.
 - The pool process is the unit of isolation, not the instance. The backend authenticates the pool, so any instance in it can name any other instance of the same pool on a `host.*` call, which includes reading its tokens and configuration, using its egress grant, taking its leases and setting its OAuth refresh context, within that instance's grant. Do not rely on another type in the pool being unable to reach your instance: the backend runs one pool, and no configuration separates two pooled types from each other.
 - The client `IHttpEgress.CreateHttpClient` vends in the pool process reaches the network through the backend's SOCKS5 proxy
   and applies the same grant and address rules. A host outside the grant is a `PluginEgressNotAllowedException`,
@@ -560,11 +560,11 @@ which a plugin does not reference (see [what a plugin may reference](../referenc
 
 ### Blocks of a pooled type
 
-The blocks of a plugin listed in `Plugins:Pools:Default:Types` run in the pool, and the backend registers them from the
-description the pool reads, so they differ from the same blocks in the backend in these ways.
+The blocks of a native plugin run in the pool, and the backend registers them from the `declared` section of its
+`reeve-plugin.json`, so they differ from the same blocks in the backend in these ways.
 
-- The pool reads your block factories from the installed assembly, so the blocks always follow the installed version
-  and a changed shape takes effect at once, without the restart a plugin in the backend needs.
+- The backend registers your blocks from the declaration packed with the release, so the blocks follow the installed
+  version and a changed shape takes effect at once, without the restart a plugin in the backend needs.
 - `context.Types` is empty, so return plain values of the port's CLR shape: a `string`, a `double`, a `long`, a `bool`,
   a `DateTimeOffset`, or a list or a dictionary of them.
 - A port of a host type, a device for example, arrives as its JSON form: a scalar, or a `JsonElement` for an object or
@@ -603,8 +603,8 @@ description the pool reads, so they differ from the same blocks in the backend i
 
 ### Triggers of a pooled type
 
-The triggers of a plugin listed in `Plugins:Pools:Default:Types` run in the pool: the backend registers their types from
-the description the pool reads and arms each trigger in a scope of its own, so they differ from the same triggers in the
+The triggers of a native plugin run in the pool: the backend registers their types from the `declared` section of its
+`reeve-plugin.json` and arms each trigger in a scope of its own, so they differ from the same triggers in the
 backend in these ways.
 
 - The `CancellationToken` your `StartAsync` receives lives until the trigger is stopped or its scope closes. In the
@@ -639,7 +639,7 @@ backend in these ways.
 
 ### Alert subscribers of a pooled type
 
-The alert subscribers of a plugin listed in `Plugins:Pools:Default:Types` run in the pool, each in a scope of its own
+The alert subscribers of a native plugin run in the pool, each in a scope of its own
 that the pool activates when the first alert reaches it, so they differ from the same subscribers in the backend in
 these ways.
 

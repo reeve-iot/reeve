@@ -56,6 +56,7 @@ public sealed class PluginLoaderBuildSelectionTests : IDisposable
         Directory.CreateDirectory(dir);
         File.WriteAllText(Path.Combine(dir, InstalledPluginManifest.FileName), manifest);
         files(dir);
+        Reeve.Tests.Shared.DeclaredManifests.Declare(Path.Combine(dir, InstalledPluginManifest.FileName));
         return dir;
     }
 

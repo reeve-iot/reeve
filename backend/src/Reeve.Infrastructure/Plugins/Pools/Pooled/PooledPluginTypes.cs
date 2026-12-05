@@ -1,43 +1,32 @@
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
-using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Plugins.Declarations;
 using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal sealed class PooledPluginTypes(
     IPluginTypeDescriptorStore store,
+    PluginAssemblyHashes hashes,
+    PooledPluginFactories factories,
     IPoolReplicas replicas,
     PoolCalls calls,
-    PooledBindings bindings,
-    TimeProvider timeProvider,
-    IOptions<PluginPoolsOptions> options,
-    PoolEgressAccess egress,
-    ILoggerFactory loggerFactory,
-    IOptions<PluginsOptions> pluginsOptions,
-    PooledCallBudgets budgets,
-    PooledHandles handles) : IPooledPluginTypes
+    TimeProvider timeProvider) : IPooledPluginTypes
 {
     public static readonly TimeSpan DescribeBudget = TimeSpan.FromSeconds(30);
 
-    private readonly HashSet<string> listed = new(options.Value.Default.Types, StringComparer.OrdinalIgnoreCase);
-
-    public bool RunsInPool(string pluginTypeId) => listed.Contains(pluginTypeId);
-
     public async Task<IPluginFactory> ResolveAsync(string pluginTypeId, string assemblyPath, CancellationToken cancellationToken)
     {
-        var hash = await PluginAssemblyHash.ComputeAsync(assemblyPath, cancellationToken).ConfigureAwait(false);
+        var hash = await hashes.OfAsync(assemblyPath, cancellationToken).ConfigureAwait(false);
         var descriptor = await DescriptorAsync(pluginTypeId, assemblyPath, hash, cancellationToken).ConfigureAwait(false);
-        return new PooledPluginFactory(descriptor, assemblyPath, hash, replicas, calls, bindings, timeProvider, egress, loggerFactory, TimeSpan.FromSeconds(pluginsOptions.Value.Diagnostics.CollectTimeoutSeconds), budgets, handles, pluginsOptions.Value.CacheMaxEntries);
-    }
+        if (descriptor.Factory is null)
+        {
+            throw new PooledPluginCallException(
+                PluginCallCodes.TypeNotFound,
+                PoolCallLimits.CutMessage($"The pool described '{PoolCallLimits.CutMessage(descriptor.PluginTypeId)}' as a type without a plugin factory.")!);
+        }
 
-    public async Task<PluginPartsDescriptor> ResolvePartsAsync(string pluginTypeId, string assemblyPath, CancellationToken cancellationToken)
-    {
-        var hash = await PluginAssemblyHash.ComputeAsync(assemblyPath, cancellationToken).ConfigureAwait(false);
-        var descriptor = await DescriptorAsync(pluginTypeId, assemblyPath, hash, cancellationToken).ConfigureAwait(false);
-        return descriptor.Parts;
+        return factories.Create(descriptor.PluginTypeId, null, assemblyPath, PluginDeclarations.Of(descriptor));
     }
 
     private async Task<PluginTypeDescriptor> DescriptorAsync(string pluginTypeId, string assemblyPath, string hash, CancellationToken cancellationToken)

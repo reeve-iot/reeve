@@ -76,13 +76,7 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
             .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))
             .Options);
 
-        var loadResult = new PluginLoadResult(
-            PluginBootFactories.None,
-            new DiscoveryMatcherIndex([]),
-            [],
-            [new PluginAlertSubscriberType(typeof(RecordingSubscriber), TypeId, Requested)],
-            [],
-            new HashSet<string>());
+        IReadOnlyList<PluginAlertSubscriberType> loadResult = [new PluginAlertSubscriberType(typeof(RecordingSubscriber), TypeId, Requested)];
 
         _alertBus = new SystemAlertBus([], _logs, loadResult, _provider);
 

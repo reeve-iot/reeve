@@ -50,7 +50,7 @@ public sealed class PooledFlowsEndToEndTests : PooledManagerTestBase, IAsyncLife
         instances.GetLoadedPlugin(Arg.Any<Guid>()).Returns(call => manager?.GetPlugin(call.Arg<Guid>()));
         var paths = Substitute.For<IPluginAssemblyPaths>();
         paths.Resolve(FixtureTypeId).Returns(new PluginAssemblyPathSelection.Resolved(PoolFixtureAssemblies.PathOf("PluginForPool"), null, false));
-        container = PoolHostContainer.Build(new PoolHostContainerOptions(StoredFixtureDescriptor(), [FixtureTypeId])
+        container = PoolHostContainer.Build(new PoolHostContainerOptions(StoredFixtureDescriptor())
         {
             Replace = services =>
             {

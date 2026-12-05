@@ -234,18 +234,21 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
             .UseTimescaleDb());
         var scopes = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
         IPluginTypeDescriptorStore store = new PluginTypeDescriptorStore(scopes, TimeProvider.System, NullLogger<PluginTypeDescriptorStore>.Instance);
-        return new PooledPluginTypes(
-            store,
-            replicas ?? supervisor!,
-            new PoolCalls(() => replicas ?? supervisor!),
+        var activeReplicas = replicas ?? supervisor!;
+        var calls = new PoolCalls(() => activeReplicas);
+        var hashes = new PluginAssemblyHashes(NullLogger<PluginAssemblyHashes>.Instance);
+        var factories = new PooledPluginFactories(
+            hashes,
+            activeReplicas,
+            calls,
             instances,
             TimeProvider.System,
-            Options.Create(new PluginPoolsOptions { Default = { Types = [FixtureTypeId] } }),
             NoGates,
             NullLoggerFactory.Instance,
             Options.Create(new Reeve.Infrastructure.Plugins.PluginsOptions()),
             new PooledCallBudgets(Options.Create(new Reeve.Infrastructure.Onboarding.DeviceOnboardingServiceOptions()), Options.Create(new Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptions())),
             new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance));
+        return new PooledPluginTypes(store, hashes, factories, activeReplicas, calls, TimeProvider.System);
     }
 
     private static void RequireOk(CallResult result) => result.Should().BeOfType<CallResult.Ok>();

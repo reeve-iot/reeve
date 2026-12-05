@@ -27,8 +27,6 @@ public sealed class DefaultPoolOptions
 
     public int HeartbeatSeconds { get; set; } = 5;
 
-    public IList<string> Types { get; set; } = [];
-
     public string ResolveHostPath() =>
         Path.GetFullPath(HostPath ?? Path.Combine(AppContext.BaseDirectory, HostFileName));
 }
@@ -62,11 +60,6 @@ internal sealed class PluginPoolsOptionsValidator : IValidateOptions<PluginPools
         if (pool.HeartbeatSeconds is < 1 or > 30)
         {
             failures.Add($"{KeyPrefix}{nameof(DefaultPoolOptions.HeartbeatSeconds)} must be between 1 and 30 seconds.");
-        }
-
-        if (pool.Types.Any(string.IsNullOrWhiteSpace))
-        {
-            failures.Add($"{KeyPrefix}{nameof(DefaultPoolOptions.Types)} must not contain an empty entry. Name each plugin type id that runs in the pool.");
         }
 
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);

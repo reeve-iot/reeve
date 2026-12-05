@@ -46,10 +46,9 @@ public sealed class PooledProviderContractsTests
 
     private static async Task<PooledPlugin> StartedWithBudgetsAsync(PooledRig rig, DeviceOnboardingServiceOptions options, params (string Key, string Value)[] config)
     {
-        var factory = new PooledPluginFactory(
+        var factory = PooledFactories.Of(
             rig.Descriptor,
             PoolFixtureAssemblies.PathOf("PluginForPool"),
-            "sha",
             rig.Replicas,
             new PoolCalls(() => rig.Replicas),
             rig.Bindings,

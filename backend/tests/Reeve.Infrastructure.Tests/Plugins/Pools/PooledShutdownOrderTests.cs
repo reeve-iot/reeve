@@ -82,10 +82,8 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
             NullLoggerFactory.Instance,
             [new BaselineHostEndpoints(new HostEndpoints(instances, NullLogger<HostEndpoints>.Instance))],
             new TestHostApplicationLifetime());
-        var types = new PooledPluginTypes(
-            StoredFixtureDescriptor(), supervisor, new PoolCalls(() => supervisor), instances, TimeProvider.System,
-            Options.Create(new PluginPoolsOptions { Default = { Types = [PooledRig.FixtureTypeId] } }),
-            PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, Options.Create(new Reeve.Infrastructure.Plugins.PluginsOptions()), PooledTestBudgets.Defaults, new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance));
+        var types = PooledFactories.TypesOver(
+            StoredFixtureDescriptor(), supervisor, new PoolCalls(() => supervisor), instances, TimeProvider.System);
         var manager = NewManager(pooledTypes: types);
         var spy = Substitute.For<IPluginInstanceManager>();
         spy.StopAllAsync(Arg.Any<CancellationToken>()).Returns(call => manager.StopAllAsync(call.Arg<CancellationToken>()));
@@ -128,8 +126,6 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
         services.AddSingleton(new PluginStartupState());
         services.AddSingleton<IReplicaPhase>(new FakePhase(ReplicaPhase.Loading));
         services.AddSingleton(TimeProvider.System);
-        services.AddSingleton(new PluginLoadResult(
-            PluginBootFactories.None, new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]), [], [], [], new HashSet<string>()));
         services.AddSingleton(partsRig.Registrar());
         services.AddPluginPoolHostedServices();
     }

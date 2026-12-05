@@ -63,7 +63,9 @@ public sealed class PluginDiagnosticsService(
         var schema = factory?.ConfigurationSchema ?? Array.Empty<PluginConfigField>();
         var snapshot = pluginInstanceManager.GetHealthSnapshot(instanceId);
 
-        var version = TryGetFactoryVersion(factory);
+        var version = factory is Pools.Pooled.PooledPluginFactory
+            ? pluginRegistry.FindRegistered(instance.PluginTypeId)?.Version
+            : TryGetFactoryVersion(factory);
 
         var read = await settingsStore.GetInstanceConfigForEditAsync(instanceId, cancellationToken).ConfigureAwait(false);
         var redactedConfig = RedactConfig(read.Config, schema, instance.SensitiveFieldNamesJson, read.ProtectedFields);

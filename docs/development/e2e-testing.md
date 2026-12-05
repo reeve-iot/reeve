@@ -179,10 +179,8 @@ started by hand from the Actions tab (`workflow_dispatch`). It pulls the
 virtual-devices simulator image, runs `deploy/e2e/up.sh`, which builds the images, starts the stack and waits for
 `/api/auth/login-options`, installs the frontend and a Chromium build, and runs the Playwright suite.
 
-The job has two legs, `full` and `pooled`, each on its own runner. Both run the same suite against the same services.
-The `pooled` leg adds `deploy/docker-compose.e2e.pooled.yml`, which runs the `virtual-devices` and `notifications`
-plugin types in the pool process instead of in the backend. See the CI section of
-[deploy/e2e/README.md](../../deploy/e2e/README.md#running-in-ci).
+Every native plugin type runs in the pool process, so the suite runs the `virtual-devices` and `notifications` plugin
+types there. See the CI section of [deploy/e2e/README.md](../../deploy/e2e/README.md#running-in-ci).
 
 Support helpers live in `frontend/e2e/support/`: an authenticated API client, bootstrap credential handling, UI
 helpers, broker publishing, virtual-device seeding and assertions, notification and mail helpers, workflow builders and

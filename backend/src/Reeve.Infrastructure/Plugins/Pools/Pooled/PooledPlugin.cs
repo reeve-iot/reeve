@@ -25,7 +25,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
 
     private readonly string pluginTypeId;
     private readonly string assemblyPath;
-    private readonly string assemblySha256;
+    private readonly PluginAssemblyHashes hashes;
     private readonly IReadOnlyDictionary<string, string> config;
     private readonly IPluginHostServices host;
     private readonly IPoolReplicas replicas;
@@ -48,7 +48,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         Guid instanceId,
         string pluginTypeId,
         string assemblyPath,
-        string assemblySha256,
+        PluginAssemblyHashes hashes,
         IReadOnlyDictionary<string, string> config,
         IPluginHostServices host,
         IPoolReplicas replicas,
@@ -68,7 +68,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         InstanceId = instanceId;
         this.pluginTypeId = pluginTypeId;
         this.assemblyPath = assemblyPath;
-        this.assemblySha256 = assemblySha256;
+        this.hashes = hashes;
         this.config = config;
         this.host = host;
         this.replicas = replicas;
@@ -106,6 +106,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
     {
         var running = await replicas.WaitForLocalAsync(PoolIds.Default, cancellationToken).ConfigureAwait(false);
         var replicaId = running.ReplicaId;
+        var assemblySha256 = await hashes.OfAsync(assemblyPath, cancellationToken).ConfigureAwait(false);
         var bound = new PooledBinding(PooledBindingKind.Instance, pluginTypeId, InstanceId, replicaId, host);
         binding = bound;
         bound.BeginStart(cancellationToken);
@@ -133,7 +134,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
             var created = await InvokeAsync(
                 replicaId,
                 LifecycleTargets.Create,
-                CreateRequest(bound, settings),
+                CreateRequest(bound, settings, assemblySha256),
                 PoolPluginJson.Default.CreateInstanceRequest,
                 PoolPluginJson.Default.CreateInstanceResponse,
                 PluginLifecycleCall.Budget,
@@ -416,7 +417,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
             new PoolCallOptions(PoolDeadlines.Health, Class: PoolCallClass.Urgent),
             CancellationToken.None).ConfigureAwait(false);
 
-    private CreateInstanceRequest CreateRequest(PooledBinding bound, PoolEgressSettings? settings) =>
+    private CreateInstanceRequest CreateRequest(PooledBinding bound, PoolEgressSettings? settings, string assemblySha256) =>
         new(
             InstanceId,
             bound.BindingId,

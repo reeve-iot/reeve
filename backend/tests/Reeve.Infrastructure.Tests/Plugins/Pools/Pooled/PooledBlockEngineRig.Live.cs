@@ -57,7 +57,7 @@ internal sealed partial class PooledBlockEngineRig
 
     public async Task InstallPartsAsync(PooledPartsOwner owner)
     {
-        var swap = await Registrar.PrepareAsync(owner, owner.Version, BootOnlyPartKinds.None, CancellationToken.None).WaitAsync(Guard);
+        var swap = Registrar.Prepare(owner, owner.Version);
         swap.Blocks!.Complete([], null, RegistryCommits.Immediate);
         swap.Triggers!.Complete([], null, RegistryCommits.Immediate);
         await swap.AlertSubscribers!.CompleteAsync([], null, RegistryCommits.Immediate, CancellationToken.None).WaitAsync(Guard);
@@ -67,7 +67,7 @@ internal sealed partial class PooledBlockEngineRig
     {
         var scopes = new ObservedReleases(Container.Services.GetRequiredService<IPooledScopes>());
         new PooledTypeRelease(
-            Container.Types, scopes, Registrar, Live!.TriggerRegistry, Live.Reloader,
+            scopes, Registrar, Live!.TriggerRegistry, Live.Reloader,
             Container.Services.GetRequiredService<ILoggerFactory>().CreateLogger<PooledTypeRelease>())
             .Release(pluginTypeId);
         await Live.Bus.WithdrawOwnedAsync(pluginTypeId).WaitAsync(Guard);
