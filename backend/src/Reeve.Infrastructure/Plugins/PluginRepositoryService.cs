@@ -104,7 +104,7 @@ public sealed partial class PluginRepositoryService(
     Reeve.Infrastructure.Repositories.RepositoryHostPolicy hostPolicy,
     IWasmHotInstaller wasmHotInstaller,
     INativePluginTypeRegistrar nativePluginTypeRegistrar,
-    PluginLoader pluginLoader,
+    Pools.Pooled.PooledPartsDescriber partsDescriber,
     IClusterBus clusterBus,
     Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator workloadUpdateInitiator,
     Reeve.Workloads.Abstractions.IWorkloadInstanceRepository workloadInstanceRepository,
@@ -1185,9 +1185,7 @@ public sealed partial class PluginRepositoryService(
 
     internal const string WorkloadParameterValueInvalidReason = "workload_parameter_value_invalid";
 
-    internal const string MissingPluginRegistrationReason = "missing_plugin_registration";
-
-    internal const string BlockDeclarationRefusedReason = "block_declaration_refused";
+    internal const string BlockDeclarationRefusedReason = Catalogue.NativePluginRefusals.BlockDeclarationRefused;
 
     internal const string ComponentImageRefusal = "image.component is not accepted; pin the image with image.ref and image.digest.";
 
@@ -3146,40 +3144,7 @@ public sealed partial class PluginRepositoryService(
         IReadOnlyList<PluginConfigHostFault> hostFaults = [];
         if (!isWasm)
         {
-            var inspection = pluginLoader.InspectNativeRegistration(inspectedPath, manifest.PluginTypeId, manifest.Permissions.Hosts);
-            if (inspection is { Inspected: true, DeclaresFactoriesWithoutRegistration: true })
-            {
-                await auditWriter.WriteAsync(
-                    new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
-                        new
-                        {
-                            repo.Slug,
-                            release.Version,
-                            reason = MissingPluginRegistrationReason,
-                            detail = string.Join(", ", inspection.FactoryTypeNames),
-                        }),
-                    cancellationToken);
-
-                throw new PluginInstallFailedException(MissingPluginRegistrationReason,
-                    $"Asset '{entryAssetName}' declares plugin factory type(s) "
-                    + $"[{string.Join(", ", inspection.FactoryTypeNames)}] but no IPluginRegistration, so the host "
-                    + "cannot reach them and the plugin would contribute no type. The plugin needs a class "
-                    + "implementing IPluginRegistration whose GetPluginFactories() returns those factories; ask "
-                    + "its author for a build that has one.");
-            }
-
-            if (inspection.DeclinedReason is { } declined)
-            {
-                await auditWriter.WriteAsync(
-                    new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
-                        new { repo.Slug, release.Version, reason = BlockDeclarationRefusedReason, detail = declined }),
-                    cancellationToken);
-
-                throw new PluginInstallFailedException(BlockDeclarationRefusedReason,
-                    $"Asset '{entryAssetName}' is refused: {declined}. Ask its author for a build against this host's workflow library.");
-            }
-
-            hostFaults = inspection.HostFaults;
+            hostFaults = await JudgeNativeDeclarationAsync(actorUserId, repo, release, manifest, inspectedPath, cancellationToken);
         }
         else if (PluginConfigHostToken.AnyIn(manifest.Permissions.Hosts))
         {
@@ -4961,7 +4926,72 @@ public sealed partial class PluginRepositoryService(
     internal static void RefuseDeclarationProblem(ManifestDocument manifest)
     {
         if (manifest.DeclaredProblem is { } problem)
-            throw new PluginInstallFailedException("invalid_declaration", problem);
+            throw new PluginInstallFailedException(Catalogue.NativePluginRefusals.InvalidDeclaration, problem);
+        if (manifest.Loader == Reeve.PluginAbstractions.PluginLoaderKind.Native && manifest.Declared is null)
+            throw new PluginInstallFailedException(
+                Catalogue.NativePluginRefusals.DeclarationMissing,
+                Catalogue.NativePluginRefusals.DeclarationMissingProblem(manifest.PluginTypeId, manifest.Version));
+    }
+
+    internal static bool IsUndeclaredNative(string manifestJson)
+    {
+        try
+        {
+            var manifest = ParseManifest(manifestJson);
+            return manifest.Loader == Reeve.PluginAbstractions.PluginLoaderKind.Native && manifest.Declared is null;
+        }
+        catch (PluginInstallFailedException)
+        {
+            return false;
+        }
+    }
+
+    private async Task<IReadOnlyList<PluginConfigHostFault>> JudgeNativeDeclarationAsync(
+        Guid actorUserId, PluginRepository repo, PluginRepositoryRelease release, ManifestDocument manifest,
+        string stagedPath, CancellationToken cancellationToken)
+    {
+        var declared = manifest.Declared
+            ?? throw new InvalidOperationException("A native manifest that reached the native block of the gate is declared.");
+        var parts = declared.Parts;
+
+        async Task<PluginInstallFailedException> RefusalAsync(string reason, string problem, string detail)
+        {
+            await auditWriter.WriteAsync(
+                new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
+                    new { repo.Slug, release.Version, reason, detail }),
+                cancellationToken);
+            return new PluginInstallFailedException(reason, problem);
+        }
+
+        if (declared.Factory is null && parts.Blocks.Count == 0 && parts.Triggers.Count == 0 && parts.AlertSubscribers.Count == 0)
+        {
+            throw await RefusalAsync(
+                Catalogue.NativePluginRefusals.NothingDeclared,
+                Catalogue.NativePluginRefusals.NothingDeclaredProblem(manifest.PluginTypeId),
+                "no plugin type, block, trigger or alert subscriber");
+        }
+
+        var described = partsDescriber.Describe(
+            new Pools.Pooled.PooledPartsOwner(manifest.PluginTypeId, stagedPath, manifest.Version, manifest.Permissions, declared));
+        if (described.Refused.Count > 0)
+        {
+            throw await RefusalAsync(
+                Catalogue.NativePluginRefusals.BlockDeclarationRefused,
+                Catalogue.NativePluginRefusals.BlockDeclarationRefusedProblem(manifest.PluginTypeId, manifest.Version, described.Refused),
+                string.Join(", ", described.Refused));
+        }
+
+        if (described.Triggers.Count != parts.Triggers.Count || described.AlertSubscribers.Count != parts.AlertSubscribers.Count)
+        {
+            throw await RefusalAsync(
+                Catalogue.NativePluginRefusals.InvalidDeclaration,
+                Catalogue.NativePluginRefusals.PartsRefusedProblem(manifest.PluginTypeId, manifest.Version),
+                "a trigger type or alert subscriber is refused");
+        }
+
+        return PluginConfigHostToken.AnyIn(manifest.Permissions.Hosts)
+            ? PluginConfigHostToken.DeclaredFaults(declared.Factory, manifest.PluginTypeId, manifest.Permissions.Hosts)
+            : [];
     }
 
     internal static ManifestDocument ParseManifest(string json, ILogger? logger = null)

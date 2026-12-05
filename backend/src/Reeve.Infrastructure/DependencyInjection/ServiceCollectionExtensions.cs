@@ -736,6 +736,9 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<IHostApplicationLifetime>(),
             sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.NativeBlockRetirements>>(),
             sp.GetRequiredService<IOptions<Reeve.Cluster.ClusterOptions>>().Value.ActionTimeBudget));
+        services.AddSingleton(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(
+            sp.GetRequiredService<ReeveWorkflow.Core.Compilation.IWorkflowTypeRegistry>(),
+            sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber>>()));
         services.AddSingleton(sp =>
         {
             var registrar = new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar(

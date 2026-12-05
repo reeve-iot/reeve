@@ -1459,9 +1459,9 @@ descriptor: the factory section and the parts section the pool describes, under 
 reads 1 and later). Its records are a published contract that grows only by members a reader can do without; a member a
 reader requires raises `PluginDeclarationSchema.Minimum`. The backend builds the factory, the discovery matchers and the parts of a native type from the section: at boot, at a hot
 registration and when an instance starts, it loads no plugin code to do so. A native manifest without `declared`, or with
-a `DeclaredProblem`, is still read and installed, but the type is refused where the backend builds it
-(`declaration_missing` or `invalid_declaration`, with a problem text that says to update the plugin); its instances fault
-with that text and its registration occurrence carries it.
+a `DeclaredProblem`, is still read, but the type is refused where the backend builds it
+(`declaration_missing` or `invalid_declaration`, with a problem text that says to update the plugin) and where a release
+is admitted; its instances fault with that text and its registration occurrence carries it.
 
 `ParseManifest` and `InstalledPluginManifest.TryRead` read the member and never refuse the manifest because of it. The
 manifest carries either `Declared` or, beside every other member read in full, `DeclaredProblem`: for a WASM
@@ -1474,12 +1474,22 @@ and hosts) and leaves the OAuth check to the config flow and the `config:` host-
 gate. The deployment, the requested permissions, the consent judgement, the update gates, the pruner and the restore of
 a replica's files read the manifest whatever `DeclaredProblem` says.
 
-The points that admit code refuse on a problem. The install and update gate, which every manual, marketplace and
-automatic update goes through, refuses the release with `invalid_declaration` and the problem text, audits it as
-`plugin.install.failed` (an automatic update as `plugin.autoupdate.applied` with `success=false`) and writes nothing.
+The points that admit code refuse on a missing declaration and on a problem. The install and update gate, which every
+manual, marketplace and automatic update goes through, checks the declaration first, before consent, download and
+signature. It refuses a native release without `declared` with `declaration_missing` and one with a problem with
+`invalid_declaration`, with the problem text; it audits the refusal as `plugin.install.failed` (an automatic update as
+`plugin.autoupdate.applied` with `success=false`) and writes nothing. After the signature and the update confirmation it
+judges what the section declares and loads no assembly: a section with no factory and no part is refused as
+`nothing_declared`; a block the workflow library refuses, as `block_declaration_refused`, naming the block ids; a trigger
+type or alert subscriber the backend refuses, as `invalid_declaration`; a `config:` host token that names no declared
+text field, as `invalid_manifest`. A pending approval parked on a release without a declaration is refused the same
+way when it is approved.
 The GitHub and GitLab sync and the OCI walk skip such a release as they skip any release they cannot use: it is logged
 and never recorded in the repository's last sync error, an OCI tag is rejected, and a row synced earlier stays as it
-was. The re-pull and the restore from the artifact store do not look at the problem: the artifact was admitted once.
+was. The auto-update pick drops a native release without a usable `declared` before it picks, so a row synced before the
+upgrade is neither picked nor refused again on every pass, and it is not a host hold. The re-pull and the restore from
+the artifact store do not look at the declaration: a replica gets the files of an installed version back, and the
+catalogue refuses its code.
 
 A manifest of more than `PluginManifestLimits.MaxManifestBytes` (1 MiB) of UTF-8 is refused with `manifest_too_large`
 by the same points, before they parse it. The GitHub and GitLab downloads and the OCI client's read of the config blob

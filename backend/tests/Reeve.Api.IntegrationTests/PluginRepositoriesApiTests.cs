@@ -1008,6 +1008,7 @@ public sealed class PluginRepositoriesApiTests : IDisposable
             displayName,
             dllAssetName = FixtureDllAssetName,
             sha256,
+            declared = HelloWorldManifest.Section(),
         });
 
     private async Task<(Guid RepoId, string Version, byte[] DllBytes, string ActualSha256)>
@@ -1095,16 +1096,7 @@ public sealed class PluginRepositoriesApiTests : IDisposable
     private string CreateValidManifest(string sha256) => CreateManifestFor(fixturePluginTypeId, sha256);
 
     private static string CreateManifestFor(string pluginTypeId, string sha256, string version = "1.0.0") =>
-        pluginTypeId == FactoryDeclaredPluginTypeId
-            ? HelloWorldManifest.Json(pluginTypeId, version, sha256)
-            : JsonSerializer.Serialize(new
-            {
-                pluginTypeId,
-                version,
-                displayName = "Hello World Plugin",
-                dllAssetName = FixtureDllAssetName,
-                sha256,
-            });
+        HelloWorldManifest.Json(pluginTypeId, version, sha256);
 
     [Fact]
     public async Task Install_FirstTimeUnsignedPlugin_Returns409RequiresConfirmation()
@@ -1203,6 +1195,7 @@ public sealed class PluginRepositoriesApiTests : IDisposable
             displayName = "Hello World Plugin v1",
             dllAssetName = FixtureDllAssetName,
             sha256 = sha,
+            declared = HelloWorldManifest.Section(),
         });
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
             Guid.NewGuid(),
@@ -1223,6 +1216,7 @@ public sealed class PluginRepositoriesApiTests : IDisposable
             displayName = "Hello World Plugin v2",
             dllAssetName = renamedDll,
             sha256 = sha,
+            declared = HelloWorldManifest.Section(),
         });
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
             Guid.NewGuid(),

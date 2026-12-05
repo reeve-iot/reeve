@@ -45,6 +45,7 @@ public sealed class PluginRepositoryServiceComponentImageInstallGateTests : IDis
       "version": "{{Version}}",
       "displayName": "Acme Agent",
       "dllAssetName": "AcmeAgent.dll",
+      "declared": {{PluginFixtureEntry.DeclaredSection}},
       "sha256": "{{Sha256}}",
       "deployment": {
         "schemaVersion": 1,
@@ -68,6 +69,7 @@ public sealed class PluginRepositoryServiceComponentImageInstallGateTests : IDis
       "version": "{{Version}}",
       "displayName": "Acme Agent",
       "dllAssetName": "AcmeAgent.dll",
+      "declared": {{PluginFixtureEntry.DeclaredSection}},
       "sha256": "{{Sha256}}",
       "deployment": {
         "schemaVersion": 1,
@@ -143,12 +145,7 @@ public sealed class PluginRepositoryServiceComponentImageInstallGateTests : IDis
             hostPolicy,
             Substitute.For<IWasmHotInstaller>(),
             Substitute.For<INativePluginTypeRegistrar>(),
-            new PluginLoader(
-                Microsoft.Extensions.Logging.Abstractions.NullLogger<PluginLoader>.Instance,
-                Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
-                Microsoft.Extensions.Options.Options.Create(new PluginsOptions()),
-                Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Plugins.OAuth.PluginOAuthOptions()), TestTypeRegistry.Create(),
-                hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>())),
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator>(),
             Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>(),
@@ -219,7 +216,7 @@ public sealed class PluginRepositoryServiceComponentImageInstallGateTests : IDis
     [Fact]
     public async Task An_install_of_a_release_whose_declaration_has_a_problem_is_refused()
     {
-        SeedExternalRelease(ExternalRefManifestJson.Replace("\"pluginTypeId\"", "\"declared\": { \"schemaVersion\": 1 }, \"pluginTypeId\""));
+        SeedExternalRelease(ExternalRefManifestJson.Replace(PluginFixtureEntry.DeclaredSection, "{ \"schemaVersion\": 1 }", StringComparison.Ordinal));
 
         var pluginsRoot = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "reeve-declgate-" + Guid.NewGuid().ToString("N"));
         System.IO.Directory.CreateDirectory(pluginsRoot);

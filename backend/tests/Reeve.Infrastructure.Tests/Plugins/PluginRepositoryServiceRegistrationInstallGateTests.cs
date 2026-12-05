@@ -68,92 +68,126 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
     }
 
     [Fact]
-    public async Task Installing_an_assembly_that_declares_factories_without_a_registration_is_refused()
-    {
-        StageLayer("PluginWithBareFactory", "BareFactory.dll");
-        SeedRelease("bare-factory", "BareFactory.dll");
-
-        var act = () => CreateService().InstallAsync(_actorId, _repoId, Request(), CancellationToken.None);
-
-        var thrown = await act.Should().ThrowAsync<PluginInstallFailedException>();
-        thrown.Which.Reason.Should().Be(PluginRepositoryService.MissingPluginRegistrationReason);
-        thrown.Which.Message.Should().Contain("BareFactory",
-            "the operator is told which types the plugin must list in its registration");
-    }
-
-    [Fact]
-    public async Task Installing_an_assembly_whose_block_the_library_refuses_does_not_refuse_the_install_at_the_gate()
-    {
-        StageLayer("PluginWithRefusedBlock", "RefusedBlock.dll");
-        SeedRelease("refused-block", "RefusedBlock.dll");
-
-        Exception? caught = null;
-        try
-        {
-            await CreateService().InstallAsync(_actorId, _repoId, Request(), CancellationToken.None);
-        }
-        catch (Exception ex)
-        {
-            caught = ex;
-        }
-
-        (caught as PluginInstallFailedException)?.Reason.Should()
-            .NotBe(PluginRepositoryService.BlockDeclarationRefusedReason,
-                "the gate constructs no block registration; the registrar refuses the block alone");
-    }
-
-    [Fact]
-    public void A_block_that_is_not_an_action_does_not_decline_its_plugin_at_inspection()
-    {
-        var dll = Path.Combine(_pluginsRoot, "inspect", "ControlFlowBlock.dll");
-        Directory.CreateDirectory(Path.GetDirectoryName(dll)!);
-        File.Copy(FixtureDll("PluginWithControlFlowBlock", null), dll);
-
-        var inspection = NewLoader().InspectNativeRegistration(dll, "control-flow-block", []);
-
-        inspection.Inspected.Should().BeTrue();
-        inspection.DeclinedReason.Should().BeNull("only the offending block is refused, when the registry reads it");
-    }
-
-    [Fact]
-    public async Task Installing_an_assembly_that_declares_a_registration_passes_the_gate()
+    public async Task An_artifact_without_a_declaration_is_refused_at_install()
     {
         StageLayer("PluginWithDuplicateId", "DuplicateId.dll");
         SeedRelease("duplicate-id", "DuplicateId.dll");
 
-        Exception? caught = null;
-        try
-        {
-            await CreateService().InstallAsync(_actorId, _repoId, Request(), CancellationToken.None);
-        }
-        catch (Exception ex)
-        {
-            caught = ex;
-        }
+        var caught = await CatchInstallAsync();
 
-        (caught as PluginInstallFailedException)?.Reason.Should()
-            .NotBe(PluginRepositoryService.MissingPluginRegistrationReason,
-                "this assembly exports its factory through an IPluginRegistration");
+        var refusal = caught.Should().BeOfType<PluginInstallFailedException>().Which;
+        refusal.Reason.Should().Be("declaration_missing");
+        refusal.Message.Should().Contain("Update it", "the operator is told to update the plugin");
+        (await _db.PluginInstallations.CountAsync()).Should().Be(0);
+        await _oci.DidNotReceiveWithAnyArgs().PullBlobAsync(default!, default!, default, default, default);
+        await _auditWriter.Received(1).WriteAsync(
+            Arg.Is<Reeve.Application.Auditing.AuditEntry>(entry => entry.Action == "plugin.install.failed"
+                && AuditMetadataReader.Reason(entry) == "declaration_missing"),
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task Installing_an_assembly_with_no_factory_types_passes_the_gate()
+    public async Task A_pending_approval_on_a_release_without_a_declaration_is_refused_at_the_gate()
     {
-        StageLayerFromFile(typeof(Reeve.PluginAbstractions.IPluginFactory).Assembly.Location, "NoFactories.dll");
-        SeedRelease("no-factories", "NoFactories.dll");
+        StageLayer("PluginWithDuplicateId", "DuplicateId.dll");
+        SeedRelease("duplicate-id", "DuplicateId.dll");
+        var subscription = new PluginAutoUpdateSubscription(
+            Guid.NewGuid(), "duplicate-id", _repoId, "0.9.0", PluginAutoUpdateMode.FollowLatestMinor, DateTimeOffset.UnixEpoch);
+        subscription.SetPendingApproval(
+            Version, Reeve.Infrastructure.Plugins.AutoUpdateHostGate.HoldAnomaliesJson(PluginAnomalyCodes.UnsignedInstall), DateTimeOffset.UnixEpoch);
+        _db.PluginAutoUpdateSubscriptions.Add(subscription);
+        await _db.SaveChangesAsync();
 
-        Exception? caught = null;
+        var caught = await CatchInstallAsync(Request() with { WorkloadConsentAcknowledged = true });
+
+        caught.Should().BeOfType<PluginInstallFailedException>().Which.Reason.Should().Be("declaration_missing");
+        (await _db.PluginInstallations.CountAsync()).Should().Be(0);
+        (await _db.PluginAutoUpdateSubscriptions.SingleAsync()).PendingApprovalVersion.Should().Be(Version,
+            "the park stays until a release with a declaration replaces it");
+    }
+
+    [Fact]
+    public async Task An_artifact_that_declares_nothing_is_refused()
+    {
+        StageLayer("PluginWithBareFactory", "BareFactory.dll");
+        SeedRelease("bare-factory", "BareFactory.dll", declared: Declared("PluginWithBareFactory", null, "bare-factory"));
+
+        var caught = await CatchInstallAsync();
+
+        caught.Should().BeOfType<PluginInstallFailedException>().Which.Reason.Should().Be("nothing_declared");
+        (await _db.PluginInstallations.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_artifact_with_a_block_the_host_refuses_is_refused()
+    {
+        StageLayer("PluginWithRefusedBlock", "RefusedBlock.dll");
+        SeedRelease("refused-block", "RefusedBlock.dll", declared: Declared("PluginWithRefusedBlock", null, "refused-block"));
+
+        var caught = await CatchInstallAsync();
+
+        var refusal = caught.Should().BeOfType<PluginInstallFailedException>().Which;
+        refusal.Reason.Should().Be(PluginRepositoryService.BlockDeclarationRefusedReason);
+        refusal.Message.Should().Contain("refused.json-input", "the operator is told which block the host refuses");
+        (await _db.PluginInstallations.CountAsync()).Should().Be(0);
+        await _auditWriter.Received(1).WriteAsync(
+            Arg.Is<Reeve.Application.Auditing.AuditEntry>(entry => entry.Action == "plugin.install.failed"
+                && AuditMetadataReader.Reason(entry) == PluginRepositoryService.BlockDeclarationRefusedReason),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_block_that_is_not_an_action_does_not_refuse_its_plugin_at_the_gate()
+    {
+        StageLayer("PluginWithControlFlowBlock", "ControlFlowBlock.dll");
+        SeedRelease("control-flow-block", "ControlFlowBlock.dll", declared: Declared("PluginWithControlFlowBlock", null, "control-flow-block"));
+
+        var caught = await CatchInstallAsync();
+
+        caught.Should().BeNull("only the offending block is refused, when the registry reads it");
+    }
+
+    [Fact]
+    public async Task Installing_an_artifact_that_declares_a_factory_passes_the_gate()
+    {
+        StageLayer("PluginWithDuplicateId", "DuplicateId.dll");
+        SeedRelease("duplicate-id", "DuplicateId.dll", declared: Declared("PluginWithDuplicateId", null, "duplicate-id"));
+
+        var caught = await CatchInstallAsync();
+
+        caught.Should().BeNull();
+        (await _db.PluginInstallations.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task The_gate_loads_no_assembly()
+    {
+        StageLayer("PluginWithDuplicateId", "DuplicateId.dll");
+        SeedRelease("duplicate-id", "DuplicateId.dll", declared: Declared("PluginWithDuplicateId", null, "duplicate-id"));
+        var root = Path.GetFullPath(_pluginsRoot) + Path.DirectorySeparatorChar;
+        var loaded = new System.Collections.Concurrent.ConcurrentBag<string>();
+        void OnLoad(object? sender, AssemblyLoadEventArgs args)
+        {
+            if (!args.LoadedAssembly.IsDynamic && args.LoadedAssembly.Location.StartsWith(root, StringComparison.Ordinal))
+            {
+                loaded.Add(args.LoadedAssembly.Location);
+            }
+        }
+
+        AppDomain.CurrentDomain.AssemblyLoad += OnLoad;
+        Exception? caught;
         try
         {
-            await CreateService().InstallAsync(_actorId, _repoId, Request(), CancellationToken.None);
+            caught = await CatchInstallAsync();
         }
-        catch (Exception ex)
+        finally
         {
-            caught = ex;
+            AppDomain.CurrentDomain.AssemblyLoad -= OnLoad;
         }
 
-        (caught as PluginInstallFailedException)?.Reason.Should()
-            .NotBe(PluginRepositoryService.MissingPluginRegistrationReason);
+        caught.Should().BeNull("the gate has to run to its end for the check below to mean anything");
+        (await _db.PluginInstallations.CountAsync()).Should().Be(1);
+        loaded.Should().BeEmpty();
     }
 
     [Fact]
@@ -170,7 +204,7 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
             builder.DefineDynamicModule("main");
             using (var stream = File.Create(dllPath)) builder.Save(stream);
             StageLayerFromFile(dllPath, "Future.dll");
-            SeedRelease("future-runtime", "Future.dll");
+            SeedRelease("future-runtime", "Future.dll", declared: Declared("PluginWithDuplicateId", null, "duplicate-id"));
 
             var act = () => CreateService().InstallAsync(_actorId, _repoId, Request(), CancellationToken.None);
 
@@ -193,7 +227,7 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
     public async Task A_release_whose_type_id_claims_a_reserved_storage_namespace_is_refused_and_audited(string pluginTypeId)
     {
         StageLayer("PluginWithBareFactory", "BareFactory.dll");
-        SeedRelease(pluginTypeId, "BareFactory.dll");
+        SeedRelease(pluginTypeId, "BareFactory.dll", declared: Declared("PluginWithDuplicateId", null, "duplicate-id"));
 
         var act = () => CreateService().InstallAsync(_actorId, _repoId, Request(), CancellationToken.None);
 
@@ -212,21 +246,21 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
     [Theory]
     [InlineData(true, ReleaseSignature.None, "signature_required")]
     [InlineData(true, ReleaseSignature.Tampered, "signature_required")]
-    [InlineData(true, ReleaseSignature.Valid, PluginRepositoryService.MissingPluginRegistrationReason)]
-    [InlineData(false, ReleaseSignature.None, PluginRepositoryService.MissingPluginRegistrationReason)]
-    [InlineData(false, ReleaseSignature.Tampered, PluginRepositoryService.MissingPluginRegistrationReason)]
-    public async Task RequireSignature_judges_an_oci_release_before_its_assembly_is_inspected(
+    [InlineData(true, ReleaseSignature.Valid, "nothing_declared")]
+    [InlineData(false, ReleaseSignature.None, "nothing_declared")]
+    [InlineData(false, ReleaseSignature.Tampered, "nothing_declared")]
+    public async Task RequireSignature_judges_an_oci_release_before_its_declaration_is_judged(
         bool requireSignature, ReleaseSignature signature, string expectedReason)
     {
         _requireSignature = requireSignature;
         StageLayer("PluginWithBareFactory", "BareFactory.dll");
-        SeedRelease("bare-factory", "BareFactory.dll", signature);
+        SeedRelease("bare-factory", "BareFactory.dll", signature, declared: Declared("PluginWithBareFactory", null, "bare-factory"));
 
         var act = () => CreateService().InstallAsync(_actorId, _repoId, Request(), CancellationToken.None);
 
         var thrown = await act.Should().ThrowAsync<PluginInstallFailedException>();
         thrown.Which.Reason.Should().Be(expectedReason,
-            "the inspection that loads the assembly refuses it with the registration reason, so any other reason means it never ran");
+            "the declaration of this artifact names nothing, so any other reason means the gate never reached it");
         (await _db.PluginInstallations.CountAsync()).Should().Be(0);
         (Directory.Exists(_pluginsRoot) ? Directory.GetFiles(_pluginsRoot, "BareFactory.dll", SearchOption.AllDirectories) : [])
             .Should().BeEmpty();
@@ -272,11 +306,11 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
     [InlineData("config:host:host", false)]
     [InlineData("config:HOST:url", false)]
     [InlineData("config:Missing:host", true)]
-    public async Task A_native_release_whose_host_token_names_no_declared_text_field_is_refused_before_anything_is_written(
+    public async Task An_artifact_with_a_config_host_token_and_no_field_is_refused(
         string hostToken, bool refused)
     {
         StageLayer("PluginWithConfigSchema", "ConfigSchema.dll", "Reeve.Plugins.ConfigSchemaFixture");
-        SeedRelease("config-schema-fixture", "ConfigSchema.dll", hostToken: hostToken);
+        SeedRelease("config-schema-fixture", "ConfigSchema.dll", hostToken: hostToken, declared: Declared("PluginWithConfigSchema", "Reeve.Plugins.ConfigSchemaFixture", "config-schema-fixture"));
 
         var caught = await CatchInstallAsync();
 
@@ -300,7 +334,7 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
     public async Task An_update_that_carries_config_refuses_a_value_the_target_release_cannot_read_as_a_host(string value, bool refused)
     {
         StageLayer("PluginWithConfigSchema", "ConfigSchema.dll", "Reeve.Plugins.ConfigSchemaFixture");
-        SeedRelease("config-schema-fixture", "ConfigSchema.dll", hostToken: "config:host:host");
+        SeedRelease("config-schema-fixture", "ConfigSchema.dll", hostToken: "config:host:host", declared: Declared("PluginWithConfigSchema", "Reeve.Plugins.ConfigSchemaFixture", "config-schema-fixture"));
         var instance = new PluginInstance(Guid.NewGuid(), "config-schema-fixture", "Camera", false, DateTimeOffset.UnixEpoch);
         _db.PluginInstances.Add(instance);
         await _db.SaveChangesAsync();
@@ -356,40 +390,18 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
     [InlineData("PluginWithBareFactory", null, "bare-factory", null)]
     [InlineData("PluginWithRefusedBlock", null, "refused-block", null)]
     [InlineData("PluginWithConfigSchema", "Reeve.Plugins.ConfigSchemaFixture", "config-schema-fixture", "config:Missing:host")]
-    public async Task An_update_awaiting_confirmation_is_stopped_before_its_staged_assembly_is_inspected(
+    public async Task An_update_awaiting_confirmation_is_stopped_before_its_staged_declaration_is_judged(
         string fixture, string? assemblyName, string pluginTypeId, string? hostToken)
     {
         StageLayer(fixture, "Staged.dll", assemblyName);
-        SeedRelease(pluginTypeId, "Staged.dll", hostToken: hostToken);
+        SeedRelease(pluginTypeId, "Staged.dll", hostToken: hostToken, declared: Declared(fixture, assemblyName, pluginTypeId));
 
         var caught = await CatchInstallAsync(Request() with { AcknowledgedAnomalies = [] });
 
         caught.Should().BeOfType<PluginInstallRequiresConfirmationException>(
-            "the inspection refuses each of these artifacts once the update is confirmed, so it has not run yet");
+            "the gate refuses each of these artifacts once the update is confirmed, so it has not run yet");
         await _auditWriter.DidNotReceive().WriteAsync(
             Arg.Is<Reeve.Application.Auditing.AuditEntry>(entry => entry.Action == "plugin.install.failed"), Arg.Any<CancellationToken>());
-    }
-
-    [Theory]
-    [InlineData("config-schema-fixture", "config:host:host", true, new PluginConfigHostTokenFault[0])]
-    [InlineData("config-schema-fixture", "config:HOST:url", true, new PluginConfigHostTokenFault[0])]
-    [InlineData("config-schema-fixture", "config:Missing:host", true, new[] { PluginConfigHostTokenFault.UndeclaredField })]
-    [InlineData("other-type", "config:host:host", true, new[] { PluginConfigHostTokenFault.NoFactory })]
-    [InlineData("config-schema-fixture", "config:host:host", false, new[] { PluginConfigHostTokenFault.Uninspectable })]
-    [InlineData("config-schema-fixture", "api.example.com", false, new PluginConfigHostTokenFault[0])]
-    public void The_native_inspection_reports_why_a_config_host_token_is_refused(
-        string pluginTypeId, string hostToken, bool loadable, PluginConfigHostTokenFault[] expected)
-    {
-        var dll = Path.Combine(_pluginsRoot, "inspect", "ConfigSchema.dll");
-        Directory.CreateDirectory(Path.GetDirectoryName(dll)!);
-        if (loadable)
-            File.Copy(FixtureDll("PluginWithConfigSchema", "Reeve.Plugins.ConfigSchemaFixture"), dll);
-        else
-            File.WriteAllBytes(dll, [0x4D, 0x5A, 0x00, 0x01]);
-
-        var inspection = NewLoader().InspectNativeRegistration(dll, pluginTypeId, [hostToken]);
-
-        inspection.HostFaults.Select(f => f.Code).Should().Equal(expected);
     }
 
     private async Task<Exception?> CatchInstallAsync(Reeve.Contracts.InstallPluginFromRepositoryRequest? request = null)
@@ -410,7 +422,7 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
 
     private void SeedRelease(
         string pluginTypeId, string assetName, ReleaseSignature signature = ReleaseSignature.None, string loader = "native",
-        string? hostToken = null)
+        string? hostToken = null, System.Text.Json.Nodes.JsonNode? declared = null)
     {
         using var key = Key.Import(SignatureAlgorithm.Ed25519, SigningKeySeed, KeyBlobFormat.RawPrivateKey);
         var signedBytes = signature == ReleaseSignature.Tampered ? Encoding.UTF8.GetBytes("other bytes") : _entryBytes;
@@ -421,6 +433,7 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
             ? $"\"moduleAssetName\": \"{assetName}\",\n  \"abiVersion\": \"{Reeve.Infrastructure.Plugins.Wasm.WasmAbi.CurrentAbiVersion}\""
             : $"\"dllAssetName\": \"{assetName}\"";
         var hostsField = hostToken is null ? "" : $",\n  \"minBackendVersion\": \"1.0.0\",\n  \"permissions\": [\"http.outbound\"],\n  \"hosts\": [\"{hostToken}\"]";
+        var declaredField = declared is null ? "" : $",\n  \"declared\": {declared.ToJsonString()}";
         var manifestJson = $$"""
         {
           "pluginTypeId": "{{pluginTypeId}}",
@@ -428,7 +441,7 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
           "displayName": "{{pluginTypeId}}",
           "loader": "{{loader}}",
           {{assetField}},
-          "sha256": "{{_entrySha256}}"{{signatureField}}{{hostsField}}
+          "sha256": "{{_entrySha256}}"{{signatureField}}{{hostsField}}{{declaredField}}
         }
         """;
 
@@ -444,6 +457,9 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
             isYanked: false, DateTimeOffset.UnixEpoch));
         _db.SaveChanges();
     }
+
+    private static System.Text.Json.Nodes.JsonNode Declared(string fixtureProject, string? assemblyName, string exportedTypeId) =>
+        Reeve.Tests.Shared.DeclaredManifests.Section(FixtureDll(fixtureProject, assemblyName), exportedTypeId);
 
     private void StageLayer(string fixtureProject, string dllAssetName, string? assemblyName = null) =>
         StageLayerFromFile(FixtureDll(fixtureProject, assemblyName), dllAssetName);
@@ -483,14 +499,6 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
             .Returns(Task.FromResult(tar));
     }
 
-    private PluginLoader NewLoader(IOptions<PluginsOptions>? pluginsOptions = null) =>
-        new(
-            NullLogger<PluginLoader>.Instance,
-            Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
-            pluginsOptions ?? Options.Create(new PluginsOptions { PluginsDirectory = _pluginsRoot }),
-            Options.Create(new Reeve.Infrastructure.Plugins.OAuth.PluginOAuthOptions()), TestTypeRegistry.Create(),
-            hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>()));
-
     private PluginRepositoryService CreateService()
     {
         var pluginsOptions = Options.Create(new PluginsOptions
@@ -528,7 +536,7 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
             hostPolicy,
             _wasmHotInstaller,
             Substitute.For<INativePluginTypeRegistrar>(),
-            NewLoader(pluginsOptions),
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator>(),
             Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>(),

@@ -340,8 +340,8 @@ The GitHub and GitLab channels download one assembly and cannot carry a list: a 
 declares `builds` is skipped at sync and refused at install as `invalid_build`.
 
 Which build loads is decided at load time on every boot, registration, reload and start, not at install; see
-[which entry file loads](plugins.md#which-entry-file-loads). Registration inspection at install runs on the same
-selected build.
+[which entry file loads](plugins.md#which-entry-file-loads). The declaration the install gate judges is the manifest's own,
+and the gate loads no assembly.
 
 `reeve-plugindev pack` writes the list layout, with tar entries sorted and fixed timestamps, and refuses
 a layer at or above the `MaxAssetSizeBytes` extraction cap that the install path extracts under.
@@ -538,7 +538,9 @@ it flags the instance for re-authorisation (`plugin.oauth.reauth_required`) or c
 | `reserved_storage_namespace` | `pluginTypeId` contains `:` or is `.` or `..`. The type id is the plugin's object-storage namespace, and `:` belongs to the host's `core:` namespaces; WASM registration refuses such an id as well. |
 | `invalid_asset_name` | The entry assembly name has path separators or fails the filename pattern. |
 | `invalid_sha256` | The hash field is not 64 lowercase hex characters. |
-| `missing_plugin_registration` | The assembly declares factories but no registration. |
+| `declaration_missing` | A native manifest has no `declared` section: the plugin was packed before the declaration existed. The detail says to update it to a release packed with Reeve.PluginDev 1.3.0 or later. The install is refused and audited (422); a sync skips the release and an auto-update never picks it. |
+| `nothing_declared` | The `declared` section has no factory and no part (no block, trigger or alert subscriber), so the plugin would contribute nothing. |
+| `block_declaration_refused` | The `declared` section names a workflow block this host's workflow library refuses. The detail names the block ids. |
 | `untrusted_host` | The download host is outside the provider allowlist. |
 | `sha256_mismatch` | The streamed artifact hash did not match the claim. |
 | `invalid_assembly` | The file is not a real managed assembly. |
@@ -548,7 +550,7 @@ it flags the instance for re-authorisation (`plugin.oauth.reauth_required`) or c
 | `artifact_not_stored` | The cluster's copy was written and did not read back. The install is refused rather than recorded. |
 | `artifact_store_migrating` | An object-storage backend migration is blocking writes. The only transient reason in this table: it answers 503, and the same request succeeds once the migration finishes. |
 | `manifest_too_large` | The manifest exceeds one megabyte (1 MiB of UTF-8). The install and update gate and the syncs check it before they parse; a sync skips such a release and an OCI sync stops reading the config blob at the cap. |
-| `invalid_declaration` | The manifest's `declared` section cannot be read or fails the checks the backend runs on a plugin factory: it is not valid for this build's schema, a list or text is over its bound, the plugin is a WASM plugin, or a described value is refused (an unknown permission, a duplicate configuration field, hosts without the host-scoped permission). The detail names the member or the check that failed. The install is refused and audited (422); a sync skips the release. |
+| `invalid_declaration` | The manifest's `declared` section cannot be read or fails the checks the backend runs on a plugin factory: it is not valid for this build's schema, a list or text is over its bound, the plugin is a WASM plugin, or a described value is refused (an unknown permission, a duplicate configuration field, hosts without the host-scoped permission). A trigger type or alert subscriber the backend refuses (a text over its bound, a name declared twice) is refused under the same reason. The detail names the member or the check that failed. The install is refused and audited (422); a sync skips the release. |
 | `signature_required` | Signatures are required and the artifact is unsigned or failed verification. |
 | `rate_limited` | The upstream provider returned a rate-limit response outside the retry budget. |
 

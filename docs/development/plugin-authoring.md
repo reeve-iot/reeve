@@ -196,9 +196,10 @@ it from the build, `pack` writes it into the packed manifest, and `validate` com
 - **What stays hand-written.** Everything else in the manifest: the identity and version fields, `capabilities`,
   `permissions`, `deviceTypes`, `hosts`, `deployment`, `discoveryMatchers` and the compatibility range.
 
-The backend ignores the section where it does not admit code. An install, an update and a sync refuse a release whose
-section cannot be read or fails the checks the backend runs on a factory (`invalid_declaration`). A WASM manifest
-declares nothing and is refused when it carries the section.
+An install, an update and a sync refuse a native release without the section (`declaration_missing`) and one whose
+section cannot be read or fails the checks the backend runs on a factory (`invalid_declaration`); an install also
+refuses a section that declares no factory and no part (`nothing_declared`) and one with a block the host refuses
+(`block_declaration_refused`). A WASM manifest declares nothing and is refused when it carries the section.
 
 ### Publishing builds for several runtimes: `reeve-plugindev pack`
 
@@ -239,7 +240,7 @@ When Reeve moves to a newer runtime, the same `builds` list carries the move. Li
 
 ## Factory, registration and lifecycle
 
-An assembly that declares factories but no registration contributes nothing: the install is refused and the type never loads. A factory reaches the host only through a registration. An assembly with no factory types at all is unaffected, so a block-only or trigger-only plugin ships its own registration kind and installs normally.
+An assembly that declares factories but no registration contributes nothing: `reeve-plugindev declare` writes a section without a factory, and the install is refused as `nothing_declared` when the section holds no part either. A factory reaches the host only through a registration. An assembly with no factory types at all is unaffected, so a block-only or trigger-only plugin ships its own registration kind and installs normally.
 
 The factory declares the plugin type id, display name, description, category and the flat configuration schema, and creates instances given the instance id, the persisted configuration and the host facade.
 

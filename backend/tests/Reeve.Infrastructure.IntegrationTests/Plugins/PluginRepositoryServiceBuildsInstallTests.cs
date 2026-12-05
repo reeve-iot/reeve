@@ -106,7 +106,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
                 writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, name) { DataStream = new MemoryStream(Encoding.UTF8.GetBytes(content)) });
         }
         var manifest = $$"""
-        {"pluginTypeId":"{{TypeId}}","version":"{{Version}}","displayName":"Fixture","dllAssetName":"{{Entry}}","builds":[{{string.Join(",", elements)}}]}
+        {"pluginTypeId":"{{TypeId}}","version":"{{Version}}","displayName":"Fixture","dllAssetName":"{{Entry}}","declared":{{PluginFixtureEntry.DeclaredSection}},"builds":[{{string.Join(",", elements)}}]}
         """;
         return (output.ToArray(), manifest);
     }
@@ -413,7 +413,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
     {
         var dll = Assembly("Flat", _major);
         var flatManifest = $$"""
-        {"pluginTypeId":"{{TypeId}}","version":"{{Version}}","displayName":"Fixture","dllAssetName":"{{Entry}}","sha256":"{{new string('3', 64)}}"}
+        {"pluginTypeId":"{{TypeId}}","version":"{{Version}}","displayName":"Fixture","dllAssetName":"{{Entry}}","declared":{{PluginFixtureEntry.DeclaredSection}},"sha256":"{{new string('3', 64)}}"}
         """;
         using var output = new MemoryStream();
         using (var writer = new TarWriter(output, leaveOpen: true))
@@ -519,12 +519,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
             hostPolicy,
             Substitute.For<IWasmHotInstaller>(),
             nativeRegistrar,
-            new PluginLoader(
-                NullLogger<PluginLoader>.Instance,
-                Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
-                pluginsOptions,
-                Options.Create(new Reeve.Infrastructure.Plugins.OAuth.PluginOAuthOptions()), TestTypeRegistry.Create(),
-                hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>())),
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator>(),
             Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>(),

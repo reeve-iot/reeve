@@ -11,6 +11,10 @@ internal static class HelloWorldManifest
 
     public static string DllPath { get; } = Path.Combine(AppContext.BaseDirectory, "Resources", "PluginRepository", DllAssetName);
 
+    public static string SectionJson { get; } = DeclaredManifests.Section(DllPath, ExportedTypeId).ToJsonString();
+
+    public static JsonNode Section() => JsonNode.Parse(SectionJson)!;
+
     public static string Json(string pluginTypeId, string version, string sha256, IReadOnlyCollection<string>? permissions = null)
     {
         var manifest = new JsonObject
@@ -20,7 +24,7 @@ internal static class HelloWorldManifest
             ["displayName"] = "Hello World Plugin",
             ["dllAssetName"] = DllAssetName,
             ["sha256"] = sha256,
-            [PluginDeclarationSchema.Member] = DeclaredManifests.Section(DllPath, ExportedTypeId),
+            [PluginDeclarationSchema.Member] = Section(),
         };
         if (permissions is not null)
         {

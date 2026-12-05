@@ -82,6 +82,44 @@ public sealed class ManifestDeclarationParseTests
         parsed.Deployment.Should().NotBeNull();
     }
 
+    [Fact]
+    public void The_gate_refuses_a_native_manifest_without_a_declaration()
+    {
+        var act = () => PluginRepositoryService.RefuseDeclarationProblem(Parse(Native(null)));
+
+        var refusal = act.Should().Throw<Reeve.Application.Plugins.PluginInstallFailedException>().Which;
+        refusal.Reason.Should().Be("declaration_missing");
+        refusal.Message.Should().Contain("acme-foo").And.Contain("Update it");
+    }
+
+    [Fact]
+    public void The_gate_refuses_a_declaration_with_a_problem()
+    {
+        var field = new PluginConfigField("host", "Host", PluginConfigFieldType.Text, true, false, null, null);
+
+        var act = () => PluginRepositoryService.RefuseDeclarationProblem(Parse(Native(Declaration(Factory(schema: [field, field])))));
+
+        act.Should().Throw<Reeve.Application.Plugins.PluginInstallFailedException>().Which.Reason.Should().Be("invalid_declaration");
+    }
+
+    [Fact]
+    public void The_gate_admits_a_declared_native_manifest_and_a_wasm_manifest_without_one()
+    {
+        var wasm = new JsonObject
+        {
+            ["pluginTypeId"] = "acme-wasm",
+            ["displayName"] = "Acme Wasm",
+            ["version"] = "1.0.0",
+            ["loader"] = "wasm",
+            ["moduleAssetName"] = "plugin.wasm",
+            ["abiVersion"] = "1.0.0",
+            ["sha256"] = new string('a', 64),
+        };
+
+        PluginRepositoryService.RefuseDeclarationProblem(Parse(Native(Declaration(Factory()))));
+        PluginRepositoryService.RefuseDeclarationProblem(Parse(wasm));
+    }
+
     [Theory]
     [InlineData("PluginForPool", "pool-fixture-json")]
     [InlineData("PluginWithBlocksOnly", "blocks-only")]

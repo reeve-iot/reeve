@@ -4,6 +4,7 @@ using Reeve.Application.Versioning;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Versioning;
+using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
@@ -32,11 +33,17 @@ public sealed class AutoUpdateHostGateTests
     private static string Build(int framework, string floor) =>
         $$"""{"targetFramework":"net{{framework}}.0","sha256":"{{Hash}}","minBackendVersion":"{{floor}}"}""";
 
-    private static string DualBuild(string version, string floor) =>
-        $$"""{"pluginTypeId":"matter","version":"{{version}}","dllAssetName":"Reeve.Plugins.Matter.dll","builds":[{{Build(10, floor)}},{{Build(11, floor)}}]}""";
+    private static string DeclaredMember(bool declared) =>
+        declared ? $",\"declared\":{DeclaredManifests.Section(PluginFixtureEntry.FilePath, "duplicate-id").ToJsonString()}" : "";
 
-    private static string Flat(string version, string floor) =>
-        $$"""{"pluginTypeId":"matter","version":"{{version}}","dllAssetName":"Reeve.Plugins.Matter.dll","sha256":"{{Hash}}","minBackendVersion":"{{floor}}"}""";
+    private static string DualBuild(string version, string floor, bool declared = true) =>
+        $$"""{"pluginTypeId":"matter","displayName":"Matter","version":"{{version}}","dllAssetName":"Reeve.Plugins.Matter.dll","builds":[{{Build(10, floor)}},{{Build(11, floor)}}]{{DeclaredMember(declared)}}}""";
+
+    private static string Flat(string version, string floor, bool declared = true) =>
+        $$"""{"pluginTypeId":"matter","displayName":"Matter","version":"{{version}}","dllAssetName":"Reeve.Plugins.Matter.dll","sha256":"{{Hash}}","minBackendVersion":"{{floor}}"{{DeclaredMember(declared)}}}""";
+
+    private static string Wasm(string version) =>
+        $$"""{"pluginTypeId":"matter","displayName":"Matter","version":"{{version}}","loader":"wasm","moduleAssetName":"matter.wasm","abiVersion":"1.0.0","sha256":"{{Hash}}","minBackendVersion":"8.0.0"}""";
 
     private static PluginRepositoryRelease Release(string version, string manifest) => new(
         Guid.NewGuid(), Guid.NewGuid(), version, DateTimeOffset.UnixEpoch, manifest, $"oci://x:{version}", Hash,
@@ -91,7 +98,7 @@ public sealed class AutoUpdateHostGateTests
     [InlineData(CompatibilityEnforcementMode.Warn)]
     public void A_release_built_only_for_a_newer_runtime_is_held_for_the_runtime(CompatibilityEnforcementMode mode)
     {
-        var netElevenOnly = $$"""{"pluginTypeId":"matter","version":"7.17.0","dllAssetName":"Reeve.Plugins.Matter.dll","builds":[{{Build(11, "8.0.0")}}]}""";
+        var netElevenOnly = $$"""{"pluginTypeId":"matter","displayName":"Matter","version":"7.17.0","dllAssetName":"Reeve.Plugins.Matter.dll","builds":[{{Build(11, "8.0.0")}}]{{DeclaredMember(true)}}}""";
 
         var pick = Pick(mode, Release("7.17.0", netElevenOnly));
 
@@ -107,6 +114,35 @@ public sealed class AutoUpdateHostGateTests
         var pick = Pick(mode,
             Release("7.16.2", DualBuild("7.16.2", "8.4.0")),
             Release("7.17.0", DualBuild("7.17.0", "8.4.1")));
+
+        pick.Should().Be(new AutoUpdateHostPick("7.17.0", null, null));
+    }
+
+    [Theory]
+    [InlineData(CompatibilityEnforcementMode.Enforce)]
+    [InlineData(CompatibilityEnforcementMode.Warn)]
+    public void An_auto_update_does_not_pick_a_release_without_a_declaration(CompatibilityEnforcementMode mode)
+    {
+        var pick = Pick(mode,
+            Release("7.16.2", Flat("7.16.2", "8.4.0")),
+            Release("7.17.0", Flat("7.17.0", "8.4.0", declared: false)));
+
+        pick.Should().Be(new AutoUpdateHostPick("7.16.2", null, null),
+            "the release without a declaration is neither picked nor held, so no pass refuses it again");
+    }
+
+    [Fact]
+    public void A_release_without_a_declaration_alone_leaves_nothing_to_pick_and_nothing_held()
+    {
+        var pick = Pick(CompatibilityEnforcementMode.Enforce, Release("7.17.0", DualBuild("7.17.0", "8.4.0", declared: false)));
+
+        pick.Should().Be(AutoUpdateHostPick.Nothing);
+    }
+
+    [Fact]
+    public void A_wasm_release_has_no_declaration_to_miss()
+    {
+        var pick = Pick(CompatibilityEnforcementMode.Enforce, Release("7.17.0", Wasm("7.17.0")));
 
         pick.Should().Be(new AutoUpdateHostPick("7.17.0", null, null));
     }

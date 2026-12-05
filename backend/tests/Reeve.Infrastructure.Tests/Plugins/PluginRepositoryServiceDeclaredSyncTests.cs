@@ -25,6 +25,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Providers;
 using Reeve.Infrastructure.Repositories;
+using Reeve.Tests.Shared;
 using Xunit;
 using Reeve.Infrastructure.Cluster.Mutex;
 
@@ -128,13 +129,15 @@ public sealed class PluginRepositoryServiceDeclaredSyncTests : IDisposable
     [Theory]
     [InlineData(PluginRepositoryProvider.GitHub)]
     [InlineData(PluginRepositoryProvider.GitLab)]
-    public async Task A_sync_skips_a_release_whose_declaration_has_a_problem(PluginRepositoryProvider provider)
+    public async Task A_sync_skips_a_release_whose_declaration_is_missing_or_has_a_problem(PluginRepositoryProvider provider)
     {
+        var declared = DeclaredManifests.Section(PluginFixtureEntry.FilePath, "duplicate-id").ToJsonString();
         var versions = await SyncedVersionsAsync(provider, new Dictionary<string, string>
         {
-            ["1.0.0"] = Manifest("1.0.0", null),
+            ["1.0.0"] = Manifest("1.0.0", declared),
             ["2.0.0"] = Manifest("2.0.0", """{ "schemaVersion": 1 }"""),
-            ["3.0.0"] = Manifest("3.0.0", null),
+            ["3.0.0"] = Manifest("3.0.0", declared),
+            ["4.0.0"] = Manifest("4.0.0", null),
         });
 
         versions.Should().Equal("1.0.0", "3.0.0");
@@ -178,12 +181,7 @@ public sealed class PluginRepositoryServiceDeclaredSyncTests : IDisposable
             hostPolicy,
             Substitute.For<IWasmHotInstaller>(),
             Substitute.For<INativePluginTypeRegistrar>(),
-            new PluginLoader(
-                Microsoft.Extensions.Logging.Abstractions.NullLogger<PluginLoader>.Instance,
-                Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
-                Microsoft.Extensions.Options.Options.Create(new PluginsOptions()),
-                Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Plugins.OAuth.PluginOAuthOptions()), TestTypeRegistry.Create(),
-                hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>())),
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator>(),
             Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>(),

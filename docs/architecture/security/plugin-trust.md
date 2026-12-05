@@ -57,8 +57,8 @@ a signature requirement.
 
 Signature enforcement is off by default: an install proceeds and the verification status is recorded
 and badged. With `Plugins:RequireSignature` on, an unverified native install is refused whichever provider
-it comes from (a GitHub release, a GitLab release or an OCI registry), before the host inspects the
-assembly; the partial artefact is removed and no instance row is created. `Plugins:RequireSignatureWasm` is
+it comes from (a GitHub release, a GitLab release or an OCI registry), before the host judges the
+declaration; the partial artefact is removed and no instance row is created. `Plugins:RequireSignatureWasm` is
 the same rule for the WASM lane, and it also applies when a replica re-pulls a WASM module, from the
 repository or from the cluster's stored copy, and every time the host registers a module at boot or after an
 install. At registration the keys come from the installation's repository pin and the trusted list, less the revoked
