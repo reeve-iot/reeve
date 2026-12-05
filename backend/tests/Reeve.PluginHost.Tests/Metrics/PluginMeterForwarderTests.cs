@@ -539,6 +539,105 @@ public sealed class PluginMeterForwarderTests
     }
 
     [Fact]
+    public async Task A_negative_counter_delta_is_dropped_and_counted_and_the_sibling_points_arrive()
+    {
+        await using var rig = new Rig();
+        var meter = rig.Meter();
+        var whole = meter.CreateCounter<int>("whole");
+        var fractional = meter.CreateCounter<double>("fractional");
+        var upDown = meter.CreateUpDownCounter<int>("updown");
+
+        whole.Add(-1, new KeyValuePair<string, object?>("fresh", "yes"));
+        whole.Add(5);
+        whole.Add(-2);
+        fractional.Add(1.5);
+        fractional.Add(-0.5);
+        upDown.Add(-3);
+        var report = await rig.TickAsync();
+
+        var points = report.Of(meter).Points;
+        var named = report.Of(meter).Instruments.ToDictionary(instrument => instrument.Name, instrument => instrument.InstrumentId);
+        points.Where(point => point.InstrumentId == named["whole"]).Select(point => point.Value).Should().Equal(5d);
+        points.Where(point => point.InstrumentId == named["fractional"]).Select(point => point.Value).Should().Equal(1.5);
+        points.Where(point => point.InstrumentId == named["updown"]).Select(point => point.Value).Should().Equal(-3d);
+        report.Dropped.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task Completions_are_reported_before_the_declarations_of_a_flush_that_is_split()
+    {
+        const int Old = 10;
+        const int New = 200;
+        await using var rig = new Rig();
+        var old = rig.Meter();
+        foreach (var number in Enumerable.Range(0, Old))
+        {
+            old.CreateCounter<int>("old" + number.ToString(CultureInfo.InvariantCulture)).Add(1);
+        }
+
+        var first = await rig.TickAsync();
+        old.Dispose();
+        var fresh = rig.Meter();
+        var description = new string('d', MetricsWireLimits.MaxDescriptionLength);
+        foreach (var number in Enumerable.Range(0, New))
+        {
+            fresh.CreateCounter<int>("new" + number.ToString(CultureInfo.InvariantCulture), null, description).Add(1);
+        }
+
+        var reports = await rig.TickUntilAsync(all => all.Sum(report => report.Points.Count) >= Old + New);
+
+        var oldIds = first.Of(old).Instruments.Select(instrument => instrument.InstrumentId).ToList();
+        reports.Should().HaveCountGreaterThan(2);
+        reports[1].Completed.Should().BeEquivalentTo(oldIds);
+    }
+
+    [Fact]
+    public void A_meter_whose_declared_instruments_all_completed_is_declared_again_with_the_next_instrument()
+    {
+        var builder = new MeterReportBuilder();
+        using var meter = new Meter("Reeve.Plugins.Test." + Guid.NewGuid().ToString("N"));
+        var declared = meter.CreateCounter<int>("declared");
+        var late = meter.CreateCounter<int>("late");
+        var declaredState = builder.Admit(declared).State!;
+        var lateState = builder.Admit(late).State!;
+
+        builder.Record(declaredState, 1, default);
+        var flush = builder.Take();
+        flush.Answered(flush.NextReport()!);
+        builder.Complete(declaredState);
+        flush = builder.Take();
+        flush.Answered(flush.NextReport()!);
+        builder.Record(lateState, 1, default);
+        builder.Complete(lateState);
+        var report = builder.Take().NextReport()!.Wire;
+
+        report.Meters.Should().ContainSingle(announced => announced.Name == meter.Name);
+        report.Instruments.Should().ContainSingle(announced => announced.Name == "late");
+    }
+
+    [Fact]
+    public async Task When_the_identifiers_run_out_new_instruments_are_not_collected_and_the_sibling_arrives()
+    {
+        await using var rig = new Rig(new MeterReportBuilder(int.MaxValue - 1, int.MaxValue - 1));
+        var meter = rig.Meter();
+        var kept = meter.CreateCounter<int>("kept");
+        var beyond = meter.CreateCounter<int>("beyond");
+        var otherMeter = rig.Meter();
+        var other = otherMeter.CreateCounter<int>("other");
+
+        kept.Add(1);
+        beyond.Add(1);
+        other.Add(1);
+        var report = await rig.TickAsync();
+
+        beyond.Enabled.Should().BeFalse();
+        other.Enabled.Should().BeFalse();
+        report.Of(meter).Instruments.Single().InstrumentId.Should().Be(int.MaxValue);
+        report.Of(meter).Points.Should().ContainSingle();
+        await rig.Logs.WaitForAsync(entry => entry.Level == LogLevel.Warning && entry.Message.Contains("beyond", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task An_observable_gauge_whose_first_report_failed_after_the_deadline_is_cleared_when_it_goes_quiet()
     {
         await using var rig = new Rig();
@@ -729,7 +828,7 @@ public sealed class PluginMeterForwarderTests
     {
         private readonly List<Meter> meters = [];
 
-        public Rig(bool answer = true)
+        public Rig(MeterReportBuilder? builder = null, bool answer = true)
         {
             Caller = new ScriptedPoolCaller();
             if (answer)
@@ -737,7 +836,7 @@ public sealed class PluginMeterForwarderTests
                 Caller.Script(MetricsTargets.Report, _ => new PoolEmpty());
             }
 
-            Forwarder = new PluginMeterForwarder(Caller, Time, Logs.CreateLogger("metrics"));
+            Forwarder = new PluginMeterForwarder(Caller, Time, Logs.CreateLogger("metrics"), builder);
             Forwarder.Start();
         }
 

@@ -16,13 +16,14 @@ internal sealed partial class PluginMeterForwarder : IAsyncDisposable
     private readonly IPoolCaller caller;
     private readonly TimeProvider timeProvider;
     private readonly ILogger logger;
-    private readonly MeterReportBuilder builder = new();
+    private readonly MeterReportBuilder builder;
     private readonly CancellationTokenSource stopping = new();
     private MeterListener? listener;
     private Task loop = Task.CompletedTask;
 
-    public PluginMeterForwarder(IPoolCaller caller, TimeProvider timeProvider, ILogger logger)
+    public PluginMeterForwarder(IPoolCaller caller, TimeProvider timeProvider, ILogger logger, MeterReportBuilder? builder = null)
     {
+        this.builder = builder ?? new MeterReportBuilder();
         this.caller = caller;
         this.timeProvider = timeProvider;
         this.logger = logger;

@@ -27,6 +27,8 @@ internal sealed class MeterState(int id, Meter source, MetricMeter wire, int cos
 
     public int LiveInstruments { get; set; }
 
+    public int DeclaredInstruments { get; set; }
+
     public bool Declared { get; set; }
 }
 
@@ -80,6 +82,12 @@ internal sealed class MeterReportBuilder
     private int nextInstrumentId;
     private long dropped;
 
+    public MeterReportBuilder(int lastMeterId = 0, int lastInstrumentId = 0)
+    {
+        nextMeterId = lastMeterId;
+        nextInstrumentId = lastInstrumentId;
+    }
+
     public long PendingDropped => Interlocked.Read(ref dropped);
 
     public MeterAdmission Admit(Instrument instrument)
@@ -102,11 +110,21 @@ internal sealed class MeterReportBuilder
                 return new MeterAdmission(null, $"the pool already collects {MetricsWireLimits.MaxInstruments} instruments");
             }
 
+            if (nextInstrumentId == int.MaxValue)
+            {
+                return new MeterAdmission(null, "the pool has used every instrument identifier");
+            }
+
             if (!meters.TryGetValue(meter, out var meterState))
             {
                 if (meters.Count >= MetricsWireLimits.MaxMeters)
                 {
                     return new MeterAdmission(null, $"the pool already collects {MetricsWireLimits.MaxMeters} meters");
+                }
+
+                if (nextMeterId == int.MaxValue)
+                {
+                    return new MeterAdmission(null, "the pool has used every meter identifier");
                 }
 
                 var meterId = ++nextMeterId;
@@ -133,7 +151,7 @@ internal sealed class MeterReportBuilder
 
     public void Record(InstrumentState state, double value, ReadOnlySpan<KeyValuePair<string, object?>> tags)
     {
-        if (!double.IsFinite(value) || (state.Wire.Integral && Math.Abs(value) > MetricsWireLimits.MaxExactInteger))
+        if (!double.IsFinite(value) || (value < 0 && state.Wire.Kind == MetricInstrumentKind.Counter))
         {
             CountDropped(1);
             return;
@@ -205,14 +223,14 @@ internal sealed class MeterReportBuilder
         lock (gate)
         {
             completing.RemoveAll(state => state.Retired);
-            foreach (var state in live)
-            {
-                Detach(state, false, detached);
-            }
-
             foreach (var state in completing)
             {
                 Detach(state, true, detached);
+            }
+
+            foreach (var state in live)
+            {
+                Detach(state, false, detached);
             }
         }
 
@@ -657,11 +675,16 @@ internal sealed class MeterFlush
         foreach (var instrument in report.Instruments)
         {
             instrument.Declared = true;
+            instrument.Meter.DeclaredInstruments++;
         }
 
         foreach (var instrument in report.Completed)
         {
             instrument.Retired = true;
+            if (--instrument.Meter.DeclaredInstruments == 0)
+            {
+                instrument.Meter.Declared = false;
+            }
         }
 
         foreach (var (state, hasSamples) in report.Observed)
