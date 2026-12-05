@@ -1258,6 +1258,7 @@ lease check's 5 s interval and 5 s deadline with its 2 s margin. The backend's c
 an instance have the 30 s call deadline, which covers the 25 s teardown clock. A deadline only one side uses stays
 beside the code that uses it. The payload limits live in `PoolPayloadLimits`: the body of an HTTP endpoint request is at
 most 512 KiB (`MaxEndpointBodyBytes`).
+
 The limits of plugin metrics live in `MetricsWireLimits` and bind both sides: a pool collects at most 256 meters and
 1024 instruments; a meter, version or instrument name is at most 255 characters, a unit 63 and a description 1024; a
 tag set holds at most 32 tags, a key at most 128 characters and a text value at most 256; an instrument advises at most

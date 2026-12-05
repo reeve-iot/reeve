@@ -978,7 +978,7 @@ tell where the plugin ran. What differs:
 - **Observable instruments.** The pool calls every callback of every plugin meter once every five seconds, one after the
   other on the pool's metrics loop. A callback that does not return holds back every plugin meter of that pool, so it
   must return quickly and must not throw; a callback that throws is logged and its measurements of that round are
-  missing.
+  missing. A callback that never returns also holds back the pool's exit until the backend stops the pool.
 - **Disposal.** Dispose the meter when your instance is disposed. An undisposed meter keeps its instruments and series
   until the pool restarts; the backend drops them when the meter is disposed, and all of them when the pool's session
   ends. A restart of the pool starts every counter from zero, as a restart of the backend does.
