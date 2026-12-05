@@ -310,7 +310,7 @@ public sealed class PluginInstanceManagerReloadStopExitsTests : PluginInstanceMa
     }
 
     [Fact]
-    public async Task A_disposal_failure_inside_a_reload_fails_the_reload_with_an_occurrence_at_the_old_version()
+    public async Task A_disposal_failure_inside_a_reload_fails_the_reload_without_a_version_and_records_an_occurrence_at_the_old_version()
     {
         var plugin = new StubPlugin();
         var manager = await RunningManager(plugin);
@@ -318,7 +318,7 @@ public sealed class PluginInstanceManagerReloadStopExitsTests : PluginInstanceMa
 
         var result = await manager.ReloadPluginInstanceWithResultAsync(_instanceId, default);
 
-        result.Should().Be(new CallResult.Failed("dispose broke", Registered));
+        result.Should().Be(new CallResult.Failed("dispose broke", null));
         Occurrences().Should().ContainSingle().Which.Key.Version.Should().Be(Registered);
         _records.Get(_instanceId)!.Status.Should().Be(InstanceStatus.Stopped);
         manager.IsInstanceRunning(_instanceId).Should().BeFalse("the target never ran");
