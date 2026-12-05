@@ -84,7 +84,10 @@ The Compose stack's limits are a working starting point for a typical installati
 The chart requests 250m CPU and 512 MiB for each backend replica, limited to 1 CPU and 1 GiB. Plugins run in
 the pool process, a child of the backend in the same container, so their memory counts against that limit, and an
 install or update holds its new artifact beside what is already resident. Raise the backend's limit with the number of
-plugins. The cluster library's default timings are sized for a small
+plugins. In one measurement with 17 plugin types installed (the 16 official ones and the test stack's own
+`notifications`) and 15 instances, 12 of them faulted for want of their devices, the pool process held about 160 MiB,
+flat over two hours, and the container used 430 to 550 MiB of the 1 GiB limit; devices and their traffic add to that,
+and this is not a guarantee. The cluster library's default timings are sized for a small
 node of the Raspberry Pi 4 class; see [Running multiple replicas](running-multiple-replicas.md#timings).
 Disk use is dominated by telemetry history and its retention; see
 [History and retention](configuration.md#history-and-retention).

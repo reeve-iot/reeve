@@ -227,7 +227,10 @@ closed without a reply, as for any other protocol error.
   is unbound, and when the host stops.
 - The per-binding limits apply to each binding, and nothing counts bindings per type. An instance, a workflow run that
   executed a block of the type, an armed trigger, the alert subscriber and a flow step in flight each hold a binding of
-  their own, so a type with many of them can hold as many connections and dials as its bindings allow together.
+  their own, so a type with many of them can hold as many connections and dials as its bindings allow together. Nothing
+  limits how many bindings a type holds at once, so N workflow runs that executed one of its blocks hold up to N × 256
+  connections together; what bounds them all is the backend process's limit on open files, because every relay holds two
+  sockets of the backend ([known limitations](known-limitations.md)).
 
 A client sees these replies: `NotAllowed` for a host outside the grant and for a blocked address, `GeneralFailure` for a
 binding that is unbound or at its limit, `HostUnreachable` for a name that does not resolve, a connect timeout and any
