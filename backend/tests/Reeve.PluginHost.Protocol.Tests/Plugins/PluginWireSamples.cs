@@ -120,6 +120,19 @@ internal static class PluginWireSamples
         Add("populated", new AlertActivateRequest("Demo.AlertSubscriber"), json.AlertActivateRequest);
         Add("populated", new AlertDeliveryRequest(new RepairsIssueRaisedEvent(InstanceId, InstanceId, "code", "Warning", "message", "hint", "flow", At)), json.AlertDeliveryRequest);
         Add("minimal", new AlertDeliveryRequest(new RepairsIssueRaisedEvent(InstanceId, InstanceId, "code", "Info", "message", null, null, At)), json.AlertDeliveryRequest);
+        var metricTags = new[] { new MetricTag("room", JsonDocument.Parse("\"kitchen\"").RootElement.Clone()), new MetricTag("count", JsonDocument.Parse("3").RootElement.Clone()) };
+        Add("populated", new MetricTag("room", JsonDocument.Parse("\"kitchen\"").RootElement.Clone()), json.MetricTag);
+        Add("null-value", new MetricTag("room", JsonDocument.Parse("null").RootElement.Clone()), json.MetricTag);
+        Add("populated", new MetricMeter(1, "Reeve.Plugins.Demo", "1.2.3", metricTags), json.MetricMeter);
+        Add("unversioned", new MetricMeter(2, "Reeve.Plugins.Demo", null, []), json.MetricMeter);
+        Add("populated", new MetricInstrument(1, 1, "demo.latency", MetricInstrumentKind.Histogram, false, "s", "Latency", metricTags, [0.1, 0.5]), json.MetricInstrument);
+        Add("minimal", new MetricInstrument(2, 1, "demo.count", MetricInstrumentKind.ObservableUpDownCounter, true, null, null, [], null), json.MetricInstrument);
+        Add("populated", new MetricPoint(1, metricTags, 0.25), json.MetricPoint);
+        Add("populated", new MetricSample(metricTags, 3), json.MetricSample);
+        Add("populated", new MetricObservation(2, [new MetricSample(metricTags, 3)]), json.MetricObservation);
+        Add("empty", new MetricObservation(2, []), json.MetricObservation);
+        Add("populated", new MetricsReport([new MetricMeter(1, "Reeve.Plugins.Demo", null, metricTags)], [new MetricInstrument(1, 1, "demo.count", MetricInstrumentKind.Counter, true, null, null, [], null)], [new MetricPoint(1, metricTags, 2)], [new MetricObservation(2, [])], [3], 1), json.MetricsReport);
+        Add("empty", new MetricsReport([], [], [], [], [], 0), json.MetricsReport);
         return entries;
     }
 }

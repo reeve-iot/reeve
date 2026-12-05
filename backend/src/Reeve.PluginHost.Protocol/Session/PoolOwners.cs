@@ -4,6 +4,8 @@ namespace Reeve.PluginHost.Protocol.Session;
 
 public static class PoolOwners
 {
+    public const string Metrics = "pool:metrics";
+
     public static string Instance(Guid instanceId) => "instance:" + instanceId.ToString("N", CultureInfo.InvariantCulture);
 
     public static string Type(string pluginTypeId)

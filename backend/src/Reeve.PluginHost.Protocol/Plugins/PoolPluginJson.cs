@@ -184,4 +184,11 @@ namespace Reeve.PluginHost.Protocol.Plugins;
 [JsonSerializable(typeof(CameraSignalRequest))]
 [JsonSerializable(typeof(DrainState))]
 [JsonSerializable(typeof(DrainRestoreRequest))]
+[JsonSerializable(typeof(MetricTag))]
+[JsonSerializable(typeof(MetricMeter))]
+[JsonSerializable(typeof(MetricInstrument))]
+[JsonSerializable(typeof(MetricPoint))]
+[JsonSerializable(typeof(MetricSample))]
+[JsonSerializable(typeof(MetricObservation))]
+[JsonSerializable(typeof(MetricsReport))]
 public sealed partial class PoolPluginJson : JsonSerializerContext;
