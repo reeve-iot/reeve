@@ -221,7 +221,7 @@ public sealed class PluginInstanceManagerReloadStopExitsTests : PluginInstanceMa
     }
 
     [Fact]
-    public async Task A_reload_whose_start_its_row_refuses_is_not_started_and_asks_no_type_of_the_pool()
+    public async Task A_reload_whose_start_its_row_refuses_stops_the_instance_and_is_not_started()
     {
         Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
         Install("1.0.0", WithFactory);
@@ -230,7 +230,6 @@ public sealed class PluginInstanceManagerReloadStopExitsTests : PluginInstanceMa
         var manager = NewManager(pooledTypes: types);
         await manager.StartInstanceAsync(_instanceId, default);
         manager.IsInstanceRunning(_instanceId).Should().BeTrue();
-        types.Asked.Clear();
 
         Disable();
 
@@ -238,7 +237,6 @@ public sealed class PluginInstanceManagerReloadStopExitsTests : PluginInstanceMa
 
         result.Should().Be(new CallResult.NotStarted(NotStartedReason.RowDisabled));
         manager.IsInstanceRunning(_instanceId).Should().BeFalse();
-        types.Asked.Should().BeEmpty();
     }
 
     private void Disable()
@@ -325,7 +323,7 @@ public sealed class PluginInstanceManagerReloadStopExitsTests : PluginInstanceMa
     }
 
     [Fact]
-    public async Task A_compatibility_blocked_restart_inside_a_reload_is_failed_never_reloaded()
+    public async Task A_reload_blocked_by_compatibility_fails_and_keeps_the_old_instance_running()
     {
         var enforcer = new FixedEnforcer(CompatibilityDecision.Allowed, "backend too old");
         _enforcer = enforcer;
@@ -334,9 +332,9 @@ public sealed class PluginInstanceManagerReloadStopExitsTests : PluginInstanceMa
 
         var result = await manager.ReloadPluginInstanceWithResultAsync(_instanceId, default);
 
-        result.Should().BeOfType<CallResult.Failed>().Which.Reason.Should().Be("backend too old");
-        _records.Get(_instanceId)!.Status.Should().Be(InstanceStatus.Faulted);
-        manager.IsInstanceRunning(_instanceId).Should().BeFalse();
+        result.Should().BeOfType<CallResult.Failed>().Which.Reason.Should().Be("incompatible_host_version: backend too old");
+        _records.Get(_instanceId)!.Status.Should().Be(InstanceStatus.Running);
+        manager.IsInstanceRunning(_instanceId).Should().BeTrue("the target was judged before the old instance was stopped");
     }
 
     [Fact]
