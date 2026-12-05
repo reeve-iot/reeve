@@ -7,7 +7,7 @@ namespace Reeve.Infrastructure.Workloads.Gateway.Observation;
 
 internal sealed record ObservationReaderStatus(ObservationAvailability Availability, bool Complete,
     ObservationGapReason? OpenGapReason, ObservationCursor? Cursor, DateTimeOffset RedisTime,
-    DateTimeOffset? IncompleteSince, long? PolledAt);
+    DateTimeOffset? IncompleteSince, long? PolledAt, ObservationPosition Applied);
 
 internal enum ObservationDrainOutcome { Released, Reached }
 
@@ -92,7 +92,7 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
     private DateTimeOffset? _incompleteSince;
     private long? _polledAt;
     private ObservationReaderStatus _status =
-        new(ObservationAvailability.Unavailable, false, null, null, default, null, null);
+        new(ObservationAvailability.Unavailable, false, null, null, default, null, null, default);
 
     public ObservationInstanceReader(
         WorkloadInstanceRef instance,
@@ -706,14 +706,16 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
     private void Publish()
     {
         var replicated = _started && !_pollFaulted && !_notReplicating && _follower.OptOk;
-        var complete = _follower.Complete;
+        var applied = _queue.Applied;
+        var holePending = ObserverHolePending;
+        var complete = _follower.Complete && !holePending;
         _incompleteSince = complete ? null : _incompleteSince ?? _time.GetUtcNow();
         ReportIncomplete(!complete);
         if (replicated && _cursor?.HighWaterAt is { } at && _redisTime != default && at != default)
             _metrics.BehindOwner(_instance.WorkloadId, _redisTime - at);
         Volatile.Write(ref _status, new ObservationReaderStatus(
             replicated ? ObservationAvailability.Replicated : ObservationAvailability.Unavailable,
-            complete, _follower.OpenGapReason, _cursor, _redisTime, _incompleteSince, _polledAt));
+            complete, _follower.OpenGapReason, _cursor, _redisTime, _incompleteSince, _polledAt, applied));
     }
 
     private void ReportIncomplete(bool holedNow)

@@ -848,16 +848,17 @@ Fetch it with `TryGet<IWorkloadObservationView>()`. It comes with `workloads.com
 | `Unavailable` | Nothing is replicated to this replica: one replica, replication off, a failed Redis read, an owner not replicating, or a plugin version mismatch. Behave exactly as a non-owner did without replication. |
 
 On a command path that translates against state, call `CatchUpAsync` with a short timeout. It waits until this replica
-has applied everything the owner had assigned when the call started, and then takes one more read of the owner's log
-so the answer describes the replica after that point. Use your state only when the result is `Local`, or `Replicated`
-with `Complete` and not `OwnerPaused`. `Complete` is `false` when the wait ended at its timeout with frames still
-unapplied, when the closing read failed, when the owner's log could not be read at all, and when a frame the plugin
-threw on or skipped is not restored yet. A restore that takes the replica back to a checkpoint during the wait does not
-end it: the frames after the checkpoint are read and applied again first. A timeout of zero or less does not wait and
-takes no closing read: it answers from the status this replica last published, as `GetFreshnessAsync` does, and
-`Complete` is also `false` while frames the owner had assigned are not applied yet. Otherwise read what you translate
-against, as you would without replication. `GetFreshnessAsync` answers without waiting. `RequestCheckpointAsync` hints
-the owner to publish a checkpoint. It is lossy and rate-limited, so calling it in a loop costs one write.
+has applied everything the owner had assigned when the call started, and answers from one published status of the
+replica that says how far it has applied. Use your state only when the result is `Local`, or `Replicated` with
+`Complete` and not `OwnerPaused`. `Complete` is `false` when the status has not applied up to the owner's position,
+as when the wait ended at its timeout or a poll failed, when the owner's log could not be read at all, and when a frame
+the plugin threw on or skipped is not restored yet. A restore that takes the replica back to a checkpoint does not end
+the wait: the frames after the checkpoint are read and applied again first. A timeout of zero or less does not wait and
+polls nothing: it answers from the status this replica last published, by the same rule. Otherwise read what you
+translate against, as you would without replication. `GetFreshnessAsync` answers without waiting, from the status last
+published, and its `Complete` is `false` while a frame the plugin threw on is not yet part of a published gap.
+`RequestCheckpointAsync` hints the owner to publish a checkpoint. It is lossy and rate-limited, so calling it in a loop
+costs one write.
 
 ## Writing a canonical driver
 

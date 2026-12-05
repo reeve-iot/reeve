@@ -84,8 +84,8 @@ internal sealed class ObservationReaderService : BackgroundService, IObservation
     public ObservationInstanceReader? Find(Guid instanceId) => _followSet.Find(instanceId);
 
     ObservationReaderView? IObservationReaderViews.Find(Guid instanceId) =>
-        Find(instanceId) is { } reader ? new ObservationReaderView(reader.Status, reader.CurrentSession, reader.LastQ, reader.Applied,
-            reader.ObserverHolePending) : null;
+        Find(instanceId) is { } reader ? new ObservationReaderView(reader.Status, reader.CurrentSession, reader.LastQ, reader.Applied)
+            : null;
 
     public async Task RefreshNowAsync(CancellationToken ct)
     {
