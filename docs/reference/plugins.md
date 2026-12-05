@@ -615,13 +615,12 @@ starts. The hash is tracked per assembly path, not per instance, and is never pe
 instances. Every device owned by the reloading instance is offline from stop until restart; the confirmation lists those
 devices and requires an explicit acknowledgement.
 
-A reload is an operation on the instance's lane. It queues behind the pending operations, so it runs against
-whatever those left. It ends `Gone` when the instance is not running, and `Cancelled` when a restart or a stop took
-the running copy first. The judgement of the target runs before the copy leaves the running map; a refused target
-leaves it running. The reload takes the copy out of the map only when it is about to stop it, and from then on a
-restart or a stop cancels the new copy's start. A reload for a grant change compares the running grant with the current
-one when
-it runs, and ends `NotApplicable` when they agree.
+A reload is an operation on the instance's lane. It queues behind the pending operations, so it runs against whatever
+those left. It ends `Gone` when the instance is not running, and `Cancelled` when a restart or a stop took the running
+copy first. The judgement of the target runs before the copy leaves the running map; a refused target leaves it running.
+The reload takes the copy out of the map only when it is about to stop it, and from then on a restart or a stop cancels
+the new copy's start. A reload for a grant change compares the running grant with the current one when it runs, and ends
+`NotApplicable` when they agree.
 
 ## Frontend
 

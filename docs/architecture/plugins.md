@@ -971,16 +971,13 @@ services are the scope's and never the running instance's own: the grant the bac
 facades a step has. An action step's flow object still belongs to the running instance, so what the plugin keeps in that
 object, it can reach with its own references. An answer value reaches the plugin as a `string` for a JSON string, as
 null for JSON null and as a `JsonElement` of its own, which does not depend on the request buffer, for anything else. A
-plain
-answer from the browser is a JSON value and only a decrypted secret or a client value is a `string`, so a plugin accepts
-either shape for a text answer, as the [plugin authoring
-guide](../development/plugin-authoring.md) allows. The keys of the answers, those of a prior step included, are compared
-without regard to case (the step ids are not). A step's results cross as JSON: the values of
-a `Finish` configuration go through `PluginValues`, and a value it cannot write fails the call with `value_not_carried`,
-naming the key and the CLR type and never the value; a step whose OAuth 2.0 definition holds a relative endpoint fails
-the same way, naming the member. The client secret of an OAuth 2.0 definition, the tokens of an OAuth result and the
-answers of a step are carried and never printed: the records that hold them print step ids and key names only. A plugin
-exception in a step is answered as every plugin call's failure is.
+plugin accepts either shape for a text answer, as the [plugin authoring guide](../development/plugin-authoring.md)
+allows. The keys of the answers, those of a prior step included, are compared without regard to case (the step ids are
+not). A step's results cross as JSON: the values of a `Finish` configuration go through `PluginValues`, and a value it
+cannot write fails the call with `value_not_carried`, naming the key and the CLR type and never the value; a step whose
+OAuth 2.0 definition holds a relative endpoint fails the same way, naming the member. The client secret of an OAuth 2.0
+definition, the tokens of an OAuth result and the answers of a step are carried and never printed: the records that hold
+them print step ids and key names only. A plugin exception in a step is answered as every plugin call's failure is.
 
 The binding of a scope has the kind Type, and its subject is the subject id of the open request: the id that its host
 calls and its log entries name, as those of an instance name the instance id. [The backend's answers to host
@@ -1255,20 +1252,19 @@ a call that missed its deadline does, a call that starts after waiting is given 
 that is cancelled or abandoned leaves the queue at once; an owner with no call queued or outstanding is not tracked. The
 backend gives every call a deadline: 30 s for lifecycle calls, dispose, commands, resync, redescribe, notifications,
 peer calls, state feed deliveries, the open of a scope, the describe of a type before its first use, the start and ended
-calls of a flow, the menu read, discovery
-scans and HTTP endpoint requests, the arm of a workflow trigger and the activation and the delivery of an alert
-subscriber, 40 s for the stop of a trigger, 10 s for the camera media origin and plane ingest reads, 30 s for the open
-and the sends of a WebRTC session, 10 s for its can-negotiate and close, 30 s for an adapter telemetry or data frame, 30
-s for the restore of drain state and 2 s for a health refresh and for the loss notice. The calls made for a caller with
-a bound of its own (flow submits, views, diagnostics, source removal, onboarding, the capture of drain state) carry that
-bound plus 10 s, at least 30 s, as the sections on the flows and on the proxies say. The one exception is a block
-execution (`plugin.block.execute`): it carries no deadline of its own, because the node's timeout in the workflow
-engine, which every leaf node has and which is at most a day, cancels the call's token. At a call's deadline, or when
-its caller cancels it, the backend goes on and the pool stops waiting for the plugin's member, but the member keeps
-running unless it honours its token. A member that ignores its token therefore runs on in the pool and can run
-concurrently with the next call of the same contract, so the order and the non-concurrency the backend gives a plugin,
-such
-as the frames of one adapter session one after the other, hold only for a plugin that honours its token.
+calls of a flow, the menu read, discovery scans and HTTP endpoint requests, the arm of a workflow trigger and the
+activation and the delivery of an alert subscriber, 40 s for the stop of a trigger, 10 s for the camera media origin and
+plane ingest reads, 30 s for the open and the sends of a WebRTC session, 10 s for its can-negotiate and close, 30 s for
+an adapter telemetry or data frame, 30 s for the restore of drain state and 2 s for a health refresh and for the loss
+notice. The calls made for a caller with a bound of its own (flow submits, views, diagnostics, source removal,
+onboarding, the capture of drain state) carry that bound plus 10 s, at least 30 s, as the sections on the flows and on
+the proxies say. The one exception is a block execution (`plugin.block.execute`): it carries no deadline of its own,
+because the node's timeout in the workflow engine, which every leaf node has and which is at most a day, cancels the
+call's token. At a call's deadline, or when its caller cancels it, the backend goes on and the pool stops waiting for
+the plugin's member, but the member keeps running unless it honours its token. A member that ignores its token therefore
+runs on in the pool and can run concurrently with the next call of the same contract, so the order and the
+non-concurrency the backend gives a plugin, such as the frames of one adapter session one after the other, hold only for
+a plugin that honours its token.
 
 The deadlines that both sides must agree on live in `PoolDeadlines` of the protocol library, and each side reads them
 from there: the 30 s call deadline, the 2 s health deadline, the 20 s scope close wait, the 25 s teardown clock, and the
@@ -1480,9 +1476,9 @@ reads 1 and later). Its records are a published contract that grows only by memb
 reader requires raises `PluginDeclarationSchema.Minimum`. The backend builds the factory, the discovery matchers and the
 parts of a native type from the section: at boot, at a hot registration and when an instance starts, it loads no plugin
 assembly to do so. A native manifest without `declared`, or with a `DeclaredProblem`, is still read, but the type is
-refused
-where the backend builds it (`declaration_missing` or `invalid_declaration`, with a problem text that says to update the
-plugin) and where a release is admitted; its instances fault with that text and its registration occurrence carries it.
+refused where the backend builds it (`declaration_missing` or `invalid_declaration`, with a problem text that says to
+update the plugin) and where a release is admitted; its instances fault with that text and its registration occurrence
+carries it.
 
 `ParseManifest` and `InstalledPluginManifest.TryRead` read the member and never refuse the manifest because of it. The
 manifest carries either `Declared` or, beside every other member read in full, `DeclaredProblem`: for a WASM
@@ -2493,13 +2489,13 @@ An armed trigger holds one type scope of its plugin type, opened with the owner'
 the scope's subject (the `__triggerId` of the configuration the lane passes). The scope's host services hold a logger
 only, with the category `WorkflowTrigger.<plugin type id>`: no facade and no egress gate, and every other member answers
 as the host services of a WASM trigger do, with a message that names a workflow trigger. A client the trigger builds
-itself reaches the network from the pool process, as the backend does. The plugin records the arm (the
-binding and the lane's `TriggerContext`) before it sends anything, because a trigger may fire before its arm call
-returns, and then sends `plugin.trigger.arm` with the decrypted configuration, the owner's user id, the owner
-`PoolOwners.Type` and a deadline of 30 s. A failed or cancelled arm call removes the record and starts the close of the
-scope, which stops and disposes whatever the pool kept, also an arm the pool answered after the lane gave up ([a
-workflow trigger runs in a type scope][trigger-scope]); the plugin keeps that one close, and its dispose awaits it,
-because the lane awaits an old arm's dispose before it starts the successor.
+itself reaches the network from the pool process, with the backend's network. The plugin records the arm (the binding
+and the lane's `TriggerContext`) before it sends anything, because a trigger may fire before its arm call returns, and
+then sends `plugin.trigger.arm` with the decrypted configuration, the owner's user id, the owner `PoolOwners.Type` and a
+deadline of 30 s. A failed or cancelled arm call removes the record and starts the close of the scope, which stops and
+disposes whatever the pool kept, also an arm the pool answered after the lane gave up ([a workflow trigger runs in a
+type scope][trigger-scope]); the plugin keeps that one close, and its dispose awaits it, because the lane awaits an old
+arm's dispose before it starts the successor.
 
 `StopAsync` marks the arm stopped first and then sends `plugin.trigger.stop` with the same owner and a deadline of the
 lane's 30 s lifecycle budget plus 10 s. `DisposeAsync` removes the record and awaits the close of the scope. On a scope
@@ -2812,14 +2808,14 @@ blocking, urgent call.
 
 ### A pooled instance's device state feeds
 
-`IDeviceReadAccess.StateFeed` and `TypedStateFeed` of a pooled instance with `devices.read` take handlers as they do in
-the backend. The pool keeps one `PoolStateFeeds` per instance, the stub the host services create at the first use of
-either feed and dispose with the instance, and the table of handlers lives in it. The feeds themselves, the filter by
-the instance's device types and the ownership check stay in the backend: `host.feed.subscribe` subscribes a relay to the
-instance's own feed, so the plugin sees the devices of its own device types. Host services that are not an
-instance's (`HostCallIdentity.ForInstance` is false), those of a type scope, build no `PoolStateFeeds`: `Subscribe` of
-either feed throws `NotSupportedException` ("A state feed belongs to a plugin instance.") without a call, `Unsubscribe`
-does nothing, and every other member of `IDeviceReadAccess` works as for an instance.
+`IDeviceReadAccess.StateFeed` and `TypedStateFeed` of a pooled instance with `devices.read` take handlers. The pool
+keeps one `PoolStateFeeds` per instance, the stub the host services create at the first use of either feed and dispose
+with the instance, and the table of handlers lives in it. The feeds themselves, the filter by the instance's device
+types and the ownership check stay in the backend: `host.feed.subscribe` subscribes a relay to the instance's own feed,
+so the plugin sees the devices of its own device types. Host services that are not an instance's
+(`HostCallIdentity.ForInstance` is false), those of a type scope, build no `PoolStateFeeds`: `Subscribe` of either feed
+throws `NotSupportedException` ("A state feed belongs to a plugin instance.") without a call, `Unsubscribe` does
+nothing, and every other member of `IDeviceReadAccess` works as for an instance.
 
 A subscription is a handle in `PooledHandles`, keyed by the binding, that is never closed for being idle, and a binding
 holds at most 8. The feed targets accept Instance bindings only, so a Type binding holds no subscription. The one beyond

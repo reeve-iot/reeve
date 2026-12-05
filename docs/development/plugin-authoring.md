@@ -690,7 +690,7 @@ The triggers of a native plugin run in the pool: the backend registers their typ
   cancelled before `StopAsync` is called.
 - Your `ILogger` is the only host service of the scope: there is no facade, no egress gate and no other capability, as
   in a WASM trigger, and its category is `WorkflowTrigger.<plugin type id>`. A client your trigger builds itself reaches
-  the network from the pool process, as the backend does.
+  the network from the pool process, with the backend's network.
 - The runner gives your `StartAsync` its usual 5 s, and they also cover the opening of your scope, so the
   first arm of your type on a new pool process, which verifies your assembly there and loads it, can run out of them and
   is tried again at the next pass. With no pool running the arm fails at once, and a pool that restarts has each of its
@@ -729,8 +729,7 @@ that the pool activates when the first alert reaches it. What you meet:
 - An alert reaches your subscriber at most once: a delivery that was running when the pool died, one that threw and one
   that took longer than 30 seconds are not repeated.
 - The constructor is chosen by `ActivatorUtilities`, from the host services, a logger factory and a logger, and both
-  loggers
-  write under the category of the alert bus whatever category your class asks for.
+  loggers write under the category of the alert bus whatever category your class asks for.
 - A subscriber that is disposable is disposed when its slot is replaced or withdrawn.
 
 ## Adapter frames on every replica

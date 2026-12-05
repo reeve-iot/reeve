@@ -102,8 +102,8 @@ A plugin that talks to a broker follows these rules, because every replica loads
 - A queued command can actuate minutes late. A message-expiry interval prevents it, but expiry is an MQTT 5 feature
   silently ignored by 3.1.1, so enabling it without negotiating MQTT 5 does nothing. State, availability and
   discovery publishes never carry an expiry; they have to persist.
-- TLS is checked with `IHostTlsTrust` or a pinned CA; there is no accept-any-cert mode. The backend process never
-  resumes a TLS session, and that covers a plugin's own client
+- TLS is checked with `IHostTlsTrust` or a pinned CA; there is no accept-any-cert mode. Neither the backend nor
+  the pool process resumes a TLS session, so a plugin's own client never does
   ([Outbound TLS clients do not resume sessions](constraints.md#outbound-tls-clients-do-not-resume-sessions)).
 - A health check that opens a TCP socket proves nothing about the protocol. Check the real connect and acknowledge
   exchange, or the check passes against a port that will reject every publish.

@@ -276,11 +276,10 @@ where the error is the exception's type name.
 Before a request leaves the pool, the pool asks `host.egress.admit` whether the binding's grant admits the host and
 port. A yes is remembered for that host and port, up to 1024 of them per binding; a no is asked again every time and
 recorded as blocked egress every time. A refused request throws `PluginEgressNotAllowedException` in the plugin before
-any connection
-is made. A redirect is a new request and passes the same admission; a host and port not
-yet admitted is asked. The question has a deadline of 30 s. A question that cannot be answered (the backend busy, the
-deadline, the session ended) fails the request with an `HttpRequestException` that carries the failure as its inner
-exception, and nothing is remembered.
+any connection is made. A redirect is a new request and passes the same admission; a host and port not yet admitted is
+asked. The question has a deadline of 30 s. A question that cannot be answered (the backend busy, the deadline, the
+session ended) fails the request with an `HttpRequestException` that carries the failure as its inner exception, and
+nothing is remembered.
 
 ### TLS in the pool
 

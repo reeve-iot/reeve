@@ -81,7 +81,7 @@ the folder it loads the plugin from, and from the test process when that folder 
 
 ## Trust model
 
-Native plugins are trusted in-process DLLs. The TestKit is a convenience surface for authors, not a sandbox —
-`FakePluginHostServices` enforces no policy on what the plugin under test does with the services it receives. Authors
-writing security-sensitive plugins (OAuth-mediated, credential-handling) should still assert on `RecordingAuditWriter`
-that the expected audit entries are written at the expected transitions.
+Native plugins are trusted code that runs in a pool process. The TestKit is a convenience surface for authors, not a
+sandbox — `FakePluginHostServices` enforces no policy on what the plugin under test does with the services it receives.
+Authors writing security-sensitive plugins (OAuth-mediated, credential-handling) should still assert on
+`RecordingAuditWriter` that the expected audit entries are written at the expected transitions.

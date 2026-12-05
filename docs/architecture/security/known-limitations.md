@@ -97,13 +97,13 @@ untrusted input into a script.
 
 ### The Docker socket gives the backend control of the host
 
-The Compose stack leaves the Docker socket out by default, and workloads then run on the Manual provider.
-An operator who wants the Docker workload provider adds the `docker-compose.docker-workloads.yml` overlay,
-which mounts the socket and the socket's group into the backend. From then on anyone who controls the
-backend process, including a native plugin or a workflow script, is root on the host: a read-only mount does
-not restrict the API, and a socket proxy cannot filter the container-create body the provider needs.
-Mitigation: keep the overlay off unless you run workloads on Docker, or use the Kubernetes provider, rootless
-Docker or Podman, or a dedicated virtual machine. See [the Docker socket](plugin-trust.md#the-docker-socket).
+The Compose stack leaves the Docker socket out by default, and workloads then run on the Manual provider. An operator
+who wants the Docker workload provider adds the `docker-compose.docker-workloads.yml` overlay, which mounts the socket
+and the socket's group into the backend. From then on anyone who controls the backend process or its pool process, so a
+native plugin or a workflow script, is root on the host: a read-only mount does not restrict the API, and a socket
+proxy cannot filter the container-create body the provider needs. Mitigation: keep the overlay off unless you run
+workloads on Docker, or use the Kubernetes provider, rootless Docker or Podman, or a dedicated virtual machine. See
+[the Docker socket](plugin-trust.md#the-docker-socket).
 
 ## Network reach
 
