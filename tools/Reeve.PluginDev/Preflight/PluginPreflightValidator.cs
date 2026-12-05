@@ -52,7 +52,7 @@ internal sealed class PluginPreflightValidator(
                         PreflightValidationFailure.Codes.AssemblyUnreadable,
                         new[] { $"Assembly '{Path.GetFileName(assemblyPath)}' is not a valid managed PE." })));
         }
-        catch (Exception ex) when (IsReadFailure(ex))
+        catch (Exception ex) when (Reeve.Infrastructure.Plugins.PluginInstanceManager.IsReadFailure(ex))
         {
             logger.LogWarning(ex, "Pre-flight: could not open assembly '{Path}' or a file it needs.", assemblyPath);
             return Task.FromResult<PreflightValidationResult>(
@@ -285,9 +285,6 @@ internal sealed class PluginPreflightValidator(
 
         return PreflightValidationResult.Success.Instance;
     }
-
-    private static bool IsReadFailure(Exception ex) =>
-        ex is UnauthorizedAccessException or (IOException and not FileLoadException);
 
     internal static string? MapInterfaceToCapability(string? interfaceFullName)
     {

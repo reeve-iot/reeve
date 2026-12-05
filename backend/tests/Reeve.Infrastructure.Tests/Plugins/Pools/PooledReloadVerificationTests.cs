@@ -152,13 +152,62 @@ public sealed class PooledReloadVerificationTests : PooledManagerTestBase, IAsyn
     {
         await StartRunningAsync();
         InstallTarget();
-        verification.Unreachable = true;
+        verification.Failure = PooledCallFailures.PoolNotRunningForVerification(FixtureTypeId, "the pool is not answering");
 
         var result = await Reload();
 
         RequireFailed(result);
         verification.Asked.Count(source => source.Version == Target).Should().Be(2, "the reload asked once before the stop and the start asked again");
         manager.IsInstanceRunning(_instanceId).Should().BeFalse("the old instance was stopped and the start of the target failed");
+    }
+
+    [Fact]
+    public async Task A_verification_that_times_out_lets_the_reload_go_on()
+    {
+        await StartRunningAsync();
+        InstallTarget();
+        verification.Failure = new TimeoutException("the pool did not answer in time");
+
+        RequireFailed(await Reload());
+
+        verification.Asked.Count(source => source.Version == Target).Should().Be(2);
+        manager.IsInstanceRunning(_instanceId).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_reload_whose_target_declares_no_factory_fails_and_keeps_the_old_instance_running()
+    {
+        await StartRunningAsync();
+        var before = manager.GetPluginIncarnation(_instanceId);
+        InstallTarget(declaration => declaration with { Factory = null });
+
+        var result = await Reload();
+
+        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
+        failed.Version.Should().Be(Target);
+        Occurrences(FixtureTypeId).Should().ContainSingle(occurrence => occurrence.Key.Subject is FaultSubject.Instance)
+            .Which.LatestReason.Should().StartWith("no_factory_declared: ");
+        verification.Asked.Should().NotContain(source => source.Version == Target);
+        await AssertOldInstanceStillRunsAsync(before);
+    }
+
+    [Fact]
+    public async Task The_callers_own_cancellation_ends_the_reload_and_the_old_instance_keeps_running()
+    {
+        await StartRunningAsync();
+        var before = manager.GetPluginIncarnation(_instanceId);
+        InstallTarget();
+        verification.HoldTarget = true;
+        using var caller = new CancellationTokenSource();
+
+        var reload = manager.ReloadPluginInstanceWithResultAsync(_instanceId, caller.Token);
+        await verification.TargetAsked.WaitAsync(HangGuard);
+        caller.Cancel();
+        var result = await reload.WaitAsync(HangGuard);
+
+        result.Should().BeOfType<CallResult.Cancelled>(result.ToString());
+        verification.Asked.Count(source => source.Version == Target).Should().Be(1);
+        await AssertOldInstanceStillRunsAsync(before);
     }
 
     [Fact]
@@ -194,14 +243,15 @@ public sealed class PooledReloadVerificationTests : PooledManagerTestBase, IAsyn
             .Where(occurrence => occurrence.Key.Subject is FaultSubject.Registration)
             .ToList();
 
-    private Task AssertOldInstanceStillRunsAsync(PluginIncarnation? before)
+    private async Task AssertOldInstanceStillRunsAsync(PluginIncarnation? before)
     {
         manager.IsInstanceRunning(_instanceId).Should().BeTrue();
         manager.GetPluginIncarnation(_instanceId).Should().Be(before);
         _records.Get(_instanceId)!.Status.Should().Be(InstanceStatus.Running);
         manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().BeNull();
         manager.GetHealth(_instanceId).Status.Should().Be(Reeve.PluginAbstractions.PluginHealthStatus.Healthy);
-        return Task.CompletedTask;
+        await manager.GetInputPlugin(_instanceId)!
+            .SendDeviceCommandAsync("fixture-1", "echo", "{}", CancellationToken.None).WaitAsync(HangGuard);
     }
 
     private void InstallTarget(
@@ -233,7 +283,13 @@ public sealed class PooledReloadVerificationTests : PooledManagerTestBase, IAsyn
         private readonly List<PooledTypeSource> asked = [];
         private readonly Lock sync = new();
 
-        public bool Unreachable { get; set; }
+        private readonly TaskCompletionSource targetAsked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Exception? Failure { get; set; }
+
+        public bool HoldTarget { get; set; }
+
+        public Task TargetAsked => targetAsked.Task;
 
         public IReadOnlyList<PooledTypeSource> Asked
         {
@@ -263,9 +319,18 @@ public sealed class PooledReloadVerificationTests : PooledManagerTestBase, IAsyn
                     owner.asked.Add(source);
                 }
 
-                return owner.Unreachable && source.Version == Target
-                    ? Task.FromException(PooledCallFailures.PoolNotRunningForVerification(source.PluginTypeId, "the pool is not answering"))
-                    : inner.EnsureAsync(replica, source, cancellationToken);
+                if (source.Version != Target)
+                {
+                    return inner.EnsureAsync(replica, source, cancellationToken);
+                }
+
+                owner.targetAsked.TrySetResult();
+                if (owner.HoldTarget)
+                {
+                    return new TaskCompletionSource().Task.WaitAsync(cancellationToken);
+                }
+
+                return owner.Failure is { } failure ? Task.FromException(failure) : inner.EnsureAsync(replica, source, cancellationToken);
             }
 
             public PooledTypeRefusal? RefusalOf(string pluginTypeId) => inner.RefusalOf(pluginTypeId);

@@ -115,8 +115,7 @@ pool restart.
 
 If the reload refuses the candidate (manifest missing, declaration that differs from
 the build, a build the pool cannot load, a floor above the host) the backend answers
-the reload as any reload that failed at the target, and the existing instance keeps
-running. The tool prints the answer verbatim.
+409 with the refusal's reason, and the existing instance keeps running. The tool prints the answer verbatim.
 
 ## Step 4 — Validate locally without uploading
 

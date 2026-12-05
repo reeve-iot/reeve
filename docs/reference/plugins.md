@@ -608,9 +608,10 @@ declaration that differs from it (`declaration_mismatch`), a build the pool cann
 the other refusals a start's verification gives; it creates nothing in the pool. A verification that cannot reach the
 pool (the pool is not running, a deadline passes) is not a verdict: the reload goes on and the start verifies again. A
 refused reload fails at the target version naming the refusal, the running instance keeps running, is not marked
-faulted and keeps answering, and the request answers as any reload that failed at the target. The refusal is recorded once, on the type
-and in the `plugin.load.rejected` audit entry, and once on the instance. A factory a host registers itself and a
-WebAssembly type are reloaded without the verification. Metadata checks that need no running pool (the
+faulted and keeps answering, and the request answers 409 with the refusal's reason. A verification refusal is
+recorded once on the type and in the `plugin.load.rejected` audit entry, and once on the instance; a floor refusal is
+audited `plugin.compatibility.blocked` (`plugin.compatibility.warned` under `Warn`). A factory a host registers
+itself and a WebAssembly type are reloaded without the verification. Metadata checks that need no running pool (the
 manifest's capabilities against the code, the type id against the manifest) are `reeve-plugindev validate`'s; the host
 refuses a type id mismatch when the instance starts. The hash is tracked per assembly path, not per
 instance, and is never persisted: one artifact backs many instances. Every device owned by the
@@ -619,9 +620,9 @@ requires an explicit acknowledgement.
 
 A reload is an operation on the instance's lane. It queues behind the pending operations, so it runs against
 whatever those left. It ends `Gone` when the instance is not running, and `Cancelled` when a restart or a stop took
-the running copy first. The judgement of the target runs before the copy leaves the running map; a refused target leaves it
-running. The reload takes the copy out of the map only when it is about to stop it, and from then on a restart or a
-stop cancels the new copy's start. A reload for a grant change compares the running grant with the current one when
+the running copy first. The judgement of the target runs before the copy leaves the running map; a refused target
+leaves it running. The reload takes the copy out of the map only when it is about to stop it, and from then on a
+restart or a stop cancels the new copy's start. A reload for a grant change compares the running grant with the current one when
 it runs, and ends `NotApplicable` when they agree.
 
 ## Frontend

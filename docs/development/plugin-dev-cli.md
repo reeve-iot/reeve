@@ -1,7 +1,7 @@
 # reeve-plugindev: CLI reference
 
 `reeve-plugindev` is a .NET tool for plugin authors. It rebuilds and reloads a plugin while you work, runs the
-host's pre-flight checks locally, validates and renders a deployment manifest, replays adapter frames against an
+pre-flight checks locally, validates and renders a deployment manifest, replays adapter frames against an
 observer, and packs a plugin for release. It is published on nuget.org as the `Reeve.PluginDev` dotnet tool, at the
 same version as the SDK packages.
 

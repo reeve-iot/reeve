@@ -411,7 +411,7 @@ public sealed partial class PluginInstanceManager(
                 {
                     case Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Refused typeRefusal:
                         faultedPlugins[instanceId] = (pluginTypeId, typeRefusal.Problem);
-                        return Faulted(instanceId, pluginTypeId, pin, pin, typeRefusal.Problem, occurrenceReason: $"{typeRefusal.Code}: {typeRefusal.Problem}");
+                        return Faulted(instanceId, pluginTypeId, pin, pin, typeRefusal.Problem, occurrenceReason: typeRefusal.Occurrence);
                     case Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Selected selected:
                         factory = selected.Factory;
                         loadedVersion = selected.Version ?? pin;
@@ -738,8 +738,8 @@ public sealed partial class PluginInstanceManager(
                 return CallExit.Abandon();
             }
 
-            var verificationRefusal = ex as Pools.Pooled.PooledPluginCallException;
-            var failure = WarnedStartFailure(verificationRefusal?.VerificationProblem ?? ex.Message, compatibilityWarning);
+            var refusal = StartRefusalOf(ex, compatibilityWarning);
+            var failure = refusal.Failure;
             if (compatibilityWarning is null)
                 logger.LogError(ex, "Failed to start plugin instance {InstanceId} ({PluginTypeId}).", instanceId, pluginTypeId);
             else
@@ -747,7 +747,7 @@ public sealed partial class PluginInstanceManager(
             if (!string.IsNullOrEmpty(pluginTypeId))
                 domainMetrics.RecordPluginError(pluginTypeId, ex.GetType().Name);
             faultedPlugins[instanceId] = (pluginTypeId, failure);
-            if (compatibilityWarning is not null)
+            if (refusal.HostUpgradeCures)
                 MarkHostUpgradeRequired(instanceId, failure);
 
             var occurrenceVersion = inPluginCode ? loadedVersion : null;
@@ -755,8 +755,7 @@ public sealed partial class PluginInstanceManager(
                 return new CallExit(new CallResult.Failed(failure, null), ExceptionDispatchInfo.Capture(ex));
 
             var faulted = Faulted(
-                instanceId, pluginTypeId, loadedVersion, occurrenceVersion, failure,
-                verificationRefusal?.VerificationProblem is null ? null : verificationRefusal.Message);
+                instanceId, pluginTypeId, loadedVersion, occurrenceVersion, failure, refusal.Occurrence);
             return faulted with { Failure = ExceptionDispatchInfo.Capture(ex) };
         }
     }
@@ -795,6 +794,17 @@ public sealed partial class PluginInstanceManager(
             ? failure
             : $"incompatible_host_version: this version {compatibilityWarning} It was loaded only because compatibility is set to warn, "
               + $"and its start failed: {failure} Upgrade the backend, or install a release this host supports.";
+
+    private readonly record struct StartRefusal(string Failure, string? Occurrence, bool HostUpgradeCures);
+
+    private static StartRefusal StartRefusalOf(Exception ex, string? compatibilityWarning)
+    {
+        var verification = ex as Pools.Pooled.PooledPluginCallException;
+        return new StartRefusal(
+            WarnedStartFailure(verification?.VerificationProblem ?? ex.Message, compatibilityWarning),
+            verification?.VerificationProblem is null ? null : verification.Message,
+            compatibilityWarning is not null);
+    }
 
     private readonly record struct CompatibilityJudgement(string? BlockedReason, string? JudgedVersion, string? Warning);
 
@@ -845,7 +855,7 @@ public sealed partial class PluginInstanceManager(
         if (selection is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Refused typeRefusal)
         {
             logger.Log(
-                recoveryBackoff.IsNewRefusal(instanceId, $"{typeRefusal.Code}: {typeRefusal.Problem}") ? LogLevel.Error : LogLevel.Debug,
+                recoveryBackoff.IsNewRefusal(instanceId, typeRefusal.Occurrence) ? LogLevel.Error : LogLevel.Debug,
                 "Plugin instance {InstanceId} ({PluginTypeId}) NOT started ({Code}): {Problem}",
                 instanceId, pluginTypeId, typeRefusal.Code, typeRefusal.Problem);
         }
@@ -1481,7 +1491,7 @@ public sealed partial class PluginInstanceManager(
         var (_, judgeAt) = CompatibilityTarget(pluginTypeId, assemblyPath, targetEntry?.Pin);
         var compatibility = await JudgeCompatibilityAsync(instanceId, pluginTypeId, judgeAt, cancellationToken);
         if (compatibility.BlockedReason is { } blocked)
-            return RefuseReload(instanceId, pluginTypeId, judgeAt, blocked, blocked, hostUpgradeCures: true);
+            return RefuseReload(instanceId, pluginTypeId, compatibility.JudgedVersion, blocked, blocked, hostUpgradeCures: true);
 
         if (string.IsNullOrEmpty(assemblyPath))
             return null;
@@ -1490,7 +1500,7 @@ public sealed partial class PluginInstanceManager(
         {
             case Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Refused typeRefusal:
                 return RefuseReload(
-                    instanceId, pluginTypeId, judgeAt, typeRefusal.Problem, $"{typeRefusal.Code}: {typeRefusal.Problem}", hostUpgradeCures: false);
+                    instanceId, pluginTypeId, judgeAt, typeRefusal.Problem, typeRefusal.Occurrence, hostUpgradeCures: false);
             case Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Selected { Factory: Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory pooled }:
                 try
                 {
@@ -1498,9 +1508,9 @@ public sealed partial class PluginInstanceManager(
                 }
                 catch (Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginCallException verdict) when (verdict.IsVerificationVerdict)
                 {
-                    var failure = WarnedStartFailure(verdict.VerificationProblem!, compatibility.Warning);
+                    var refusal = StartRefusalOf(verdict, compatibility.Warning);
                     return RefuseReload(
-                        instanceId, pluginTypeId, judgeAt, failure, verdict.Message, hostUpgradeCures: compatibility.Warning is not null);
+                        instanceId, pluginTypeId, judgeAt, refusal.Failure, refusal.Occurrence!, refusal.HostUpgradeCures);
                 }
                 catch (Exception ex) when (!IsCallerCancellation(ex, cancellationToken))
                 {

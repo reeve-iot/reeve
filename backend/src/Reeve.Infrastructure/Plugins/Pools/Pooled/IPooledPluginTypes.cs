@@ -13,5 +13,8 @@ public abstract record PooledTypeSelection
 
     public sealed record Selected(IPluginFactory Factory, string? Version) : PooledTypeSelection;
 
-    public sealed record Refused(string Code, string Problem) : PooledTypeSelection;
+    public sealed record Refused(string Code, string Problem) : PooledTypeSelection
+    {
+        public string Occurrence => $"{Code}: {Problem}";
+    }
 }

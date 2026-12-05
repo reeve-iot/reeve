@@ -364,9 +364,10 @@ A manifest states which hosts it runs on in three places, and the host checks al
   is absent, `minBackendVersion` serves as the lower bound.
 - A plugin must not reference a version of a shared SDK assembly newer than the host's. The host loads these
   assemblies once and shares them with every plugin: `Reeve.PluginAbstractions`, `ReeveWorkflow.Abstractions`,
-  `Reeve.Contracts`, `Reeve.Adapters.Protocol` and `Microsoft.Extensions.Logging.Abstractions`. `reeve-plugindev validate`
-  compares the assembly version each shared reference asks for with the version the host provides and refuses the plugin when
-  any reference is newer (`preflight_assembly_missing`: "The plugin references X 2.0.0.0; the host provides 1.0.0.0").
+  `Reeve.Contracts`, `Reeve.Adapters.Protocol` and `Microsoft.Extensions.Logging.Abstractions`.
+  `reeve-plugindev validate` compares the assembly version each shared reference asks for with the version the host
+  provides and refuses the plugin when any reference is newer (`preflight_assembly_missing`: "The plugin references
+  X 2.0.0.0; the host provides 1.0.0.0").
   A plugin built against a newer SDK package than the host therefore needs a host upgrade, even if it declares no
   `minBackendVersion`.
 - A plugin must not use a type of a shared SDK assembly that the host does not provide. The tool reads every type the
