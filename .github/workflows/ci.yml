@@ -521,6 +521,7 @@ jobs:
               - 'services/adapter-protocol/**'
               - 'schemas/**'
               - 'mobile/Reeve.Mobile.Core/**'
+              - 'examples/HelloWorldPlugin/**'
               - 'tools/Directory.Build.targets'
               - 'tools/Reeve.PluginDev/**'
               - 'tools/Reeve.PluginDev.Tests/**'

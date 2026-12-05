@@ -27,8 +27,6 @@ public sealed class PluginSigningApiTests : IDisposable
     private readonly Guid defaultUserId = TestAuthHandler.UserId;
     private readonly string defaultUserName = TestAuthHandler.UserName;
 
-    private const string FixtureDllAssetName = "HelloWorldPlugin.dll";
-
     private readonly string fixturePluginTypeId = $"signing-hello-world-{Guid.NewGuid():N}";
 
     private readonly Key testPrivateKey;
@@ -75,7 +73,7 @@ public sealed class PluginSigningApiTests : IDisposable
     private async Task<(Guid RepoId, string Version, byte[] DllBytes, string ActualSha256)>
         SeedSignedRepoAsync(bool includeSignatureInManifest = true, bool useWrongPublicKey = false)
     {
-        var dllPath = Path.Combine(AppContext.BaseDirectory, "Resources", "PluginRepository", FixtureDllAssetName);
+        var dllPath = HelloWorldManifest.DllPath;
         if (!File.Exists(dllPath))
             throw new FileNotFoundException($"Test fixture DLL not found at {dllPath}.");
 
@@ -117,7 +115,7 @@ public sealed class PluginSigningApiTests : IDisposable
             version,
             clock.UtcNow,
             manifest,
-            $"https://github.com/test-org/signed-plugin/releases/download/v{version}/{FixtureDllAssetName}",
+            $"https://github.com/test-org/signed-plugin/releases/download/v{version}/{HelloWorldManifest.DllAssetName}",
             actualSha,
             isYanked: false,
             clock.UtcNow));
@@ -147,7 +145,7 @@ public sealed class PluginSigningApiTests : IDisposable
             pluginTypeId = fixturePluginTypeId,
             version = "1.0.0",
             displayName = "Hello World Plugin",
-            dllAssetName = FixtureDllAssetName,
+            dllAssetName = HelloWorldManifest.DllAssetName,
             sha256,
             signature,
             signedBy,

@@ -34,12 +34,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="Resources\PluginRepository\HelloWorldPlugin.dll">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-  </ItemGroup>
-
-  <ItemGroup>
     <None Include="..\Fixtures\cameras\*.bin" CopyToOutputDirectory="PreserveNewest"
           Link="Cameras\fixtures\%(Filename)%(Extension)" />
   </ItemGroup>
@@ -49,6 +43,7 @@
     <ProjectReference Include="..\..\src\Reeve.Api.E2E\Reeve.Api.E2E.csproj" />
     <ProjectReference Include="..\Reeve.TestInfrastructure\Reeve.TestInfrastructure.csproj" />
     <ProjectReference Include="..\..\..\mobile\Reeve.Mobile.Core\Reeve.Mobile.Core.csproj" />
+    <ProjectReference Include="..\..\..\examples\HelloWorldPlugin\HelloWorldPlugin.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>

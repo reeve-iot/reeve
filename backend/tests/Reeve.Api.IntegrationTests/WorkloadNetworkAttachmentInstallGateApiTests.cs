@@ -37,10 +37,8 @@ public sealed class WorkloadNetworkAttachmentInstallGateApiTests : IDisposable
     private readonly Guid defaultUserId = TestAuthHandler.UserId;
     private readonly string defaultUserName = TestAuthHandler.UserName;
 
-    private const string FixtureDllAssetName = "HelloWorldPlugin.dll";
     private const string WorkloadId = "adapter";
     private const string AttachmentName = "iot-macvlan";
-
 
     private readonly string pluginTypeId = $"network-gate-hello-world-{Guid.NewGuid():N}";
 
@@ -435,7 +433,7 @@ public sealed class WorkloadNetworkAttachmentInstallGateApiTests : IDisposable
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
             Guid.NewGuid(), repoId, version, clock.UtcNow,
             BuildManifest(version, sha, kind, ipv6Required, withAttachmentSlot),
-            $"https://github.com/{slug}/releases/download/v{version}/{FixtureDllAssetName}",
+            $"https://github.com/{slug}/releases/download/v{version}/{HelloWorldManifest.DllAssetName}",
             sha, isYanked: false, clock.UtcNow));
         await db.SaveAllAsync();
     }
@@ -460,7 +458,7 @@ public sealed class WorkloadNetworkAttachmentInstallGateApiTests : IDisposable
           "pluginTypeId": "{{pluginTypeId}}",
           "version": "{{version}}",
           "displayName": "Network Gate Plugin",
-          "dllAssetName": "{{FixtureDllAssetName}}",
+          "dllAssetName": "{{HelloWorldManifest.DllAssetName}}",
           "declared": {{HelloWorldManifest.SectionJson}},
           "sha256": "{{sha}}",
           "permissions": [ { "code": "workloads.deploy", "required": true } ],
@@ -484,7 +482,7 @@ public sealed class WorkloadNetworkAttachmentInstallGateApiTests : IDisposable
 
     private static async Task<byte[]> LoadFixtureDllAsync()
         => await File.ReadAllBytesAsync(
-            Path.Combine(AppContext.BaseDirectory, "Resources", "PluginRepository", FixtureDllAssetName));
+            HelloWorldManifest.DllPath);
 
     private void ConfigureAssetDownload(byte[] dllBytes)
         => factory.GitHubHttpResponder = (req, _) =>

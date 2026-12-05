@@ -21,7 +21,6 @@ namespace Reeve.Api.IntegrationTests.MultiReplicaPlugins;
 [Collection("IntegrationTests")]
 public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
 {
-    private const string FixtureDllAssetName = "HelloWorldPlugin.dll";
 
     private const string PluginTypeId = "hello-world";
     private const string Version = "1.0.0";
@@ -40,7 +39,7 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
     {
         await fixture.InitializeAsync();
         dllBytes = await File.ReadAllBytesAsync(
-            Path.Combine(AppContext.BaseDirectory, "Resources", "PluginRepository", FixtureDllAssetName));
+            HelloWorldManifest.DllPath);
 
         origin = CreateReplica("origin", gate: null);
         peer = CreateReplica("peer", peerGate);
@@ -249,7 +248,7 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
             db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
                 Guid.NewGuid(), repositoryId, Version, now,
                 HelloWorldManifest.Json(PluginTypeId, Version, sha256),
-                $"https://github.com/octocat/xreplica/releases/download/v{Version}/{FixtureDllAssetName}",
+                $"https://github.com/octocat/xreplica/releases/download/v{Version}/{HelloWorldManifest.DllAssetName}",
                 sha256, isYanked: false, now));
             await db.SaveChangesAsync();
         }
