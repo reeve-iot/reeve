@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Reeve.Application.Versioning;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -52,7 +53,7 @@ internal static partial class BuildDeclaration
         var declaration = PluginDeclarations.Of(descriptor!);
         if (PluginDeclarationRules.Refusal(declaration) is { } refusal)
         {
-            throw new DeclareException($"invalid_declaration: {refusal}");
+            throw new DeclareException($"{NativePluginRefusals.InvalidDeclaration}: {refusal}");
         }
 
         PluginDeclarationReading reading;
@@ -62,18 +63,18 @@ internal static partial class BuildDeclaration
         }
         catch (JsonException exception)
         {
-            throw new DeclareException($"invalid_declaration: The build's declaration cannot be written at {MemberPath(exception.Path)}.");
+            throw new DeclareException($"{NativePluginRefusals.InvalidDeclaration}: The build's declaration cannot be written at {MemberPath(exception.Path)}.");
         }
 
         if (reading.Problem is not null)
         {
-            throw new DeclareException("invalid_declaration: " + reading.Problem);
+            throw new DeclareException(NativePluginRefusals.InvalidDeclaration + ": " + reading.Problem);
         }
 
         if (declaration.Factory is { } factory
             && PluginManifestValidator.ValidateDeclared(pluginTypeId, factory) is { Count: > 0 } errors)
         {
-            throw new DeclareException($"invalid_declaration: {errors[0]}");
+            throw new DeclareException($"{NativePluginRefusals.InvalidDeclaration}: {errors[0]}");
         }
 
         return declaration;

@@ -122,13 +122,17 @@ The tool prints the answer verbatim.
 
 ```bash
 reeve-plugindev validate \
-    --manifest ./reeve-plugin.json \
+    --manifest ./bin/Debug/net11.0/reeve-plugin.json \
     --dll ./bin/Debug/net11.0/Reeve.Plugins.MyWeatherInput.dll
 ```
 
-The validator runs the manifest through the parser the backend's install uses, then the
-tool's `MetadataLoadContext`-based pre-flight, so "passes locally" implies that the install
-accepts the manifest and that the build matches it. A source manifest's placeholder `sha256`
+Pass the manifest the build wrote beside the DLL, which carries the `declared` section, or the manifest `pack`
+wrote. The validator runs the manifest through the parser the backend's install uses, then the
+tool's `MetadataLoadContext`-based pre-flight, so "passes locally" for that manifest implies that the install
+accepts it and that the build matches it. A built manifest without a `declared` section is refused as
+`declaration_missing`, as a host refuses it. The source manifest, `./reeve-plugin.json`, passes without the section
+and the tool says on standard error that the build or `pack` adds it: a pass for the source manifest does not
+imply that the release is accepted. A source manifest's placeholder `sha256`
 (`REPLACED_BY_CI`) is replaced by the hash of `--dll` before the parse. A `declared` section the install refuses is
 refused in both modes. By default the tool also loads the plugin in its own process, describes it and compares the
 result with the section (`declaration_mismatch`, `declaration_failed`); add `--metadata-only` to run no plugin code.
