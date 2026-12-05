@@ -562,14 +562,12 @@ keeps serving when the judgement refused the reload before it stopped the instan
 pool or was not answered within its budget, the old copy is stopped and the new copy's start verifies the type again:
 what the install reads depends on that verification, and it reads *Rejected* with no copy running when the start meets
 the refusal. A native or WASM start or reload that faults in the installed version's own code — or that the saved
-configuration blocks, lacking a field that version requires and gives no default for — writes no install marker when it
-is the only call of the activation that did not succeed and the version was not started under the compatibility warning
-(the third row of [the table of an install's
+configuration blocks, lacking a field that version requires and gives no default for — can leave no install marker
+(see [the table of an install's
 outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help)).
-Under the compatibility warning every start failure of the version is a failure a host upgrade cures and reads *Backend
-too old*. Without a marker the instance's health reads *Faulted* with that reason, and the replica's recovery sweep
-re-attempts the start every `Plugins:InstanceSweepInterval`. A peer applying an install applied from the generation
-writes no *Requires restart* and no *Rejected* marker, and points at the instance's health on that replica with a
+The instance's health reads *Faulted* with that reason, and the replica's recovery sweep re-attempts the start every
+`Plugins:InstanceSweepInterval`. A peer applying an install applied from the generation writes no *Requires restart* and
+no *Rejected* marker, and points at the instance's health on that replica with a
 warning when an activation that ran did not succeed; one that never ran only logs.
 
 A type with no installation record is refused and its files are removed. When `Plugins:CustomPluginsDirectory`

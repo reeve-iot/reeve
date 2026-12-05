@@ -52,12 +52,10 @@ plugin's alert subscribers need a restart only when one could not be built or ac
 with `alert subscribers after restart:` and why). What an install reads and what the badge shows after any other
 activation is in [the table of an install's
 outcome](architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help);
-the replica's log names the failed call and says `blocks not swapped:` and why. A reload or start that fails in the
-version's own code leaves no badge when it is the only call that did not succeed and the version was not started under
-the compatibility warning, which reads *Backend too old* for every start failure. The blocks then stay at the version
-before until an activation succeeds or the backend starts, and the plugin's replica outcomes and the log name the
-failure. A plugin without instances has no badge, so its outcome is in the install's response and in each replica's
-log.
+the replica's log names the failed call and says `blocks not swapped:` and why. Where the table says no outcome, the
+blocks stay at the version before until an activation succeeds or the backend starts, and the plugin's replica outcomes
+and the log name the failure. A plugin without instances has no badge, so its outcome is in the install's response and
+in each replica's log.
 
 Fix: retry after the `Retry-After` interval, or restart the replica the badge names. The badge tells a plain
 restart-needed apart from a refusal of the artifact (install another version) and from a backend that is too old

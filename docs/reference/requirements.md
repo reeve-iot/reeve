@@ -585,11 +585,9 @@ selected build of an installed type that has no signing information is refused.
   back, is abandoned or never starts gives the old release back its grant.
 - Every install path moves the subscription baseline to the running version.
 - An install that the serving replica cannot activate reports one outcome: *Requires restart*, *Backend too old*
-  (the version's host floor is above this backend, its target framework is unsupported, or it was started under the
-  compatibility warning and failed) or *Rejected* (the artifact is refused again until it changes or the backend
-  restarts). A WASM or native instance that fails in its own code reports none of these when that start or reload is the
-  only call that did not succeed and the version was not started under the compatibility warning. Its health shows the
-  fault. [The table of an install's
+  (the version's host floor is above this backend or its target framework is unsupported) or *Rejected* (the artifact
+  is refused again until it changes or the backend restarts). A WASM or native instance that fails in its own code can
+  report none of these, and its health shows the fault. [The table of an install's
   outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help)
   holds the cases.
 - Workflow blocks and alert subscribers of a native plugin change without a restart on each replica once the new
