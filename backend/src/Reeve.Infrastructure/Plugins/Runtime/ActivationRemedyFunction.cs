@@ -17,7 +17,7 @@ public enum ActivationLane
 public static class ActivationRemedyFunction
 {
     public static (ActivationRemedy Remedy, string? Reason) Classify(
-        ActivationOutcome outcome, ActivationLane lane, bool partsAfterRestart)
+        ActivationOutcome outcome, ActivationLane lane, string? partsAfterRestart)
     {
         foreach (var call in outcome.Calls)
         {
@@ -41,9 +41,9 @@ public static class ActivationRemedyFunction
             return (ActivationRemedy.None, null);
         }
 
-        if (outcome.Verdict == ActivationVerdict.Succeeded && partsAfterRestart)
+        if (outcome.Verdict == ActivationVerdict.Succeeded && partsAfterRestart is { Length: > 0 })
         {
-            return (ActivationRemedy.Restart, outcome.Reason ?? $"Version {outcome.TargetVersion} is registered, but some of its parts load only after a restart.");
+            return (ActivationRemedy.Restart, $"Version {outcome.TargetVersion} is registered, but some of its parts load only after a restart. ({partsAfterRestart})");
         }
 
         if (outcome.Verdict == ActivationVerdict.Succeeded)

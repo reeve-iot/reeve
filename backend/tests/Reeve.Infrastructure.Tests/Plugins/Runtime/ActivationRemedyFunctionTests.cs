@@ -8,6 +8,8 @@ public sealed class ActivationRemedyFunctionTests
 {
     private const string V = "2.0.0";
 
+    private const string AfterRestartText = "alert subscribers after restart: boom";
+
     private const string Floor =
         "incompatible_host_version: requires host >= 2.39.0; running host is 2.37.1.";
 
@@ -28,7 +30,7 @@ public sealed class ActivationRemedyFunctionTests
         ActivationOutcome.Ran(V, calls, hostFailure: null, stopping: true);
 
     private static (ActivationRemedy Remedy, string? Reason) Classify(
-        ActivationOutcome outcome, ActivationLane lane = ActivationLane.Native, bool partsAfterRestart = false) =>
+        ActivationOutcome outcome, ActivationLane lane = ActivationLane.Native, string? partsAfterRestart = null) =>
         ActivationRemedyFunction.Classify(outcome, lane, partsAfterRestart);
 
     [Fact]
@@ -153,26 +155,26 @@ public sealed class ActivationRemedyFunctionTests
     [Fact]
     public void A_succeeded_native_activation_with_parts_after_restart_needs_a_restart_naming_the_version()
     {
-        var (remedy, reason) = Classify(Ran(RegOk(), Start(new CallResult.Ok(V))), partsAfterRestart: true);
+        var (remedy, reason) = Classify(Ran(RegOk(), Start(new CallResult.Ok(V))), partsAfterRestart: AfterRestartText);
 
         remedy.Should().Be(ActivationRemedy.Restart);
-        reason.Should().Contain(V);
+        reason.Should().Contain(V).And.EndWith($"({AfterRestartText})");
     }
 
     [Fact]
     public void A_registration_alone_with_parts_after_restart_needs_a_restart() =>
-        Classify(Ran(RegOk()), partsAfterRestart: true).Remedy.Should().Be(ActivationRemedy.Restart);
+        Classify(Ran(RegOk()), partsAfterRestart: AfterRestartText).Remedy.Should().Be(ActivationRemedy.Restart);
 
     [Fact]
     public void A_succeeded_activation_without_parts_after_restart_needs_no_restart() =>
-        Classify(Ran(RegOk()), partsAfterRestart: false).Remedy.Should().Be(ActivationRemedy.None);
+        Classify(Ran(RegOk()), partsAfterRestart: null).Remedy.Should().Be(ActivationRemedy.None);
 
     [Fact]
     public void Parts_after_restart_do_not_replace_the_reason_of_a_failed_activation()
     {
         var outcome = Ran(RegOk(), Start(new CallResult.Failed("boom", null)));
 
-        var (remedy, reason) = Classify(outcome, partsAfterRestart: true);
+        var (remedy, reason) = Classify(outcome, partsAfterRestart: AfterRestartText);
 
         remedy.Should().Be(ActivationRemedy.Restart);
         reason.Should().Be(outcome.Reason);
@@ -180,14 +182,14 @@ public sealed class ActivationRemedyFunctionTests
 
     [Fact]
     public void A_version_floor_outranks_parts_after_restart() =>
-        Classify(Ran(RegOk(), Start(new CallResult.Failed(Floor, V))), partsAfterRestart: true).Remedy
+        Classify(Ran(RegOk(), Start(new CallResult.Failed(Floor, V))), partsAfterRestart: AfterRestartText).Remedy
             .Should().Be(ActivationRemedy.UpgradeHost);
 
     [Fact]
     public void A_rejected_registration_outranks_parts_after_restart() =>
         Classify(
                 Ran(RegResult(new CallResult.Failed("echo_mismatch", V) { RepeatsOnBoot = true })),
-                partsAfterRestart: true).Remedy
+                partsAfterRestart: AfterRestartText).Remedy
             .Should().Be(ActivationRemedy.ReplaceArtifact);
 
     [Fact]
@@ -195,7 +197,7 @@ public sealed class ActivationRemedyFunctionTests
     {
         var outcome = RanStopping(RegOk(), Start(new CallResult.Failed("boom", V)));
 
-        var (remedy, reason) = Classify(outcome, partsAfterRestart: true);
+        var (remedy, reason) = Classify(outcome, partsAfterRestart: AfterRestartText);
 
         remedy.Should().Be(ActivationRemedy.Restart);
         reason.Should().Be(outcome.Reason);
@@ -296,6 +298,6 @@ public sealed class ActivationRemedyFunctionTests
         Classify(
                 Ran(RegOk(), Start(new CallResult.Failed("describe trapped", V))),
                 lane: ActivationLane.Wasm,
-                partsAfterRestart: true)
+                partsAfterRestart: AfterRestartText)
             .Remedy.Should().Be(ActivationRemedy.None);
 }

@@ -69,7 +69,8 @@ internal sealed record NativeActivationTail(
             completed.AlertSubscribersOutcome);
     }
 
-    public bool PartsAfterRestart => AlertSubscribers is { Result: Runtime.PartSwapResult.AfterRestart };
+    public string? PartsAfterRestart =>
+        AlertSubscribers is { Result: Runtime.PartSwapResult.AfterRestart } ? string.Join("; ", PartsLeftBehind()) : null;
 
     public IEnumerable<string> PartsLeftBehind()
     {
@@ -168,7 +169,7 @@ public sealed partial class PluginRepositoryService(
         var outcome = activation?.Outcome
             ?? Runtime.ActivationOutcome.Ran(
                 targetVersion, [], hostFailure ?? "the hot installer returned no outcome", stopping);
-        var (remedy, reason) = Runtime.ActivationRemedyFunction.Classify(outcome, Runtime.ActivationLane.Wasm, partsAfterRestart: false);
+        var (remedy, reason) = Runtime.ActivationRemedyFunction.Classify(outcome, Runtime.ActivationLane.Wasm, partsAfterRestart: null);
         if (remedy != Runtime.ActivationRemedy.None)
         {
             logger.LogWarning(
@@ -1649,9 +1650,6 @@ public sealed partial class PluginRepositoryService(
         var outcome = Runtime.ActivationOutcome.Ran(targetVersion, calls, hostFailure: null, stopping);
         var (remedy, reason) = Runtime.ActivationRemedyFunction.Classify(
             outcome, Runtime.ActivationLane.Native, tail.PartsAfterRestart);
-        if (remedy == Runtime.ActivationRemedy.Restart && outcome.Verdict == Runtime.ActivationVerdict.Succeeded
-            && string.Join("; ", tail.PartsLeftBehind()) is { Length: > 0 } leftBehind)
-            reason = $"{reason} ({leftBehind})";
 
         var loggedInstance = instanceId?.ToString() ?? "(no instance)";
         if (remedy == Runtime.ActivationRemedy.UpgradeHost)

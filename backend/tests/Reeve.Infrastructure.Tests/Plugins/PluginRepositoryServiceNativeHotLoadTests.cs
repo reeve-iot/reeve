@@ -609,7 +609,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
             hostFailure: null,
             stopping: false);
 
-        Rt.ActivationRemedyFunction.Classify(outcome, Rt.ActivationLane.Native, partsAfterRestart: false)
+        Rt.ActivationRemedyFunction.Classify(outcome, Rt.ActivationLane.Native, partsAfterRestart: null)
             .Remedy.Should().Be(Rt.ActivationRemedy.UpgradeHost);
     }
 
