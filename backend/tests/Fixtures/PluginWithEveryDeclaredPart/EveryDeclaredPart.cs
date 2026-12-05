@@ -43,6 +43,7 @@ public sealed class EveryDeclaredPartFactory : IPluginFactory, IConfigFlowFactor
         new("port", "Port", PluginConfigFieldType.Integer, false, false, "8080", "Where it listens."),
         new("enabled", "Enabled", PluginConfigFieldType.Boolean, false, false, "true", "Whether it runs."),
         new("notes", "Notes", PluginConfigFieldType.LargeText, false, false, "none", "Free text."),
+        new("bare", "Bare", PluginConfigFieldType.Text, false, false, null, null),
     ];
 
     public IReadOnlyList<PluginDiscoveryMatcher> DiscoveryMatchers =>
@@ -51,6 +52,7 @@ public sealed class EveryDeclaredPartFactory : IPluginFactory, IConfigFlowFactor
             "mdns",
             new Dictionary<string, string> { ["service"] = "_every._tcp" },
             new Dictionary<string, string> { ["host"] = "every.local" }),
+        new PluginDiscoveryMatcher(null, new Dictionary<string, string> { ["service"] = "_bare._tcp" }),
     ];
 
     public IReadOnlyList<string> RequestedPermissions => ["devices.read", "http.outbound"];
@@ -121,6 +123,7 @@ public sealed class EveryDeclaredPartBlockFactory : IWorkflowBlockFactory
         {
             AllowedValues = ["red", "green"],
         },
+        new("Bare", "Bare", ConfigFieldType.String, Required: false),
     ];
 
     public bool IsIdempotent => true;

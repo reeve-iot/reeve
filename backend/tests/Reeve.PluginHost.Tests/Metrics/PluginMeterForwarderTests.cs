@@ -499,6 +499,43 @@ public sealed class PluginMeterForwarderTests
     }
 
     [Fact]
+    public async Task A_forwarder_whose_callbacks_never_fail_logs_nothing()
+    {
+        await using var rig = new Rig();
+        var meter = rig.Meter();
+        var working = meter.CreateObservableGauge("working", () => 7);
+
+        await rig.TickAsync();
+        await rig.TickAsync(2);
+        await rig.TickAsync(3);
+
+        rig.Logs.Entries.Where(IsObservableEntry).Should().BeEmpty();
+        GC.KeepAlive(working);
+    }
+
+    [Fact]
+    public async Task A_failure_after_a_recovery_is_logged_again()
+    {
+        await using var rig = new Rig();
+        var meter = rig.Meter();
+        var failing = true;
+        var flaky = meter.CreateObservableGauge("flaky", new Func<int>(() => Volatile.Read(ref failing) ? throw new InvalidOperationException("flaky") : 1));
+        var working = meter.CreateObservableGauge("working", () => 7);
+
+        await rig.TickAsync();
+        Volatile.Write(ref failing, false);
+        await rig.TickAsync(2);
+        Volatile.Write(ref failing, true);
+        await rig.TickAsync(3);
+
+        var logged = rig.Logs.Entries.Where(IsObservableEntry).ToList();
+        logged.Select(entry => entry.Level).Should().Equal(LogLevel.Warning, LogLevel.Information, LogLevel.Warning);
+        logged[1].Message.Should().Contain("after 1 round with failures");
+        GC.KeepAlive(flaky);
+        GC.KeepAlive(working);
+    }
+
+    [Fact]
     public async Task An_instrument_beyond_the_limit_is_not_collected_and_a_warning_names_it()
     {
         await using var rig = new Rig();

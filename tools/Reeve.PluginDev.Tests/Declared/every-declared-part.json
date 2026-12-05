@@ -63,6 +63,16 @@
         "defaultValue": "none",
         "description": "Free text.",
         "options": null
+      },
+      {
+        "name": "bare",
+        "label": "Bare",
+        "type": "Text",
+        "required": false,
+        "sensitive": false,
+        "defaultValue": null,
+        "description": null,
+        "options": null
       }
     ],
     "discoveryMatchers": [
@@ -74,6 +84,13 @@
         "prefill": {
           "host": "every.local"
         }
+      },
+      {
+        "type": null,
+        "criteria": {
+          "service": "_bare._tcp"
+        },
+        "prefill": null
       }
     ],
     "requestedPermissions": [
@@ -191,6 +208,15 @@
               "red",
               "green"
             ]
+          },
+          {
+            "name": "Bare",
+            "label": "Bare",
+            "type": "String",
+            "required": false,
+            "defaultValue": null,
+            "description": null,
+            "allowedValues": null
           }
         ],
         "isIdempotent": true,

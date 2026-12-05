@@ -126,8 +126,19 @@ reeve-plugindev validate \
     --dll ./bin/Debug/net11.0/Reeve.Plugins.MyWeatherInput.dll
 ```
 
-To learn what an install will say, validate the manifest `pack` wrote (Step 5), which names `builds` and carries
-the `declared` section. The validator runs the manifest through the parser the backend's install uses, then the
+To learn what an install will say, validate the manifest `pack` wrote (the same `pack` Step 5 runs in CI), which
+names `builds` and carries the `declared` section. Pack unsigned into a scratch directory, then validate the manifest
+and the DLL of the build for your runtime (the project file is named after the plugin, the assembly is
+`Reeve.Plugins.<name>`):
+
+```bash
+reeve-plugindev pack --project ./MyWeatherInput.csproj --unsigned --out ./reeve-plugin-pack
+reeve-plugindev validate \
+    --manifest ./reeve-plugin-pack/reeve-plugin.json \
+    --dll ./reeve-plugin-pack/net11.0/Reeve.Plugins.MyWeatherInput.dll
+```
+
+The validator runs the manifest through the parser the backend's install uses, then the
 tool's `MetadataLoadContext`-based pre-flight, so "passes locally" for that manifest implies that the install
 accepts it and that the build matches it. A built manifest, one that names `builds` or whose `sha256` is not the
 placeholder `REPLACED_BY_CI`, without a `declared` section is refused as `declaration_missing`, as a host refuses it.

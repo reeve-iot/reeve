@@ -136,6 +136,21 @@ public sealed class ValidateDeclarationTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task A_source_manifest_with_a_declaration_is_judged_like_any_other_and_says_nothing_of_a_missing_section(bool metadataOnly)
+    {
+        var manifest = Stage("PluginWithObserver", "observer-fixture");
+        await DeclareAsync(manifest);
+
+        var (exitCode, stdout, stderr) = await ValidateWithErrorAsync(manifest, "PluginWithObserver", metadataOnly ? ["--metadata-only"] : []);
+
+        exitCode.Should().Be(0, stdout);
+        stdout.Should().Contain("\"status\":\"ok\"");
+        stderr.Should().NotContain("no declared section");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task A_declaration_the_install_refuses_is_refused_with_the_installs_code(bool metadataOnly)
     {
         var manifest = Stage("PluginWithObserver", "observer-fixture");

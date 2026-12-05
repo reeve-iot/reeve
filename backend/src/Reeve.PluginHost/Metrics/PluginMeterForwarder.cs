@@ -194,13 +194,17 @@ internal sealed partial class PluginMeterForwarder : IAsyncDisposable
                 LogObservableFailed(logger, failed, failure!);
             }
         }
-        else if (failedRounds > 0)
+        else
         {
-            LogObservableRecovered(logger, failedRounds);
-        }
+            if (failedRounds == 1)
+            {
+                LogObservableRecoveredAfterOneRound(logger);
+            }
+            else if (failedRounds > 1)
+            {
+                LogObservableRecovered(logger, failedRounds);
+            }
 
-        if (failed == 0)
-        {
             failedRounds = 0;
         }
 
@@ -257,6 +261,9 @@ internal sealed partial class PluginMeterForwarder : IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "{Failed} observable instrument callbacks failed during the flush; the other callbacks are reported.")]
     private static partial void LogObservableFailed(ILogger logger, int failed, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The observable instrument callbacks ran without a failure again after 1 round with failures.")]
+    private static partial void LogObservableRecoveredAfterOneRound(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The observable instrument callbacks ran without a failure again after {Rounds} rounds with failures.")]
     private static partial void LogObservableRecovered(ILogger logger, int rounds);

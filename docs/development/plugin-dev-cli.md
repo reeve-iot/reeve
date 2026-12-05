@@ -80,9 +80,9 @@ reeve-plugindev validate \
   `builds` or whose `sha256` is not the placeholder `REPLACED_BY_CI`, without the section is rejected with
   `declaration_missing`. A source manifest, one with no `builds` and the placeholder `sha256`, wherever it lies,
   passes without the section and the tool writes one line to standard error: the manifest has no declared section,
-  `pack` or the build writes it, and a host refuses a release without it. The manifest in a build directory is a
-  source manifest until `pack` writes it, because `declare` leaves the placeholder as it is; the install gate's
-  judgement of the declaration is therefore made for the manifest `pack` writes.
+  `pack` or the build writes it, and a host refuses a release without it. The manifest in a build directory stays a
+  source manifest, because `declare` leaves the placeholder as it is. `pack` does not change it: it writes the built
+  manifest to `<out>/reeve-plugin.json`, and the install gate's judgement of the declaration is made for that file.
 - Unless `--metadata-only` is given, it then loads the plugin's code in this process with the pool host's describer, as
   `declare` does, and compares what the code declares with the manifest's `declared` section. A build `declare` would
   refuse, among them a plugin that uses a host type the tool's SDK does not have (`preflight_host_type_missing`), is
