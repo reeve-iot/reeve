@@ -128,19 +128,15 @@ internal sealed class WasmBootRegistrationActivator(
         {
             pins.TryGetValue(pluginTypeId, out var recorded);
             var pin = !string.IsNullOrWhiteSpace(recorded.Version) ? recorded.Version : null;
-            var candidates = manifestsByTypeId[pluginTypeId];
-
-            if (refusalRoot is not null && pin is null)
+            var pick = InstalledManifestSelection.Pick(
+                manifestsByTypeId[pluginTypeId], pin, pins.ContainsKey(pluginTypeId) ? recorded.InstallationId : null, refusalRoot);
+            if (pick.Considered.Count == 0)
             {
-                candidates = candidates.Where(c => !UnrecordedPluginTypes.IsUnder(refusalRoot, c)).ToList();
-                if (candidates.Count == 0)
-                {
-                    Record(pluginTypeId, "no install record; not registered");
-                    continue;
-                }
+                Record(pluginTypeId, "no install record; not registered");
+                continue;
             }
 
-            var manifest = PluginLoader.PickInstalledManifest(candidates, pin, pins.ContainsKey(pluginTypeId) ? recorded.InstallationId : null);
+            var manifest = pick.Winner;
             if (manifest is null && scan is not null)
             {
                 scan.UnmetPins[pluginTypeId] = pin!;

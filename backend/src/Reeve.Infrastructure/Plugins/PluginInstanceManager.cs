@@ -1011,47 +1011,41 @@ public sealed partial class PluginInstanceManager(
 
     internal static PluginInstalledAssemblyResolution ResolveInstalledAssemblyPath(
         IReadOnlyList<string> pluginRoots, string pluginTypeId, string? targetVersion, ILogger logger,
-        Reeve.Application.Versioning.IHostRuntimeVersion host, Guid? installationId = null)
+        Reeve.Application.Versioning.IHostRuntimeVersion host, Guid? installationId = null, string? refusalRoot = null)
     {
-        var hasTarget = !string.IsNullOrWhiteSpace(targetVersion);
-
-        var entries = new Dictionary<InstalledPluginManifest, Reeve.Application.Versioning.PluginEntry>(ReferenceEqualityComparer.Instance);
-        foreach (var pluginsPath in pluginRoots.Where(Directory.Exists))
+        var candidates = new List<InstalledPluginManifest>();
+        foreach (var pluginsPath in PluginLoader.ExistingRoots(pluginRoots))
         {
             foreach (var manifest in InstalledPluginManifest.ScanInstallRoot(pluginsPath, invalidManifestPath => logger.LogWarning(
                 "Ignoring malformed plugin manifest at '{Path}' while resolving '{PluginTypeId}'.",
                 invalidManifestPath, pluginTypeId)))
             {
-                if (manifest.LoaderKind != PluginLoaderKind.Native
-                    || !manifest.PluginTypeId.Equals(pluginTypeId, StringComparison.OrdinalIgnoreCase))
-                    continue;
-                var entry = manifest.ResolveEntry(host).Entry;
-                if (entry is Reeve.Application.Versioning.PluginEntry.Refused
-                    || (entry is Reeve.Application.Versioning.PluginEntry.Resolved resolved && IsManagedEntry(resolved.EntryPath, logger)))
-                    entries[manifest] = entry;
+                if (manifest.PluginTypeId.Equals(pluginTypeId, StringComparison.OrdinalIgnoreCase))
+                    candidates.Add(manifest);
             }
         }
 
-        if (PluginLoader.PickInstalledManifest(entries.Keys.ToList(), targetVersion, installationId) is { } chosen)
+        var choice = InstalledManifestSelection.Choose(candidates, targetVersion, installationId, refusalRoot, m => m.ResolveEntry(host));
+        switch (choice.Outcome)
         {
-            return entries[chosen] is Reeve.Application.Versioning.PluginEntry.Refused refusal
-                ? new PluginInstalledAssemblyResolution.Refused(refusal)
-                : new PluginInstalledAssemblyResolution.Found(((Reeve.Application.Versioning.PluginEntry.Resolved)entries[chosen]).EntryPath);
+            case InstalledManifestOutcome.Chosen:
+                return new PluginInstalledAssemblyResolution.Found(((Reeve.Application.Versioning.PluginEntry.Resolved)choice.Entry!).EntryPath);
+            case InstalledManifestOutcome.EntryRefused:
+                return new PluginInstalledAssemblyResolution.Refused((Reeve.Application.Versioning.PluginEntry.Refused)choice.Entry!);
+            case InstalledManifestOutcome.EntryDllMissing:
+            case InstalledManifestOutcome.NotManagedAssembly:
+                logger.LogWarning(
+                    "The installed assembly of plugin '{PluginTypeId}' in '{Directory}' is refused ({Code}); no other directory is used in its place.",
+                    pluginTypeId, choice.Winner!.DirectoryPath, choice.Code);
+                break;
+            case InstalledManifestOutcome.PinnedVersionMissing:
+                logger.LogWarning(
+                    "Part 1: pinned installed version '{TargetVersion}' for plugin '{PluginTypeId}' matched no on-disk install directory in any plugin root; the current assembly remains selected.",
+                    targetVersion, pluginTypeId);
+                break;
         }
 
-        if (hasTarget)
-            logger.LogWarning(
-                "Part 1: pinned installed version '{TargetVersion}' for plugin '{PluginTypeId}' matched no on-disk install directory in any plugin root; the current assembly remains selected.",
-                targetVersion, pluginTypeId);
         return new PluginInstalledAssemblyResolution.Missing();
-    }
-
-    private static bool IsManagedEntry(string entryPath, ILogger logger)
-    {
-        if (!File.Exists(entryPath)) return false;
-        if (PluginAssemblyValidator.IsManagedAssembly(entryPath, out var invalidReason)) return true;
-        logger.LogWarning("Entry DLL '{Path}' is not a valid .NET assembly ({Reason}); skipping.", entryPath, invalidReason);
-        return false;
     }
 
     private string NotLoadedText(string pluginTypeId)

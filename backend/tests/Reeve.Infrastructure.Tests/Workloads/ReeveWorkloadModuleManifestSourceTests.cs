@@ -88,6 +88,23 @@ public sealed class ReeveWorkloadModuleManifestSourceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_refused_deployment_is_judged_on_the_directory_of_the_repository_asked_for_only()
+    {
+        var refusedRepository = Guid.NewGuid();
+        var validRepository = Guid.NewGuid();
+        WriteRefusedVersionDir("1.0.0", refusedRepository);
+        WriteVersionDir("1.0.0", marker: true, repositoryId: validRepository);
+
+        var refused = await Source().GetAtVersionAsync(refusedRepository.ToString("D"), ModuleId, "1.0.0");
+        var valid = await Source().GetAtVersionAsync(validRepository.ToString("D"), ModuleId, "1.0.0");
+
+        refused.Manifest.Should().BeNull();
+        refused.Refused.Should().BeTrue();
+        HasMarker(valid.Manifest).Should().BeTrue();
+        valid.Refused.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_version_with_no_directory_is_read_off_the_release_table()
     {
         var repositoryId = SeedRelease("2.0.0", ManifestJson("2.0.0", marker: true));
@@ -313,9 +330,11 @@ public sealed class ReeveWorkloadModuleManifestSourceTests : IDisposable
         File.WriteAllText(Path.Combine(dir, InstalledPluginManifest.FileName), ManifestJson(version, marker));
     }
 
-    private void WriteRefusedVersionDir(string version)
+    private void WriteRefusedVersionDir(string version, Guid? repositoryId = null)
     {
-        var dir = Path.Combine(root, ModuleId + "-" + version);
+        var dir = repositoryId is { } repository
+            ? Path.Combine(root, repository.ToString("D"), version)
+            : Path.Combine(root, ModuleId + "-" + version);
         Directory.CreateDirectory(dir);
         var manifest = JsonSerializer.Serialize(new
         {

@@ -18,7 +18,7 @@ public sealed class ReeveWorkloadModuleManifestSource(
     WorkloadManifestParseMemo parseMemo,
     ILogger<ReeveWorkloadModuleManifestSource> logger) : IWorkloadGroupManifestSource
 {
-    private readonly IReadOnlyList<string> pluginRoots = ResolveRoots(pluginsOptions.Value);
+    private readonly IReadOnlyList<string> pluginRoots = PluginRepositoryService.ResolveLoadRoots(pluginsOptions.Value);
 
     public Task<AvailableGroupManifestRead> GetAvailableAsync(
         string moduleId, CancellationToken cancellationToken = default)
@@ -70,7 +70,7 @@ public sealed class ReeveWorkloadModuleManifestSource(
 
     private GroupManifestRead OnDisk(string moduleId, string version, Guid repositoryId)
     {
-        var picked = PluginLoader.PickInstalledManifest(ScanFor(moduleId), version, repositoryId == Guid.Empty ? null : repositoryId);
+        var picked = InstalledManifestSelection.Pick(ScanFor(moduleId), version, repositoryId == Guid.Empty ? null : repositoryId, null).Winner;
         if (picked?.Deployment is not null)
         {
             return new GroupManifestRead(picked.Deployment, Refused: false);
@@ -126,18 +126,4 @@ public sealed class ReeveWorkloadModuleManifestSource(
             .SelectMany(root => manifestCache.ScanInstallRoot(root))
             .Where(manifest => manifest.PluginTypeId.Equals(moduleId, StringComparison.OrdinalIgnoreCase))
             .ToList();
-
-    private static IReadOnlyList<string> ResolveRoots(PluginsOptions options)
-    {
-        string Resolve(string dir) => Path.IsPathRooted(dir) ? dir : Path.Combine(AppContext.BaseDirectory, dir);
-
-        var bundled = string.IsNullOrWhiteSpace(options.PluginsDirectory) ? "plugins" : options.PluginsDirectory;
-        var roots = new List<string> { Resolve(bundled) };
-        if (!string.IsNullOrWhiteSpace(options.CustomPluginsDirectory))
-        {
-            roots.Add(Resolve(options.CustomPluginsDirectory!));
-        }
-
-        return roots;
-    }
 }

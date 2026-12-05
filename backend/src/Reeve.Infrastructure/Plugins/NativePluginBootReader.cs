@@ -33,8 +33,8 @@ internal static class NativePluginBootReader
 
         var pins = loader.ReadInstalledPinsByTypeId();
         var scan = catalogue.Scan(
-            pins.ToDictionary(pin => pin.Key, pin => (string?)pin.Value.Version),
-            pins.ToDictionary(pin => pin.Key, pin => pin.Value.InstallationId));
+            pins.ToDictionary(pin => pin.Key, pin => (string?)pin.Value.Version, StringComparer.OrdinalIgnoreCase),
+            pins.ToDictionary(pin => pin.Key, pin => pin.Value.InstallationId, StringComparer.OrdinalIgnoreCase));
         var registered = new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase);
         var matchers = new List<DiscoveryMatcher>();
         var instanceless = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
