@@ -479,7 +479,8 @@ Integrations are plugins. The pages [Plugins](plugins.md), [Plugin distribution]
 
 ### Two lanes, one pipeline
 
-A plugin uses one of two loaders: native (a .NET assembly in its own load context) or WebAssembly (a capability
+A plugin uses one of two loaders: native (a .NET assembly in its own load context in a pool process) or WebAssembly (a
+capability
 sandbox). Both share one manifest, one permission and consent model and one install pipeline. What each lane
 guarantees is in [plugin trust](../architecture/security/plugin-trust.md).
 

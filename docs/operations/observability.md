@@ -237,15 +237,14 @@ Debug IDs come from the files' content, so upload from the same build that produ
 | `Reeve.Infrastructure.Plugins` | Pool process restarts (`reeve_pool_restarts_total`) |
 | `Reeve.Wasm` | The embedded WASM runtime: compiled modules held in its cache |
 | `Reeve.Cluster` | The cluster library (membership, ownership, fencing, change log, request admission), exported by name. The `reeve_cluster_*` rows below list its instruments, names and tag values. Its histograms keep the library's second-sized bucket advice |
-| `Reeve.Plugins.*` | Any loaded plugin, by wildcard; a plugin in a pool is collected from its process |
+| `Reeve.Plugins.*` | Any loaded plugin, by wildcard; a plugin is collected from its pool process |
 
 ### Plugin meters
 
 A plugin names its meter in `Reeve.Plugins.*` and is collected with no host change; the host knows about no specific
-plugin. A plugin that runs in the backend is heard in the backend process. A plugin that runs in a pool is heard in the
-pool process: the pool reports what it hears to the backend every five seconds, and the backend records it on meters of
-the same names, instruments and tags, which the exporters read like any other. A dashboard or an alert does not tell
-where the plugin ran, and a value reaches the exporters up to five seconds after the plugin records it.
+plugin. A plugin is heard in the pool process: the pool reports what it hears to the backend every five seconds, and the
+backend records it on meters of the same names, instruments and tags, which the exporters read like any other. A value
+reaches the exporters up to five seconds after the plugin records it.
 
 - **A restart of the pool resets the plugin's counters**, as a restart of the backend does. The meters of a pool that
   has ended are removed from the backend with its session, so the series of its plugins stop.
@@ -325,7 +324,6 @@ advises.
 | Analytics routing | Source (`raw` or `hourly`) | Which store analytics queries land on; a ratio near zero or one means the routing threshold is mistuned for the workload |
 | Database activity and query timing | — | Connection pressure and slow queries |
 | Pool restarts | `pool_id` | Pool processes launched again after one ended or failed to start. The backend counts each relaunch it schedules, so a rate above zero for a pool that nobody stopped is a crash loop; the Error entry of the pool's end names the cause |
-| Plugin context unloads | Plugin type, kind (`instance` or `factory`) | Unload checks in progress, which drop to zero after the one-hour check even when a context is retained, and contexts still alive at that check |
 | Observation replication | Workload id, plus kind, reason, outcome, side or path | Traffic replicated per workload, stream bytes against their share, gaps by reason, how far replicas trail the owner, handovers by outcome, paused writers and the budget report |
 
 To compare the query plan and timing of a changed statement against the current one on a scaled copy of production

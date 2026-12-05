@@ -47,8 +47,8 @@ are Android workload projects and are not part of `Reeve.slnx`; see [mobile.md](
   change against the existing plugins.
 - Domain carries no persistence concerns. No EF Core attributes or annotations; mapping lives in
   Infrastructure's `Persistence/`.
-- Plugins never see Application or Domain. The plugin host loads native plugins into collectible assembly load
-  contexts and hands them only PluginAbstractions and Contracts types.
+- Plugins never see Application or Domain. The pool process, `Reeve.PluginHost`, loads native plugins into
+  collectible assembly load contexts and hands them only PluginAbstractions and Contracts types.
 - Vendor translation is a plugin concern. The host holds no vendor-protocol code; see
   [the constraints](../architecture/constraints.md).
 

@@ -82,14 +82,14 @@ deleted from, never the bundled image directory. A type that also ships in the i
 uninstall until it is reinstalled. The marketplace detail page of an installed plugin offers the action, and renders the refusal
 as the list of instances to delete first rather than as an error.
 
-Uninstalling a native plugin cannot promise its code has stopped. A native assembly lives in a
-collectible load context, and a plugin that left a static, a thread or a subscribed handler behind
-keeps that context alive. Where it cannot unload, the assembly stays loaded in the current process —
-records gone, artifact gone, registry entry gone, code still running — until the process restarts.
-The removal itself is durable across that restart on every replica that deleted the artifact: with no
-installation record, boot self-heal re-pulls nothing and the boot scan finds nothing to register. It
-is the running process, not the deployment, that may still be holding the plugin, so roll the
-deployment when a native plugin has to actually stop.
+Uninstalling a native plugin cannot promise its code has stopped. The backend asks its pool to release the type's
+load context and does not wait for the answer. The pool retires the context when its last scope closes, and a plugin
+that left a static, a thread or a subscribed handler behind keeps that context alive. Where it cannot unload, the
+assembly stays loaded in the pool process — records gone, artifact gone, registry entry gone, code still running —
+until the pool process ends. The removal itself is durable across a restart on every replica that deleted the
+artifact: with no installation record, boot self-heal re-pulls nothing and the boot scan finds nothing to register. It
+is the running pool process, not the deployment, that may still be holding the plugin, so roll the deployment when a
+native plugin has to actually stop.
 
 ### Auto-update and permissions are addressed by the type
 
@@ -224,8 +224,8 @@ never carried across a version move: the staging is keyed on the version it was 
 when adopted, and a verdict the caller supplies always wins over a staged one.
 
 The orchestrated path is therefore as strict as the in-place one, which records the install-time verdict. The
-record's verdict describes the artifact on disk, not whatever the process currently has loaded, and the loader's
-re-verification at load time is the tamper backstop for both paths.
+record's verdict describes the artifact on disk, not whatever the process currently has loaded, and the
+re-verification when an instance starts is the tamper backstop for both paths.
 
 The verdict is more than a badge. The update anomaly detector reads it as the previous install's signature state,
 so a record stuck at `Unknown` would disable the Critical `signature_dropped` and `signing_key_changed` anomalies
@@ -531,11 +531,18 @@ loaded the flow's type. These resolutions wait for the boot start pass to finish
 *Rejected* and *Backend too old* — are **per-replica**, and the replica that served the install writes
 them; roll the deployment to converge plugin code globally.
 
-The type catalog and the permissions panel use the serving request's pinned `plugin_type` state: an uninstalled type is hidden and its permissions GET and PUT answer not found. An installed type this replica has not loaded is hidden from the catalog; a new instance request for it follows the catch-up behavior above. Creating an instance of a type the pinned state records as uninstalled is refused with the same not-found answer (404), before any catch-up is tried. The native trigger types are built at boot, so an uninstall does not unload them on any replica; only a restart does. A WebAssembly trigger type is unregistered by its uninstall, and the trigger host stops every trigger of it that is still armed at its next sync, at most 30 seconds later. An uninstall drops the type's discovery matchers on each replica as it unregisters the type, and withdraws its alert subscribers: no new alert reaches them, and each replaced facade is disposed once the deliveries in progress end, waited for at most 30 seconds.
+The type catalog and the permissions panel use the serving request's pinned `plugin_type` state: an uninstalled type is
+hidden and its permissions GET and PUT answer not found. An installed type this replica has not loaded is hidden from
+the catalog; a new instance request for it follows the catch-up behavior above. Creating an instance of a type the
+pinned state records as uninstalled is refused with the same not-found answer (404), before any catch-up is tried. An
+uninstall unregisters the trigger types of a native or WebAssembly type, and the trigger host stops every trigger of
+them that is still armed at its next sync, at most 30 seconds later. An uninstall drops the type's discovery matchers on
+each replica as it unregisters the type, and withdraws its alert subscribers: no new alert reaches them, and each
+replaced facade is disposed once the deliveries in progress end, waited for at most 30 seconds.
 
 A hot native install whose activation succeeded reads *Requires restart* only when a part swap answered after restart,
 which this build writes for alert subscribers alone. Workflow blocks reach
-the installed version without a boot when the replica swaps them live: it builds them from the declaration of the
+the installed version without a restart when the replica swaps them live: it builds them from the declaration of the
 installed manifest, and when every call of the activation answered at that version with no host failure it writes the
 new block set after those calls and records the blocks at the installed version. A changed or dropped block needs no
 restart. A call that did not succeed or left an instance at another version fails the activation, so the instance's
@@ -545,7 +552,8 @@ and its install response carries only `requiresRestart`, so its block outcome is
 subscribers reach the installed version the same way, after the same calls: the alert bus swaps each of the plugin's
 slots in place, adds a slot for a new type and withdraws a dropped type's slot, and records the kind at the installed
 version; a subscriber that cannot be built or activated leaves every slot of the plugin until the next boot, and the
-restart reason ends with `(alert subscribers after restart: <reason>)`. A WASM start that fails in a host step reads *Requires
+restart reason ends with `(alert subscribers after restart: <reason>)`. A WASM start that fails in a host step reads
+*Requires
 restart* too. A native artifact whose assembly or a dependency of it the pool cannot load is registered from its
 manifest like any other. Its first use describes the assembly in the pool, which answers with a judging code such as
 `assembly_not_loadable`, and the type is refused with that code and text and recorded as the type's registration

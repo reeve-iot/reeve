@@ -35,8 +35,8 @@ While the operator allowlist holds a `Host` entry, the URL check also rejects ev
 
 With `HTTP_PROXY`/`HTTPS_PROXY` set, core egress (webhooks, workflow HTTP, OIDC, blueprints, error reporting)
 is checked against the proxy's address, not the target; the proxy then decides what is reachable, including
-link-local metadata. In-process plugin egress ignores the proxy (see below). A pooled plugin's egress goes to the
-backend's own proxy ([egress of a pooled plugin](#egress-of-a-pooled-plugin)).
+link-local metadata. Plugin egress ignores that proxy: a plugin's egress goes to the backend's own proxy
+([egress of a pooled plugin](#egress-of-a-pooled-plugin)).
 
 The OIDC back-channel (the discovery document, the signing keys and the token endpoint) is a guarded client
 attributed as `core:oidc`, so a `jwks_uri` or `token_endpoint` that the provider's discovery document names is
@@ -125,10 +125,9 @@ addresses: a plugin granted `"*"`, or a granted name that resolves there, reache
 must stay out of plugins' reach needs its own authentication or a network policy. The tightening below keeps
 fixed manifest names off the LAN; it does not narrow a `"*"` grant.
 
-The vended HTTP client of an in-process plugin ignores the system proxy (`HTTP_PROXY`, `HTTPS_PROXY`) and never
-negotiates HTTP/3, so the check always sees the address that is actually dialled; a plugin request for HTTP/3 is
-sent over HTTP/2 or HTTP/1.1. The client of a pooled plugin also ignores the system proxy: it uses only the
-backend's proxy, which dials the address it checked, and it never negotiates HTTP/3.
+The vended HTTP client of a plugin ignores the system proxy (`HTTP_PROXY`, `HTTPS_PROXY`): it uses only the
+backend's proxy, which dials the address it checked, so the check always sees the address that is actually dialled.
+It never negotiates HTTP/3; a plugin request for HTTP/3 is sent over HTTP/2 or HTTP/1.1.
 
 The host has no MQTT client. A plugin that talks to a broker opens its own socket, which neither the host list nor
 the address rule covers, like any raw socket.
@@ -274,8 +273,9 @@ where the error is the exception's type name.
 
 Before a request leaves the pool, the pool asks `host.egress.admit` whether the binding's grant admits the host and
 port. A yes is remembered for that host and port, up to 1024 of them per binding; a no is asked again every time and
-recorded as blocked egress every time. A refused request throws `PluginEgressNotAllowedException` in the plugin, as in
-process, before any connection is made. A redirect is a new request and passes the same admission; a host and port not
+recorded as blocked egress every time. A refused request throws `PluginEgressNotAllowedException` in the plugin before
+any connection
+is made. A redirect is a new request and passes the same admission; a host and port not
 yet admitted is asked. The question has a deadline of 30 s. A question that cannot be answered (the backend busy, the
 deadline, the session ended) fails the request with an `HttpRequestException` that carries the failure as its inner
 exception, and nothing is remembered.
@@ -288,13 +288,13 @@ operator listed in `Tls__TrustedCaCertificates`. It fetches the listed roots fro
 `host.tls.roots` (5 s deadline, on the thread that validates the handshake) and keeps them for the life of the binding.
 The backend itself reads the list once per process, so a pooled binding fetches the list once and keeps it; a change to
 the list needs a backend restart, as for every other client. A fetch that fails counts as untrusted: what the list would
-vouch for is refused until a later validation fetches again. Certificate pins work as in process, except that the pin
-that applies follows the TLS host name, which follows a `Host` header the plugin sets; the grant check and the dial
+vouch for is refused until a later validation fetches again. The certificate pin that applies
+follows the TLS host name, which follows a `Host` header the plugin sets; the grant check and the dial
 follow the URI. With a `Host` header that names a host other than the URI's, no TLS report is sent unless the header's
 name is itself a host the binding has used over TLS. A client with pins belongs to the plugin and outlives the binding's
 host services; its connections fail once the binding's credentials are refused. The pool process resumes no TLS session.
 
-The pool reports verdicts so that the operator sees the same alerts as for an in-process plugin. A rejection goes to the
+The pool reports verdicts so that the operator sees the alerts of the TLS policy. A rejection goes to the
 backend with `host.tls.rejected` and raises `tls.certificate_rejected`; a later acceptance goes with `host.tls.accepted`
 and clears it. The pool queues at most 64 reports per binding and drops a report that finds the queue full. A rejection
 is queued every time. An acceptance is queued once per host and port, until a rejection of that host and port or a

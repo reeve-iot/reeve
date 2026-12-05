@@ -12,7 +12,7 @@ negotiation and carrying none of the media. The proxy contract and the media pla
 [camera-media.md](camera-media.md).
 
 ```text
-viewer --ws--> backend --in-process--> plugin --> camera
+viewer --ws--> backend --pool-calls--> plugin --> camera
        <--ws--         <--callback--          <--
 
 media:  viewer ===============================> camera
@@ -26,7 +26,7 @@ viewer --ws--> backend --WHEP--> media plane --RTSP--> camera
 media:  viewer ===========================> media plane ==> camera
 ```
 
-The diagram draws a plugin that runs in the backend. A pooled plugin's sessions run in the pool process, and the
+A plugin's sessions run in its pool process, and the
 backend relays each signal both ways (see [a pooled instance's WebRTC
 sessions](plugins.md#a-pooled-instances-webrtc-sessions)).
 

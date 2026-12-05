@@ -40,7 +40,7 @@ version every plugin manifest declares, and the plugin index.
 | [reeve-pipeline](https://github.com/reeve-iot/reeve-pipeline) | library (NuGet) | ordered stages with compensation, walked from a durable journal (the plugin update pipeline) |
 | [reeve-advisory-locks](https://github.com/reeve-iot/reeve-advisory-locks) | library (NuGet) | typed PostgreSQL advisory locks for EF Core and Npgsql |
 | [reeve-testkit](https://github.com/reeve-iot/reeve-testkit) | library (NuGet) | the in-process test harness and recording fakes for plugin authors |
-| [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) | plugins | lightweight in-process plugins, each released independently as an OCI artefact |
+| [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) | plugins | lightweight plugins, each released independently as an OCI artefact |
 | [reeve-plugin-matter](https://github.com/reeve-iot/reeve-plugin-matter) | plugin | the Matter controller and Thread commissioning |
 | [reeve-plugin-bt](https://github.com/reeve-iot/reeve-plugin-bt) | plugin | Bluetooth Low Energy (plugin plus sidecar that owns the radio) |
 | [reeve-plugin-discovery-host](https://github.com/reeve-iot/reeve-plugin-discovery-host) | plugin | network and USB discovery beyond mDNS (SSDP, USB, DHCP) |
@@ -65,7 +65,7 @@ plugins loaded into its process, sidecar workloads it deploys and supervises, an
 |---|---|---|
 | Clients | the web SPA, the Android companion, and any Matter controller paired with the bridge | presentation and local UI state; nothing another client could disagree about ([clients](clients.md)) |
 | Backend | one ASP.NET Core application, N interchangeable replicas | identity and access, the device model, automations, persistence, real time, the estate's lifecycle |
-| Estate | plugins in the backend's process; sidecar workloads on Kubernetes, Docker or run by hand; PostgreSQL with TimescaleDB, Redis, an MQTT broker | vendor protocols, hardware-bound radios and heavy native runtimes, all durable and ephemeral storage |
+| Estate | plugins in pool processes, children of the backend; sidecar workloads on Kubernetes, Docker or run by hand; PostgreSQL with TimescaleDB, Redis, an MQTT broker | vendor protocols, hardware-bound radios and heavy native runtimes, all durable and ephemeral storage |
 
 The backend is layered, with one-way dependencies
 ([layering and dependencies](constraints.md#layering-and-dependencies)):
@@ -122,8 +122,9 @@ priority (the lowest priority number, ties broken by source id), whichever sourc
 
 A plugin is a driver plus whatever it chooses to contribute: devices, trigger types, workflow blocks,
 discovery matchers, configuration flows and server-driven views. It is installed from an OCI registry behind
-the publisher index, verified by content, and loaded either as a .NET assembly in a collectible load context
-or as a WebAssembly module. What it can reach is a set of capabilities keyed by the permission codes the
+the publisher index, verified by content, and run either as a .NET assembly in a collectible load context
+of a pool process or as a WebAssembly module. What it can reach is a set of capabilities keyed by the permission codes
+the
 operator granted, and an ungranted capability is absent. A plugin contributes no code to either client.
 Detail:
 [plugins](plugins.md), [plugin trust](security/plugin-trust.md).
@@ -136,7 +137,7 @@ installation's provider (Kubernetes, a local Docker daemon, or manual, where the
 artefacts) and checks on every pass that the desired spec stays inside the profile the operator consented
 to. The workload dials back over one WebSocket
 session authenticated by a per-instance token and holds no broker credentials. Hardware-bound integrations
-and heavy native runtimes run there; a protocol that is only a network socket stays in process
+and heavy native runtimes run there; a protocol that is only a network socket stays a plugin with no sidecar
 ([workloads](workloads.md), [integrations](integrations.md)).
 
 ### Persistence

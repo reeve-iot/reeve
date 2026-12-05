@@ -44,7 +44,7 @@ loads isolated, and a shared type whose identity splits fails with a missing-met
 ### Hardware-bound integrations run beside the backend
 
 An integration that needs a radio pinned to a host or a heavy native runtime ships as its own container with a
-thin companion plugin in process. The backend never references adapter-side native libraries, and the sidecar
+thin companion plugin in a pool. The backend never references adapter-side native libraries, and the sidecar
 never touches the database: its persistence flows through its plugin.  Do not add a sidecar for a protocol that is only a network socket.
 
 ### Runtime and language floor
@@ -155,21 +155,12 @@ host abandons the call and faults the instance.
 
 ### Plugins hold no device state and lease before connecting
 
-Every plugin runs on every replica, in its replica's pool or in place, so a plugin keeps no device state in memory. It
-takes the connection-ownership lease before opening a long-lived connection, polls it, and self-fences when it is lost.
+Every replica reads every plugin's manifest and runs its native code in a pool of its own, so a plugin keeps no device
+state in memory. It takes the connection-ownership lease before opening a long-lived connection, polls it, and
+self-fences when it is lost.
 A probe failure counts as lease loss. A pooled plugin gets the same lease through the backend, with the differences
 listed in [plugin authoring](../development/plugin-authoring.md#connection-ownership). Do not build a leader election on
 the broker or the distributed cache.
-
-### Native plugin code that ended is followed by a serializer cache release
-
-The code of a native plugin runs in the pool, where a retired context releases the caches
-([a pool retires a load context](#a-pool-retires-a-load-context-it-never-only-unloads-it)). `System.Text.Json` caches a
-plugin type in process-wide state whenever the pool or the plugin serializes it by reflection, and only the release
-removes it
-([the plugin host](plugins.md#the-pool-releases-the-json-serializers-type-caches-when-native-plugin-code-ends)). The
-backend runs no plugin code and makes no release. Do not replace the release with serializer options or a resolver that
-keep the pool's own calls out of the cache: the plugin's calls fill the same caches.
 
 ### Plugin-derived state keeps the plugin id, never the plugin
 
@@ -310,7 +301,9 @@ scope's or a running construction's) and a newer assembly or a release has made 
 serializer cached, for the pool or for the plugin, keeps its context loaded until the next retire of any context
 releases the caches, and a pool restarts instances far more often than it exits ([the pool runs plugin
 instances](plugins.md#the-pool-runs-plugin-instances), [type
-scopes](plugins.md#a-type-scope-is-the-pools-home-of-code-that-is-not-an-instance)).
+scopes](plugins.md#a-type-scope-is-the-pools-home-of-code-that-is-not-an-instance)). The release is not replaced by
+serializer options or a resolver that keep the pool's own calls out of the cache: the plugin's calls fill the same
+caches ([the release](plugins.md#the-pool-releases-the-json-serializers-type-caches-when-native-plugin-code-ends)).
 
 ### A pool process ends with its session
 
@@ -341,8 +334,8 @@ delivery 30 s plus 10 s, and a health refresh and the loss notice of a connectio
 deadline of its own is the execution of a workflow block, which the node's timeout cancels, and the end of a workflow
 run starts the close of its pool scopes without waiting for them. No `.Result`, `.Wait()` or `GetAwaiter().GetResult()`
 in the backend waits for one, and no lock is held across a pool call. The one serialized pass a pool call runs in is the
-trigger sync lane, which holds its pass lock across the arm and the stop of every trigger, in process, WASM or pooled,
-as it holds it across a plugin's `StartAsync` and `StopAsync`. A pooled arm is bounded there by the lane's 5 s start
+trigger sync lane, which holds its pass lock across the arm and the stop of every trigger, built-in, WASM or pooled.
+A pooled arm is bounded there by the lane's 5 s start
 bound and a stop and a close by its 30 s lifecycle budget, and an arm never waits for a pool: with no replica published
 it fails at once, and a waiter asks for a sync when one is published. No host call a trigger scope can make takes that
 lock, since a fire only enqueues. The pool blocks in eight places, the data protector, `IPeerPluginInvoke.GetPeers()`,
@@ -408,9 +401,10 @@ instance's lifecycle calls, and every other call to the pool is not ordered with
 
 A `host.*` endpoint that serves a gated facade gets the facade from the host services bound to the binding with
 `TryGet<T>()` and calls it. It never builds a facade, a store or a scope of its own, so the grant, the device type
-scope, the ownership checks and the audit of a pooled plugin are the ones of a plugin in the backend, and a facade the
-host services do not hold is refused `facade_not_granted`. The pool performs no authorization or ownership check of its
-own: a stub turns a call into a request and the answer back into the SDK's result.
+scope, the ownership checks and the audit of a pooled plugin are the ones of the host services bound to the binding, and
+a facade the host services do not hold is refused `facade_not_granted`. The pool performs no authorization or ownership
+check of its own:
+a stub turns a call into a request and the answer back into the SDK's result.
 
 ### A facade failure crosses as a code and named values
 

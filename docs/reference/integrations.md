@@ -24,19 +24,22 @@ answered; the timestamps identify the health check and diagnostics scan when ava
 
 ## Catalogue
 
+*Plugin only* names an integration that is a plugin with no sidecar. It runs in a plugin pool process, like every
+native plugin.
+
 | Integration | Topology | Notes | Source |
 |---|---|---|---|
 | [Matter — controller](matter-controller.md) | Sidecar (host network) plus companion plugin | Reeve commissions and drives Matter and Thread devices. Thread border routers are the operator's. | [reeve-plugin-matter](https://github.com/reeve-iot/reeve-plugin-matter) |
 | [Matter — bridge](matter-bridge.md) | Sidecar, in-tree | Exposes Reeve's own devices to Apple Home, Google Home, Alexa and Home Assistant over the LAN. | this repository, `services/matter-bridge` |
-| [Zigbee2MQTT](https://github.com/reeve-iot/reeve-common-plugins/blob/main/docs/reference/zigbee2mqtt.md) | In-process | Zigbee devices through a Zigbee2MQTT bridge on an MQTT broker. The official Zigbee plugin; one built on another Zigbee stack is written like any other plugin. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
-| [Home Assistant MQTT discovery](https://github.com/reeve-iot/reeve-common-plugins/blob/main/docs/reference/ha-mqtt-discovery.md) | In-process | Any device publishing the Home Assistant discovery envelope. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
-| [ESPHome](esphome.md) | In-process | ESPHome nodes over their protobuf API. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
-| [Google Cast](cast-plugin.md) | In-process | Chromecast, Nest speakers and displays, Cast-capable televisions. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
+| [Zigbee2MQTT](https://github.com/reeve-iot/reeve-common-plugins/blob/main/docs/reference/zigbee2mqtt.md) | Plugin only | Zigbee devices through a Zigbee2MQTT bridge on an MQTT broker. The official Zigbee plugin; one built on another Zigbee stack is written like any other plugin. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
+| [Home Assistant MQTT discovery](https://github.com/reeve-iot/reeve-common-plugins/blob/main/docs/reference/ha-mqtt-discovery.md) | Plugin only | Any device publishing the Home Assistant discovery envelope. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
+| [ESPHome](esphome.md) | Plugin only | ESPHome nodes over their protobuf API. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
+| [Google Cast](cast-plugin.md) | Plugin only | Chromecast, Nest speakers and displays, Cast-capable televisions. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
 | Bluetooth LE | Sidecar (radio-pinned) plus companion plugin | Active connections and passive advertisement decoding. | [reeve-plugin-bt](https://github.com/reeve-iot/reeve-plugin-bt) |
-| DLNA | In-process | Media renderers over UPnP. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
-| UniFi | In-process | Presence and client data from a network controller. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
-| Notifications | In-process | Email, webhook and mobile push delivery as workflow actions. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
-| Virtual devices | In-process | Deterministic simulated devices for development and testing. | [reeve-plugin-virtual-devices](https://github.com/reeve-iot/reeve-plugin-virtual-devices) |
+| DLNA | Plugin only | Media renderers over UPnP. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
+| UniFi | Plugin only | Presence and client data from a network controller. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
+| Notifications | Plugin only | Email, webhook and mobile push delivery as workflow actions. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
+| Virtual devices | Plugin only | Deterministic simulated devices for development and testing. | [reeve-plugin-virtual-devices](https://github.com/reeve-iot/reeve-plugin-virtual-devices) |
 | Discovery host | Per-node workload | On-demand SSDP, USB, BLE and DHCP scanning. | [reeve-plugin-discovery-host](https://github.com/reeve-iot/reeve-plugin-discovery-host) |
 
 Reeve has no cloud voice fulfilment for Google Home or Amazon Alexa. That would need per-partner cloud projects, skill
@@ -64,7 +67,7 @@ stack over the host's device bus) or a heavy native runtime. The sidecar never t
 persistence flows through its companion plugin.
 
 The split is about topology, not trust: the sidecar and its companion plugin are equally trusted, so a sidecar is not
-a sandbox. A protocol that is just a network socket stays in-process.
+a sandbox. A protocol that is just a network socket stays a plugin with no sidecar.
 
 ## Cross-protocol driver traps
 
@@ -112,7 +115,7 @@ These apply to any driver regardless of protocol.
 
 ## Discovery traps
 
-The backend browses multicast DNS in-process, because it only works from a process on the devices' layer-2 segment.
+The backend browses multicast DNS itself, because it only works from a process on the devices' layer-2 segment.
 The other network-level providers run in a per-node discovery workload that scans on demand, once, to completion, and
 then exits, so no privileged scanner stays resident on every node.
 

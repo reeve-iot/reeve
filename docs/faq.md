@@ -48,7 +48,7 @@ scans, so the inventory converges within one scan interval.
 
 Cause: an install made on one replica reaches the others by broadcast and by catch-up. A replica that has not loaded the
 type yet waits up to `Plugins:TypeCatchUpTimeout` (it may have to pull the artifact) and then answers 503. A native
-plugin's alert subscribers need a restart only when the replica holds that part kind and one could not be built or
+plugin's alert subscribers need a restart only when one could not be built or
 activated (the badge's reason then ends with `alert subscribers after restart:` and why). Its workflow blocks need one
 only when an instance reload or start failed (the badge names that call; only the replica's log says `blocks not
 swapped:` and why). A plugin that exports only blocks has no badge, so its outcome is only in each replica's log.

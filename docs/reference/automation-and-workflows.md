@@ -162,7 +162,7 @@ A script-started run that parks on a wait before reaching an ending (`WaitForTri
 Each trigger type is a plugin registered under a string id. Triggers run off the request thread.
 
 A plugin's trigger type id must be its own. A plugin that runs in a pool describes its trigger types, and the backend
-registers them from that description: an id that is already registered by a built-in, WASM or in-process type, or by
+registers them from that description: an id that is already registered by a built-in or WASM type, or by
 another plugin, is refused for that plugin alone, logged, and the plugin's other trigger types are registered. A
 plugin's types follow its installed version and are removed when it is uninstalled. The trigger types of a pooled
 plugin are available once the pool described the plugin, at once when its description is stored, and its triggers
@@ -219,7 +219,8 @@ grant re-arms an armed WASM trigger.
 
 Each trigger's `StartAsync` gets 5 s. A start that throws or times out writes an in-memory failed-to-arm record
 (reason `TimedOut`, or `Faulted` with the exception message, and the UTC time), cleared when the trigger arms. An
-abandoned start is never armed and cannot fire an automation. A start that never finishes leaves an in-process trigger
+abandoned start is never armed and cannot fire an automation. A start that never finishes leaves a built-in or WASM
+trigger
 unarmed until the process restarts, and System status shows `automation.trigger_unarmed` (see [Traps](#traps)).
 
 A trigger of a plugin that runs in a pool is armed again after its pool restarted. The restart ends the trigger's scope

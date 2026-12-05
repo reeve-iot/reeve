@@ -72,8 +72,8 @@ A plugin must not reference a newer version of a shared assembly than the host p
 refuses it (`preflight_assembly_missing`), so a plugin built against a newer SDK package needs a newer host. The tool
 also refuses a plugin that uses a type of a shared assembly the host does not provide, such as a contract a later
 release removed (`preflight_host_type_missing`, naming each type); a pool runs the type check when it describes the
-build. A
-manifest's `minBackendVersion` states the lowest host the plugin accepts, and the host refuses to install or load it on
+build. A manifest's `minBackendVersion` states the lowest host the plugin accepts, and the host refuses to install or
+load it on
 an older one; see [version compatibility](plugin-distribution.md#version-compatibility).
 
 ## Lifecycle
@@ -621,7 +621,8 @@ A reload is an operation on the instance's lane. It queues behind the pending op
 whatever those left. It ends `Gone` when the instance is not running, and `Cancelled` when a restart or a stop took
 the running copy first. The judgement of the target runs before the copy leaves the running map; a refused target
 leaves it running. The reload takes the copy out of the map only when it is about to stop it, and from then on a
-restart or a stop cancels the new copy's start. A reload for a grant change compares the running grant with the current one when
+restart or a stop cancels the new copy's start. A reload for a grant change compares the running grant with the current
+one when
 it runs, and ends `NotApplicable` when they agree.
 
 ## Frontend

@@ -48,7 +48,7 @@ try to intercept such calls in the application. Mitigation: a Kubernetes network
 A plugin that runs in the [default pool process](../plugins.md#the-default-pool-process) sends its vended HTTP
 client's requests through the backend's SOCKS5 proxy, where the grant and the address rule apply. Its own sockets do
 not pass the proxy: the pool process is a child of the backend with the backend's network, so a raw socket or a client
-the plugin builds itself reaches any address the container reaches, as in process, and the backend sees nothing of it.
+the plugin builds itself reaches any address the container reaches, and the backend sees nothing of it.
 Mitigation: a network policy or an egress firewall around the backend container.
 
 The unit of isolation is the pool process, not the instance or the scope. The backend authenticates the pool, not the
@@ -76,7 +76,7 @@ Further consequences an operator should know:
   blocked-egress rows and `egress.denied` alerts for hosts outside its grant. It cannot clear them: an alert is cleared
   only by a connect through the proxy.
 - A denied admission and a refused connect are recorded for every attempt, so a plugin that loops on a host outside
-  its grant fills the bounded blocked-egress recorder, as it does in process.
+  its grant fills the bounded blocked-egress recorder.
 - A pool can report certificate rejections only for hosts its binding's grant admits, but under a wildcard grant it
   can raise alerts for any number of distinct hosts; no cap on distinct alerts is applied.
 - A pooled binding reports the acceptance of at most 1024 distinct host and port pairs: a certificate alert the pool
@@ -430,7 +430,7 @@ These are not security boundaries, but an operator reading the figures they affe
 - **Matter exposure defaults to native device types.** Controllers that do not know the newer device types see
   those devices only when the optional fallback exposure is enabled.
 - **A pooled plugin's object reads hold whole objects in the backend's memory.** A read is served to the pool in
-  chunks of 256 KiB, but the backend loads the whole object first, as it does for a plugin in the backend. A pooled
+  chunks of 256 KiB, but the backend loads the whole object first. A pooled
   binding can hold up to 64 reads open and each stays until its plugin finishes it or 2 minutes pass without a use,
   so the memory a pooled plugin can pin is up to 64 times the smaller of the storage's object size cap, which is 5 GiB
   by default for the filesystem and S3 backends, and about 2 GiB, the most one in-memory buffer holds. An object above
@@ -439,9 +439,9 @@ These are not security boundaries, but an operator reading the figures they affe
 - **The last byte of a hinted S3 upload waits for the end of its source.** The S3 backend sends the last byte of a put that carries a size hint and is not sensitive only when the source has ended, so that an aborted upload stores nothing. A source that
   pauses before its end for longer than the object store allows an open request to stay idle fails the put.
 - **A state handler of a pooled plugin has 30 seconds.** A handler of the device state feeds runs under that deadline
-  in a pool and its token is cancelled when it passes, after which that update is dropped; in the backend a handler has
-  no limit. A handler that ignores its token leaves one invocation running in the pool process for each update that
-  passes its deadline. A handler that does not return holds one of the 16 call places the instance has from the backend
+  in a pool and its token is cancelled when it passes, after which that update is dropped. A handler that ignores its
+  token leaves one invocation running in the pool process for each update that passes its deadline. A handler that does
+  not return holds one of the 16 call places the instance has from the backend
   until the deadline, and the next update of that subscription takes the place again. The 8 subscriptions an instance
   may have cannot take all 16, but hung handlers of several instances can fill the 48 places of the pool replica's
   direction and delay the other instances' commands until the deadlines pass.

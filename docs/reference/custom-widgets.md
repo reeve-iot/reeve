@@ -15,7 +15,8 @@ The iframe attribute and the runtime page's own `sandbox` directive say the same
 outside its frame (a new tab, a link) still runs in an opaque origin, without the user's session. The SDK needs
 nothing more: it talks to the host only by `postMessage` to its parent.
 
-Widgets are not plugins. A plugin is an in-process assembly with no runtime sandbox, which is why plugins are
+Widgets are not plugins. A native plugin is an assembly that runs in a pool process with no runtime sandbox, which is
+why plugins are
 signed and trusted per publisher. A widget is contained by the browser, so widgets have no per-widget trust badges,
 certification tiers or signing.
 

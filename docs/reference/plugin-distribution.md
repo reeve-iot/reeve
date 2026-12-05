@@ -5,7 +5,7 @@ what the operator is actually deciding when they do.
 
 ## What the operator is trusting
 
-Installing a native plugin means running someone else's code in the backend process with full trust.
+Installing a native plugin means running someone else's code in a pool process, a child of the backend, with full trust.
 There is no sandbox, and the permission grants are **consent and audit, not containment** — see
 [nothing sandboxes a native plugin](plugins.md#nothing-sandboxes-a-native-plugin). Everything on this
 page therefore answers one question: *is this artifact the one the publisher I already decided to
@@ -34,7 +34,7 @@ OCI is the primary channel. The digest is free, independently verifiable, never 
 self-hosted registry. The official plugins are published as OCI artifacts on `ghcr.io`.
 
 Signature status describes the artifact, not the transport. An OCI plugin whose release carries a signature and
-whose publisher key is available is recorded as verified, and the loader re-verifies the same module at load. Only
+whose publisher key is available is recorded as verified, and an instance start re-verifies the same module. Only
 the hard refusal depends on the channel.
 
 Compiled artifacts come from a release or an OCI reference only. There is no channel that fetches them from a git
@@ -278,7 +278,7 @@ header plus CLR metadata), checked at install and defensively again at load.
 The asset download host is checked against the provider allowlist before any request is made, and again by the
 HTTP client that performs the download.
 
-The validated manifest is persisted next to the artifact, and the loader resolves the entry assembly from its
+The validated manifest is persisted next to the artifact, and the backend resolves the entry assembly from its
 `dllAssetName`, never from a filename glob.
 
 The backend builds a native type from the manifest's `declared` section and loads no assembly to do so. Before the

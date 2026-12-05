@@ -4,18 +4,20 @@ An integration is a plugin. Where it runs is a **topology** decision, not a trus
 
 | Shape | When | Example |
 |---|---|---|
-| In-process | the protocol is just a network socket | ESPHome over TCP, Cast over TLS, MQTT clients |
+| Plugin only | the protocol is just a network socket | ESPHome over TCP, Cast over TLS, MQTT clients |
 | Sidecar plus a thin companion plugin | a radio is pinned to a host, or the runtime is heavy and native | Thread and 802.15.4, Bluetooth over the host bus, the Matter bridge |
 
 A sidecar keeps the backend stateless and horizontally replicable and keeps native build complexity
 off the host. **It is explicitly not a security boundary**: the sidecar and its companion plugin are
 equally trusted, and the sidecar never touches the database; all persistence flows through its plugin.
-Do not reason about a sidecar as a sandbox, and do not add one for a protocol that is just a socket.
+Do not reason about a sidecar as a sandbox, and do not add one for a protocol that is just a socket. A plugin with no
+sidecar runs in a pool process like every native plugin.
 The rule is [Hardware-bound integrations run beside the backend](constraints.md#hardware-bound-integrations-run-beside-the-backend);
 how a sidecar is declared, consented to and updated is in [workloads.md](workloads.md).
 
 Protocol integrations live in their own repositories and release independently: the inbound Matter
-controller, Bluetooth, the discovery host, and the lightweight in-process plugins. **A change to the plugin SDK is
+controller, Bluetooth, the discovery host, and the lightweight plugins that need no sidecar. **A change to the plugin
+SDK is
 therefore a cross-repository contract change, and a protocol claim is verified in the owning
 repository.** Only the Matter bridge sidecar, the shared session protocol and the BLE decoding library
 live in this repository.
@@ -86,7 +88,7 @@ permission code, and a manifest that requests `mqtt.outbound` is refused as an u
 connection is its own socket, so the plugin egress
 host list and address check do not cover it ([only the vended HTTP client is gated](constraints.md#only-the-vended-http-client-is-gated)).
 A plugin build that still uses the removed `IMqttEgress` is refused with `preflight_host_type_missing`: the pool refuses
-it when it describes an assembly that this host build has not described, and `reeve-plugindev validate` refuses it
+it when it describes an assembly that this host build has not described, and `reeve-plugindev validate` checks the same
 before the build is installed.
 
 A plugin that talks to a broker follows these rules, because every replica loads it:
@@ -147,8 +149,8 @@ A plugin that talks to a broker follows these rules, because every replica loads
 
 ## Discovery topology
 
-**Protocol discovery runs where the protocol lives.** Multicast DNS is browsed in-process by the
-backend, because it only works from a process sharing the devices' layer-2 segment. The other
+**Protocol discovery runs where the protocol lives.** Multicast DNS is browsed by the backend
+itself, because it only works from a process sharing the devices' layer-2 segment. The other
 network-level providers (service discovery over UDP, USB, Bluetooth, address leases) run in a per-node
 discovery workload that scans **on demand, once, to completion** and then leaves nothing running,
 forwarding candidates back over the session plane. A permanently resident privileged scanner on every
