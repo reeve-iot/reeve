@@ -42,7 +42,7 @@ public sealed class ContributionKitTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Reload_with_nonexistent_assembly_returns_422_with_structured_body_and_keeps_instance_running()
+    public async Task Reload_of_an_instance_that_is_not_running_is_a_conflict_and_keeps_its_row()
     {
         var adminId = await factory.CreateUserAsync("pma4-preflight-admin", SeedIds.AdministratorRoleId, isBuiltInAdministrator: true);
         TestAuthHandler.UserId = adminId;
@@ -51,14 +51,10 @@ public sealed class ContributionKitTests : IAsyncLifetime
 
         var reloadResponse = await client.PostAsync($"/api/plugins/instances/{instanceId}/reload", null);
 
-        reloadResponse.StatusCode.Should().BeOneOf(
-            HttpStatusCode.UnprocessableEntity,
-            HttpStatusCode.NotFound,
-            HttpStatusCode.BadRequest,
-            HttpStatusCode.Conflict,
-            HttpStatusCode.InternalServerError);
+        reloadResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
 
         using var scope = factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<IPluginInstanceManager>().IsInstanceRunning(instanceId).Should().BeFalse();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var instance = await db.PluginInstances.FindAsync(instanceId);
         instance.Should().NotBeNull("the plugin instance row must survive a failed reload");

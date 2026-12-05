@@ -84,10 +84,10 @@ public sealed class PluginInstanceManagerStartOutcomeTests : PluginInstanceManag
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, default);
 
-        result.Should().Be(new CallResult.Failed("backend too old", null),
+        result.Should().Be(new CallResult.Failed("incompatible_host_version: backend too old", null),
             "no release manifest was judged, so no version was");
         _records.Get(_instanceId)!.Status.Should().Be(InstanceStatus.Faulted);
-        Occurrences().Should().ContainSingle().Which.LatestReason.Should().Be("backend too old");
+        Occurrences().Should().ContainSingle().Which.LatestReason.Should().Be("incompatible_host_version: backend too old");
         await manager.Invoking(m => m.StartInstanceAsync(_instanceId, default)).Should().NotThrowAsync();
     }
 
