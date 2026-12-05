@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Versioning;
 using Reeve.Infrastructure.Plugins.Runtime;
@@ -93,7 +94,35 @@ internal sealed class NativePluginCatalogue(
         }
     }
 
-    public NativePluginRefusal? VerifyForRegistration(InstalledPluginManifest manifest, NativePluginEntry entry)
+    private readonly ConcurrentDictionary<string, StartVerdict> startVerdicts = new(StringComparer.Ordinal);
+    private long startVerifications;
+
+    internal long StartVerifications => Interlocked.Read(ref startVerifications);
+
+    public NativePluginRefusal? VerifyForRegistration(InstalledPluginManifest manifest, NativePluginEntry entry) =>
+        Verify(manifest, entry, checkSignature: true);
+
+    public NativePluginRefusal? VerifyForStart(InstalledPluginManifest manifest, NativePluginEntry entry)
+    {
+        var file = new FileInfo(entry.AssemblyPath);
+        if (!file.Exists)
+            return Verify(manifest, entry, options.RequireSignature);
+
+        var key = file.FullName;
+        var stamp = new FileStamp(file.Length, file.LastWriteTimeUtc.Ticks);
+        if (startVerdicts.TryGetValue(key, out var known) && known.Stamp == stamp)
+            return known.Refusal;
+
+        Interlocked.Increment(ref startVerifications);
+        var refusal = Verify(manifest, entry, options.RequireSignature);
+        if (refusal is null || refusal.RepeatsOnBoot)
+            startVerdicts[key] = new StartVerdict(stamp, refusal);
+        else
+            startVerdicts.TryRemove(key, out _);
+        return refusal;
+    }
+
+    private NativePluginRefusal? Verify(InstalledPluginManifest manifest, NativePluginEntry entry, bool checkSignature)
     {
         if (!PluginAssemblyValidator.IsManagedAssembly(entry.AssemblyPath, out var invalidReason))
         {
@@ -106,6 +135,9 @@ internal sealed class NativePluginCatalogue(
                 RepeatsOnBoot = !unreadable,
             };
         }
+
+        if (!checkSignature)
+            return null;
 
         Dictionary<string, string> installed = new(StringComparer.OrdinalIgnoreCase);
         if (options.RequireSignature)
@@ -414,6 +446,10 @@ internal sealed class NativePluginCatalogue(
         new NativeEntryReading.Refused(new NativePluginRefusal(
             manifest.PluginTypeId, manifest.Version, manifest.DirectoryPath, code, problem));
 }
+
+internal readonly record struct FileStamp(long Length, long LastWriteTicks);
+
+internal sealed record StartVerdict(FileStamp Stamp, NativePluginRefusal? Refusal);
 
 internal sealed record NativeSelection(
     IReadOnlyDictionary<string, PluginEntryResolution> EntryResolutions,

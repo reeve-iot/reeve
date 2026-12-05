@@ -65,7 +65,11 @@ internal static class InstalledManifestSelection
         var pick = Pick(candidates, pinnedVersion, installationId, refusalRoot);
         if (pick.Considered.Count == 0)
         {
-            var outcome = pick.Unrecorded.Count > 0 ? InstalledManifestOutcome.OnlyUnrecorded : InstalledManifestOutcome.NoInstalledVersion;
+            var outcome = pick.Unrecorded.Count > 0
+                ? InstalledManifestOutcome.OnlyUnrecorded
+                : string.IsNullOrWhiteSpace(pinnedVersion)
+                    ? InstalledManifestOutcome.NoInstalledVersion
+                    : InstalledManifestOutcome.PinnedVersionMissing;
             return new InstalledManifestChoice(outcome, pick, null, null);
         }
 

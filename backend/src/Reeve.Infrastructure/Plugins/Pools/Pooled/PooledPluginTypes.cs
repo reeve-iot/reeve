@@ -28,7 +28,7 @@ internal sealed class PooledPluginTypes(
             NativeEntryReading.Found { Entry.Declared.Factory: null } found => new PooledTypeSelection.Refused(
                 NativePluginRefusals.NoFactoryDeclared,
                 NativePluginRefusals.NoFactoryDeclaredProblem(found.Entry.PluginTypeId, found.Entry.Version)),
-            NativeEntryReading.Found found when catalogue.VerifyForRegistration(manifest, found.Entry) is { } rejection =>
+            NativeEntryReading.Found found when catalogue.VerifyForStart(manifest, found.Entry) is { } rejection =>
                 new PooledTypeSelection.Refused(rejection.Code, rejection.Problem),
             NativeEntryReading.Found found => new PooledTypeSelection.Selected(factories.Create(found.Entry), found.Entry.Version),
             _ => throw new InvalidOperationException("A native manifest has a catalogue reading."),

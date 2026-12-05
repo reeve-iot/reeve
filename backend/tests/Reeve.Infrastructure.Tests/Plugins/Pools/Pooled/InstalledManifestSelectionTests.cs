@@ -51,9 +51,19 @@ public sealed class InstalledManifestSelectionTests : IDisposable
     }
 
     [Fact]
-    public void An_empty_candidate_list_is_answered_as_no_installed_version_and_not_as_an_unrecorded_install()
+    public void An_empty_candidate_list_with_a_pin_is_answered_as_the_pinned_version_missing_and_not_as_an_unrecorded_install()
     {
         var choice = InstalledManifestSelection.Choose([], "1.0.0", null, InstallRoot, _ => throw new InvalidOperationException("nothing is resolved"));
+
+        choice.Outcome.Should().Be(InstalledManifestOutcome.PinnedVersionMissing);
+        choice.Code.Should().Be(NativePluginRefusals.PinnedVersionMissing);
+        choice.Unrecorded.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void An_empty_candidate_list_without_a_pin_is_answered_as_the_assembly_missing()
+    {
+        var choice = InstalledManifestSelection.Choose([], null, null, InstallRoot, _ => throw new InvalidOperationException("nothing is resolved"));
 
         choice.Outcome.Should().Be(InstalledManifestOutcome.NoInstalledVersion);
         choice.Code.Should().Be(NativePluginRefusals.AssemblyMissing);

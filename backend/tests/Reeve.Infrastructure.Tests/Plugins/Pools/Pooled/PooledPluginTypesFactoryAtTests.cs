@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
@@ -104,6 +105,80 @@ public sealed class PooledPluginTypesFactoryAtTests : IDisposable
 
         selection.Should().BeOfType<PooledTypeSelection.Selected>().Which.Version.Should().Be("1.0.1");
     }
+
+    [Fact]
+    public void A_second_start_of_an_unchanged_assembly_does_not_verify_it_again()
+    {
+        var directory = Stage("PluginForPool", "PluginForPool.dll", "pool-fixture");
+        var assemblyPath = Path.Combine(directory, "PluginForPool.dll");
+        var catalogue = NativeCatalogues.Over(new PluginsOptions { PluginsDirectory = root });
+        var types = TypesOver(catalogue);
+
+        types.FactoryAt("pool-fixture", assemblyPath).Should().BeOfType<PooledTypeSelection.Selected>();
+        types.FactoryAt("pool-fixture", assemblyPath).Should().BeOfType<PooledTypeSelection.Selected>();
+
+        catalogue.StartVerifications.Should().Be(1);
+    }
+
+    [Fact]
+    public void A_rewritten_assembly_is_verified_again_on_the_next_start()
+    {
+        var directory = Stage("PluginForPool", "PluginForPool.dll", "pool-fixture");
+        var assemblyPath = Path.Combine(directory, "PluginForPool.dll");
+        File.SetLastWriteTimeUtc(assemblyPath, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        var catalogue = NativeCatalogues.Over(new PluginsOptions { PluginsDirectory = root });
+        var types = TypesOver(catalogue);
+        types.FactoryAt("pool-fixture", assemblyPath).Should().BeOfType<PooledTypeSelection.Selected>();
+
+        File.AppendAllText(assemblyPath, "trailing bytes");
+        File.SetLastWriteTimeUtc(assemblyPath, new DateTime(2026, 2, 2, 0, 0, 0, DateTimeKind.Utc));
+        types.FactoryAt("pool-fixture", assemblyPath).Should().BeOfType<PooledTypeSelection.Selected>();
+
+        catalogue.StartVerifications.Should().Be(2);
+    }
+
+    [Fact]
+    public void A_refusal_of_an_unchanged_assembly_is_kept_and_a_replaced_assembly_is_judged_again()
+    {
+        var directory = Stage("PluginForPool", "PluginForPool.dll", "pool-fixture");
+        var assemblyPath = Path.Combine(directory, "PluginForPool.dll");
+        var good = File.ReadAllBytes(assemblyPath);
+        File.WriteAllText(assemblyPath, "not an assembly");
+        File.SetLastWriteTimeUtc(assemblyPath, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        var catalogue = NativeCatalogues.Over(new PluginsOptions { PluginsDirectory = root });
+        var types = TypesOver(catalogue);
+
+        types.FactoryAt("pool-fixture", assemblyPath).Should().BeOfType<PooledTypeSelection.Refused>().Which.Code.Should().Be("not_a_managed_assembly");
+        types.FactoryAt("pool-fixture", assemblyPath).Should().BeOfType<PooledTypeSelection.Refused>();
+        catalogue.StartVerifications.Should().Be(1);
+
+        File.WriteAllBytes(assemblyPath, good);
+        File.SetLastWriteTimeUtc(assemblyPath, new DateTime(2026, 2, 2, 0, 0, 0, DateTimeKind.Utc));
+        types.FactoryAt("pool-fixture", assemblyPath).Should().BeOfType<PooledTypeSelection.Selected>();
+        catalogue.StartVerifications.Should().Be(2);
+    }
+
+    [Fact]
+    public void Without_RequireSignature_a_start_reads_no_signing_information_and_hot_registration_still_does()
+    {
+        var directory = Stage("PluginForPool", "PluginForPool.dll", "pool-fixture");
+        var assemblyPath = Path.Combine(directory, "PluginForPool.dll");
+        var scopes = Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>();
+        var options = new PluginsOptions { PluginsDirectory = root };
+        var catalogue = NativeCatalogues.Over(options, scopes);
+        var manifest = catalogue.ReadOwning(assemblyPath)!;
+        var entry = ((NativeEntryReading.Found)catalogue.Read(manifest)).Entry;
+
+        catalogue.VerifyForStart(manifest, entry).Should().BeNull();
+        scopes.DidNotReceiveWithAnyArgs().CreateScope();
+
+        catalogue.VerifyForRegistration(manifest, entry).Should().BeNull();
+        scopes.ReceivedWithAnyArgs().CreateScope();
+    }
+
+    private PooledPluginTypes TypesOver(NativePluginCatalogue catalogue) =>
+        new(PooledFactories.EmptyRegistry(TimeProvider.System), catalogue,
+            PooledFactories.FactoriesOver(replicas, Calls(), new PooledBindings(), TimeProvider.System));
 
     private PoolCalls Calls() => new(() => replicas);
 
