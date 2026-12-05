@@ -231,6 +231,10 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   (1 s by default) later.
 - A plugin type that runs in the default pool is listed with its config flow. Before, the
   listing showed no config flow for it.
+- A build without `-p:Version` stamps `Reeve.Adapters.Protocol` and the other adapter protocol libraries with the
+  platform's version. Before, they were 1.0.0, and the pool refused every plugin compiled against a newer protocol
+  package with `FileNotFoundException: Reeve.Adapters.Protocol`; the compose build, the end-to-end image and the plugin
+  tool built from the repository were affected, a release build was not.
 
 ## [1.3.0-alpha.1] - 2026-12-05
 

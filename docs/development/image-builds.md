@@ -55,7 +55,7 @@ Build arguments:
 
 | Argument | Default | Effect |
 | --- | --- | --- |
-| `VERSION` | the version in `backend/Directory.Build.props` | Stamped into the assembly. A `+` suffix becomes the informational version only |
+| `VERSION` | the version in `backend/Directory.Build.props` | Stamped into every assembly, the adapter protocol libraries included, which import that file. A `+` suffix becomes the informational version only |
 | `FILE_VERSION` | derived from the version | The assembly file version |
 | `REEVE_ROLL_FROM` | empty | Passed as `-p:ReeveRollFrom` to the publish. Only the [host roll harness](e2e-testing.md#host-roll-harness) sets it; a release build takes the value from `backend/Directory.Build.props` |
 | `DOTNET_ASPNET_IMAGE`, `DOTNET_SDK_IMAGE` | pinned in the Dockerfile | The runtime and SDK base images |

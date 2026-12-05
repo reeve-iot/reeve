@@ -225,8 +225,11 @@ SDK bump is coordinated with a host release.
 `<Version>` in `backend/Directory.Build.props` is the single source of the host version, and the compatibility gate
 compares it with each manifest's minimum. It stays at or above the highest minimum of any shipped plugin and at or above
 the newest published SDK package version; a host reporting less refuses every plugin rebuilt against that SDK, and
-without an explicit value MSBuild reports 1.0.0 and blocks every plugin that declares a floor. The host version, the
-shipped-component floor and the chart's application version move together
+without an explicit value MSBuild reports 1.0.0 and blocks every plugin that declares a floor. The adapter protocol
+libraries under `services/adapter-protocol/` import the same file, so a build without `-p:Version` stamps them with the
+host version too. `Reeve.Adapters.Protocol` is one of the assemblies the pool shares with every plugin, and the runtime
+refuses a shared assembly whose version is below the plugin's reference. The host version, the shipped-component floor
+and the chart's application version move together
 ([constraints](constraints.md#plugin-contracts-are-append-only-and-move-in-lockstep)). The gate parses SemVer build
 metadata away, but a prerelease label sorts below the bound and breaks it. The release version is the tag without its
 `v`, so a `-rc.N` tag builds a host with a prerelease version, which sorts below the floor of every plugin built against
