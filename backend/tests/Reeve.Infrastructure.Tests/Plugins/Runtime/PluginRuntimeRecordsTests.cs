@@ -214,6 +214,44 @@ public sealed class PluginRuntimeRecordsTests
         changed.Should().BeEmpty();
     }
 
+    [Fact]
+    public void A_type_with_instances_that_boot_found_without_a_factory_changed_kind_once()
+    {
+        _ledger.RecordNoFactory("trigger-now", "1.4.0");
+        var records = NewRecords();
+
+        records.ReplaceTargetable(["trigger-now"]);
+        records.ReplaceTargetable(["trigger-now"]);
+
+        var occurrence = records.Occurrences.ForType("trigger-now").Should().ContainSingle().Subject;
+        occurrence.Key.Version.Should().Be("1.4.0");
+        occurrence.LatestReason.Should().Be("kind changed");
+        occurrence.Count.Should().Be(1);
+    }
+
+    [Fact]
+    public void A_type_without_instances_that_boot_found_without_a_factory_is_out_of_scope()
+    {
+        _ledger.RecordNoFactory("trigger-only", "1.4.0");
+        var records = NewRecords();
+
+        records.ReplaceTargetable(["some-other-type"]);
+
+        records.Occurrences.ForType("trigger-only").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_type_that_has_a_factory_again_by_the_time_instances_are_known_did_not_change_kind()
+    {
+        _ledger.RecordNoFactory("trigger-now", "1.4.0");
+        var records = NewRecords();
+        _registry.TryRegister(Factory("trigger-now"), PluginFactoryOrigin.HotNativeInstall, "1.5.0").Should().BeTrue();
+
+        records.ReplaceTargetable(["trigger-now"]);
+
+        records.Occurrences.ForType("trigger-now").Should().BeEmpty();
+    }
+
     private sealed class StubLifetime : IHostApplicationLifetime
     {
         private readonly CancellationTokenSource _stopping = new();
