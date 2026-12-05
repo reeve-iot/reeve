@@ -38,8 +38,8 @@ public sealed class RegisteredParts
 
     public bool TryGetVersion(PluginPartKinds kind, out string? version) => _versions.TryGetValue(kind, out version);
 
-    public PluginPartKinds BehindOf(PluginPartKinds declared, string? version) =>
-        SinglesOf(declared | Loaded)
+    public PluginPartKinds BehindOf(string? version) =>
+        SinglesOf(Loaded)
             .Where(kind => !_versions.TryGetValue(kind, out var loaded) || !string.Equals(loaded, version, StringComparison.Ordinal))
             .Aggregate(PluginPartKinds.None, (all, kind) => all | kind);
 

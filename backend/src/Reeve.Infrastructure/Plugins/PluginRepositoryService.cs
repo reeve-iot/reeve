@@ -2278,7 +2278,7 @@ public sealed partial class PluginRepositoryService(
             Reeve.Application.Versioning.PluginEntryResolver.ReadRelease(manifestJson).Compatibility, out var reason);
         return decision == Reeve.Application.Versioning.CompatibilityDecision.Blocked
             || (unattended && decision == Reeve.Application.Versioning.CompatibilityDecision.Warned)
-            ? ("incompatible_host_version", $"Plugin '{pluginTypeId}' v{version} {reason} Upgrade the backend before installing this version.")
+            ? (Reeve.Application.Versioning.PluginEntry.Refused.IncompatibleHostVersion, $"Plugin '{pluginTypeId}' v{version} {reason} Upgrade the backend before installing this version.")
             : null;
     }
 

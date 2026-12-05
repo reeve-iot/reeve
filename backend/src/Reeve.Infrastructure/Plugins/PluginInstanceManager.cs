@@ -789,7 +789,7 @@ public sealed partial class PluginInstanceManager(
     internal static string WarnedStartFailure(string failure, string? compatibilityWarning) =>
         compatibilityWarning is null
             ? failure
-            : $"incompatible_host_version: this version {compatibilityWarning} It was loaded only because compatibility is set to warn, "
+            : $"{PluginEntry.Refused.IncompatibleHostVersion}: this version {compatibilityWarning} It was loaded only because compatibility is set to warn, "
               + $"and its start failed: {failure} Upgrade the backend, or install a release this host supports.";
 
     private readonly record struct StartRefusal(string Failure, string? Occurrence, bool HostUpgradeCures);
@@ -841,7 +841,7 @@ public sealed partial class PluginInstanceManager(
         }
 
         return decision == CompatibilityDecision.Blocked
-            ? new CompatibilityJudgement($"incompatible_host_version: {compatReason ?? "incompatible host version"}", judgedVersion, null)
+            ? new CompatibilityJudgement($"{PluginEntry.Refused.IncompatibleHostVersion}: {compatReason ?? "incompatible host version"}", judgedVersion, null)
             : new CompatibilityJudgement(null, judgedVersion, compatReason ?? "is outside this host's compatibility range.");
     }
 

@@ -30,15 +30,6 @@ public sealed class PluginSharedAssemblyClosureTests
         PoolPluginLoadContext.SharedAssemblies.Should().Contain(typeof(ReeveWorkflow.Abstractions.WorkflowBlockContext).Assembly.GetName().Name);
     }
 
-    [Fact]
-    public void No_layer_that_exposes_the_database_or_the_domain_is_shared()
-    {
-        PoolPluginLoadContext.SharedAssemblies.Should().NotContain("Reeve.Infrastructure");
-        PoolPluginLoadContext.SharedAssemblies.Should().NotContain("Reeve.Domain");
-        PoolPluginLoadContext.SharedAssemblies.Should().NotContain("Reeve.Application");
-        PoolPluginLoadContext.SharedAssemblies.Should().NotContain("Reeve.Application.Abstractions");
-    }
-
     [Theory]
     [InlineData("Reeve.PluginAbstractions", true)]
     [InlineData("Reeve.Contracts", true)]
@@ -47,7 +38,7 @@ public sealed class PluginSharedAssemblyClosureTests
     [InlineData("Reeve.Domain", false)]
     [InlineData("Reeve.Application", false)]
     [InlineData("Reeve.Application.Abstractions", false)]
-    public void A_context_resolves_a_shared_assembly_in_the_default_context_and_every_other_one_in_the_plugin_directory(string assemblyName, bool shared)
+    public void Only_the_plugin_ABI_assemblies_are_shared(string assemblyName, bool shared)
     {
         PoolPluginLoadContext.IsShared(assemblyName).Should().Be(shared);
     }

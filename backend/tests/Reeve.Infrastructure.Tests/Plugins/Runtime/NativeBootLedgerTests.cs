@@ -14,7 +14,7 @@ public sealed class NativeBootLedgerTests
 
         ledger.RecordPartsLoaded("ACME.sink", PluginPartKinds.WorkflowBlocks, "2.0.0");
 
-        ledger.RegisteredPartsOf("acme.sink")!.BehindOf(PluginPartKinds.None, "2.0.0").Should().Be(PluginPartKinds.Triggers);
+        ledger.RegisteredPartsOf("acme.sink")!.BehindOf("2.0.0").Should().Be(PluginPartKinds.Triggers);
     }
 
     [Fact]

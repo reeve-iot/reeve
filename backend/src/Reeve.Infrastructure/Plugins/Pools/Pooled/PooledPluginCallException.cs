@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -19,7 +20,7 @@ public sealed class PooledPluginCallException : Exception
     }
 
     internal static PooledPluginCallException OfVerification(string code, string problem) =>
-        new(code, $"{code}: {problem}", NoData) { VerificationProblem = problem };
+        new(code, NativePluginRefusals.Occurrence(code, problem), NoData) { VerificationProblem = problem };
 
     public string Code { get; }
 

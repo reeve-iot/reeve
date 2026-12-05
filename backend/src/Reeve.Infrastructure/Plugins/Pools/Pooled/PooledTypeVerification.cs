@@ -232,7 +232,7 @@ internal sealed class PooledTypeVerification(
         try
         {
             records().RecordOccurrence(
-                refusal.PluginTypeId, new FaultSubject.Registration(refusal.PluginTypeId), refusal.Version, $"{refusal.Code}: {refusal.Problem}");
+                refusal.PluginTypeId, new FaultSubject.Registration(refusal.PluginTypeId), refusal.Version, NativePluginRefusals.Occurrence(refusal.Code, refusal.Problem));
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {

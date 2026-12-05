@@ -51,7 +51,7 @@ public static class ReplicaTypeStateFunction
         }
 
         if (input.RegisteredParts is { } parts
-            && parts.BehindOf(PluginPartKinds.None, input.FactoryVersion) != PluginPartKinds.None)
+            && parts.BehindOf(input.FactoryVersion) != PluginPartKinds.None)
         {
             return new(ReplicaTypeState.LoadedAtNeedsRestart, input.FactoryVersion);
         }

@@ -135,7 +135,7 @@ internal sealed class NativeRegistrar(
             return Declined(
                 manifest.PluginTypeId, refused.Refusal.Code,
                 refused.Refusal.Code == NativePluginRefusals.EntryDllMissing ? null : version, repeatsOnBoot: true,
-                occurrence: $"{refused.Refusal.Code}: {refused.Refusal.Problem}");
+                occurrence: NativePluginRefusals.Occurrence(refused.Refusal.Code, refused.Refusal.Problem));
         }
 
         var entry = ((NativeEntryReading.Found)reading).Entry;
@@ -143,7 +143,7 @@ internal sealed class NativeRegistrar(
         {
             return Declined(
                 manifest.PluginTypeId, rejection.Code, rejection.RepeatsOnBoot ? version : null, rejection.RepeatsOnBoot,
-                occurrence: $"{rejection.Code}: {rejection.Problem}");
+                occurrence: NativePluginRefusals.Occurrence(rejection.Code, rejection.Problem));
         }
 
         if (entry.Declared.Factory is not { } descriptor)

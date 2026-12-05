@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -15,6 +16,6 @@ public abstract record PooledTypeSelection
 
     public sealed record Refused(string Code, string Problem) : PooledTypeSelection
     {
-        public string Occurrence => $"{Code}: {Problem}";
+        public string Occurrence => NativePluginRefusals.Occurrence(Code, Problem);
     }
 }
