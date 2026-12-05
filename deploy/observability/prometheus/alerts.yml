@@ -75,7 +75,7 @@ groups:
           severity: warning
         annotations:
           summary: "Plugin pool restarting repeatedly"
-          description: "The pool {{ $labels.pool_id }} on {{ $labels.instance }} was launched again {{ $value | humanize }} times in 15 minutes. A plugin in it crashes or hangs it; the Error entry 'Pool default replica … ended' names the cause."
+          description: "The pool {{ $labels.pool_id }} on {{ $labels.instance }} was launched again about {{ printf `%.0f` $value }} times in 15 minutes: it fails to start, or a plugin in it crashes or hangs it. The Error entry 'Pool default replica … ended', or 'Pool default could not be run.' when the launch throws, names the cause; a Warning 'Pool default did not start' precedes the first when the process exits or the handshake is refused."
 
   - name: reeve-cluster
     rules:

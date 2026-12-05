@@ -103,7 +103,7 @@ with a `home.manage` credential. Degraded checks never pull a pod out of rotatio
 | `PluginUnhealthy` | `reeve_plugin_errors_total` above 0.1 per second | 2 min | Warning |
 | `DbConnectionsExhausted` | `pg_stat_activity_count` above 80 (needs a PostgreSQL exporter) | 1 min | Critical |
 | `BackendDown` | `absent(reeve_workload_instances)`: the workload gauge is observed on every scrape, so it is present whenever the backend is | 2 min | Critical |
-| `PluginPoolRestarting` | `reeve_pool_restarts_total` (label `pool_id`, present from the first relaunch of a backend process) rose by 3 or more in 15 minutes on one replica: a plugin crashes or hangs the pool | (the 15 minute window) | Warning |
+| `PluginPoolRestarting` | `reeve_pool_restarts_total` (label `pool_id`, present from the first relaunch of a backend process) rose by 3 or more in 15 minutes on one replica: the pool fails to start, or a plugin crashes or hangs it | (the 15 minute window) | Warning |
 
 ### The `reeve-cluster` group
 
@@ -254,7 +254,7 @@ reaches the exporters up to five seconds after the plugin records it.
 
 - **A restart of the pool resets the plugin's counters**, as a restart of the backend does. The meters of a pool that
   has ended are removed from the backend with its session, so the series of its plugins stop.
-- **Spans and runtime metrics of plugin code are not exported.** See [Traces](#traces).
+- **Spans and runtime metrics of code in the pool are not exported.** See [Traces](#traces).
 - **The measurements of the last seconds before a pool stops are lost.** The pool sends no final report: it tears down
   after its session has ended.
 - **A pool collects at most 256 meters and 1024 instruments** of the namespace, with bounded names, tags and series per
@@ -447,11 +447,6 @@ deploy also finds the old pod's series. On a serving pod a series that stays mis
 Two activity sources are registered by the application itself, beside the auto-instrumented ASP.NET Core, HttpClient,
 EF Core, Npgsql and (optionally) Redis spans.
 
-The pool process exports no traces and no metrics of its own runtime. The HTTP client spans and the runtime metrics
-describe the backend process, so a native plugin's HTTP calls, threads and allocations are in neither, and the pool's
-memory is visible only as the container's. A plugin's own meters are collected ([plugin meters](#plugin-meters)); an
-`Activity` a plugin starts goes nowhere.
-
 **`Reeve.Infrastructure.Automations.WorkflowEngine`**:
 
 ```text
@@ -474,6 +469,11 @@ root of a trace of its own, because what a plugin starts in it outlives the call
 operation inside a trace, the span carries a link to the caller's span. It is tagged `reeve.plugin.lane.result` (`ok`,
 `stopped`, `failed`, `failedtostop`, `cancelled`, `gone` and so on); `failed` and `failedtostop` set error status. The
 span carries no status description, because the failure's text comes from plugin code; the log line has it.
+
+The pool process exports no traces and no metrics of its own runtime. The HTTP client spans and the runtime metrics
+describe the backend process, so a native plugin's HTTP calls, threads and allocations are in neither, and the pool's
+memory is visible only as the container's. A plugin's own meters are collected ([plugin meters](#plugin-meters)); an
+`Activity` a plugin starts goes nowhere.
 
 An inbound request span carries the HTTP semantic-convention attributes ASP.NET Core sets, each once. Its `url.query`
 keeps the parameter names and redacts every value.
