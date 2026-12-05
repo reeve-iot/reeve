@@ -185,9 +185,8 @@ it from the build, `pack` writes it into the packed manifest, and `validate` com
 
 Pack with Reeve.PluginDev 1.3.0 or later and leave the SDK reference where it is. `pack` sets each build's
 `minBackendVersion` to the higher of the committed floor and the SDK version the build resolved, so a release built
-against SDK 1.2.0 installs on 1.2.0, which ignores the section, and on 1.3.0, unless it uses the host's MQTT client or
-`IPluginRoutes`, which 1.2.0 refuses. Raise the SDK only when the plugin needs a member it adds; your users then upgrade
-the platform first.
+against SDK 1.2.0 installs on 1.2.0, which ignores the section, and on 1.3.0. Raise the SDK only when the plugin needs a
+member it adds; your users then upgrade the platform first.
 
 - **Where it lives.** In the packed manifest of a release, which is the manifest the backend installs, and in the copy
   of `reeve-plugin.json` in a build output when `declare` runs there (a generated project's build does). The manifest

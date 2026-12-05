@@ -402,14 +402,12 @@ without instances has no badge: the response and each replica's log carry the ou
 from a peer builds its own activation, which can carry a host failure for a native type too. Rolling the
 deployment converges the replicas.
 
-At most one of `RequiresRestart`, `HostUpgradeReason` and `ArtifactRejectedReason` is set, on the install
-response and on the instance badge, so no surface reconciles a restart promise with a deterministic refusal.
-The markers live in memory on each replica, and a successful start of the instance clears them. Only the install path of
-the replica that served the install writes *Requires restart* and *Rejected*, so a peer's activation writes neither,
-because a surface reads the serving replica's markers and a peer's would flap. A start or reload on any replica, at an
-install's activation, at boot or in the recovery sweep, writes *Backend too old* when it is refused for a reason a host
-upgrade cures: the framework refusal, the blocked compatibility, a start failure of a version started under the
-compatibility warning, and a reload the judgement refuses.
+At most one of `RequiresRestart`, `HostUpgradeReason` and `ArtifactRejectedReason` is set, on the install response and
+on the instance badge, so no surface reconciles a restart promise with a deterministic refusal. The markers live in
+memory on each replica, and a successful start of the instance clears them. Only the install path of the replica that
+served the install writes *Requires restart* and *Rejected*. A peer's activation writes neither: a surface reads the
+serving replica's markers and a peer's would flap. A start or reload on any replica, at an install's activation, at boot
+or in the recovery sweep, writes *Backend too old* when it is refused for a reason a host upgrade cures.
 
 The write that registers a native factory also replaces its matchers in the index.
 
@@ -645,18 +643,18 @@ row for a plugin that no longer raises it would stay open with nothing to clear 
 
 ### A plugin call's path is redacted by default
 
-The host records every call through the vended HTTP client without any text from its path: in the log line, and
-for a call made in the backend process (a WASM plugin's) in the trace span's `url.full`, the path becomes a per-process
-keyed fingerprint (the pool process exports no span), unless the request names a
-path template (`PluginHttpRequestOptions.PathTemplate`), which is recorded instead, reduced to path characters
-and without its query. Credentials travel in paths (webhook tokens, bot tokens, bridge application keys), so no
-rule about which segments to keep is safe, and an opt-in "sensitive" marker would leave every plugin already
-published leaking until rebuilt. The fingerprint key is random per process, because an unkeyed hash of a short
-secret can be reversed by enumeration, so fingerprints correlate only within one process. A template that
-repeats a long segment of the real path is taken for a mistaken interpolation and replaced by the fingerprint;
-a short secret put in a template still leaks. WASM plugins cannot name a template, as their fetch call has no
-field for one. Workflow HTTP blocks and scripts keep their paths in the run log but not on the span, and the
-HTTP client factory's own request logging still writes workflow URLs to the backend log at Information.
+The host records every call through the vended HTTP client without any text from its path: in the log line, and for a
+call made in the backend process (a WASM plugin's) in the trace span's `url.full`, the path becomes a per-process keyed
+fingerprint (the pool process exports no span), unless the request names a path template
+(`PluginHttpRequestOptions.PathTemplate`), which is recorded instead, reduced to path characters and without its query.
+Credentials travel in paths (webhook tokens, bot tokens, bridge application keys), so no rule about which segments to
+keep is safe, and an opt-in "sensitive" marker would leave every plugin already published leaking until rebuilt. The
+fingerprint key is random per process, because an unkeyed hash of a short secret can be reversed by enumeration, so
+fingerprints correlate only within one process. A template that repeats a long segment of the real path is taken for a
+mistaken interpolation and replaced by the fingerprint; a short secret put in a template still leaks. WASM plugins
+cannot name a template, as their fetch call has no field for one. Workflow HTTP blocks and scripts keep their paths in
+the run log but not on the span, and the HTTP client factory's own request logging still writes workflow URLs to the
+backend log at Information.
 
 ## The default pool process
 
@@ -3038,10 +3036,9 @@ removes nothing. Bindings still held when the host shuts down are released when 
 waits for the next replica of the pool, so the instances come back when the supervisor has relaunched it. The wait is
 bounded by `PooledPlugin.PoolComesUp` (20 s): when the relaunch outlasts it, the restart fails with `pool_not_running`,
 and the manager's recovery sweep starts the instance again at every sweep, without backing off, until the pool is back.
-The service stops before the instances do and
-requests no restart once the host is stopping. Pool loss recovery starts before any instance binds: hosted services
-start in order, and the boot of instances waits for a serving replica. A replica that ends before the recovery starts
-is not recovered. Tests start the recovery before they bind instances.
+The service stops before the instances do and requests no restart once the host is stopping. Pool loss recovery starts
+before any instance binds: hosted services start in order, and the boot of instances waits for a serving replica. A
+replica that ends before the recovery starts is not recovered. Tests start the recovery before they bind instances.
 
 ### The pool process reports why it ended in its exit code
 
