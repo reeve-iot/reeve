@@ -11,14 +11,15 @@ Upgrading from 1.2.0:
 - The release adds no database migration.
 - **Plugins first:** before you upgrade the platform, update every native plugin to a release packed with
   Reeve.PluginDev 1.3.0 or later, which carries the `declared` section. A release built against SDK 1.2.0 installs on
-  1.2.0 too. A plugin that has no such release yet does not hold the upgrade back: it stays installed and stopped until
-  you update it.
+  1.2.0 too. A plugin that has no such release yet does not hold the upgrade back: it stays installed, its instances
+  faulted, until you update it.
 - A plugin left behind has its type refused with `declaration_missing`, and every instance reads `Faulted` with "The
   plugin '<id>' <version> was packed without its declaration. Update it to a release packed with Reeve.PluginDev 1.3.0
   or later." Its grant, consent, files, workloads and devices stay; the devices read Offline, and the device list shows
   them without the plugin's name until the plugin is updated. Updating it is the whole repair.
 - An auto-update that follows patch releases takes no release of a higher minor, so a plugin whose declared release
-  raises the minor is updated by hand. An auto-update offers no release synced before the upgrade.
+  raises the minor is updated by hand. An auto-update offers no release synced before the upgrade until a sync
+  stores a manifest with the section for it.
 - On 1.2.0, this query against the platform's database lists the installed native plugins whose manifest has no
   declaration:
 
@@ -41,7 +42,7 @@ Upgrading from 1.2.0:
 
 ### Breaking changes for plugins
 
-- **Breaking:** A native plugin needs a manifest with a generated `declared` section: what the backend reads from the
+- **Breaking:** a native plugin needs a manifest with a generated `declared` section: what the backend reads from the
   plugin's code (the factory and the workflow blocks, triggers and alert subscribers), under
   `declared.schemaVersion` 1. The records it holds are a published contract that grows only by members a reader can do
   without, and a section the backend cannot read is refused at install and update as `invalid_declaration` and skipped
@@ -265,8 +266,8 @@ Upgrading from 1.2.0:
   before the owner's position. A handover whose plugin threw on a frame of its drain is reported incomplete; before, a
   failure among the last frames of the drain could leave the handover reported complete.
 - A refused outbound connection of a subject that is no plugin instance raises its `egress.denied` alert. A workflow
-  block or alert subscriber of a plugin type, the config flow of a new instance, a WASM trigger, the Matter bridge's
-  host services and the OAuth token exchange of a config flow were recorded against an id that is no row of
+  block or alert subscriber of a plugin type, the config flow of a new instance, a WASM trigger and the OAuth token
+  exchange of a config flow were recorded against an id that is no row of
   `plugin_instances`, so the alert's insert violated its foreign key and the alert was lost. Their blocked-egress rows
   and alerts now name the plugin type and no instance, with one alert per plugin type, host and port, which the type's
   next allowed call to them clears.
@@ -274,9 +275,9 @@ Upgrading from 1.2.0:
   the writer could miss the wake-up and hold the observation until its next heartbeat, up to one heartbeat interval
   (1 s by default) later.
 - A build without `-p:Version` stamps `Reeve.Adapters.Protocol` and the other adapter protocol libraries with the
-  platform's version. Before, they were 1.0.0, and a plugin compiled against a newer protocol package failed to load in
-  such a build; the compose build, the end-to-end image and the plugin tool built from the repository were affected, a
-  release build was not.
+  platform's version. Before, they were 1.0.0, and a plugin compiled against a newer protocol package could not bind its
+  protocol assembly in such a build; the compose build, the end-to-end image and the plugin tool built from the
+  repository were affected, a release build was not.
 
 ## [1.3.0-alpha.1] - 2026-12-05
 
