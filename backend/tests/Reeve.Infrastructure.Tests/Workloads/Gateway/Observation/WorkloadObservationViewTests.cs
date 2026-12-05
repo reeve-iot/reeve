@@ -223,17 +223,63 @@ public sealed class WorkloadObservationViewTests
     }
 
     [Fact]
-    public async Task A_catch_up_a_reader_has_already_applied_asks_for_no_poll()
+    public async Task A_catch_up_a_reader_has_already_applied_asks_for_one_poll_that_publishes_what_it_holds()
+    {
+        var h = new Harness();
+        h.Locality(WorkloadSessionLocality.Remote);
+        h.Reader(Replicated(h.Cursor(hwQ: 7), behind: TimeSpan.FromSeconds(1)), lastQ: 7);
+        h.CursorRead(h.Cursor(hwQ: 7), TimeSpan.FromSeconds(1));
+        h.Readers.PollNowAsync(h.Instance, Arg.Any<CancellationToken>()).Returns(true);
+
+        var caught = await h.View().CatchUpAsync(h.Instance, TimeSpan.FromMinutes(5));
+
+        caught.Availability.Should().Be(ObservationAvailability.Replicated);
+        caught.Complete.Should().BeTrue("the poll ran to its publish after the position was reached");
+        caught.BehindOwner.Should().Be(TimeSpan.FromSeconds(1));
+        await h.Readers.Received(1).PollNowAsync(h.Instance, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_catch_up_whose_closing_poll_did_not_publish_is_not_complete()
+    {
+        var h = new Harness();
+        h.Locality(WorkloadSessionLocality.Remote);
+        h.Reader(Replicated(h.Cursor(hwQ: 7), behind: TimeSpan.FromSeconds(1)), lastQ: 7);
+        h.CursorRead(h.Cursor(hwQ: 7), TimeSpan.FromSeconds(1));
+        h.Readers.PollNowAsync(h.Instance, Arg.Any<CancellationToken>()).Returns(false);
+
+        var caught = await h.View().CatchUpAsync(h.Instance, TimeSpan.FromMinutes(5));
+
+        caught.Availability.Should().Be(ObservationAvailability.Replicated);
+        caught.Complete.Should().BeFalse("nothing published the status after the position was reached");
+    }
+
+    [Fact]
+    public async Task A_catch_up_with_no_time_answers_the_status_when_nothing_is_outstanding_and_asks_for_no_poll()
     {
         var h = new Harness();
         h.Locality(WorkloadSessionLocality.Remote);
         h.Reader(Replicated(h.Cursor(hwQ: 7), behind: TimeSpan.FromSeconds(1)), lastQ: 7);
         h.CursorRead(h.Cursor(hwQ: 7), TimeSpan.FromSeconds(1));
 
-        var caught = await h.View().CatchUpAsync(h.Instance, TimeSpan.FromMinutes(5));
+        var caught = await h.View().CatchUpAsync(h.Instance, TimeSpan.Zero);
+
+        caught.Complete.Should().BeTrue();
+        await h.Readers.DidNotReceive().PollNowAsync(h.Instance, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_catch_up_with_no_time_over_unapplied_frames_is_not_complete()
+    {
+        var h = new Harness();
+        h.Locality(WorkloadSessionLocality.Remote);
+        h.Reader(Replicated(h.Cursor(hwQ: 7), behind: TimeSpan.FromSeconds(1)), lastQ: 2);
+        h.CursorRead(h.Cursor(hwQ: 7), TimeSpan.FromSeconds(1));
+
+        var caught = await h.View().CatchUpAsync(h.Instance, TimeSpan.Zero);
 
         caught.Availability.Should().Be(ObservationAvailability.Replicated);
-        caught.BehindOwner.Should().Be(TimeSpan.FromSeconds(1));
+        caught.Complete.Should().BeFalse();
         await h.Readers.DidNotReceive().PollNowAsync(h.Instance, Arg.Any<CancellationToken>());
     }
 
@@ -248,8 +294,8 @@ public sealed class WorkloadObservationViewTests
         h.Readers.Find(h.Instance).Returns(_ => current);
         h.Readers.PollNowAsync(h.Instance, Arg.Any<CancellationToken>()).Returns(_ =>
         {
-            current = Harness.Behind(start, 7, 2);
-            return Task.CompletedTask;
+            current = current.LastQ >= 7 ? current : Harness.Behind(start, 7, 2);
+            return Task.FromResult(true);
         });
         h.CursorRead(h.Cursor(hwQ: 7), TimeSpan.FromSeconds(1));
 
@@ -261,7 +307,8 @@ public sealed class WorkloadObservationViewTests
         var caught = await catchUp.GuardedAsync("the catch-up to answer once the frames are applied");
 
         caught.Availability.Should().Be(ObservationAvailability.Replicated);
-        await h.Readers.Received(1).PollNowAsync(h.Instance, Arg.Any<CancellationToken>());
+        caught.Complete.Should().BeTrue();
+        await h.Readers.Received(2).PollNowAsync(h.Instance, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -276,6 +323,7 @@ public sealed class WorkloadObservationViewTests
 
         caught.Availability.Should().Be(ObservationAvailability.Replicated);
         caught.BehindOwner.Should().Be(TimeSpan.FromSeconds(6), "a timed-out catch-up still says how far behind it is");
+        caught.Complete.Should().BeFalse("the wait ended before the plugin had applied what the owner had assigned");
     }
 
     [Fact]

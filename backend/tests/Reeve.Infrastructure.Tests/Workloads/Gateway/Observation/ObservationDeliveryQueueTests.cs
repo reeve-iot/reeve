@@ -357,6 +357,33 @@ public sealed class ObservationDeliveryQueueTests
     }
 
     [Fact]
+    public async Task The_applied_position_does_not_fall_back_when_a_delivery_ends_before_the_read_is_covered()
+    {
+        var queue = Queue();
+        queue.Cover(new ObservationPosition(Session, 10));
+        queue.TryEnqueue(Entry(11), new ObservationPosition(Session, 11));
+        var taken = (await queue.DequeueAsync(CancellationToken.None))!.Value;
+
+        queue.Finished(taken);
+
+        queue.Applied.Should().Be(new ObservationPosition(Session, 11), "the entry was read and delivered; the cover is still behind");
+    }
+
+    [Fact]
+    public async Task The_applied_position_of_a_new_session_does_not_fall_back_to_the_old_sessions_cover()
+    {
+        var queue = Queue();
+        var next = Guid.NewGuid();
+        queue.Cover(new ObservationPosition(Session, 10));
+        queue.TryEnqueue(Entry(1), new ObservationPosition(next, 1));
+        var taken = (await queue.DequeueAsync(CancellationToken.None))!.Value;
+
+        queue.Finished(taken);
+
+        queue.Applied.Should().Be(new ObservationPosition(next, 1), "the old session's number says nothing about the new session");
+    }
+
+    [Fact]
     public async Task A_delivery_of_a_cleared_generation_that_finishes_later_does_not_move_the_applied_position()
     {
         var queue = Queue();

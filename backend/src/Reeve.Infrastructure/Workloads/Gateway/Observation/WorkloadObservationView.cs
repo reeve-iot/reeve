@@ -21,7 +21,7 @@ internal interface IObservationReaderViews
 {
     ObservationReaderView? Find(Guid instanceId);
 
-    Task PollNowAsync(Guid instanceId, CancellationToken ct);
+    Task<bool> PollNowAsync(Guid instanceId, CancellationToken ct);
 }
 
 internal interface IWorkloadObservationViews
@@ -142,10 +142,10 @@ internal sealed class WorkloadObservationView(
             freshness = freshness with { BehindOwner = behind, OwnerPaused = paused };
             if (paused) return freshness;
 
-            await WaitAsync(instanceId, cursor, timeout, ct).ConfigureAwait(false);
+            var reached = await WaitAsync(instanceId, cursor, timeout, ct).ConfigureAwait(false);
             var caught = await SnapshotAsync(instanceId, ct).ConfigureAwait(false);
             return caught.Availability == ObservationAvailability.Replicated
-                ? caught with { BehindOwner = behind, OwnerPaused = paused }
+                ? caught with { Complete = caught.Complete && reached, BehindOwner = behind, OwnerPaused = paused }
                 : caught;
         }
         catch (Exception ex)
@@ -186,31 +186,27 @@ internal sealed class WorkloadObservationView(
         return Nothing with { OwnerPaused = IsPaused(status?.Cursor) };
     }
 
-    private async Task WaitAsync(Guid instanceId, ObservationCursor cursor, TimeSpan timeout, CancellationToken ct)
+    private async Task<bool> WaitAsync(Guid instanceId, ObservationCursor cursor, TimeSpan timeout, CancellationToken ct)
     {
         var readers = services.Readers();
-        if (timeout <= TimeSpan.Zero || readers.Find(instanceId) is { ObserverHolePending: false } first && Reached(first, cursor)) return;
+        if (timeout <= TimeSpan.Zero)
+            return readers.Find(instanceId) is { ObserverHolePending: false } first && Reached(first, cursor);
         using var limit = new CancellationTokenSource(timeout > MaxWait ? Timeout.InfiniteTimeSpan : timeout, services.Time);
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
         try
         {
             while (true)
             {
-                var reader = readers.Find(instanceId);
-                if (!Read(reader, cursor)) await readers.PollNowAsync(instanceId, bound.Token).ConfigureAwait(false);
-                reader = readers.Find(instanceId);
-                if (Reached(reader, cursor))
-                {
-                    if (reader!.ObserverHolePending)
-                        await readers.PollNowAsync(instanceId, bound.Token).ConfigureAwait(false);
-                    return;
-                }
+                if (!Read(readers.Find(instanceId), cursor)) await readers.PollNowAsync(instanceId, bound.Token).ConfigureAwait(false);
+                if (Reached(readers.Find(instanceId), cursor))
+                    return await readers.PollNowAsync(instanceId, bound.Token).ConfigureAwait(false);
 
                 await Task.Delay(CatchUpNudge, services.Time, bound.Token).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException)
         {
+            return false;
         }
     }
 

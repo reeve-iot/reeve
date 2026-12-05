@@ -134,8 +134,9 @@ A plugin that talks to a broker follows these rules, because every replica loads
   correlated reply or a frame carrying a secret, such as a key-value store holding fabric credentials
   or camera signalling carrying ICE credentials. A kind not listed never leaves the owner's process. A
   replica's view can lag or be incomplete, and says so; a command path that needs current state asks
-  for a catch-up and, when the view cannot vouch for itself, reads what it translates against as it
-  would without replication. The plugin-side contract is in the
+  for a catch-up and, when the view cannot vouch for itself (the wait ended at its timeout with frames
+  unapplied, or the status is incomplete), reads what it translates against as it would without
+  replication. The plugin-side contract is in the
   [plugin authoring guide](../development/plugin-authoring.md).
 - Plugin endpoints gate on the generic integration-management and device-management codes with
   imperative claim checks, because policy-name authorization only works for policies the host itself

@@ -847,7 +847,14 @@ Fetch it with `TryGet<IWorkloadObservationView>()`. It comes with `workloads.com
 | `Replicated` | State arrives through replication. `Complete`, `BehindOwner` and `OwnerPaused` say how far to trust it. It stays `Replicated` while the adapter is offline. |
 | `Unavailable` | Nothing is replicated to this replica: one replica, replication off, a failed Redis read, an owner not replicating, or a plugin version mismatch. Behave exactly as a non-owner did without replication. |
 
-On a command path that translates against state, call `CatchUpAsync` with a short timeout. It waits until this replica has applied everything the owner had assigned when the call started. Use your state only when the result is `Local`, or `Replicated` with `Complete` and not `OwnerPaused`. Otherwise read what you translate against, as you would without replication. `GetFreshnessAsync` answers without waiting. `RequestCheckpointAsync` hints the owner to publish a checkpoint. It is lossy and rate-limited, so calling it in a loop costs one write.
+On a command path that translates against state, call `CatchUpAsync` with a short timeout. It waits until this replica
+has applied everything the owner had assigned when the call started, and then takes one more read of the owner's log
+so the answer describes the replica after that point. Use your state only when the result is `Local`, or `Replicated`
+with `Complete` and not `OwnerPaused`. `Complete` is `false` when the wait ended at its timeout with frames still
+unapplied, when the closing read failed, and when a frame the plugin threw on or skipped is not restored yet. A timeout
+of zero does not wait: it answers `Complete` only when nothing is outstanding. Otherwise read what you translate
+against, as you would without replication. `GetFreshnessAsync` answers without waiting. `RequestCheckpointAsync` hints
+the owner to publish a checkpoint. It is lossy and rate-limited, so calling it in a loop costs one write.
 
 ## Writing a canonical driver
 

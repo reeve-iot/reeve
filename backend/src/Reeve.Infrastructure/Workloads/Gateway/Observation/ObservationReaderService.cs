@@ -97,29 +97,33 @@ internal sealed class ObservationReaderService : BackgroundService, IObservation
         await refreshed.WaitAsync(ct).ConfigureAwait(false);
     }
 
-    public async Task PollNowAsync(Guid instanceId, CancellationToken ct)
+    public async Task<bool> PollNowAsync(Guid instanceId, CancellationToken ct)
     {
-        if (!Replicating || _followSet.Find(instanceId) is null) return;
+        if (!Replicating || _followSet.Find(instanceId) is null) return false;
         await _polling.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (_followSet.Find(instanceId) is not { } reader) return;
+            if (_followSet.Find(instanceId) is not { } reader) return false;
             var batch = await _store.ReadCursorsAsync([instanceId], ct).ConfigureAwait(false);
             var polledAt = _time.GetTimestamp();
             var cursor = batch.Cursors.GetValueOrDefault(instanceId);
             var count = ObservationBudget.ReplyCount(_options, cursor?.MaxEntryBytes ?? 0, 1);
             await reader.PollAsync(cursor, batch.RedisTime, polledAt, count, ct).ConfigureAwait(false);
+            return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Polling the observations of workload instance {InstanceId} on its own failed; the loop " +
                                    "carries on.", instanceId);
+            return false;
         }
         finally
         {
             _polling.Release();
         }
     }
+
+    Task IObservationReaders.PollNowAsync(Guid instanceId, CancellationToken ct) => PollNowAsync(instanceId, ct);
 
     internal long Rounds
     {

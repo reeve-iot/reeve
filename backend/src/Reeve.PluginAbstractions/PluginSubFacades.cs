@@ -251,7 +251,9 @@ public interface IWorkloadObservationView
     ValueTask<ObservationFreshness> GetFreshnessAsync(Guid instanceId, CancellationToken ct = default);
 
     /// <summary>Waits until this replica has applied everything the owner had assigned when the call started,
-    /// or until <paramref name="timeout"/>.</summary>
+    /// or until <paramref name="timeout"/>. A replicated answer is <c>Complete</c> only when the wait reached that
+    /// point and the status it describes was published afterwards; when the wait ended at the timeout, or a timeout
+    /// of zero found frames unapplied, it is not.</summary>
     ValueTask<ObservationFreshness> CatchUpAsync(Guid instanceId, TimeSpan timeout, CancellationToken ct = default);
 
     /// <summary>Hints the owner to publish a checkpoint; lossy and rate-limited.</summary>

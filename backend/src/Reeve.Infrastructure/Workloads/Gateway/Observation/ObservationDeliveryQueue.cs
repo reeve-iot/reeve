@@ -93,6 +93,7 @@ internal sealed class ObservationDeliveryQueue(long capacityBytes, ObservationPr
         lock (_lock)
         {
             queued = TryEnqueueLocked(entry, at);
+            if (at != default) _covered = at;
             ready = TakeWaiterLocked();
         }
 
