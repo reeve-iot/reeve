@@ -52,7 +52,7 @@ internal static class InstalledManifestSelection
             : [];
         var considered = unrecorded.Count == 0 ? candidates : candidates.Except(unrecorded).ToList();
         return new InstalledManifestPick(
-            unrecorded, considered, PluginLoader.PickInstalledManifest(considered, pinnedVersion, installationId));
+            unrecorded, considered, InstalledPluginFiles.PickInstalledManifest(considered, pinnedVersion, installationId));
     }
 
     internal static InstalledManifestChoice Choose(

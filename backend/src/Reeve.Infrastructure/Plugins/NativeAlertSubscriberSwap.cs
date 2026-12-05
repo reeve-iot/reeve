@@ -78,9 +78,9 @@ public sealed class NativeAlertSubscriberSwap
         }
 
         if (_types.Count == 0)
-            _ledger.RecordPartsUnloaded(PluginTypeId, BootOnlyPartKinds.AlertSubscribers);
+            _ledger.RecordPartsUnloaded(PluginTypeId, PluginPartKinds.AlertSubscribers);
         else
-            _ledger.RecordPartsLoaded(PluginTypeId, BootOnlyPartKinds.AlertSubscribers, Version);
+            _ledger.RecordPartsLoaded(PluginTypeId, PluginPartKinds.AlertSubscribers, Version);
         return Record(_refusal is { } refusal
             ? AlertSubscriberSwapOutcome.NotSwapped(Version, refusal)
             : AlertSubscriberSwapOutcome.Live(Version));

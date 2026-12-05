@@ -227,15 +227,15 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
     private PluginsOptions BootOptions(bool requireSignature) =>
         new() { PluginsDirectory = PluginsRoot, RequireSignature = requireSignature };
 
-    private PluginLoader BootLoader(bool requireSignature)
+    private InstalledPluginFiles BootLoader(bool requireSignature)
     {
         var provider = new Microsoft.Extensions.DependencyInjection.ServiceCollection()
             .AddDbContext<ReeveDbContext>(o => o
                 .UseNpgsql(TestDbContextFactory.ConnectionStringForTestDatabase(_dbName))
                 .UseTimescaleDb())
             .AddSingleton(_audit).BuildServiceProvider();
-        return new PluginLoader(
-            NullLogger<PluginLoader>.Instance,
+        return new InstalledPluginFiles(
+            NullLogger<InstalledPluginFiles>.Instance,
             provider.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
             Options.Create(BootOptions(requireSignature)),
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(provider.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>()));
@@ -252,10 +252,10 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
             options,
             loader,
             new Reeve.Infrastructure.Plugins.Catalogue.NativePluginCatalogue(
-                loader, NullLogger<PluginLoader>.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current, options),
+                loader, NullLogger<InstalledPluginFiles>.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current, options),
             InertFactories(),
             ledger,
-            NullLogger<PluginLoader>.Instance);
+            NullLogger<InstalledPluginFiles>.Instance);
         return ([.. ledger.Occurrences.Select(occurrence => occurrence.Reason)], ledger.FactoryVersions.ContainsKey(TypeId));
     }
 

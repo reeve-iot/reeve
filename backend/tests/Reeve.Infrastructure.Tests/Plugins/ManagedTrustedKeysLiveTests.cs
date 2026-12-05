@@ -63,11 +63,11 @@ public sealed class ManagedTrustedKeysLiveTests : IDisposable
             : null;
 
         var trusted = await harness.TrustedKeys.ReadAsync();
-        var info = PluginLoader.SigningInfoOf(installation, manifest, repository, trusted, new PluginEntry.Resolved(dll));
-        var loader = new PluginLoader(
-            NullLogger<PluginLoader>.Instance, Substitute.For<IServiceScopeFactory>(),
+        var info = InstalledPluginFiles.SigningInfoOf(installation, manifest, repository, trusted, new PluginEntry.Resolved(dll));
+        var loader = new InstalledPluginFiles(
+            NullLogger<InstalledPluginFiles>.Instance, Substitute.For<IServiceScopeFactory>(),
             Options.Create(new PluginsOptions { RequireSignature = true }), HostRuntimeVersion.Current, trustedKeysSource: harness.TrustedKeys);
-        var map = new Dictionary<string, PluginLoader.DllSigningInfo> { [Path.GetFullPath(dll)] = info! };
+        var map = new Dictionary<string, InstalledPluginFiles.DllSigningInfo> { [Path.GetFullPath(dll)] = info! };
         return (loader.VerifyAssemblySignature(dll, map, "acme", out var rejected), rejected);
     }
 

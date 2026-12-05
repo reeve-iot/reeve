@@ -16,7 +16,7 @@ using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 
-public sealed class PluginLoaderSignatureAuditTests : IDisposable
+public sealed class InstalledPluginFilesSignatureAuditTests : IDisposable
 {
     private const string DllName = "acme.dll";
 
@@ -35,7 +35,7 @@ public sealed class PluginLoaderSignatureAuditTests : IDisposable
 
     private string DllPath => Path.Combine(_dir, DllName);
 
-    private PluginLoader Loader()
+    private InstalledPluginFiles Loader()
     {
         var provider = Substitute.For<IServiceProvider>();
         provider.GetService(typeof(IAuditWriter)).Returns(_auditWriter);
@@ -43,13 +43,13 @@ public sealed class PluginLoaderSignatureAuditTests : IDisposable
         scope.ServiceProvider.Returns(provider);
         _scopes.CreateScope().Returns(scope);
 
-        return new PluginLoader(
-            NullLogger<PluginLoader>.Instance, _scopes,
+        return new InstalledPluginFiles(
+            NullLogger<InstalledPluginFiles>.Instance, _scopes,
             Options.Create(new PluginsOptions()),
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(_scopes));
     }
 
-    private Dictionary<string, PluginLoader.DllSigningInfo> SignedDll(SignatureStatus stored)
+    private Dictionary<string, InstalledPluginFiles.DllSigningInfo> SignedDll(SignatureStatus stored)
     {
         Directory.CreateDirectory(_dir);
         File.WriteAllText(DllPath, "dll-content");
@@ -57,13 +57,13 @@ public sealed class PluginLoaderSignatureAuditTests : IDisposable
         var signature = Convert.ToBase64String(Ed25519.Sign(_key, Encoding.UTF8.GetBytes(hash)));
         var publicKey = Convert.ToBase64String(_key.PublicKey.Export(KeyBlobFormat.RawPublicKey));
 
-        return new Dictionary<string, PluginLoader.DllSigningInfo>
+        return new Dictionary<string, InstalledPluginFiles.DllSigningInfo>
         {
             [Path.GetFullPath(DllPath)] = new(Guid.NewGuid(), stored, signature, "acme", [new SigningKeyCandidate(publicKey, "acme")]),
         };
     }
 
-    private bool Verify(Dictionary<string, PluginLoader.DllSigningInfo> info) =>
+    private bool Verify(Dictionary<string, InstalledPluginFiles.DllSigningInfo> info) =>
         Loader().VerifyAssemblySignature(DllPath, info, installedOwnerTypeId: null, out _);
 
     private static bool IsRow(AuditEntry entry, string action) => entry.Action == action;
@@ -95,10 +95,10 @@ public sealed class PluginLoaderSignatureAuditTests : IDisposable
     public async Task A_dll_without_a_manifest_on_disk_is_keyed_and_verified_by_its_file_name()
     {
         var byPath = SignedDll(SignatureStatus.Verified);
-        var key = PluginLoader.SigningKeyOf(
+        var key = InstalledPluginFiles.SigningKeyOf(
             manifestOnDisk: false, new Reeve.Application.Versioning.PluginEntry.Resolved(Path.Combine(_dir, "ACME.dll")));
         key.Should().Be(DllName, "an installed type with no manifest on disk is found by the entry's lower-cased file name");
-        var info = new Dictionary<string, PluginLoader.DllSigningInfo>(StringComparer.OrdinalIgnoreCase)
+        var info = new Dictionary<string, InstalledPluginFiles.DllSigningInfo>(StringComparer.OrdinalIgnoreCase)
         {
             [key] = byPath[Path.GetFullPath(DllPath)],
         };
@@ -114,7 +114,7 @@ public sealed class PluginLoaderSignatureAuditTests : IDisposable
     [Fact]
     public void An_entry_beside_its_manifest_is_keyed_by_its_full_path()
     {
-        PluginLoader.SigningKeyOf(manifestOnDisk: true, new Reeve.Application.Versioning.PluginEntry.Resolved(DllPath))
+        InstalledPluginFiles.SigningKeyOf(manifestOnDisk: true, new Reeve.Application.Versioning.PluginEntry.Resolved(DllPath))
             .Should().Be(Path.GetFullPath(DllPath));
     }
 

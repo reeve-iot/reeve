@@ -3,7 +3,7 @@ using ReeveWorkflow.Abstractions;
 
 namespace PluginWithTrigger;
 
-/// <summary>Trigger-only plugin fixture (no IPluginFactory), proving PluginLoader auto-discovers trigger registrations from installed plugin DLLs.</summary>
+/// <summary>Trigger-only plugin fixture (no IPluginFactory), proving InstalledPluginFiles auto-discovers trigger registrations from installed plugin DLLs.</summary>
 public sealed class TriggerFixtureRegistration : ITriggerPluginRegistration
 {
     public IReadOnlyCollection<ITriggerPluginFactory> GetTriggerPluginFactories() => [new FixtureTriggerFactory()];

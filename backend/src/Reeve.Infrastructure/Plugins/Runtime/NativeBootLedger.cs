@@ -5,7 +5,7 @@ using System.Collections.Concurrent;
 public sealed class NativeBootLedger
 {
     private readonly Dictionary<string, string?> _factoryVersions = new(StringComparer.OrdinalIgnoreCase);
-    private readonly ConcurrentDictionary<string, BootOnlyParts> _bootOnlyParts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, RegisteredParts> _registeredParts = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<BootOccurrence> _occurrences = [];
     private readonly Dictionary<string, string?> _typesWithoutFactory = new(StringComparer.OrdinalIgnoreCase);
 
@@ -14,17 +14,17 @@ public sealed class NativeBootLedger
     internal void RecordFactory(string pluginTypeId, string? version) => _factoryVersions[pluginTypeId] = version;
 
 
-    internal void RecordPartsLoaded(string pluginTypeId, BootOnlyPartKinds kinds, string? version) =>
-        _bootOnlyParts.AddOrUpdate(
+    internal void RecordPartsLoaded(string pluginTypeId, PluginPartKinds kinds, string? version) =>
+        _registeredParts.AddOrUpdate(
             pluginTypeId,
-            static (_, entry) => BootOnlyParts.At(entry.Kinds, entry.Version),
+            static (_, entry) => RegisteredParts.At(entry.Kinds, entry.Version),
             static (_, parts, entry) => parts.With(entry.Kinds, entry.Version),
             (Kinds: kinds, Version: version));
 
-    internal void RecordPartsUnloaded(string pluginTypeId, BootOnlyPartKinds kinds) =>
-        _bootOnlyParts.AddOrUpdate(
+    internal void RecordPartsUnloaded(string pluginTypeId, PluginPartKinds kinds) =>
+        _registeredParts.AddOrUpdate(
             pluginTypeId,
-            static (_, _) => BootOnlyParts.None,
+            static (_, _) => RegisteredParts.None,
             static (_, parts, removed) => parts.Without(removed),
             kinds);
 
@@ -37,7 +37,7 @@ public sealed class NativeBootLedger
 
     internal void RecordNoFactory(string pluginTypeId, string? version) => _typesWithoutFactory[pluginTypeId] = version;
 
-    public BootOnlyParts? BootOnlyPartsOf(string pluginTypeId) => _bootOnlyParts.GetValueOrDefault(pluginTypeId);
+    public RegisteredParts? RegisteredPartsOf(string pluginTypeId) => _registeredParts.GetValueOrDefault(pluginTypeId);
 }
 
 public sealed record BootOccurrence(string PluginTypeId, string? Version, string Reason);

@@ -44,8 +44,8 @@ public sealed class PooledPartsRegistrarTests : IDisposable
         await rig.Registrar([owner]).RegisterBootAsync(CancellationToken.None);
 
         rig.Records.Read(PooledPartsRig.FixtureTypeId).Blocks.Should().Be(BlockSwapOutcome.Live("4.2.0"));
-        var parts = rig.Ledger.BootOnlyPartsOf(PooledPartsRig.FixtureTypeId)!;
-        parts.TryGetVersion(BootOnlyPartKinds.WorkflowBlocks, out var version).Should().BeTrue();
+        var parts = rig.Ledger.RegisteredPartsOf(PooledPartsRig.FixtureTypeId)!;
+        parts.TryGetVersion(PluginPartKinds.WorkflowBlocks, out var version).Should().BeTrue();
         version.Should().Be("4.2.0");
     }
 

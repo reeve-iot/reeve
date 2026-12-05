@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 
-public sealed class PluginLoaderSignatureReleaseSelectionTests
+public sealed class InstalledPluginFilesSignatureReleaseSelectionTests
 {
     private static readonly Guid RepositoryId = Guid.Parse("75fb0bb0-d3ef-4c98-b2d9-f99e67e6e075");
 
@@ -27,7 +27,7 @@ public sealed class PluginLoaderSignatureReleaseSelectionTests
     {
         var releases = new List<PluginRepositoryRelease> { Release("2.11.7"), Release("2.11.8"), Release("2.12.0") };
 
-        var picked = PluginLoader.PickReleaseForInstalledVersion(releases, "2.11.8");
+        var picked = InstalledPluginFiles.PickReleaseForInstalledVersion(releases, "2.11.8");
 
         picked.Should().NotBeNull();
         picked!.Version.Should().Be("2.11.8", "the DLL on disk is 2.11.8; 2.12.0's signature covers a different build");
@@ -38,7 +38,7 @@ public sealed class PluginLoaderSignatureReleaseSelectionTests
     {
         var releases = new List<PluginRepositoryRelease> { Release("2.8.0"), Release("2.11.8"), Release("2.12.0"), Release("3.0.0") };
 
-        PluginLoader.PickReleaseForInstalledVersion(releases, "2.8.0")!.Version.Should().Be("2.8.0");
+        InstalledPluginFiles.PickReleaseForInstalledVersion(releases, "2.8.0")!.Version.Should().Be("2.8.0");
     }
 
     [Fact]
@@ -46,9 +46,9 @@ public sealed class PluginLoaderSignatureReleaseSelectionTests
     {
         var releases = new List<PluginRepositoryRelease> { Release("2.11.8"), Release("2.12.0") };
 
-        PluginLoader.PickReleaseForInstalledVersion(releases, null)!.Version.Should().Be("2.12.0");
-        PluginLoader.PickReleaseForInstalledVersion(releases, "")!.Version.Should().Be("2.12.0");
-        PluginLoader.PickReleaseForInstalledVersion(releases, "   ")!.Version.Should().Be("2.12.0");
+        InstalledPluginFiles.PickReleaseForInstalledVersion(releases, null)!.Version.Should().Be("2.12.0");
+        InstalledPluginFiles.PickReleaseForInstalledVersion(releases, "")!.Version.Should().Be("2.12.0");
+        InstalledPluginFiles.PickReleaseForInstalledVersion(releases, "   ")!.Version.Should().Be("2.12.0");
     }
 
     [Fact]
@@ -56,14 +56,14 @@ public sealed class PluginLoaderSignatureReleaseSelectionTests
     {
         var releases = new List<PluginRepositoryRelease> { Release("2.11.8"), Release("2.12.0") };
 
-        PluginLoader.PickReleaseForInstalledVersion(releases, "9.9.9")!.Version.Should().Be("2.12.0");
+        InstalledPluginFiles.PickReleaseForInstalledVersion(releases, "9.9.9")!.Version.Should().Be("2.12.0");
     }
 
     [Fact]
     public void Returns_null_when_there_are_no_candidate_releases()
     {
-        PluginLoader.PickReleaseForInstalledVersion(new List<PluginRepositoryRelease>(), "2.11.8").Should().BeNull();
-        PluginLoader.PickReleaseForInstalledVersion(new List<PluginRepositoryRelease>(), null).Should().BeNull();
+        InstalledPluginFiles.PickReleaseForInstalledVersion(new List<PluginRepositoryRelease>(), "2.11.8").Should().BeNull();
+        InstalledPluginFiles.PickReleaseForInstalledVersion(new List<PluginRepositoryRelease>(), null).Should().BeNull();
     }
 
     [Fact]
@@ -71,6 +71,6 @@ public sealed class PluginLoaderSignatureReleaseSelectionTests
     {
         var releases = new List<PluginRepositoryRelease> { Release("1.0.0-Beta"), Release("2.0.0") };
 
-        PluginLoader.PickReleaseForInstalledVersion(releases, "1.0.0-beta")!.Version.Should().Be("1.0.0-Beta");
+        InstalledPluginFiles.PickReleaseForInstalledVersion(releases, "1.0.0-beta")!.Version.Should().Be("1.0.0-Beta");
     }
 }

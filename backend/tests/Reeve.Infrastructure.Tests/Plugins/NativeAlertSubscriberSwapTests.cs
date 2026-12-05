@@ -27,7 +27,7 @@ public sealed class NativeAlertSubscriberSwapTests
     [Fact]
     public async Task A_plugin_with_blocks_and_an_alert_subscriber_that_both_swap_needs_no_restart()
     {
-        var registration = Prepared(BootOnlyPartKinds.WorkflowBlocks | BootOnlyPartKinds.AlertSubscribers, withBlocks: true);
+        var registration = Prepared(PluginPartKinds.WorkflowBlocks | PluginPartKinds.AlertSubscribers, withBlocks: true);
 
         var completed = await registration.AfterInstanceCallsAsync([Reload(new CallResult.Ok(Target))], RegistryCommits.Immediate);
 
@@ -41,7 +41,7 @@ public sealed class NativeAlertSubscriberSwapTests
     [Fact]
     public async Task A_subscriber_that_cannot_be_built_answers_after_restart_and_names_the_reason()
     {
-        var registration = Prepared(BootOnlyPartKinds.WorkflowBlocks | BootOnlyPartKinds.AlertSubscribers, withBlocks: true);
+        var registration = Prepared(PluginPartKinds.WorkflowBlocks | PluginPartKinds.AlertSubscribers, withBlocks: true);
         _slots.Answer = new AlertSubscriberReplacement(AlertSubscriberReplacementResult.Failed, "`NotifySubscriber` could not be built: boom");
 
         var completed = await registration.AfterInstanceCallsAsync([Reload(new CallResult.Ok(Target))], RegistryCommits.Immediate);
@@ -55,7 +55,7 @@ public sealed class NativeAlertSubscriberSwapTests
     [MemberData(nameof(InstanceCallsThatStopTheSwap))]
     public async Task An_instance_call_that_did_not_succeed_swaps_no_subscriber(CallResult result)
     {
-        var registration = Prepared(BootOnlyPartKinds.AlertSubscribers, withBlocks: false);
+        var registration = Prepared(PluginPartKinds.AlertSubscribers, withBlocks: false);
 
         var completed = await registration.AfterInstanceCallsAsync([Reload(result)], RegistryCommits.Immediate);
 
@@ -73,7 +73,7 @@ public sealed class NativeAlertSubscriberSwapTests
     [Fact]
     public async Task A_host_failure_of_the_activation_swaps_no_subscriber()
     {
-        var registration = Prepared(BootOnlyPartKinds.AlertSubscribers, withBlocks: false);
+        var registration = Prepared(PluginPartKinds.AlertSubscribers, withBlocks: false);
 
         var completed = await registration.AfterInstanceCallsAsync(
             [], RegistryCommits.Immediate, hostFailure: "the enabled instances could not be read: db down");
@@ -85,20 +85,20 @@ public sealed class NativeAlertSubscriberSwapTests
     [Fact]
     public async Task A_superseded_commit_swaps_nothing_and_records_no_outcome()
     {
-        var registration = Prepared(BootOnlyPartKinds.AlertSubscribers, withBlocks: false);
+        var registration = Prepared(PluginPartKinds.AlertSubscribers, withBlocks: false);
 
         var completed = await registration.AfterInstanceCallsAsync([], _ => false);
 
         completed.AlertSubscribersOutcome.Should().BeNull();
         _records.Read(TypeId).AlertSubscribers.Should().BeNull();
-        _ledger.BootOnlyPartsOf(TypeId)!.TryGetVersion(BootOnlyPartKinds.AlertSubscribers, out var version).Should().BeTrue();
+        _ledger.RegisteredPartsOf(TypeId)!.TryGetVersion(PluginPartKinds.AlertSubscribers, out var version).Should().BeTrue();
         version.Should().Be(Booted);
     }
 
     [Fact]
     public async Task A_version_that_drops_every_subscriber_withdraws_them_and_leaves_nothing_behind()
     {
-        _ledger.RecordPartsLoaded(TypeId, BootOnlyPartKinds.AlertSubscribers, Booted);
+        _ledger.RecordPartsLoaded(TypeId, PluginPartKinds.AlertSubscribers, Booted);
         _slots.Holding.Add(TypeId);
         var swap = NativeAlertSubscriberSwap.Prepare(
             TypeId, Target, [], _slots, _ledger, _records, NullLogger.Instance);
@@ -107,13 +107,13 @@ public sealed class NativeAlertSubscriberSwapTests
         var completed = await registration.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
 
         _slots.Replacements.Should().ContainSingle().Which.Types.Should().BeEmpty();
-        _ledger.BootOnlyPartsOf(TypeId)!.Loaded.Should().Be(BootOnlyPartKinds.None, "a version without subscribers leaves no subscriber recorded at an older one");
+        _ledger.RegisteredPartsOf(TypeId)!.Loaded.Should().Be(PluginPartKinds.None, "a version without subscribers leaves no subscriber recorded at an older one");
     }
 
     [Fact]
     public async Task An_instanceless_plugin_whose_subscribers_swap_counts_as_registered_at_the_target()
     {
-        var registration = Prepared(BootOnlyPartKinds.AlertSubscribers, withBlocks: false) with
+        var registration = Prepared(PluginPartKinds.AlertSubscribers, withBlocks: false) with
         {
             Instanceless = true,
             Result = new CallResult.NotApplicable(),
@@ -133,7 +133,7 @@ public sealed class NativeAlertSubscriberSwapTests
             .Should().BeNull();
     }
 
-    private NativeRegisterOutcome Prepared(BootOnlyPartKinds booted, bool withBlocks)
+    private NativeRegisterOutcome Prepared(PluginPartKinds booted, bool withBlocks)
     {
         _ledger.RecordPartsLoaded(TypeId, booted, Booted);
         IReadOnlyList<PluginAlertSubscriberType> subscribers =

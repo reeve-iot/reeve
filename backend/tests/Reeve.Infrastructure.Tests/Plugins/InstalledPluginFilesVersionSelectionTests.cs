@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 
-public sealed class PluginLoaderVersionSelectionTests
+public sealed class InstalledPluginFilesVersionSelectionTests
 {
     [Theory]
     [InlineData("2.2.7", "2.2.2", 1)]
@@ -16,15 +16,15 @@ public sealed class PluginLoaderVersionSelectionTests
     [InlineData("1.0.0", "0.9.9", 1)]
     public void CompareInstalledVersions_OrdersBySemver(string a, string b, int expectedSign)
     {
-        Math.Sign(PluginLoader.CompareInstalledVersions(a, b)).Should().Be(expectedSign);
+        Math.Sign(InstalledPluginFiles.CompareInstalledVersions(a, b)).Should().Be(expectedSign);
     }
 
     [Fact]
     public void CompareInstalledVersions_ParseableBeatsUnparseableOrNull()
     {
-        PluginLoader.CompareInstalledVersions("1.0.0", null).Should().BeGreaterThan(0);
-        PluginLoader.CompareInstalledVersions(null, "1.0.0").Should().BeLessThan(0);
-        PluginLoader.CompareInstalledVersions("1.0.0", "garbage").Should().BeGreaterThan(0);
+        InstalledPluginFiles.CompareInstalledVersions("1.0.0", null).Should().BeGreaterThan(0);
+        InstalledPluginFiles.CompareInstalledVersions(null, "1.0.0").Should().BeLessThan(0);
+        InstalledPluginFiles.CompareInstalledVersions("1.0.0", "garbage").Should().BeGreaterThan(0);
     }
 
     [Fact]
@@ -91,7 +91,7 @@ public sealed class PluginLoaderVersionSelectionTests
     {
         var candidates = new[] { ManifestAt("2.15.5"), ManifestAt("2.18.0") };
 
-        var picked = PluginLoader.PickInstalledManifest(candidates, installedVersion: "2.15.5");
+        var picked = InstalledPluginFiles.PickInstalledManifest(candidates, installedVersion: "2.15.5");
 
         picked!.Version.Should().Be("2.15.5",
             "the grant is what the host installed; a higher directory can be the residue of a release " +
@@ -103,9 +103,9 @@ public sealed class PluginLoaderVersionSelectionTests
     {
         var candidates = new[] { ManifestAt("2.15.5"), ManifestAt("2.18.0") };
 
-        PluginLoader.PickInstalledManifest(candidates, installedVersion: null)!
+        InstalledPluginFiles.PickInstalledManifest(candidates, installedVersion: null)!
             .Version.Should().Be("2.18.0");
-        PluginLoader.PickInstalledManifest(candidates, installedVersion: "  ")!
+        InstalledPluginFiles.PickInstalledManifest(candidates, installedVersion: "  ")!
             .Version.Should().Be("2.18.0");
     }
 
@@ -114,7 +114,7 @@ public sealed class PluginLoaderVersionSelectionTests
     {
         var candidates = new[] { ManifestAt("2.18.0"), ManifestAt("2.15.5") };
 
-        PluginLoader.PickInstalledManifest(candidates, installedVersion: "2.15.5")!
+        InstalledPluginFiles.PickInstalledManifest(candidates, installedVersion: "2.15.5")!
             .Version.Should().Be("2.15.5");
     }
 
@@ -123,16 +123,16 @@ public sealed class PluginLoaderVersionSelectionTests
     {
         var candidates = new[] { ManifestAt("2.15.5"), ManifestAt("2.18.0") };
 
-        PluginLoader.PickInstalledManifest(candidates, installedVersion: "2.17.0").Should().BeNull();
+        InstalledPluginFiles.PickInstalledManifest(candidates, installedVersion: "2.17.0").Should().BeNull();
     }
 
     [Fact]
     public void A_lone_candidate_is_no_excuse_to_ignore_a_disagreeing_grant()
     {
-        PluginLoader.PickInstalledManifest(new[] { ManifestAt("2.15.5") }, installedVersion: "2.18.0")
+        InstalledPluginFiles.PickInstalledManifest(new[] { ManifestAt("2.15.5") }, installedVersion: "2.18.0")
             .Should().BeNull();
 
-        PluginLoader.PickInstalledManifest(new[] { ManifestAt("2.15.5") }, installedVersion: null)!
+        InstalledPluginFiles.PickInstalledManifest(new[] { ManifestAt("2.15.5") }, installedVersion: null)!
             .Version.Should().Be("2.15.5");
     }
 
@@ -147,7 +147,7 @@ public sealed class PluginLoaderVersionSelectionTests
                 "/var/lib/reeve/plugins/repo/2.18.0", Version: "2.15.5"),
         };
 
-        PluginLoader.PickInstalledManifest(candidates, installedVersion: "2.15.5")!
+        InstalledPluginFiles.PickInstalledManifest(candidates, installedVersion: "2.15.5")!
             .DirectoryPath.Should().Be("/var/lib/reeve/plugins/repo/2.15.5");
     }
 
@@ -160,14 +160,14 @@ public sealed class PluginLoaderVersionSelectionTests
                 "/var/lib/reeve/plugins/matter-dev", Version: "2.15.5"),
         };
 
-        PluginLoader.PickInstalledManifest(candidates, installedVersion: "2.15.5")!
+        InstalledPluginFiles.PickInstalledManifest(candidates, installedVersion: "2.15.5")!
             .Version.Should().Be("2.15.5");
     }
 
     [Fact]
     public void No_candidates_yields_null_rather_than_throwing()
     {
-        PluginLoader.PickInstalledManifest(Array.Empty<InstalledPluginManifest>(), "2.15.5").Should().BeNull();
+        InstalledPluginFiles.PickInstalledManifest(Array.Empty<InstalledPluginManifest>(), "2.15.5").Should().BeNull();
     }
 
     private static InstalledPluginManifest InstallationOf(string parent, string version)
@@ -184,7 +184,7 @@ public sealed class PluginLoaderVersionSelectionTests
         var others = Enumerable.Range(0, 3).Select(_ => InstallationOf(Guid.NewGuid().ToString("D"), "1.0.1")).ToList();
         var candidates = recordedFirst ? others.Prepend(recordedCandidate) : others.Append(recordedCandidate);
 
-        PluginLoader.PickInstalledManifest(candidates, "1.0.1", recorded).Should().BeSameAs(recordedCandidate);
+        InstalledPluginFiles.PickInstalledManifest(candidates, "1.0.1", recorded).Should().BeSameAs(recordedCandidate);
     }
 
     [Fact]
@@ -193,7 +193,7 @@ public sealed class PluginLoaderVersionSelectionTests
         var first = InstallationOf(Guid.NewGuid().ToString("D"), "1.0.1");
         var second = InstallationOf(Guid.NewGuid().ToString("D"), "1.0.1");
 
-        PluginLoader.PickInstalledManifest([first, second], "1.0.1", null).Should().BeSameAs(first);
+        InstalledPluginFiles.PickInstalledManifest([first, second], "1.0.1", null).Should().BeSameAs(first);
     }
 
     [Fact]
@@ -202,7 +202,7 @@ public sealed class PluginLoaderVersionSelectionTests
         var first = InstallationOf(Guid.NewGuid().ToString("D"), "1.0.1");
         var second = InstallationOf(Guid.NewGuid().ToString("D"), "1.0.1");
 
-        PluginLoader.PickInstalledManifest([first, second], "1.0.1", Guid.NewGuid()).Should().BeSameAs(first);
+        InstalledPluginFiles.PickInstalledManifest([first, second], "1.0.1", Guid.NewGuid()).Should().BeSameAs(first);
     }
 
     [Fact]
@@ -212,8 +212,8 @@ public sealed class PluginLoaderVersionSelectionTests
         var recorded = Guid.NewGuid();
         var installed = InstallationOf(recorded.ToString("D"), "1.0.1");
 
-        PluginLoader.PickInstalledManifest([bundled, installed], "1.0.1", recorded).Should().BeSameAs(installed);
-        PluginLoader.PickInstalledManifest([installed, bundled], "1.0.1", null).Should().BeSameAs(installed);
-        PluginLoader.PickInstalledManifest([bundled], "1.0.1", recorded).Should().BeSameAs(bundled);
+        InstalledPluginFiles.PickInstalledManifest([bundled, installed], "1.0.1", recorded).Should().BeSameAs(installed);
+        InstalledPluginFiles.PickInstalledManifest([installed, bundled], "1.0.1", null).Should().BeSameAs(installed);
+        InstalledPluginFiles.PickInstalledManifest([bundled], "1.0.1", recorded).Should().BeSameAs(bundled);
     }
 }

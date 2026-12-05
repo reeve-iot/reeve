@@ -16,7 +16,7 @@ public sealed record TypeStateInput(
     bool HasFactory,
     string? FactoryVersion,
     IReadOnlyCollection<InstanceRecord> Instances,
-    BootOnlyParts? BootOnlyParts);
+    RegisteredParts? RegisteredParts);
 
 public sealed record TypeState(ReplicaTypeState State, string? Version);
 
@@ -50,8 +50,8 @@ public static class ReplicaTypeStateFunction
             return new(ReplicaTypeState.RegisteredAtNothingRunning, input.FactoryVersion);
         }
 
-        if (input.BootOnlyParts is { } parts
-            && parts.BehindOf(BootOnlyPartKinds.None, input.FactoryVersion) != BootOnlyPartKinds.None)
+        if (input.RegisteredParts is { } parts
+            && parts.BehindOf(PluginPartKinds.None, input.FactoryVersion) != PluginPartKinds.None)
         {
             return new(ReplicaTypeState.LoadedAtNeedsRestart, input.FactoryVersion);
         }

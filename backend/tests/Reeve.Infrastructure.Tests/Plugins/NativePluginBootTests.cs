@@ -241,7 +241,7 @@ public sealed class NativePluginBootTests : IDisposable
     }
 
     [Fact]
-    public async Task Boot_indexes_the_discovery_matchers_a_manifest_declares_without_recording_a_boot_only_kind()
+    public async Task Boot_indexes_the_discovery_matchers_a_manifest_declares_without_recording_a_registered_part()
     {
         Install("PluginWithDiscoveryMatcher", "discovery-matcher-fixture");
         await using var provider = Provider();
@@ -249,7 +249,7 @@ public sealed class NativePluginBootTests : IDisposable
         _ = provider.GetRequiredService<PluginRegistry>();
 
         provider.GetRequiredService<NativePluginBoot>().MatcherIndex.HasMatchersFor("discovery-matcher-fixture").Should().BeTrue();
-        provider.GetRequiredService<NativeBootLedger>().BootOnlyPartsOf("discovery-matcher-fixture").Should().BeNull();
+        provider.GetRequiredService<NativeBootLedger>().RegisteredPartsOf("discovery-matcher-fixture").Should().BeNull();
     }
 
     [Fact]

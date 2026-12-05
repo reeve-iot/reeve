@@ -12,7 +12,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 
-public sealed class PluginLoaderBuildSelectionTests : IDisposable
+public sealed class InstalledPluginFilesBuildSelectionTests : IDisposable
 {
     private const string Hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     private const string TypeId = "future";
@@ -60,11 +60,11 @@ public sealed class PluginLoaderBuildSelectionTests : IDisposable
         return dir;
     }
 
-    private PluginLoader Loader(bool requireSignature = false)
+    private InstalledPluginFiles Loader(bool requireSignature = false)
     {
         var services = new ServiceCollection().BuildServiceProvider();
-        return new PluginLoader(
-            NullLogger<PluginLoader>.Instance, services.GetRequiredService<IServiceScopeFactory>(),
+        return new InstalledPluginFiles(
+            NullLogger<InstalledPluginFiles>.Instance, services.GetRequiredService<IServiceScopeFactory>(),
             Options.Create(new PluginsOptions { PluginsDirectory = _root, RequireSignature = requireSignature }),
             HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(services.GetRequiredService<IServiceScopeFactory>()));
     }
@@ -81,7 +81,7 @@ public sealed class PluginLoaderBuildSelectionTests : IDisposable
         NotAssembly(dll);
 
         var result = Loader(requireSignature).VerifyAssemblySignature(
-            dll, new Dictionary<string, PluginLoader.DllSigningInfo>(), installedOwner, out var rejected);
+            dll, new Dictionary<string, InstalledPluginFiles.DllSigningInfo>(), installedOwner, out var rejected);
 
         result.Should().Be(allowed);
         rejected.Should().Be(reason);
@@ -102,7 +102,7 @@ public sealed class PluginLoaderBuildSelectionTests : IDisposable
             Build = PluginBuildsReader.Read(release).Builds.Single(build => build.FrameworkMajor == framework),
         };
 
-        PluginLoader.SignatureOfSelectedBuild(release, selected).Should().Be(expected);
+        InstalledPluginFiles.SignatureOfSelectedBuild(release, selected).Should().Be(expected);
     }
 
     [Fact]
@@ -114,7 +114,7 @@ public sealed class PluginLoaderBuildSelectionTests : IDisposable
             Build = new PluginBuildDeclaration("net11.0", Hash, "from-disk", new CompatibilityRange(null, null)),
         };
 
-        PluginLoader.SignatureOfSelectedBuild(release, selected).Should().BeNull();
+        InstalledPluginFiles.SignatureOfSelectedBuild(release, selected).Should().BeNull();
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public sealed class PluginLoaderBuildSelectionTests : IDisposable
     {
         var release = $$"""{"dllAssetName":"P.dll","sha256":"{{Hash}}","signature":"flat-sig"}""";
 
-        PluginLoader.SignatureOfSelectedBuild(release, new PluginEntry.Resolved("/p/P.dll")).Should().Be("flat-sig");
+        InstalledPluginFiles.SignatureOfSelectedBuild(release, new PluginEntry.Resolved("/p/P.dll")).Should().Be("flat-sig");
     }
 
     [Fact]

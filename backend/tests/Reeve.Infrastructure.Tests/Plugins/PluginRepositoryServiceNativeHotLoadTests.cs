@@ -703,7 +703,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
                 Reeve.Infrastructure.Plugins.Repairs.AlertSubscriberReplacementResult.Failed, "`Notify` could not be built: boom"),
         };
         var ledger = new Rt.NativeBootLedger();
-        ledger.RecordPartsLoaded("com.example.native", Rt.BootOnlyPartKinds.AlertSubscribers, "1.0.0");
+        ledger.RecordPartsLoaded("com.example.native", Rt.PluginPartKinds.AlertSubscribers, "1.0.0");
         IReadOnlyList<PluginAlertSubscriberType> subscribers =
             [new PluginAlertSubscriberType(typeof(object), "com.example.native", PluginManifestPermissions.Empty)];
         var registration = new NativeRegisterOutcome(true, "com.example.native", null)
@@ -806,7 +806,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var booted = TestBlockFactory.Int(SwapBlock, "Count");
         registry.ReplaceOwnedBlocks("com.example.native", [booted]);
         var ledger = new Rt.NativeBootLedger();
-        ledger.RecordPartsLoaded("com.example.native", Rt.BootOnlyPartKinds.WorkflowBlocks, "1.0.0");
+        ledger.RecordPartsLoaded("com.example.native", Rt.PluginPartKinds.WorkflowBlocks, "1.0.0");
         var swap = new NativeBlockSwap(
             "com.example.native", Target, [incoming], registry, ledger,
             Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), NullLogger.Instance);

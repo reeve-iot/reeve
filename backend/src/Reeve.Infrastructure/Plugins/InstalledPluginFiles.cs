@@ -11,8 +11,8 @@ using AppAuditEntry = Reeve.Application.Auditing.AuditEntry;
 
 namespace Reeve.Infrastructure.Plugins;
 
-public sealed class PluginLoader(
-    ILogger<PluginLoader> logger,
+public sealed class InstalledPluginFiles(
+    ILogger<InstalledPluginFiles> logger,
     IServiceScopeFactory scopeFactory,
     IOptions<PluginsOptions> pluginsOptions,
     IHostRuntimeVersion hostRuntime,

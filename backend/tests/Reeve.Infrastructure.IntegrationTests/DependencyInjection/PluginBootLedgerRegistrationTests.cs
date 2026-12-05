@@ -21,7 +21,7 @@ public sealed class PluginBootLedgerRegistrationTests
         await using var provider = BuildProvider();
 
         LedgerOf(provider.GetRequiredService<INativePluginTypeRegistrar>()).Should().NotBeNull(
-            "a null ledger makes every hot install report that no boot-only parts are pending");
+            "a null ledger makes every hot install record no registered parts");
     }
 
     private static object? LedgerOf(INativePluginTypeRegistrar registrar) =>

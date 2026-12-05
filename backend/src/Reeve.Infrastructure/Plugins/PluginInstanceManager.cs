@@ -1033,7 +1033,7 @@ public sealed partial class PluginInstanceManager(
         Reeve.Application.Versioning.IHostRuntimeVersion host, Guid? installationId = null, string? refusalRoot = null)
     {
         var candidates = new List<InstalledPluginManifest>();
-        foreach (var pluginsPath in PluginLoader.ExistingRoots(pluginRoots))
+        foreach (var pluginsPath in InstalledPluginFiles.ExistingRoots(pluginRoots))
         {
             foreach (var manifest in InstalledPluginManifest.ScanInstallRoot(pluginsPath, invalidManifestPath => logger.LogWarning(
                 "Ignoring malformed plugin manifest at '{Path}' while resolving '{PluginTypeId}'.",

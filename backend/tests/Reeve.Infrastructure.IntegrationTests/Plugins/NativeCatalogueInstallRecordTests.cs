@@ -53,12 +53,12 @@ public sealed class NativeCatalogueInstallRecordTests : IDisposable
             .UseTimescaleDb())
         .BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
 
-    private (PluginLoader Loader, NativePluginCatalogue Catalogue) Over(PluginsOptions options)
+    private (InstalledPluginFiles Loader, NativePluginCatalogue Catalogue) Over(PluginsOptions options)
     {
         var scopes = Scopes();
-        var loader = new PluginLoader(
-            NullLogger<PluginLoader>.Instance, scopes, Options.Create(options), HostRuntimeVersion.Current, new DatabaseTrustedKeysSource(scopes));
-        return (loader, new NativePluginCatalogue(loader, NullLogger<PluginLoader>.Instance, HostRuntimeVersion.Current, options));
+        var loader = new InstalledPluginFiles(
+            NullLogger<InstalledPluginFiles>.Instance, scopes, Options.Create(options), HostRuntimeVersion.Current, new DatabaseTrustedKeysSource(scopes));
+        return (loader, new NativePluginCatalogue(loader, NullLogger<InstalledPluginFiles>.Instance, HostRuntimeVersion.Current, options));
     }
 
     private NativeCatalogueScan Scan(PluginsOptions options)

@@ -60,7 +60,7 @@ public sealed class PluginRuntimeRecordsTests
     }
 
     [Fact]
-    public void Read_combines_the_registry_version_the_instance_records_and_boot_only_parts()
+    public void Read_combines_the_registry_version_the_instance_records_and_registered_parts()
     {
         var records = NewRecords();
         records.MarkBootFinished();
@@ -69,26 +69,26 @@ public sealed class PluginRuntimeRecordsTests
 
         records.Read(Type).Should().Match<TypeRuntimeState>(s => s.State == ReplicaTypeState.LoadedAt && s.Version == "2.0.0");
 
-        _ledger.RecordPartsLoaded(Type, BootOnlyPartKinds.Triggers, "1.9.0");
+        _ledger.RecordPartsLoaded(Type, PluginPartKinds.Triggers, "1.9.0");
 
         records.Read(Type).Should().Match<TypeRuntimeState>(
             s => s.State == ReplicaTypeState.LoadedAtNeedsRestart && s.Version == "2.0.0");
     }
 
     [Fact]
-    public void Boot_only_parts_recorded_at_the_registered_version_after_boot_clear_the_restart()
+    public void Registered_parts_recorded_at_the_registered_version_after_boot_clear_the_restart()
     {
         var records = NewRecords();
         records.MarkBootFinished();
         _registry.TryRegister(Factory(Type), PluginFactoryOrigin.HotNativeInstall, "2.0.0");
         records.SetFinal(Guid.NewGuid(), Type, "2.0.0", InstanceStatus.Running);
-        _ledger.RecordPartsLoaded(Type, BootOnlyPartKinds.WorkflowBlocks | BootOnlyPartKinds.AlertSubscribers, "1.9.0");
+        _ledger.RecordPartsLoaded(Type, PluginPartKinds.WorkflowBlocks | PluginPartKinds.AlertSubscribers, "1.9.0");
 
-        _ledger.RecordPartsLoaded(Type, BootOnlyPartKinds.WorkflowBlocks, "2.0.0");
+        _ledger.RecordPartsLoaded(Type, PluginPartKinds.WorkflowBlocks, "2.0.0");
 
         records.Read(Type).State.Should().Be(ReplicaTypeState.LoadedAtNeedsRestart);
 
-        _ledger.RecordPartsLoaded(Type, BootOnlyPartKinds.AlertSubscribers, "2.0.0");
+        _ledger.RecordPartsLoaded(Type, PluginPartKinds.AlertSubscribers, "2.0.0");
 
         records.Read(Type).Should().Match<TypeRuntimeState>(s => s.State == ReplicaTypeState.LoadedAt && s.Version == "2.0.0");
     }

@@ -19,7 +19,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 
-public sealed class PluginLoaderSigningSourceTests : IDisposable
+public sealed class InstalledPluginFilesSigningSourceTests : IDisposable
 {
     private static readonly SignatureAlgorithm Ed25519 = SignatureAlgorithm.Ed25519;
     private static readonly TrustedKeysConfig NoTrust = TrustedKeysConfig.Empty;
@@ -65,17 +65,17 @@ public sealed class PluginLoaderSigningSourceTests : IDisposable
         return repository;
     }
 
-    private static PluginLoader Loader() => new(
-        NullLogger<PluginLoader>.Instance, Substitute.For<IServiceScopeFactory>(),
+    private static InstalledPluginFiles Loader() => new(
+        NullLogger<InstalledPluginFiles>.Instance, Substitute.For<IServiceScopeFactory>(),
         Options.Create(new PluginsOptions { RequireSignature = true }),
         HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(Substitute.For<IServiceScopeFactory>()));
 
-    private static Dictionary<string, PluginLoader.DllSigningInfo> Map(string dll, PluginLoader.DllSigningInfo? info) =>
+    private static Dictionary<string, InstalledPluginFiles.DllSigningInfo> Map(string dll, InstalledPluginFiles.DllSigningInfo? info) =>
         info is null ? [] : new() { [Path.GetFullPath(dll)] = info };
 
     private static PluginEntry.Resolved Entry(string dll) => new(dll);
 
-    private sealed class WarningLog : ILogger<PluginLoader>
+    private sealed class WarningLog : ILogger<InstalledPluginFiles>
     {
         public List<string> Warnings { get; } = [];
 
@@ -103,7 +103,7 @@ public sealed class PluginLoaderSigningSourceTests : IDisposable
         var source = Substitute.For<ITrustedKeysSource>();
         source.ReadAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException<TrustedKeysConfig>(new TrustedKeysNotReadException()));
         var log = new WarningLog();
-        var loader = new PluginLoader(
+        var loader = new InstalledPluginFiles(
             log, scopes, Options.Create(new PluginsOptions { RequireSignature = true }), HostRuntimeVersion.Current, trustedKeysSource: source);
 
         loader.LoadSigningInfo(_dir).Should().BeEmpty();
@@ -117,7 +117,7 @@ public sealed class PluginLoaderSigningSourceTests : IDisposable
         var dll = Dll();
         var installation = Installed(Flat(SignatureOf(dll)), PublicKey);
 
-        var info = PluginLoader.SigningInfoOf(installation, installation.ArtifactManifestJson, null, NoTrust, Entry(dll));
+        var info = InstalledPluginFiles.SigningInfoOf(installation, installation.ArtifactManifestJson, null, NoTrust, Entry(dll));
 
         Loader().VerifyAssemblySignature(dll, Map(dll, info), "acme", out var rejected).Should().BeTrue();
         rejected.Should().BeNull();
@@ -131,7 +131,7 @@ public sealed class PluginLoaderSigningSourceTests : IDisposable
         var installation = Installed(Flat(SignatureOf(dll)), PublicKey);
         File.WriteAllText(dll, "replaced-after-install");
 
-        var info = PluginLoader.SigningInfoOf(installation, installation.ArtifactManifestJson, null, NoTrust, Entry(dll));
+        var info = InstalledPluginFiles.SigningInfoOf(installation, installation.ArtifactManifestJson, null, NoTrust, Entry(dll));
 
         Loader().VerifyAssemblySignature(dll, Map(dll, info), "acme", out var rejected).Should().BeFalse();
         rejected.Should().NotBe(PluginSignatureVerifier.SigningInfoMissing);
@@ -143,7 +143,7 @@ public sealed class PluginLoaderSigningSourceTests : IDisposable
         var dll = Dll();
         var installation = Installed(Flat(SignatureOf(dll)), PublicKey);
 
-        var info = PluginLoader.SigningInfoOf(
+        var info = InstalledPluginFiles.SigningInfoOf(
             installation, installation.ArtifactManifestJson, null, new TrustedKeysConfig([], [PublicKey]), Entry(dll));
 
         Loader().VerifyAssemblySignature(dll, Map(dll, info), "acme", out _).Should().BeFalse();
@@ -156,7 +156,7 @@ public sealed class PluginLoaderSigningSourceTests : IDisposable
         var installation = Installed(Flat(SignatureOf(dll)), PublicKey);
         var otherKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
 
-        var info = PluginLoader.SigningInfoOf(
+        var info = InstalledPluginFiles.SigningInfoOf(
             installation, installation.ArtifactManifestJson, Repository(otherKey), NoTrust, Entry(dll));
 
         info!.Candidates.Select(c => c.PublicKeyEd25519).Should().Equal(otherKey);
@@ -168,9 +168,9 @@ public sealed class PluginLoaderSigningSourceTests : IDisposable
         var dll = Dll();
         var installation = Installed(null, PublicKey);
 
-        PluginLoader.SigningInfoOf(installation, installation.ArtifactManifestJson, null, NoTrust, Entry(dll))
+        InstalledPluginFiles.SigningInfoOf(installation, installation.ArtifactManifestJson, null, NoTrust, Entry(dll))
             .Should().BeNull();
-        PluginLoader.SigningInfoOf(installation, Flat("from-the-fallback-release"), null, NoTrust, Entry(dll))!
+        InstalledPluginFiles.SigningInfoOf(installation, Flat("from-the-fallback-release"), null, NoTrust, Entry(dll))!
             .ManifestSignature.Should().Be("from-the-fallback-release");
     }
 }

@@ -148,7 +148,7 @@ internal sealed class PluginPreflightValidator(
 
         if (factoryTypes.Count == 0)
         {
-            return ExportsBootOnlyParts(mlc, candidate)
+            return ExportsParts(mlc, candidate)
                 ? CheckMinBackendVersion(manifest, hostVersion)
                 : new PreflightValidationResult.Failure(
                     new PreflightValidationFailure(
@@ -240,16 +240,16 @@ internal sealed class PluginPreflightValidator(
         return missing.ToList();
     }
 
-    private static readonly Type[] BootOnlyPartInterfaces =
+    private static readonly Type[] PartInterfaces =
     [
         typeof(IWorkflowBlockRegistration),
         typeof(ITriggerPluginRegistration),
         typeof(ISystemAlertSubscriber),
     ];
 
-    private static bool ExportsBootOnlyParts(System.Reflection.MetadataLoadContext mlc, Assembly candidate)
+    private static bool ExportsParts(System.Reflection.MetadataLoadContext mlc, Assembly candidate)
     {
-        var parts = BootOnlyPartInterfaces
+        var parts = PartInterfaces
             .Select(part => ResolveTypeFromMlc(mlc, part))
             .OfType<Type>()
             .ToList();

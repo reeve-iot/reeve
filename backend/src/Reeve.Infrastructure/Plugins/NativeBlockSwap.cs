@@ -90,7 +90,7 @@ public sealed class NativeBlockSwap
             return null;
         }
 
-        _ledger.RecordPartsLoaded(PluginTypeId, BootOnlyPartKinds.WorkflowBlocks, Version);
+        _ledger.RecordPartsLoaded(PluginTypeId, PluginPartKinds.WorkflowBlocks, Version);
         return Record(BlockSwapOutcome.Live(Version, (replaced?.Refused ?? Enumerable.Empty<string>()).Concat(_refused).ToArray()));
     }
 
@@ -104,7 +104,7 @@ public sealed class NativeBlockSwap
             return false;
         }
 
-        _ledger.RecordPartsUnloaded(PluginTypeId, BootOnlyPartKinds.WorkflowBlocks);
+        _ledger.RecordPartsUnloaded(PluginTypeId, PluginPartKinds.WorkflowBlocks);
         return true;
     }
 

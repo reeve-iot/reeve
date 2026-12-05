@@ -760,7 +760,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
         var booted = TestBlockFactory.Int(DoorBlock, "Count");
         blocks.ReplaceOwnedBlocks(PluginTypeId, [booted]);
         var ledger = new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger();
-        ledger.RecordPartsLoaded(PluginTypeId, Reeve.Infrastructure.Plugins.Runtime.BootOnlyPartKinds.WorkflowBlocks, OldVersion);
+        ledger.RecordPartsLoaded(PluginTypeId, Reeve.Infrastructure.Plugins.Runtime.PluginPartKinds.WorkflowBlocks, OldVersion);
         var swap = new NativeBlockSwap(
             PluginTypeId, NewVersion, [incoming], blocks, ledger,
             Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), NullLogger.Instance);

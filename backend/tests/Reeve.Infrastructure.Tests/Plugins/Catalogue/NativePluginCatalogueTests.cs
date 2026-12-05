@@ -23,7 +23,7 @@ public sealed class NativePluginCatalogueTests : IDisposable
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), "catalogue-" + Guid.NewGuid().ToString("N"));
     private readonly string _installRoot = Path.Combine(Path.GetTempPath(), "catalogue-install-" + Guid.NewGuid().ToString("N"));
-    private readonly LevelLog<PluginLoader> _log = new();
+    private readonly LevelLog<InstalledPluginFiles> _log = new();
 
     public NativePluginCatalogueTests()
     {
@@ -43,7 +43,7 @@ public sealed class NativePluginCatalogueTests : IDisposable
         options ??= new PluginsOptions { PluginsDirectory = _root };
         scopes ??= EmptyInstallRecords.Scopes();
         host ??= HostRuntimeVersion.Current;
-        var loader = new PluginLoader(
+        var loader = new InstalledPluginFiles(
             _log, scopes, Options.Create(options),
             host, new DatabaseTrustedKeysSource(scopes));
         return new NativePluginCatalogue(loader, _log, host, options);
