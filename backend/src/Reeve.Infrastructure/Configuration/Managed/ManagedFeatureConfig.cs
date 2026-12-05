@@ -16,6 +16,7 @@ internal sealed class ManagedFeatureConfig<TSection, TConfig>(
     string feature,
     ManagedFeatureBinding<TSection, TConfig> binding,
     Action<TConfig> changed,
+    Action? applied,
     IConfiguration configuration,
     ManagedDirectoryState directory,
     ManagedSecretBindings secrets,
@@ -86,6 +87,7 @@ internal sealed class ManagedFeatureConfig<TSection, TConfig>(
             current = outcome.Config;
             appliedFingerprint = outcome.Fingerprint;
             started = true;
+            applied?.Invoke();
         }
     }
 
@@ -147,6 +149,7 @@ internal sealed class ManagedFeatureConfig<TSection, TConfig>(
 
             current = outcome.Config;
             appliedFingerprint = outcome.Fingerprint;
+            applied?.Invoke();
         }
 
         CancelRetry();

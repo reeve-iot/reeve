@@ -150,7 +150,7 @@ internal sealed class WasmHotInstallHarness : IDisposable
             Substitute.For<ICompatibilityEnforcer>(),
             instanceRows: new TablePluginInstanceRowStore(scopeFactory),
             TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), generationGuard: PermissivePluginGenerationGuard.Instance, runtimeRecords: runtimeRecords,
-            assemblyPaths: new InstalledAssemblyPaths(pluginsOptions, scopeFactory, Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance));
+            assemblyPaths: new InstalledAssemblyPaths(pluginsOptions, scopeFactory, Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance), pooledTypes: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(), assemblyHashes: new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance));
 
 
         var registrar = new WasmRegistrar(
@@ -200,12 +200,7 @@ internal sealed class WasmHotInstallHarness : IDisposable
             hostPolicy,
             hotInstaller,
             Substitute.For<INativePluginTypeRegistrar>(),
-            new PluginLoader(
-                Microsoft.Extensions.Logging.Abstractions.NullLogger<PluginLoader>.Instance,
-                Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
-                Microsoft.Extensions.Options.Options.Create(new PluginsOptions()),
-                Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Plugins.OAuth.PluginOAuthOptions()), TestTypeRegistry.Create(),
-                hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>())),
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator>(),
             Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>(),

@@ -30,6 +30,7 @@ public sealed class WasmBootPinTests : IDisposable
         bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
     private readonly IWasmRegistrar _registrar = Substitute.For<IWasmRegistrar>();
     private readonly List<(string Directory, string? Version)> _registered = [];
+    private readonly List<string> _registeredParents = [];
     private readonly PluginRuntimeRecords _records;
 
     public WasmBootPinTests()
@@ -48,6 +49,7 @@ public sealed class WasmBootPinTests : IDisposable
             {
                 var manifest = call.Arg<InstalledPluginManifest>();
                 _registered.Add((Path.GetFileName(manifest.DirectoryPath), call.ArgAt<string?>(1)));
+                _registeredParents.Add(Path.GetFileName(Path.GetDirectoryName(manifest.DirectoryPath)!));
                 return Task.FromResult(new WasmRegisterOutcome(true, WasmPluginKind.HttpEndpoint, manifest.PluginTypeId, null));
             });
     }
@@ -126,9 +128,28 @@ public sealed class WasmBootPinTests : IDisposable
         _records.Occurrences.ForType(TypeId).Should().NotBeEmpty();
     }
 
-    private void Install(string pluginTypeId, string version)
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Boot_registers_the_directory_of_the_recorded_installation_when_another_installation_holds_the_same_version(bool recordedCreatedFirst)
     {
-        var dir = Path.Combine(_root, RepositoryId.ToString("D") + "-" + pluginTypeId, version);
+        var recorded = Guid.NewGuid();
+        if (recordedCreatedFirst)
+            Install(TypeId, "1.0.0", recorded.ToString("D"));
+        foreach (var _ in Enumerable.Range(0, 8))
+            Install(TypeId, "1.0.0", Guid.NewGuid().ToString("D"));
+        if (!recordedCreatedFirst)
+            Install(TypeId, "1.0.0", recorded.ToString("D"));
+
+        await Activator(EmptyInstallRecords.Scopes(TypeId, "1.0.0", recorded)).ActivateAsync(CancellationToken.None);
+
+        _registered.Should().Equal(("1.0.0", (string?)"1.0.0"));
+        _registeredParents.Should().Equal(recorded.ToString("D"));
+    }
+
+    private void Install(string pluginTypeId, string version, string? installation = null)
+    {
+        var dir = Path.Combine(_root, installation ?? RepositoryId.ToString("D") + "-" + pluginTypeId, version);
         Directory.CreateDirectory(dir);
         File.WriteAllText(Path.Combine(dir, InstalledPluginManifest.FileName), $$"""
             {

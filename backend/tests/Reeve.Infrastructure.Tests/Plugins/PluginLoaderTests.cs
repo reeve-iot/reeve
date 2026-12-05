@@ -56,11 +56,25 @@ public sealed class PluginLoaderTests
         factories.Should().BeEmpty();
     }
 
+    private static void WriteManifest(string directory, string pluginTypeId, string dllName)
+    {
+        File.WriteAllText(Path.Combine(directory, "reeve-plugin.json"), $$"""
+            {
+              "pluginTypeId": "{{pluginTypeId}}",
+              "version": "1.0.0",
+              "displayName": "{{pluginTypeId}}",
+              "dllAssetName": "{{dllName}}",
+              "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+            """);
+    }
+
     [Fact]
     public void Load_skips_unloadable_dll_and_logs_warning()
     {
         var tempDir = CreateTempDir();
         File.WriteAllBytes(Path.Combine(tempDir, "Reeve.Plugins.Corrupt.dll"), [0x00, 0x01, 0x02, 0x03]);
+        WriteManifest(tempDir, "corrupt", "Reeve.Plugins.Corrupt.dll");
 
         var (factories, _, _, _, _, _) = _loader.Load(tempDir);
 
@@ -94,6 +108,7 @@ public sealed class PluginLoaderTests
         var src = Path.Combine(tempDir, "PluginWithDuplicateId.dll");
         var dst = Path.Combine(tempDir, "Reeve.Plugins.DuplicateId.dll");
         if (File.Exists(src)) File.Move(src, dst);
+        WriteManifest(tempDir, "duplicate-id", "Reeve.Plugins.DuplicateId.dll");
 
         var (factories, _, _, _, _, _) = _loader.Load(tempDir);
 
@@ -123,6 +138,7 @@ public sealed class PluginLoaderTests
         var src = Path.Combine(tempDir, "PluginWithTrigger.dll");
         var dst = Path.Combine(tempDir, "Reeve.Plugins.TriggerFixture.dll");
         File.Move(src, dst);
+        WriteManifest(tempDir, "Reeve.Plugins.TriggerFixture", "Reeve.Plugins.TriggerFixture.dll");
 
         var (_, _, _, _, triggerRegistrations, _) = _loader.Load(tempDir);
 
@@ -154,6 +170,7 @@ public sealed class PluginLoaderTests
         var src = Path.Combine(tempDir, "PluginWithTrigger.dll");
         var dst = Path.Combine(tempDir, "Reeve.Plugins.TriggerFixture.dll");
         File.Move(src, dst);
+        WriteManifest(tempDir, "Reeve.Plugins.TriggerFixture", "Reeve.Plugins.TriggerFixture.dll");
 
         var (factories, _, _, _, _, instanceless) = _loader.Load(tempDir);
 
@@ -189,6 +206,7 @@ public sealed class PluginLoaderTests
         var src = Path.Combine(tempDir, "PluginWithInvalidManifest.dll");
         var dst = Path.Combine(tempDir, "Reeve.Plugins.InvalidManifest.dll");
         if (File.Exists(src)) File.Move(src, dst);
+        WriteManifest(tempDir, "invalid-manifest", "Reeve.Plugins.InvalidManifest.dll");
 
         var (scopeFactory, _) = SetupAuditCapture();
         var loader = new PluginLoader(_logger, scopeFactory, DefaultOptions, DefaultOAuthOptions, TestTypeRegistry.Create(), hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(scopeFactory));
@@ -229,6 +247,7 @@ public sealed class PluginLoaderTests
         var src = Path.Combine(tempDir, "PluginWithInvalidManifest.dll");
         var dst = Path.Combine(tempDir, "Reeve.Plugins.InvalidManifest.dll");
         if (File.Exists(src)) File.Move(src, dst);
+        WriteManifest(tempDir, "invalid-manifest", "Reeve.Plugins.InvalidManifest.dll");
 
         var (factories, _, _, _, _, _) = loader.Load(tempDir);
 
@@ -495,7 +514,7 @@ public sealed class PluginLoaderTests
     }
 
     [Fact]
-    public void Load_falls_back_to_naming_convention_when_manifest_is_corrupt()
+    public void Load_does_not_load_a_directory_beside_a_corrupt_manifest()
     {
         if (!Directory.Exists(FixtureOutputDir("PluginWithDuplicateId"))) return;
 
@@ -505,8 +524,7 @@ public sealed class PluginLoaderTests
 
         var (factories, _, _, _, _, _) = _loader.Load(tempDir);
 
-        factories.Should().ContainKey("duplicate-id",
-            "a corrupt manifest must not prevent the naming convention glob from loading the directory");
+        factories.Should().BeEmpty("a directory beside an unreadable manifest is not loaded");
     }
 
     [Fact]

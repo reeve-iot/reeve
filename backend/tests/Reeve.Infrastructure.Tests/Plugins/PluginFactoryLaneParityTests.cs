@@ -78,9 +78,9 @@ public sealed class PluginFactoryLaneParityTests : IDisposable
     }
 
     [Fact]
-    public void All_three_lanes_agree_on_an_assembly_that_declares_factories_without_a_registration()
+    public void Both_loader_lanes_agree_on_an_assembly_that_declares_factories_without_a_registration()
     {
-        var (dir, dllPath) = StageBareFactoryAssembly();
+        var (dir, _) = StageBareFactoryAssembly();
         WriteManifest(dir, BareFactoryTypeId, BareFactoryDll);
 
         var (factories, _, _, _, _, _) = NewLoader(new RecordingLogger()).Load(dir);
@@ -90,11 +90,8 @@ public sealed class PluginFactoryLaneParityTests : IDisposable
             .LoadInstalledNativeFactory(InstalledPluginManifest.TryRead(dir)!);
         var hotInstallTypeIds = hotInstall.Factory is null ? [] : new List<string> { hotInstall.Factory.PluginTypeId };
 
-        var hotStart = InvokeHotStartLane(dllPath, BareFactoryTypeId);
-        var hotStartTypeIds = hotStart is null ? [] : new List<string> { hotStart.PluginTypeId };
-
-        bootLaneTypeIds.Should().Equal(hotInstallTypeIds).And.Equal(hotStartTypeIds,
-            "the three lanes read the same DLL and must not disagree about which plugin types it exports");
+        bootLaneTypeIds.Should().Equal(hotInstallTypeIds,
+            "the two lanes read the same DLL and must not disagree about which plugin types it exports");
         bootLaneTypeIds.Should().BeEmpty(
             "a factory reaches the host only through an IPluginRegistration, and this assembly declares none");
     }
@@ -103,6 +100,7 @@ public sealed class PluginFactoryLaneParityTests : IDisposable
     public void Refusing_such_an_assembly_names_the_factory_types_and_the_fix()
     {
         var (dir, _) = StageBareFactoryAssembly();
+        WriteManifest(dir, BareFactoryTypeId, BareFactoryDll);
         var logger = new RecordingLogger();
 
         NewLoader(logger).Load(dir);
@@ -142,6 +140,7 @@ public sealed class PluginFactoryLaneParityTests : IDisposable
     public void An_assembly_with_a_registration_still_loads_normally()
     {
         var dir = StageFixtureAssembly("PluginWithDuplicateId", "Reeve.Plugins.DuplicateId.dll");
+        WriteManifest(dir, "duplicate-id", "Reeve.Plugins.DuplicateId.dll");
 
         var (factories, _, _, _, _, _) = NewLoader(new RecordingLogger()).Load(dir);
 
@@ -152,6 +151,7 @@ public sealed class PluginFactoryLaneParityTests : IDisposable
     public void An_assembly_whose_candidates_all_fail_validation_reports_that_it_contributes_no_type()
     {
         var dir = StageFixtureAssembly("PluginWithInvalidManifest", "Reeve.Plugins.InvalidManifest.dll");
+        WriteManifest(dir, "invalid-manifest", "Reeve.Plugins.InvalidManifest.dll");
         var logger = new RecordingLogger();
 
         NewLoader(logger).Load(dir);
@@ -226,18 +226,6 @@ public sealed class PluginFactoryLaneParityTests : IDisposable
             }
             """);
 
-    private static IPluginFactory? InvokeHotStartLane(string assemblyPath, string pluginTypeId)
-    {
-        var manager = CreateMinimalManager();
-        var method = typeof(PluginInstanceManager).GetMethod(
-            "LoadFactoryFromAssemblyInContext",
-            BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-        method.Should().NotBeNull("the hot-start lane's factory loader must still exist under this name");
-
-        var context = new PluginLoadContext(assemblyPath);
-        return (IPluginFactory?)method!.Invoke(manager, [assemblyPath, context, pluginTypeId]);
-    }
-
     private static PluginInstanceManager CreateMinimalManager()
     {
         var services = new ServiceCollection();
@@ -264,7 +252,7 @@ public sealed class PluginFactoryLaneParityTests : IDisposable
             timeProvider: TimeProvider.System,
             eligibility: new Reeve.Infrastructure.Cluster.ReplicaEligibility(),
             generationGuard: PermissivePluginGenerationGuard.Instance, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            assemblyPaths: new InstalledAssemblyPaths(DefaultOptions, scopeFactory, Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance));
+            assemblyPaths: new InstalledAssemblyPaths(DefaultOptions, scopeFactory, Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance), pooledTypes: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(), assemblyHashes: new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance));
     }
 
     private sealed class AllowAllCompatibilityEnforcer : Reeve.Application.Versioning.ICompatibilityEnforcer

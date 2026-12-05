@@ -57,5 +57,6 @@
     <Compile Include="..\Shared\PerformanceFactAttribute.cs" Link="Shared\PerformanceFactAttribute.cs" />
     <Compile Include="..\Shared\SeededWorkflow.cs" Link="Shared\SeededWorkflow.cs" />
     <Compile Include="..\Shared\TestOwnedContext.cs" Link="Shared\TestOwnedContext.cs" />
+    <Compile Include="..\Shared\Pools\DeclaredManifests.cs" Link="Shared\Pools\DeclaredManifests.cs" />
   </ItemGroup>
 </Project>

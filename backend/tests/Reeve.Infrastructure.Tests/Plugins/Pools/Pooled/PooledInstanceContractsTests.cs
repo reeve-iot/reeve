@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.PluginHost.Protocol.Plugins.Declarations;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
@@ -287,21 +288,13 @@ public sealed class PooledInstanceContractsTests
     {
         await using var rig = await PooledRig.StartAsync();
         var operatorBound = TimeSpan.FromSeconds(45);
-        var store = Substitute.For<IPluginTypeDescriptorStore>();
-        store.FindAsync(PoolIds.Default, PooledRig.FixtureTypeId, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(rig.Descriptor);
-        var types = new PooledPluginTypes(
-            store,
+        var factory = PooledFactories.FactoriesOver(
             rig.Replicas,
             new PoolCalls(() => rig.Replicas),
             rig.Bindings,
             rig.Time,
-            Options.Create(new PluginPoolsOptions()),
-            PooledEgressParts.WithoutGates,
-            NullLoggerFactory.Instance,
-            Options.Create(new PluginsOptions { Diagnostics = new PluginDiagnosticsOptions { CollectTimeoutSeconds = (int)operatorBound.TotalSeconds } }),
-            PooledTestBudgets.Defaults,
-            rig.Handles);
-        var factory = await types.ResolveAsync(PooledRig.FixtureTypeId, PoolFixtureAssemblies.PathOf("PluginForPool"), CancellationToken.None).GuardedAsync("the type to resolve");
+            new PluginsOptions { Diagnostics = new PluginDiagnosticsOptions { CollectTimeoutSeconds = (int)operatorBound.TotalSeconds } })
+            .Create(PooledRig.FixtureTypeId, null, PoolFixtureAssemblies.PathOf("PluginForPool"), PluginDeclarations.Of(rig.Descriptor));
         var plugin = (PooledPlugin)factory.Create(Guid.NewGuid(), new Dictionary<string, string>(), PoolHostFakes.Create().Host);
         await plugin.StartAsync(CancellationToken.None).GuardedAsync("the instance to start");
 

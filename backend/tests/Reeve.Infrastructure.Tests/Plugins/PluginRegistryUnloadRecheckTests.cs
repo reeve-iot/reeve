@@ -1,22 +1,16 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using AwesomeAssertions;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using NSubstitute;
-using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Discovery.Matchers;
-using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.PluginAbstractions;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 
-public sealed class PluginBootContextReleaseTests : IDisposable
+public sealed class PluginRegistryUnloadRecheckTests : IDisposable
 {
     private const string FixtureProject = "PluginWithJsonState";
     private const string FixtureTypeId = "lazy-dependency";
@@ -34,49 +28,7 @@ public sealed class PluginBootContextReleaseTests : IDisposable
     }
 
     [Fact]
-    public void A_boot_loaded_plugin_is_collectible_once_a_hot_install_replaces_it()
-    {
-        using var provider = BootProvider(out var contextName);
-        var registry = provider.GetRequiredService<PluginRegistry>();
-        provider.GetRequiredService<PluginLoadResult>();
-        var bootAssembly = BootAssembly(contextName);
-        IsServed(registry).Should().BeTrue("the plugin was loaded at boot");
-
-        registry.TryRegister(ReplacementFactory(), PluginFactoryOrigin.HotNativeInstall, "2.0.0").Should().BeTrue();
-
-        CollectUntilDead(bootAssembly).Should().BeTrue("nothing the host keeps may reach the version that was replaced");
-        GC.KeepAlive(provider);
-    }
-
-    [Fact]
-    public void A_boot_loaded_plugin_is_collectible_once_it_is_unregistered()
-    {
-        using var provider = BootProvider(out var contextName);
-        var registry = provider.GetRequiredService<PluginRegistry>();
-        provider.GetRequiredService<PluginLoadResult>();
-        var bootAssembly = BootAssembly(contextName);
-
-        registry.Unregister(FixtureTypeId).Should().BeTrue();
-
-        CollectUntilDead(bootAssembly).Should().BeTrue("a plugin removed from the registry is not served again");
-        GC.KeepAlive(provider);
-    }
-
-    [Fact]
-    public void A_boot_loaded_plugin_stays_loaded_while_the_registry_still_serves_it()
-    {
-        using var provider = BootProvider(out var contextName);
-        var registry = provider.GetRequiredService<PluginRegistry>();
-        provider.GetRequiredService<PluginLoadResult>();
-        var bootAssembly = BootAssembly(contextName);
-
-        CollectUntilDead(bootAssembly, rounds: 5).Should().BeFalse("the registry is serving it");
-        IsServed(registry).Should().BeTrue();
-        GC.KeepAlive(provider);
-    }
-
-    [Fact]
-    public async Task A_replaced_boot_factory_is_logged_by_the_recheck_as_collected()
+    public async Task A_replaced_factory_is_logged_by_the_recheck_as_collected()
     {
         var logger = new RecordingLogger<PluginRegistry>();
         var clock = new TimerCountingTimeProvider();
@@ -100,7 +52,7 @@ public sealed class PluginBootContextReleaseTests : IDisposable
     }
 
     [Fact]
-    public async Task A_replaced_boot_factory_whose_context_holds_boot_only_parts_is_kept_by_design_and_never_rechecked()
+    public async Task A_replaced_factory_whose_context_holds_boot_only_parts_is_kept_by_design_and_never_rechecked()
     {
         var logger = new RecordingLogger<PluginRegistry>();
         var clock = new TimerCountingTimeProvider();
@@ -115,9 +67,6 @@ public sealed class PluginBootContextReleaseTests : IDisposable
         logger.Entries.Should().NotContain(e => e.Message.Contains("Re-checked unloaded plugin ALC") || e.Message.Contains("retained after"),
             "a context kept on purpose is not a leak to chase");
     }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static bool IsServed(PluginRegistry registry) => registry.Find(FixtureTypeId) is not null;
 
     private static IPluginFactory ReplacementFactory()
     {
@@ -141,38 +90,6 @@ public sealed class PluginBootContextReleaseTests : IDisposable
             bootOnlyPartContexts: bootOnlyPartsShareContext
                 ? new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext> { [FixtureTypeId] = context }
                 : new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private ServiceProvider BootProvider(out string contextName)
-    {
-        var dir = StageFixture(out contextName);
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddSingleton<TimeProvider>(TimeProvider.System);
-        services.AddDbContext<ReeveDbContext>(o => o.UseInMemoryDatabase("boot_release_" + Guid.NewGuid().ToString("N")));
-        services.AddSingleton(Options.Create(new PluginsOptions { PluginsDirectory = dir }));
-        services.AddSingleton<Reeve.Application.Versioning.IHostRuntimeVersion>(Reeve.Application.Versioning.HostRuntimeVersion.Current);
-        services.AddSingleton(Options.Create(new PluginOAuthOptions()));
-        services.AddSingleton(Reeve.Tests.Shared.TestTypeRegistry.Create());
-        services.AddNativePluginBoot(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
-        return services.BuildServiceProvider();
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static WeakReference BootAssembly(string contextName) =>
-        new(AssemblyLoadContext.All.Single(c => c.Name == contextName)
-            .Assemblies.Single(a => a.GetName().Name == FixtureProject));
-
-    private static bool CollectUntilDead(WeakReference target, int rounds = 20)
-    {
-        for (var i = 0; i < rounds && target.IsAlive; i++)
-        {
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-        }
-
-        return !target.IsAlive;
     }
 
     private string StageFixture(out string contextName)

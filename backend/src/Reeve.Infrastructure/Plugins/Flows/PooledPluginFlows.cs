@@ -15,16 +15,16 @@ namespace Reeve.Infrastructure.Plugins.Flows;
 internal sealed partial class PooledPluginFlows(
     IPooledScopes scopes,
     IPluginInstanceManager instances,
-    IPluginAssemblyPaths assemblyPaths,
+    PluginRegistry registry,
     TimeProvider timeProvider,
     ILogger<PooledPluginFlows> logger)
 {
     internal const string RestartedMessage = "The plugin's process restarted. Submit this step again.";
 
     public Task<FlowAnswer<ConfigFlowStep>> ConfigStartAsync(
-        string pluginTypeId, string assemblyPath, Guid subjectId, CancellationToken cancellationToken) =>
+        PooledPluginFactory type, Guid subjectId, CancellationToken cancellationToken) =>
         RunAsync(
-            new PooledScopeRequest(pluginTypeId, assemblyPath, subjectId, DenyAllHostServices.Instance),
+            type.ScopeRequest(subjectId, DenyAllHostServices.Instance),
             PoolDeadlines.Call,
             null,
             async (scope, token) =>
@@ -51,8 +51,7 @@ internal sealed partial class PooledPluginFlows(
             cancellationToken);
 
     public Task<FlowAnswer<ConfigFlowResult>> ConfigSubmitAsync(
-        string pluginTypeId,
-        string assemblyPath,
+        PooledPluginFactory type,
         string stepId,
         IReadOnlyDictionary<string, object?> answers,
         ConfigFlowContext context,
@@ -63,7 +62,7 @@ internal sealed partial class PooledPluginFlows(
         var request = new ConfigSubmitRequest(stepId, FlowWireMapping.Answers(answers), FlowWireMapping.ToWire(context));
         var deadline = PooledDeadlines.Over(bound);
         return RunAsync(
-            new PooledScopeRequest(pluginTypeId, assemblyPath, subjectId, context.HostServices),
+            type.ScopeRequest(subjectId, context.HostServices),
             deadline,
             RetryAnswer,
             (scope, token) => SubmitCallAsync(scope, FlowTargets.ConfigSubmit, request, PoolPluginJson.Default.ConfigSubmitRequest, deadline, instanceKeyed: false, token),
@@ -71,13 +70,12 @@ internal sealed partial class PooledPluginFlows(
     }
 
     public Task ConfigEndedAsync(
-        string pluginTypeId,
-        string assemblyPath,
+        PooledPluginFactory type,
         string flowId,
         ConfigFlowEndReason reason,
         CancellationToken cancellationToken) =>
         RunAsync(
-            new PooledScopeRequest(pluginTypeId, assemblyPath, Guid.NewGuid(), DenyAllHostServices.Instance),
+            type.ScopeRequest(Guid.NewGuid(), DenyAllHostServices.Instance),
             PoolDeadlines.Call,
             null,
             (scope, token) => EndedCallAsync(
@@ -89,9 +87,9 @@ internal sealed partial class PooledPluginFlows(
             cancellationToken);
 
     public Task<FlowAnswer<ConfigFlowStep>> RepairStartAsync(
-        Guid instanceId, string pluginTypeId, string assemblyPath, string repairFlowId, CancellationToken cancellationToken) =>
+        Guid instanceId, PooledPluginFactory type, string repairFlowId, CancellationToken cancellationToken) =>
         RunAsync(
-            new PooledScopeRequest(pluginTypeId, assemblyPath, instanceId, DenyAllHostServices.Instance),
+            type.ScopeRequest(instanceId, DenyAllHostServices.Instance),
             PoolDeadlines.Call,
             null,
             async (scope, token) =>
@@ -117,8 +115,7 @@ internal sealed partial class PooledPluginFlows(
             cancellationToken);
 
     public Task<FlowAnswer<ConfigFlowResult>> RepairSubmitAsync(
-        string pluginTypeId,
-        string assemblyPath,
+        PooledPluginFactory type,
         string stepId,
         IReadOnlyDictionary<string, object?> answers,
         RepairFlowContext context,
@@ -128,7 +125,7 @@ internal sealed partial class PooledPluginFlows(
         var request = new RepairSubmitRequest(context.RepairFlowId, stepId, FlowWireMapping.Answers(answers), FlowWireMapping.ToWire(context));
         var deadline = PooledDeadlines.Over(bound);
         return RunAsync(
-            new PooledScopeRequest(pluginTypeId, assemblyPath, context.PluginInstanceId, context.HostServices),
+            type.ScopeRequest(context.PluginInstanceId, context.HostServices),
             deadline,
             RetryAnswer,
             (scope, token) => SubmitCallAsync(scope, FlowTargets.RepairSubmit, request, PoolPluginJson.Default.RepairSubmitRequest, deadline, instanceKeyed: false, token),
@@ -188,16 +185,16 @@ internal sealed partial class PooledPluginFlows(
             return Task.FromResult(FlowAnswer<ConfigFlowResult>.Missing(FlowLookup.NotRunning));
         }
 
-        if (assemblyPaths.Resolve(pluginTypeId) is not PluginAssemblyPathSelection.Resolved resolved)
+        if (registry.Find(pluginTypeId) is not PooledPluginFactory type)
         {
-            throw new InvalidOperationException($"The installed assembly of the plugin type '{pluginTypeId}' does not resolve.");
+            throw new InvalidOperationException($"The plugin type '{pluginTypeId}' has no pooled factory in the registry.");
         }
 
         var request = new ActionSubmitRequest(
             context.PluginInstanceId, context.ActionId, stepId, FlowWireMapping.Answers(answers), FlowWireMapping.ToWire(context));
         var deadline = PooledDeadlines.Over(bound);
         return RunAsync(
-            new PooledScopeRequest(pluginTypeId, resolved.Path, context.PluginInstanceId, context.HostServices),
+            type.ScopeRequest(context.PluginInstanceId, context.HostServices),
             deadline,
             RetryAnswer,
             (scope, token) => SubmitCallAsync(scope, FlowTargets.ActionSubmit, request, PoolPluginJson.Default.ActionSubmitRequest, deadline, instanceKeyed: true, token),

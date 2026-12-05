@@ -113,7 +113,7 @@ internal sealed partial class WorkflowBlockFacadeScope : IDisposable, IAsyncDisp
     {
         var token = lifetime.Token;
         return Task.Run(() => runtime.Scopes.OpenAsync(
-            new PooledScopeRequest(owner.PluginTypeId, owner.AssemblyPath, PluginExtensionGrantScope.DeriveInstanceId(owner.PluginTypeId), facade),
+            owner.ScopeRequest(PluginExtensionGrantScope.DeriveInstanceId(owner.PluginTypeId), facade),
             token));
     }
 

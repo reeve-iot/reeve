@@ -686,24 +686,6 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     }
 
     [Fact]
-    public async Task The_install_door_keeps_changed_blocks_and_names_the_block_on_the_restart_badge()
-    {
-        var instanceId = Guid.NewGuid();
-        var manager = new RecordingInstanceManager { RunningIds = { instanceId } };
-        var (registry, booted, registration) = PreparedBlocks(TestBlockFactory.String(SwapBlock, "Count"));
-
-        var result = await PluginRepositoryService.HotLoadNativeInstancesAsync(
-            manager, [instanceId], [instanceId], "com.example.native", Target, registration.Call, NullLogger.Instance,
-            CancellationToken.None, bootOnlyPartsPending: registration.BootOnlyPartsPending,
-            pendingBootOnlyParts: registration.PendingBootOnlyPartKinds,
-            afterLoads: loads => NativeActivationTail.AfterAsync(registration, loads, CancellationToken.None));
-
-        registry.Find(SwapBlock).Should().BeSameAs(booted);
-        result.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
-        manager.RequiresRestartReasons.Should().ContainSingle().Which.Should().Contain(SwapBlock);
-    }
-
-    [Fact]
     public async Task The_install_door_writes_no_blocks_when_a_reload_failed()
     {
         var instanceId = Guid.NewGuid();
@@ -736,18 +718,15 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         };
         var ledger = new Rt.NativeBootLedger();
         ledger.RecordBootOnlyParts("com.example.native", Rt.BootOnlyPartKinds.AlertSubscribers, "1.0.0");
-        var load = new PluginLoader.NativeFactoryLoadResult(null, null)
-        {
-            BootOnlyParts = Rt.BootOnlyPartKinds.AlertSubscribers,
-            AlertSubscribers = [new PluginAlertSubscriberType(typeof(object), "com.example.native", PluginManifestPermissions.Empty)],
-        };
+        IReadOnlyList<PluginAlertSubscriberType> subscribers =
+            [new PluginAlertSubscriberType(typeof(object), "com.example.native", PluginManifestPermissions.Empty)];
         var registration = new NativeRegisterOutcome(true, "com.example.native", null)
         {
             Result = new Rt.CallResult.Ok(Target),
             BootOnlyPartsPending = true,
             PendingBootOnlyPartKinds = Rt.BootOnlyPartKinds.AlertSubscribers,
-            AlertSubscribers = NativeAlertSubscriberSwap.Prepare(
-                "com.example.native", Target, load, slots, ledger, Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), NullLogger.Instance),
+            AlertSubscribers = NativeAlertSubscriberSwap.PreparePooled(
+                "com.example.native", Target, subscribers, Rt.BootOnlyPartKinds.AlertSubscribers, slots, ledger, Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), NullLogger.Instance),
         };
 
         var result = await PluginRepositoryService.HotLoadNativeInstancesAsync(
@@ -820,7 +799,8 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         PreparedPooledTrigger(Rt.CallResult result)
     {
         var owner = new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsOwner(
-            "com.example.native", "/plugins/Native.dll", Target, PluginManifestPermissions.Empty);
+            "com.example.native", "/plugins/Native.dll", Target, PluginManifestPermissions.Empty,
+            Pools.Pooled.PooledPartsRig.NoParts);
         var factory = new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTriggerFactory(
             owner, Pools.Pooled.PooledTriggerFactoryTests.Descriptor(PooledTriggerTypeId), Pools.Pooled.InertTriggerServices.Create());
         var registry = new Reeve.Infrastructure.Automations.TriggerPluginRegistry([], []);

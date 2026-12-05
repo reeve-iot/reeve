@@ -219,12 +219,12 @@ public sealed class PluginInstanceRowCrossReplicaApiTests : IAsyncLifetime
                 services.RemoveAll<PluginRegistry>();
                 services.AddSingleton<PluginRegistry>(sp =>
                 {
-                    var loaded = sp.GetRequiredService<PluginLoadResult>();
+                    var loaded = sp.GetRequiredService<NativePluginBoot>();
                     var instanceless = new HashSet<string>(
                         loaded.InstancelessPluginTypeIds, StringComparer.OrdinalIgnoreCase);
                     instanceless.UnionWith(PluginRegistry.BuiltInInstancelessPluginTypeIds);
                     return new PluginRegistry(
-                        loaded.Factories.Take(),
+                        loaded.Factories,
                         loaded.MatcherIndex,
                         TimeProvider.System,
                         new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>(),
@@ -262,14 +262,7 @@ public sealed class PluginInstanceRowCrossReplicaApiTests : IAsyncLifetime
                 PluginRepositoryProvider.GitHub, TestAuthHandler.UserId, now));
             db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
                 Guid.NewGuid(), repositoryId, Version, now,
-                JsonSerializer.Serialize(new
-                {
-                    pluginTypeId = PluginTypeId,
-                    version = Version,
-                    displayName = "Hello World Plugin",
-                    dllAssetName = FixtureDllAssetName,
-                    sha256,
-                }),
+                HelloWorldManifest.Json(PluginTypeId, Version, sha256),
                 $"https://github.com/octocat/xreplica-rows/releases/download/v{Version}/{FixtureDllAssetName}",
                 sha256, isYanked: false, now));
             await db.SaveChangesAsync();

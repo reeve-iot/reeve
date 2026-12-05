@@ -1,4 +1,3 @@
-using System.Runtime.Loader;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
@@ -223,24 +222,24 @@ public sealed class PluginInstanceManagerReloadStopExitsTests : PluginInstanceMa
     }
 
     [Fact]
-    public async Task A_reload_whose_start_its_row_refuses_leaves_no_load_context_behind()
+    public async Task A_reload_whose_start_its_row_refuses_is_not_started_and_asks_no_type_of_the_pool()
     {
         Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
         Install("1.0.0", WithFactory);
         Pin("1.0.0");
-        var manager = NewManager();
+        var types = new Reeve.Tests.Shared.ScriptedPooledTypes((_, _) => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Selected(new StubFactory(), "1.0.0"));
+        var manager = NewManager(pooledTypes: types);
         await manager.StartInstanceAsync(_instanceId, default);
-        var contextName = $"Plugin.{TypeId}.{_instanceId:N}";
-        AssemblyLoadContext.All.Should().Contain(c => c.Name == contextName,
-            "the running instance's context is the one the reload replaces");
+        manager.IsInstanceRunning(_instanceId).Should().BeTrue();
+        types.Asked.Clear();
 
         Disable();
 
         var result = await manager.ReloadPluginInstanceWithResultAsync(_instanceId, default);
 
         result.Should().Be(new CallResult.NotStarted(NotStartedReason.RowDisabled));
-        AssemblyLoadContext.All.Should().NotContain(c => c.Name == contextName,
-            "the context allocated for a start that never ran is unloaded, not left behind for the finalizer");
+        manager.IsInstanceRunning(_instanceId).Should().BeFalse();
+        types.Asked.Should().BeEmpty();
     }
 
     private void Disable()

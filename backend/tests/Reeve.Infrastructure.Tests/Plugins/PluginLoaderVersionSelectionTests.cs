@@ -109,6 +109,7 @@ public sealed class PluginLoaderVersionSelectionTests
             File.WriteAllText(Path.Combine(install, InstalledPluginManifest.FileName), """
                 {"pluginTypeId":"future","version":"2.0.0","dllAssetName":"Reeve.Plugins.Future.dll"}
                 """);
+            Reeve.Tests.Shared.DeclaredManifests.Declare(Path.Combine(install, InstalledPluginManifest.FileName));
             using var services = new ServiceCollection().BuildServiceProvider();
             var loader = new PluginLoader(
                 NullLogger<PluginLoader>.Instance,
@@ -295,5 +296,52 @@ public sealed class PluginLoaderVersionSelectionTests
     public void No_candidates_yields_null_rather_than_throwing()
     {
         PluginLoader.PickInstalledManifest(Array.Empty<InstalledPluginManifest>(), "2.15.5").Should().BeNull();
+    }
+
+    private static InstalledPluginManifest InstallationOf(string parent, string version)
+        => new(PluginTypeId: "matter", DllAssetName: "Reeve.Plugins.Matter.dll",
+               DirectoryPath: Path.Combine("/var/lib/reeve/plugins", parent, version), Version: version);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_recorded_installation_wins_at_either_end_of_the_candidate_list(bool recordedFirst)
+    {
+        var recorded = Guid.NewGuid();
+        var recordedCandidate = InstallationOf(recorded.ToString("D"), "1.0.1");
+        var others = Enumerable.Range(0, 3).Select(_ => InstallationOf(Guid.NewGuid().ToString("D"), "1.0.1")).ToList();
+        var candidates = recordedFirst ? others.Prepend(recordedCandidate) : others.Append(recordedCandidate);
+
+        PluginLoader.PickInstalledManifest(candidates, "1.0.1", recorded).Should().BeSameAs(recordedCandidate);
+    }
+
+    [Fact]
+    public void The_first_candidate_wins_when_no_installation_is_recorded()
+    {
+        var first = InstallationOf(Guid.NewGuid().ToString("D"), "1.0.1");
+        var second = InstallationOf(Guid.NewGuid().ToString("D"), "1.0.1");
+
+        PluginLoader.PickInstalledManifest([first, second], "1.0.1", null).Should().BeSameAs(first);
+    }
+
+    [Fact]
+    public void The_first_candidate_wins_when_the_recorded_installation_is_not_among_them()
+    {
+        var first = InstallationOf(Guid.NewGuid().ToString("D"), "1.0.1");
+        var second = InstallationOf(Guid.NewGuid().ToString("D"), "1.0.1");
+
+        PluginLoader.PickInstalledManifest([first, second], "1.0.1", Guid.NewGuid()).Should().BeSameAs(first);
+    }
+
+    [Fact]
+    public void A_parent_directory_that_is_not_an_installation_id_never_counts_as_the_recorded_one()
+    {
+        var bundled = InstallationOf("matter-bundled", "1.0.1");
+        var recorded = Guid.NewGuid();
+        var installed = InstallationOf(recorded.ToString("D"), "1.0.1");
+
+        PluginLoader.PickInstalledManifest([bundled, installed], "1.0.1", recorded).Should().BeSameAs(installed);
+        PluginLoader.PickInstalledManifest([installed, bundled], "1.0.1", null).Should().BeSameAs(installed);
+        PluginLoader.PickInstalledManifest([bundled], "1.0.1", recorded).Should().BeSameAs(bundled);
     }
 }

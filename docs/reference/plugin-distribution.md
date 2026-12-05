@@ -281,10 +281,13 @@ HTTP client that performs the download.
 The validated manifest is persisted next to the artifact, and the loader resolves the entry assembly from its
 `dllAssetName`, never from a filename glob.
 
-After load, the discovered factory's plugin type id **must equal the manifest's** or the instance
-start is refused and `plugin.load.identity_mismatch` is audited. A hand-edited on-disk manifest is
-obeyed, which is inside the trust model; a swapped artifact is still caught by the assembly watcher's
-hash (within an hour when its length and timestamp are preserved); load-time verification stays the gate.
+The backend builds a native type from the manifest's `declared` section and loads no assembly to do so. Before the
+first use of the type on a pool process, the pool describes the assembly beside the manifest and the backend compares
+the answer with the section: an assembly that exports no plugin of the manifest's type id is refused `type_not_found`,
+one that differs anywhere is refused `declaration_mismatch` naming the member path, and either refusal is audited as
+`plugin.load.rejected`. A hand-edited on-disk manifest is obeyed as far as it matches its assembly, which is inside the
+trust model; a swapped artifact is still caught by the assembly watcher's hash (within an hour when its length and
+timestamp are preserved) and, on a pool process that has not described it, by that comparison.
 
 ### One artefact, several builds
 
@@ -339,9 +342,9 @@ signature over the bytes on disk, so a build replaced after install records `Ver
 The GitHub and GitLab channels download one assembly and cannot carry a list: a manifest from them that
 declares `builds` is skipped at sync and refused at install as `invalid_build`.
 
-Which build loads is decided at load time on every boot, registration, reload and start, not at install; see
-[which entry file loads](plugins.md#which-entry-file-loads). Registration inspection at install runs on the same
-selected build.
+Which build loads is decided at load time on every boot, registration, reload and start, not at install; see [which
+entry file loads](plugins.md#which-entry-file-loads). The declaration the install gate judges is the manifest's own, and
+the gate loads no assembly.
 
 `reeve-plugindev pack` writes the list layout, with tar entries sorted and fixed timestamps, and refuses
 a layer at or above the `MaxAssetSizeBytes` extraction cap that the install path extracts under.
@@ -365,13 +368,12 @@ A manifest states which hosts it runs on in three places, and the host checks al
   any reference is newer (`preflight_assembly_missing`: "The plugin references X 2.0.0.0; the host provides 1.0.0.0").
   A plugin built against a newer SDK package than the host therefore needs a host upgrade, even if it declares no
   `minBackendVersion`.
-- A plugin must not use a type of a shared SDK assembly that the host does not provide. Pre-flight reads every type
-  the plugin references in a shared assembly and refuses the plugin when one is missing
-  (`preflight_host_type_missing`: "The plugin uses X, which this host does not provide"). The backend runs it before a
-  reload, and the pool runs the same check when it describes an assembly that this host build has not described.
-  A release built against a contract a later host removed, `IMqttEgress` for example, needs a rebuild against the
-  current SDK. Publishers should set `minBackendVersion` to the host release that ships the SDK version they compiled
-  against.
+- A plugin must not use a type of a shared SDK assembly that the host does not provide. Pre-flight reads every type the
+  plugin references in a shared assembly and refuses the plugin when one is missing (`preflight_host_type_missing`: "The
+  plugin uses X, which this host does not provide"). The backend runs it before a reload, and the pool runs the same
+  check each time it describes an assembly, which is at the first use of a type on each pool process. A release built
+  against a contract a later host removed, `IMqttEgress` for example, needs a rebuild against the current SDK.
+  Publishers should set `minBackendVersion` to the host release that ships the SDK version they compiled against.
 
 `Repositories:CompatibilityEnforcement` selects `Enforce` (the default) or `Warn`. A plugin outside its range is not
 loaded in `Enforce` mode and the refusal is audited, naming the range. The check runs at install, at reload and at
@@ -538,7 +540,9 @@ it flags the instance for re-authorisation (`plugin.oauth.reauth_required`) or c
 | `reserved_storage_namespace` | `pluginTypeId` contains `:` or is `.` or `..`. The type id is the plugin's object-storage namespace, and `:` belongs to the host's `core:` namespaces; WASM registration refuses such an id as well. |
 | `invalid_asset_name` | The entry assembly name has path separators or fails the filename pattern. |
 | `invalid_sha256` | The hash field is not 64 lowercase hex characters. |
-| `missing_plugin_registration` | The assembly declares factories but no registration. |
+| `declaration_missing` | A native manifest has no `declared` section: the plugin was packed before the declaration existed. The detail says to update it to a release packed with Reeve.PluginDev 1.3.0 or later. The install is refused and audited (422); a sync skips the release and an auto-update never picks it. |
+| `nothing_declared` | The `declared` section has no factory and no part (no block, trigger or alert subscriber), so the plugin would contribute nothing. |
+| `block_declaration_refused` | The `declared` section names a workflow block this host's workflow library refuses. The detail names the block ids and, per block, the category of the refusal (a port name shared by an input and an output, a text missing or over its bound, a shape the workflow library refuses), never the text or names of the declaration. |
 | `untrusted_host` | The download host is outside the provider allowlist. |
 | `sha256_mismatch` | The streamed artifact hash did not match the claim. |
 | `invalid_assembly` | The file is not a real managed assembly. |
@@ -548,7 +552,7 @@ it flags the instance for re-authorisation (`plugin.oauth.reauth_required`) or c
 | `artifact_not_stored` | The cluster's copy was written and did not read back. The install is refused rather than recorded. |
 | `artifact_store_migrating` | An object-storage backend migration is blocking writes. The only transient reason in this table: it answers 503, and the same request succeeds once the migration finishes. |
 | `manifest_too_large` | The manifest exceeds one megabyte (1 MiB of UTF-8). The install and update gate and the syncs check it before they parse; a sync skips such a release and an OCI sync stops reading the config blob at the cap. |
-| `invalid_declaration` | The manifest's `declared` section cannot be read or fails the checks the backend runs on a plugin factory: it is not valid for this build's schema, a list or text is over its bound, the plugin is a WASM plugin, or a described value is refused (an unknown permission, a duplicate configuration field, hosts without the host-scoped permission). The detail names the member or the check that failed. The install is refused and audited (422); a sync skips the release. |
+| `invalid_declaration` | The manifest's `declared` section cannot be read or fails the checks the backend runs on a plugin factory: it is not valid for this build's schema, a list or text is over its bound, the plugin is a WASM plugin, or a described value is refused (an unknown permission, a duplicate configuration field, hosts without the host-scoped permission). A trigger type or alert subscriber the backend refuses (a text over its bound, a name declared twice) is refused under the same reason. The detail names the member or the check that failed (for a trigger type or alert subscriber: the part and the check, never a declared value). The install is refused and audited (422); a sync skips the release. |
 | `signature_required` | Signatures are required and the artifact is unsigned or failed verification. |
 | `rate_limited` | The upstream provider returned a rate-limit response outside the retry budget. |
 
@@ -558,7 +562,7 @@ The reason also sets the HTTP status of an install. `release_not_found` and `rep
 
 | Symptom | Cause | Do |
 |---|---|---|
-| A plugin installs and never starts | The loaded factory's type id differs from the manifest's, or the artifact is not a real managed assembly | Read the instance error and the identity-mismatch audit; the publisher fixes the manifest or the build |
+| A plugin installs and never starts | The assembly exports no plugin of the manifest's type id (`type_not_found`), does not match the manifest's `declared` section (`declaration_mismatch`), or is not a real managed assembly | Read the instance error and the `plugin.load.rejected` audit; the publisher fixes the manifest or the build |
 | A plugin disappears after a restart, or works on one replica only | Artifacts are per-replica storage, and reload and hot-registration are per-replica | Boot self-heal restores it from the cluster's stored copy or, failing that, from the source, reading the installation record rather than the grant, so it works with zero instances; roll the deployment to converge plugin code globally. See [three independent states](plugin-installs.md#three-independent-states) and [where an installed artifact lives](plugin-installs.md#where-an-installed-artifact-lives) |
 | A newly published plugin never appears | An index refresh returned "not modified", or one bad entry failed the whole materialization pass | Re-pointing an index URL keeps the old validator and can produce a false "unchanged" |
 | Every release of a repository reports verification failed | The wrong public key was pinned | Verify a real release offline against the **manifest's** hash before pinning |

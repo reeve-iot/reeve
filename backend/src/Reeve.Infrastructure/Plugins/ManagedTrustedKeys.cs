@@ -45,7 +45,8 @@ public static class ManagedTrustedKeys
         ManagedTrustedKeysOptions.SectionName,
         Validate,
         Build,
-        Changed);
+        Changed,
+        applied: Applied);
 
     public static IServiceCollection AddTrustedKeys(this IServiceCollection services, IConfiguration configuration)
     {
@@ -139,10 +140,16 @@ public static class ManagedTrustedKeys
     private static Func<IServiceProvider, Action<TrustedKeysConfig>> Changed => services =>
     {
         var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger($"Reeve.Managed.{FeatureKeys.TrustedKeys}");
-        return config => logger.LogInformation(
-            "The managed trusted signing keys declare {TrustedCount} trusted and {RevokedCount} revoked keys (digest {Digest}).",
-            config.Trusted.Count, config.Revoked.Count, Digest(config));
+        return config =>
+        {
+            logger.LogInformation(
+                "The managed trusted signing keys declare {TrustedCount} trusted and {RevokedCount} revoked keys (digest {Digest}).",
+                config.Trusted.Count, config.Revoked.Count, Digest(config));
+        };
     };
+
+    private static Func<IServiceProvider, Action> Applied => services =>
+        () => services.GetRequiredService<ITrustedKeysRevalidationSignal>().KeysChanged();
 
     private static string? KeyProblem(string name, string? key, List<string> problems)
     {

@@ -30,9 +30,9 @@ has no list.
 ### Core holds no plugin knowledge
 
 No backend project references a plugin project or package (`REEVE0003`). Plugins live in separate repositories
-and reach the host only through the plugin loader. Workflow blocks and alert subscribers are discovered from
-loaded assemblies, the blocks, trigger types and alert subscribers of a pooled type from the pool's description of its
-assembly, and the workflow engine dispatches by block-type string and references no device, room or scene type.
+and reach the host only through their manifest and the pool. The factory, the workflow blocks, the trigger types and
+the alert subscribers of a native plugin are read from the `declared` section of its manifest, those of a WASM plugin
+from its module, and the workflow engine dispatches by block-type string and references no device, room or scene type.
 
 ### The plugin reference set
 
@@ -87,6 +87,22 @@ For a native plugin the permission model is consent, least privilege and an audi
 reach past its grants by reflection or its own socket. Only the WebAssembly lane is a capability sandbox, where
 an ungranted capability is a host import that returns a denial. A native plugin escaping its grants is not a vulnerability in itself, but the sandboxed lane leaking past a denial is.
 
+### The backend loads no plugin assembly, and the manifest's section is the only source
+
+The backend never loads the assembly of a plugin into its own process. It builds a native plugin's factory, discovery
+matchers, workflow blocks, trigger types and alert subscribers from the `declared` section of the plugin's
+`reeve-plugin.json`: at boot, at a hot install, when an instance starts and when a flow opens a scope. The install gate
+judges the section and reads no code. The pool reads the assembly, and it does so to check the claim, not to supply it:
+a type is described on each pool process before its first use, and the backend refuses the type when the description
+differs from the section. The assembly is hashed once per file, length and write time, never read whole to open a scope
+or start an instance. A manifest without a section, or with one the backend refuses, makes its type unavailable and its
+instances fault with the refusal's text, which for a missing declaration says to update the plugin. The code that reads
+the assembly does not step in for it: no code path falls back to loading the plugin, and a plugin directory without a
+manifest is not loaded. The readers of a manifest (the deployment, the requested permissions, the consent judgement, the
+update gates, the pruner and the restore of a replica's files) read it whatever its declaration says; the points that
+admit code refuse. The lane of a factory is decided by its type alone: a `PooledPluginFactory` runs in the pool, and a
+WASM proxy or a factory a host registers itself is called in place.
+
 ### A facade built from a grant is re-checked against the grant row
 
 A facade resolves the plugin type's grant when it is built. A facade that outlives that moment, such as one held
@@ -139,9 +155,9 @@ host abandons the call and faults the instance.
 
 ### Plugins hold no device state and lease before connecting
 
-Every in-process plugin loads on every replica, so a plugin keeps no device state in memory. It takes the
-connection-ownership lease before opening a long-lived connection, polls it, and self-fences when it is lost. A
-probe failure counts as lease loss. A pooled plugin gets the same lease through the backend, with the differences
+Every plugin runs on every replica, in its replica's pool or in place, so a plugin keeps no device state in memory. It
+takes the connection-ownership lease before opening a long-lived connection, polls it, and self-fences when it is lost.
+A probe failure counts as lease loss. A pooled plugin gets the same lease through the backend, with the differences
 listed in [plugin authoring](../development/plugin-authoring.md#connection-ownership). Do not build a leader election on
 the broker or the distributed cache.
 
@@ -155,14 +171,15 @@ a plugin `Type`, which would pin the context for the life of the process.
 
 ### Native plugin code that ended is followed by a serializer cache release
 
-Every path that ends a native instance's code calls `FrameworkTypeCaches.Release` once the plugin and its host
-services are disposed: a stop, the stop inside a reload, and every exit of a start attempt that does not
-publish a running instance. `System.Text.Json` caches a plugin type in process-wide state whenever the host or
-the plugin serializes it by reflection, and only the release removes it
-([the plugin host](plugins.md#the-host-releases-the-json-serializers-type-caches-when-native-plugin-code-ends)).
-Do not replace the release with serializer options or a resolver that keep the host's own calls out of the
-cache: the plugin's calls fill the same caches. Tests that load a fixture plugin, let the host serialize one of
-its types and prove the context is collected guard the stop, the reload and the failed start.
+Every path that ends the code of an instance in the backend calls `FrameworkTypeCaches.Release` once the plugin and its
+host services are disposed, whatever its lane except WASM: a stop, the stop inside a reload, and every exit of a start
+attempt that does not publish a running instance. `System.Text.Json` caches a plugin type in process-wide state whenever
+the host or the plugin serializes it by reflection, and only the release removes it
+([the plugin host](plugins.md#the-host-releases-the-json-serializers-type-caches-when-native-plugin-code-ends)). The
+code of a native plugin runs in the pool, where a retired context releases the caches
+([a pool retires a load context](#a-pool-retires-a-load-context-it-never-only-unloads-it)); the release in the backend
+serves a factory a host registers itself. Do not replace the release with serializer options or a resolver that keep
+the host's own calls out of the cache: the plugin's calls fill the same caches.
 
 ### Plugin-derived state keeps the plugin id, never the plugin
 
@@ -459,16 +476,6 @@ observation.
 Code that needs a plugin's or a factory's optional interface asks `PluginCapabilities.Of<T>` or
 `PluginCapabilities.Has<T>`. A cast fails for a proxy, which implements only the interfaces its pool reported and
 answers the others through `IPluginCapabilitySource`.
-
-### A type descriptor is derived data outside the change log
-
-`integration.plugin_type_descriptors` holds what a pool reported about a plugin assembly, keyed by the producing pool,
-type id, assembly hash and the build that stored it (its version and a hash of the sources of the protocol project and
-the projects it references, so a change to the wire gives a different build). A row is never read for another pool than
-the one that produced it. A row belongs to one build and replicas read only the rows of their own build, so builds of
-adjacent releases that run side by side never read each other's rows. A row can always be rebuilt by describing the
-assembly again, so it is not recorded in the change log. A replica that finds no row for its build describes the
-assembly through its own pool and stores the answer.
 
 ## Devices and canonical contracts
 
@@ -811,7 +818,17 @@ How each kind of holder learns of the loss:
 
 ### A pooled lease is released only when its pool cannot act on it
 
-Code that releases a connection lease held for a pooled instance does so only on one of these facts: the pool released it, the pool acknowledged that it is lost, no check from the pool listed it for `ClusterMutex:TimeToLive` (the pool's own deadline has passed), or the pool process has exited. Never release on the replica being unpublished alone. A killed pool process is waited for at most 5 s and the replica's `Lost` token is signalled after that wait; when the process has not exited by then it is logged at Error and the leases are released anyway, the one case in which a release can come while the process could still run. While the host is stopping, `Lost` is signalled before the process is gone, so leave the lease to lapse at its time to live, and never abandon a pool over a loss notice it did not acknowledge: its instances are being stopped together and the notice can expire in their queue. Count a pool-side deadline from the moment the question was sent, never from the answer. Keep the mutex timing at 12 s of validity or more after a renewal interval, because a pool checks every 5 s, a check can wait its whole 5 s deadline, and 2 s are margin; the host refuses to start otherwise when `Plugins:Pools:Default:Types` lists a type.
+Code that releases a connection lease held for a pooled instance does so only on one of these facts: the pool released
+it, the pool acknowledged that it is lost, no check from the pool listed it for `ClusterMutex:TimeToLive` (the pool's
+own deadline has passed), or the pool process has exited. Never release on the replica being unpublished alone. A killed
+pool process is waited for at most 5 s and the replica's `Lost` token is signalled after that wait; when the process has
+not exited by then it is logged at Error and the leases are released anyway, the one case in which a release can come
+while the process could still run. While the host is stopping, `Lost` is signalled before the process is gone, so leave
+the lease to lapse at its time to live, and never abandon a pool over a loss notice it did not acknowledge: its
+instances are being stopped together and the notice can expire in their queue. Count a pool-side deadline from the
+moment the question was sent, never from the answer. Keep the mutex timing at 12 s of validity or more after a renewal
+interval, because a pool checks every 5 s, a check can wait its whole 5 s deadline, and 2 s are margin; the host refuses
+to start otherwise.
 
 ### The forwarded mark travels in the request
 
@@ -1005,7 +1022,12 @@ These are shared between builds by name and are never renamed or reshaped outsid
 - bus channels, hub types and method names
 - the required fields of the `reeve` status section, the process-identity keys and the Data Protection purposes
 
-A replacement is a new name, gated, and the old one goes by a contract step. A renamed unit kind runs twice, a renamed slot key excludes nothing, and a renamed hub type splits the backplane. Nothing compares the names automatically. An owned-unit kind whose work no build needs any more is the exception: it is removed without a step, because the placer places a kind only on replicas that register it. Replicas of the earlier release keep it among themselves until the roll ends, and its row in `reeve_cluster.owned` stays behind. The host roll harness (see [end-to-end testing](../development/e2e-testing.md)) covers a mixed fleet and lists such a kind as removed (`REMOVED_UNIT_KINDS`).
+A replacement is a new name, gated, and the old one goes by a contract step. A renamed unit kind runs twice, a renamed
+slot key excludes nothing, and a renamed hub type splits the backplane. Nothing compares the names automatically. An
+owned-unit kind whose work no build needs any more is the exception: it is removed without a step, because the placer
+places a kind only on replicas that register it. Replicas of the earlier release keep it among themselves until the roll
+ends, and its row in `reeve_cluster.owned` stays behind. The host roll harness (see [end-to-end
+testing](../development/e2e-testing.md)) covers a mixed fleet and lists such a kind as removed (`REMOVED_UNIT_KINDS`).
 
 ### Releases and libraries
 

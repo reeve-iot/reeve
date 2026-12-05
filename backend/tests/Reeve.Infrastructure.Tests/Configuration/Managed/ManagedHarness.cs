@@ -155,7 +155,11 @@ internal sealed class ManagedHarness : IDisposable
     {
         Configuration["Managed:Directory"] = directory;
         State = Configuration.AddManagedDirectory(Time);
-        Build(services => services.AddTrustedKeys(Configuration));
+        Build(services =>
+        {
+            services.AddSingleton<Reeve.Application.Abstractions.IClusterBus, Reeve.Infrastructure.Tests.Cluster.FakeClusterBus>();
+            services.AddTrustedKeys(Configuration);
+        });
     }
 
     public Reeve.Application.Plugins.ITrustedKeysSource TrustedKeys =>

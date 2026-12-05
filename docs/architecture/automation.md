@@ -39,8 +39,7 @@ resolved elsewhere, suspension or an expression port is refused alone, and its p
 [plugins](plugins.md#a-plugin-block-is-an-action-control-flow-belongs-to-the-host)). A refused built-in block fails
 startup and a plugin block the library refuses to describe is declined at plugin load. A plugin update replaces the
 plugin's whole set and never removes a block another owner holds. A block factory that cannot describe itself is dropped from the palette with an Error log.
-In safe mode no run starts, and none starts while a pooled plugin's blocks are not yet registered at boot (at most
-30 s).
+In safe mode no run starts. A native plugin's blocks are registered from its manifest before any run can start.
 
 ### Every start passes one gate for switched-off workflows
 

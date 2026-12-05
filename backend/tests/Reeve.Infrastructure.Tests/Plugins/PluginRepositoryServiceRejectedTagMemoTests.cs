@@ -77,7 +77,7 @@ public sealed class PluginRepositoryServiceRejectedTagMemoTests : IDisposable
     }
     """;
 
-    private const string ValidManifest = """
+    private const string UndeclaredManifest = """
     {
       "pluginTypeId": "matter",
       "version": "1.0.0",
@@ -86,6 +86,8 @@ public sealed class PluginRepositoryServiceRejectedTagMemoTests : IDisposable
       "sha256": "abc123def456abc123def456abc123def456abc123def456abc123def456abc1"
     }
     """;
+
+    private static readonly string ValidManifest = WithDeclaration(UndeclaredManifest, PluginFixtureEntry.DeclaredSection);
 
     private static OciPluginDescriptor Descriptor(string manifestJson, string manifestDigest) =>
         new(Encoding.UTF8.GetBytes(manifestJson), "application/json",
@@ -107,15 +109,8 @@ public sealed class PluginRepositoryServiceRejectedTagMemoTests : IDisposable
     private int ManifestInvalidWarnings => logger.Entries.Count(e =>
         e.Level == LogLevel.Warning && e.Message.Contains("invalid manifest", StringComparison.Ordinal));
 
-    private const string RepublishedManifest = """
-    {
-      "pluginTypeId": "matter",
-      "version": "1.0.0",
-      "displayName": "Matter (republished)",
-      "dllAssetName": "Matter.dll",
-      "sha256": "abc123def456abc123def456abc123def456abc123def456abc123def456abc1"
-    }
-    """;
+    private static readonly string RepublishedManifest = WithDeclaration(
+        UndeclaredManifest.Replace("\"Matter\"", "\"Matter (republished)\"", StringComparison.Ordinal), PluginFixtureEntry.DeclaredSection);
 
     private async Task<PluginRepositoryRelease> ReleaseAfterRepublishAsync(bool installed)
     {
@@ -456,7 +451,7 @@ public sealed class PluginRepositoryServiceRejectedTagMemoTests : IDisposable
     {
         RegistryServes(ValidManifest, DigestA);
         await SyncAsync();
-        RegistryServes(WithDeclaration(ValidManifest, """{ "schemaVersion": 1 }"""), DigestB);
+        RegistryServes(WithDeclaration(UndeclaredManifest, """{ "schemaVersion": 1 }"""), DigestB);
 
         await SyncAsync();
 
@@ -464,8 +459,23 @@ public sealed class PluginRepositoryServiceRejectedTagMemoTests : IDisposable
         logger.Entries.Single(e => e.Level == LogLevel.Warning && e.Message.Contains("invalid manifest", StringComparison.Ordinal))
             .Message.Should().Contain("invalid_declaration");
         var release = await db.PluginRepositoryReleases.AsNoTracking().SingleAsync(r => r.Version == Tag);
-        JsonDocument.Parse(release.ManifestJson).RootElement.TryGetProperty("declared", out _).Should().BeFalse(
-            "a row synced earlier stays as it was");
+        release.ManifestJson.Should().Be(ValidManifest, "a row synced earlier stays as it was");
+    }
+
+    [Fact]
+    public async Task An_oci_sync_skips_a_tag_without_a_declaration()
+    {
+        RegistryServes(ValidManifest, DigestA);
+        await SyncAsync();
+        RegistryServes(UndeclaredManifest, DigestB);
+
+        await SyncAsync();
+
+        ManifestInvalidWarnings.Should().Be(1);
+        logger.Entries.Single(e => e.Level == LogLevel.Warning && e.Message.Contains("invalid manifest", StringComparison.Ordinal))
+            .Message.Should().Contain("declaration_missing");
+        var release = await db.PluginRepositoryReleases.AsNoTracking().SingleAsync(r => r.Version == Tag);
+        release.ManifestJson.Should().Be(ValidManifest, "a row synced earlier stays as it was");
     }
 
     [Fact]
@@ -537,12 +547,7 @@ public sealed class PluginRepositoryServiceRejectedTagMemoTests : IDisposable
             hostPolicy,
             Substitute.For<IWasmHotInstaller>(),
             Substitute.For<INativePluginTypeRegistrar>(),
-            new PluginLoader(
-                Microsoft.Extensions.Logging.Abstractions.NullLogger<PluginLoader>.Instance,
-                Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
-                Microsoft.Extensions.Options.Options.Create(new PluginsOptions()),
-                Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Plugins.OAuth.PluginOAuthOptions()), TestTypeRegistry.Create(),
-                hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>())),
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator>(),
             Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>(),

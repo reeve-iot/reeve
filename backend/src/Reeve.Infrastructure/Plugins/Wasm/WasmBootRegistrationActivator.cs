@@ -112,7 +112,7 @@ internal sealed class WasmBootRegistrationActivator(
         if (pluginTypeIds.Count == 0)
             return 0;
 
-        Dictionary<string, string> pins;
+        Dictionary<string, PluginLoader.InstalledPin> pins;
         try
         {
             pins = ReadPins();
@@ -126,20 +126,17 @@ internal sealed class WasmBootRegistrationActivator(
         var refusalRoot = UnrecordedPluginTypes.RefusalRoot(_options);
         foreach (var pluginTypeId in pluginTypeIds)
         {
-            var pin = pins.TryGetValue(pluginTypeId, out var pinned) && !string.IsNullOrWhiteSpace(pinned) ? pinned : null;
-            var candidates = manifestsByTypeId[pluginTypeId];
-
-            if (refusalRoot is not null && pin is null)
+            pins.TryGetValue(pluginTypeId, out var recorded);
+            var pin = !string.IsNullOrWhiteSpace(recorded.Version) ? recorded.Version : null;
+            var pick = InstalledManifestSelection.Pick(
+                manifestsByTypeId[pluginTypeId], pin, pins.ContainsKey(pluginTypeId) ? recorded.InstallationId : null, refusalRoot);
+            if (pick.Considered.Count == 0)
             {
-                candidates = candidates.Where(c => !UnrecordedPluginTypes.IsUnder(refusalRoot, c)).ToList();
-                if (candidates.Count == 0)
-                {
-                    Record(pluginTypeId, "no install record; not registered");
-                    continue;
-                }
+                Record(pluginTypeId, "no install record; not registered");
+                continue;
             }
 
-            var manifest = PluginLoader.PickInstalledManifest(candidates, pin);
+            var manifest = pick.Winner;
             if (manifest is null && scan is not null)
             {
                 scan.UnmetPins[pluginTypeId] = pin!;
@@ -194,12 +191,13 @@ internal sealed class WasmBootRegistrationActivator(
         return registered;
     }
 
-    private Dictionary<string, string> ReadPins()
+    private Dictionary<string, PluginLoader.InstalledPin> ReadPins()
     {
         try
         {
             using var scope = scopeFactory.CreateScope();
-            return PluginLoader.LoadInstalledVersionsByTypeId(scope.ServiceProvider.GetRequiredService<ReeveDbContext>());
+            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            return PluginLoader.LoadInstalledPinsByTypeId(db);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

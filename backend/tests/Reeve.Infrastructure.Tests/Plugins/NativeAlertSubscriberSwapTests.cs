@@ -104,8 +104,8 @@ public sealed class NativeAlertSubscriberSwapTests
     {
         _ledger.RecordBootOnlyParts(TypeId, BootOnlyPartKinds.AlertSubscribers, Booted);
         _slots.Holding.Add(TypeId);
-        var swap = NativeAlertSubscriberSwap.Prepare(
-            TypeId, Target, new PluginLoader.NativeFactoryLoadResult(null, null), _slots, _ledger, _records, NullLogger.Instance);
+        var swap = NativeAlertSubscriberSwap.PreparePooled(
+            TypeId, Target, [], BootOnlyPartKinds.None, _slots, _ledger, _records, NullLogger.Instance);
         var registration = new NativeRegisterOutcome(true, TypeId, null) { Result = new CallResult.Ok(Target), AlertSubscribers = swap };
 
         var completed = await registration.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
@@ -134,19 +134,16 @@ public sealed class NativeAlertSubscriberSwapTests
     [Fact]
     public void A_plugin_that_never_had_a_subscriber_prepares_no_swap()
     {
-        NativeAlertSubscriberSwap.Prepare(
-                TypeId, Target, new PluginLoader.NativeFactoryLoadResult(null, null), _slots, _ledger, _records, NullLogger.Instance)
+        NativeAlertSubscriberSwap.PreparePooled(
+                TypeId, Target, [], BootOnlyPartKinds.None, _slots, _ledger, _records, NullLogger.Instance)
             .Should().BeNull();
     }
 
     private NativeRegisterOutcome Prepared(BootOnlyPartKinds declared, bool withBlocks)
     {
         _ledger.RecordBootOnlyParts(TypeId, declared, Booted);
-        var load = new PluginLoader.NativeFactoryLoadResult(null, null)
-        {
-            BootOnlyParts = declared,
-            AlertSubscribers = [new PluginAlertSubscriberType(typeof(NotifySubscriber), TypeId, PluginManifestPermissions.Empty)],
-        };
+        IReadOnlyList<PluginAlertSubscriberType> subscribers =
+            [new PluginAlertSubscriberType(typeof(NotifySubscriber), TypeId, PluginManifestPermissions.Empty)];
         NativeBlockSwap? blocks = null;
         if (withBlocks)
         {
@@ -162,7 +159,7 @@ public sealed class NativeAlertSubscriberSwapTests
             BootOnlyPartsPending = verdict.Pending,
             PendingBootOnlyPartKinds = verdict.NamedKinds,
             Blocks = blocks,
-            AlertSubscribers = NativeAlertSubscriberSwap.Prepare(TypeId, Target, load, _slots, _ledger, _records, NullLogger.Instance),
+            AlertSubscribers = NativeAlertSubscriberSwap.PreparePooled(TypeId, Target, subscribers, declared, _slots, _ledger, _records, NullLogger.Instance),
         };
     }
 

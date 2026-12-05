@@ -46,7 +46,7 @@ internal sealed class PooledTriggerPlugin(
         try
         {
             opened = await services.Scopes
-                .OpenAsync(new PooledScopeRequest(owner.PluginTypeId, owner.AssemblyPath, triggerId, new PooledTriggerHostServices(triggerId, logger)), cancellationToken)
+                .OpenAsync(owner.ScopeRequest(triggerId, new PooledTriggerHostServices(triggerId, logger)), cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (PooledPluginCallException exception) when (exception.Code == PoolCallCodes.SessionEnded)

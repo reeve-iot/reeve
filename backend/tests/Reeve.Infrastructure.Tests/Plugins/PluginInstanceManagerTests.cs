@@ -57,35 +57,6 @@ public sealed class PluginInstanceManagerTests
     }
 
     [Fact]
-    public void ConvertSlugToPascalCase_handles_valid_slugs()
-    {
-        var converter = typeof(PluginInstanceManager)
-            .GetMethod("ConvertSlugToPascalCase", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)
-            ?? throw new InvalidOperationException("ConvertSlugToPascalCase method not found");
-
-        var result = converter.Invoke(null, new object[] { "virtual-devices" });
-        result.Should().Be("VirtualDevices");
-
-        result = converter.Invoke(null, new object[] { "zigbee2mqtt" });
-        result.Should().Be("Zigbee2mqtt");
-
-        result = converter.Invoke(null, new object[] { "single" });
-        result.Should().Be("Single");
-    }
-
-    [Fact]
-    public void ConvertSlugToPascalCase_rejects_empty_slug()
-    {
-        var converter = typeof(PluginInstanceManager)
-            .GetMethod("ConvertSlugToPascalCase", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)
-            ?? throw new InvalidOperationException("ConvertSlugToPascalCase method not found");
-
-        var ex = Record.Exception(() => converter.Invoke(null, new object[] { "---" }));
-        ex.Should().NotBeNull();
-        ex.InnerException.Should().BeOfType<ArgumentException>();
-    }
-
-    [Fact]
     public void PluginLoadContext_is_collected_after_unload()
     {
         var weakRef = CreateAndUnloadContext();
@@ -220,7 +191,7 @@ public sealed class PluginInstanceManagerTests
             .GetUninitializedObject(typeof(PluginInstanceManager));
 
         InitField(manager, "runningPlugins",
-            new ConcurrentDictionary<Guid, (Reeve.PluginAbstractions.IReevePlugin, InfrastructureDeviceEventSink, string, PluginLoadContext?, string, Reeve.PluginAbstractions.IPluginFactory, Reeve.PluginAbstractions.IPluginHostServices, long)>());
+            new ConcurrentDictionary<Guid, (Reeve.PluginAbstractions.IReevePlugin, InfrastructureDeviceEventSink, string, string, Reeve.PluginAbstractions.IPluginFactory, Reeve.PluginAbstractions.IPluginHostServices, long)>());
         InitField(manager, "faultedPlugins",
             new ConcurrentDictionary<Guid, (string, string)>());
         InitField(manager, "abandonedCalls", new PluginAbandonedCalls());
@@ -367,8 +338,8 @@ public sealed class PluginInstanceManagerTests
             .GetField("runningPlugins", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("runningPlugins field not found");
 
-        var dict = (ConcurrentDictionary<Guid, (IReevePlugin, InfrastructureDeviceEventSink, string, PluginLoadContext?, string, IPluginFactory, IPluginHostServices, long)>)field.GetValue(manager)!;
-        dict[instanceId] = (plugin, eventSink, pluginTypeId, null, string.Empty, Substitute.For<IPluginFactory>(), Substitute.For<IPluginHostServices>(), 1L);
+        var dict = (ConcurrentDictionary<Guid, (IReevePlugin, InfrastructureDeviceEventSink, string, string, IPluginFactory, IPluginHostServices, long)>)field.GetValue(manager)!;
+        dict[instanceId] = (plugin, eventSink, pluginTypeId, string.Empty, Substitute.For<IPluginFactory>(), Substitute.For<IPluginHostServices>(), 1L);
     }
 
     private static InfrastructureDeviceEventSink CreateNoOpEventSink(Guid instanceId)

@@ -57,6 +57,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
       "version": "{{NewVersion}}",
       "displayName": "Zigbee2MQTT",
       "dllAssetName": "{{DllAssetName}}",
+      "declared": {{PluginFixtureEntry.DeclaredSection}},
       "sha256": "{{PluginFixtureEntry.Sha256}}"
     }
     """;
@@ -180,12 +181,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
             hostPolicy,
             Substitute.For<IWasmHotInstaller>(),
             nativeTypeRegistrar,
-            new PluginLoader(
-                Microsoft.Extensions.Logging.Abstractions.NullLogger<PluginLoader>.Instance,
-                Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
-                Microsoft.Extensions.Options.Options.Create(new PluginsOptions()),
-                Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Plugins.OAuth.PluginOAuthOptions()), TestTypeRegistry.Create(),
-                hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>())),
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator>(),
             Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>(),
@@ -743,19 +739,6 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
         blocks.Find(DoorBlock).Should().BeSameAs(incoming);
         response.RequiresRestart.Should().BeFalse();
         instanceManager.DidNotReceive().MarkRequiresRestart(Arg.Any<Guid>(), Arg.Any<string>());
-    }
-
-    [Fact]
-    public async Task An_update_whose_blocks_changed_shape_keeps_them_and_names_the_block_on_the_restart_badge()
-    {
-        SeedRunningInstanceAwaitingUpdate();
-        var (blocks, booted) = PrepareBlockSwap(instanceless: false, TestBlockFactory.String(DoorBlock, "Count"));
-
-        var response = await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);
-
-        blocks.Find(DoorBlock).Should().BeSameAs(booted);
-        response.RequiresRestart.Should().BeTrue();
-        instanceManager.Received(1).MarkRequiresRestart(instanceId, Arg.Is<string>(reason => reason.Contains(DoorBlock)));
     }
 
     [Fact]

@@ -11,14 +11,14 @@ internal static class PluginPoolHostedServices
     {
         services.AddSingleton<PooledBindings>();
         services.AddSingleton<HostEndpoints>();
-        services.AddSingleton<IPooledScopes, PooledScopes>();
+        services.AddSingleton<PooledScopes>();
+        services.AddSingleton<IPooledScopes>(sp => sp.GetRequiredService<PooledScopes>());
         return services;
     }
 
     internal static IServiceCollection AddPluginPoolHostedServices(this IServiceCollection services)
     {
         services.AddHostedService(sp => sp.GetRequiredService<DefaultPoolSupervisor>());
-        services.AddHostedService<PooledPartsBootPass>();
         services.AddHostedService<PluginHostedService>();
         services.AddHostedService<PoolLossRecovery>();
         return services;

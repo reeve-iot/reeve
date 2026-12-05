@@ -649,6 +649,7 @@ public sealed class WorkloadNetworkParameterReseedApiTests : IAsyncLifetime
       "version": "{{version}}",
       "displayName": "Reseed Plugin",
       "dllAssetName": "{{FixtureDllAssetName}}",
+      "declared": {{HelloWorldManifest.SectionJson}},
       "sha256": "{{sha}}",
       "permissions": [ { "code": "workloads.deploy", "required": true } ],
       "deployment": {

@@ -594,6 +594,7 @@ public sealed class PluginMarketplaceApiTests : IDisposable
             capabilities = (capabilities ?? Array.Empty<string>()).ToArray(),
             dllAssetName = FixtureDllAssetName,
             sha256 = new string('a', 64),
+            declared = HelloWorldManifest.Section(),
         });
 
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
@@ -638,6 +639,7 @@ public sealed class PluginMarketplaceApiTests : IDisposable
             ["capabilities"] = new[] { "lighting" },
             ["dllAssetName"] = FixtureDllAssetName,
             ["sha256"] = actualSha,
+            ["declared"] = HelloWorldManifest.Section(),
         };
         var manifest = JsonSerializer.Serialize(manifestFields);
 
@@ -674,6 +676,7 @@ public sealed class PluginMarketplaceApiTests : IDisposable
             capabilities = new[] { "lighting" },
             dllAssetName = FixtureDllAssetName,
             sha256 = actualSha,
+            declared = HelloWorldManifest.Section(),
         });
 
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
@@ -717,6 +720,7 @@ public sealed class PluginMarketplaceApiTests : IDisposable
                 capabilities = new[] { keyword },
                 dllAssetName = FixtureDllAssetName,
                 sha256 = new string('a', 64),
+                declared = HelloWorldManifest.Section(),
             });
 
             db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(

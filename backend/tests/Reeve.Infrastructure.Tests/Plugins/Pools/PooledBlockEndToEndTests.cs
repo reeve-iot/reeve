@@ -271,7 +271,12 @@ public sealed class PooledBlockEndToEndTests
     {
         using var builds = new FixtureBuilds();
         await using var rig = await PooledBlockEngineRig.StartAsync((FixtureTypeId, builds.Copy("PluginForPool", appended: null)));
-        var newer = rig.Owner(FixtureTypeId, builds.Copy("PluginForPool", appended: [0]), "2.0.0");
+        var newer = rig.Owner(FixtureTypeId, builds.Copy("PluginForPool", appended: [0]), "2.0.0", parts => parts with
+        {
+            Blocks = [.. parts.Blocks.Select(block => block.BlockTypeId == "pool-fixture.echo"
+                ? block with { Inputs = [.. block.Inputs.Where(input => input.Name != "Case")] }
+                : block)],
+        });
         var probe = rig.NewProbe();
         var gate = rig.NewGate();
         var running = await rig.StartRunAsync(rig.Flow()
@@ -279,12 +284,6 @@ public sealed class PooledBlockEndToEndTests
             .Block("echo", "pool-fixture.echo", Literals(("Text", "hello"), ("Case", "Upper")), EchoConfiguration, EmitError, after: "park")
             .Capture("echoed", "echo", new Take("Echoed", "Echoed"), new Take("Code", "_error", "$.code"), new Take("Message", "_error", "$.message")));
         await probe.WaitForLineAsync("entered");
-        rig.Described = parts => parts with
-        {
-            Blocks = [.. parts.Blocks.Select(block => block.BlockTypeId == "pool-fixture.echo"
-                ? block with { Inputs = [.. block.Inputs.Where(input => input.Name != "Case")] }
-                : block)],
-        };
 
         await rig.InstallAsync(newer);
         PooledBlockEngineRig.Open(gate);
@@ -300,13 +299,12 @@ public sealed class PooledBlockEndToEndTests
     {
         using var builds = new FixtureBuilds();
         await using var rig = await PooledBlockEngineRig.StartAsync((FixtureTypeId, builds.Copy("PluginForPool", appended: null)));
-        var newer = rig.Owner(FixtureTypeId, builds.Copy("PluginForPool", appended: [0]), "2.0.0");
-        rig.Described = parts => parts with
+        var newer = rig.Owner(FixtureTypeId, builds.Copy("PluginForPool", appended: [0]), "2.0.0", parts => parts with
         {
             Blocks = [.. parts.Blocks.Select(block => block.BlockTypeId == "pool-fixture.echo"
                 ? block with { Inputs = [.. block.Inputs.Where(input => input.Name != "Case")] }
                 : block)],
-        };
+        });
         await rig.InstallAsync(newer);
 
         var run = () => rig.RunAsync(rig.Flow()
@@ -348,7 +346,7 @@ public sealed class PooledBlockEndToEndTests
 
     private static async Task<string> InstanceStaticsAsync(PooledBlockEngineRig rig)
     {
-        var factory = await rig.Container.Types.ResolveAsync(FixtureTypeId, PooledBlockEngineRig.FixturePath, CancellationToken.None).WaitAsync(Guard);
+        var factory = rig.FixtureFactory();
         var fakes = PoolHostFakes.Create();
         var plugin = (PooledPlugin)factory.Create(Guid.NewGuid(), new Dictionary<string, string>(), fakes.Host);
         await plugin.StartAsync(CancellationToken.None).WaitAsync(Guard);

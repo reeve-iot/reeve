@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Wasm;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Model;
@@ -24,6 +26,8 @@ internal static class CompilationSweepCommand
     public static async Task<int> RunAsync(WebApplication host, Func<WebApplication, Task> initializeDatabases, TextWriter output)
     {
         await initializeDatabases(host);
+
+        await RegisterNativeTypesAsync(host.Services);
 
         var wasmRegistered = await host.Services.GetRequiredService<IWasmRegistryReconciler>()
             .ReconcileMissingAsync(CancellationToken.None);
@@ -62,6 +66,12 @@ internal static class CompilationSweepCommand
         await output.FlushAsync();
 
         return report.Invalid.Count == 0 && report.Failed.Count == 0 && report.Unsaved.Count == 0 ? 0 : 1;
+    }
+
+    internal static async Task RegisterNativeTypesAsync(IServiceProvider services)
+    {
+        _ = services.GetRequiredService<PluginRegistry>();
+        await services.GetRequiredService<IPooledPartsBoot>().RegisterBootAsync(CancellationToken.None);
     }
 
     internal static IEnumerable<CurrentWorkflowVersion> Listing(IEnumerable<(Guid Id, WorkflowVersion? Current, WorkflowVersion? Draft)> workflows)

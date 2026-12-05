@@ -40,6 +40,13 @@ internal static class PooledBlockFailures
     public static Exception Map(PooledPluginCallException exception, string blockTypeId)
     {
         var message = PoolCallLimits.CutMessage(exception.Message);
+        if (exception.VerificationProblem is not null)
+        {
+            return exception.Code == PluginCallCodes.PoolNotRunning
+                ? new PooledBlockPoolLostException(message)
+                : new PooledBlockException(message);
+        }
+
         return exception.Code switch
         {
             PoolCallCodes.SessionEnded or PluginCallCodes.PoolNotRunning => PoolLost(blockTypeId),

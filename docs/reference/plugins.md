@@ -15,12 +15,12 @@ manifest, permission, consent and install pipeline.
 
 | Loader | Runtime | Boundary | Use it for |
 |---|---|---|---|
-| `native` | A .NET assembly in a collectible assembly load context | None — in-process, full trust | Arbitrary .NET libraries, native SDKs, raw sockets, in-process speed |
-| `wasm` | A WebAssembly module in an embedded runtime | A real capability sandbox | Community and less-trusted code |
+| `native` | A .NET assembly in a collectible assembly load context in the pool process, a child of the backend | None — full trust, as the backend's operating-system user | Arbitrary .NET libraries, native SDKs, raw sockets |
+| `wasm` | A WebAssembly module in an embedded runtime in the backend | A real capability sandbox | Community and less-trusted code |
 
-Native plugins run with the full trust of the backend process, so the permission model there is defence in depth.
-In the WASM lane an ungranted capability is a host import that returns a wire-level denial, with no in-process
-reflection to escape through.
+Native plugins run with the full trust of the backend's operating-system user, so the permission model there is
+defence in depth. In the WASM lane an ungranted capability is a host import that returns a wire-level denial, with
+no in-process reflection to escape through.
 
 The WASM lane is experimental. No production plugin is built on it, and a release may extend it, change its ABI
 incompatibly or remove it; see
@@ -336,13 +336,13 @@ in canonical form, and an IPv4-mapped one counts as the IPv4 address it carries.
 host, a URL of an unlisted scheme without a port, a port outside 1 to 65535, a wildcard, an IPv6 zone index, any other
 spelling of an IPv4 address (`127.1`, `0x7f.1`, `3221226004`) and, in `host` mode, a scheme, path or `@`.
 
-**Install check.** The field must be exactly one field of type Text or Password in the plugin's instance config
-schema (a native factory's `ConfigurationSchema`, or the schema a WASM module describes). A field that appears only in
-a config-flow step does not count. Two tokens that differ only in case, or that read one field in both modes, are
-refused. The install loads the staged artifact to check this and refuses a token that names no declared field, more
-than one field or a field of another type as `invalid_manifest`. `reeve-plugindev pack` runs the same check on the
-factory it declares before a release is published
-([CLI reference](../development/plugin-dev-cli.md#pack-publish-one-build-per-target-framework)).
+**Install check.** The field must be exactly one field of type Text or Password in the plugin's instance config schema
+(a native factory's `ConfigurationSchema`, or the schema a WASM module describes). A field that appears only in a
+config-flow step does not count. Two tokens that differ only in case, or that read one field in both modes, are refused.
+The install checks this against the declaration of the staged manifest, loading no assembly, and refuses a token that
+names no declared field, more than one field or a field of another type as `invalid_manifest`. `reeve-plugindev pack`
+runs the same check on the factory it declares before a release is published ([CLI
+reference](../development/plugin-dev-cli.md#pack-publish-one-build-per-target-framework)).
 
 **Resolution.** When an instance starts, each token the type's grant holds is resolved against that instance's stored
 config, with a Password field decrypted and a secret reference resolved. The resolved hosts join the instance's fixed
@@ -420,7 +420,7 @@ and the version field in the frame, not the package version, is what a receiver 
 
 ## Multiple replicas
 
-Every in-process plugin loads on **every** replica.
+Every plugin loads on **every** replica. A native plugin's code runs in the pool process of each replica.
 
 ### Plugin instance health
 
@@ -560,31 +560,35 @@ framework without loading it and refuses one newer than the running runtime. Boo
 instance start apply any refusal before anything is loaded: boot skips the type, records a `plugin.load.rejected` audit
 and an occurrence, hot registration declines, a start marks the instance faulted and a reload fails while the running
 copy keeps running, and a framework or floor refusal offers the host upgrade as the remedy. A manifest the resolver
-cannot take an entry from is refused as `invalid_manifest`, without the upgrade remedy. Registration inspection at
-install runs on the same selected build.
+cannot take an entry from is refused as `invalid_manifest`, without the upgrade remedy. The install gate judges the
+declaration of the manifest of that selected build and loads no assembly.
 
 Signing information is per installation and per framework. The boot and hot-registration check takes the hash and
 signature of the selected build, keyed by that entry's full path (`<version>/<framework>/<dll>`), so a dual-build plugin
 keeps its recorded verdict across boots and a change to the build that was not selected is not judged. Under
 `Plugins:RequireSignature` a DLL the resolver selected for a type that has an installation record, and for which no
 signing information could be found, is refused (`plugin.signature.rejected`, `signing_info_missing`) and never allowed.
-A type with no installation record (a hand-placed development drop, with or without a manifest) still loads, and
-without `RequireSignature` a missing entry loads as unsigned. The signature and the signing keys come from the
-installation record itself: the manifest it stored at install (the release row only for a record that has none) and its
-repository's keys, so a removed repository does not unload what it installed; with the repository gone the key that
-verified the install is the candidate, unless it has since been revoked. A hot registration that cannot read the
-installation record declines with `signing_info_unavailable`.
+A type with no installation record (a hand-placed development drop with a manifest, in the image directory) still
+registers, and without `RequireSignature` a missing entry registers as unsigned. The signature and the signing keys come
+from the installation record itself: the manifest it stored at install (the release row only for a record that has none)
+and its repository's keys, so a removed repository does not unload what it installed; with the repository gone the key
+that verified the install is the candidate, unless it has since been revoked. A hot registration that cannot read the
+installation record declines with `signing_info_unavailable`. A hot registration verifies as boot does, before it
+registers anything and without loading the assembly: it refuses an entry that is not a managed assembly
+(`not_a_managed_assembly`) and, under `Plugins:RequireSignature`, a signature that does not verify
+(`signature_rejected`); a manifest of another loader is declined as `not_native`.
 
 The install gate and the auto-update pre-check run the same selection on a `builds` list, before any download, so the
 refusal and the floor it names are the selected ones. A `targetFramework` is `netN.0` with N below 1000.
 
-Only an unowned DLL is found by naming convention. A `Reeve.Plugins.*.dll` that no manifest owns is found by the
-convention, as one function serves the boot glob and the reload fallback: it skips everything in or below a directory
-that holds a manifest (a build's own subdirectory is never a second plugin) and the `.staging` area. When
+A `Reeve.Plugins.*.dll` that no manifest owns is not loaded and is not resolved by any path: an instance start, a
+reload, a flow and the pruner find a native type's assembly only through the manifest beside it. The boot scan reports
+such a DLL in the image directory and in a separate install root, skipping everything in or below a directory that holds
+a manifest (a build's own subdirectory is never a second plugin) and the `.staging` area: the host logs an error naming
+the file and audits it as `plugin.load.rejected` with the reason `manifest_missing`. When
 `Plugins:CustomPluginsDirectory` separates the install root from the image directory, the install root holds installs
-only and is not walked for convention DLLs; a development drop belongs in the image directory, which is walked. A
-DLL in the install root with no manifest beside it is not loaded: no install writes one, and the host logs an error naming
-the file at boot.
+only, and a type found there with no installation record is not loaded and its directories are removed. A development
+drop is a plugin directory in the image directory with a manifest that carries its `declared` section.
 
 ## Reload
 

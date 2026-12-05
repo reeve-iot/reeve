@@ -56,6 +56,7 @@ public sealed class PluginLoaderBuildSelectionTests : IDisposable
         Directory.CreateDirectory(dir);
         File.WriteAllText(Path.Combine(dir, InstalledPluginManifest.FileName), manifest);
         files(dir);
+        Reeve.Tests.Shared.DeclaredManifests.DeclareEmpty(Path.Combine(dir, InstalledPluginManifest.FileName));
         return dir;
     }
 
@@ -257,7 +258,7 @@ public sealed class PluginLoaderBuildSelectionTests : IDisposable
             ManagedAssembly(Path.Combine(d, $"net{_runtime}.0", "Reeve.Plugins.Future.dll"), _runtime));
 
         var resolved = PluginInstanceManager.ResolveInstalledAssemblyPath(
-            [_root], TypeId, null, NullLogger.Instance, HostRuntimeVersion.Current, null);
+            [_root], TypeId, null, NullLogger.Instance, HostRuntimeVersion.Current);
 
         resolved.Should().BeOfType<PluginInstalledAssemblyResolution.Missing>();
     }

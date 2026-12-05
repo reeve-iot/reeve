@@ -32,15 +32,10 @@ internal static class PoolLeaseRegistration
     }
 }
 
-internal sealed class PoolLeaseMutexOptionsValidator(IOptions<ClusterOptions> cluster, IOptions<PluginPoolsOptions> pools) : IValidateOptions<ClusterMutexOptions>
+internal sealed class PoolLeaseMutexOptionsValidator(IOptions<ClusterOptions> cluster) : IValidateOptions<ClusterMutexOptions>
 {
     public ValidateOptionsResult Validate(string? name, ClusterMutexOptions options)
     {
-        if (pools.Value.Default.Types.Count == 0)
-        {
-            return ValidateOptionsResult.Success;
-        }
-
         var validity = options.TimeToLive - cluster.Value.SafetyMargin - options.RenewInterval;
         if (validity >= PoolDeadlines.MinimumLeaseValidity)
         {

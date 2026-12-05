@@ -23,9 +23,14 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
 {
     public const string PoolNotRunningMessage = "The pool process that ran this plugin is not running.";
 
+    public static readonly TimeSpan PoolComesUp = TimeSpan.FromSeconds(20);
+
     private readonly string pluginTypeId;
     private readonly string assemblyPath;
-    private readonly string assemblySha256;
+    private readonly string? version;
+    private readonly PluginDeclaration declared;
+    private readonly IPooledTypeVerification verification;
+    private readonly PluginAssemblyHashes hashes;
     private readonly IReadOnlyDictionary<string, string> config;
     private readonly IPluginHostServices host;
     private readonly IPoolReplicas replicas;
@@ -48,7 +53,10 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         Guid instanceId,
         string pluginTypeId,
         string assemblyPath,
-        string assemblySha256,
+        string? version,
+        PluginDeclaration declared,
+        IPooledTypeVerification verification,
+        PluginAssemblyHashes hashes,
         IReadOnlyDictionary<string, string> config,
         IPluginHostServices host,
         IPoolReplicas replicas,
@@ -68,7 +76,10 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         InstanceId = instanceId;
         this.pluginTypeId = pluginTypeId;
         this.assemblyPath = assemblyPath;
-        this.assemblySha256 = assemblySha256;
+        this.version = version;
+        this.declared = declared;
+        this.verification = verification;
+        this.hashes = hashes;
         this.config = config;
         this.host = host;
         this.replicas = replicas;
@@ -104,8 +115,11 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        var running = await replicas.WaitForLocalAsync(PoolIds.Default, cancellationToken).ConfigureAwait(false);
+        var running = await WaitForPoolAsync(cancellationToken).ConfigureAwait(false);
         var replicaId = running.ReplicaId;
+        var assemblySha256 = await hashes.OfAsync(assemblyPath, cancellationToken).ConfigureAwait(false);
+        await verification.EnsureAsync(
+            running, new PooledTypeSource(pluginTypeId, version, assemblyPath, assemblySha256, declared), cancellationToken).ConfigureAwait(false);
         var bound = new PooledBinding(PooledBindingKind.Instance, pluginTypeId, InstanceId, replicaId, host);
         binding = bound;
         bound.BeginStart(cancellationToken);
@@ -133,7 +147,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
             var created = await InvokeAsync(
                 replicaId,
                 LifecycleTargets.Create,
-                CreateRequest(bound, settings),
+                CreateRequest(bound, settings, assemblySha256),
                 PoolPluginJson.Default.CreateInstanceRequest,
                 PoolPluginJson.Default.CreateInstanceResponse,
                 PluginLifecycleCall.Budget,
@@ -178,6 +192,20 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
             }
 
             throw;
+        }
+    }
+
+    private async Task<PoolReplica> WaitForPoolAsync(CancellationToken cancellationToken)
+    {
+        using var budget = new CancellationTokenSource(PoolComesUp, timeProvider);
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
+        try
+        {
+            return await replicas.WaitForLocalAsync(PoolIds.Default, waiting.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw PooledCallFailures.PoolNotRunningForStart(pluginTypeId, PoolComesUp);
         }
     }
 
@@ -416,7 +444,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
             new PoolCallOptions(PoolDeadlines.Health, Class: PoolCallClass.Urgent),
             CancellationToken.None).ConfigureAwait(false);
 
-    private CreateInstanceRequest CreateRequest(PooledBinding bound, PoolEgressSettings? settings) =>
+    private CreateInstanceRequest CreateRequest(PooledBinding bound, PoolEgressSettings? settings, string assemblySha256) =>
         new(
             InstanceId,
             bound.BindingId,

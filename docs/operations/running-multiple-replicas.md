@@ -261,7 +261,10 @@ The Matter bridge link holds the tenure itself. How its commands behave across r
 
 ### The workloads engine
 
-The workload library's reconciler, watch plane, retained-volume scan and repairs run under a leader the library elects itself. That leadership makes a node the leader of nothing else: the node that leads plugin communication does not have to lead the workloads. The host's own workload units (presence, orphan and observation sweeps) are placed by the cluster library as above.
+The workload library's reconciler, watch plane, retained-volume scan and repairs run under a leader the library elects
+itself. That leadership makes a node the leader of nothing else: the node that leads plugin communication does not have
+to lead the workloads. The host's own workload units (presence, orphan and observation sweeps) are placed by the cluster
+library as above.
 
 The leadership is a held mutex with the key `workloads-engine`. It is taken only once the replica serves, and renewed every 10 s. It ends at its time to live after a crash, so failover after a lost node takes up to about 35 s (the 30 s time to live plus the engine's 5 s retry). A fence ends it at fence step 3. The engine stops its units on `Lost`, and the overlap is the units' stop time beyond that step, including the container actions and workload row writes of the passes in flight. A draining replica loses it at drain start: the engine stops its units first, then resigns, and only then can a peer lead. After readmission the engine elects again.
 
@@ -359,7 +362,7 @@ With a PostgreSQL standby, the library waits for synchronous replication before 
 
 | Area | Behaviour |
 |---|---|
-| Plugins | Every in-process plugin loads on every replica. A plugin holding a long-lived connection must take a connection-ownership lease before connecting and self-fence when it loses it. A follower is healthy with a follower annotation, not degraded. |
+| Plugins | Every plugin loads on every replica, and a native plugin's code runs in the pool process of each. A plugin holding a long-lived connection must take a connection-ownership lease before connecting and self-fence when it loses it. A follower is healthy with a follower annotation, not degraded. |
 | Device commands | The plugin instance resolves from a replica-local map. A workload's commands to a non-owning replica are written as durable rows and the owner delivers them on its own socket: reliable, with real latency. An in-process plugin whose connection lives on another replica passes the command to its connection-lease holder over the member ask, and the call fails fast when there is no holder ([plugins](../reference/plugins.md)). |
 | Plugin updates | An update's plugin roll reloads one replica at a time and waits for `Workloads:PluginRoll:FleetSize` live replicas before each turn ([below](#a-plugin-update-reloads-one-replica-at-a-time)). |
 | Plugin code | Reload, hot-registration and the three install markers (*Requires restart*, *Rejected*, *Backend too old*) are per replica, written by the replica that served the install. Install and uninstall reach every replica through the `plugin_type` generation, in effect on a serving replica when the write is acknowledged, or within `Plugins:TypeCatchUpTimeout` of it for an artifact still being pulled. A failed or cut-off apply is retried at doubling intervals until it succeeds. Instance create, delete, enable, disable and edit reach every replica through the `plugin_instance` generation. A replica asked for an installed type it has not loaded yet loads it on the spot and answers once it has. One that cannot within `Plugins:TypeCatchUpTimeout` answers 503 with `Retry-After`. A replica that could not hot-register says so, and rolling the deployment converges plugin code. Each replica's convergence stops instances whose row is disabled or gone and restarts a copy whose row an operator's edit has moved on, and until it has, it does not dispatch to the stale copy. An edit that reaches a replica during its own plugin-roll turn is refused there and leaves that replica's copy stopped. The next generation or the recovery sweep (`Plugins:InstanceSweepInterval`) starts it again. A plugin's own writes to its settings row advance no revision and restart nothing. |
@@ -654,7 +657,11 @@ running.
 
 A replica in safe mode is fenced on the host side. `/health/ready` answers 503, so on Kubernetes the Service drops it, and a middleware refuses every request outside the fenced-member exemptions with 503 `replica_not_serving`. Compose's balancer ignores readiness, so there only the refusal applies. It stays `Serving` in the cluster library, so a peer's Cluster tab lists it and restarts it over the member ask. A lone replica is not reachable through the Service until it restarts. See [troubleshooting](troubleshooting.md#a-single-replica-in-safe-mode-on-kubernetes).
 
-- It does not take the workloads-engine mutex. It advertises the `safe-mode` capability before it joins, and the placer gives it no kind that forbids it. The trigger host, alert delivery, the OAuth refresh, the secret rotation, the blueprint, widget and resource-index syncs, the artifact-store repair, the Matter bridge link, the config-flow reconciliation and the baby monitor run on a peer. A lone replica in safe mode leaves those unowned and keeps running the database-only kinds.
+- It does not take the workloads-engine mutex. It advertises the `safe-mode` capability before it joins, and the placer
+  gives it no kind that forbids it. The trigger host, alert delivery, the OAuth refresh, the secret rotation, the
+  blueprint, widget and resource-index syncs, the artifact-store repair, the Matter bridge link, the config-flow
+  reconciliation and the baby monitor run on a peer. A lone replica in safe mode leaves those unowned and keeps running
+  the database-only kinds.
 - It runs no plugins, so a request that needs a plugin type loaded (starting a flow, creating an instance) is refused.
 - OIDC answers 503 on the sign-in routes it still serves, so a federated sign-in whose challenge or callback lands there (Compose) fails and has to be retried. A login page loaded from it shows the password form and no provider button until a reload lands elsewhere. With local login disabled it accepts a password only from an account holding the Administrator role.
 

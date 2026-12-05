@@ -16,6 +16,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Application.Abstractions;
 using Reeve.PluginAbstractions;
 
@@ -36,6 +37,8 @@ public sealed class PluginRepositoriesApiTests : IDisposable
     private readonly string fixturePluginTypeId = $"repositories-hello-world-{Guid.NewGuid():N}";
 
     private static readonly TimeSpan InstanceStart = TimeSpan.FromSeconds(10);
+
+    private static readonly TimeSpan PoolStart = TimeSpan.FromSeconds(60);
 
     public PluginRepositoriesApiTests(ReeveApiFactory factory)
     {
@@ -60,6 +63,17 @@ public sealed class PluginRepositoriesApiTests : IDisposable
             .Where(a => a.EventType == "plugin.load.identity_mismatch")
             .OrderByDescending(a => a.CreatedAtUtc)
             .FirstOrDefaultAsync();
+    }
+
+    private async Task<bool> RejectedAuditExistsAsync(string pluginTypeId)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var rejected = await db.AuditEntries
+            .Where(a => a.EventType == "plugin.load.rejected")
+            .Select(a => a.MetadataJson)
+            .ToListAsync();
+        return rejected.Any(metadata => metadata is not null && metadata.Contains(pluginTypeId, StringComparison.Ordinal));
     }
 
     private static async Task<bool> WaitUntilAsync(Func<Task<bool>> condition)
@@ -389,22 +403,14 @@ public sealed class PluginRepositoriesApiTests : IDisposable
     }
 
     [Fact]
-    public async Task EnabledInstance_WithImpostorTypeId_RefusesStartAndAudits()
+    public async Task An_enabled_instance_of_a_type_the_assembly_does_not_export_faults_with_type_not_found()
     {
+        const string impostorTypeId = "impostor-type";
         await SeedAdministratorAsync();
 
-        var dllPath = Path.Combine(AppContext.BaseDirectory, "Resources", "PluginRepository", FixtureDllAssetName);
-        var dllBytes = await File.ReadAllBytesAsync(dllPath);
+        var dllBytes = await File.ReadAllBytesAsync(HelloWorldManifest.DllPath);
         var (repoId, version, _, _) = await SeedRepoWithCustomReleaseAsync(
-            dllBytes,
-            sha => JsonSerializer.Serialize(new
-            {
-                pluginTypeId = "impostor-type",
-                version = "1.0.0",
-                displayName = "Impostor Plugin",
-                dllAssetName = FixtureDllAssetName,
-                sha256 = sha,
-            }));
+            dllBytes, sha => HelloWorldManifest.Json(impostorTypeId, "1.0.0", sha));
         ConfigureGitHubResponderForAssetDownload(dllBytes);
 
         var response = await client.PostAsJsonAsync(
@@ -415,19 +421,36 @@ public sealed class PluginRepositoriesApiTests : IDisposable
         response.StatusCode.Should().Be(HttpStatusCode.Created,
             "the content checks pass; nothing has been asked to start yet");
 
-        var instanceId = await factory.CreatePluginInstanceAsync("impostor-type", "Impostor Instance", isEnabled: false);
-        var enable = await client.PutAsJsonAsync(
-            $"/api/plugins/instances/{instanceId}/enabled", new SetPluginInstanceEnabledRequest(IsEnabled: true));
+        var instanceId = await factory.CreatePluginInstanceAsync(impostorTypeId, "Impostor Instance", isEnabled: false);
+        var records = factory.Services.GetRequiredService<PluginRuntimeRecords>();
+        var faulted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Observe(string pluginTypeId)
+        {
+            var occurrences = records.Occurrences.ForType(impostorTypeId);
+            if (occurrences.Any(occurrence => occurrence.Key.Subject is FaultSubject.Registration && occurrence.LatestReason.StartsWith("type_not_found: ", StringComparison.Ordinal))
+                && occurrences.Any(occurrence => occurrence.Key.Subject is FaultSubject.Instance instance && instance.InstanceId == instanceId && occurrence.LatestReason.Contains("type_not_found", StringComparison.Ordinal)))
+            {
+                faulted.TrySetResult();
+            }
+        }
 
-        enable.StatusCode.Should().Be(HttpStatusCode.OK);
+        records.Changed += Observe;
+        try
+        {
+            var enable = await client.PutAsJsonAsync(
+                $"/api/plugins/instances/{instanceId}/enabled", new SetPluginInstanceEnabledRequest(IsEnabled: true));
+            enable.StatusCode.Should().Be(HttpStatusCode.OK);
+            Observe(impostorTypeId);
 
-        (await WaitUntilAsync(async () => await IdentityMismatchAuditAsync() is not null))
-            .Should().BeTrue("starting an instance whose factory declares a different PluginTypeId must be refused and audited");
-        var audit = await IdentityMismatchAuditAsync();
-        audit!.MetadataJson.Should().Contain("impostor-type");
-        audit.MetadataJson.Should().Contain(FactoryDeclaredPluginTypeId,
-            "the audit names the type the LOADED FACTORY declares, which is the fixture DLL's own — not this class's "
-            + "synthetic fixturePluginTypeId, which this test's manifest deliberately does not use either");
+            await faulted.Task.WaitAsync(PoolStart);
+        }
+        finally
+        {
+            records.Changed -= Observe;
+        }
+
+        (await WaitUntilAsync(() => RejectedAuditExistsAsync(impostorTypeId))).Should().BeTrue("the refusal of the type is audited as plugin.load.rejected");
+        (await IdentityMismatchAuditAsync()).Should().BeNull("a pooled factory is described by the pool, so no loaded factory can declare another type id");
     }
 
     [Fact]
@@ -985,6 +1008,7 @@ public sealed class PluginRepositoriesApiTests : IDisposable
             displayName,
             dllAssetName = FixtureDllAssetName,
             sha256,
+            declared = HelloWorldManifest.Section(),
         });
 
     private async Task<(Guid RepoId, string Version, byte[] DllBytes, string ActualSha256)>
@@ -1072,14 +1096,7 @@ public sealed class PluginRepositoriesApiTests : IDisposable
     private string CreateValidManifest(string sha256) => CreateManifestFor(fixturePluginTypeId, sha256);
 
     private static string CreateManifestFor(string pluginTypeId, string sha256, string version = "1.0.0") =>
-        JsonSerializer.Serialize(new
-        {
-            pluginTypeId,
-            version,
-            displayName = "Hello World Plugin",
-            dllAssetName = FixtureDllAssetName,
-            sha256,
-        });
+        HelloWorldManifest.Json(pluginTypeId, version, sha256);
 
     [Fact]
     public async Task Install_FirstTimeUnsignedPlugin_Returns409RequiresConfirmation()
@@ -1178,6 +1195,7 @@ public sealed class PluginRepositoriesApiTests : IDisposable
             displayName = "Hello World Plugin v1",
             dllAssetName = FixtureDllAssetName,
             sha256 = sha,
+            declared = HelloWorldManifest.Section(),
         });
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
             Guid.NewGuid(),
@@ -1198,6 +1216,7 @@ public sealed class PluginRepositoriesApiTests : IDisposable
             displayName = "Hello World Plugin v2",
             dllAssetName = renamedDll,
             sha256 = sha,
+            declared = HelloWorldManifest.Section(),
         });
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
             Guid.NewGuid(),

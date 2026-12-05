@@ -698,13 +698,13 @@ The pool process receives only these environment variables of the backend: `PATH
 whose name starts with `DOTNET_`. A setting supplied to the backend under a `DOTNET_`-prefixed name therefore reaches
 the pool process. A relative `HostPath` is resolved against the backend's working directory. The pool process shares the
 memory limit of the backend's container and cannot be bounded separately: every `DOTNET_GC*` setting reaches both
-processes, and a pooled plugin that leaks memory can end the container and with it the replica. Every type listed in
-`Plugins:Pools:Default:Types` shares that one process, and the process is the unit of isolation: the backend
+processes, and a pooled plugin that leaks memory can end the container and with it the replica. Every native plugin type
+shares that one process, and the process is the unit of isolation: the backend
 authenticates the pool, not the instance or the scope, so one pooled plugin can reach another's tokens,
 configuration, egress grant and leases, and set its OAuth refresh context
 ([why](../architecture/plugins.md#the-pool-process-is-the-unit-of-isolation)).
 
-Each replica runs the egress proxy of the pool whether or not a type is pooled. It listens on `127.0.0.1` on a free port,
+Each replica runs the egress proxy of the pool. It listens on `127.0.0.1` on a free port,
 and the pool process shares the backend's network namespace, so it reaches the proxy there. A failure to bind the
 proxy fails the start of the host. See [egress of a pooled plugin](../architecture/security/network-egress.md#egress-of-a-pooled-plugin).
 
@@ -717,21 +717,32 @@ proxy fails the start of the host. See [egress of a pooled plugin](../architectu
 | `Plugins:Pools:Default:StableAfter` | `00:01:00` | How long a pool must have been running before its end resets the restart wait to `RestartDelay`. At least `RestartDelayMax` |
 | `Plugins:Pools:Default:ShutdownTimeout` | `00:00:15` | At shutdown, both the deadline of the shutdown request and how long the backend then waits for the process to exit before it kills it. The pool ends its own work within 5 s of its session ending, and the session then drains for up to 5 s: a value of 10 s or less leaves no margin and can kill the pool in the middle of that teardown. 1 s to 60 s |
 | `Plugins:Pools:Default:HeartbeatSeconds` | `5` | The heartbeat interval of the session. The session ends after three silent intervals. 1 to 30 |
-| `Plugins:Pools:Default:Types` | empty | The plugin type ids whose instances run in the pool process instead of the backend, matched ignoring case. Applies to native types; a WASM type named here starts as it does without the setting. A blank entry stops the backend at start. A pooled plugin has the baseline host services and the gated facades its grant holds, including object storage, the device state feeds, `IHostTlsTrust` whatever the grant and, when the grant holds `http.outbound`, the vended HTTP client, whose requests go through the backend's proxy ([egress of a pooled plugin](../architecture/security/network-egress.md#egress-of-a-pooled-plugin)). It also has `IOutputPluginLocator`, which the pool answers from its own instances, and `IPluginConnectionOwnership`, which needs no grant and whose lease the backend holds. For a listed type the driver, output, notification, peer call, view, navigation, diagnostics, source removal, discovery, onboarding, HTTP endpoint, camera media origin, camera plane ingest, WebRTC source, adapter telemetry ingest, adapter data frame ingest, adapter observation, observation checkpoint and drain capabilities, its flows, and the workflow blocks, workflow triggers and alert subscribers of its assembly are carried. Changing the list takes effect when the backend restarts. On Helm, supply a list as `Plugins__Pools__Default__Types__0`, `Plugins__Pools__Default__Types__1` and so on |
+
+**What a pooled plugin carries.** Every native plugin type runs in the pool; there is no list of pooled types, and a
+setting named `Plugins:Pools:Default:Types` is not read. A pooled plugin has the baseline host
+services and the gated facades its grant holds, including object storage, the device state feeds, `IHostTlsTrust`
+whatever the grant and, when the grant holds `http.outbound`, the vended HTTP client, whose requests go through the
+backend's proxy ([egress of a pooled plugin](../architecture/security/network-egress.md#egress-of-a-pooled-plugin)). It
+also has `IOutputPluginLocator`, which the pool answers from its own instances, and `IPluginConnectionOwnership`, which
+needs no grant and whose lease the backend holds. The driver, output, notification, peer call, view, navigation,
+diagnostics, source removal, discovery, onboarding, HTTP endpoint, camera media origin, camera plane ingest, WebRTC
+source, adapter telemetry ingest, adapter data frame ingest, adapter observation, observation checkpoint and drain
+capabilities, its flows, and the workflow blocks, workflow triggers and alert subscribers of its manifest are carried. A
+native plugin needs a `reeve-plugin.json` with a `declared` section; the backend registers the type, its blocks, trigger
+types and alert subscribers from that section when it starts, whether or not the pool process is up.
 
 **Connection leases of pooled plugins.** A pooled plugin's connection lease is held by the backend and checked by the
 pool every 5 s and a check can wait its whole 5 s deadline, so the mutex must still be valid for at least 12 s after a
-renewal interval (the check interval, the check deadline and 2 s of margin). The host refuses to start,
-when a type is listed, when `ClusterMutex:TimeToLive` minus the cluster `SafetyMargin` minus
-`ClusterMutex:RenewInterval` is below that, with `ClusterMutex leaves {seconds} s of validity after a renewal interval;
-pooled plugins check their connection leases every 5 s and need at least 12 s.` The defaults leave 17 s. The check
-applies only when `Plugins:Pools:Default:Types` lists at least one type; with an empty list any timing the cluster
-accepts starts. A pool that does not acknowledge a lost lease within 2 s is killed and restarted, and every instance in
-it restarts. The backend logs at Warning `The pool did not acknowledge that a connection lease of the plugin instance
-<id> is lost; its replica is abandoned.` and at Error `Pool default replica <id> is abandoned: it did not acknowledge a
-lost connection lease`. The backend logs at Error `Pool default process <pid> did not exit within 00:00:05 after it was
-killed.` when a killed pool process has not exited after 5 s. The instances are restarted and the pool's leases are
-released after that anyway, the one case in which a release can come while the process could still run.
+renewal interval (the check interval, the check deadline and 2 s of margin). The host refuses to start, when
+`ClusterMutex:TimeToLive` minus the cluster `SafetyMargin` minus `ClusterMutex:RenewInterval` is below that, whether or
+not a plugin is installed, with `ClusterMutex leaves {seconds} s of validity after a renewal interval; pooled plugins
+check their connection leases every 5 s and need at least 12 s.` The defaults leave 17 s. A pool that does not
+acknowledge a lost lease within 2 s is killed and restarted, and every instance in it restarts. The backend logs at
+Warning `The pool did not acknowledge that a connection lease of the plugin instance <id> is lost; its replica is
+abandoned.` and at Error `Pool default replica <id> is abandoned: it did not acknowledge a lost connection lease`. The
+backend logs at Error `Pool default process <pid> did not exit within 00:00:05 after it was killed.` when a killed pool
+process has not exited after 5 s. The instances are restarted and the pool's leases are released after that anyway, the
+one case in which a release can come while the process could still run.
 
 ### Plugin configuration flows
 
@@ -1186,7 +1197,6 @@ on port 5433, Redis on 6380 and the test broker fixture on 1884. `deploy/demo.en
 | `docker-compose.test.yml` | Backing services for the integration tests |
 | `docker-compose.e2e.yml`, `docker-compose.roll.yml` | End-to-end and rolling-update test harnesses. They show working examples of a plain-HTTP registry (`host:port` in both `Repositories:AllowedHosts` and `Repositories:PlainHttpRegistries`); `docker-compose.roll.yml` also shows a `PrivateHost` entry under `Managed:Egress` |
 | `docker-compose.observation.yml` | The registry of the three-replica observation run on the project network, with `registry` and `registry:5000` in `Repositories:AllowedHosts` and `registry:5000` in `Repositories:PlainHttpRegistries` on the three replicas of the multi-replica overlay |
-| `docker-compose.e2e.pooled.yml` | An overlay of the end-to-end harness that lists `virtual-devices` and `notifications` in `Plugins:Pools:Default:Types`, so the stack runs those two plugin types in the pool. It shows a working example of the setting and sets no registry |
 
 The multi-replica overlay sets `Coordination__Clustered=true`, `Workloads__PluginRoll__FleetSize`
 (`WORKLOADS_PLUGINROLL_FLEETSIZE`, default 3) and observation replication on, and unwinds two forwarded hops. No

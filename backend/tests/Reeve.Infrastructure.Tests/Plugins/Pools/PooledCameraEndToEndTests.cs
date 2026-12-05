@@ -39,8 +39,9 @@ public sealed class PooledCameraEndToEndTests : PooledManagerTestBase, IAsyncLif
         var instances = Substitute.For<IPluginInstanceManager>();
         instances.GetPlugin(Arg.Any<Guid>()).Returns(call => manager?.GetPlugin(call.Arg<Guid>()));
         instances.GetLoadedPlugin(Arg.Any<Guid>()).Returns(call => manager?.GetPlugin(call.Arg<Guid>()));
-        container = PoolHostContainer.Build(new PoolHostContainerOptions(StoredFixtureDescriptor(), [FixtureTypeId])
+        container = PoolHostContainer.Build(new PoolHostContainerOptions()
         {
+            PluginsDirectory = _root,
             Replace = services =>
             {
                 services.RemoveAll<IPluginInstanceManager>();

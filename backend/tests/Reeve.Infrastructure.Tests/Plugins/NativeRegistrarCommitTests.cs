@@ -102,15 +102,17 @@ public sealed class NativeRegistrarCommitTests : IDisposable
     }
 
     private NativeRegistrar Registrar() =>
-        new(new PluginLoader(
-                NullLogger<PluginLoader>.Instance,
-                Substitute.For<IServiceScopeFactory>(),
-                Options.Create(new PluginsOptions()),
-                Options.Create(new PluginOAuthOptions()), TestTypeRegistry.Create(),
-                hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(Substitute.For<IServiceScopeFactory>())),
+        new(
+            Pools.Pooled.NativeCatalogues.Over(new PluginsOptions()), Pools.Pooled.NativeCatalogues.InertFactories(),
             _registry, NullLogger<NativeRegistrar>.Instance, new FakeTargetableTypes(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
             bootLedger: new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger(),
-            blockRegistry: new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []), alertSubscribers: new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots());
+            blockRegistry: new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []), alertSubscribers: new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots(),
+            pooledParts: Pools.Pooled.PooledPartsRig.RegistrarOver(
+                _paths, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []), new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger(),
+                Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots()),
+            verification: Reeve.Tests.Shared.InertTypeVerification.Instance);
+
+    private readonly Pools.Pooled.FakeAssemblyPaths _paths = new();
 
     private string Stage(string fixture, string entryDll, string pluginTypeId)
     {
@@ -138,6 +140,8 @@ public sealed class NativeRegistrarCommitTests : IDisposable
               "dllAssetName": "{{entryDll}}"
             }
             """);
+        Reeve.Tests.Shared.DeclaredManifests.Declare(Path.Combine(dir, InstalledPluginManifest.FileName));
+        _paths.Select(pluginTypeId, new PluginAssemblyPathSelection.Resolved(Path.GetFullPath(Path.Combine(dir, entryDll)), Version, false));
         return dir;
     }
 }

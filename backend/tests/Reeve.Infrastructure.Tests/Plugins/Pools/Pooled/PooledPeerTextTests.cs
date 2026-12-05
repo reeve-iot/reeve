@@ -105,8 +105,11 @@ public sealed class PooledPeerTextTests
             var plugin = new PooledPlugin(
                 Guid.NewGuid(),
                 "pool-fixture",
-                "/plugins/fixture.dll",
-                "sha",
+                PoolFixtureAssemblies.PathOf("PluginForPool"),
+                null,
+                PooledFactories.MinimalDeclaration,
+                InertTypeVerification.Instance,
+                PooledFactories.Hashes,
                 new Dictionary<string, string>(),
                 PoolHostFakes.Create().Host,
                 replicas,

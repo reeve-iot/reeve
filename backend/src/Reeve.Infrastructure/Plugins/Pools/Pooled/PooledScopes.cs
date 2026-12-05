@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
@@ -9,7 +10,9 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed record PooledScopeRequest(string PluginTypeId, string AssemblyPath, Guid SubjectId, IPluginHostServices HostServices);
+internal sealed record PooledScopeRequest(
+    string PluginTypeId, string AssemblyPath, Guid SubjectId, IPluginHostServices HostServices,
+    PluginDeclaration Declared, string? Version);
 
 internal interface IPooledScopes
 {
@@ -19,7 +22,8 @@ internal interface IPooledScopes
 }
 
 internal sealed partial class PooledScopes(
-    IPooledPluginTypes types,
+    IPooledTypeVerification verification,
+    PluginAssemblyHashes hashes,
     IPoolReplicas replicas,
     PoolCalls calls,
     PooledBindings bindings,
@@ -27,15 +31,17 @@ internal sealed partial class PooledScopes(
     IOptions<PluginsOptions> pluginsOptions,
     ILogger<PooledScopes> logger) : IPooledScopes
 {
+    private readonly ConcurrentDictionary<Guid, (PooledBinding Binding, string AssemblyPath)> held = new();
+
+    public IReadOnlyCollection<string> OpenAssemblyPaths() =>
+        [.. held.Values.Where(entry => !entry.Binding.Ended.IsCancellationRequested).Select(entry => entry.AssemblyPath)];
+
     public async Task<PooledScope> OpenAsync(PooledScopeRequest request, CancellationToken cancellationToken)
     {
-        if (!types.RunsInPool(request.PluginTypeId))
-        {
-            throw new InvalidOperationException($"The plugin type '{request.PluginTypeId}' does not run in a pool.");
-        }
-
         var replica = await ReplicaFor(request.PluginTypeId, cancellationToken).ConfigureAwait(false);
-        var hash = await PluginAssemblyHash.ComputeAsync(request.AssemblyPath, cancellationToken).ConfigureAwait(false);
+        var hash = await hashes.OfAsync(request.AssemblyPath, cancellationToken).ConfigureAwait(false);
+        await verification.EnsureAsync(
+            replica, new PooledTypeSource(request.PluginTypeId, request.Version, request.AssemblyPath, hash, request.Declared), cancellationToken).ConfigureAwait(false);
         var bound = new PooledBinding(PooledBindingKind.Type, request.PluginTypeId, request.SubjectId, replica.ReplicaId, request.HostServices);
         var settings = egress.Open(bound);
         ScopeGrant grant;
@@ -50,6 +56,8 @@ internal sealed partial class PooledScopes(
                 settings,
                 pluginsOptions.Value.CacheMaxEntries);
             bindings.Bind(bound);
+            held[bound.BindingId] = (bound, request.AssemblyPath);
+            _ = bound.Ended.Register(() => held.TryRemove(bound.BindingId, out _));
         }
         catch
         {

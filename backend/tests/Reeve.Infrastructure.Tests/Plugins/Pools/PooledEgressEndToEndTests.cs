@@ -55,8 +55,9 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
         {
             ResolveHost = (name, _) => Task.FromResult<IPAddress[]>(name == ClosedHost ? [IPAddress.IPv6Loopback] : [IPAddress.Loopback]),
         };
-        container = PoolHostContainer.Build(new PoolHostContainerOptions(StoredFixtureDescriptor(), [FixtureTypeId])
+        container = PoolHostContainer.Build(new PoolHostContainerOptions()
         {
+            PluginsDirectory = _root,
             Replace = services =>
             {
                 services.RemoveAll<SsrfGuard>();

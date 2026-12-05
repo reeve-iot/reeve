@@ -9,15 +9,13 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 ### Added
 
 - Each backend replica starts a `Reeve.PluginHost` child process, the default pool, talks to it over two anonymous
-  pipes and restarts it with a growing delay when it ends. It runs no plugin unless a type is listed in
-  `Plugins:Pools:Default:Types`, described in the next entry. The backend refuses to start when
-  `Reeve.PluginHost.dll` is missing from its directory or a `Plugins:Pools:Default` setting is out of range; the
-  image ships the file and the defaults need no configuration. See
+  pipes and restarts it with a growing delay when it ends. Every native plugin type runs in it, as the breaking change
+  below describes. The backend refuses to start when `Reeve.PluginHost.dll` is missing from its directory or a
+  `Plugins:Pools:Default` setting is out of range; the image ships the file and the defaults need no configuration. See
   [configuration](docs/operations/configuration.md#the-default-pool-process).
-- `Plugins:Pools:Default:Types` names plugin types whose instances run in the default pool instead of the backend. A
-  pooled instance has the baseline host services (logging, audit, device events, issues, data protection) and is
-  restarted when the pool process is lost; the entries below list what else a pooled type carries. Nothing is listed by
-  default, so every plugin loads into the backend as before. See
+- The instances of a native plugin type run in the default pool, not in the backend. A pooled instance has the baseline
+  host services (logging, audit, device events, issues, data protection) and is restarted when the pool process is
+  lost; the entries below list what else a pooled type carries. See
   [the default pool process](docs/architecture/plugins.md#the-default-pool-process).
 - A plugin that runs in the default pool has the host facades its grant holds: device read, control and event
   contribution, scenes, settings, OAuth tokens and refresh context, the distributed cache, push devices, workload
@@ -26,13 +24,13 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   refusal reaches the plugin as the exception type the SDK documents. A value or an answer larger than 1 MiB fails the
   call with an error that names the limit, and the pool answers `IOutputPluginLocator` itself. See
   [a pooled plugin's host services](docs/architecture/plugins.md#a-pooled-plugins-host-services).
-- A plugin listed in `Plugins:Pools:Default:Types` can hold `http.outbound`: its vended `IHttpEgress` client runs in
+- A plugin in the default pool can hold `http.outbound`: its vended `IHttpEgress` client runs in
   the pool process, and every request goes through a SOCKS5 proxy each replica runs on loopback. `IHostTlsTrust` is
   carried to every pooled instance whatever its grant. The proxy accepts only the credentials of a running instance,
   applies the instance's granted hosts and the operator's address rules at connect, and writes blocked-egress rows,
   `egress.denied` alerts and a log line per connection. A pooled plugin's own sockets do not pass the proxy. See
   [egress of a pooled plugin](docs/architecture/security/network-egress.md#egress-of-a-pooled-plugin).
-- A plugin an operator lists in `Plugins:Pools:Default:Types` can hold `storage`: its `IObjectStorageAccess` reads and
+- A plugin in the default pool can hold `storage`: its `IObjectStorageAccess` reads and
   writes objects larger than one call and lists keys of any length, through chunked calls with no new frame. A read
   loads the whole object into the backend's memory, so an object above about 2 GiB cannot be read. The read stream of a
   pooled plugin is forward-only, a stream, upload or listing left unused for 2 minutes is closed, and an instance has at
@@ -43,15 +41,15 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   under a deadline of 30 s, an instance holds at most 8 subscriptions, an update larger than one frame is dropped, and
   a relaunched pool subscribes again from the instance's start. See
   [the device state feeds](docs/architecture/plugins.md#a-pooled-instances-device-state-feeds).
-- A plugin listed in `Plugins:Pools:Default:Types` holds connection leases through `IPluginConnectionOwnership`
+- A plugin in the default pool holds connection leases through `IPluginConnectionOwnership`
   without a grant, as a plugin in the backend does: the backend replica that runs the pool holds the mutex for it, and
   `SendDeviceCommandToHolderAsync` and `TriggerResyncOnHolderAsync` reach the lease holder from the pool with a 45 s
   deadline. `TryAcquireAsync` throws until the instance has been created, and an instance holds at most 256 leases. A
   pool that does not acknowledge a lost lease within 2 s is killed and restarted, and the instances of a lost pool
-  restart once its process has exited or after 5 s. With a type listed, the host refuses to start when the
+  restart once its process has exited or after 5 s. The host refuses to start when the
   `ClusterMutex` timing leaves less than 12 s of validity after a renewal interval. See
   [a pooled plugin's connection lease](docs/architecture/plugins.md#a-pooled-plugin-holds-its-connection-lease-through-the-backend).
-- A plugin listed in `Plugins:Pools:Default:Types` also carries its configuration, options, repair and action flows, its
+- A plugin in the default pool also carries its configuration, options, repair and action flows, its
   menu (views and navigation entries), diagnostics and diagnostics view, source removal, discovery, onboarding and HTTP
   endpoint, as the same plugin does in the backend. The answers of a flow step reach the plugin as text, a step id over
   2048 characters is refused, and a submit whose pool ends answers "The plugin's process restarted. Submit this step
@@ -75,19 +73,19 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   state lives in the backend only between the capture and the restore, so after the pool process is lost the instance
   starts without state. See [a pooled instance's drain
   state](docs/architecture/plugins.md#a-pooled-instances-drain-state).
-- The workflow blocks of a plugin type listed in `Plugins:Pools:Default:Types` run in the pool and are registered from
-  its description, at boot and at an install or update without a restart. A block is a new object for every attempt and
+- The workflow blocks of a plugin type in the default pool run in the pool and are registered from its manifest's
+  declaration, at boot and at an install or update without a restart. A block is a new object for every attempt and
   sees no workflow type registry, at most 16 executions of one plugin type run at once, and the inputs and the outputs
   of one execution must fit one call of 1 MiB. A node whose pool is lost fails with the code `plugin-pool-lost` and goes
   through its retry and error policy. See [the workflow blocks of a pooled
-  type](docs/architecture/plugins.md#the-workflow-blocks-of-a-pooled-type-are-registered-from-the-description).
+  type](docs/architecture/plugins.md#the-workflow-blocks-of-a-pooled-type-are-registered-from-the-manifest).
 - The workflow triggers of a pooled plugin type are armed in the pool. A trigger is unarmed while its pool is down, the
   events of that window start no automation, and the trigger sync arms it again, without an alert, when a replica is
-  published. The first arm after a pool restart opens the scope within the sync's 5 s start bound and can exceed it, and
-  is then tried again at the next pass. A fire made while the arm is stopping is dropped. A fire key over 2048
-  characters is refused, and a registration without an owner of a trigger type id that a pooled plugin type holds is
-  refused with an error that names the id and the holder. See [the backend arms a pooled
-  trigger](docs/architecture/plugins.md#the-backend-arms-a-pooled-trigger-in-a-type-scope).
+  published. The first arm of a type on a new pool process opens the scope within the sync's 5 s start bound, which
+  includes the verification of the type, and can exceed it, and is then tried again at the next pass. A fire made while
+  the arm is stopping is dropped. A fire key over 2048 characters is refused, and a registration without an owner of a
+  trigger type id that a pooled plugin type holds is refused with an error that names the id and the holder. See [the
+  backend arms a pooled trigger](docs/architecture/plugins.md#the-backend-arms-a-pooled-trigger-in-a-type-scope).
 - The alert subscribers of a pooled plugin type receive the alerts the backend raises. A pooled subscriber has a queue
   of 64 alerts, and its pump waits up to 30 s for a pool replica to be published instead of dropping the alert at once,
   so the alerts raised while the pool starts or restarts reach it once the pool is back. An alert is delivered at most
@@ -96,7 +94,8 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   delivers an alert to a pooled
   subscriber](docs/architecture/plugins.md#the-backend-delivers-an-alert-to-a-pooled-subscriber-through-its-slot).
 - The pool refuses a plugin build that uses a type of a host-shared assembly the host does not provide, when it
-  describes an assembly this host build has not described, with `preflight_host_type_missing` naming each type, as the
+  describes an assembly, which is the first use of a type on each pool process, with `preflight_host_type_missing`
+  naming each type, as the
   backend's preflight does before a reload. The check reads the build's type references, so a nested type of a host type
   that exists is not seen, and the runtime names it at first use. The pool names a file that cannot be loaded by its
   file name and an assembly by its simple name, never by a directory of the server.
@@ -114,9 +113,9 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   backend kills the pool.
 - The manifest of a native plugin can carry a generated `declared` section: what the backend reads from the plugin's
   code (the factory and the workflow blocks, triggers and alert subscribers), under `declared.schemaVersion` 1. The
-  records it holds are a published contract that grows only by members a reader can do without. A manifest without it
-  installs and runs as before, and a section the backend cannot read is refused at install and update as
-  `invalid_declaration` and skipped by the syncs. See
+  records it holds are a published contract that grows only by members a reader can do without. A native plugin needs
+  it, as the breaking change below describes, and a section the backend cannot read is refused at install and update
+  as `invalid_declaration` and skipped by the syncs. See
   [the declaration](docs/development/plugin-authoring.md#the-declaration).
 - `reeve-plugindev declare` writes what a build declares into its manifest's `declared` section, and
   `reeve-plugindev validate` compares the section with the code (`declaration_mismatch`, `declaration_failed`);
@@ -150,6 +149,23 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   the declaration unless `--metadata-only` is given, and only that flag runs no plugin code.
 - A manifest over 1 MiB is refused at install and at update as `manifest_too_large`, and skipped by the GitHub, GitLab
   and OCI syncs, before it is parsed. The OCI client reads the config blob up to the same cap.
+- **Breaking:** every native plugin type runs in the default pool, and the backend registers it from the `declared`
+  section of its `reeve-plugin.json` at start, at a hot install and when an instance starts, without loading its
+  assembly. A native plugin needs a manifest with that section: update every native plugin to a release packed with
+  Reeve.PluginDev 1.3.0 or later before you upgrade the platform. An assembly with no manifest beside it is not loaded;
+  the backend logs an error naming the file and audits `plugin.load.rejected` with the reason `manifest_missing`.
+  `Plugins:Pools:Default:Types` is gone and a setting under that name is ignored. A plugin installed before this
+  release has no `declared` section: boot refuses its type with `declaration_missing`, each of its instances faults
+  with the text that says to update the plugin, and the plugin stays installed with its grant, consent, files and
+  workloads. An install or update of a native release without the section is refused, a sync skips such a release, and
+  an auto-update offers no release synced before the upgrade until the repository is synced with a declared one. The
+  check of the cluster mutex timing (`ClusterMutex:TimeToLive` minus the cluster `SafetyMargin` minus
+  `ClusterMutex:RenewInterval` must be at least 12 s) now applies to every deployment, so a deployment whose timing
+  leaves less fails its start with the validator's text. The pool's workflow blocks, trigger types and alert
+  subscribers are registered before the first hosted service starts, workflow execution is no longer held while they
+  register, and a pool that is not up does not delay the start. See
+  [upgrading](docs/operations/upgrading.md#before-you-start) and
+  [troubleshooting](docs/operations/troubleshooting.md#a-native-plugin-type-the-backend-refuses).
 
 ### Removed
 

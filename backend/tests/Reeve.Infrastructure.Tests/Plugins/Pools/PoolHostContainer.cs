@@ -97,8 +97,6 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         services.RemoveAll<IPoolProcessLauncher>();
         services.AddSingleton<IPoolProcessLauncher>(launcher);
-        services.RemoveAll<IPluginTypeDescriptorStore>();
-        services.AddSingleton(options.DescriptorStore);
         services.RemoveAll<IHostApplicationLifetime>();
         services.AddSingleton(options.Lifetime);
         if (options.Clock is { } clock)
@@ -112,7 +110,6 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             pools.Default.HostPath = Path.Combine(AppContext.BaseDirectory, DefaultPoolOptions.HostFileName);
             pools.Default.RestartDelay = RestartDelay;
             pools.Default.HeartbeatSeconds = options.HeartbeatSeconds;
-            pools.Default.Types = [.. options.Types];
         });
         if (options.MutexOptions is { } mutex)
         {
@@ -131,6 +128,14 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             });
         }
 
+        services.RemoveAll<PluginRegistry>();
+        services.AddSingleton(new PluginRegistry(
+            new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(StringComparer.OrdinalIgnoreCase),
+            new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
+            TimeProvider.System,
+            new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()));
+        if (options.PluginsDirectory is { } pluginsDirectory)
+            services.Configure<PluginsOptions>(plugins => plugins.PluginsDirectory = pluginsDirectory);
         options.Replace?.Invoke(services);
         return new PoolHostContainer(services.BuildServiceProvider(), launcher, logs, options, creates);
     }
@@ -218,7 +223,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
     }
 }
 
-internal sealed record PoolHostContainerOptions(IPluginTypeDescriptorStore DescriptorStore, IReadOnlyList<string> Types)
+internal sealed record PoolHostContainerOptions
 {
     public IHostApplicationLifetime Lifetime { get; init; } = new TestHostApplicationLifetime();
 
@@ -229,6 +234,8 @@ internal sealed record PoolHostContainerOptions(IPluginTypeDescriptorStore Descr
     public ClusterMutexOptions? MutexOptions { get; init; }
 
     public bool CaptureCreates { get; init; }
+
+    public string? PluginsDirectory { get; init; }
 
     public Action<IServiceCollection>? Replace { get; init; }
 }

@@ -46,7 +46,7 @@ public sealed class PooledPluginTests
         factory.Category.Should().Be(PluginCategory.InputOutput);
         factory.ConfigurationSchema.Select(field => field.Name).Should().Equal("mode", "token");
         factory.DiscoveryMatchers.Should().ContainSingle().Which.Type.Should().Be("mdns");
-        factory.RequestedPermissions.Should().Equal("devices.read");
+        factory.RequestedPermissions.Should().Equal("devices.read", "http.outbound");
         factory.RequestedDeviceTypes.Should().Equal("Switch");
         factory.RequestedHosts.Should().Equal("example.org");
         factory.TryGetCapability<IInputPlugin>().Should().BeNull();
@@ -805,7 +805,7 @@ public sealed class PooledPluginTests
             eligibility: new ReplicaEligibility(),
             generationGuard: PermissivePluginGenerationGuard.Instance,
             runtimeRecords: TestPluginRuntimeRecords.Create(),
-            assemblyPaths: new InstalledAssemblyPaths(Options.Create(new PluginsOptions()), scopeFactory, HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance));
+            assemblyPaths: new InstalledAssemblyPaths(Options.Create(new PluginsOptions()), scopeFactory, HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance), pooledTypes: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(), assemblyHashes: new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance));
     }
 
     private sealed class MeterFactory : IMeterFactory

@@ -479,5 +479,6 @@ public sealed class PluginAutoUpdateParkingApiTests : IDisposable
             displayName = $"Hello World Plugin {version}",
             dllAssetName,
             sha256,
+            declared = HelloWorldManifest.Section(),
         });
 }

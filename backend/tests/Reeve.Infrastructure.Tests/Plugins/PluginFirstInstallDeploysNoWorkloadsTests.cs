@@ -61,6 +61,7 @@ public sealed class PluginFirstInstallDeploysNoWorkloadsTests : IDisposable
       "version": "{{Version}}",
       "displayName": "First Install Agent",
       "dllAssetName": "{{DllAssetName}}",
+      "declared": {{PluginFixtureEntry.DeclaredSection}},
       "sha256": "{{PluginFixtureEntry.Sha256}}",
       "deployment": {
         "schemaVersion": 1,
@@ -173,12 +174,7 @@ public sealed class PluginFirstInstallDeploysNoWorkloadsTests : IDisposable
             hostPolicy,
             Substitute.For<IWasmHotInstaller>(),
             Substitute.For<INativePluginTypeRegistrar>(),
-            new PluginLoader(
-                NullLogger<PluginLoader>.Instance,
-                Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
-                Options.Create(new PluginsOptions()),
-                Options.Create(new Reeve.Infrastructure.Plugins.OAuth.PluginOAuthOptions()), TestTypeRegistry.Create(),
-                hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>())),
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             Substitute.For<IWorkloadUpdateInitiator>(),
             workloadInstanceRepository,

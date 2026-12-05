@@ -1,13 +1,17 @@
 using Reeve.PluginAbstractions;
-using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 public interface IPooledPluginTypes
 {
-    bool RunsInPool(string pluginTypeId);
+    PooledTypeSelection FactoryAt(string pluginTypeId, string assemblyPath);
+}
 
-    Task<IPluginFactory> ResolveAsync(string pluginTypeId, string assemblyPath, CancellationToken cancellationToken);
+public abstract record PooledTypeSelection
+{
+    private PooledTypeSelection() { }
 
-    Task<PluginPartsDescriptor> ResolvePartsAsync(string pluginTypeId, string assemblyPath, CancellationToken cancellationToken);
+    public sealed record Selected(IPluginFactory Factory, string? Version) : PooledTypeSelection;
+
+    public sealed record Refused(string Code, string Problem) : PooledTypeSelection;
 }

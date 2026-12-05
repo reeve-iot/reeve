@@ -647,17 +647,18 @@ is retried and any other runs once. The editor shows this as **Default: the bloc
 what its plugin declares, and a WASM descriptor that omits the field counts as `false`. With the key `false`, a silent
 node is retried whatever its block says.
 
-A retry covers a fixed list of exception types: a timeout, an `HttpRequestException`, and a `TaskCanceledException`
-the run itself did not cause. Anything else fails on the first attempt. `HttpRequest` with `ThrowOnFailure` raises an
-`HttpRequestException` for any non-success status, a refused egress and a malformed URL alike, so a POST answered 409
-is sent again wherever that node's retry is on. A retry repeats the block three times after the first attempt unless
-the node stores another count. The backoff starts from `retryBackoffSeconds` (one second when unset) and grows
-exponentially with jitter. A workflow's own `retryPolicy` is separate: it re-runs the whole graph on an ordinary
-failure, blocks that said `false` included. A block of a pooled plugin whose pool is lost while it runs fails with the
-code `plugin-pool-lost`, an `HttpRequestException`, so a node that retries runs it again in a fresh pool scope once the
-pool is back, and a node that does not goes through its error policy. The codes `plugin-block-input-too-large` and
-`plugin-block-input-not-carried` are not retried: the first means the inputs do not fit into one pool call of 1 MiB,
-the second that an input holds a value that cannot be written as JSON.
+A retry covers a fixed list of exception types: a timeout, an `HttpRequestException`, and a `TaskCanceledException` the
+run itself did not cause. Anything else fails on the first attempt. `HttpRequest` with `ThrowOnFailure` raises an
+`HttpRequestException` for any non-success status, a refused egress and a malformed URL alike, so a POST answered 409 is
+sent again wherever that node's retry is on. A retry repeats the block three times after the first attempt unless the
+node stores another count. The backoff starts from `retryBackoffSeconds` (one second when unset) and grows exponentially
+with jitter. A workflow's own `retryPolicy` is separate: it re-runs the whole graph on an ordinary failure, blocks that
+said `false` included. A block of a pooled plugin whose pool is lost while it runs, or is not running when its type is
+verified at the block's first use, fails with the code `plugin-pool-lost`, an `HttpRequestException`, so a node that
+retries runs it again in a fresh pool scope once the pool is back, and a node that does not goes through its error
+policy. The codes `plugin-block-input-too-large` and `plugin-block-input-not-carried` are not retried: the first means
+the inputs do not fit into one pool call of 1 MiB, the second that an input holds a value that cannot be written as
+JSON.
 
 Retries are exhausted **first**. The node's error policy applies only afterwards. Three failures escape the policy and
 fail the run whatever it says: a definition the engine cannot read, a wait below the root canvas, and a state row a

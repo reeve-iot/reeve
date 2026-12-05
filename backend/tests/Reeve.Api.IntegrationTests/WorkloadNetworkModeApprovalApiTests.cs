@@ -338,6 +338,7 @@ public sealed class WorkloadNetworkModeApprovalApiTests : IDisposable
           "version": "{{version}}",
           "displayName": "Network Mode Plugin",
           "dllAssetName": "{{FixtureDllAssetName}}",
+          "declared": {{HelloWorldManifest.SectionJson}},
           "sha256": "{{sha}}",
           "permissions": [ { "code": "workloads.deploy", "required": true } ],
           "deployment": {

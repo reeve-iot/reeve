@@ -131,6 +131,20 @@ public sealed class ManagedTrustedKeysLiveTests : IDisposable
     }
 
     [Fact]
+    public async Task A_reload_signals_the_key_change_only_after_the_new_lists_are_in_force()
+    {
+        await BootAsync(Entry(PublicKey), "");
+        var seen = new List<IReadOnlyList<string>>();
+        using var subscription = harness.Provider!.GetRequiredService<ITrustedKeysRevalidationSignal>()
+            .ListenForKeyChanges(() => seen.Add(harness.TrustedKeys.ReadAsync().GetAwaiter().GetResult().Revoked.ToArray()));
+
+        harness.Write("trusted-keys.json", Document(Entry(OtherKey), Entry(PublicKey)));
+        harness.Poll();
+
+        seen.Should().ContainSingle().Which.Should().Equal(PublicKey);
+    }
+
+    [Fact]
     public async Task A_key_spelled_with_bits_beyond_the_key_is_refused_so_it_cannot_slip_past_a_revocation()
     {
         const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

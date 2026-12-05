@@ -184,13 +184,13 @@ Every integration is a plugin, and every plugin lives in a repository outside th
 [contribution kit](docs/development/plugin-contribution-kit.md) walks from template to published release, the
 [development CLI](docs/development/plugin-dev-cli.md) and [test kit](docs/development/plugin-testkit.md) are documented
 beside it, and [examples/HelloWorldPlugin](examples/HelloWorldPlugin/) is a complete working plugin. The official
-plugins are the `reeve-iot/reeve-plugin-*` repositories and the in-process plugins in
+plugins are the `reeve-iot/reeve-plugin-*` repositories and the native plugins in
 [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins), and the official plugin index is
 [reeve-iot/reeve-index](https://github.com/reeve-iot/reeve-index).
 
 A plugin declares what it needs (permissions, device types, outbound hosts) and the operator grants it. Before
-publishing, read [plugin trust](docs/architecture/security/plugin-trust.md): a native plugin is trusted in-process
-code, and operators are entitled to know what they are consenting to.
+publishing, read [plugin trust](docs/architecture/security/plugin-trust.md): a native plugin is trusted code that
+runs as the backend's operating-system user, and operators are entitled to know what they are consenting to.
 
 ## How it is built
 

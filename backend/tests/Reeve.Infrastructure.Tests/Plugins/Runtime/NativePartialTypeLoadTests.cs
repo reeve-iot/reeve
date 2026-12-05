@@ -70,6 +70,7 @@ public sealed class NativePartialTypeLoadTests : IDisposable
               "dllAssetName": "PluginWithPartialTypeLoad.dll"
             }
             """);
+        Reeve.Tests.Shared.DeclaredManifests.Declare(Path.Combine(dir, InstalledPluginManifest.FileName));
         return dir;
     }
 
@@ -77,14 +78,15 @@ public sealed class NativePartialTypeLoadTests : IDisposable
         loader.LoadInstalledNativeFactory(InstalledPluginManifest.TryRead(dir)!);
 
     [Fact]
-    public void The_census_of_a_partial_type_load_names_the_kinds_boot_loads()
+    public void The_census_of_a_partial_type_load_names_no_boot_only_kind_because_its_parts_run_in_the_pool()
     {
         var dir = Stage();
 
         var load = HotLoad(Loader(), dir);
 
         load.Factory.Should().NotBeNull();
-        load.BootOnlyParts.Should().Be(BootOnlyPartKinds.AlertSubscribers);
+        load.BootOnlyParts.Should().Be(BootOnlyPartKinds.None);
+        load.PooledOwner!.Declared.Parts.AlertSubscribers.Should().NotBeEmpty();
     }
 
     [Fact]

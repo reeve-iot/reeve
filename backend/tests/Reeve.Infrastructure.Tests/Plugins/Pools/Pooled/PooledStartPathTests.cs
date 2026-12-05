@@ -1,6 +1,6 @@
 using System.Runtime.Loader;
-using Microsoft.Extensions.Logging.Abstractions;
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Infrastructure.Plugins;
@@ -8,7 +8,15 @@ using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginAbstractions;
+using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Plugins.Flows;
+using Reeve.Infrastructure.Plugins.Wasm;
+using Reeve.PluginAbstractions.Configuration;
+using Reeve.PluginHost.Protocol.Plugins.Declarations;
+using Microsoft.Extensions.Logging.Abstractions;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
 using Reeve.Tests.Shared;
 using Xunit;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
@@ -42,11 +50,11 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     [Fact]
-    public async Task An_instance_of_a_listed_type_starts_in_the_pool()
+    public async Task An_instance_of_a_native_type_starts_in_the_pool()
     {
         InstallPoolFixture();
         SetConfig();
-        manager = ManagerListing(FixtureTypeId);
+        manager = ManagerListing();
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
 
@@ -59,21 +67,37 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_start_while_the_pool_is_not_running_fails_with_pool_not_running_and_does_not_say_the_type_cannot_run_in_the_pool()
+    public async Task A_start_after_the_pool_process_was_lost_fails_with_the_pool_not_running_text_and_does_not_say_the_type_cannot_run_in_the_pool()
     {
         InstallPoolFixture();
         SetConfig();
-        var types = new PooledPluginTypes(
-            Substitute.For<IPluginTypeDescriptorStore>(), rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
-            Options.Create(new PluginPoolsOptions { Default = { Types = [FixtureTypeId] } }),
-            PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, Options.Create(new Reeve.Infrastructure.Plugins.PluginsOptions()), PooledTestBudgets.Defaults, new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance));
-        manager = NewManager(pooledTypes: types);
+        manager = ManagerListing();
         await rig.LoseReplica();
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
 
         var reason = result.Should().BeOfType<CallResult.Failed>().Which.Reason;
+        reason.Should().Contain(PooledPlugin.PoolNotRunningMessage).And.NotContain("cannot run in the pool");
+    }
+
+    [Fact]
+    public async Task A_start_with_no_pool_published_fails_with_the_pool_not_running_text_and_the_existing_recovery_selects_the_instance_again()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        var types = PooledFactories.TypesOver(
+            new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas()), rig.Bindings, rig.Time, options: new PluginsOptions { PluginsDirectory = _root });
+        manager = NewManager(pooledTypes: types);
+
+        var start = manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
+        await rig.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp);
+        rig.Time.Advance(PooledPlugin.PoolComesUp);
+
+        var reason = (await start.WaitAsync(HangGuard)).Should().BeOfType<CallResult.Failed>().Which.Reason;
         reason.Should().Contain(PluginCallCodes.PoolNotRunning).And.NotContain("cannot run in the pool");
+        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PluginCallCodes.PoolNotRunning);
+        manager.IsInstanceRunning(_instanceId).Should().BeFalse();
+        manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().Equal(_instanceId);
     }
 
     [Fact]
@@ -82,7 +106,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         InstallPoolFixture();
         SetConfig();
         var logger = new RecordingLogger<PluginInstanceManager>();
-        manager = ManagerListing(FixtureTypeId, logger);
+        manager = ManagerListing(logger);
 
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
 
@@ -91,61 +115,237 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     [Fact]
-    public async Task An_instance_of_an_unlisted_type_starts_in_process()
+    public async Task A_refused_type_fails_the_start_with_its_problem_and_records_the_occurrence()
     {
-        InstallInProcessFixture();
-        manager = ManagerListing(FixtureTypeId);
+        InstallPoolFixture();
+        SetConfig();
+        var types = Substitute.For<IPooledPluginTypes>();
+        types.FactoryAt(FixtureTypeId, Arg.Any<string>())
+            .Returns(new PooledTypeSelection.Refused("declaration_mismatch", "The plugin does not match its manifest at factory.displayName."));
+        manager = NewManager(pooledTypes: types);
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
+
+        result.Should().BeOfType<CallResult.Failed>().Which.Reason.Should().Be("The plugin does not match its manifest at factory.displayName.");
+        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain("factory.displayName");
+        manager.IsInstanceRunning(_instanceId).Should().BeFalse();
+        Occurrences(FixtureTypeId).Should().ContainSingle().Which.LatestReason.Should().StartWith("declaration_mismatch");
+        PluginContextsOf(_instanceId).Should().BeEmpty();
+        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_verification_refusal_of_the_start_faults_the_instance_with_the_problem_and_records_code_and_problem()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        const string problem = "The plugin does not match its manifest at factory.displayName.";
+        var plugin = Substitute.For<IReevePlugin>();
+        plugin.StartAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException(PooledCallFailures.Verification(PluginCallCodes.DeclarationMismatch, problem)));
+        var factory = Substitute.For<IPluginFactory>();
+        factory.PluginTypeId.Returns(FixtureTypeId);
+        factory.Create(Arg.Any<Guid>(), Arg.Any<IReadOnlyDictionary<string, string>>(), Arg.Any<IPluginHostServices>()).Returns(plugin);
+        var types = Substitute.For<IPooledPluginTypes>();
+        types.FactoryAt(FixtureTypeId, Arg.Any<string>()).Returns(new PooledTypeSelection.Selected(factory, "1.0.0"));
+        manager = NewManager(pooledTypes: types);
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
+
+        result.Should().BeOfType<CallResult.Failed>().Which.Reason.Should().Be(problem);
+        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Be(problem);
+        Occurrences(FixtureTypeId).Should().ContainSingle().Which.LatestReason.Should().Be($"{PluginCallCodes.DeclarationMismatch}: {problem}");
+    }
+
+    [Fact]
+    public async Task Under_RequireSignature_an_instance_start_whose_assembly_signature_is_rejected_faults_with_signature_rejected_and_sends_no_create()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        RecordInstallationSigned(wrong: true);
+        manager = NewManager(pooledTypes: SigningTypes());
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
+
+        result.Should().BeOfType<CallResult.Failed>().Which.Reason
+            .Should().Be(Reeve.Infrastructure.Plugins.Catalogue.NativePluginRefusals.SignatureRejectedProblem(FixtureTypeId, "1.0.0"));
+        manager.IsInstanceRunning(_instanceId).Should().BeFalse();
+        Occurrences(FixtureTypeId).Should().ContainSingle().Which.LatestReason.Should().StartWith("signature_rejected: ");
+        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Under_RequireSignature_an_instance_start_of_a_correctly_signed_assembly_starts_in_the_pool()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        RecordInstallationSigned(wrong: false);
+        manager = NewManager(pooledTypes: SigningTypes());
+
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
+
+        manager.IsInstanceRunning(_instanceId).Should().BeTrue();
+        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_refused_type_logs_an_error_once_and_a_recovery_start_with_the_same_refusal_does_not_log_it_again()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        var types = Substitute.For<IPooledPluginTypes>();
+        types.FactoryAt(FixtureTypeId, Arg.Any<string>())
+            .Returns(new PooledTypeSelection.Refused("declaration_mismatch", "The plugin does not match its manifest at factory.displayName."));
+        var logger = new RecordingLogger<PluginInstanceManager>();
+        manager = NewManager(logger: logger, pooledTypes: types);
+
+        await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
+        _records.MarkBootFinished();
+        (await manager.RecoverEnabledInstancesAsync(CancellationToken.None)).Should().Be(1, "the refused instance is selected by the recovery sweep");
+        await Spin.UntilAsync(
+            () => logger.Entries.Count(entry => entry.Message.Contains("NOT started (declaration_mismatch)", StringComparison.Ordinal)) == 2,
+            HangGuard, "the recovery start never ran");
+
+        logger.Entries.Where(entry => entry.Level == LogLevel.Error && entry.Message.Contains("NOT started (declaration_mismatch)", StringComparison.Ordinal))
+            .Should().ContainSingle("the repeated refusal of the recovery sweep is not new");
+    }
+
+    [Fact]
+    public async Task A_type_with_no_assembly_path_and_no_registry_factory_faults_with_the_problem_text_of_its_registration_occurrence()
+    {
+        SetConfig();
+        using (var db = NewDb())
+        {
+            db.PluginInstances.Add(new PluginInstance(_instanceId, FixtureTypeId, "Instance", true, DateTimeOffset.UtcNow));
+            db.SaveChanges();
+        }
+
+        const string problem = "The entry assembly 'PluginForPool.dll' of the plugin 'pool-fixture' 2.0.0 is missing. Reinstall the plugin.";
+        manager = NewManager(pooledTypes: ManagerTypes());
+        _records.RecordOccurrence(FixtureTypeId, new FaultSubject.Registration(FixtureTypeId), "2.0.0", $"entry_dll_missing: {problem}");
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
+
+        result.Should().BeOfType<CallResult.Failed>().Which.Reason.Should().Be(problem);
+        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Be(problem);
+        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_instance_of_a_plugin_without_a_declaration_faults_with_the_update_text()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        var manifestPath = Path.Combine(_root, "repo", "1.0.0", InstalledPluginManifest.FileName);
+        var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(manifestPath))!.AsObject();
+        manifest.Remove(PluginDeclarationSchema.Member);
+        File.WriteAllText(manifestPath, manifest.ToJsonString());
+        manager = ManagerListing();
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
+
+        var reason = result.Should().BeOfType<CallResult.Failed>().Which.Reason;
+        reason.Should().Contain("Update it").And.NotContain("is not loaded");
+        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Be(reason);
+        Occurrences(FixtureTypeId).Should().ContainSingle().Which.LatestReason.Should().StartWith("declaration_missing: ");
+        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_instance_pinned_to_another_version_starts_with_that_versions_manifest()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        Install("2.0.0", "PluginForPool/PluginForPool", FixtureTypeId);
+        var registry = PooledFactories.EmptyRegistry(rig.Time);
+        var newer = PooledFactories.FactoriesOver(rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time)
+            .Create(FixtureTypeId, "2.0.0", Path.Combine(_root, "repo", "2.0.0", "PluginForPool.dll"), rig.Factory.Declared);
+        registry.TryRegister(newer, PluginFactoryOrigin.HotNativeInstall, "2.0.0").Should().BeTrue();
+        var types = PooledFactories.TypesOver(rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time, registry, new PluginsOptions { PluginsDirectory = _root });
+        manager = NewManager(pooledTypes: types);
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
+
+        RequireOk(result);
+        result.Should().Be(new CallResult.Ok("1.0.0"));
+        _records.Get(_instanceId)!.Version.Should().Be("1.0.0");
+        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(1);
+        types.FactoryAt(FixtureTypeId, Path.Combine(_root, "repo", "1.0.0", "PluginForPool.dll"))
+            .Should().BeOfType<PooledTypeSelection.Selected>().Which.Factory.Should().NotBeSameAs(newer);
+    }
+
+    [Fact]
+    public async Task A_wasm_type_starts_in_place_with_no_native_path()
+    {
+        SetConfig();
+        using (var db = NewDb())
+        {
+            db.PluginInstances.Add(new PluginInstance(_instanceId, FixtureTypeId, "Instance", true, DateTimeOffset.UtcNow));
+            db.SaveChanges();
+        }
+
+        var runtime = Substitute.For<IWasmRuntime>();
+        runtime.LoadModule(Arg.Any<string>(), Arg.Any<WasmModuleOptions>()).Returns(Substitute.For<IWasmModule>());
+        var wasm = new WasmPluginFactoryProxy(
+            FixtureTypeId, "/installed/wasm/plugin.wasm",
+            new WasmPluginDescriptor("1.0.0", [], WasmPluginKind.NotificationSink, "Wasm", "A wasm type.", "notification", [], [], []),
+            PluginManifestPermissions.Empty, runtime);
+        manager = NewManager(registryFactory: wasm, pooledTypes: new ScriptedPooledTypes((_, _) => throw new InvalidOperationException("a wasm type asks no pool type")), registryTypeId: FixtureTypeId);
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
 
         RequireOk(result);
         manager.IsInstanceRunning(_instanceId).Should().BeTrue();
+        manager.GetLoadedPlugin(_instanceId).Should().BeOfType<WasmNotificationSinkProxy>();
         rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
-        rig.Bindings.InstancesBoundTo(rig.ReplicaId).Should().BeEmpty();
-        PluginContextsOf(_instanceId, TypeId).Should().ContainSingle();
     }
 
     [Fact]
-    public void A_listed_type_without_an_assembly_path_is_not_started_in_the_pool()
+    public async Task A_host_registered_factory_starts_in_place_and_runs_its_config_flow_in_process()
     {
-        manager = ManagerListing(FixtureTypeId);
-
-        manager.RunsInPool(FixtureTypeId, string.Empty).Should().BeFalse();
-        manager.RunsInPool(FixtureTypeId, "native.dll").Should().BeTrue();
-        manager.RunsInPool("unlisted", "native.dll").Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task The_listed_type_is_matched_ignoring_case()
-    {
-        InstallPoolFixture();
         SetConfig();
-        manager = ManagerListing("POOL-Fixture");
+        using (var db = NewDb())
+        {
+            db.PluginInstances.Add(new PluginInstance(_instanceId, FixtureTypeId, "Instance", true, DateTimeOffset.UtcNow));
+            db.SaveChanges();
+        }
+
+        var hostFactory = new HostFactory();
+        var scopes = Substitute.For<IPooledScopes>();
+        manager = NewManager(registryFactory: hostFactory, pooledTypes: new ScriptedPooledTypes((_, _) => throw new InvalidOperationException("a host factory asks no pool type")), registryTypeId: FixtureTypeId);
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
+        var flows = new PluginFlows(
+            new InProcessPluginFlows(Registry, manager),
+            new PooledPluginFlows(scopes, manager, Registry, TimeProvider.System, NullLogger<PooledPluginFlows>.Instance),
+            Registry,
+            manager);
+        var step = await flows.ConfigStartAsync(FixtureTypeId, hostFactory, Guid.NewGuid(), CancellationToken.None);
 
         RequireOk(result);
-        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(1);
-        PluginContextsOf(_instanceId).Should().BeEmpty();
+        manager.IsInstanceRunning(_instanceId).Should().BeTrue();
+        step.Value!.Id.Should().Be("host-step");
+        await scopes.DidNotReceiveWithAnyArgs().OpenAsync(default!, default);
+        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
     }
 
     [Fact]
-    public async Task A_resolve_failure_fails_the_start_and_names_the_cause()
+    public async Task A_pooled_type_whose_assembly_is_gone_refuses_the_start_with_assembly_missing()
     {
-        InstallPoolFixture();
         SetConfig();
-        var types = Substitute.For<IPooledPluginTypes>();
-        types.RunsInPool(FixtureTypeId).Returns(true);
-        types.ResolveAsync(FixtureTypeId, Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns<IPluginFactory>(_ => throw new PooledPluginCallException(PluginCallCodes.AssemblyNotLoadable, "The assembly cannot be loaded."));
-        manager = NewManager(pooledTypes: types);
+        using (var db = NewDb())
+        {
+            db.PluginInstances.Add(new PluginInstance(_instanceId, FixtureTypeId, "Instance", true, DateTimeOffset.UtcNow));
+            db.SaveChanges();
+        }
+
+        manager = NewManager(registryFactory: rig.Factory, pooledTypes: ManagerTypes(), registryTypeId: FixtureTypeId);
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
 
-        result.Should().BeOfType<CallResult.Failed>().Which.Reason.Should().Contain(PluginCallCodes.AssemblyNotLoadable);
-        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PluginCallCodes.AssemblyNotLoadable);
+        var reason = result.Should().BeOfType<CallResult.Failed>().Which.Reason;
+        reason.Should().Contain(FixtureTypeId).And.Contain("missing");
         manager.IsInstanceRunning(_instanceId).Should().BeFalse();
-        PluginContextsOf(_instanceId).Should().BeEmpty();
+        Occurrences(FixtureTypeId).Should().ContainSingle().Which.LatestReason.Should().StartWith("assembly_missing");
         rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
     }
 
@@ -158,7 +358,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         ManagerTimeProvider = clock;
         var logger = new RecordingLogger<PluginInstanceManager>();
         SetConfig(("start", "wait"), ("probe", probe.Path));
-        manager = ManagerListing(FixtureTypeId, logger);
+        manager = ManagerListing(logger);
 
         var start = manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
         await rig.Calls.WaitForCallAsync(LifecycleTargets.Start);
@@ -202,7 +402,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
             });
         HostServicesAre(disposable.Host);
         SetConfig(("start", "wait"), ("probe", probe.Path), ("dispose", "wait:" + releaseDispose), ("dispose-emit", "event"));
-        manager = ManagerListing(FixtureTypeId);
+        manager = ManagerListing();
         try
         {
             var start = manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
@@ -231,7 +431,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     {
         InstallPoolFixture();
         SetConfig(("peer", "echo"));
-        manager = ManagerListing(FixtureTypeId);
+        manager = ManagerListing();
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
         var callerId = Guid.NewGuid();
         var access = new PluginPeerInvokeAccess(callerId, manager, Substitute.For<IPluginAuditSink>());
@@ -261,7 +461,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     {
         InstallPoolFixture();
         SetConfig(("peer", "hidden"));
-        manager = ManagerListing(FixtureTypeId);
+        manager = ManagerListing();
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
         var access = new PluginPeerInvokeAccess(Guid.NewGuid(), manager, Substitute.For<IPluginAuditSink>());
 
@@ -288,7 +488,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         InstallPoolFixture();
         var probe = rig.NewProbe();
         SetConfig(("probe", probe.Path));
-        manager = ManagerListing(FixtureTypeId);
+        manager = ManagerListing();
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
 
         var result = await manager.StopInstanceWithResultAsync(_instanceId, CancellationToken.None);
@@ -307,7 +507,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         InstallPoolFixture();
         var probe = rig.NewProbe();
         SetConfig(("probe", probe.Path));
-        manager = ManagerListing(FixtureTypeId);
+        manager = ManagerListing();
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
 
         var result = await manager.ReloadPluginInstanceWithResultAsync(_instanceId, CancellationToken.None);
@@ -321,14 +521,126 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         PluginContextsOf(_instanceId).Should().BeEmpty();
     }
 
-    private PluginInstanceManager ManagerListing(string listed, Microsoft.Extensions.Logging.ILogger<PluginInstanceManager>? logger = null)
+    [Fact]
+    public async Task A_reload_whose_new_pin_is_not_on_disk_fails_and_leaves_the_instance_not_running()
     {
-        var types = new PooledPluginTypes(
-            StoredFixtureDescriptor(), rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
-            Options.Create(new PluginPoolsOptions { Default = { Types = [listed] } }),
-            PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, Options.Create(new Reeve.Infrastructure.Plugins.PluginsOptions()), PooledTestBudgets.Defaults, new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance));
-        return NewManager(logger: logger, pooledTypes: types);
+        InstallPoolFixture();
+        SetConfig();
+        manager = ManagerListing();
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
+        using (var db = NewDb())
+        {
+            db.PluginInstallations.Add(new PluginInstallation(
+                Guid.NewGuid(), FixtureTypeId, "3.0.0", Guid.NewGuid(), DateTimeOffset.UtcNow.AddMinutes(5)));
+            db.SaveChanges();
+        }
+
+        var result = await manager.ReloadPluginInstanceWithResultAsync(_instanceId, CancellationToken.None);
+
+        result.Should().BeOfType<CallResult.Failed>().Which.Reason.Should().Be($"Plugin type '{FixtureTypeId}' is not loaded.");
+        manager.IsInstanceRunning(_instanceId).Should().BeFalse();
+        manager.GetLoadedAssemblyPaths().Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task A_restart_of_an_instance_does_not_read_its_unchanged_assembly_again()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        manager = ManagerListing();
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
+        var assemblyPath = manager.GetLoadedAssemblyPaths().Single();
+        var firstSha = manager.GetLoadedAssemblySha(assemblyPath);
+        await manager.StopInstanceAsync(_instanceId, CancellationToken.None);
+        var written = File.GetLastWriteTimeUtc(assemblyPath);
+        var content = await File.ReadAllBytesAsync(assemblyPath);
+        content[^1] ^= 0xFF;
+        await File.WriteAllBytesAsync(assemblyPath, content);
+        File.SetLastWriteTimeUtc(assemblyPath, written);
+
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
+
+        manager.GetLoadedAssemblySha(assemblyPath).Should().Be(firstSha, "the file has the length and write time it was hashed at");
+    }
+
+    [Fact]
+    public async Task A_restart_of_an_instance_reads_an_assembly_that_was_written_since()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        manager = ManagerListing();
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
+        var assemblyPath = manager.GetLoadedAssemblyPaths().Single();
+        var firstSha = manager.GetLoadedAssemblySha(assemblyPath);
+        await manager.StopInstanceAsync(_instanceId, CancellationToken.None);
+        var written = File.GetLastWriteTimeUtc(assemblyPath);
+        var content = await File.ReadAllBytesAsync(assemblyPath);
+        content[^1] ^= 0xFF;
+        await File.WriteAllBytesAsync(assemblyPath, content);
+        File.SetLastWriteTimeUtc(assemblyPath, written.AddSeconds(5));
+
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
+
+        manager.GetLoadedAssemblySha(assemblyPath).Should().NotBe(firstSha);
+    }
+
+    [Fact]
+    public async Task A_started_instance_gets_its_assembly_sha_from_the_shared_assembly_hashes()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        var computations = new List<string>();
+        var hashes = new PluginAssemblyHashes(
+            NullLogger<PluginAssemblyHashes>.Instance,
+            (path, cancellationToken) =>
+            {
+                computations.Add(path);
+                return PluginAssemblyShaHasher.ComputeAsync(path, cancellationToken);
+            });
+        manager = NewManager(pooledTypes: ManagerTypes(), assemblyHashes: hashes);
+
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
+
+        var assemblyPath = manager.GetLoadedAssemblyPaths().Single();
+        computations.Should().ContainSingle().Which.Should().Be(Path.GetFullPath(assemblyPath));
+        manager.GetLoadedAssemblySha(assemblyPath).Should().Be(await hashes.OfAsync(assemblyPath, CancellationToken.None));
+        computations.Should().HaveCount(1);
+    }
+
+    private PluginInstanceManager ManagerListing(Microsoft.Extensions.Logging.ILogger<PluginInstanceManager>? logger = null)
+    {
+        return NewManager(logger: logger, pooledTypes: ManagerTypes());
+    }
+
+    private PooledPluginTypes SigningTypes() =>
+        PooledFactories.TypesOver(
+            rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
+            options: new PluginsOptions { PluginsDirectory = _root, RequireSignature = true },
+            installRecords: InstallRecordScopes());
+
+    private void RecordInstallationSigned(bool wrong)
+    {
+        var assemblyPath = Directory.GetFiles(_root, "PluginForPool.dll", SearchOption.AllDirectories).Single();
+        var build = Reeve.Application.Versioning.PluginBuildDigest.Compute(Path.GetDirectoryName(assemblyPath)!, Path.GetFileName(assemblyPath));
+        using var key = NSec.Cryptography.Key.Create(
+            NSec.Cryptography.SignatureAlgorithm.Ed25519,
+            new NSec.Cryptography.KeyCreationParameters { ExportPolicy = NSec.Cryptography.KeyExportPolicies.AllowPlaintextExport });
+        var publicKey = Convert.ToBase64String(key.PublicKey.Export(NSec.Cryptography.KeyBlobFormat.RawPublicKey));
+        var signed = wrong
+            ? System.Text.Encoding.UTF8.GetBytes("not the digest of the build")
+            : Reeve.Application.Versioning.PluginBuildDigest.Payload(build.Digest);
+        var signature = Convert.ToBase64String(NSec.Cryptography.SignatureAlgorithm.Ed25519.Sign(key, signed));
+        using var db = NewDb();
+        var installation = db.PluginInstallations.Single(row => row.PluginTypeId == FixtureTypeId);
+        installation.SetSignature(SignatureStatus.Verified, publicKey);
+        installation.SetArtifactSnapshot(
+            new string('a', 64),
+            $$"""{"pluginTypeId":"{{FixtureTypeId}}","version":"1.0.0","dllAssetName":"PluginForPool.dll","signature":"{{signature}}"}""");
+        db.SaveChanges();
+    }
+
+    private PooledPluginTypes ManagerTypes() =>
+        PooledFactories.TypesOver(rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time, options: new PluginsOptions { PluginsDirectory = _root });
 
     private static List<PluginLoadContext> PluginContextsOf(Guid instanceId, string pluginTypeId = FixtureTypeId) =>
         AssemblyLoadContext.All.OfType<PluginLoadContext>().Where(context => context.Name == $"Plugin.{pluginTypeId}.{instanceId:N}").ToList();
@@ -342,5 +654,50 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
             clock.Advance(PluginLifecycleCall.Budget);
             await Task.Yield();
         }
+    }
+
+    private sealed class NeverPublishedReplicas : IPoolReplicas
+    {
+        public PoolReplica? TryGetLocal(string poolId) => null;
+
+        public PoolReplica? Find(PoolReplicaId replicaId) => null;
+
+        public Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken) =>
+            new TaskCompletionSource<PoolReplica>().Task.WaitAsync(cancellationToken);
+
+        public void Abandon(PoolReplicaId replicaId, string reason)
+        {
+        }
+    }
+
+    private sealed class HostFactory : IPluginFactory, IConfigFlowFactory
+    {
+        public string PluginTypeId => FixtureTypeId;
+
+        public string DisplayName => "Host";
+
+        public string Description => "A factory a host registered itself.";
+
+        public PluginCategory Category => PluginCategory.Input;
+
+        public IReadOnlyCollection<PluginConfigField> ConfigurationSchema => [];
+
+        public ConfigFlowStep? StartStep => ConfigFlowStep.InfoMessage("host-step", "Host step");
+
+        public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host) => new HostPlugin();
+
+        public Task<ConfigFlowResult> SubmitAsync(string stepId, IReadOnlyDictionary<string, object?> answers, ConfigFlowContext context, CancellationToken ct) =>
+            Task.FromResult<ConfigFlowResult>(new ConfigFlowResult.Finish(new Dictionary<string, object?>()));
+    }
+
+    private sealed class HostPlugin : IReevePlugin
+    {
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public PluginHealthReport GetHealth() => new(PluginHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch);
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }

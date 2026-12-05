@@ -8,9 +8,12 @@ using Reeve.PluginHost.Protocol.Session;
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal sealed class PooledPluginFactory(
-    PluginTypeDescriptor descriptor,
+    string pluginTypeId,
+    string? version,
     string assemblyPath,
-    string assemblySha256,
+    PluginDeclaration declared,
+    IPooledTypeVerification verification,
+    PluginAssemblyHashes hashes,
     IPoolReplicas replicas,
     PoolCalls calls,
     PooledBindings bindings,
@@ -22,12 +25,16 @@ internal sealed class PooledPluginFactory(
     PooledHandles handles,
     int cacheMaxEntries) : IPluginFactory, IPluginCapabilitySource
 {
-    private readonly PluginFactoryDescriptor factory = descriptor.Factory
-        ?? throw new PooledPluginCallException(
-            PluginCallCodes.TypeNotFound,
-            PoolCallLimits.CutMessage($"The pool described '{PoolCallLimits.CutMessage(descriptor.PluginTypeId)}' as a type without a plugin factory.")!);
+    private readonly PluginFactoryDescriptor factory = declared.Factory
+        ?? throw new ArgumentException("A pooled plugin factory needs a declared factory.", nameof(declared));
 
-    public string PluginTypeId => descriptor.PluginTypeId;
+    public string PluginTypeId => pluginTypeId;
+
+    public string AssemblyPath => assemblyPath;
+
+    public string? Version => version;
+
+    public PluginDeclaration Declared => declared;
 
     public string DisplayName => factory.DisplayName;
 
@@ -47,8 +54,11 @@ internal sealed class PooledPluginFactory(
 
     public bool SupportsConfigFlow => factory.SupportsConfigFlow;
 
+    internal PooledScopeRequest ScopeRequest(Guid subjectId, IPluginHostServices hostServices) =>
+        new(pluginTypeId, assemblyPath, subjectId, hostServices, declared, version);
+
     public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host) =>
-        new PooledPlugin(instanceId, descriptor.PluginTypeId, assemblyPath, assemblySha256, config, host, replicas, calls, bindings, timeProvider, egress, loggerFactory, contractBound, budgets, handles, cacheMaxEntries);
+        new PooledPlugin(instanceId, pluginTypeId, assemblyPath, version, declared, verification, hashes, config, host, replicas, calls, bindings, timeProvider, egress, loggerFactory, contractBound, budgets, handles, cacheMaxEntries);
 
     public T? TryGetCapability<T>()
         where T : class => null;

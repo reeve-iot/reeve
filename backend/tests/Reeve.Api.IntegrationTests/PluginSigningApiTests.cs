@@ -151,6 +151,7 @@ public sealed class PluginSigningApiTests : IDisposable
             sha256,
             signature,
             signedBy,
+            declared = HelloWorldManifest.Section(),
         });
 
     [Fact]

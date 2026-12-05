@@ -25,7 +25,8 @@ public sealed class NativeRegistrarRegistrationTests
         services.AddSingleton(Reeve.Tests.Shared.TestTypeRegistry.Create());
         services.AddSingleton<Reeve.Application.Versioning.IHostRuntimeVersion>(Reeve.Application.Versioning.HostRuntimeVersion.Current);
         services.AddSingleton<Reeve.Application.Plugins.ITrustedKeysSource>(new Reeve.Tests.Shared.FixedTrustedKeysSource(Reeve.Application.Plugins.TrustedKeysConfig.Empty));
-        services.AddSingleton<PluginLoader>();
+        services.AddSingleton(Pools.Pooled.NativeCatalogues.Over(new PluginsOptions()));
+        services.AddSingleton(Pools.Pooled.NativeCatalogues.InertFactories());
         services.AddSingleton(new PluginRegistry(
             new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()));
 
@@ -35,6 +36,13 @@ public sealed class NativeRegistrarRegistrationTests
         services.AddSingleton<Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger>();
         services.AddSingleton(new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots>(new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots());
+        services.AddSingleton(sp => Pools.Pooled.PooledPartsRig.RegistrarOver(
+            new Pools.Pooled.FakeAssemblyPaths(),
+            sp.GetRequiredService<Reeve.Infrastructure.Automations.WorkflowBlockRegistry>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Runtime.PluginRuntimeRecords>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots>()));
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeVerification>(Reeve.Tests.Shared.InertTypeVerification.Instance);
         services.AddSingleton<NativeRegistrar>();
         services.AddSingleton<INativePluginTypeRegistrar>(sp => sp.GetRequiredService<NativeRegistrar>());
 

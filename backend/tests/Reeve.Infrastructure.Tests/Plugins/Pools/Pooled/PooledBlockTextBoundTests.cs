@@ -16,7 +16,7 @@ public sealed class PooledBlockTextBoundTests : IDisposable
 
     private static readonly IReadOnlyList<(string Key, Func<BlockTypeDescriptor, BlockTypeDescriptor> Overlong)> Positions = BuildPositions();
 
-    private readonly PooledPartsRig rig = new(PooledPartsRig.FixtureTypeId);
+    private readonly PooledPartsRig rig = new();
 
     public static TheoryData<string> PositionNames => new(Positions.Select(position => position.Key));
 
@@ -26,11 +26,10 @@ public sealed class PooledBlockTextBoundTests : IDisposable
     [MemberData(nameof(PositionNames))]
     public async Task A_block_with_an_over_long_text_at_any_position_is_refused_alone_and_no_uncut_text_is_logged_or_stored(string position)
     {
-        var owner = rig.Owner();
         var wide = Positions.Single(candidate => candidate.Key == position).Overlong(WideBlock());
-        rig.Types.Parts = (_, _, _) => Task.FromResult(PooledPartsRig.Parts(PooledPartsRig.FixtureBlock(EchoId), wide));
+        var owner = rig.Owner(parts: PooledPartsRig.Parts(PooledPartsRig.FixtureBlock(EchoId), wide));
 
-        await rig.Registrar([owner]).RegisterAtBootAsync(CancellationToken.None);
+        await rig.Registrar([owner]).RegisterBootAsync(CancellationToken.None);
 
         rig.Blocks.Find(EchoId).Should().NotBeNull();
         rig.Blocks.Find(wide.BlockTypeId).Should().BeNull();

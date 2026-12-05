@@ -38,6 +38,35 @@ public sealed record InstalledPluginManifest(
     private static readonly Regex DllAssetNameRegex = new(@"^[A-Za-z0-9._-]+\.dll$", RegexOptions.Compiled);
     private static readonly Regex ModuleAssetNameRegex = new(@"^[A-Za-z0-9._-]+\.wasm$", RegexOptions.Compiled);
 
+    public static InstalledPluginManifest? TryReadOwning(string assemblyPath, IEnumerable<string> roots)
+    {
+        var assemblyDirectory = Path.GetDirectoryName(Path.GetFullPath(assemblyPath));
+        if (assemblyDirectory is null)
+            return null;
+
+        foreach (var root in roots.Select(Path.GetFullPath))
+        {
+            var relative = Path.GetRelativePath(root, assemblyDirectory);
+            if (relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) || Path.IsPathRooted(relative))
+                continue;
+            if (PluginLayerStaging.IsStaging(root, assemblyDirectory))
+                continue;
+
+            var directory = root;
+            var segments = relative == "." ? Array.Empty<string>() : relative.Split(Path.DirectorySeparatorChar);
+            for (var depth = 0; ; depth++)
+            {
+                if (File.Exists(Path.Combine(directory, FileName)))
+                    return TryRead(directory);
+                if (depth == segments.Length)
+                    break;
+                directory = Path.Combine(directory, segments[depth]);
+            }
+        }
+
+        return null;
+    }
+
     public static InstalledPluginManifest? TryRead(string directory)
     {
         var path = Path.Combine(directory, FileName);

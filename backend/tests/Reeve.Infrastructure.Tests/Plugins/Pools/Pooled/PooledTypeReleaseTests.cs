@@ -28,16 +28,16 @@ public sealed class PooledTypeReleaseTests : IDisposable
 {
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
-    private readonly PooledPartsRig rig = new("pool-fixture");
+    private readonly PooledPartsRig rig = new();
     private readonly RecordingScopes scopes = new();
     private readonly RecordingLog<PooledTypeRelease> log = new();
 
     public void Dispose() => rig.Dispose();
 
     [Fact]
-    public async Task A_type_that_runs_in_a_pool_is_released_in_the_pool()
+    public async Task A_native_type_is_released_in_the_pool()
     {
-        rig.Release(new FakePooledTypes("pool-fixture"), scopes, rig.Registrar(), log).Release("pool-fixture");
+        rig.Release(scopes, rig.Registrar(), log).Release("pool-fixture");
 
         (await scopes.Released.WaitAsync(HangGuard)).Should().Be("pool-fixture");
     }
@@ -58,7 +58,7 @@ public sealed class PooledTypeReleaseTests : IDisposable
             syncRequestedBeforeRelease = sync.TryTake();
         });
 
-        rig.Release(new FakePooledTypes("pool-fixture"), checking, rig.Registrar(), log).Release("pool-fixture");
+        rig.Release(checking, rig.Registrar(), log).Release("pool-fixture");
 
         await checking.Released.WaitAsync(HangGuard);
         heldWhenReleased.Should().BeNull("the arms of the type must stop before its context is released");
@@ -67,23 +67,23 @@ public sealed class PooledTypeReleaseTests : IDisposable
     }
 
     [Fact]
-    public void A_release_of_a_type_that_does_not_run_in_a_pool_leaves_the_trigger_registry_alone()
+    public void A_release_unregisters_the_owned_trigger_types_of_any_native_type()
     {
         rig.TriggerTypes.TryRegisterOwned(
             "elsewhere", new PlainTriggerFactory("elsewhere.one"), out _);
         using var sync = rig.Reloader.SubscribeSyncRequests();
 
-        rig.Release(new FakePooledTypes("pool-fixture"), scopes, rig.Registrar(), log).Release("elsewhere");
+        rig.Release(scopes, rig.Registrar(), log).Release("elsewhere");
 
-        rig.TriggerTypes.Find("elsewhere.one").Should().NotBeNull();
-        sync.TryTake().Should().BeFalse();
+        rig.TriggerTypes.Find("elsewhere.one").Should().BeNull();
+        sync.TryTake().Should().BeTrue();
     }
 
     [Fact]
     public async Task The_release_of_an_uninstalled_type_reaches_the_pool_the_type_runs_in()
     {
         await using var pool = await ScopeRig.StartAsync();
-        var release = rig.Release(new FakePooledTypes(ScopeRig.TypeId), pool.Scopes, rig.Registrar(), log);
+        var release = rig.Release(pool.Scopes, rig.Registrar(), log);
 
         release.Release(ScopeRig.TypeId);
 
@@ -91,20 +91,19 @@ public sealed class PooledTypeReleaseTests : IDisposable
     }
 
     [Fact]
-    public async Task An_uninstall_of_a_type_that_does_not_run_in_a_pool_releases_nothing()
+    public async Task An_uninstall_of_any_native_type_releases_it_in_the_pool()
     {
-        var release = rig.Release(new FakePooledTypes("pool-fixture"), scopes, rig.Registrar(), log);
+        var release = rig.Release(scopes, rig.Registrar(), log);
         release.Release("elsewhere");
-        release.Release("pool-fixture");
 
-        (await scopes.Released.WaitAsync(HangGuard)).Should().Be("pool-fixture", "only the listed type reached the pool");
+        (await scopes.Released.WaitAsync(HangGuard)).Should().Be("elsewhere");
     }
 
     [Fact]
     public async Task A_release_that_fails_is_logged_and_does_not_fail_the_uninstall()
     {
         scopes.ReleaseFault = () => new InvalidOperationException("the pool is gone");
-        var release = rig.Release(new FakePooledTypes("pool-fixture"), scopes, rig.Registrar(), log);
+        var release = rig.Release(scopes, rig.Registrar(), log);
 
         var act = () => release.Release("pool-fixture");
 

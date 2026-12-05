@@ -32,6 +32,13 @@ To check before starting, compare the running version (`/version`, or the Cluste
 - Back up retained workload volumes. Mark the claims worth keeping with the storage-retention annotation before the chart upgrade, or a pruning sync deletes them.
 - Pin the release with a chart version from the registry, which fixes the chart and its images together, or with an image tag. Do not use `latest`. On a mutable tag with `imagePullPolicy: Always`, a pod re-created during the upgrade pulls whatever the tag points to by then.
 - Check that no plugin update or install is running. While host builds are split, an install or update answers `409 host_builds_mixed`. One already running finishes or halts first ([a plugin update that halts](#a-plugin-update-that-halts)).
+- Update every native plugin to a release that carries a declaration (packed with Reeve.PluginDev 1.3.0 or later)
+  before you upgrade the platform. The backend reads a native plugin's code from the `declared` section of its
+  manifest, and an install or update answers 409 `host_builds_mixed` while host builds are split. A plugin that was
+  not updated stays installed with its grant, consent, files and workloads, but its type is refused with
+  `declaration_missing` at boot: every instance reads `Faulted` with the text that says to update the plugin, and an
+  auto-update offers no release that was synced before the upgrade and has no declaration. Update it after the upgrade
+  from a release that has one ([troubleshooting](troubleshooting.md#a-native-plugin-type-the-backend-refuses)).
 - Check that the fleet is healthy: every replica `active` on the Cluster tab and no `cluster.start_refused` alert.
 - Confirm someone holds `workloads.approve`, so a workload that asks for consent can be approved.
 - Read the changelog of every release in between, for a prerequisite or a behaviour that differs while the builds are mixed.
@@ -182,7 +189,13 @@ Once the last old replica has drained, a gate may have raised the floor above th
 
 ### Frozen names
 
-Change-log types, owned-unit kinds, placer capability names, Ask kinds, bus channels and SignalR hub methods must stay the same between an old and a new build for a roll to work. A release that renames or removes one keeps the old name through a contract step, adding the new name for a rename, or becomes a full-stop release by raising `ReeveRollFrom` to its own core. An owned-unit kind whose work no build needs any more is removed without a step: the placer places a kind only on replicas that register it, so replicas of the earlier release keep it among themselves until the roll ends, and its row in `reeve_cluster.owned` stays behind. The [host roll harness](../development/e2e-testing.md#host-roll-harness) rolls forwards and back between the release a build's `ReeveRollFrom` names and the candidate.
+Change-log types, owned-unit kinds, placer capability names, Ask kinds, bus channels and SignalR hub methods must stay
+the same between an old and a new build for a roll to work. A release that renames or removes one keeps the old name
+through a contract step, adding the new name for a rename, or becomes a full-stop release by raising `ReeveRollFrom` to
+its own core. An owned-unit kind whose work no build needs any more is removed without a step: the placer places a kind
+only on replicas that register it, so replicas of the earlier release keep it among themselves until the roll ends, and
+its row in `reeve_cluster.owned` stays behind. The [host roll harness](../development/e2e-testing.md#host-roll-harness)
+rolls forwards and back between the release a build's `ReeveRollFrom` names and the candidate.
 
 ## The full stop
 
@@ -322,17 +335,15 @@ Removing a repository deletes the repository's cached release metadata and unins
 
 ### Hot installs and live swaps
 
-A hot native install reads `Requires restart` when the installed version's workflow blocks, triggers or alert subscribers have not been loaded at that version, or when the ones the booted version registered are still loaded.
+A hot native install reads `Requires restart` only when a part kind the replica holds stays at the version before: a block or alert subscriber swap that did not take place leaves its kind there.
 
-The blocks, triggers and alert subscribers of a plugin that runs in a pool are never among them: the backend registers
-them from the pool's description.
+The blocks, triggers and alert subscribers of a native plugin are never boot-only: the backend registers them from the plugin's declaration, so an install does not read `Requires restart` for them.
 
-**Workflow blocks.** Each replica swaps them live when every block it has registered for the plugin is exported again with an equal shape and the instance reload succeeded. A replica logs one of:
+**Workflow blocks.** Each replica swaps them live from the installed manifest's declaration when the instance reload succeeded, whatever changed in their shapes. A replica logs one of:
 - `blocks swapped live`
-- `blocks after restart: <reason>` (a changed or dropped block)
 - `blocks not swapped: <reason>` (a failed reload or start, which a retried turn can still swap)
 
-A plugin whose only boot-only parts are blocks then reads no `Requires restart`. The instance badge and a roll turn's reason show the first two. After a failed reload or start they name that call, and `blocks not swapped` is only in the replica's log, as is every outcome of a plugin without instances. A shape change or a dropped block still needs a restart of each replica.
+The instance badge and a roll turn's reason show the first. After a failed reload or start they name that call, and `blocks not swapped` is only in the replica's log, as is every outcome of a plugin without instances. A changed or dropped block needs no restart.
 
 **Alert subscribers.** Each replica swaps them in place after its instance reload succeeded. A replica logs `alert subscribers swapped live`, `alert subscribers after restart: <reason>` (a subscriber that could not be built or activated) or `alert subscribers not swapped: <reason>`. A plugin with blocks and an alert subscriber (Ntfy, Discord webhook) reads no `Requires restart` when both swap. An uninstall withdraws the plugin's subscribers on each replica without a restart.
 
@@ -386,7 +397,7 @@ The System status Alerts tab shows the `plugin.roll_incomplete` alert (Plugin up
 
 It answers 404 for an unknown update, or when the plugin type's roll belongs to another update.
 
-For a native plugin with workflow blocks, the `outcomeReason` of a turn whose activation succeeded ends with what that replica did with them: `; blocks swapped live`, or `; blocks after restart: <reason>` when a block changed shape or is no longer exported. A fallback alone does not fail the turn. An instance call that did not succeed, or that left an instance at another version, fails the turn, and its reason names that call. The replica's log then reads `blocks not swapped: <reason>`.
+For a native plugin with workflow blocks, the `outcomeReason` of a turn whose activation succeeded ends with what that replica did with them: `; blocks swapped live`. A fallback alone does not fail the turn. An instance call that did not succeed, or that left an instance at another version, fails the turn, and its reason names that call. The replica's log then reads `blocks not swapped: <reason>`.
 
 A pod stopped during its turn lets the turn finish for up to `TurnDrainSeconds` (10 s). A turn that releases in that time records its outcome, `interrupted` if the stop cut it short, and the walk carries on. A second interrupted turn in one update halts with `two turns ended with their replica stopping`, so two host rollouts inside one update's walk need one Retry.
 

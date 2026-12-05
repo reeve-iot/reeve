@@ -18,7 +18,7 @@ public sealed class ReeveWorkloadModuleManifestSource(
     WorkloadManifestParseMemo parseMemo,
     ILogger<ReeveWorkloadModuleManifestSource> logger) : IWorkloadGroupManifestSource
 {
-    private readonly IReadOnlyList<string> pluginRoots = ResolveRoots(pluginsOptions.Value);
+    private readonly IReadOnlyList<string> pluginRoots = PluginRepositoryService.ResolveLoadRoots(pluginsOptions.Value);
 
     public Task<AvailableGroupManifestRead> GetAvailableAsync(
         string moduleId, CancellationToken cancellationToken = default)
@@ -52,7 +52,7 @@ public sealed class ReeveWorkloadModuleManifestSource(
 
         var repositoryId = Guid.TryParse(sourceKey, out var parsed) ? parsed : Guid.Empty;
 
-        var fromDisk = OnDisk(moduleId, version);
+        var fromDisk = OnDisk(moduleId, version, repositoryId);
         if (fromDisk.Manifest is not null)
         {
             parseMemo.ForgetRelease(repositoryId, version);
@@ -68,21 +68,15 @@ public sealed class ReeveWorkloadModuleManifestSource(
         return fromDisk.Refused || fromDb.Refused ? GroupManifestRead.Unreadable : GroupManifestRead.Absent;
     }
 
-    private GroupManifestRead OnDisk(string moduleId, string version)
+    private GroupManifestRead OnDisk(string moduleId, string version, Guid repositoryId)
     {
-        var ofThisType = ScanFor(moduleId);
-
-        foreach (var match in ofThisType.Where(manifest => string.Equals(manifest.Version, version, StringComparison.Ordinal)))
+        var picked = InstalledManifestSelection.Pick(ScanFor(moduleId), version, repositoryId == Guid.Empty ? null : repositoryId, null).Winner;
+        if (picked?.Deployment is not null)
         {
-            if (match.Deployment is not null)
-            {
-                return new GroupManifestRead(match.Deployment, Refused: false);
-            }
+            return new GroupManifestRead(picked.Deployment, Refused: false);
         }
 
-        if (!ofThisType.Exists(manifest =>
-                PluginLoader.CompareInstalledVersions(manifest.Version, version) == 0
-                && manifest.DeploymentErrors is { Count: > 0 }))
+        if (picked?.DeploymentErrors is not { Count: > 0 })
         {
             return GroupManifestRead.Absent;
         }
@@ -132,18 +126,4 @@ public sealed class ReeveWorkloadModuleManifestSource(
             .SelectMany(root => manifestCache.ScanInstallRoot(root))
             .Where(manifest => manifest.PluginTypeId.Equals(moduleId, StringComparison.OrdinalIgnoreCase))
             .ToList();
-
-    private static IReadOnlyList<string> ResolveRoots(PluginsOptions options)
-    {
-        string Resolve(string dir) => Path.IsPathRooted(dir) ? dir : Path.Combine(AppContext.BaseDirectory, dir);
-
-        var bundled = string.IsNullOrWhiteSpace(options.PluginsDirectory) ? "plugins" : options.PluginsDirectory;
-        var roots = new List<string> { Resolve(bundled) };
-        if (!string.IsNullOrWhiteSpace(options.CustomPluginsDirectory))
-        {
-            roots.Add(Resolve(options.CustomPluginsDirectory!));
-        }
-
-        return roots;
-    }
 }

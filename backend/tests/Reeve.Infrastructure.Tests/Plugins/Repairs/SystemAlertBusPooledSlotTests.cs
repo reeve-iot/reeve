@@ -273,8 +273,7 @@ public sealed class SystemAlertBusPooledSlotTests
                 .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning)));
             services.AddSingleton(factory);
             services.AddSingleton(systemUsers);
-            var loadResult = new PluginLoadResult(
-                PluginBootFactories.None, new DiscoveryMatcherIndex([]), [], entries, [], new HashSet<string>());
+            IReadOnlyList<PluginAlertSubscriberType> loadResult = entries;
             var bus = new SystemAlertBus(
                 [], NullLogger<SystemAlertBus>.Instance, loadResult, services.BuildServiceProvider(), BusTime, Alerts.Factory);
             lock (buses)

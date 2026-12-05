@@ -67,6 +67,7 @@ public sealed class PluginPermissionsApiTests : IDisposable
                 : p).ToArray(),
             deviceTypes = deviceTypes ?? Array.Empty<string>(),
             hosts,
+            declared = HelloWorldManifest.Section(),
         });
 
         using var scope = factory.Services.CreateScope();
@@ -204,6 +205,7 @@ public sealed class PluginPermissionsApiTests : IDisposable
                 pluginTypeId = fixturePluginTypeId, version = "2.0.0", displayName = "Hello World Plugin",
                 dllAssetName = FixtureDllAssetName, sha256 = sha,
                 permissions = new[] { PluginPermissions.DevicesRead },
+                declared = HelloWorldManifest.Section(),
             });
             db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
                 Guid.NewGuid(), repoId, "2.0.0", clock.UtcNow, manifestV2,
@@ -250,6 +252,7 @@ public sealed class PluginPermissionsApiTests : IDisposable
                     pluginTypeId = fixturePluginTypeId, version = "2.0.0", displayName = "Hello World Plugin",
                     dllAssetName = FixtureDllAssetName, sha256 = sha,
                     permissions = new[] { PluginPermissions.DevicesRead, PluginPermissions.ScenesControl },
+                    declared = HelloWorldManifest.Section(),
                 }),
                 "https://github.com/octocat/perm-plugin/releases/download/v2.0.0/HelloWorldPlugin.dll",
                 sha, isYanked: false, clock.UtcNow));

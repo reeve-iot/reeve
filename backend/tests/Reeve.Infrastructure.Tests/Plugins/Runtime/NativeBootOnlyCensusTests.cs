@@ -41,7 +41,7 @@ public sealed class NativeBootOnlyCensusTests : IDisposable
     [Fact]
     public void A_declined_load_declares_no_boot_only_parts()
     {
-        var result = Load("PluginWithLazyDependency", "PluginWithLazyDependency.dll", "some-other-type");
+        var result = Load("PluginWithLazyDependency", "PluginWithLazyDependency.dll", "some-other-type", describable: false);
 
         result.Factory.Should().BeNull();
         result.DeclineReason.Should().Be("plugin_type_id_mismatch");
@@ -49,11 +49,12 @@ public sealed class NativeBootOnlyCensusTests : IDisposable
     }
 
     [Fact]
-    public void An_artifact_with_endpoints_blocks_triggers_and_alert_subscribers_names_all_four_kinds()
+    public void An_artifact_with_blocks_triggers_and_alert_subscribers_names_no_boot_only_kind_because_its_parts_run_in_the_pool()
     {
         var result = Load("PluginWithLazyDependency", "PluginWithLazyDependency.dll", "lazy-dependency");
 
-        result.BootOnlyParts.Should().Be(BootOnlyPartKinds.Registrations);
+        result.BootOnlyParts.Should().Be(BootOnlyPartKinds.None);
+        result.PooledOwner!.Declared.Parts.AlertSubscribers.Should().NotBeEmpty();
     }
 
     [Fact]
@@ -137,9 +138,9 @@ public sealed class NativeBootOnlyCensusTests : IDisposable
         PluginFactoryDiscovery.IsBootOnlyPartType(typeof(ITriggerPluginRegistration)).Should().BeFalse();
     }
 
-    private PluginLoader.NativeFactoryLoadResult Load(string fixture, string entryDll, string pluginTypeId)
+    private PluginLoader.NativeFactoryLoadResult Load(string fixture, string entryDll, string pluginTypeId, bool describable = true)
     {
-        var dir = StageFixture(fixture, entryDll, pluginTypeId);
+        var dir = StageFixture(fixture, entryDll, pluginTypeId, describable);
         return Loader().LoadInstalledNativeFactory(InstalledPluginManifest.TryRead(dir)!);
     }
 
@@ -158,7 +159,7 @@ public sealed class NativeBootOnlyCensusTests : IDisposable
         return dir;
     }
 
-    private string StageFixture(string fixture, string entryDll, string pluginTypeId)
+    private string StageFixture(string fixture, string entryDll, string pluginTypeId, bool describable = true)
     {
 #if DEBUG
         const string config = "Debug";
@@ -175,11 +176,12 @@ public sealed class NativeBootOnlyCensusTests : IDisposable
             File.Copy(file, Path.Combine(dir, Path.GetFileName(file)), overwrite: true);
         }
 
-        WriteManifest(dir, pluginTypeId, entryDll);
+        WriteManifest(dir, pluginTypeId, entryDll, describable);
         return dir;
     }
 
-    private static void WriteManifest(string dir, string pluginTypeId, string entryDll) =>
+    private static void WriteManifest(string dir, string pluginTypeId, string entryDll, bool describable)
+    {
         File.WriteAllText(Path.Combine(dir, InstalledPluginManifest.FileName), $$"""
             {
               "pluginTypeId": "{{pluginTypeId}}",
@@ -189,4 +191,10 @@ public sealed class NativeBootOnlyCensusTests : IDisposable
               "dllAssetName": "{{entryDll}}"
             }
             """);
+        var manifestPath = Path.Combine(dir, InstalledPluginManifest.FileName);
+        if (describable)
+            Reeve.Tests.Shared.DeclaredManifests.Declare(manifestPath);
+        else
+            Reeve.Tests.Shared.DeclaredManifests.DeclareEmpty(manifestPath);
+    }
 }

@@ -10,6 +10,10 @@ public interface ITrustedKeysRevalidationSignal
     Task WaitAsync(TimeSpan timeout, CancellationToken cancellationToken);
 
     IDisposable ListenForPeers();
+
+    void KeysChanged();
+
+    IDisposable ListenForKeyChanges(Action onChange);
 }
 
 public sealed class TrustedKeysRevalidationSignal(TimeProvider timeProvider, IClusterBus bus) : ITrustedKeysRevalidationSignal
@@ -17,8 +21,12 @@ public sealed class TrustedKeysRevalidationSignal(TimeProvider timeProvider, ICl
     private readonly Channel<bool> channel = Channel.CreateBounded<bool>(
         new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
 
+    private readonly Lock gate = new();
+    private readonly List<Action> keyChangeListeners = [];
+
     public void Request()
     {
+        KeysChanged();
         channel.Writer.TryWrite(true);
         _ = PublishAsync();
     }
@@ -29,6 +37,27 @@ public sealed class TrustedKeysRevalidationSignal(TimeProvider timeProvider, ICl
             channel.Writer.TryWrite(true);
             return Task.CompletedTask;
         });
+
+    public void KeysChanged()
+    {
+        Action[] listeners;
+        lock (gate)
+            listeners = [.. keyChangeListeners];
+        foreach (var listener in listeners)
+            listener();
+    }
+
+    public IDisposable ListenForKeyChanges(Action onChange)
+    {
+        lock (gate)
+            keyChangeListeners.Add(onChange);
+        var peers = bus.Subscribe<ClusterSignal>(ClusterChannels.TrustedKeysRevalidationRequested, (_, _) =>
+        {
+            onChange();
+            return Task.CompletedTask;
+        });
+        return new KeyChangeSubscription(this, onChange, peers);
+    }
 
     public async Task WaitAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {
@@ -51,6 +80,16 @@ public sealed class TrustedKeysRevalidationSignal(TimeProvider timeProvider, ICl
         }
         catch (Exception)
         {
+        }
+    }
+
+    private sealed class KeyChangeSubscription(TrustedKeysRevalidationSignal owner, Action onChange, IDisposable peers) : IDisposable
+    {
+        public void Dispose()
+        {
+            lock (owner.gate)
+                owner.keyChangeListeners.Remove(onChange);
+            peers.Dispose();
         }
     }
 }

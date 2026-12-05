@@ -18,6 +18,9 @@ using Reeve.PluginAbstractions.Actions;
 using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginAbstractions.Configuration;
 using Reeve.PluginAbstractions.Repairs;
+using Reeve.PluginHost.Loading;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Plugins.Declarations;
 using Reeve.Tests.Shared;
 using Xunit;
 
@@ -48,28 +51,31 @@ public sealed class PooledFlowsEndToEndTests : PooledManagerTestBase, IAsyncLife
         var instances = Substitute.For<IPluginInstanceManager>();
         instances.GetPlugin(Arg.Any<Guid>()).Returns(call => manager?.GetPlugin(call.Arg<Guid>()));
         instances.GetLoadedPlugin(Arg.Any<Guid>()).Returns(call => manager?.GetPlugin(call.Arg<Guid>()));
-        var paths = Substitute.For<IPluginAssemblyPaths>();
-        paths.Resolve(FixtureTypeId).Returns(new PluginAssemblyPathSelection.Resolved(PoolFixtureAssemblies.PathOf("PluginForPool"), null, false));
-        container = PoolHostContainer.Build(new PoolHostContainerOptions(StoredFixtureDescriptor(), [FixtureTypeId])
+        container = PoolHostContainer.Build(new PoolHostContainerOptions()
         {
+            PluginsDirectory = _root,
             Replace = services =>
             {
                 services.RemoveAll<PluginRegistry>();
-                services.AddSingleton(new PluginRegistry(
-                    new Dictionary<string, IPluginFactory>(),
-                    new DiscoveryMatcherIndex([]),
-                    TimeProvider.System,
-                    new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()));
+                services.AddSingleton(provider =>
+                {
+                    var registry = PooledFactories.EmptyRegistry(TimeProvider.System);
+                    var path = PoolFixtureAssemblies.PathOf("PluginForPool");
+                    registry.TryRegister(
+                        provider.GetRequiredService<PooledPluginFactories>().Create(
+                            FixtureTypeId, null, path,
+                            PluginDeclarations.Of(new PluginTypeDescriber().Describe(new DescribeTypeRequest(path, FixtureTypeId)))),
+                        PluginFactoryOrigin.HotNativeInstall, null).Should().BeTrue();
+                    return registry;
+                });
                 services.RemoveAll<IPluginInstanceManager>();
                 services.AddSingleton(instances);
-                services.RemoveAll<IPluginAssemblyPaths>();
-                services.AddSingleton(paths);
                 services.AddSingleton<IPooledBindingCleanup>(unbound);
                 services.RemoveAll<PooledPluginFlows>();
                 services.AddSingleton(provider => new PooledPluginFlows(
                     provider.GetRequiredService<IPooledScopes>(),
                     provider.GetRequiredService<IPluginInstanceManager>(),
-                    provider.GetRequiredService<IPluginAssemblyPaths>(),
+                    provider.GetRequiredService<PluginRegistry>(),
                     flowTime,
                     provider.GetRequiredService<ILogger<PooledPluginFlows>>()));
             },

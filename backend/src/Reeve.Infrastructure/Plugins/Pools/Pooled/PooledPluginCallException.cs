@@ -16,7 +16,12 @@ public sealed class PooledPluginCallException : Exception
         Data = data;
     }
 
+    internal static PooledPluginCallException OfVerification(string code, string problem) =>
+        new(code, $"{code}: {problem}", NoData) { VerificationProblem = problem };
+
     public string Code { get; }
+
+    internal string? VerificationProblem { get; private init; }
 
     public new IReadOnlyDictionary<string, string> Data { get; }
 }

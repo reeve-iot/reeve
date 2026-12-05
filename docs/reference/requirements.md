@@ -587,10 +587,10 @@ selected build of an installed type that has no signing information is refused.
 - An install that the serving replica cannot activate reports one outcome: *Requires restart*, *Backend too old*
   (the version's host floor is above this backend) or *Rejected* (the next boot would refuse it too). A WASM
   instance that fails in its own code reports none of these. Its health shows the fault.
-- Workflow blocks and alert subscribers of a native plugin change without a restart on each replica when the new
-  version exports the same block shapes and its instances have reloaded. A block that is running finishes on the
-  old code. A changed shape, a dropped block or a subscriber that cannot be built waits for the replica's restart,
-  and the restart reason names it.
+- Workflow blocks and alert subscribers of a native plugin change without a restart on each replica once the new
+  version's instances have reloaded. A block that is running finishes on the old code. A changed block shape or a
+  dropped block takes effect with the swap; a subscriber that cannot be built waits for the replica's restart, and
+  the restart reason names it.
 - An uninstall stops new starts of workflows that use the plugin's blocks at once. The blocks are removed without
   a restart if no live run uses them within 30 s. Otherwise they stay until the restart, the starts stay refused
   and the answer lists the runs still going. The admin executions list filters by status and plugin and can cancel

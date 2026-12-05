@@ -24,21 +24,6 @@ public sealed class NativeBootRecordTests : IDisposable
     }
 
     [Fact]
-    public void A_reinstall_of_the_booted_version_has_nothing_pending_when_a_part_threw_while_boot_built_it()
-    {
-        var dir = Stage("PluginWithThrowingPart", TypeId);
-        var ledger = new NativeBootLedger();
-        Loader().Load([_root], ledger);
-
-        var load = Loader().LoadInstalledNativeFactory(InstalledPluginManifest.TryRead(dir)!);
-
-        ledger.Occurrences.Should().Contain(o => o.PluginTypeId == TypeId && o.Reason.StartsWith("plugin code threw"));
-        load.BootOnlyParts.Should().Be(BootOnlyPartKinds.Triggers | BootOnlyPartKinds.AlertSubscribers);
-        BootOnlyPartsFunction.Decide(load.BootOnlyParts, ledger.BootOnlyPartsOf(TypeId), version: null)
-            .Should().Be(new BootOnlyPartsVerdict(false, BootOnlyPartKinds.None));
-    }
-
-    [Fact]
     public void Boot_indexes_discovery_matchers_without_recording_a_boot_only_kind()
     {
         var dir = Stage("PluginWithDiscoveryMatcher", MatcherTypeId);
@@ -85,6 +70,7 @@ public sealed class NativeBootRecordTests : IDisposable
               "dllAssetName": "{{fixture}}.dll"
             }
             """);
+        Reeve.Tests.Shared.DeclaredManifests.Declare(Path.Combine(dir, InstalledPluginManifest.FileName));
         return dir;
     }
 }

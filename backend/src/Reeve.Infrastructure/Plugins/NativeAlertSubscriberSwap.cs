@@ -40,19 +40,6 @@ public sealed class NativeAlertSubscriberSwap
 
     public string? Version { get; }
 
-    internal static NativeAlertSubscriberSwap? Prepare(
-        string pluginTypeId,
-        string? version,
-        PluginLoader.NativeFactoryLoadResult load,
-        IAlertSubscriberSlots slots,
-        NativeBootLedger ledger,
-        PluginRuntimeRecords records,
-        ILogger logger) =>
-        load.AlertSubscribers.Count == 0 && !slots.HoldsSlotsOf(pluginTypeId)
-            ? null
-            : new NativeAlertSubscriberSwap(
-                pluginTypeId, version, load.AlertSubscribers, load.BootOnlyParts, slots, ledger, records, logger);
-
     internal static NativeAlertSubscriberSwap? PreparePooled(
         string pluginTypeId,
         string? version,

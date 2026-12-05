@@ -7,10 +7,10 @@ what it does not. How plugins are built, distributed and loaded is in [plugins](
 
 | | Native lane | Sandboxed (WASM) lane |
 |---|---|---|
-| What runs | A .NET assembly loaded into the backend process | A WebAssembly guest behind a host-function ABI |
-| Isolation | **None.** The load context is for hot-reload, not containment | Real. A memory cap and a per-call time limit on every module |
+| What runs | A .NET assembly in the pool process, a child of the backend in its container | A WebAssembly guest behind a host-function ABI |
+| Isolation | **None.** The pool process shares the backend's operating-system user, container and network; its load contexts are for reload, not containment | Real. A memory cap and a per-call time limit on every module |
 | Capabilities | Declared permissions are consent and an audit trail | Each capability is a host function callable only when granted |
-| Reach | The process's database connection, cache and key ring, by ordinary reflection | Only what was granted |
+| Reach | What the backend's operating-system user can read or connect to in the container, and every binding of the pool by name | Only what was granted |
 | Use for | Code from a publisher you would trust to run any program on your server | Community code |
 | Status | Stable | [Experimental](../plugins.md#the-wasm-lane-is-experimental): unproven in use, and a release may change or remove it |
 
@@ -18,8 +18,10 @@ what it does not. How plugins are built, distributed and loaded is in [plugins](
 shared-assembly list, so a native plugin cannot bind their types through the normal loader path. Plugins
 are also never handed a raw cache connection, HTTP client factory, data-protection provider or service
 provider, and the facades they do get are built from their grant. For a native plugin all of that narrows
-accidental coupling and closes the obvious paths. **It is not a security boundary**: in-process code that
-wants those objects can reach them by reflection. The facades are a real boundary only for the WASM lane.
+accidental coupling and closes the obvious paths. **It is not a security boundary**: the pool process holds none of the
+backend's objects, but it runs as the same operating-system user with the backend's network, and code that wants more
+than its facades give it can reach it by files, sockets and the host calls of every binding in its pool. The facades
+are a real boundary only for the WASM lane.
 Neither is the SDK's `internal` surface: the published `Reeve.PluginAbstractions` grants internal access to the
 host's assembly names, which any plugin assembly can take.
 
@@ -45,7 +47,12 @@ a signature requirement.
 - The recorded signature verdicts of the installed plugins (the Verified badge and the update anomaly check) are
   refreshed by one owned job, never by the request that wrote a key. A trust or revoke through the API wakes the job,
   so the verdicts follow within seconds (at most 30 seconds when the wake is lost); a declared change is picked up
-  on the job's next 30-second check. Verification and the loader do not wait for it: a revoke is in force at once.
+  on the job's next 30-second check. Verification and the loader do not wait for it: a revoke is in force at once,
+  except for an instance start's kept verdict on another replica, which is dropped when the wake arrives. An instance
+  start under `Plugins:RequireSignature` keeps its signature verdict per entry file, and every replica drops those
+  verdicts on the same wake (and on a managed list's reload, which is local to each replica), so the next start after
+  a revoke or a trust is judged again. The cluster-bus wake is best effort: a replica that misses it keeps those
+  verdicts until the entry file changes or the replica restarts.
 - A repository with no key at all yields "unsigned", never "verified".
 - A key a publisher's index advertises is only a proposal: whoever can replace the index could replace the
   key, so only an operator trusts or pins one. A proposed key rotation waits for the operator rather than
@@ -57,8 +64,8 @@ a signature requirement.
 
 Signature enforcement is off by default: an install proceeds and the verification status is recorded
 and badged. With `Plugins:RequireSignature` on, an unverified native install is refused whichever provider
-it comes from (a GitHub release, a GitLab release or an OCI registry), before the host inspects the
-assembly; the partial artefact is removed and no instance row is created. `Plugins:RequireSignatureWasm` is
+it comes from (a GitHub release, a GitLab release or an OCI registry), before the host judges the
+declaration; the partial artefact is removed and no instance row is created. `Plugins:RequireSignatureWasm` is
 the same rule for the WASM lane, and it also applies when a replica re-pulls a WASM module, from the
 repository or from the cluster's stored copy, and every time the host registers a module at boot or after an
 install. At registration the keys come from the installation's repository pin and the trusted list, less the revoked

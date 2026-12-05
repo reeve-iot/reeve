@@ -28,14 +28,15 @@ internal sealed class InstalledAssemblyPaths(
     Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime,
     ILogger<InstalledAssemblyPaths> logger) : IPluginAssemblyPaths
 {
-    private readonly IReadOnlyList<string> pluginRoots = ResolveRoots(pluginsOptions.Value);
+    private readonly IReadOnlyList<string> pluginRoots = PluginRepositoryService.ResolveLoadRoots(pluginsOptions.Value);
 
     public PluginAssemblyPathSelection Resolve(string pluginTypeId)
     {
-        var (pinned, readFailed) = ReadPinnedInstalledVersion(pluginTypeId);
+        var (installation, readFailed) = ReadInstallation(pluginTypeId);
+        var pinned = installation?.InstalledVersion;
         var selection = PluginInstanceManager.ResolveInstalledAssemblyPath(
-            pluginRoots, pluginTypeId, pinned, logger, hostRuntime,
-            PluginOrphanArtifactBootReporter.ResolveReportableInstallRoot(pluginsOptions.Value));
+            pluginRoots, pluginTypeId, pinned, logger, hostRuntime, installation?.RepositoryId,
+            readFailed ? null : UnrecordedPluginTypes.RefusalRoot(pluginsOptions.Value));
         var pin = string.IsNullOrWhiteSpace(pinned) ? null : pinned;
         return selection switch
         {
@@ -47,6 +48,12 @@ internal sealed class InstalledAssemblyPaths(
 
     public (string? Pin, bool ReadFailed) ReadPinnedInstalledVersion(string pluginTypeId)
     {
+        var (installation, readFailed) = ReadInstallation(pluginTypeId);
+        return (installation?.InstalledVersion, readFailed);
+    }
+
+    private (Reeve.Domain.Entities.PluginInstallation? Installation, bool ReadFailed) ReadInstallation(string pluginTypeId)
+    {
         try
         {
             using var scope = serviceScopeFactory.CreateScope();
@@ -54,8 +61,7 @@ internal sealed class InstalledAssemblyPaths(
 
             var installations = db.PluginInstallations.AsNoTracking().ToList();
 
-            return (Reeve.Domain.Entities.PluginInstallationPrecedence.Pick(installations, pluginTypeId)
-                ?.InstalledVersion, false);
+            return (Reeve.Domain.Entities.PluginInstallationPrecedence.Pick(installations, pluginTypeId), false);
         }
         catch (Exception ex)
         {
@@ -65,18 +71,5 @@ internal sealed class InstalledAssemblyPaths(
                 pluginTypeId);
             return (null, true);
         }
-    }
-
-    private static IReadOnlyList<string> ResolveRoots(PluginsOptions options)
-    {
-        string Resolve(string dir) => Path.IsPathRooted(dir)
-            ? dir
-            : Path.Combine(AppContext.BaseDirectory, dir);
-
-        var bundled = string.IsNullOrWhiteSpace(options.PluginsDirectory) ? "plugins" : options.PluginsDirectory;
-        var roots = new List<string> { Resolve(bundled) };
-        if (!string.IsNullOrWhiteSpace(options.CustomPluginsDirectory))
-            roots.Add(Resolve(options.CustomPluginsDirectory!));
-        return roots;
     }
 }

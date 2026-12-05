@@ -9,14 +9,13 @@ namespace Reeve.Infrastructure.Plugins.Flows;
 internal sealed class PluginFlows(
     InProcessPluginFlows inProcess,
     PooledPluginFlows pooled,
-    IPooledPluginTypes types,
-    IPluginAssemblyPaths assemblyPaths,
+    PluginRegistry registry,
     IPluginInstanceManager instances) : IPluginFlows
 {
     public Task<FlowAnswer<ConfigFlowStep>> ConfigStartAsync(
         string pluginTypeId, IPluginFactory factory, Guid subjectId, CancellationToken cancellationToken) =>
-        PoolPathOf(pluginTypeId) is { } path
-            ? pooled.ConfigStartAsync(pluginTypeId, path, subjectId, cancellationToken)
+        PooledFactoryOf(pluginTypeId) is { } type
+            ? pooled.ConfigStartAsync(type, subjectId, cancellationToken)
             : inProcess.ConfigStartAsync(pluginTypeId, factory, subjectId, cancellationToken);
 
     public Task<FlowAnswer<ConfigFlowResult>> ConfigSubmitAsync(
@@ -27,8 +26,8 @@ internal sealed class PluginFlows(
         Guid subjectId,
         TimeSpan bound,
         CancellationToken cancellationToken) =>
-        PoolPathOf(context.PluginTypeId) is { } path
-            ? pooled.ConfigSubmitAsync(context.PluginTypeId, path, stepId, answers, context, subjectId, bound, cancellationToken)
+        PooledFactoryOf(context.PluginTypeId) is { } type
+            ? pooled.ConfigSubmitAsync(type, stepId, answers, context, subjectId, bound, cancellationToken)
             : inProcess.ConfigSubmitAsync(factory, stepId, answers, context, subjectId, bound, cancellationToken);
 
     public Task ConfigEndedAsync(
@@ -37,14 +36,14 @@ internal sealed class PluginFlows(
         string flowId,
         ConfigFlowEndReason reason,
         CancellationToken cancellationToken) =>
-        PoolPathOf(pluginTypeId) is { } path
-            ? pooled.ConfigEndedAsync(pluginTypeId, path, flowId, reason, cancellationToken)
+        PooledFactoryOf(pluginTypeId) is { } type
+            ? pooled.ConfigEndedAsync(type, flowId, reason, cancellationToken)
             : inProcess.ConfigEndedAsync(pluginTypeId, factory, flowId, reason, cancellationToken);
 
     public Task<FlowAnswer<ConfigFlowStep>> RepairStartAsync(
         Guid instanceId, string pluginTypeId, string repairFlowId, CancellationToken cancellationToken) =>
-        PoolPathOf(pluginTypeId) is { } path
-            ? pooled.RepairStartAsync(instanceId, pluginTypeId, path, repairFlowId, cancellationToken)
+        PooledFactoryOf(pluginTypeId) is { } type
+            ? pooled.RepairStartAsync(instanceId, type, repairFlowId, cancellationToken)
             : inProcess.RepairStartAsync(instanceId, pluginTypeId, repairFlowId, cancellationToken);
 
     public Task<FlowAnswer<ConfigFlowResult>> RepairSubmitAsync(
@@ -54,8 +53,8 @@ internal sealed class PluginFlows(
         RepairFlowContext context,
         TimeSpan bound,
         CancellationToken cancellationToken) =>
-        PoolPathOf(pluginTypeId) is { } path
-            ? pooled.RepairSubmitAsync(pluginTypeId, path, stepId, answers, context, bound, cancellationToken)
+        PooledFactoryOf(pluginTypeId) is { } type
+            ? pooled.RepairSubmitAsync(type, stepId, answers, context, bound, cancellationToken)
             : inProcess.RepairSubmitAsync(pluginTypeId, stepId, answers, context, bound, cancellationToken);
 
     public IReadOnlyList<ActionEntry> Actions(Guid instanceId) =>
@@ -83,8 +82,6 @@ internal sealed class PluginFlows(
             ? pooled.ActionEndedAsync(instanceId, actionId, flowId, reason, cancellationToken)
             : inProcess.ActionEndedAsync(instanceId, actionId, flowId, reason, cancellationToken);
 
-    private string? PoolPathOf(string pluginTypeId) =>
-        types.RunsInPool(pluginTypeId) && assemblyPaths.Resolve(pluginTypeId) is PluginAssemblyPathSelection.Resolved resolved
-            ? resolved.Path
-            : null;
+    private PooledPluginFactory? PooledFactoryOf(string pluginTypeId) =>
+        registry.Find(pluginTypeId) as PooledPluginFactory;
 }

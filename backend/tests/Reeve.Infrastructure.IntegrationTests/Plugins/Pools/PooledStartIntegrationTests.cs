@@ -69,7 +69,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
     }
 
     [Fact]
-    public async Task A_listed_type_is_described_by_the_pool_stored_and_started_with_its_sensitive_field()
+    public async Task An_installed_type_is_started_in_the_pool_from_its_manifest_with_its_sensitive_field()
     {
         var probe = NewProbe();
         var firstInstance = AddPoolInstance(probe);
@@ -82,15 +82,8 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
 
         var started = await first.StartInstanceWithResultAsync(firstInstance, CancellationToken.None).WaitAsync(HangGuard);
         await probe.WaitForLineAsync(StoredSecret);
-        var rows = await DescriptorRowsAsync();
 
         started.Should().BeOfType<CallResult.Ok>();
-        rows.Should().ContainSingle();
-        rows[0].PluginTypeId.Should().Be(FixtureTypeId);
-        rows[0].AssemblySha256.Should().Be(await PluginAssemblyShaHasher.ComputeAsync(FixtureDll(FixtureName), CancellationToken.None));
-        rows[0].Build.Should().Be(PoolBuild.Current);
-        System.Text.Json.JsonSerializer.Deserialize(rows[0].DescriptorJson, PoolPluginJson.Default.PluginTypeDescriptor)!
-            .Factory!.ConfigurationSchema.Single(field => field.Name == "token").Sensitive.Should().BeTrue();
         first.IsInstanceRunning(firstInstance).Should().BeTrue();
 
         second = NewManager(pooledTypes: NewTypes());
@@ -98,27 +91,6 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
         await secondProbe.WaitForLineAsync(StoredSecret);
 
         secondStarted.Should().BeOfType<CallResult.Ok>();
-        (await DescriptorRowsAsync()).Should().ContainSingle();
-    }
-
-    [Fact]
-    public async Task The_descriptor_row_is_committed_before_the_instance_is_created_in_the_pool()
-    {
-        var probe = NewProbe();
-        var instance = AddPoolInstance(probe);
-        _hostServices.CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>()).Returns(fakes.Host);
-        supervisor = NewSupervisor();
-        await supervisor.StartAsync(CancellationToken.None);
-        var creates = new CapturedCreates { Replicas = supervisor };
-        var rowsAtCreate = new List<PluginTypeDescriptorRecord>();
-        creates.BeforeCreate = async _ => rowsAtCreate.AddRange(await DescriptorRowsAsync());
-        first = NewManager(pooledTypes: NewTypes(replicas: creates));
-
-        var started = await first.StartInstanceWithResultAsync(instance, CancellationToken.None).WaitAsync(HangGuard);
-        await probe.WaitForLineAsync(StoredSecret);
-
-        started.Should().BeOfType<CallResult.Ok>();
-        rowsAtCreate.Should().ContainSingle(row => row.PluginTypeId == FixtureTypeId, "a separate context reads the committed row when the create reaches the pool");
     }
 
     [Fact]
@@ -228,31 +200,37 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
 
     private PooledPluginTypes NewTypes(IPoolReplicas? replicas = null)
     {
-        var services = new ServiceCollection();
-        services.AddDbContext<ReeveDbContext>(options => options
-            .UseNpgsql(TestDbContextFactory.ConnectionStringForTestDatabase(_databaseName))
-            .UseTimescaleDb());
-        var scopes = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
-        IPluginTypeDescriptorStore store = new PluginTypeDescriptorStore(scopes, TimeProvider.System, NullLogger<PluginTypeDescriptorStore>.Instance);
-        return new PooledPluginTypes(
-            store,
-            replicas ?? supervisor!,
-            new PoolCalls(() => replicas ?? supervisor!),
+        var activeReplicas = replicas ?? supervisor!;
+        var calls = new PoolCalls(() => activeReplicas);
+        var hashes = new PluginAssemblyHashes(NullLogger<PluginAssemblyHashes>.Instance);
+        var factories = new PooledPluginFactories(
+            Reeve.Tests.Shared.InertTypeVerification.Instance,
+            hashes,
+            activeReplicas,
+            calls,
             instances,
             TimeProvider.System,
-            Options.Create(new PluginPoolsOptions { Default = { Types = [FixtureTypeId] } }),
             NoGates,
             NullLoggerFactory.Instance,
             Options.Create(new Reeve.Infrastructure.Plugins.PluginsOptions()),
             new PooledCallBudgets(Options.Create(new Reeve.Infrastructure.Onboarding.DeviceOnboardingServiceOptions()), Options.Create(new Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptions())),
             new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance));
+        var scopes = new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+        var loader = new PluginLoader(
+            NullLogger<PluginLoader>.Instance, scopes, Options.Create(new Reeve.Infrastructure.Plugins.PluginsOptions()),
+            Options.Create(new Reeve.Infrastructure.Plugins.OAuth.PluginOAuthOptions()), TestTypeRegistry.Create(),
+            Reeve.Application.Versioning.HostRuntimeVersion.Current, new DatabaseTrustedKeysSource(scopes));
+        var registry = new PluginRegistry(
+            new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(),
+            new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
+            TimeProvider.System,
+            new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        return new PooledPluginTypes(
+            registry,
+            new Reeve.Infrastructure.Plugins.Catalogue.NativePluginCatalogue(
+                loader, NullLogger<PluginLoader>.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current, new Reeve.Infrastructure.Plugins.PluginsOptions { PluginsDirectory = _root }),
+            factories);
     }
 
     private static void RequireOk(CallResult result) => result.Should().BeOfType<CallResult.Ok>();
-
-    private async Task<List<PluginTypeDescriptorRecord>> DescriptorRowsAsync()
-    {
-        await using var db = TestDbContextFactory.Create(_databaseName, ensureFresh: false);
-        return await db.PluginTypeDescriptorRecords.AsNoTracking().ToListAsync();
-    }
 }

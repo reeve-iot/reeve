@@ -9,8 +9,8 @@ public interface IPooledTypeRelease
 }
 
 internal sealed class PooledTypeRelease(
-    IPooledPluginTypes types,
     IPooledScopes scopes,
+    IPooledTypeVerification verification,
     PooledPartsRegistrar parts,
     TriggerPluginRegistry triggerTypes,
     AutomationTriggerReloader triggerReloader,
@@ -18,12 +18,8 @@ internal sealed class PooledTypeRelease(
 {
     public void Release(string pluginTypeId)
     {
+        verification.Forget(pluginTypeId);
         parts.Forget(pluginTypeId);
-        if (!types.RunsInPool(pluginTypeId))
-        {
-            return;
-        }
-
         triggerTypes.UnregisterOwned(pluginTypeId);
         triggerReloader.RequestSyncHere();
         _ = ReleaseAsync(pluginTypeId);

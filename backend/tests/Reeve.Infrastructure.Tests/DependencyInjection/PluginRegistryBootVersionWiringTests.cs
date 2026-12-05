@@ -25,8 +25,8 @@ public sealed class PluginRegistryBootVersionWiringTests
         ledger.RecordFactory("acme.factory", "3.0.0");
         ledger.RecordNoFactory("acme.registration", "4.0.0");
         var factory = SubstituteFactory("acme.factory");
-        var loaded = new PluginLoadResult(
-            new PluginBootFactories(new Dictionary<string, IPluginFactory> { ["acme.factory"] = factory }), new DiscoveryMatcherIndex([]), [], [], [], new HashSet<string> { "acme.registration" });
+        var loaded = new NativePluginBoot(
+            new Dictionary<string, IPluginFactory> { ["acme.factory"] = factory }, new DiscoveryMatcherIndex([]), new HashSet<string> { "acme.registration" }, [], []);
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["BootstrapAdmin:InitialPassword"] = "not-a-real-password-just-long-enough",
@@ -43,7 +43,7 @@ public sealed class PluginRegistryBootVersionWiringTests
         services.AddPermissivePluginGenerationGuard();
         services.RemoveAll<NativeBootLedger>();
         services.AddSingleton(ledger);
-        services.RemoveAll<PluginLoadResult>();
+        services.RemoveAll<NativePluginBoot>();
         services.AddSingleton(loaded);
 
         using var provider = services.BuildServiceProvider();

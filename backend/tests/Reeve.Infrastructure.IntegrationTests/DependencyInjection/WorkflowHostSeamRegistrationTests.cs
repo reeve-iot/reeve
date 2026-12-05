@@ -86,13 +86,11 @@ public sealed class WorkflowHostSeamRegistrationTests
     }
 
     [Fact]
-    public async Task The_engine_s_recovery_store_is_the_held_one()
+    public async Task The_engine_s_recovery_store_is_Reeves_and_is_not_held_by_the_boot()
     {
         await using var provider = Container();
 
-        provider.GetRequiredService<IWorkflowRunRecoveryStore>().Should().BeOfType<BootHeldRecoveryStore>();
-        provider.GetRequiredService<IWorkflowBootHold>().Should().BeSameAs(
-            provider.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar>());
+        provider.GetRequiredService<IWorkflowRunRecoveryStore>().Should().BeOfType<Reeve.Infrastructure.Workflows.ReeveWorkflowRunRecoveryStore>();
     }
 
     [Fact]
