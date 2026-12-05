@@ -194,7 +194,7 @@ def run(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--repo", default=REPO_ROOT)
     parser.add_argument("--candidate-ref", default="HEAD")
-    parser.add_argument("--check-image", action="store_true", help="refuse when BACKEND_IMAGE:<old version> is not in the registry")
+    parser.add_argument("--check-image", action="store_true", help="refuse when BACKEND_IMAGE:<old version> could not be pulled")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args(argv)
     if args.self_test:
@@ -204,8 +204,7 @@ def run(argv: list[str]) -> int:
         if args.check_image and pair["mode"] != "none":
             image = image_reference(os.environ["BACKEND_IMAGE"], pair)
             if not image_exists(image):
-                raise Refusal(f"old build image {image} is not in the registry; "
-                              "the reference could not be pulled")
+                raise Refusal(f"old build image {image} could not be pulled")
     except Refusal as exc:
         print(f"roll-pair: refused: {exc}", file=sys.stderr)
         return 1

@@ -76,18 +76,6 @@ public sealed class PluginEgressWiringTests
         public void Record(BlockedEgressSignal signal) => Signals.Add(signal);
     }
 
-    [Fact]
-    public void A_refused_host_in_the_config_flow_of_a_new_instance_raises_its_alert()
-    {
-        var (signal, _) = RefuseHost(PluginHostServicesFlow.ConfigFlow, idIsPluginInstance: false);
-
-        signal.PluginTypeId.Should().Be("p.type");
-        signal.PluginInstanceId.Should().BeNull("the pending id of a new instance is no plugin instance row");
-        var alert = EgressAlertFingerprint.TryCreate(signal)!;
-        alert.Parameters.Should().NotContainKey("pluginInstanceId");
-        alert.Parameters["subsystem"].Should().Be("plugin:p.type");
-    }
-
     [Theory]
     [InlineData(PluginHostServicesFlow.ConfigFlow, false)]
     [InlineData(PluginHostServicesFlow.SteadyState, false)]
@@ -101,6 +89,10 @@ public sealed class PluginEgressWiringTests
         signal.PluginTypeId.Should().Be("p.type");
         signal.PluginInstanceId.Should().Be(idIsPluginInstance ? subjectId : null);
         EgressAlertFingerprint.TryCreate(signal)!.Parameters.ContainsKey("pluginInstanceId").Should().Be(idIsPluginInstance);
+        if (!idIsPluginInstance)
+        {
+            EgressAlertFingerprint.TryCreate(signal)!.Parameters["subsystem"].Should().Be("plugin:p.type");
+        }
     }
 
     private static (BlockedEgressSignal Signal, Guid SubjectId) RefuseHost(PluginHostServicesFlow flow, bool idIsPluginInstance)

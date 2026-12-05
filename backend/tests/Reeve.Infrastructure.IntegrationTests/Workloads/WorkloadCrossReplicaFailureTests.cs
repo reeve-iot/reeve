@@ -39,7 +39,7 @@ public sealed class WorkloadCrossReplicaFailureTests(RedisContainerFixture redis
         await EventuallyAsync(() => _harness.Device.AckedBy(sessionB).Count == 4,
             "the new owner acked every frame, including the one its buffer had no room for");
         await EventuallyAsync(() => b.HandoverOutcomes().Contains(ObservationHandover.BufferFullOutcome),
-            "the handover recorded the buffer's cap as what ended it while its drain was still held, not the drain timeout");
+            "the handover recorded the buffer's cap as what ended it while its drain was still held");
 
         slow.Release();
         await EventuallyAsync(() => b.Plugin.Gaps.Contains(ObservationGapReason.OwnerIncomplete)
