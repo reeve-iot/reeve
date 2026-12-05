@@ -678,18 +678,18 @@ record prints its secret also lists the records that carry one without an overri
 `CreateInstanceRequest` through its `Grant`, carry the egress settings, `PushDeviceListResponse` the device tokens), and
 fails for a wire record with a member whose name says secret, password, token or credential that is not on its list.
 
-The target names are constants of the protocol library, in 35 static classes named `*Targets`, which hold 71 `host.*`
+The target names are constants of the protocol library, in 36 static classes named `*Targets`, which hold 72 `host.*`
 targets the backend answers. A class holds the targets of one feature, and a feature has one class or two. A feature
 whose targets all run one way has one class (`LifecycleTargets`, `InputTargets`, `SinkTargets`, `BaselineTargets`,
 `DeviceTargets`, `SceneTargets`, `SettingsTargets`, `OAuthTargets`, `CacheTargets`, `PushTargets`, `WorkloadTargets`,
-`ObservationTargets`, `EgressTargets`, `StorageTargets`, `FlowTargets`, `ScopeTargets`, `AlertTargets` and the classes
-of the views, diagnostics, removal, discovery, onboarding, endpoint, adapter and drain calls). A feature with calls in
-both directions either holds both in one class (`PeerTargets`, `FeedTargets`, `LeaseTargets`) or has a class for each
-direction, the `host.*` one named `*HostTargets` (`BlockTargets` and `BlockHostTargets`, `TriggerTargets` and
-`TriggerHostTargets`, `CameraTargets` and `CameraHostTargets`). The pool's own built-in calls are `PoolTargets`. The
-holder calls are named like the input calls they forward: `host.holder.command` is the raw command (as
-`plugin.input.command`), `host.holder.typed-command` the typed one (as `plugin.input.typed-command`) and
-`host.holder.resync` the resync.
+`ObservationTargets`, `MetricsTargets`, `EgressTargets`, `StorageTargets`, `FlowTargets`, `ScopeTargets`,
+`AlertTargets` and the classes of the views, diagnostics, removal, discovery, onboarding, endpoint, adapter and drain
+calls). A feature with calls in both directions either holds both in one class (`PeerTargets`, `FeedTargets`,
+`LeaseTargets`) or has a class for each direction, the `host.*` one named `*HostTargets` (`BlockTargets` and
+`BlockHostTargets`, `TriggerTargets` and `TriggerHostTargets`, `CameraTargets` and `CameraHostTargets`). The pool's own
+built-in calls are `PoolTargets`. The holder calls are named like the input calls they forward: `host.holder.command`
+is the raw command (as `plugin.input.command`), `host.holder.typed-command` the typed one (as
+`plugin.input.typed-command`) and `host.holder.resync` the resync.
 
 ### A lost session ends the process, and the backend restarts it
 
@@ -1180,12 +1180,15 @@ cannot take every slot from the others. There is one owner per unit of plugin co
 `PoolOwners.Type` makes `type:` and the lower-cased plugin type id for the code of a plugin type that is not an
 instance, the owner of every host call of a type scope and of the backend's calls through `PooledScope.CallAsync`, so
 that all code of one type shares the 16 places, apart from the calls the backend sends with a `PoolOwners.TypeWork`
-owner, and the two kinds of owner never collide, whatever a type id is spelled like. The `TypeWork` owners are
-`type:<id>/blocks`, which every `plugin.block.execute` carries, and `type:<id>/flow`, which every flow call sent through
-a type scope carries: the config and repair flow starts, every submit and the ended calls through a scope. The
-action-flow start and its ended call go through the instance and carry the instance's owner. The executions of a type's
-blocks and the flow calls through a scope each hold at most 16 places of their own and take none of the 16 of the type's
-other calls, so a scope open, a close and every host call of a scope are not delayed by slow blocks or slow flow steps.
+owner, and the two kinds of owner never collide, whatever a type id is spelled like.
+The `TypeWork` owners are `type:<id>/blocks`, which every `plugin.block.execute` carries, and `type:<id>/flow`, which
+every flow call sent through a type scope carries: the config and repair flow starts, every submit and the ended calls
+through a scope. The action-flow start and its ended call go through the instance and carry the instance's owner. The
+executions of a type's blocks and the flow calls through a scope each hold at most 16 places of their own and take none
+of the 16 of the type's other calls, so a scope open, a close and every host call of a scope are not delayed by slow
+blocks or slow flow steps.
+`PoolOwners.Metrics` (`pool:metrics`) is the one owner that is not a unit of plugin code: the pool's reports of plugin
+meters carry it, so they queue apart from every instance and every type and take places of none of theirs.
 A call carries its work in `PoolCallOptions.Work` (`PoolWork.Blocks` for block executions, `PoolWork.Flow` for flow
 calls; `PooledScope.CallAsync` takes the word and forms the owner and the work from it). The gate starts a normal call
 with a work only while fewer than 32 calls of that work are outstanding, whichever owners they belong to, and counts by
@@ -1256,6 +1259,18 @@ beside the code that uses it: the backend's 20 s wait for the local replica of t
 `PooledPlugin.PoolComesUp`. The payload limits live in `PoolPayloadLimits`: the body of an HTTP endpoint request is at
 most 512 KiB (`MaxEndpointBodyBytes`).
 
+The limits of plugin metrics live in `MetricsWireLimits` and bind both sides: a pool collects at most 256 meters and
+1024 instruments; a meter, version or instrument name is at most 255 characters, a unit 63 and a description 1024; a
+tag set holds at most 32 tags, a key at most 128 characters and a text value at most 256; an instrument advises at most
+64 bucket boundaries; in one flush an instrument keeps at most 2000 tag sets and at most 8192 histogram values; an
+integral value, sum or bucket boundary is at most 2^53 in magnitude (`MaxExactInteger`); a report is at most 768 KiB,
+and the pool flushes every 5 s (`FlushInterval`). The pool leaves out what is over a limit, and the backend refuses a
+report that is. The pool also leaves out what the backend would refuse whatever the plugin did: a value that is not
+finite and a negative delta on a counter are dropped and counted when they are heard, a double counter sum that
+overflows to infinity is dropped and counted when the round is flushed, once the pool has used all 2^31 - 1 instrument
+identifiers it collects no new instrument, and once it has used all 2^31 - 1 meter identifiers it collects no new meter
+but still the new instruments of the meters it holds.
+
 A failed answer carries a code, a message and optionally error data. The sender cuts the code to 128 characters, the
 message to 2048 and the data to at most 8 entries, with keys and values of at most 512 characters each; an entry
 beyond the eighth is dropped, and of two keys that are equal after the cut the first is kept. A cut never splits a
@@ -1300,9 +1315,41 @@ ended, so at the end of the session entries that the instances had not flushed y
 the calling thread, because the plugin contract is synchronous. When the session ends the pool waits at most 5 s for its
 scopes and instances together to stop and dispose before it exits.
 
+A plugin's own metrics travel the other way. The pool process holds one listener for the session, not one per instance:
+it hears every instrument of every meter named `Reeve.Plugins.*` that the pool's plugins create, folds the measurements
+of five seconds (counters and up-down counters summed per tag set, a gauge's last value, every histogram value) and
+calls every observable instrument once in the same round, on its metrics loop. It then reports the round with
+`host.metrics.report`, owner `pool:metrics`, a 30 s deadline and one call in flight at a time; a round that does not
+fit into one report of 768 KiB is sent as several, one after the other; the samples of an observable instrument are
+never split, and those that do not fit into the current report are dropped and counted. The report declares the
+instruments the backend has not been told about, each with its meter, carries the measurements, and lists the
+instruments whose meter was disposed. The pool does not track which meters the backend holds: every report that
+declares an instrument declares its meter too, and the backend takes a declaration it already holds with the same
+content as no change, so a meter the backend disposed with its last instrument is created again by the next report that
+declares one of its instruments. A round that is split reports the completions first, so that the backend's mirror never
+holds the disposed and the new instruments together beyond its limits. The stream belongs to the session, not to an
+instance: an instance's disposal ends nothing of it, and a meter is completed when the plugin disposes it or when the
+session ends. The backend keeps a mirror per pool replica, a set of `Meter` objects of the same names, versions, tags,
+instruments, units and descriptions, so the exporters read them as they read a meter of a plugin that runs in the
+backend; the mirror is disposed with the session. It validates a whole report before it applies any of it: an identifier
+that is not positive or is declared twice, a meter outside the namespace, a name, tag or instrument over a limit, a
+point on an observable instrument or an observation on another, a negative counter value, a value that is not finite or,
+for a whole-number instrument, not a whole number within 2^53, a bucket boundary that is not finite, boundaries that are
+not strictly ascending or, for a whole-number instrument, a boundary that is not a whole number within 2^53, an
+observation of more than 2000 samples, an instrument that names no meter, a measurement of an instrument that is unknown
+or completed, and a mirror that would exceed 256 meters or 1024 instruments refuse the report as a whole with
+`malformed_request`, and nothing of it is applied. Two cases are accepted and change nothing, because they come from a
+report whose answer the pool did not receive and that it sends again: a declaration that repeats a held one with the
+same content, and the completion of an instrument the backend no longer holds. A declaration under a held identifier
+with other content is refused. The measurements of a report that fails are not sent again: the pool counts them as
+dropped and states the count in its next report, and the backend logs a warning with it; the declarations of the failed
+report are sent again. The pool sends no final report: it tears down after its session has ended, so the measurements of
+the last seconds are lost, and a pool that restarts starts its counters from zero. A plugin that ships its own copy of
+`System.Diagnostics.DiagnosticSource` creates instruments the pool does not hear.
+
 ### The backend answers the pool's host calls and stands in for the plugin
 
-The backend answers the 71 `host.*` targets: the seven baseline targets by calling the binding's own host services:
+The backend answers the 72 `host.*` targets: the seven baseline targets by calling the binding's own host services:
 `host.log` writes to the binding's logger at the entry's level with its exception text appended (a non-zero dropped
 count becomes one warning), `host.audit` passes the metadata on as JSON, `host.device-event` calls the sink member its
 kind names, `host.issue.raise` and `host.issue.clear` call the issue registry, and `host.protect` and `host.unprotect`
@@ -1311,9 +1358,11 @@ services](#a-pooled-plugins-host-services), the four egress targets are describe
 egress](#a-pooled-plugins-http-egress), the storage and feed targets in [handles and object
 storage](#a-pooled-instances-handles-and-object-storage) and [device state
 feeds](#a-pooled-instances-device-state-feeds), and the six lease and holder targets in [the connection
-lease](#a-pooled-plugin-holds-its-connection-lease-through-the-backend); `host.tls.roots` answers from the backend's TLS
-options to any binding of the calling replica, with no grant, because the roots are public certificates. A call resolves
-its binding among the bindings of the replica it arrived from. The backend gives every binding a binding id,
+lease](#a-pooled-plugin-holds-its-connection-lease-through-the-backend), and `host.metrics.report` records a pool's
+plugin meters on the replica's mirrors (see the paragraph on plugin metrics above); `host.tls.roots` answers from the
+backend's TLS options to any binding of the calling replica, with no grant, because the roots are public certificates.
+Apart from `host.metrics.report`, which belongs to the session and carries no binding, a call resolves its binding among
+the bindings of the replica it arrived from. The backend gives every binding a binding id,
 `plugin.create` carries it for an instance and `plugin.scope.open` for a scope, and the pool sends it as the request
 meta `binding` (the id in `N` format) of every host call, the log batches included. `HostEndpoints.Handle` checks, in
 this order and before any handler runs, that the meta holds a binding id of this replica, that the id the request names

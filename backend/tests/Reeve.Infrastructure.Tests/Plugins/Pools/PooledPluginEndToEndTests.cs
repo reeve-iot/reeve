@@ -305,6 +305,35 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
         tokens.Requests.Should().HaveCount(1);
     }
 
+    [Fact]
+    public async Task A_pooled_plugins_counter_reaches_a_backend_meter_of_the_same_name()
+    {
+        var probe = NewProbe();
+        var instance = _instanceId.ToString("D");
+        SetConfig(("probe", probe.Path), ("meter", "on"), ("meter-instance", instance));
+        var heard = new TaskCompletionSource<(long Value, object? Command)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var listener = new System.Diagnostics.Metrics.MeterListener();
+        listener.InstrumentPublished = (instrument, subscriber) =>
+        {
+            if (instrument.Name == "reeve_pool_fixture_commands_total"
+                && instrument.Meter.Name.StartsWith(Reeve.Application.Telemetry.PluginTelemetry.MeterNamePrefix, StringComparison.Ordinal)
+                && instrument.Meter.Tags!.Any(tag => tag.Key == "instance_id" && Equals(tag.Value, instance)))
+            {
+                subscriber.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>((_, value, tags, _) =>
+            heard.TrySetResult((value, tags.ToArray().Where(tag => tag.Key == "command").Select(tag => tag.Value).SingleOrDefault())));
+        listener.Start();
+        await StartInstanceAsync(probe);
+
+        await Awaited(manager.GetInputPlugin(_instanceId)!.SendDeviceCommandAsync("fixture-1", "echo", "{}", CancellationToken.None), "the fixture to handle a command", probe);
+        var measurement = await Awaited(heard.Task, "the backend mirror of the fixture's counter to record a measurement", probe);
+
+        measurement.Value.Should().Be(1);
+        measurement.Command.Should().Be("echo");
+    }
+
     private OAuthClientTokenRefreshRunner NewRefreshRunner(RecordedTokenRequests tokens)
     {
         var httpClients = Substitute.For<IHttpClientFactory>();
