@@ -78,12 +78,12 @@ Upgrading from 1.2.0:
   whose manifest requests `mqtt.outbound` is refused with `invalid_manifest` as an unknown code. A release installed
   earlier still loads, and the code in its manifest and stored grant wires nothing, as it already did since 1.2.0. The
   official Zigbee2MQTT, Home Assistant MQTT discovery and Frigate detections releases from 1.2.0 request no MQTT code.
-- **Breaking:** an install or update of a native release whose declaration names a trigger type id or an alert
-  subscriber name twice is refused whole as `invalid_declaration`, and the installed version, if any, stays; release
-  1.2.0 did not judge those parts at install. A workflow block that this host's workflow library refuses is refused as
-  `block_declaration_refused`; the code is 1.2.0's, and the block is now judged from the manifest's declaration, which
-  also refuses a block with a port that is both an input and an output. `reeve-plugindev pack` runs none of these
-  checks, so a release packed with it can be refused here. See
+- **Breaking:** an install or update of a native release whose declaration names a trigger type id (compared ignoring
+  case) or an alert subscriber name twice is refused whole as `invalid_declaration`, and the installed version, if any,
+  stays; release 1.2.0 did not judge those parts at install. A workflow block that this host's workflow library refuses
+  is refused as `block_declaration_refused`; the code is 1.2.0's, and the block is now judged from the manifest's
+  declaration, which also refuses a block with a port that is both an input and an output. `reeve-plugindev pack` runs
+  none of these checks, so a release packed with it can be refused here. See
   [troubleshooting](docs/operations/troubleshooting.md#a-native-plugin-type-the-backend-refuses).
 - **Breaking:** a native plugin's host services cross the process boundary to the pool, with these limits:
   - The host facades its grant holds: device read, control and event contribution, scenes, settings, OAuth tokens and
@@ -173,13 +173,15 @@ Upgrading from 1.2.0:
 ### Added
 
 - `reeve-plugindev declare` writes what a build declares into its manifest's `declared` section, and
-  `reeve-plugindev validate` compares the section with the code (`declaration_mismatch`, `declaration_failed`); it
-  reads the section as the install reads it: a section the backend cannot read is refused as `invalid_declaration`, and
-  a built manifest (one that names `builds` or whose `sha256` is not the placeholder, as the manifest `pack` writes)
-  without it as `declaration_missing`. A source manifest (the placeholder and no `builds`, wherever it lies, the build
-  directory's copy included) without it passes with a note on standard error. Only the install finds a trigger id or an
-  alert subscriber name declared twice, and a block the workflow library refuses.
-  See [the CLI reference](docs/development/plugin-dev-cli.md#declare-write-what-a-build-declares-into-its-manifest).
+  `reeve-plugindev validate` compares the section with the code (`declaration_mismatch`, `declaration_failed`); it reads
+  the section as the install reads it: a section the install's reading of the manifest refuses is refused as
+  `invalid_declaration`, and a built manifest (one that names `builds` or whose `sha256` is not the placeholder, as the
+  manifest `pack` writes) without it as `declaration_missing`. A source manifest (the placeholder and no `builds`,
+  wherever it lies, the build directory's copy included) without it passes with a note on standard error. The tool does
+  not judge the parts as the install does, so a trigger type id or an alert subscriber name declared twice, and a block
+  with a port that is both an input and an output or a shape the workflow library refuses, pass it and are refused at
+  install. See [the CLI
+  reference](docs/development/plugin-dev-cli.md#declare-write-what-a-build-declares-into-its-manifest).
 - `reeve-plugindev pack` loads every build with the plugin host's describer and writes the result as the manifest's
   `declared` section. It refuses a build that needs an assembly it does not ship and the plugin host does not provide
   (naming the assembly), an assembly that exports several plugin types, and frameworks that declare differently

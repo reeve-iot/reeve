@@ -179,8 +179,8 @@ of this replica could complete the install. *Rejected*: the replica refused the 
 so a restart is not a promise, and the reason names the refusal; install a different version, or remove the conflict
 the reason names where it names one. *Backend too old*: this backend is outside the host range the version declares, or
 does not support the build, and the reason names the bound or the .NET version the build requires; run a backend the
-version supports, or install a version this backend supports, because restarting the same backend does not bring it
-inside the range. The conditions of each, including the case where the install reads none of the three and the
+version supports, or install a version this backend supports, because a restart does not change what this backend
+supports. The conditions of each, including the case where the install reads none of the three and the
 instance's health shows the failure, are in
 [the table of an install's outcome](plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
 

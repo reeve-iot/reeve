@@ -247,8 +247,8 @@ The tool is the `Reeve.PluginDev` dotnet tool, published on nuget.org at the SDK
   - a written manifest the backend's own manifest parser refuses
   - a build whose described declaration is refused (an assembly it needs that neither the build nor the plugin host
     provides, a newer `Reeve.PluginAbstractions` than the tool carries, several exported plugin types, a factory whose
-    type id is not the manifest's, a declaration the backend would refuse), frameworks whose builds declare differently,
-    and a written manifest over 1 MiB
+    type id is not the manifest's, a declaration the backend's readers or its checks on a factory refuse), frameworks
+    whose builds declare differently, and a written manifest over 1 MiB
   - a `config:` host token that a build's factory does not back (the [CLI reference](plugin-dev-cli.md#pack-publish-one-build-per-target-framework) lists each check)
 - **Signing.** One of `--key` and `--unsigned` is required. `pack` refuses to produce an unsigned manifest by accident, and `--unsigned` says so on stderr. `--key` signs each build and needs a signer label, `--signed-by` or a committed `signedBy`. `--signed-by` writes the manifest's `signedBy` label (a committed one is kept otherwise). The label is not part of the signed payload, but the host matches it against the label of the trusted key and flags a release whose label changed.
 - **Version.** `--version`, else the `GITHUB_REF_NAME` environment variable on a tag build (`GITHUB_REF_TYPE` is `tag`), else the manifest's `version`. A leading path (`cast/`) and a leading `v` are removed. The result is stamped as the assembly `Version` and `InformationalVersion`.
