@@ -20,7 +20,7 @@ public sealed partial class AuditRetentionHostedService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        LogServiceStarting(logger, options.RetentionDays);
+        LogAuditRetentionStarting(logger, options.RetentionDays);
 
         await CleanupOldAuditEntriesAsync(stoppingToken);
 
@@ -56,7 +56,7 @@ public sealed partial class AuditRetentionHostedService(
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Audit Retention Hosted Service is starting with retention days: {RetentionDays}")]
-    private static partial void LogServiceStarting(ILogger logger, int retentionDays);
+    private static partial void LogAuditRetentionStarting(ILogger logger, int retentionDays);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Deleted {Count} old audit entries (before {CutoffDate})")]
     private static partial void LogOldEntriesDeleted(ILogger logger, int count, DateTimeOffset cutoffDate);

@@ -272,7 +272,7 @@ public static partial class WorkloadGatewayEndpoint
                 ? heartbeatCause
                 : connection.ServerCloseCause ?? receiveCause ?? WorkloadSessionDisconnectCause.ClientClosed;
             await RecordDisconnectBestEffortAsync(context, routeInstanceId, disconnectCause, null, tokenVerified: true);
-            LogSessionClosed(logger, connection.SessionId, routeInstanceId);
+            LogWorkloadSessionClosed(logger, connection.SessionId, routeInstanceId);
         }
     }
 
@@ -630,7 +630,7 @@ public static partial class WorkloadGatewayEndpoint
     private static partial void LogSessionEstablished(ILogger logger, Guid sessionId, Guid instanceId, string specHash, string appVersion, string protocolVersion);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Workload session {SessionId} for instance {InstanceId} closed.")]
-    private static partial void LogSessionClosed(ILogger logger, Guid sessionId, Guid instanceId);
+    private static partial void LogWorkloadSessionClosed(ILogger logger, Guid sessionId, Guid instanceId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "The observation writer of workload session {SessionId} ended with an error.")]
     private static partial void LogObservationWriterFailed(ILogger logger, Exception exception, Guid sessionId);

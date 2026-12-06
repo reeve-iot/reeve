@@ -4,8 +4,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Cameras.MediaPlane;
-using Reeve.PluginAbstractions.Cameras;
 using Reeve.Infrastructure.Configuration;
+using Reeve.PluginAbstractions.Cameras;
 
 namespace Reeve.Api.Controllers;
 
@@ -65,7 +65,7 @@ public sealed partial class CameraPlaneIngestController(
 
         if (await sessions.EndCameraAsync(pluginInstanceId, deviceSourceId))
         {
-            LogSessionEnded(logger, deviceSourceId);
+            LogPlaneSessionEnded(logger, deviceSourceId);
         }
 
         var negotiated = await negotiator.NegotiateAsync(pluginInstanceId, deviceSourceId, offer, cancellationToken);
@@ -147,7 +147,7 @@ public sealed partial class CameraPlaneIngestController(
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The media plane re-pulled {SourceId}; the session it had here was ended first.")]
-    private static partial void LogSessionEnded(ILogger logger, string sourceId);
+    private static partial void LogPlaneSessionEnded(ILogger logger, string sourceId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The camera behind {SourceId} did not answer the plane: {Reason}. {Detail}")]
     private static partial void LogCameraDidNotAnswer(ILogger logger, string sourceId, CameraEndReason reason, string detail);

@@ -1314,7 +1314,7 @@ public sealed partial class DemoContentBuilder(
 
         var resumed = await RemovedDeviceAutomations.ResumeAsync(dbContext, workflowDb, rebuilt, systemClock.UtcNow, cancellationToken);
         if (resumed.Count > 0)
-            {
+        {
             if (logger.IsEnabled(LogLevel.Information))
             {
                 var resumedNames = string.Join(", ", resumed.Select(item => item.Name));

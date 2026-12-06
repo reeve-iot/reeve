@@ -77,7 +77,7 @@ public sealed partial class DiscoveryService : BackgroundService
             logger.LogInformation("Safe mode is active. DiscoveryService is idle.");
             return;
         }
-        LogServiceStarting(logger, providers.Count, options.IntervalSeconds);
+        LogDiscoveryServiceStarting(logger, providers.Count, options.IntervalSeconds);
 
         if (providers.Count == 0)
         {
@@ -317,7 +317,7 @@ public sealed partial class DiscoveryService : BackgroundService
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "DiscoveryService starting. Providers: {Count}. Interval: {Interval}s.")]
-    private static partial void LogServiceStarting(ILogger logger, int count, int interval);
+    private static partial void LogDiscoveryServiceStarting(ILogger logger, int count, int interval);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Discovery scan starting with {Count} provider(s) on this replica: {CoreCount} core + {PluginCount} contributed by plugin instances RUNNING HERE. Providers from plugin instances loaded only on a peer replica do not participate in this scan.")]
     private static partial void LogScanStarting(ILogger logger, int count, int coreCount, int pluginCount);

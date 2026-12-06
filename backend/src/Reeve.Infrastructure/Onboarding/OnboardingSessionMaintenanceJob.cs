@@ -20,7 +20,7 @@ public sealed partial class OnboardingSessionMaintenanceJob(
     public async Task RunAsync(OwnedContext context, CancellationToken stop)
     {
         var interval = TimeSpan.FromSeconds(opts.SweepIntervalSeconds > 0 ? opts.SweepIntervalSeconds : 60);
-        LogJobStarted(logger, interval.TotalSeconds);
+        LogOnboardingMaintenanceStarted(logger, interval.TotalSeconds);
 
         while (!stop.IsCancellationRequested)
         {
@@ -72,7 +72,7 @@ public sealed partial class OnboardingSessionMaintenanceJob(
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Onboarding-session maintenance job started. Sweep interval: {Interval}s.")]
-    private static partial void LogJobStarted(ILogger logger, double interval);
+    private static partial void LogOnboardingMaintenanceStarted(ILogger logger, double interval);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Onboarding-session maintenance pass: expired {ExpiredPending} idle-pending, timed out {Stuck} stuck-commissioning, failed {Uncorrelated} uncorrelated-commissioning, purged {Purged} terminal session(s).")]
     private static partial void LogPassTransitioned(ILogger logger, int expiredPending, int stuck, int uncorrelated, int purged);

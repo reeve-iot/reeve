@@ -27,7 +27,7 @@ public sealed partial class WidgetRepositorySyncRunner(
             .Where(r => r.Enabled)
             .ToListAsync(cancellationToken);
 
-        LogSyncStarting(logger, repos.Count);
+        LogWidgetSyncStarting(logger, repos.Count);
 
         foreach (var repo in repos)
         {
@@ -35,7 +35,7 @@ public sealed partial class WidgetRepositorySyncRunner(
             {
                 await syncService.SyncRepositoryInternalAsync(repo, cancellationToken);
                 await db.SaveChangesAsync(cancellationToken);
-                LogRepoSynced(logger, repo.Id, repo.Name);
+                LogWidgetRepoSynced(logger, repo.Id, repo.Name);
             }
             catch (Exception ex)
             {
@@ -53,8 +53,8 @@ public sealed partial class WidgetRepositorySyncRunner(
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Widget sync: syncing {Count} enabled repositories.")]
-    private static partial void LogSyncStarting(ILogger logger, int count);
+    private static partial void LogWidgetSyncStarting(ILogger logger, int count);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Widget repo {RepoId} ({Name}) synced successfully.")]
-    private static partial void LogRepoSynced(ILogger logger, Guid repoId, string name);
+    private static partial void LogWidgetRepoSynced(ILogger logger, Guid repoId, string name);
 }

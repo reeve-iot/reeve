@@ -77,7 +77,7 @@ public sealed partial class HelperReevaluationDispatcher : IHostedService
     {
         if (StateFreshnessGate.IsStale(snapshot, _clock, _staleTtl, _sourceTimeWindow, out var staleAge))
         {
-            LogStaleStateDropped(_logger, snapshot.LogicalDeviceId, staleAge.TotalSeconds, _staleTtl.TotalSeconds);
+            LogHelperStaleStateDropped(_logger, snapshot.LogicalDeviceId, staleAge.TotalSeconds, _staleTtl.TotalSeconds);
             return Task.CompletedTask;
         }
 
@@ -167,7 +167,6 @@ public sealed partial class HelperReevaluationDispatcher : IHostedService
     private static string? NormalizeNonEmpty(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value;
 
-
     [LoggerMessage(Level = LogLevel.Trace, Message = "Helper snapshot with SourceId={SourceId} lacked a helperName field; skipping.")]
     private static partial void LogSnapshotLackedHelperName(ILogger logger, string sourceId);
 
@@ -175,7 +174,7 @@ public sealed partial class HelperReevaluationDispatcher : IHostedService
     private static partial void LogReevaluationDispatched(ILogger logger, int count, string lookup, string source);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "HelperReevaluation: dropping stale state for device {LogicalDeviceId} before recompute (source age {AgeSeconds:F1}s > TTL {TtlSeconds:F0}s).")]
-    private static partial void LogStaleStateDropped(ILogger logger, Guid logicalDeviceId, double ageSeconds, double ttlSeconds);
+    private static partial void LogHelperStaleStateDropped(ILogger logger, Guid logicalDeviceId, double ageSeconds, double ttlSeconds);
 }
 
 public static class HelperTriggerSource

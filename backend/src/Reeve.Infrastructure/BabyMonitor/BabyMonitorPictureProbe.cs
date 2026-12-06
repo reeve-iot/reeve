@@ -111,7 +111,7 @@ public sealed partial class BabyMonitorPictureProbe(IServiceScopeFactory scopes,
             if (logger.IsEnabled(LogLevel.Debug))
             {
                 var authority = uri.GetLeftPart(UriPartial.Authority);
-                LogSnapshotFailed(logger, ex, authority);
+                LogPictureSnapshotFailed(logger, ex, authority);
             }
             return BabyMonitorVerdict.Failing;
         }
@@ -149,7 +149,7 @@ public sealed partial class BabyMonitorPictureProbe(IServiceScopeFactory scopes,
     private void Release(Slot slot) { lock (gate) outstanding.Remove(slot); }
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Picture probe snapshot of {Authority} failed.")]
-    private static partial void LogSnapshotFailed(ILogger logger, Exception exception, string authority);
+    private static partial void LogPictureSnapshotFailed(ILogger logger, Exception exception, string authority);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Picture probe could not resolve the media origin of {SourceId}.")]
     private static partial void LogOriginNotResolved(ILogger logger, Exception exception, string sourceId);

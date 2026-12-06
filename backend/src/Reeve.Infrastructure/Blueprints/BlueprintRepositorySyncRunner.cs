@@ -29,18 +29,18 @@ public sealed partial class BlueprintRepositorySyncRunner(
             .Where(r => r.Enabled)
             .ToListAsync(cancellationToken);
 
-        LogSyncStarting(logger, repos.Count);
+        LogBlueprintSyncStarting(logger, repos.Count);
 
         foreach (var repo in repos)
         {
             try
             {
                 await syncService.SyncRepositoryStagedAsync(repo.Id, fetchWhenRevisionUnknown: false, cancellationToken);
-                LogRepoSynced(logger, repo.Id, repo.Name);
+                LogBlueprintRepoSynced(logger, repo.Id, repo.Name);
             }
             catch (BlueprintRepositorySyncInProgressException)
             {
-                LogRepoSyncedElsewhere(logger, repo.Id, repo.Name);
+                LogBlueprintRepoSyncSkipped(logger, repo.Id, repo.Name);
             }
             catch (Exception ex)
             {
@@ -61,13 +61,13 @@ public sealed partial class BlueprintRepositorySyncRunner(
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Blueprint sync: syncing {Count} enabled repositories.")]
-    private static partial void LogSyncStarting(ILogger logger, int count);
+    private static partial void LogBlueprintSyncStarting(ILogger logger, int count);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Blueprint repo {RepoId} ({Name}) synced successfully (atomic).")]
-    private static partial void LogRepoSynced(ILogger logger, Guid repoId, string name);
+    private static partial void LogBlueprintRepoSynced(ILogger logger, Guid repoId, string name);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Blueprint repo {RepoId} ({Name}) is being synced elsewhere; skipped this cycle.")]
-    private static partial void LogRepoSyncedElsewhere(ILogger logger, Guid repoId, string name);
+    private static partial void LogBlueprintRepoSyncSkipped(ILogger logger, Guid repoId, string name);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Blueprint repo {RepoId} ({Name}) was removed during its sync; nothing recorded.")]
     private static partial void LogRepoRemovedDuringSync(ILogger logger, Guid repoId, string name);

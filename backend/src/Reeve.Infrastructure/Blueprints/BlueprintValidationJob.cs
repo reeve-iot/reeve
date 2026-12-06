@@ -21,7 +21,7 @@ public sealed partial class BlueprintValidationJob(
 
     public async Task RunAsync(OwnedContext context, CancellationToken stop)
     {
-        LogJobStarted(logger, validationHour);
+        LogBlueprintValidationStarted(logger, validationHour);
 
         while (!stop.IsCancellationRequested)
         {
@@ -74,7 +74,7 @@ public sealed partial class BlueprintValidationJob(
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Blueprint validation job started. Daily validation scheduled at {Hour:D2}:00 local time.")]
-    private static partial void LogJobStarted(ILogger logger, int hour);
+    private static partial void LogBlueprintValidationStarted(ILogger logger, int hour);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Next blueprint validation run in {Delay}")]
     private static partial void LogNextRun(ILogger logger, TimeSpan delay);

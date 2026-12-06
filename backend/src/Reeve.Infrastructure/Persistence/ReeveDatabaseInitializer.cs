@@ -61,13 +61,11 @@ public sealed partial class ReeveDatabaseInitializer(
             LogAppliedMigrations(logger, appliedMigrations.Length, appliedList);
         }
 
-
         if (logger.IsEnabled(LogLevel.Information))
         {
             var pendingList = pendingMigrations.Length == 0 ? "<none>" : string.Join(", ", pendingMigrations);
             LogPendingMigrations(logger, pendingMigrations.Length, pendingList);
         }
-
 
         await WithoutCommandTimeoutAsync(dbContext, () => dbContext.Database.MigrateAsync(cancellationToken));
         await Reeve.Infrastructure.Devices.ChannelDescriptorStartupCheck.RunAsync(dbContext, logger, cancellationToken);
@@ -126,7 +124,6 @@ public sealed partial class ReeveDatabaseInitializer(
             var pendingList = pending.Length == 0 ? "<none>" : string.Join(", ", pending);
             LogWorkloadsPendingMigrations(logger, pending.Length, pendingList);
         }
-
 
         await WithoutCommandTimeoutAsync(workloadsDbContext, () => workloadsDbContext.Database.MigrateAsync(cancellationToken));
 

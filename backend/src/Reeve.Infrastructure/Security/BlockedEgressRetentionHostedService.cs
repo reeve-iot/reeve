@@ -23,7 +23,7 @@ public sealed partial class BlockedEgressRetentionHostedService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        LogServiceStarting(logger, options.RetentionDays);
+        LogBlockedEgressRetentionStarting(logger, options.RetentionDays);
 
         await PruneOnceAsync(stoppingToken);
 
@@ -62,7 +62,7 @@ public sealed partial class BlockedEgressRetentionHostedService(
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Blocked-egress retention service starting with retention days: {RetentionDays}")]
-    private static partial void LogServiceStarting(ILogger logger, int retentionDays);
+    private static partial void LogBlockedEgressRetentionStarting(ILogger logger, int retentionDays);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Deleted {Count} blocked-egress events (LastSeenUtc before {Cutoff}).")]
     private static partial void LogEventsDeleted(ILogger logger, int count, DateTimeOffset cutoff);
