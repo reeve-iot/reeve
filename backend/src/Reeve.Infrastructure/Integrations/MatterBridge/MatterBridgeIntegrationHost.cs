@@ -1853,11 +1853,7 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
             {
                 return completion.Task.Result;
             }
-
-            if (ct.IsCancellationRequested)
-            {
-                throw new OperationCanceledException(ct);
-            }
+            ct.ThrowIfCancellationRequested();
 
             logger.LogWarning(
                 "Matter bridge '{Action}' was not confirmed within {TimeoutMs}ms (at {Now:O}); reporting it as unconfirmed.",

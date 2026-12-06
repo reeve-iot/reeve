@@ -225,9 +225,9 @@ internal sealed class WidgetRepositoryService(
 
             if (!string.IsNullOrWhiteSpace(search))
             {
-                var searchLower = search.ToLowerInvariant();
-                if (!manifestEntry.Name.ToLowerInvariant().Contains(searchLower) &&
-                    !(manifestEntry.Description?.ToLowerInvariant().Contains(searchLower) ?? false))
+                var searchLower = search;
+                if (!manifestEntry.Name.Contains(searchLower, StringComparison.OrdinalIgnoreCase) &&
+                    !(manifestEntry.Description?.Contains(searchLower, StringComparison.OrdinalIgnoreCase) ?? false))
                     continue;
             }
 

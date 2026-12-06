@@ -31,7 +31,7 @@ public static class AlertRules
     {
         RequireUtc(lastSeenAtUtc, nameof(lastSeenAtUtc));
         RequireUtc(now, nameof(now));
-        if (retention <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(retention));
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(retention, TimeSpan.Zero);
         return !active && lastSeenAtUtc < now - retention;
     }
 

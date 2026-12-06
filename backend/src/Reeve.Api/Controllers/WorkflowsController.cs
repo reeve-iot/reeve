@@ -443,7 +443,7 @@ public sealed class WorkflowsController(
 
             var bundleData = memoryStream.ToArray();
             var formRequest = DeserializeFormRequest(Request.Form);
-            var bundleImportRequest = await ((WorkflowBundleService)bundleService).ConvertFormRequestToBundleImportAsync(bundleData, formRequest, cancellationToken);
+            var bundleImportRequest = await WorkflowBundleService.ConvertFormRequestToBundleImportAsync(bundleData, formRequest, cancellationToken);
 
             foreach (var (_, wfDto) in bundleImportRequest.Workflows)
             {

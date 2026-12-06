@@ -2,13 +2,12 @@ using System.Text.RegularExpressions;
 
 namespace Reeve.Mobile.Core.Devices;
 
-public static class ChannelNaming
+public static partial class ChannelNaming
 {
     private const string FallbackLabel = "Channel";
 
-    private static readonly Regex GenericName = new(
-        @"^(?:state|channel|gang|ch|state[\s_-]*l?[0-9]+)\z",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    [GeneratedRegex(@"^(?:state|channel|gang|ch|state[\s_-]*l?[0-9]+)\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex GenericName { get; }
 
     public static bool IsUnlabelled(string? label)
     {

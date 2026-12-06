@@ -336,7 +336,7 @@ internal sealed class TariffService(ReeveDbContext dbContext, IFormulaEngine for
 
         if (request.FixedValue.HasValue && request.FixedValue.Value < 0)
         {
-            throw new ArgumentException("Tariff rate must not be negative.", nameof(request.FixedValue));
+            throw new ArgumentException("Tariff rate must not be negative.", nameof(request));
         }
 
         TariffComponent component;
@@ -388,7 +388,7 @@ internal sealed class TariffService(ReeveDbContext dbContext, IFormulaEngine for
     {
         if (request.Value < 0)
         {
-            throw new ArgumentException("Tariff rate value must not be negative.", nameof(request.Value));
+            throw new ArgumentException("Tariff rate value must not be negative.", nameof(request));
         }
 
         var variable = await dbContext.TariffVariables

@@ -411,9 +411,9 @@ internal sealed class BlueprintRepositoryService(
 
             if (!string.IsNullOrWhiteSpace(search))
             {
-                var searchLower = search.ToLowerInvariant();
-                if (!manifestEntry.Name.ToLowerInvariant().Contains(searchLower) &&
-                    !(manifestEntry.Description?.ToLowerInvariant().Contains(searchLower) ?? false))
+                var searchLower = search;
+                if (!manifestEntry.Name.Contains(searchLower, StringComparison.OrdinalIgnoreCase) &&
+                    !(manifestEntry.Description?.Contains(searchLower, StringComparison.OrdinalIgnoreCase) ?? false))
                     continue;
             }
 
@@ -992,7 +992,7 @@ internal sealed class BlueprintRepositoryService(
                 if (switchOff)
                     workflowIdsToDisable.Add(installation.WorkflowId);
 
-                var firstError = validationResult.Errors.FirstOrDefault();
+                var firstError = validationResult.Errors.Count > 0 ? validationResult.Errors[0] : default;
                 pendingAuditEntries.Add(
                     new AuditEntry(userId, "blueprint.installation.binding-error-detected",
                         "BlueprintInstallation", installation.Id,

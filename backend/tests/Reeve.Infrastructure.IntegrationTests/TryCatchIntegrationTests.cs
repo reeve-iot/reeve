@@ -60,7 +60,7 @@ public sealed class TryCatchIntegrationTests
                 },
                 edges = new object[]
                 {
-                    new { sourceNodeId = "wfInput", targetNodeId = "tryCatchNode", mappings = new object[0] },
+                    new { sourceNodeId = "wfInput", targetNodeId = "tryCatchNode", mappings = Array.Empty<object>() },
                     new { sourceNodeId = "tryCatchNode", targetNodeId = "wfOutput", mappings = new[] { new { sourceOutput = "CaughtError", targetInput = "HasError" }, new { sourceOutput = "ErrorMessage", targetInput = "ResultError" } } }
                 }
             }), null, """[{"name":"ResultError","type":"String"},{"name":"HasError","type":"Boolean"}]""", true, userId, DateTimeOffset.UtcNow);
@@ -188,7 +188,7 @@ public sealed class TryCatchIntegrationTests
                         id = "c1",
                         sourceNodeId = "wfin",
                         targetNodeId = "tc",
-                        mappings = new object[0]
+                        mappings = Array.Empty<object>()
                     },
                     new
                     {
@@ -234,7 +234,7 @@ public sealed class TryCatchIntegrationTests
                 },
                 edges = new object[]
                 {
-                    new { sourceNodeId = "wfInput", targetNodeId = "tryCatchNode", mappings = new object[0] }
+                    new { sourceNodeId = "wfInput", targetNodeId = "tryCatchNode", mappings = Array.Empty<object>() }
                 }
             }), null, null, true, userId, DateTimeOffset.UtcNow);
         await db.SeedWorkflowAsync(workflow);

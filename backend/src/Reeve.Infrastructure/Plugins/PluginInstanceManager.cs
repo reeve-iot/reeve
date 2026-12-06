@@ -1956,7 +1956,7 @@ public sealed partial class PluginInstanceManager(
     internal static Reeve.Domain.Entities.PluginRepositoryRelease? JudgedRelease(
         IReadOnlyList<Reeve.Domain.Entities.PluginRepositoryRelease> newestFirst, string? pin) =>
         newestFirst.FirstOrDefault(r => string.Equals(r.Version, pin, StringComparison.Ordinal))
-        ?? newestFirst.FirstOrDefault();
+        ?? (newestFirst.Count > 0 ? newestFirst[0] : null);
 
     internal static string? AttributedVersion(Reeve.Domain.Entities.PluginRepositoryRelease judged, string? pin) =>
         string.Equals(judged.Version, pin, StringComparison.Ordinal) ? pin : null;
@@ -2490,7 +2490,7 @@ internal static class SecretReferenceRetryPolicy
 {
     public static TimeSpan DelayForAttempt(int attempt)
     {
-        if (attempt < 1) throw new ArgumentOutOfRangeException(nameof(attempt));
+        ArgumentOutOfRangeException.ThrowIfLessThan(attempt, 1);
         return TimeSpan.FromSeconds(attempt >= 9 ? 300 : Math.Pow(2, attempt));
     }
 }

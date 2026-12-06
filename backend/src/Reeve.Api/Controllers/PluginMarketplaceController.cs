@@ -44,7 +44,7 @@ public sealed class PluginMarketplaceController(
                 page ?? 1,
                 pageSize ?? 30,
                 cancellationToken);
-            Response.Headers["Cache-Control"] = "no-store";
+            Response.Headers.CacheControl = "no-store";
             return Ok(result);
         }
         catch (UnauthorizedAccessException ex)
@@ -67,7 +67,7 @@ public sealed class PluginMarketplaceController(
         {
             var detail = await marketplaceService.GetDetailAsync(userId, repositoryId, cancellationToken);
             if (detail == null) return NotFound();
-            Response.Headers["Cache-Control"] = "no-store";
+            Response.Headers.CacheControl = "no-store";
             return Ok(detail);
         }
         catch (UnauthorizedAccessException ex)

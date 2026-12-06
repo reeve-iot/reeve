@@ -10,13 +10,22 @@ using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Microsoft.Build.Framework;
 
-public sealed class ReeveWriteThirdPartyNotices : Microsoft.Build.Utilities.Task
+public sealed partial class ReeveWriteThirdPartyNotices : Microsoft.Build.Utilities.Task
 {
-    private static readonly Regex NoticeFileName = new(
-        @"^(licen[cs]e|copying|notice|third-?party-?notices?|thirdpartynotices)([.-][a-z0-9.-]*)?$",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    [GeneratedRegex(@"^(licen[cs]e|copying|notice|third-?party-?notices?|thirdpartynotices)([.-][a-z0-9.-]*)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex NoticeFileName { get; }
 
-    private static readonly Regex LicenceFileName = new(@"^(licen[cs]e|copying)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    [GeneratedRegex(@"^(licen[cs]e|copying)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex LicenceFileName { get; }
+
+    private static readonly char[] ListSeparators = new[] { ';' };
+    private static readonly char[] SpdxExpressionSeparators = new[] { ' ', '(', ')' };
+
+    [GeneratedRegex(@"[ \t\u00A0]+\n")]
+    private static partial Regex TrailingLineWhitespace { get; }
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Whitespace { get; }
 
     private static readonly HashSet<string> SpdxOperators = new(StringComparer.OrdinalIgnoreCase) { "AND", "OR", "WITH" };
 
@@ -256,7 +265,7 @@ public sealed class ReeveWriteThirdPartyNotices : Microsoft.Build.Utilities.Task
 
     private bool AddSpdxTexts(Dictionary<string, LicenceText> texts, string expression, string label, string subject, string copyright)
     {
-        var tokens = expression.Split(new[] { ' ', '(', ')' }, StringSplitOptions.RemoveEmptyEntries);
+        var tokens = expression.Split(SpdxExpressionSeparators, StringSplitOptions.RemoveEmptyEntries);
         var ids = tokens
             .Where((token, index) => !SpdxOperators.Contains(token) && (index == 0 || !string.Equals(tokens[index - 1], "WITH", StringComparison.OrdinalIgnoreCase)))
             .ToList();
@@ -297,7 +306,7 @@ public sealed class ReeveWriteThirdPartyNotices : Microsoft.Build.Utilities.Task
     }
 
     private static List<string> FileList(string value) =>
-        value.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries).Select(f => f.Trim()).Where(f => f.Length > 0).ToList();
+        value.Split(ListSeparators, StringSplitOptions.RemoveEmptyEntries).Select(f => f.Trim()).Where(f => f.Length > 0).ToList();
 
     private static string ReadNotice(string path)
     {
@@ -340,7 +349,7 @@ public sealed class ReeveWriteThirdPartyNotices : Microsoft.Build.Utilities.Task
             }
         }
 
-        return Regex.Replace(text.ToString(), @"[ \t\u00A0]+\n", "\n").Trim();
+        return TrailingLineWhitespace.Replace(text.ToString(), "\n").Trim();
     }
 
     private static int ReadControl(string rtf, int i, StringBuilder text, ref bool skipping, ref int fallbackLength)
@@ -504,10 +513,7 @@ public sealed class ReeveWriteThirdPartyNotices : Microsoft.Build.Utilities.Task
     {
         var normalised = content.Replace("\r\n", "\n").Replace('\r', '\n').Trim('\n', ' ', '\t', '\uFEFF');
         string key;
-        using (var sha = SHA256.Create())
-        {
-            key = Convert.ToBase64String(sha.ComputeHash(Encoding.UTF8.GetBytes(normalised)));
-        }
+        key = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(normalised)));
 
         if (!texts.TryGetValue(key, out var text))
         {
@@ -593,7 +599,7 @@ public sealed class ReeveWriteThirdPartyNotices : Microsoft.Build.Utilities.Task
         values.Select(v => v.Trim()).FirstOrDefault(v => v.Length > 0) ?? "";
 
     private static string Cell(string value) =>
-        value.Length == 0 ? "—" : Regex.Replace(value, @"\s+", " ").Replace("|", "\\|");
+        value.Length == 0 ? "—" : Whitespace.Replace(value, " ").Replace("|", "\\|");
 
     private sealed class Package
     {

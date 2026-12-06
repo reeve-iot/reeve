@@ -116,9 +116,9 @@ public sealed class DeviceSectioningTests
 
         var sections = DeviceSectioning.Project(devices, rooms, CapturedAt);
 
-        sections.Last().Header.Should().Be(DeviceSectioning.NotInARoom);
-        sections.Last().RoomId.Should().BeNull();
-        sections.Last().Tiles.Should().ContainSingle().Which.Name.Should().Be("New plug");
+        sections[^1].Header.Should().Be(DeviceSectioning.NotInARoom);
+        sections[^1].RoomId.Should().BeNull();
+        sections[^1].Tiles.Should().ContainSingle().Which.Name.Should().Be("New plug");
     }
 
     [Fact]

@@ -44,7 +44,7 @@ public sealed class DeviceChannelLabelTests
     {
         var act = () => new DeviceChannelLabel(Guid.NewGuid(), DeviceId, capabilityKey!, 1, "By the door");
 
-        act.Should().Throw<ArgumentException>().WithParameterName("capabilityKey");
+        act.Should().Throw<ArgumentException>().WithParameterName(nameof(capabilityKey));
     }
 
     [Theory]
@@ -55,7 +55,7 @@ public sealed class DeviceChannelLabelTests
     {
         var act = () => new DeviceChannelLabel(Guid.NewGuid(), DeviceId, "outlet.channels", 1, friendlyName!);
 
-        act.Should().Throw<ArgumentException>().WithParameterName("friendlyName");
+        act.Should().Throw<ArgumentException>().WithParameterName(nameof(friendlyName));
     }
 
     [Fact]
@@ -87,6 +87,6 @@ public sealed class DeviceChannelLabelTests
 
         var act = () => label.SetFriendlyName(friendlyName!);
 
-        act.Should().Throw<ArgumentException>().WithParameterName("friendlyName");
+        act.Should().Throw<ArgumentException>().WithParameterName(nameof(friendlyName));
     }
 }

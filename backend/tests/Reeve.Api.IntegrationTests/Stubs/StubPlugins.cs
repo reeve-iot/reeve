@@ -164,13 +164,12 @@ namespace Reeve.Plugins.Notifications
 
 namespace Reeve.Plugins.DiscordWebhook
 {
-    public sealed class DiscordWebhookPluginFactory : IPluginFactory, IConfigFlowFactory
+    public sealed partial class DiscordWebhookPluginFactory : IPluginFactory, IConfigFlowFactory
     {
         public const string TypeId = "discord-webhook";
 
-        private static readonly Regex WebhookUrlRegex = new(
-            @"^https://(discord\.com|ptb\.discord\.com|canary\.discord\.com)/api/webhooks/\d+/[A-Za-z0-9_\-]+$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        [GeneratedRegex(@"^https://(discord\.com|ptb\.discord\.com|canary\.discord\.com)/api/webhooks/\d+/[A-Za-z0-9_\-]+$", RegexOptions.IgnoreCase, "en-US")]
+        private static partial Regex WebhookUrlRegex { get; }
 
         private readonly IHttpClientFactory? httpClientFactory;
 

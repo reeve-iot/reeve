@@ -165,7 +165,7 @@ public sealed class WorkflowBundleServiceExportTests : IDisposable
         ReadWorkflowEntry(bundle, out var root);
         root.GetProperty("checkpointPolicyJson").GetString().Should().Be(checkpointPolicy);
 
-        var converted = await _sut.ConvertFormRequestToBundleImportAsync(bundle,
+        var converted = await WorkflowBundleService.ConvertFormRequestToBundleImportAsync(bundle,
             new BundleImportFormRequest(null, null, null, null, null));
         converted.Workflows.Values.Should().ContainSingle()
             .Which.CheckpointPolicyJson.Should().Be(checkpointPolicy);

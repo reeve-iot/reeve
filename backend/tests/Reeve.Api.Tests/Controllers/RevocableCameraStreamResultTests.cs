@@ -160,10 +160,7 @@ public sealed class RevocableCameraStreamResultTests
         public void Abort()
         {
             AbortCalls++;
-            if (disposed)
-            {
-                throw new ObjectDisposedException(nameof(HttpContext));
-            }
+            ObjectDisposedException.ThrowIf(disposed, typeof(HttpContext));
 
             source.Cancel();
         }

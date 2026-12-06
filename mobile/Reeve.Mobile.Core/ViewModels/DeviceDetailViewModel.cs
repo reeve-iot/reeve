@@ -1206,8 +1206,8 @@ public partial class DeviceDetailViewModel : ObservableObject, IDisposable
         };
     }
 
-    private static readonly Regex ChannelGangKeyPattern =
-        new(@"^(?<root>.+)\[(?<index>\d+)\]\.isOn$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    [GeneratedRegex(@"^(?<root>.+)\[(?<index>\d+)\]\.isOn$", RegexOptions.CultureInvariant)]
+    private static partial Regex ChannelGangKeyPattern { get; }
 
     private static bool IsCommandableKind(CapabilityKind kind) =>
         kind is CapabilityKind.Toggle or CapabilityKind.Number or CapabilityKind.Enum or CapabilityKind.Text;

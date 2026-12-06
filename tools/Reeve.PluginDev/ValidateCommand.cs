@@ -63,7 +63,7 @@ internal static class ValidateCommand
                         PreflightValidationFailure.Codes.MinBackendVersionFail,
                         new[] { $"No build of this plugin runs on backend {hostVersion}; the lowest it requires is {selectionRefusal.RequiredHostVersion}." }),
                     _ => new PreflightValidationFailure(
-                        "invalid_manifest", new[] { "The plugin manifest cannot select a native entry." }),
+                        "invalid_manifest", NativeEntryUnselectableDetails),
                 };
                 log.LogWarning("Pre-flight rejected: {Code} — {Details}", refusal.Code, string.Join("; ", refusal.Details));
                 Console.WriteLine(JsonSerializer.Serialize(refusal));
@@ -156,6 +156,7 @@ internal static class ValidateCommand
     }
 
     internal const string SourceSha256Placeholder = "REPLACED_BY_CI";
+    private static readonly string[] NativeEntryUnselectableDetails = new[] { "The plugin manifest cannot select a native entry." };
 
     private static async Task<PreflightValidationFailure?> InstallerRefusalAsync(string manifestPath, string dllPath)
     {

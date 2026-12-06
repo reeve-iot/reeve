@@ -4,7 +4,7 @@ using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Plugins;
 
-public sealed record InstalledPluginManifest(
+public sealed partial record InstalledPluginManifest(
     string PluginTypeId,
     string? DllAssetName,
     string DirectoryPath,
@@ -33,8 +33,11 @@ public sealed record InstalledPluginManifest(
             }),
             DirectoryPath, host);
 
-    private static readonly Regex DllAssetNameRegex = new(@"^[A-Za-z0-9._-]+\.dll$", RegexOptions.Compiled);
-    private static readonly Regex ModuleAssetNameRegex = new(@"^[A-Za-z0-9._-]+\.wasm$", RegexOptions.Compiled);
+    [GeneratedRegex(@"^[A-Za-z0-9._-]+\.dll$")]
+    private static partial Regex DllAssetNameRegex { get; }
+
+    [GeneratedRegex(@"^[A-Za-z0-9._-]+\.wasm$")]
+    private static partial Regex ModuleAssetNameRegex { get; }
 
     public static InstalledPluginManifest? TryRead(string directory)
     {

@@ -275,8 +275,7 @@ public sealed class WidgetApiTests : IDisposable
 
     private static string Sha256(string content)
     {
-        using var sha256 = SHA256.Create();
-        var hashBytes = sha256.ComputeHash(Encoding.UTF8.GetBytes(content));
+        var hashBytes = SHA256.HashData(Encoding.UTF8.GetBytes(content));
         return "sha256:" + Convert.ToHexString(hashBytes).ToLowerInvariant();
     }
 

@@ -40,7 +40,7 @@ public sealed class ApiRequestLogLevelTests
         var context = new DefaultHttpContext();
         context.Request.Path = "/api/devices";
         context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-        context.Response.Headers["Retry-After"] = "1";
+        context.Response.Headers.RetryAfter = "1";
 
         ApiRequestLogLevel.GetLevel(context, 0, null).Should().Be(LogEventLevel.Warning);
     }

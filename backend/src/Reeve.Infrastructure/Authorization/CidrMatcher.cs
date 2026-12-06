@@ -57,14 +57,8 @@ public static class CidrMatcher
 
     public static bool Contains(CidrRange range, IPAddress candidate)
     {
-        if (range is null)
-        {
-            throw new ArgumentNullException(nameof(range));
-        }
-        if (candidate is null)
-        {
-            throw new ArgumentNullException(nameof(candidate));
-        }
+        ArgumentNullException.ThrowIfNull(range);
+        ArgumentNullException.ThrowIfNull(candidate);
 
         var effective = candidate;
 

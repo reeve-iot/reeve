@@ -487,7 +487,7 @@ public sealed class DemoContentBuilder(
                 new[]
                 {
                     DemoWorkflowBuilders.SetPropertyNode("on", PropertyTargets.BooleanTerm, 360),
-                    DemoWorkflowBuilders.WaitNode("wait", 0, passthrough: new[] { "Light" }, 720),
+                    DemoWorkflowBuilders.WaitNode("wait", 0, passthrough: ["Light"], 720),
                     DemoWorkflowBuilders.SetPropertyNode("off", PropertyTargets.BooleanTerm, 1080),
                 },
                 new[]
@@ -524,10 +524,10 @@ public sealed class DemoContentBuilder(
                 new[]
                 {
                     DemoWorkflowBuilders.NotifyNode("notify", "Doorbell", "Someone is at the front door.", "info", 360,
-                        passthrough: new[] { "Light", "DurationMs" }),
+                        passthrough: ["Light", "DurationMs"]),
                     DemoWorkflowBuilders.SetPropertyNode("on", PropertyTargets.BooleanTerm, 720,
-                        passthrough: new[] { "Light", "DurationMs" }),
-                    DemoWorkflowBuilders.WaitNode("wait", 0, passthrough: new[] { "Light" }, 1080),
+                        passthrough: ["Light", "DurationMs"]),
+                    DemoWorkflowBuilders.WaitNode("wait", 0, passthrough: ["Light"], 1080),
                     DemoWorkflowBuilders.SetPropertyNode("off", PropertyTargets.BooleanTerm, 1440),
                 },
                 new[]
@@ -558,7 +558,7 @@ public sealed class DemoContentBuilder(
                     DemoWorkflowBuilders.GetPropertyNode("read", PropertyTargets.NumberTerm, 360),
                     DemoWorkflowBuilders.IfElseNode("ifn",
                         "expr: ${previous.read.Value} > ${parameter.Threshold}",
-                        passthrough: new[] { "Radiator", "Setpoint", "ReadingValue" },
+                        passthrough: ["Radiator", "Setpoint", "ReadingValue"],
                         then: (
                             new List<object>
                             {
@@ -598,7 +598,7 @@ public sealed class DemoContentBuilder(
                     DemoWorkflowBuilders.GetPropertyNode("read", PropertyTargets.NumberTerm, 360),
                     DemoWorkflowBuilders.IfElseNode("ifn",
                         "expr: ${previous.read.Value} > ${parameter.Threshold}",
-                        passthrough: new[] { "Load", "ReadingValue" },
+                        passthrough: ["Load", "ReadingValue"],
                         then: (
                             new List<object>
                             {
@@ -636,7 +636,7 @@ public sealed class DemoContentBuilder(
                     DemoWorkflowBuilders.GetPropertyNode("read", PropertyTargets.NumberTerm, 360),
                     DemoWorkflowBuilders.IfElseNode("ifn",
                         "expr: ${previous.read.Value} < ${parameter.DarkBelow}",
-                        passthrough: new[] { "Light" },
+                        passthrough: ["Light"],
                         then: (
                             new List<object>
                             {
@@ -769,7 +769,7 @@ public sealed class DemoContentBuilder(
 
         var ifn = DemoWorkflowBuilders.IfElseNode("ifn",
             "expr: ${now.localHour} >= 22 || ${now.localHour} < 6",
-            passthrough: new[] { "Scene", "Siren", "EscapeLight", "Cover", "Lock" },
+            passthrough: ["Scene", "Siren", "EscapeLight", "Cover", "Lock"],
             then: (
                 new List<object>
                 {
@@ -900,13 +900,13 @@ public sealed class DemoContentBuilder(
         var swRead = DemoWorkflowBuilders.GetPropertyNode("read", PropertyTargets.NumberTerm, 360);
         var swIfn = DemoWorkflowBuilders.IfElseNode("ifn",
             "expr: ${previous.read.Value} < ${parameter.MoistureBelow}",
-            passthrough: new[] { "Valve", "DurationMs" },
+            passthrough: ["Valve", "DurationMs"],
             then: (
                 new List<object>
                 {
                     DemoWorkflowBuilders.SubCanvasInputNode(),
                     DemoWorkflowBuilders.SetPropertyNode("t_open", PropertyTargets.BooleanTerm, 360),
-                    DemoWorkflowBuilders.WaitNode("t_wait", 0, passthrough: new[] { "Valve" }, 720),
+                    DemoWorkflowBuilders.WaitNode("t_wait", 0, passthrough: ["Valve"], 720),
                     DemoWorkflowBuilders.SetPropertyNode("t_close", PropertyTargets.BooleanTerm, 1080),
                 },
                 new List<object>
@@ -952,7 +952,7 @@ public sealed class DemoContentBuilder(
             enabled: true,
             new (string, string?)[] { ("Cron", Cfg(new { cronExpression = "0 6 * * *" })) });
 
-        var alWait = DemoWorkflowBuilders.WaitNode("w", 0, passthrough: new[] { "Lock" }, 360);
+        var alWait = DemoWorkflowBuilders.WaitNode("w", 0, passthrough: ["Lock"], 360);
         var alLock = DemoWorkflowBuilders.SetPropertyNode("lk", PropertyTargets.StringTerm, 720);
         var wAutoLock = CreateWorkflow(seed, "Auto-lock",
             "Waits a configurable delay, then locks the door. The lock and the delay flow in as inputs — the " +
@@ -979,11 +979,11 @@ public sealed class DemoContentBuilder(
             enabled: true,
             new (string, string?)[] { ("StateChange", StateChangeCfg(D.DoorContact, "sensor.contactOpen", "false")) });
 
-        var otlWait = DemoWorkflowBuilders.WaitNode("w", 0, passthrough: new[] { "Opening" }, 360);
+        var otlWait = DemoWorkflowBuilders.WaitNode("w", 0, passthrough: ["Opening"], 360);
         var otlReread = DemoWorkflowBuilders.GetPropertyNode("reread", PropertyTargets.NumberTerm, 720);
         var otlIfn = DemoWorkflowBuilders.IfElseNode("ifn",
             "expr: ${previous.reread.Value} > 0",
-            passthrough: new[] { "Title", "Message" },
+            passthrough: ["Title", "Message"],
             then: (
                 new List<object>
                 {
@@ -1030,7 +1030,7 @@ public sealed class DemoContentBuilder(
 
         var welcomeIfn = DemoWorkflowBuilders.IfElseNode("ifn",
             "expr: ${now.localHour} < 12",
-            passthrough: new[] { "MorningScene", "EveningScene" },
+            passthrough: ["MorningScene", "EveningScene"],
             then: (
                 new List<object>
                 {
@@ -1449,9 +1449,9 @@ public sealed class DemoContentBuilder(
         var rightBottom = Leaf("security",
             DeviceWidget(D.Lock), DeviceWidget(D.GarageDoor), MapWidget(13, false, false, 0));
 
-        return Dashboard(Columns(new[] { 58, 42 },
-            Rows(new[] { 52, 48 }, leftTop, leftBottom),
-            Rows(new[] { 40, 60 }, rightTop, rightBottom)));
+        return Dashboard(Columns([58, 42],
+            Rows([52, 48], leftTop, leftBottom),
+            Rows([40, 60], rightTop, rightBottom)));
     }
 
     private string BuildClimateEnergy(IReadOnlyDictionary<string, Guid> helperIds)
@@ -1467,7 +1467,7 @@ public sealed class DemoContentBuilder(
             ChartWidget(6, ("power", D.EnergyMeter, "sensor.power", "#10b981"), ("power", D.CoffeeOutlet, "outlet.power.power", "#8b5cf6")),
             DeviceWidget(D.WaterHeater));
 
-        return Dashboard(Rows(new[] { 34, 33, 33 }, temps, humidity, power));
+        return Dashboard(Rows([34, 33, 33], temps, humidity, power));
     }
 
     private string BuildSecurity()
@@ -1479,7 +1479,7 @@ public sealed class DemoContentBuilder(
             MapWidget(13, true, true, 24),
             LinkWidget("Automations", "/app/automations"));
 
-        return Dashboard(Columns(new[] { 55, 45 }, left, right));
+        return Dashboard(Columns([55, 45], left, right));
     }
 
     private async Task SetFavoritesAsync(CancellationToken cancellationToken)

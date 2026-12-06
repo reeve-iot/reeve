@@ -148,11 +148,25 @@ public sealed partial class PluginRepositoryService(
     private readonly IPluginInstallGate installGate = pluginInstallGate;
     private readonly TimeProvider time = timeProvider ?? TimeProvider.System;
     internal IPluginInstallGate InstallGate => installGate;
-    private static readonly Regex SlugRegex = new("^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$", RegexOptions.Compiled);
-    private static readonly Regex DllAssetNameRegex = new(@"^[A-Za-z0-9._-]+\.dll$", RegexOptions.Compiled);
-    private static readonly Regex ModuleAssetNameRegex = new(@"^[A-Za-z0-9._-]+\.wasm$", RegexOptions.Compiled);
-    private static readonly Regex WasmAssetNameRegex = new(@"^[A-Za-z0-9._-]+\.wasm$", RegexOptions.Compiled);
-    private static readonly Regex Sha256Regex = new("^[a-f0-9]{64}$", RegexOptions.Compiled);
+
+    [GeneratedRegex("^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")]
+    private static partial Regex SlugRegex { get; }
+
+
+    [GeneratedRegex(@"^[A-Za-z0-9._-]+\.dll$")]
+    private static partial Regex DllAssetNameRegex { get; }
+
+
+    [GeneratedRegex(@"^[A-Za-z0-9._-]+\.wasm$")]
+    private static partial Regex ModuleAssetNameRegex { get; }
+
+
+    [GeneratedRegex(@"^[A-Za-z0-9._-]+\.wasm$")]
+    private static partial Regex WasmAssetNameRegex { get; }
+
+
+    [GeneratedRegex("^[a-f0-9]{64}$")]
+    private static partial Regex Sha256Regex { get; }
 
     private static readonly HashSet<string> ReservedRouteSegments =
         new(StringComparer.OrdinalIgnoreCase) { "types", "instances", "repositories", "marketplace", "config-flow", "oauth", "diagnostics", Persistence.SeedData.SeedIds.SystemPluginTypeId };
@@ -1827,7 +1841,7 @@ public sealed partial class PluginRepositoryService(
         capabilities.Ensure(CapabilitySwitches.CustomRepositories, caller, "Adding a plugin repository is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
 
-        if (request == null) throw new ArgumentNullException(nameof(request));
+        ArgumentNullException.ThrowIfNull(request);
 
         var provider = ParseProvider(request.Provider);
         if (provider == PluginRepositoryProvider.Oci)
@@ -2357,7 +2371,7 @@ public sealed partial class PluginRepositoryService(
         using var autoUpdateAudit = isAutoUpdate ? Reeve.Infrastructure.Auditing.AutoUpdateAuditScope.Enter() : null;
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
 
-        if (request == null) throw new ArgumentNullException(nameof(request));
+        ArgumentNullException.ThrowIfNull(request);
         if (string.IsNullOrWhiteSpace(request.Version))
             throw new ArgumentException("version is required.", nameof(request));
 
@@ -4018,7 +4032,7 @@ public sealed partial class PluginRepositoryService(
         capabilities.Ensure(CapabilitySwitches.CustomRepositories, caller, "Setting or clearing a repository signing key is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
 
-        if (request == null) throw new ArgumentNullException(nameof(request));
+        ArgumentNullException.ThrowIfNull(request);
 
         var repo = await db.PluginRepositories.FirstOrDefaultAsync(r => r.Id == repositoryId, cancellationToken)
             ?? throw new PluginInstallFailedException("repository_not_found", $"Plugin repository '{repositoryId}' was not found.");
@@ -4070,7 +4084,7 @@ public sealed partial class PluginRepositoryService(
 
         trustedKeysConfig.EnsureWritable();
 
-        if (request == null) throw new ArgumentNullException(nameof(request));
+        ArgumentNullException.ThrowIfNull(request);
 
         var validationErrors = PluginManifestSignatureValidator.ValidatePublicKey(request.PublicKeyEd25519);
         if (validationErrors.Count > 0)

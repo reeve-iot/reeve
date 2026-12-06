@@ -165,7 +165,7 @@ internal sealed class UtilityMeterService(
         {
             if (id == meterId)
             {
-                throw new ArgumentException("A meter cannot be its own parent or sit behind one of its own sub-meters.", "ParentMeterId");
+                throw new ArgumentException("A meter cannot be its own parent or sit behind one of its own sub-meters.");
             }
 
             ancestor = parents.GetValueOrDefault(id);

@@ -327,7 +327,7 @@ public sealed class RedisClusterBusTests
         redis.RegisteredCount(channel).Should().Be(1);
 
         redis.DeliverFromRedis(channel, peerJson);
-        await WaitForAsync(() => received1.Count >= 1 && received2.Count >= 1);
+        await WaitForAsync(() => !received1.IsEmpty && !received2.IsEmpty);
 
         received1.Should().ContainSingle().Which.InstanceId.Should().Be("shared");
         received2.Should().ContainSingle().Which.InstanceId.Should().Be("shared");
@@ -606,7 +606,7 @@ public sealed class RedisClusterBusTests
         var observed = new ConcurrentQueue<int>();
         using var sub = bus.Subscribe<SamplePayload>(channel, (_, _) => Task.CompletedTask,
             onReconcile: _ => { observed.Enqueue(redis.RegisteredCount(channel)); return Task.CompletedTask; });
-        await WaitForAsync(() => observed.Count >= 1);
+        await WaitForAsync(() => !observed.IsEmpty);
 
         var queuedBefore = bus.BackgroundStarted;
         long queuedAtSubscribe = -1;

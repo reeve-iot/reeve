@@ -16,7 +16,7 @@ internal static class AlertRaiseValidator
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Fingerprint);
         ArgumentNullException.ThrowIfNull(request.Payload);
-        if (countDelta < 1) throw new ArgumentOutOfRangeException(nameof(countDelta));
+        ArgumentOutOfRangeException.ThrowIfLessThan(countDelta, 1);
         if (!AlertKindCatalog.All.TryGetValue(request.Fingerprint.Kind, out var kind))
             throw new ArgumentException($"Alert kind '{request.Fingerprint.Kind}' is not a catalogue entry.", nameof(request));
         if (!Enum.IsDefined(request.Severity)) throw new ArgumentException("Unknown alert severity.", nameof(request));
@@ -43,7 +43,7 @@ internal static class AlertRaiseValidator
     private static void RequireText(string? value, int limit, string name)
     {
         if (value is null) return;
-        if (value.Length > limit) throw new ArgumentException($"{name} must not exceed {limit} characters.", "request");
-        if (value.Contains('\0')) throw new ArgumentException($"{name} must not contain a NUL character.", "request");
+        if (value.Length > limit) throw new ArgumentException($"{name} must not exceed {limit} characters.");
+        if (value.Contains('\0')) throw new ArgumentException($"{name} must not contain a NUL character.");
     }
 }

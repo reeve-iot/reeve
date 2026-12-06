@@ -53,7 +53,7 @@ public sealed class WorkflowServiceCaptureTests(ClusterCaptureWorld world) : ICl
         await using var scope = world.Scope();
         var bundles = (WorkflowBundleService)scope.ServiceProvider.GetRequiredService<IWorkflowBundleService>();
         var bundle = await bundles.ExportBundleAsync(world.UserId, [world.WorkflowId, world.SecondWorkflowId], [world.SceneId]);
-        var converted = await bundles.ConvertFormRequestToBundleImportAsync(bundle, new BundleImportFormRequest(null, null, null, null, null));
+        var converted = await WorkflowBundleService.ConvertFormRequestToBundleImportAsync(bundle, new BundleImportFormRequest(null, null, null, null, null));
         var request = converted with
         {
             SceneNameOverrides = converted.Scenes.Keys.ToDictionary(slug => slug, _ => $"Imported {Guid.NewGuid():N}"),

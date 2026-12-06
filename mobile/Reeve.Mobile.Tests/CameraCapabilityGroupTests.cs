@@ -215,7 +215,7 @@ public sealed class CameraCapabilityGroupTests
             EnumRow(CameraCapabilityGroups.StreamStateKey, "Stream state"),
         ]);
 
-        result.Groups.First().Title.Should().Be("Stream");
+        result.Groups[0].Title.Should().Be("Stream");
         result.Groups.Should().NotContain(group => group.Title == "Other");
     }
 }

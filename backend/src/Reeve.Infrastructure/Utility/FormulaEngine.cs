@@ -11,7 +11,7 @@ internal sealed class FormulaEngine : IFormulaEngine
 
     public FormulaParseResult Parse(string expression)
     {
-        if (expression == null) throw new ArgumentNullException(nameof(expression));
+        ArgumentNullException.ThrowIfNull(expression);
         if (expression.Length > MaxExpressionLength)
             return new FormulaParseResult(false, ["Expression too long."], new HashSet<string>());
 
@@ -35,7 +35,7 @@ internal sealed class FormulaEngine : IFormulaEngine
 
     public double Evaluate(string expression, IReadOnlyDictionary<string, double> variables)
     {
-        if (expression == null) throw new ArgumentNullException(nameof(expression));
+        ArgumentNullException.ThrowIfNull(expression);
         if (expression.Length > MaxExpressionLength)
             throw new FormulaEvaluationException("Expression too long.");
 

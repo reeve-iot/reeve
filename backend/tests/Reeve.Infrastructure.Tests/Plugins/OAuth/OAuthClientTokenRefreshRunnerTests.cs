@@ -613,8 +613,7 @@ public sealed class OAuthClientTokenRefreshRunnerTests : IDisposable
                 stopped = true;
                 onRead();
                 await Task.Yield();
-                if (cancellationToken.IsCancellationRequested)
-                    throw new OperationCanceledException(cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
             }
 
             var count = Math.Min(buffer.Length, body.Length - position);

@@ -19,7 +19,7 @@ using ReeveWorkflow.Core.Model;
 using WorkflowImportValidationResult = Reeve.Contracts.WorkflowImportValidationResult;
 namespace Reeve.Infrastructure.Automations;
 
-public sealed class WorkflowBundleService(
+public sealed partial class WorkflowBundleService(
     ReeveDbContext db,
     ReeveWorkflow.EntityFrameworkCore.WorkflowDbContext workflowDb,
     ISystemClock clock,
@@ -35,10 +35,20 @@ public sealed class WorkflowBundleService(
     private const int MaxBundleFiles = 50;
     private const long MaxBundleEntryBytes = 5 * 1024 * 1024;
     private const long MaxBundleUncompressedBytes = 20 * 1024 * 1024;
-    private static readonly Regex SlugValidationRegex = new(@"^[a-z0-9-]+$", RegexOptions.Compiled);
-    private static readonly Regex EntryPathValidationRegex = new(@"^(manifest\.json|README\.md|workflows/[a-z0-9-]+\.json|scenes/[a-z0-9-]+\.json)$", RegexOptions.Compiled);
-    private static readonly Regex InvalidCharactersRegex = new(@"[^a-z0-9-]", RegexOptions.Compiled);
-    private static readonly Regex MultipleHyphensRegex = new(@"-+", RegexOptions.Compiled);
+
+    [GeneratedRegex(@"^[a-z0-9-]+$")]
+    private static partial Regex SlugValidationRegex { get; }
+
+
+    [GeneratedRegex(@"^(manifest\.json|README\.md|workflows/[a-z0-9-]+\.json|scenes/[a-z0-9-]+\.json)$")]
+    private static partial Regex EntryPathValidationRegex { get; }
+
+    [GeneratedRegex(@"[^a-z0-9-]")]
+    private static partial Regex InvalidCharactersRegex { get; }
+
+
+    [GeneratedRegex(@"-+")]
+    private static partial Regex MultipleHyphensRegex { get; }
 
     public async Task<byte[]> ExportBundleAsync(
         Guid userId,
@@ -440,7 +450,7 @@ public sealed class WorkflowBundleService(
             ?? throw new InvalidOperationException("Failed to deserialize manifest");
     }
 
-    public async Task<BundleImportRequest> ConvertFormRequestToBundleImportAsync(
+    public static async Task<BundleImportRequest> ConvertFormRequestToBundleImportAsync(
         byte[] bundleData,
         BundleImportFormRequest formRequest,
         CancellationToken cancellationToken = default)

@@ -51,7 +51,7 @@ public sealed class WorkflowConcurrencyModesTests : IDisposable
             },
             edges = new object[]
             {
-                new { id = "c0", sourceNodeId = "in1", targetNodeId = "delay", mappings = new object[] { } }
+                new { id = "c0", sourceNodeId = "in1", targetNodeId = "delay", mappings = Array.Empty<object>() }
             }
         };
 

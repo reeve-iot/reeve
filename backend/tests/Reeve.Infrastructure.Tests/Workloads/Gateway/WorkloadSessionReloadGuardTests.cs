@@ -152,7 +152,7 @@ public sealed class WorkloadSessionReloadGuardTests
 
         await using var bracket = await harness.Guard.BeginAsync(PluginInstance, default);
 
-        harness.Notices.Should().ContainSingle(n => n.Contains("2") && n.Contains(PluginInstance.ToString()));
+        harness.Notices.Should().ContainSingle(n => n.Contains('2') && n.Contains(PluginInstance.ToString()));
     }
 
     [Fact]

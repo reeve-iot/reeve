@@ -156,7 +156,7 @@ public sealed class WasmHttpEndpointProxyTests
         }
         public async Task<string> CallAsync(IWasmModule candidate, string exportName, string inputJson, CancellationToken ct)
         {
-            if (_retired) throw new ObjectDisposedException(nameof(IWasmModule));
+            ObjectDisposedException.ThrowIf(_retired, typeof(IWasmModule));
             Interlocked.Increment(ref _active);
             entered.TrySetResult();
             try

@@ -3,10 +3,10 @@ using System.Text.RegularExpressions;
 
 namespace Reeve.Application.Blueprints;
 
-public static class BlueprintPlaceholderResolver
+public static partial class BlueprintPlaceholderResolver
 {
-    private static readonly Regex PlaceholderRegex =
-        new(@"\{\{input\.([A-Za-z_][A-Za-z0-9_]*)\}\}", RegexOptions.Compiled);
+    [GeneratedRegex(@"\{\{input\.([A-Za-z_][A-Za-z0-9_]*)\}\}")]
+    private static partial Regex PlaceholderRegex { get; }
 
     public static string Resolve(
         string workflowJson,
