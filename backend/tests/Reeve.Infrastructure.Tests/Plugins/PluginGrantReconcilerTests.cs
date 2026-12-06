@@ -40,7 +40,7 @@ public sealed class PluginGrantReconcilerTests
     private static PluginManifestPermissions Requested(params string[] codes)
         => new(codes, Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>());
 
-    private RunningPluginGrant Stale(string typeId, Guid instanceId, PluginManifestPermissions requested)
+    private static RunningPluginGrant Stale(string typeId, Guid instanceId, PluginManifestPermissions requested)
         => new(instanceId, new PluginGrantSnapshot(typeId, Guid.NewGuid(), requested,
             PluginEffectiveGrant.AtRequested(requested)));
 

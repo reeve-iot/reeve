@@ -80,7 +80,7 @@ public sealed class ClimateSheetModelTests
 
         public void Push(TypedDeviceDetailResponse next) => Show(next with { Id = Detail.Id });
 
-        public void Expect(Func<bool> condition) => condition().Should().BeTrue("the sheet should have reached this state");
+        public static void Expect(Func<bool> condition) => condition().Should().BeTrue("the sheet should have reached this state");
 
         public void Dispose()
         {
@@ -102,7 +102,7 @@ public sealed class ClimateSheetModelTests
         rig.Sent.Should().BeEmpty("the quiet period has not passed");
 
         rig.Clock.Advance(TimeSpan.FromMilliseconds(1));
-        rig.Expect(() => rig.Sent.Count == 1);
+        Rig.Expect(() => rig.Sent.Count == 1);
         rig.Sent.Single().Should().Be(DeviceCommandValue.Number(ClimateKeys.Target, 27.5));
 
         rig.Clock.Advance(Settle);
@@ -122,7 +122,7 @@ public sealed class ClimateSheetModelTests
         rig.Sent.Should().BeEmpty("the second tap restarted the wait");
 
         rig.Clock.Advance(Quiet * 0.25);
-        rig.Expect(() => rig.Sent.Count == 1);
+        Rig.Expect(() => rig.Sent.Count == 1);
         rig.Sent.Single().Should().Be(DeviceCommandValue.Number(ClimateKeys.Target, 25));
     }
 
@@ -139,7 +139,7 @@ public sealed class ClimateSheetModelTests
 
         Touch.Up(setpoint, 270);
         rig.Clock.Advance(Quiet);
-        rig.Expect(() => rig.Sent.Count == 1);
+        Rig.Expect(() => rig.Sent.Count == 1);
         rig.Sent.Single().Number().Should().BeGreaterThan(16, "straight up is mid-range, not the minimum");
     }
 
@@ -151,7 +151,7 @@ public sealed class ClimateSheetModelTests
 
         rig.Model.Setpoint!.Nudge(1);
         rig.Clock.Advance(Quiet);
-        rig.Expect(() => rig.Model.HasNotice);
+        Rig.Expect(() => rig.Model.HasNotice);
 
         rig.Model.Notice.Should().Be("The change was not saved. Refreshing.");
         rig.Model.Setpoint.Value.Should().Be(26);
@@ -165,7 +165,7 @@ public sealed class ClimateSheetModelTests
 
         rig.Model.Setpoint!.Nudge(1);
         rig.Clock.Advance(Quiet);
-        rig.Expect(() => rig.Model.HasNotice);
+        Rig.Expect(() => rig.Model.HasNotice);
 
         rig.Model.Notice.Should().Be(ClimateInput<double>.NotAccepted);
         rig.Model.Setpoint.Value.Should().Be(26);
@@ -179,7 +179,7 @@ public sealed class ClimateSheetModelTests
 
         rig.Model.Setpoint!.Nudge(1);
         rig.Clock.Advance(Quiet);
-        rig.Expect(() => rig.Model.HasNotice);
+        Rig.Expect(() => rig.Model.HasNotice);
 
         rig.Model.Setpoint.Value.Should().Be(26);
     }
@@ -193,7 +193,7 @@ public sealed class ClimateSheetModelTests
         rig.Model.Setpoint.Value.Should().Be(26.5, "a push never moves what the person is changing");
 
         rig.Clock.Advance(Quiet);
-        rig.Expect(() => rig.Sent.Count == 1);
+        Rig.Expect(() => rig.Sent.Count == 1);
         rig.Push(ClimateFixtures.AirConditioner(target: 20));
         rig.Model.Setpoint.Value.Should().Be(26.5, "the device has not reported the new value yet");
 
@@ -208,10 +208,10 @@ public sealed class ClimateSheetModelTests
         using var rig = new Rig();
         rig.Model.Setpoint!.Nudge(1);
         rig.Clock.Advance(Quiet);
-        rig.Expect(() => rig.Sent.Count == 1);
+        Rig.Expect(() => rig.Sent.Count == 1);
 
         rig.Clock.Advance(Settle);
-        rig.Expect(() => rig.Model.Setpoint.Value == 26);
+        Rig.Expect(() => rig.Model.Setpoint.Value == 26);
     }
 
     [Fact]
@@ -243,7 +243,7 @@ public sealed class ClimateSheetModelTests
 
         modes.Options.Single(o => o.Token == "heat").SelectCommand.Execute(null);
 
-        rig.Expect(() => rig.Sent.Count == 1);
+        Rig.Expect(() => rig.Sent.Count == 1);
         rig.Sent.Single().Should().Be(DeviceCommandValue.Enum(ClimateKeys.Mode, "heat"));
         modes.Options.Single(o => o.IsSelected).Token.Should().Be("heat");
     }
@@ -263,7 +263,7 @@ public sealed class ClimateSheetModelTests
         rig.Respond = _ => Task.FromResult(new ClimateSendResult(false));
 
         rig.Model.Modes!.Options.Single(o => o.Token == "dry").SelectCommand.Execute(null);
-        rig.Expect(() => rig.Model.HasNotice);
+        Rig.Expect(() => rig.Model.HasNotice);
 
         rig.Model.Modes.Options.Single(o => o.IsSelected).Token.Should().Be("cool");
     }
@@ -283,7 +283,7 @@ public sealed class ClimateSheetModelTests
 
         rig.Model.Extras.Single(e => e.Key == ClimateKeys.Fan).Select("high");
         rig.Model.Extras.Single(e => e.Key == ClimateKeys.Swing).Select("auto");
-        rig.Expect(() => rig.Sent.Count == 2);
+        Rig.Expect(() => rig.Sent.Count == 2);
 
         rig.Sent.Should().BeEquivalentTo(
         [
@@ -352,7 +352,7 @@ public sealed class ClimateSheetModelTests
 
         rig.Model.Flush();
 
-        rig.Expect(() => rig.Sent.Count == 1);
+        Rig.Expect(() => rig.Sent.Count == 1);
         rig.SentTo.Single().Should().Be(device);
     }
 
@@ -365,7 +365,7 @@ public sealed class ClimateSheetModelTests
 
         rig.Show(ClimateFixtures.AirConditioner());
 
-        rig.Expect(() => rig.Sent.Count == 1);
+        Rig.Expect(() => rig.Sent.Count == 1);
         rig.SentTo.Single().Should().Be(first);
         rig.Model.Setpoint.Value.Should().Be(26, "the second device shows its own report");
         rig.Clock.Advance(Quiet * 2);
@@ -395,14 +395,14 @@ public sealed class ClimateSheetModelTests
 
         rig.Model.Setpoint!.Nudge(1);
         rig.Clock.Advance(Quiet);
-        rig.Expect(() => rig.Sent.Count == 1);
+        Rig.Expect(() => rig.Sent.Count == 1);
         rig.Respond = _ => Task.FromResult(new ClimateSendResult(true));
         rig.Model.Setpoint.Nudge(1);
 
         rig.Show(ClimateFixtures.AirConditioner());
         answer.SetResult(new ClimateSendResult(true));
 
-        rig.Expect(() => rig.Sent.Count == 2);
+        Rig.Expect(() => rig.Sent.Count == 2);
         rig.SentTo.Should().NotBeEmpty().And.OnlyContain(id => id == first);
         rig.Sent[1].Should().Be(DeviceCommandValue.Number(ClimateKeys.Target, 27));
     }
@@ -416,14 +416,14 @@ public sealed class ClimateSheetModelTests
 
         rig.Model.Setpoint!.Nudge(1);
         rig.Clock.Advance(Quiet);
-        rig.Expect(() => rig.Sent.Count == 1);
+        Rig.Expect(() => rig.Sent.Count == 1);
         rig.Respond = _ => Task.FromResult(new ClimateSendResult(true));
         rig.Model.Setpoint.Nudge(1);
 
         rig.Model.Clear();
         answer.SetResult(new ClimateSendResult(true));
 
-        rig.Expect(() => rig.Sent.Count == 2);
+        Rig.Expect(() => rig.Sent.Count == 2);
         rig.Sent[1].Should().Be(DeviceCommandValue.Number(ClimateKeys.Target, 27));
     }
 
@@ -511,7 +511,7 @@ public sealed class ClimateSheetModelTests
 
         rig.Model.Extras.Single(e => e.Key == ClimateKeys.Fan).Select("high");
 
-        rig.Expect(() => rig.Sent.Count == 1);
+        Rig.Expect(() => rig.Sent.Count == 1);
         rig.Sent.Single().Should().Be(DeviceCommandValue.Enum(ClimateKeys.Fan, "high"));
     }
 
@@ -564,12 +564,12 @@ public sealed class ClimateSheetModelTests
         rig.Respond = _ => answer.Task;
         rig.Model.Setpoint!.Nudge(1);
         rig.Model.Flush();
-        rig.Expect(() => rig.Sent.Count == 1);
+        Rig.Expect(() => rig.Sent.Count == 1);
 
         rig.Visible = false;
         answer.SetResult(new ClimateSendResult(false, "The change was not saved."));
 
-        rig.Expect(() => rig.Background.Count == 1);
+        Rig.Expect(() => rig.Background.Count == 1);
         rig.Background.Single().Should().Be("Living room AC: The change was not saved.");
         rig.Model.HasNotice.Should().BeFalse("nobody is looking at this sheet");
     }
@@ -583,10 +583,10 @@ public sealed class ClimateSheetModelTests
         rig.Model.Setpoint!.Nudge(1);
 
         rig.Show(ClimateFixtures.AirConditioner());
-        rig.Expect(() => rig.Sent.Count == 1);
+        Rig.Expect(() => rig.Sent.Count == 1);
         answer.SetResult(new ClimateSendResult(false));
 
-        rig.Expect(() => rig.Background.Count == 1);
+        Rig.Expect(() => rig.Background.Count == 1);
         rig.Model.HasNotice.Should().BeFalse();
         rig.Model.Setpoint!.Value.Should().Be(26, "the second device keeps its own report");
     }
@@ -598,7 +598,7 @@ public sealed class ClimateSheetModelTests
         rig.Respond = _ => Task.FromResult(new ClimateSendResult(false));
 
         rig.Model.Modes!.Select("heat");
-        rig.Expect(() => rig.Model.HasNotice);
+        Rig.Expect(() => rig.Model.HasNotice);
 
         rig.Background.Should().BeEmpty();
     }
@@ -609,11 +609,11 @@ public sealed class ClimateSheetModelTests
         using var rig = new Rig();
         rig.Respond = _ => Task.FromResult(new ClimateSendResult(false));
         rig.Model.Modes!.Select("heat");
-        rig.Expect(() => rig.Model.HasNotice);
+        Rig.Expect(() => rig.Model.HasNotice);
 
         rig.Clock.Advance(ClimateSheetModel.NoticeLifetime);
 
-        rig.Expect(() => !rig.Model.HasNotice);
+        Rig.Expect(() => !rig.Model.HasNotice);
     }
 
     [Fact]
@@ -654,7 +654,7 @@ public sealed class ClimateSheetModelTests
         Touch.Up(dial, 270);
         rig.Clock.Advance(Quiet);
 
-        rig.Expect(() => rig.Sent.Count == 1);
+        Rig.Expect(() => rig.Sent.Count == 1);
         rig.Sent.Single().Number().Should().BeApproximately(23, 1, "straight up is the middle of 16..30");
     }
 
@@ -673,7 +673,7 @@ public sealed class ClimateSheetModelTests
         Touch.Up(dial, 300);
         rig.Clock.Advance(Quiet);
 
-        rig.Expect(() => rig.Sent.Count == 1);
+        Rig.Expect(() => rig.Sent.Count == 1);
         rig.Sent.Single().Number().Should().Be(during);
     }
 
@@ -689,7 +689,7 @@ public sealed class ClimateSheetModelTests
         dial.TouchCancel();
         rig.Clock.Advance(Quiet);
 
-        rig.Expect(() => rig.Sent.Count == 1);
+        Rig.Expect(() => rig.Sent.Count == 1);
         rig.Sent.Single().Should().Be(DeviceCommandValue.Number(ClimateKeys.Target, 26.5));
     }
 
@@ -704,7 +704,7 @@ public sealed class ClimateSheetModelTests
         rig.Model.Numbers.Single(n => n.Key == ClimateKeys.TargetHumidity).Nudge(1);
         rig.Clock.Advance(Quiet);
 
-        rig.Expect(() => rig.Sent.Count == 3);
+        Rig.Expect(() => rig.Sent.Count == 3);
         rig.Sent.Should().BeEquivalentTo(
         [
             DeviceCommandValue.Number(ClimateKeys.HeatingSetpoint, 21),
@@ -725,7 +725,7 @@ public sealed class ClimateSheetModelTests
         rig.Model.Numbers.Single(n => n.Key == ClimateKeys.HeatingSetpoint).Nudge(1);
         rig.Clock.Advance(Quiet);
 
-        rig.Expect(() => rig.Sent.Count == 1);
+        Rig.Expect(() => rig.Sent.Count == 1);
         rig.Sent.Single().Should().Be(DeviceCommandValue.Number(ClimateKeys.HeatingSetpoint, 20.5));
     }
 

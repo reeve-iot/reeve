@@ -40,7 +40,7 @@ public sealed class ReeveStatusSectionStorageTests(PlainPostgresFixture fixture)
         command.Parameters.Add(new NpgsqlParameter { Value = payload, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Text });
         var stored = (string)(await command.ExecuteScalarAsync())!;
 
-        var report = ReeveStatusValues.Parse(JsonDocument.Parse(stored).RootElement)!;
+        var report = ReeveStatusValues.Parse(JsonElement.Parse(stored))!;
         report.SafeModeReason.Should().Be("boot�loop");
         report.FaultedPlugins.Should().ContainSingle().Which.Message.Should().Be("no�module");
     }

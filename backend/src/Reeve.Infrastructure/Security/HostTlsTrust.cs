@@ -85,7 +85,7 @@ public sealed class HostTlsTrust : IHostTlsTrust
         return true;
     }
 
-    private static IReadOnlyList<string> StillStanding(X509Chain platform, X509Chain listed)
+    private static string[] StillStanding(X509Chain platform, X509Chain listed)
     {
         var remaining = TlsRejection.StatusNames(listed.ChainStatus);
         var shared = TlsRejection.StatusNames(platform.ChainStatus).Intersect(remaining).ToArray();

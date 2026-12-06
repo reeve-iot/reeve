@@ -107,7 +107,7 @@ public sealed class EfDeviceModelJobStore(ReeveDbContext db, IDeviceModelJobSign
     public async Task<DeviceModelJob> EnqueueRedescribeAsync(Guid sourceId, Guid deviceId, string options, Guid requesterId,
         TimeSpan deadlineAfter, CancellationToken cancellationToken)
     {
-        if (deadlineAfter <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(deadlineAfter));
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(deadlineAfter, TimeSpan.Zero);
         for (var attempt = 0; attempt < 2; attempt++)
         {
             var existing = await OpenRedescribe(sourceId, cancellationToken).ConfigureAwait(false);

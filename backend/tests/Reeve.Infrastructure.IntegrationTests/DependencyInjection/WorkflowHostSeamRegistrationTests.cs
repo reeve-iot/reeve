@@ -239,9 +239,9 @@ public sealed class WorkflowHostSeamRegistrationTests
 
         types.Keys.Should().BeEquivalentTo(["Device", "Room", "Scene", .. subtypes, .. channelAtoms],
             "the editor's port-type registry is seeded from this vocabulary; DeviceCapability is no longer a type");
-        types["Device"].ClrType.Should().Be(typeof(Reeve.Infrastructure.Automations.DevicePortValue));
-        types["Room"].ClrType.Should().Be(typeof(Reeve.Infrastructure.Automations.RoomPortValue));
-        types["Scene"].ClrType.Should().Be(typeof(Guid));
+        types["Device"].ClrType.Should().Be<Infrastructure.Automations.DevicePortValue>();
+        types["Room"].ClrType.Should().Be<Infrastructure.Automations.RoomPortValue>();
+        types["Scene"].ClrType.Should().Be<Guid>();
         foreach (var plain in new[] { "Device", "Room", "Scene" })
         {
             types[plain].Aliases.Should().BeEmpty($"{plain} has no alias");
@@ -250,16 +250,14 @@ public sealed class WorkflowHostSeamRegistrationTests
 
         foreach (var name in subtypes)
         {
-            types[name].ClrType.Should().Be(typeof(Reeve.Infrastructure.Automations.DevicePortValue),
-                $"{name} has Device's CLR type and so its one JSON form");
+            types[name].ClrType.Should().Be<Infrastructure.Automations.DevicePortValue>($"{name} has Device's CLR type and so its one JSON form");
             types[name].WidensTo.Should().Equal(["Device"], $"{name} has one row, to Device");
             types[name].Aliases.Should().BeEmpty($"{name} has no alias");
         }
 
         foreach (var name in channelAtoms)
         {
-            types[name].ClrType.Should().Be(typeof(Reeve.Application.Automations.PropertyRef),
-                $"{name} is a Property<Boolean> site and has Property's one JSON form");
+            types[name].ClrType.Should().Be<Application.Automations.PropertyRef>($"{name} is a Property<Boolean> site and has Property's one JSON form");
             types[name].WidensTo.Should().Equal(["Property<Boolean>"], $"{name} has one row, to Property<Boolean>");
             types[name].Aliases.Should().BeEmpty($"{name} has no alias");
         }

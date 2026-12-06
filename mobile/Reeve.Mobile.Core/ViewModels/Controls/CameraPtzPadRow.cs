@@ -217,7 +217,7 @@ public sealed partial class CameraPtzPadRow : DeviceControlRow
             : null;
     }
 
-    private double? CurrentOf(NumberControlRow axis) => axis.HasReport ? axis.Value : null;
+    private static double? CurrentOf(NumberControlRow axis) => axis.HasReport ? axis.Value : null;
 
     private void Queue(NumberControlRow axis, double target, bool isPan)
     {

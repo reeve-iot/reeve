@@ -83,7 +83,7 @@ public sealed class WorkflowInputSignatureChange
         return IsBlank(value);
     }
 
-    private static IReadOnlyDictionary<string, DeclaredParameter> ParseDeclarations(string? json)
+    private static Dictionary<string, DeclaredParameter> ParseDeclarations(string? json)
     {
         var declared = new Dictionary<string, DeclaredParameter>(StringComparer.Ordinal);
         if (!TryParse(json, JsonValueKind.Array, out var root))
@@ -111,7 +111,7 @@ public sealed class WorkflowInputSignatureChange
         return declared;
     }
 
-    private static IReadOnlyDictionary<string, JsonElement> ParseValues(string? json)
+    private static Dictionary<string, JsonElement> ParseValues(string? json)
     {
         var values = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         if (!TryParse(json, JsonValueKind.Object, out var root))

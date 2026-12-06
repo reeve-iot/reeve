@@ -120,7 +120,7 @@ public sealed class BabyMonitorRetiredCameraApiTests : IDisposable
         var ended = await _factory.BabyMonitorMessages.WaitForAsync(
             item => item.UserId == member && item.Message.ProfileId == profile
                 && item.Message.Kind is BabyMonitorMessageKinds.Ended or BabyMonitorMessageKinds.Revoked, 1, TimeSpan.FromSeconds(20));
-        var terminal = ended.First().Message;
+        var terminal = ended[0].Message;
         if (terminal.Kind == BabyMonitorMessageKinds.Ended) terminal.Reason.Should().Be(BabyMonitorReasons.ProfileChanged);
     }
 

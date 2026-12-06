@@ -30,8 +30,8 @@ public sealed class PluginDiagnosticsCustomDataApiTests
         var instanceId = await factory.CreatePluginInstanceAsync("zigbee2mqtt", "Z2M CustomData Test");
         await factory.AddPluginConfigAsync(instanceId, new Dictionary<string, string>
         {
-            ["Host"] = factory.MqttHost,
-            ["Port"] = factory.MqttPort.ToString(),
+            ["Host"] = ReeveApiFactory.MqttHost,
+            ["Port"] = ReeveApiFactory.MqttPort.ToString(),
             ["TopicPrefix"] = "zigbee2mqtt",
             ["ClientId"] = $"reeve-zigbee2mqtt-customdata-{instanceId:N}",
         });
@@ -74,8 +74,8 @@ public sealed class PluginDiagnosticsCustomDataApiTests
         var instanceId = await factory.CreatePluginInstanceAsync("ha-mqtt-discovery", "HA MQTT Discovery CustomData Test");
         await factory.AddPluginConfigAsync(instanceId, new Dictionary<string, string>
         {
-            ["Host"] = factory.MqttHost,
-            ["Port"] = factory.MqttPort.ToString(),
+            ["Host"] = ReeveApiFactory.MqttHost,
+            ["Port"] = ReeveApiFactory.MqttPort.ToString(),
             ["DiscoveryPrefix"] = "homeassistant",
             ["ClientId"] = $"reeve-ha-customdata-{instanceId:N}",
         });

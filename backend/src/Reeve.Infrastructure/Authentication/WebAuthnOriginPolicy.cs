@@ -3,23 +3,20 @@ using System.Text.RegularExpressions;
 
 namespace Reeve.Infrastructure.Authentication;
 
-public static class WebAuthnOriginPolicy
+public static partial class WebAuthnOriginPolicy
 {
     public const string AndroidScheme = "android:";
 
     public const string AndroidOriginPrefix = "android:apk-key-hash:";
 
-    private static readonly Regex AndroidOriginPattern = new(
-        @"^android:apk-key-hash:[A-Za-z0-9_-]{43}$",
-        RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    [GeneratedRegex(@"^android:apk-key-hash:[A-Za-z0-9_-]{43}$", RegexOptions.CultureInvariant)]
+    private static partial Regex AndroidOriginPattern { get; }
 
-    private static readonly Regex CertificateFingerprintPattern = new(
-        @"^([0-9A-F]{2}:){31}[0-9A-F]{2}$",
-        RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    [GeneratedRegex(@"^([0-9A-F]{2}:){31}[0-9A-F]{2}$", RegexOptions.CultureInvariant)]
+    private static partial Regex CertificateFingerprintPattern { get; }
 
-    private static readonly Regex BareCertificateFingerprintPattern = new(
-        @"^([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}$",
-        RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    [GeneratedRegex(@"^([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}$", RegexOptions.CultureInvariant)]
+    private static partial Regex BareCertificateFingerprintPattern { get; }
 
     public static string[] Normalize(IEnumerable<string>? configuredOrigins)
     {

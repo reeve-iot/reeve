@@ -284,7 +284,7 @@ internal sealed class UtilityAggregationService(
         return meters.Where(m => allowedDeviceIds.Contains(m.SourceDeviceId)).ToList();
     }
 
-    private async Task<List<UtilityAggregationRow>> GroupRowsAsync(
+    private static async Task<List<UtilityAggregationRow>> GroupRowsAsync(
         UtilityAggregationRequest request,
         List<UtilityMeter> meters,
         ScopeEvaluator scopes,
@@ -433,7 +433,7 @@ internal sealed class UtilityAggregationService(
         };
     }
 
-    private UtilityScopeInfo BuildScopeInfo(List<UtilityMeter> allMeters, Dictionary<Guid, UsageResult> meterUsage)
+    private static UtilityScopeInfo BuildScopeInfo(List<UtilityMeter> allMeters, Dictionary<Guid, UsageResult> meterUsage)
     {
         if (allMeters.Count == 0)
         {
@@ -474,7 +474,7 @@ internal sealed class UtilityAggregationService(
             mainUsage > 0 ? Math.Min(100, (childrenUsage / mainUsage) * 100) : null);
     }
 
-    private HashSet<Guid> GetAllDescendantIds(Guid parentId, List<UtilityMeter> allMeters)
+    private static HashSet<Guid> GetAllDescendantIds(Guid parentId, List<UtilityMeter> allMeters)
     {
         var descendants = new HashSet<Guid>();
         var toProcess = new Stack<Guid>();

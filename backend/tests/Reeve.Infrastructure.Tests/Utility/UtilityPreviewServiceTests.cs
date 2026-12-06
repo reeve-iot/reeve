@@ -28,11 +28,11 @@ public sealed class UtilityPreviewServiceTests : IDisposable
 
     public void Dispose() => _dbContext.Dispose();
 
-    private DomainEntities.TariffPlan MakePlan(Guid id) =>
+    private static DomainEntities.TariffPlan MakePlan(Guid id) =>
         new(id, "Plan", DomainEntities.UtilityType.Electricity, "EUR", null, null, 1,
             DomainEntities.TariffMode.SimpleComponents, DateTimeOffset.UtcNow);
 
-    private DomainEntities.UtilityMeter MakeMeter(Guid id, Guid? parentId = null) =>
+    private static DomainEntities.UtilityMeter MakeMeter(Guid id, Guid? parentId = null) =>
         new(id, "Meter", DomainEntities.UtilityType.Electricity, Guid.NewGuid(), "energy", "kWh",
             DomainEntities.MeasurementKind.CumulativeCounter, null, parentId, true, null, DateTimeOffset.UtcNow);
 

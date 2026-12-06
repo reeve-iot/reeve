@@ -680,7 +680,7 @@ public sealed class LogicalDeviceAggregateTests
         AttachStateToSource(source, rawJson);
 
         var surfaced = device.CurrentState!.RawPayloadJson!.RootElement.GetRawText();
-        var expected = JsonDocument.Parse(rawJson).RootElement.GetRawText();
+        var expected = JsonElement.Parse(rawJson).GetRawText();
         surfaced.Should().Be(expected);
     }
 

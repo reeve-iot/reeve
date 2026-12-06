@@ -193,7 +193,7 @@ internal sealed class PluginGrantReconciler(
         }
     }
 
-    private async Task<StoredGrant?> CurrentGrantAsync(
+    private static async Task<StoredGrant?> CurrentGrantAsync(
         PluginGrantSnapshot grant,
         Dictionary<(Guid RepositoryId, string TypeKey), StoredGrant?> rows,
         IPluginGrantStore store,

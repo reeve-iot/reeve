@@ -66,7 +66,7 @@ public sealed class PackCommandTests : IAsyncLifetime
         var result = await RunPackAsync(mock.Project, mock.Manifest, output, mock.Runner, ["--key", keyPath, "--signed-by", "reeve", "--version", "2.0.0"]);
 
         result.ExitCode.Should().Be(0, result.Error);
-        var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "reeve-plugin.json"))).RootElement;
+        var manifest = JsonElement.Parse(await File.ReadAllTextAsync(Path.Combine(output, "reeve-plugin.json")));
         var builds = manifest.GetProperty("builds").EnumerateArray().ToArray();
         manifest.GetProperty("version").GetString().Should().Be("2.0.0");
         foreach (var topLevel in new[] { "sha256", "signature", "minBackendVersion", "compatibility" })
@@ -138,8 +138,7 @@ public sealed class PackCommandTests : IAsyncLifetime
         var result = await RunPackAsync(mock.Project, mock.Manifest, Path.Combine(root, "floor"), runner: mock.Runner);
 
         result.ExitCode.Should().Be(0, result.Error);
-        var build = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(root, "floor", "reeve-plugin.json")))
-            .RootElement.GetProperty("builds")[0];
+        var build = JsonElement.Parse(await File.ReadAllTextAsync(Path.Combine(root, "floor", "reeve-plugin.json"))).GetProperty("builds")[0];
         build.GetProperty("minBackendVersion").GetString().Should().Be("1.1.0");
     }
 
@@ -165,8 +164,7 @@ public sealed class PackCommandTests : IAsyncLifetime
         var result = await WithTagAsync(tag, () => RunPackAsync(mock.Project, mock.Manifest, output, runner: mock.Runner));
 
         result.ExitCode.Should().Be(0, result.Error);
-        JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "reeve-plugin.json")))
-            .RootElement.GetProperty("version").GetString().Should().Be(expected);
+        JsonElement.Parse(await File.ReadAllTextAsync(Path.Combine(output, "reeve-plugin.json"))).GetProperty("version").GetString().Should().Be(expected);
         mock.Publishes.Should().NotBeEmpty().And.OnlyContain(call => call.Contains("-p:Version=" + expected) && call.Contains("-p:InformationalVersion=" + expected));
     }
 
@@ -181,8 +179,7 @@ public sealed class PackCommandTests : IAsyncLifetime
         var result = await WithRefAsync(branch, "branch", () => RunPackAsync(mock.Project, mock.Manifest, output, runner: mock.Runner));
 
         result.ExitCode.Should().Be(0, result.Error);
-        JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "reeve-plugin.json")))
-            .RootElement.GetProperty("version").GetString().Should().Be(mock.ManifestVersion);
+        JsonElement.Parse(await File.ReadAllTextAsync(Path.Combine(output, "reeve-plugin.json"))).GetProperty("version").GetString().Should().Be(mock.ManifestVersion);
     }
 
     [Theory]

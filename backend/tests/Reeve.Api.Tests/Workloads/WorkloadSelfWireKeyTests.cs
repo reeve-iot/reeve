@@ -23,7 +23,7 @@ public sealed class WorkloadSelfWireKeyTests
     {
         var json = JsonSerializer.Serialize(Sample, new JsonSerializerOptions(JsonSerializerDefaults.Web));
 
-        return JsonDocument.Parse(json).RootElement
+        return JsonElement.Parse(json)
             .EnumerateObject()
             .Select(p => p.Name)
             .OrderBy(n => n, StringComparer.Ordinal)

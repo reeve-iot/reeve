@@ -15,7 +15,7 @@ using DomainSourceHealth = Reeve.Domain.Entities.SourceHealth;
 
 namespace Reeve.Infrastructure.Devices;
 
-public sealed class PluginDeviceRuntimeService : IPluginDeviceRuntimeService
+public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeService
 {
     private readonly ReeveDbContext dbContext;
     private readonly ISystemClock clock;
@@ -263,13 +263,11 @@ public sealed class PluginDeviceRuntimeService : IPluginDeviceRuntimeService
         }
     }
 
-    private static readonly System.Text.RegularExpressions.Regex MacPattern =
-        new(@"(?<![0-9A-Fa-f])[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}(?![0-9A-Fa-f])",
-            System.Text.RegularExpressions.RegexOptions.Compiled);
+    [System.Text.RegularExpressions.GeneratedRegex(@"(?<![0-9A-Fa-f])[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}(?![0-9A-Fa-f])")]
+    private static partial System.Text.RegularExpressions.Regex MacPattern { get; }
 
-    private static readonly System.Text.RegularExpressions.Regex IeeePattern =
-        new(@"(?<![0-9A-Za-z])0[xX][0-9A-Fa-f]{16}(?![0-9A-Za-z])",
-            System.Text.RegularExpressions.RegexOptions.Compiled);
+    [System.Text.RegularExpressions.GeneratedRegex(@"(?<![0-9A-Za-z])0[xX][0-9A-Fa-f]{16}(?![0-9A-Za-z])")]
+    private static partial System.Text.RegularExpressions.Regex IeeePattern { get; }
 
     private readonly record struct HardwareIdentity(DomainMergeMatchKind Kind, string Value);
 

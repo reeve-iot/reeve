@@ -135,7 +135,7 @@ public sealed class ReeveWorkloadModuleManifestSource(
             .Where(manifest => manifest.PluginTypeId.Equals(moduleId, StringComparison.OrdinalIgnoreCase))
             .ToList();
 
-    private static IReadOnlyList<string> ResolveRoots(PluginsOptions options)
+    private static List<string> ResolveRoots(PluginsOptions options)
     {
         string Resolve(string dir) => Path.IsPathRooted(dir) ? dir : Path.Combine(AppContext.BaseDirectory, dir);
 

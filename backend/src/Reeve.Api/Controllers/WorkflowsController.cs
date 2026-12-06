@@ -443,7 +443,7 @@ public sealed class WorkflowsController(
 
             var bundleData = memoryStream.ToArray();
             var formRequest = DeserializeFormRequest(Request.Form);
-            var bundleImportRequest = await ((WorkflowBundleService)bundleService).ConvertFormRequestToBundleImportAsync(bundleData, formRequest, cancellationToken);
+            var bundleImportRequest = await WorkflowBundleService.ConvertFormRequestToBundleImportAsync(bundleData, formRequest, cancellationToken);
 
             foreach (var (_, wfDto) in bundleImportRequest.Workflows)
             {
@@ -498,7 +498,7 @@ public sealed class WorkflowsController(
                 "Contact an administrator to have this permission granted to your account."));
     }
 
-    private List<Guid> ParseGuids(string? ids)
+    private static List<Guid> ParseGuids(string? ids)
     {
         if (string.IsNullOrWhiteSpace(ids))
             return [];
@@ -511,7 +511,7 @@ public sealed class WorkflowsController(
             .ToList();
     }
 
-    private BundleImportFormRequest DeserializeFormRequest(IFormCollection form)
+    private static BundleImportFormRequest DeserializeFormRequest(IFormCollection form)
     {
         var options = JsonSerializerOptionsDefaults.CanonicalWire;
 

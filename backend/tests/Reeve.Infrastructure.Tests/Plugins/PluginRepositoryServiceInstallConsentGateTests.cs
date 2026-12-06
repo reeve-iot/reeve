@@ -173,7 +173,7 @@ public sealed class PluginRepositoryServiceInstallConsentGateTests : IDisposable
 
     private sealed class FixedClock(DateTimeOffset now) : ISystemClock { public DateTimeOffset UtcNow => now; }
 
-    private InstallPluginFromRepositoryRequest Request(bool ack) =>
+    private static InstallPluginFromRepositoryRequest Request(bool ack) =>
         new(Version, "My Plugin", WorkloadConsentAcknowledged: ack);
 
     [Fact]
@@ -334,7 +334,7 @@ public sealed class PluginRepositoryServiceInstallConsentGateTests : IDisposable
     private static readonly Reeve.Application.Configuration.IDeploymentCapabilities PrivilegedInstallSwitchedOff =
         Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.Off(Reeve.Application.Configuration.CapabilitySwitches.PrivilegedInstall);
 
-    private async Task AssertPassedTheCapabilityGate(Func<Task> act)
+    private static async Task AssertPassedTheCapabilityGate(Func<Task> act)
     {
         var thrown = await Record.ExceptionAsync(act);
         thrown.Should().NotBeOfType<Reeve.Application.Configuration.CapabilitySwitchedOffException>();
@@ -416,7 +416,7 @@ public sealed class PluginRepositoryServiceInstallConsentGateTests : IDisposable
         [Reeve.Workloads.Domain.Network.WorkloadNetworkAttachmentGrammar.NetworkAttachmentsParameter] = attachments,
     };
 
-    private InstallPluginFromRepositoryRequest RequestOnNetworks(string attachments) =>
+    private static InstallPluginFromRepositoryRequest RequestOnNetworks(string attachments) =>
         new(Version, "My Plugin", WorkloadConsentAcknowledged: false, DeploymentParameters: OnNetworks(attachments));
 
     [Fact]

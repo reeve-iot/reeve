@@ -85,7 +85,8 @@ public sealed class WorkloadAutoUpdateParkStore(ReeveDbContext db, ISystemClock 
         }
 
         var grants = await db.PluginGrants.AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false);
-        var installedVersion = DeploymentGrantPrecedence.Order(grants, pluginTypeId).FirstOrDefault()?.InstalledVersion;
+        var precedence = DeploymentGrantPrecedence.Order(grants, pluginTypeId);
+        var installedVersion = precedence.Count > 0 ? precedence[0].InstalledVersion : null;
         if (IsSuperseded(row.PendingApprovalVersion, installedVersion))
         {
             return null;

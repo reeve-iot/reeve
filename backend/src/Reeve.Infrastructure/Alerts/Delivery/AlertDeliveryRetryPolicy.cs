@@ -14,7 +14,7 @@ public static class AlertDeliveryRetryPolicy
 
     public static TimeSpan BackoffForAttempt(int attempts)
     {
-        if (attempts < 1) throw new ArgumentOutOfRangeException(nameof(attempts));
+        ArgumentOutOfRangeException.ThrowIfLessThan(attempts, 1);
         return Delays[Math.Min(attempts, Delays.Length) - 1];
     }
 

@@ -142,7 +142,7 @@ public sealed class PluginRepositoryServiceRejectedTagMemoTests : IDisposable
     {
         var release = await ReleaseAfterRepublishAsync(installed: true);
 
-        JsonDocument.Parse(release.ManifestJson).RootElement.GetProperty("displayName").GetString().Should().Be("Matter");
+        JsonElement.Parse(release.ManifestJson).GetProperty("displayName").GetString().Should().Be("Matter");
         release.Sha256.Should().Be(new string('1', 64));
         await SyncAsync();
         logger.Entries.Count(e => e.Level == LogLevel.Warning && e.Message.Contains("republished installed version"))
@@ -154,7 +154,7 @@ public sealed class PluginRepositoryServiceRejectedTagMemoTests : IDisposable
     {
         var release = await ReleaseAfterRepublishAsync(installed: false);
 
-        JsonDocument.Parse(release.ManifestJson).RootElement.GetProperty("displayName").GetString().Should().Be("Matter (republished)");
+        JsonElement.Parse(release.ManifestJson).GetProperty("displayName").GetString().Should().Be("Matter (republished)");
         release.Sha256.Should().Be(new string('2', 64));
     }
 

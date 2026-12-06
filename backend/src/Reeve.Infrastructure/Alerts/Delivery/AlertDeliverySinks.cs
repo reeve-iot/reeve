@@ -29,6 +29,8 @@ public static class AlertDeliverySinks
             .ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
     }
 
+    private static readonly string[] SinkInstanceIdsPath = new[] { "sinkInstanceIds" };
+
     internal static Task<int> ForgetAsync(ReeveDbContext db, Guid instanceId, DateTimeOffset now, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
@@ -38,7 +40,7 @@ public static class AlertDeliverySinks
                 && PostgresJsonFunctions.JsonbTypeof(PostgresJsonFunctions.JsonbObjectField(row.Value, "sinkInstanceIds")) == "array"
                 && PostgresJsonFunctions.JsonbContains(PostgresJsonFunctions.JsonbObjectField(row.Value, "sinkInstanceIds"), PostgresJsonFunctions.ToJsonb(id)!))
             .ExecuteUpdateAsync(set => set
-                .SetProperty(row => row.Value, row => PostgresJsonFunctions.JsonbSet(row.Value, new[] { "sinkInstanceIds" },
+                .SetProperty(row => row.Value, row => PostgresJsonFunctions.JsonbSet(row.Value, SinkInstanceIdsPath,
                     PostgresJsonFunctions.JsonbDelete(PostgresJsonFunctions.JsonbObjectField(row.Value, "sinkInstanceIds"), id)!)!)
                 .SetProperty(row => row.UpdatedUtc, now), ct);
     }

@@ -20,7 +20,7 @@ public sealed class StepUpController(IStepUpService stepUpService, ISystemClock 
 
     private readonly ISystemClock systemClock = systemClock;
 
-    private static readonly IReadOnlyDictionary<string, StepUpPurpose> WirePurposes =
+    private static readonly Dictionary<string, StepUpPurpose> WirePurposes =
         new Dictionary<string, StepUpPurpose>(StringComparer.Ordinal)
         {
             ["disable_2fa"] = StepUpPurpose.DisableTwoFactor,

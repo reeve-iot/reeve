@@ -66,7 +66,7 @@ public class CSharpScriptCompilerTests
             CancellationToken = CancellationToken.None
         };
 
-        await _compiler.ExecuteAsync(compilationResult, context);
+        await CSharpScriptCompiler.ExecuteAsync(compilationResult, context);
 
         output["result"].Should().Be(30);
     }
@@ -86,7 +86,7 @@ public class CSharpScriptCompilerTests
             CancellationToken = CancellationToken.None
         };
 
-        await _compiler.Awaiting(c => c.ExecuteAsync(compilationResult, context))
+        await _compiler.Awaiting(c => CSharpScriptCompiler.ExecuteAsync(compilationResult, context))
                       .Should().ThrowAsync<CSharpScriptExecutionException>();
     }
 
@@ -105,7 +105,7 @@ public class CSharpScriptCompilerTests
         };
 
         compilationResult.Success.Should().BeTrue();
-        await _compiler.Awaiting(c => c.ExecuteAsync(compilationResult, context)).Should().NotThrowAsync();
+        await _compiler.Awaiting(c => CSharpScriptCompiler.ExecuteAsync(compilationResult, context)).Should().NotThrowAsync();
         output.Should().BeEmpty();
     }
 
@@ -123,7 +123,7 @@ public class CSharpScriptCompilerTests
         for (var i = 0; i < scripts; i++)
         {
             var output = new Dictionary<string, object?>();
-            await compiler.ExecuteAsync(compiled[i], Context(output));
+            await CSharpScriptCompiler.ExecuteAsync(compiled[i], Context(output));
             output["i"].Should().Be(i, "a script that compiled must run, whatever the cache kept");
         }
     }
@@ -208,7 +208,7 @@ public class CSharpScriptCompilerTests
         (await compiler.CompileAsync("Output[\"other\"] = true;")).Success.Should().BeTrue();
 
         var output = new Dictionary<string, object?>();
-        await compiler.ExecuteAsync(held, Context(output));
+        await CSharpScriptCompiler.ExecuteAsync(held, Context(output));
 
         output["matched"].Should().Be(true);
     }
@@ -223,10 +223,10 @@ public class CSharpScriptCompilerTests
 
         compiler.CompileCount.Should().Be(2);
         var firstOutput = new Dictionary<string, object?>();
-        await compiler.ExecuteAsync(first, Context(firstOutput));
+        await CSharpScriptCompiler.ExecuteAsync(first, Context(firstOutput));
         firstOutput["v"].Should().Be(1);
         var secondOutput = new Dictionary<string, object?>();
-        await compiler.ExecuteAsync(second, Context(secondOutput));
+        await CSharpScriptCompiler.ExecuteAsync(second, Context(secondOutput));
         secondOutput["v"].Should().Be(2);
     }
 

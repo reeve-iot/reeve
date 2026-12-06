@@ -41,7 +41,7 @@ internal sealed class ObjectStorageLease : IAsyncDisposable
 
     internal static bool IsAmbientLeaseHeld => AmbientLeaseDepth.Value > 0;
 
-    internal IDisposable EnterAmbientScope()
+    internal static IDisposable EnterAmbientScope()
     {
         var previous = AmbientLeaseDepth.Value;
         AmbientLeaseDepth.Value = previous + 1;

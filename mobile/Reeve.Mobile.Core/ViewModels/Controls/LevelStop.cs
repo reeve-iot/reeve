@@ -44,7 +44,7 @@ public sealed record LevelStop(double Fraction, string Label)
         return stops.Count > 0 ? stops : Dimmer();
     }
 
-    private static IReadOnlyList<LevelStop> Dimmer() =>
+    private static LevelStop[] Dimmer() =>
         DimmerFractions
             .Select(fraction => new LevelStop(fraction, fraction.ToString("P0", CultureInfo.CurrentCulture)))
             .ToArray();

@@ -77,7 +77,7 @@ public sealed class PluginLoaderBootLedgerTests : IDisposable
         return dir;
     }
 
-    private async Task<PluginLoader> BootWithAsync(string? installedVersion, string pinnedTypeId)
+    private static async Task<PluginLoader> BootWithAsync(string? installedVersion, string pinnedTypeId)
     {
         var databaseName = "loader_ledger_" + Guid.NewGuid().ToString("N");
         await using (var db = await TestDbContextFactory.CreateAsync(databaseName))

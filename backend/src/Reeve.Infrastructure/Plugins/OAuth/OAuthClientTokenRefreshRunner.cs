@@ -108,7 +108,7 @@ public sealed class OAuthClientTokenRefreshRunner(
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var auditWriter = scope.ServiceProvider.GetRequiredService<IAuditWriter>();
-        var record = await tokenStore.LoadRawAsync(pluginInstanceId, db, cancellationToken);
+        var record = await PluginOAuthClientTokenStore.LoadRawAsync(pluginInstanceId, db, cancellationToken);
         if (record is null || record.RefreshTokenEncrypted is null)
         {
             return;

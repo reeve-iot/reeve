@@ -346,7 +346,7 @@ public sealed class RecoveryApiTests : IDisposable
         {
             builder.ConfigureServices(services =>
             {
-                services.RemoveAll(typeof(ISafeModeState));
+                services.RemoveAll<ISafeModeState>();
                 services.AddSingleton<ISafeModeState>(new SafeModeState(true, "Test-induced safe mode."));
             });
         });
@@ -371,7 +371,7 @@ public sealed class RecoveryApiTests : IDisposable
         {
             builder.ConfigureServices(services =>
             {
-                services.RemoveAll(typeof(ISafeModeState));
+                services.RemoveAll<ISafeModeState>();
                 services.AddSingleton<ISafeModeState>(new SafeModeState(true, "Test safe mode"));
             });
         });
@@ -391,7 +391,7 @@ public sealed class RecoveryApiTests : IDisposable
         {
             builder.ConfigureServices(services =>
             {
-                services.RemoveAll(typeof(ISafeModeState));
+                services.RemoveAll<ISafeModeState>();
                 services.AddSingleton<ISafeModeState>(new SafeModeState(true, "Test safe mode"));
             });
         });
@@ -412,7 +412,7 @@ public sealed class RecoveryApiTests : IDisposable
         {
             builder.ConfigureServices(services =>
             {
-                services.RemoveAll(typeof(ISafeModeState));
+                services.RemoveAll<ISafeModeState>();
                 services.AddSingleton<ISafeModeState>(new SafeModeState(true, "Test safe mode"));
             });
         });

@@ -3,11 +3,10 @@ using Reeve.Domain.Entities;
 
 namespace Reeve.Infrastructure.Plugins;
 
-public static class AutoUpdateMatcher
+public static partial class AutoUpdateMatcher
 {
-    private static readonly Regex SemVerRegex = new(
-        @"^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)(?:-(?<prerelease>[^+]*))?(?:\+.*)?$",
-        RegexOptions.Compiled);
+    [GeneratedRegex(@"^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)(?:-(?<prerelease>[^+]*))?(?:\+.*)?$")]
+    private static partial Regex SemVerRegex { get; }
 
     public static bool Permits(PluginAutoUpdateMode mode, string baselineVersion, string candidateVersion)
     {

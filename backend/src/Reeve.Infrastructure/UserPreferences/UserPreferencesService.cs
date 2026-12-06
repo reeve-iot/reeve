@@ -110,7 +110,7 @@ public sealed class UserPreferencesService(
             .ToArray();
     }
 
-    private static IReadOnlyDictionary<string, object?> DeserializeCustomProperties(string? json)
+    private static Dictionary<string, object?> DeserializeCustomProperties(string? json)
     {
         if (string.IsNullOrWhiteSpace(json))
         {

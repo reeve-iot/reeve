@@ -128,7 +128,7 @@ public sealed class PluginLoadContextLifetimeTests : IDisposable
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private WeakReference LoadAndDropEverything(string dir, string contextName)
+    private static WeakReference LoadAndDropEverything(string dir, string contextName)
     {
         var result = NewLoader().Load(dir);
         result.Factories.Should().ContainKey(FixtureTypeId);

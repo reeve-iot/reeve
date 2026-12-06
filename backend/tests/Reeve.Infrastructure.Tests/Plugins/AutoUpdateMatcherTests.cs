@@ -106,7 +106,7 @@ public sealed class AutoUpdateMatcherTests
     [Fact]
     public void PickBestCandidate_WithNoCandidates_ReturnsNull()
     {
-        var candidates = new string[] { };
+        var candidates = Array.Empty<string>();
         var result = AutoUpdateMatcher.PickBestCandidate(PluginAutoUpdateMode.FollowLatestPatch, "1.0.0", candidates);
         result.Should().BeNull();
     }

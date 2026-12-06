@@ -50,7 +50,7 @@ public sealed class MigrationDesignerSnapshotAgreementTests
         using var context = Context();
         var snapshotFile = nameof(ReeveDbContext) + "ModelSnapshot.cs";
 
-        var newest = MigrationsInOrder(context).Last();
+        var newest = MigrationsInOrder(context)[^1];
         var snapshotModel = context.GetService<IMigrationsAssembly>().ModelSnapshot?.Model;
         snapshotModel.Should().NotBeNull($"{snapshotFile} must be committed");
 

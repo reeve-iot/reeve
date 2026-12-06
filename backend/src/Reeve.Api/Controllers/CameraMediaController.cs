@@ -107,10 +107,10 @@ public sealed class CameraMediaController(
                 id));
         });
 
-    private IActionResult Revocable(CameraMediaRoute route, IActionResult stream)
+    private RevocableCameraStreamResult Revocable(CameraMediaRoute route, IActionResult stream)
         => Revocable(route, TryGetCurrentUserId(out var viewerUserId) ? viewerUserId : Guid.Empty, stream);
 
-    private IActionResult Revocable(CameraMediaRoute route, Guid viewerUserId, IActionResult stream)
+    private RevocableCameraStreamResult Revocable(CameraMediaRoute route, Guid viewerUserId, IActionResult stream)
         => new RevocableCameraStreamResult(stream, streams, viewerUserId, route.ViewEndsAtUtc, clock);
 
     private Task<bool> NegotiatesAsync(CameraMediaRoute route, CancellationToken cancellationToken)
@@ -123,7 +123,7 @@ public sealed class CameraMediaController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     public Task<IActionResult> GetSnapshot(Guid id, CancellationToken cancellationToken)
         => WithRouteAsync(id, cancellationToken, route => route.StillWithheldBy is { } withheld
-            ? Task.FromResult(Withheld(withheld))
+            ? Task.FromResult<IActionResult>(Withheld(withheld))
             : WithOriginAsync(route, cancellationToken, async origin =>
             {
                 var uri = origin.ResolveSnapshotUri();
@@ -380,7 +380,7 @@ public sealed class CameraMediaController(
         }
     }
 
-    private IActionResult Withheld(CameraStillWithholding withheld) => StatusCode(
+    private ObjectResult Withheld(CameraStillWithholding withheld) => StatusCode(
         StatusCodes.Status409Conflict,
         withheld switch
         {
@@ -392,7 +392,7 @@ public sealed class CameraMediaController(
                 "Livestream privacy is on for this camera, so no still is served."),
         });
 
-    private IActionResult Unavailable() => StatusCode(
+    private ObjectResult Unavailable() => StatusCode(
         StatusCodes.Status503ServiceUnavailable,
         CreateProblem(StatusCodes.Status503ServiceUnavailable, "The camera is not available right now"));
 

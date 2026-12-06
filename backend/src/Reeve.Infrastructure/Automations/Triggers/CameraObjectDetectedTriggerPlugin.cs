@@ -127,7 +127,7 @@ public sealed class CameraObjectDetectedTriggerPlugin(
         await _context.FireAsync(FireDedupKey.ForEventFire(snapshot), BuildEnvelope(snapshot), cancellationToken);
     }
 
-    private static IReadOnlyDictionary<string, object?> BuildEnvelope(DeviceEventSnapshot snapshot)
+    private static Dictionary<string, object?> BuildEnvelope(DeviceEventSnapshot snapshot)
         => new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             ["deviceId"] = snapshot.LogicalDeviceId.ToString(),

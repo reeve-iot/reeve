@@ -61,10 +61,10 @@ public sealed class ObservationWriteDecisionTests
     public void A_write_that_may_have_reached_Redis_is_ambiguous_one_the_server_answered_is_not()
     {
         ObservationSessionWriter.IsAmbiguousWrite(new TimeoutException()).Should().BeTrue();
-        ObservationSessionWriter.IsAmbiguousWrite(new RedisConnectionException(ConnectionFailureType.SocketFailure, "dead")).Should().BeTrue();
-        ObservationSessionWriter.IsAmbiguousWrite(new RedisTimeoutException("slow", CommandStatus.WaitingToBeSent)).Should().BeTrue();
+        ObservationSessionWriter.IsAmbiguousWrite(new RedisConnectionException(ConnectionFailureType.SocketFailure, CommandFlags.None, "dead", null, CommandStatus.Unknown)).Should().BeTrue();
+        ObservationSessionWriter.IsAmbiguousWrite(new RedisTimeoutException(CommandFlags.None, "slow", CommandStatus.WaitingToBeSent)).Should().BeTrue();
         ObservationSessionWriter.IsAmbiguousWrite(new OperationCanceledException()).Should().BeTrue();
-        ObservationSessionWriter.IsAmbiguousWrite(new RedisServerException("EXECABORT")).Should().BeFalse();
+        ObservationSessionWriter.IsAmbiguousWrite(new RedisServerException(RedisErrorKind.Unknown, CommandFlags.None, "EXECABORT")).Should().BeFalse();
         ObservationSessionWriter.IsAmbiguousWrite(new ObservationStoreCorruptionException(Guid.NewGuid(), "append", "x", committed: true, null))
             .Should().BeFalse();
     }

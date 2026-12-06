@@ -83,7 +83,7 @@ public static class ConsentPrivilegeCatalog
         "Without a user namespace these are the node's own IDs, so toward the host paths, devices and sockets the "
         + "workload is given it can act as any user or group on the node.";
 
-    private static readonly IReadOnlyDictionary<string, string> CapabilityConsequences =
+    private static readonly Dictionary<string, string> CapabilityConsequences =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["SETUID"] = ": its root process can switch to any user ID. " + UserSwitchingConsequence,

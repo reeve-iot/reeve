@@ -71,7 +71,7 @@ public sealed class WindowClaimTests
         var claims = new FakeRedisClaims();
         using var rig = new WindowClaimRig(claims);
 
-        claims.Throw = new RedisServerException("WRONGTYPE");
+        claims.Throw = new RedisServerException(RedisErrorKind.Unknown, CommandFlags.None, "WRONGTYPE");
         (await rig.Claim.TryClaimAsync("fire", "a", Window, "fire", CancellationToken.None)).Should().BeTrue();
         (await rig.Claim.TryClaimAsync("fire", "b", Window, "fire", CancellationToken.None)).Should().BeTrue();
         rig.ErrorUses.Should().Equal("fire", "fire");
@@ -80,7 +80,7 @@ public sealed class WindowClaimTests
 
         claims.Throw = null;
         await rig.Claim.TryClaimAsync("fire", "c", Window, "fire", CancellationToken.None);
-        claims.Throw = new RedisServerException("WRONGTYPE");
+        claims.Throw = new RedisServerException(RedisErrorKind.Unknown, CommandFlags.None, "WRONGTYPE");
         await rig.Claim.TryClaimAsync("fire", "d", Window, "fire", CancellationToken.None);
 
         rig.Logger.Warnings.Should().HaveCount(2);

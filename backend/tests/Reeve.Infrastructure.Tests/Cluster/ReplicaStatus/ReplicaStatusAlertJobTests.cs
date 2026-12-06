@@ -173,7 +173,7 @@ public sealed class ReplicaStatusAlertJobTests
         await pruner.Received(1).PruneAsync(Arg.Any<CancellationToken>());
     }
 
-    private ReplicaStatusAlertReconciler IdleReconciler()
+    private static ReplicaStatusAlertReconciler IdleReconciler()
     {
         var roster = Substitute.For<IReplicaRosterReader>();
         roster.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(ReplicaRoster.Compose("reeve-0", true, [], [], new Dictionary<string, ReplicaStatusReport>(), Start, TimeSpan.FromHours(24))));

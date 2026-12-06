@@ -13,7 +13,7 @@ public static class CSharpScriptHostSurface
 
     public static IReadOnlyList<HostMember> GetMembers() => _members.Value;
 
-    private static IReadOnlyList<HostMember> BuildMembers()
+    private static HostMember[] BuildMembers()
     {
         var type = typeof(IScriptHostServices);
 

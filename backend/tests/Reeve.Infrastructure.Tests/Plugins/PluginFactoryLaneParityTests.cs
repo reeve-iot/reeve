@@ -177,7 +177,7 @@ public sealed class PluginFactoryLaneParityTests : IDisposable
             && w.Contains("no plugin type", StringComparison.OrdinalIgnoreCase));
     }
 
-    private PluginLoader NewLoader(ILogger<PluginLoader> logger) =>
+    private static PluginLoader NewLoader(ILogger<PluginLoader> logger) =>
         new(logger, EmptyInstallRecords.Scopes(), DefaultOptions, DefaultOAuthOptions, TestTypeRegistry.Create(), hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(EmptyInstallRecords.Scopes()));
 
     private string NewTempDir()

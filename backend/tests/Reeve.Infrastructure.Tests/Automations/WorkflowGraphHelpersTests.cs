@@ -373,7 +373,7 @@ public sealed class WorkflowGraphHelpersTests
     [Fact]
     public void ReadMappings_reads_nothing_from_the_array_form()
     {
-        var mappings = JsonDocument.Parse("[{\"sourceOutput\":\"lamp\",\"targetInput\":\"DeviceId\"}]").RootElement.Clone();
+        var mappings = JsonElement.Parse("[{\"sourceOutput\":\"lamp\",\"targetInput\":\"DeviceId\"}]");
 
         var read = WorkflowGraphHelpers.ReadMappings(mappings).ToList();
 

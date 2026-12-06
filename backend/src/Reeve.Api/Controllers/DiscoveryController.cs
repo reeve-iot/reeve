@@ -195,7 +195,7 @@ public sealed class DiscoveryController(
             PermissionCodes.IntegrationsManage);
     }
 
-    private static IReadOnlyDictionary<string, string> ResolvePrefill(
+    private static Dictionary<string, string> ResolvePrefill(
         IReadOnlyDictionary<string, string> template,
         IReadOnlyDictionary<string, object?> metadata)
     {
@@ -219,7 +219,7 @@ public sealed class DiscoveryController(
         return result;
     }
 
-    private static IReadOnlyDictionary<string, object?> DeserializeMetadata(string metadataJson)
+    private static Dictionary<string, object?> DeserializeMetadata(string metadataJson)
     {
         if (string.IsNullOrWhiteSpace(metadataJson))
         {

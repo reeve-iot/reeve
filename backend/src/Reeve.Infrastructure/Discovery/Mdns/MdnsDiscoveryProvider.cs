@@ -143,7 +143,7 @@ public sealed class MdnsDiscoveryProvider : IDiscoveryProvider
         {
             metadata["port"] = (object?)info.Port;
         }
-        if (info.Addresses.Count > 0)
+        if (!info.Addresses.IsEmpty)
         {
             metadata["addresses"] = info.Addresses.Keys.Order(StringComparer.Ordinal).ToArray();
         }

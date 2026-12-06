@@ -41,7 +41,7 @@ public class WorkloadSessionClientPreHandshakeFrameTests
         transport.QueueInbound(commandEnvelope);
         transport.QueueHelloAck();
 
-        await AsyncWait.UntilAsync(() => owner.HandledCommands.Count >= 1, "the pre-ack command reached the owner");
+        await AsyncWait.UntilAsync(() => !owner.HandledCommands.IsEmpty, "the pre-ack command reached the owner");
 
         cts.Cancel();
         await run;

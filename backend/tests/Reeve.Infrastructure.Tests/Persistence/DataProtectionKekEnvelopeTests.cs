@@ -59,7 +59,7 @@ public sealed class DataProtectionKekEnvelopeTests
         using var provider = services.BuildServiceProvider();
         var decrypted = new DataProtectionKekXmlDecryptor(provider).Decrypt(encrypted.EncryptedElement);
 
-        encrypted.DecryptorType.Should().Be(typeof(DataProtectionKekXmlDecryptor));
+        encrypted.DecryptorType.Should().Be<DataProtectionKekXmlDecryptor>();
         decrypted.Should().BeEquivalentTo(original);
     }
 
@@ -201,8 +201,8 @@ public sealed class DataProtectionKekEnvelopeTests
         var lowerVersionTypeName = typeName.Replace($"Version={currentVersion}", $"Version={lowerVersion}", StringComparison.Ordinal);
         var compatible = Type.GetType(lowerVersionTypeName, throwOnError: false);
 
-        resolved.Should().Be(typeof(DataProtectionKekXmlDecryptor));
-        compatible.Should().Be(typeof(DataProtectionKekXmlDecryptor));
+        resolved.Should().Be<DataProtectionKekXmlDecryptor>();
+        compatible.Should().Be<DataProtectionKekXmlDecryptor>();
     }
 
     [Fact]

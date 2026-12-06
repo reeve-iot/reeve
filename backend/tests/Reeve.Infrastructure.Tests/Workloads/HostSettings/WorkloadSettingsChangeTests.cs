@@ -17,7 +17,7 @@ public sealed class WorkloadSettingsChangeTests
 {
     private readonly IWorkloadOrchestratorSettingsRules rules = Rules();
 
-    private static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement;
+    private static JsonElement Json(string json) => JsonElement.Parse(json);
 
     [Fact]
     public void Saving_a_provider_changes_that_entry_and_nothing_else()

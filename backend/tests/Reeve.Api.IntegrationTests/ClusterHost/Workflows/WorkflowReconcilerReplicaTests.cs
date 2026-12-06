@@ -66,7 +66,7 @@ public sealed class WorkflowReconcilerReplicaTests(ReeveApiFactory factory)
                 var entries = await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().AuditEntries
                     .AsNoTracking().Where(entry => entry.EventType == "automation.run.cancelled_by_delete").ToListAsync();
                 return entries.Any(entry => entry.UserId == TestAuthHandler.UserId &&
-                    JsonDocument.Parse(entry.MetadataJson!).RootElement.GetProperty("workflowId").GetGuid() == workflowId);
+                    JsonElement.Parse(entry.MetadataJson!).GetProperty("workflowId").GetGuid() == workflowId);
             }, "the peer audits the run it held as cancelled by the delete, under the deleting user");
 
             await run.Awaiting(pending => pending.WaitAsync(Promptly)).Should().ThrowExactlyAsync<OperationCanceledException>(

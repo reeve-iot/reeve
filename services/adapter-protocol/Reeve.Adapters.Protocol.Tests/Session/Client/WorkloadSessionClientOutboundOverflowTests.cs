@@ -38,7 +38,7 @@ public sealed class WorkloadSessionClientOutboundOverflowTests
     {
         var (published, transport) = await OverflowAndRepairAsync(HealthPublish.DroppedByTheFlood);
 
-        published.Last().Should().BeFalse("the health frame itself was the one the full buffer dropped");
+        published[^1].Should().BeFalse("the health frame itself was the one the full buffer dropped");
         transport.Kinds.Count(k => k == SessionDataKinds.Health).Should().Be(1);
         transport.Kinds.TakeLast(2).Should().Equal(SessionDataKinds.Health, SessionDataKinds.State);
         transport.Types.TakeLast(3).First().Should().Be(SessionFrameType.Snapshot);
@@ -69,7 +69,7 @@ public sealed class WorkloadSessionClientOutboundOverflowTests
         await run;
 
         transport.Types.Should().Equal(SessionFrameType.Snapshot, SessionFrameType.Data);
-        transport.Kinds.Last().Should().Be(SessionDataKinds.Health);
+        transport.Kinds[^1].Should().Be(SessionDataKinds.Health);
     }
 
     private static WorkloadSessionClient NewClient(GatedTransport transport, TestSessionOwner owner) =>

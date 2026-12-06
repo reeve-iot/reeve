@@ -2,7 +2,7 @@ namespace Reeve.Domain.Alerts;
 
 public static class StatusBoxCatalog
 {
-    private static readonly IReadOnlyDictionary<string, AlertBox> Areas = new Dictionary<string, AlertBox>(StringComparer.Ordinal)
+    private static readonly Dictionary<string, AlertBox> Areas = new Dictionary<string, AlertBox>(StringComparer.Ordinal)
     {
         ["cluster"] = AlertBox.Cluster,
         ["delivery"] = AlertBox.Cluster,

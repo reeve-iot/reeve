@@ -85,7 +85,7 @@ public sealed class WorkflowExecuteNodeFailureHttpStatusTests : IDisposable
             },
             edges = new object[]
             {
-                new { id = "c0", sourceNodeId = "in1", targetNodeId = "set", mappings = new object[] { } }
+                new { id = "c0", sourceNodeId = "in1", targetNodeId = "set", mappings = Array.Empty<object>() }
             }
         });
         var workflowId = await CreateWorkflowAsync("unknown-device", definition);
@@ -122,7 +122,7 @@ public sealed class WorkflowExecuteNodeFailureHttpStatusTests : IDisposable
             },
             edges = new object[]
             {
-                new { id = "c0", sourceNodeId = "in1", targetNodeId = "wait", mappings = new object[] { } }
+                new { id = "c0", sourceNodeId = "in1", targetNodeId = "wait", mappings = Array.Empty<object>() }
             }
         });
         var workflowId = await CreateWorkflowAsync("negative-duration", definition);

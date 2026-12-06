@@ -148,7 +148,7 @@ public static class CanonicalDeviceStateMap
         return false;
     }
 
-    private static IReadOnlyList<string> Reported(IReadOnlyList<string> tokens)
+    private static List<string> Reported(IReadOnlyList<string> tokens)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var distinct = new List<string>(tokens.Count);

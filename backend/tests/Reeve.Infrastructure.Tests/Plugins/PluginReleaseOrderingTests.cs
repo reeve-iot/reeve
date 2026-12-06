@@ -41,7 +41,7 @@ public sealed class PluginReleaseOrderingTests
         var t0 = DateTimeOffset.UnixEpoch;
         var releases = new[] { Rel("weird-a", t0.AddSeconds(1)), Rel("weird-b", t0.AddSeconds(2)) };
 
-        PluginReleaseOrdering.OrderBySemverDesc(releases).First().Version.Should().Be("weird-b");
+        PluginReleaseOrdering.OrderBySemverDesc(releases)[0].Version.Should().Be("weird-b");
     }
 
     [Fact]

@@ -42,7 +42,7 @@ public sealed class RollMemoryTests
         FleetSize = 2,
     };
 
-    private void Remember(RollMemory.Entry entry)
+    private static void Remember(RollMemory.Entry entry)
     {
         entry.MarkSent(Peer, T0);
         entry.MarkAsked(Walk, T0);

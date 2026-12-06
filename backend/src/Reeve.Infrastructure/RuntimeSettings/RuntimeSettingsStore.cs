@@ -99,7 +99,7 @@ internal sealed class RuntimeSettingsStore : IRuntimeSettingsStore
         var result = new Dictionary<string, JsonElement>(rows.Count, StringComparer.Ordinal);
         foreach (var row in rows)
         {
-            result[row.Key] = JsonDocument.Parse(row.Value).RootElement.Clone();
+            result[row.Key] = JsonElement.Parse(row.Value);
         }
 
         return result;

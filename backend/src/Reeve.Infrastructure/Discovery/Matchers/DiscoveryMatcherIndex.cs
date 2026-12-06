@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using Reeve.PluginAbstractions.Discovery;
 
 namespace Reeve.Infrastructure.Discovery.Matchers;
@@ -16,9 +17,9 @@ public sealed record DiscoveryMatcher(
 
 public sealed class DiscoveryMatcherIndex
 {
-    private readonly IReadOnlyDictionary<string, IReadOnlyList<DiscoveryMatcher>> byType;
+    private readonly Dictionary<string, IReadOnlyList<DiscoveryMatcher>> byType;
     private readonly IReadOnlyList<DiscoveryMatcher> typeless;
-    private readonly IReadOnlyList<DiscoveryMatcher> all;
+    private readonly ReadOnlyCollection<DiscoveryMatcher> all;
 
     public DiscoveryMatcherIndex(IReadOnlyList<DiscoveryMatcher> matchers)
     {

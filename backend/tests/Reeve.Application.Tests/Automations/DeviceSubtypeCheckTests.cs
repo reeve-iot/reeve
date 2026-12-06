@@ -141,5 +141,5 @@ public sealed class DeviceSubtypeCheckTests
         refused.Select(r => (r.Site, r.Refusal.Code)).Should().Equal(("Groups", "device.type-mismatch"));
     }
 
-    private static JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();
+    private static JsonElement Json(string text) => JsonElement.Parse(text);
 }

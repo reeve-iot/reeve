@@ -290,7 +290,7 @@ public sealed class BlueprintMarketplaceApiTests : IDisposable
             .Where(v => v.WorkflowId == workflow.Id).OrderByDescending(v => v.VersionNumber).FirstAsync()).DefinitionJson;
 
         definition.Should().NotContain("{{input.");
-        var nodes = JsonDocument.Parse(definition).RootElement.GetProperty("nodes").EnumerateArray().ToList();
+        var nodes = JsonElement.Parse(definition).GetProperty("nodes").EnumerateArray().ToList();
         var gate = nodes.Single(n => n.GetProperty("id").GetString() == "gate").GetProperty("configuration");
         var wait = nodes.Single(n => n.GetProperty("id").GetString() == "wait").GetProperty("configuration");
         gate.GetProperty("Condition").ValueKind.Should().Be(JsonValueKind.True);
@@ -298,7 +298,7 @@ public sealed class BlueprintMarketplaceApiTests : IDisposable
         wait.GetProperty("DurationMs").GetDouble().Should().Be(7);
 
         var installation = await db.BlueprintInstallations.AsNoTracking().SingleAsync(i => i.WorkflowId == workflow.Id);
-        var stored = JsonDocument.Parse(installation.InputBindingsJson).RootElement;
+        var stored = JsonElement.Parse(installation.InputBindingsJson);
         stored.GetProperty("armed").ValueKind.Should().Be(JsonValueKind.True);
         stored.GetProperty("level").GetDouble().Should().Be(7);
         stored.GetProperty("window").GetProperty("start").GetString().Should().Be("08:00");
@@ -314,7 +314,7 @@ public sealed class BlueprintMarketplaceApiTests : IDisposable
         using var verifyScope = factory.Services.CreateScope();
         var verifyDb = verifyScope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var repaired = await verifyDb.BlueprintInstallations.AsNoTracking().SingleAsync(i => i.Id == installation.Id);
-        var repairedBindings = JsonDocument.Parse(repaired.InputBindingsJson).RootElement;
+        var repairedBindings = JsonElement.Parse(repaired.InputBindingsJson);
         repairedBindings.GetProperty("armed").ValueKind.Should().Be(JsonValueKind.True, "repair merges the declared defaults for unbound inputs");
         repairedBindings.GetProperty("level").GetDouble().Should().Be(7, "an explicit null counts as unbound");
         repairedBindings.GetProperty("window").GetProperty("start").GetString().Should().Be("08:00");
@@ -349,7 +349,7 @@ public sealed class BlueprintMarketplaceApiTests : IDisposable
         var verifyDb = verifyScope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var installation = await verifyDb.BlueprintInstallations.AsNoTracking().SingleAsync(i => i.Id == installationId);
         installation.InstalledVersion.Should().Be("2.0.0");
-        var stored = JsonDocument.Parse(installation.InputBindingsJson).RootElement;
+        var stored = JsonElement.Parse(installation.InputBindingsJson);
         stored.GetProperty("level").GetDouble().Should().Be(7, "the default accepted at install stays with the installation");
         stored.GetProperty("armed").ValueKind.Should().Be(JsonValueKind.True);
         stored.GetProperty("window").GetProperty("end").GetString().Should().Be("09:00");
@@ -358,7 +358,7 @@ public sealed class BlueprintMarketplaceApiTests : IDisposable
         var definition = (await verifyDb.WorkflowStore().WorkflowVersions.AsNoTracking()
             .Where(v => v.WorkflowId == workflow.Id).OrderByDescending(v => v.VersionNumber).FirstAsync()).DefinitionJson;
         definition.Should().NotContain("{{input.");
-        var nodes = JsonDocument.Parse(definition).RootElement.GetProperty("nodes").EnumerateArray().ToList();
+        var nodes = JsonElement.Parse(definition).GetProperty("nodes").EnumerateArray().ToList();
         nodes.Single(n => n.GetProperty("id").GetString() == "gate").GetProperty("configuration")
             .GetProperty("Condition").ValueKind.Should().Be(JsonValueKind.True);
         nodes.Single(n => n.GetProperty("id").GetString() == "wait").GetProperty("configuration")

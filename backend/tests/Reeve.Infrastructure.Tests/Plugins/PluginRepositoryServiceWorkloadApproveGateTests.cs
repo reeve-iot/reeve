@@ -491,7 +491,7 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
 
     private static UnsupportedPodPatch MakePatch(string rawJson)
     {
-        var body = System.Text.Json.JsonDocument.Parse(rawJson).RootElement.Clone();
+        var body = System.Text.Json.JsonElement.Parse(rawJson);
         return new UnsupportedPodPatch { RawJson = rawJson, Body = body };
     }
 }

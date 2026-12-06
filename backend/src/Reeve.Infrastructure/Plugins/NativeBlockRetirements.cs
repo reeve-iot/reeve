@@ -30,7 +30,7 @@ public sealed class NativeBlockRetirements
 
     private readonly Lock _lock = new();
     private readonly Dictionary<string, Retirement> _active = new(StringComparer.OrdinalIgnoreCase);
-    private volatile IReadOnlyDictionary<string, string> _retiringOwners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    private volatile Dictionary<string, string> _retiringOwners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     private readonly WorkflowBlockRegistry _registry;
     private readonly NativeBootLedger _ledger;
     private readonly PluginRuntimeRecords _records;

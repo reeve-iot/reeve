@@ -68,7 +68,7 @@ internal static class CapabilityOptionsFilter
         return kept.Count > 0 ? kept : null;
     }
 
-    private static IReadOnlyList<string>? KeptSemantics(
+    private static List<string>? KeptSemantics(
         CapabilityOption option, HashSet<string>? vocabulary, ICollection<string> reasons)
     {
         if (option.Semantics is null)

@@ -812,7 +812,7 @@ public sealed class AuthService(
         };
     }
 
-    private static IReadOnlyList<string> BuildAvailableMethods(bool totpConfirmed, bool webAuthnActive, bool backupCodesAvailable)
+    private static List<string> BuildAvailableMethods(bool totpConfirmed, bool webAuthnActive, bool backupCodesAvailable)
     {
         var list = new List<string>(3);
         if (totpConfirmed)

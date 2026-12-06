@@ -111,7 +111,7 @@ public sealed class CSharpScriptCompiler : IDisposable
         }, cancellationToken);
     }
 
-    public async Task ExecuteAsync(ScriptCompilationResult compilation, CSharpScriptContext context, CancellationToken cancellationToken = default)
+    public static async Task ExecuteAsync(ScriptCompilationResult compilation, CSharpScriptContext context, CancellationToken cancellationToken = default)
     {
         if (!compilation.Success || compilation.Script is not { } compiled)
         {

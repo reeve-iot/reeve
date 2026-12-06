@@ -11,17 +11,17 @@ internal static class UtilityPropertyClassifier
     private static readonly string[] VolumeTypes =
         [nameof(UtilityType.Water), nameof(UtilityType.Gas), nameof(UtilityType.Sewage)];
 
-    private static readonly IReadOnlySet<string> EnergyUnits = Set(
+    private static readonly HashSet<string> EnergyUnits = Set(
         "wh", "watt_hour", "watthour", "kwh", "kilowatt_hour", "kilowatthour", "mwh", "megawatt_hour");
 
-    private static readonly IReadOnlySet<string> PowerUnits = Set("w", "watt", "kw", "kilowatt");
+    private static readonly HashSet<string> PowerUnits = Set("w", "watt", "kw", "kilowatt");
 
-    private static readonly IReadOnlySet<string> VolumeUnits = Set(
+    private static readonly HashSet<string> VolumeUnits = Set(
         "l", "liter", "litre", "liters", "litres", "m3", "m^3", "cubic_meter", "cubicmeter", "cubic_metre");
 
-    private static readonly IReadOnlySet<string> HeatEnergyUnits = Set("gj", "gigajoule", "mj", "megajoule");
+    private static readonly HashSet<string> HeatEnergyUnits = Set("gj", "gigajoule", "mj", "megajoule");
 
-    private static readonly IReadOnlySet<string> NonUtilityUnits = Set(
+    private static readonly HashSet<string> NonUtilityUnits = Set(
         "percent", "%", "celsius", "°c", "c", "fahrenheit", "°f", "kelvin", "k",
         "volt", "v", "mv", "millivolt", "ampere", "a", "ma", "milliampere",
         "lux", "lx", "hectopascal", "hpa", "pascal", "pa", "bar", "psi",
@@ -94,7 +94,7 @@ internal static class UtilityPropertyClassifier
         return ClassifiedMeterProperty.None;
     }
 
-    private static IReadOnlySet<string> Set(params string[] values) =>
+    private static HashSet<string> Set(params string[] values) =>
         new HashSet<string>(values, StringComparer.OrdinalIgnoreCase);
 }
 

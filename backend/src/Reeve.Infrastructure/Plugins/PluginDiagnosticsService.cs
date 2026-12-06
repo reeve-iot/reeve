@@ -237,7 +237,7 @@ public sealed class PluginDiagnosticsService(
         };
     }
 
-    private static object RedactCustomArray(System.Collections.IEnumerable enumerable)
+    private static List<object?> RedactCustomArray(System.Collections.IEnumerable enumerable)
     {
         var list = new List<object?>();
         foreach (var item in enumerable)

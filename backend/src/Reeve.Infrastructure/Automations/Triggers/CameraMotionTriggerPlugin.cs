@@ -92,7 +92,7 @@ public sealed class CameraMotionTriggerPlugin(
         await _context.FireAsync(FireDedupKey.ForEventFire(snapshot), BuildEnvelope(snapshot, _edge), cancellationToken);
     }
 
-    private static IReadOnlyDictionary<string, object?> BuildEnvelope(DeviceEventSnapshot snapshot, string edge)
+    private static Dictionary<string, object?> BuildEnvelope(DeviceEventSnapshot snapshot, string edge)
         => new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             ["deviceId"] = snapshot.LogicalDeviceId.ToString(),

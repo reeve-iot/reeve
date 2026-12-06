@@ -82,7 +82,7 @@ public sealed class ObservationSessionFactoryTests
         SessionProtocol.CreateData(new DeviceStateMessage("dev", new Dictionary<string, object> { ["on"] = true }));
 
     private static SessionEnvelope Vendor(string kind = "vendor") =>
-        new(Guid.NewGuid().ToString(), SessionFrameType.Data, JsonDocument.Parse("""{"x":1}""").RootElement, kind);
+        new(Guid.NewGuid().ToString(), SessionFrameType.Data, JsonElement.Parse("""{"x":1}"""), kind);
 
     private static SessionEnvelope Health() =>
         SessionProtocol.CreateData(new AdapterHealthMessage("acme", "a-1", AdapterStatus.Online, "1", ["acme"]));
@@ -91,7 +91,7 @@ public sealed class ObservationSessionFactoryTests
         SessionProtocol.CreateSnapshot(new SnapshotPayload([], []));
 
     private static SessionEnvelope CommandResponse() =>
-        new(Guid.NewGuid().ToString(), SessionFrameType.CommandResponse, JsonDocument.Parse("{}").RootElement);
+        new(Guid.NewGuid().ToString(), SessionFrameType.CommandResponse, JsonElement.Parse("{}"));
 
     [Fact]
     public async Task A_single_replica_host_gets_the_no_op_session_without_resolving_anything_replication_needs()

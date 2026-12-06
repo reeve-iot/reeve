@@ -53,11 +53,11 @@ public sealed class DeviceAreaLabelService(
             .FirstOrDefaultAsync(entity => entity.Id == deviceId, cancellationToken)
             ?? throw new DeviceNotFoundException(deviceId);
 
-        var areaId = DeviceAreaLabel.ValidateAreaId(request.AreaId, nameof(request.AreaId));
+        var areaId = DeviceAreaLabel.ValidateAreaId(request.AreaId, nameof(request));
         var label = string.IsNullOrWhiteSpace(request.Label) ? null : DeviceAreaLabel.Normalize(request.Label, DeviceAreaLabel.MaxLabelLength, nameof(request.Label));
         if (label is not null && !ReportedAreas(device).Contains(areaId))
         {
-            throw new ArgumentException($"This device does not report an area '{areaId}'.", nameof(request.AreaId));
+            throw new ArgumentException($"This device does not report an area '{areaId}'.", nameof(request));
         }
 
         var existing = await dbContext.DeviceAreaLabels

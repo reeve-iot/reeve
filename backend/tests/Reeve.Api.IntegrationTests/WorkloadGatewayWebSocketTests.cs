@@ -336,7 +336,7 @@ public sealed class WorkloadGatewayWebSocketTests
         var wsClient = f.Server.CreateWebSocketClient();
         if (bearer is not null)
         {
-            wsClient.ConfigureRequest = request => request.Headers["Authorization"] = $"Bearer {bearer}";
+            wsClient.ConfigureRequest = request => request.Headers.Authorization = $"Bearer {bearer}";
         }
 
         var baseAddress = f.Server.BaseAddress;

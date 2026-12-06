@@ -80,7 +80,7 @@ public sealed class WorkloadParameterEditGateTests : IDisposable
         var store = consentStore ?? Reeve.Workloads.Testing.HostModuleStore.ConsentStore(db);
         return new(
             db, rows, inputs, intents, requirements, edits, lifecycle, store,
-            evaluator, enumeration, network.Builder(),
+            evaluator, enumeration, NetworkAttachmentRig.Builder(),
             network.DriftReader(),
             audit, authorization, clock, NullLogger<WorkloadParameterEditGate>.Instance, secretProviders, secretCodec, secretReferenceOptions, capabilities);
     }

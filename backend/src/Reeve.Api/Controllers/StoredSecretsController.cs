@@ -51,7 +51,7 @@ public sealed class StoredSecretsController(
             var raw = new Dictionary<string, string>(await settings.GetRawInstanceConfigAsync(instance.Id, ct), StringComparer.OrdinalIgnoreCase);
             var readable = await settings.ReadInstanceConfigAsync(instance.Id, ct);
             var fields = SecretFields(instance.PluginTypeId, instance.SensitiveFieldNamesJson, readable.ProtectedFields);
-            if (fields.Count == 0) continue;
+            if (fields.Length == 0) continue;
             foreach (var field in fields)
             {
                 if (!raw.TryGetValue(field, out var value) || string.IsNullOrWhiteSpace(value)) continue;
@@ -260,7 +260,7 @@ public sealed class StoredSecretsController(
         catch (PermissionDeniedException) { return false; }
     }
 
-    private IReadOnlyCollection<string> SecretFields(string pluginTypeId, string? recordedJson, IReadOnlySet<string>? protectedFields = null)
+    private string[] SecretFields(string pluginTypeId, string? recordedJson, IReadOnlySet<string>? protectedFields = null)
     {
         var schema = plugins.Find(pluginTypeId)?.ConfigurationSchema;
         return SecretBearingFields.Of(schema, ParseNames(recordedJson)).Names

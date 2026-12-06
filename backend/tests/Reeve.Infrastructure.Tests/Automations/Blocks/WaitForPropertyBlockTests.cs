@@ -39,7 +39,7 @@ public sealed class WaitForPropertyBlockTests
         return new WaitForPropertyBlock().ExecuteAsync(inputs, Context(db, expressions: expressions, types: types), CancellationToken.None);
     }
 
-    private async Task<SuspendResult> Parks(Func<Task> run)
+    private static async Task<SuspendResult> Parks(Func<Task> run)
     {
         var parked = await run.Should().ThrowAsync<WorkflowSuspendException>();
         return parked.Which.SuspendResult;

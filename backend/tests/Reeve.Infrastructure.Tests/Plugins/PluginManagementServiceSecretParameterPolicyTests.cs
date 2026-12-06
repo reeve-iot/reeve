@@ -376,7 +376,7 @@ public sealed class PluginManagementServiceSecretParameterPolicyTests
         factory.ConfigurationSchema.Returns(schema ?? Array.Empty<PluginConfigField>());
         var source = Substitute.For<IWorkloadDeploymentContextSource>();
         var deployment = Reeve.Workloads.Manifest.DeploymentManifestParser.Parse(
-            System.Text.Json.JsonDocument.Parse(ManifestJson).RootElement,
+            System.Text.Json.JsonElement.Parse(ManifestJson),
             Reeve.Infrastructure.Workloads.Extension.ReeveManifestExtensionValidator.Registered, out var errors);
         errors.Should().BeEmpty();
         source.GetForGroupAsync(TypeId, Arg.Any<CancellationToken>())

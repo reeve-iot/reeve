@@ -57,7 +57,7 @@ public sealed class MatterBridgeLiveStateForwarderTests
             await fixture.WaitUntilParkedAsync(forwarder);
             forwarder.DelayWaitCreations.Should().BeGreaterThan(beforeResidualWait);
             var parkedResidualWaitCount = forwarder.DelayWaitCreations;
-            await fixture.SettleAsync(forwarder);
+            await Fixture.SettleAsync(forwarder);
             forwarder.DelayWaitCreations.Should().Be(parkedResidualWaitCount + 1, "only the requested pass arms a wait");
             var signalWaitsBeforeDeadlines = forwarder.SignalWaitCreations;
             await fixture.AdvanceUntilHolderAsksAsync(forwarder, 2, advanceBy: TimeSpan.FromMilliseconds(1));
@@ -93,7 +93,7 @@ public sealed class MatterBridgeLiveStateForwarderTests
         var fixture = new Fixture(heldHere ? null : MatterBridgeLinkHolder.None);
         await using var forwarder = fixture.Create();
         await forwarder.StartAsync(CancellationToken.None);
-        await fixture.SettleAsync(forwarder);
+        await Fixture.SettleAsync(forwarder);
 
         await fixture.Read.DidNotReceiveWithAnyArgs().GetVisibleDevicesForUserAsync(default, default);
         fixture.PinReadCount.Should().Be(0);
@@ -109,9 +109,9 @@ public sealed class MatterBridgeLiveStateForwarderTests
 
         fixture.StateSignal.Raise();
         await fixture.WaitForExposureRefreshesAsync(forwarder, 2);
-        await fixture.SettleAsync(forwarder);
+        await Fixture.SettleAsync(forwarder);
         fixture.FakeTime.Advance(TimeSpan.FromSeconds(44));
-        await fixture.SettleAsync(forwarder);
+        await Fixture.SettleAsync(forwarder);
         fixture.VisibleReadCount.Should().Be(2);
         fixture.FakeTime.Advance(TimeSpan.FromSeconds(1));
         await fixture.WaitForExposureRefreshesAsync(forwarder, 3);
@@ -152,9 +152,9 @@ public sealed class MatterBridgeLiveStateForwarderTests
         fixture.StateSignal.Raise();
         var id = fixture.LightId;
         var invalidType = Snapshot(id, 0) with { DeviceType = "NotADeviceType" };
-        await fixture.SettleAsync(forwarder);
+        await Fixture.SettleAsync(forwarder);
         await fixture.Feed.PublishAsync(invalidType, Values(1), new(fixture.LightId, 1), CancellationToken.None);
-        await fixture.SettleAsync(forwarder);
+        await Fixture.SettleAsync(forwarder);
         fixture.Relay.Published.Should().BeEmpty();
 
         await forwarder.StopAsync(CancellationToken.None);
@@ -173,9 +173,9 @@ public sealed class MatterBridgeLiveStateForwarderTests
         fixture.ExposureEnabled = false;
         fixture.StateSignal.Raise();
         await fixture.WaitForExposureRefreshesAsync(forwarder, 2);
-        await fixture.SettleAsync(forwarder);
+        await Fixture.SettleAsync(forwarder);
         await fixture.Feed.PublishAsync(Snapshot(fixture.LightId, 0), Values(1), new(fixture.LightId, 1), CancellationToken.None);
-        await fixture.SettleAsync(forwarder);
+        await Fixture.SettleAsync(forwarder);
         fixture.Relay.Published.Should().BeEmpty();
     }
 
@@ -227,10 +227,10 @@ public sealed class MatterBridgeLiveStateForwarderTests
         await using var forwarder = fixture.Create();
         await forwarder.StartAsync(CancellationToken.None);
         await fixture.WaitForExposureRefreshesAsync(forwarder, 1);
-        await fixture.SettleAsync(forwarder);
+        await Fixture.SettleAsync(forwarder);
 
         fixture.FakeTime.Advance(TimeSpan.FromSeconds(44));
-        await fixture.SettleAsync(forwarder);
+        await Fixture.SettleAsync(forwarder);
         fixture.HolderAsks.Should().Be(1, "an answer holds for the 45 s exposure refresh");
         await fixture.AdvanceUntilHolderAsksAsync(forwarder, 2, firstAdvance: TimeSpan.FromSeconds(1));
     }
@@ -242,11 +242,11 @@ public sealed class MatterBridgeLiveStateForwarderTests
         await using var forwarder = fixture.Create();
         await forwarder.StartAsync(CancellationToken.None);
         await fixture.WaitForExposureRefreshesAsync(forwarder, 1);
-        await fixture.SettleAsync(forwarder);
+        await Fixture.SettleAsync(forwarder);
 
         fixture.HeldHere = true;
         await fixture.Feed.PublishAsync(Snapshot(fixture.LightId, 0), Values(1), new(fixture.LightId, 1), CancellationToken.None);
-        await fixture.SettleAsync(forwarder);
+        await Fixture.SettleAsync(forwarder);
         fixture.Relay.Published.Should().BeEmpty("this replica holds the link, so there is nobody to publish to");
         await fixture.AdvancePassesAsync(forwarder, 3);
 
@@ -256,7 +256,7 @@ public sealed class MatterBridgeLiveStateForwarderTests
         await fixture.AdvancePassesAsync(forwarder, 2);
         fixture.HolderAsks.Should().BeGreaterThan(asks, "a replica that let the link go asks who holds it, without waiting out the refresh");
         await fixture.Feed.PublishAsync(Snapshot(fixture.LightId, 1), Values(2), new(fixture.LightId, 2), CancellationToken.None);
-        await fixture.SettleAsync(forwarder);
+        await Fixture.SettleAsync(forwarder);
         fixture.Relay.Published.Should().BeEmpty("no replica holds the link");
     }
 
@@ -267,15 +267,15 @@ public sealed class MatterBridgeLiveStateForwarderTests
         await using var forwarder = fixture.Create();
         await forwarder.StartAsync(CancellationToken.None);
         await fixture.WaitForExposureRefreshesAsync(forwarder, 1);
-        await fixture.SettleAsync(forwarder);
+        await Fixture.SettleAsync(forwarder);
         await fixture.Feed.PublishAsync(Snapshot(fixture.LightId, 0), Values(1), new(fixture.LightId, 1), CancellationToken.None);
-        await fixture.SettleAsync(forwarder);
+        await Fixture.SettleAsync(forwarder);
         fixture.Relay.Published.Should().BeEmpty();
 
         fixture.ExposureEnabled = true;
         fixture.StateSignal.Raise();
         await fixture.WaitForExposureRefreshesAsync(forwarder, 2);
-        await fixture.SettleAsync(forwarder);
+        await Fixture.SettleAsync(forwarder);
         await fixture.Feed.PublishAsync(Snapshot(fixture.LightId, 1), Values(2), new(fixture.LightId, 2), CancellationToken.None);
 
         await fixture.Relay.OnePublish.Task.WaitAsync(Patience);
@@ -300,7 +300,7 @@ public sealed class MatterBridgeLiveStateForwarderTests
         fixture.Relay.Published.Should().ContainSingle();
 
         fixture.Serving = true;
-        await fixture.SettleAsync(forwarder);
+        await Fixture.SettleAsync(forwarder);
         fixture.FakeTime.Advance(TimeSpan.FromSeconds(2));
         await Spin.UntilAsync(() => fixture.PinReadCount >= 3, Patience);
         fixture.PinReadCount.Should().BeGreaterThanOrEqualTo(3, "the refresh is retried once a pin is available");
@@ -316,11 +316,11 @@ public sealed class MatterBridgeLiveStateForwarderTests
         await using var forwarder = fixture.Create();
         await forwarder.StartAsync(CancellationToken.None);
         await fixture.Logger.ExposureRefreshFailed.Task.WaitAsync(Patience);
-        await fixture.SettleAsync(forwarder);
+        await Fixture.SettleAsync(forwarder);
         fixture.PinFailuresRemaining = 0;
         fixture.FakeTime.Advance(TimeSpan.FromSeconds(2));
         await Spin.UntilAsync(() => fixture.PinReadCount >= 2 && fixture.VisibleReadCount >= 1, Patience);
-        await fixture.SettleAsync(forwarder);
+        await Fixture.SettleAsync(forwarder);
         fixture.PinReadCount.Should().Be(2);
         fixture.VisibleReadCount.Should().Be(1);
     }
@@ -383,7 +383,7 @@ public sealed class MatterBridgeLiveStateForwarderTests
         if (why == NotForwarded.Unexposed) fixture.ExposureEnabled = false;
         await using var forwarder = fixture.Create();
         await forwarder.StartAsync(CancellationToken.None);
-        await fixture.SettleAsync(forwarder);
+        await Fixture.SettleAsync(forwarder);
         if (why is not (NotForwarded.HeldHere or NotForwarded.NoHolder)) await fixture.WaitForExposureRefreshesAsync(forwarder, 1);
 
         var device = why == NotForwarded.NotASceneController ? fixture.LightId : fixture.ControllerId;
@@ -391,7 +391,7 @@ public sealed class MatterBridgeLiveStateForwarderTests
             ? Press(device, 1) with { Payload = new DeviceEventPayload(ButtonIndex: null) }
             : Press(device, 1);
         await fixture.EventFeed.PublishAsync(press, CancellationToken.None);
-        await fixture.SettlePressesAsync(forwarder);
+        await Fixture.SettlePressesAsync(forwarder);
 
         fixture.PressRelay.Snapshot().Should().BeEmpty();
     }
@@ -538,7 +538,7 @@ public sealed class MatterBridgeLiveStateForwarderTests
         for (var button = 1; button <= 3; button++)
             await fixture.EventFeed.PublishAsync(Press(fixture.ControllerId, button), CancellationToken.None);
         await fixture.WaitForHolderAsksAtLeastAsync(2);
-        await fixture.SettleAsync(forwarder);
+        await Fixture.SettleAsync(forwarder);
         fixture.HolderAsks.Should().Be(2, "three quick presses cost one early ask");
 
         await fixture.AdvancePassesAsync(forwarder, 1);
@@ -672,13 +672,13 @@ public sealed class MatterBridgeLiveStateForwarderTests
             return new MatterBridgeLiveStateForwarder(Feed, EventFeed, Relay, PressRelay, Identity, Press.Metrics, gate, host, linkClient, Generations, MatterGenerationRig.Scopes(), StateSignal, factory, resolver, Time, Logger);
         }
 
-        public async Task SettleAsync(MatterBridgeLiveStateForwarder forwarder)
+        public static async Task SettleAsync(MatterBridgeLiveStateForwarder forwarder)
         {
             var requested = forwarder.RequestPass();
             await Spin.UntilAsync(() => forwarder.ParkedPassRequest >= requested, Patience);
         }
 
-        public async Task SettlePressesAsync(MatterBridgeLiveStateForwarder forwarder)
+        public static async Task SettlePressesAsync(MatterBridgeLiveStateForwarder forwarder)
         {
             var requested = forwarder.RequestPressPass();
             await Spin.UntilAsync(() => forwarder.PressPassesHandled >= requested, Patience);

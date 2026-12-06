@@ -42,7 +42,7 @@ internal static class SampleSlicingHelper
         return result;
     }
 
-    private static IReadOnlyList<SamplePoint> SlicePower(IReadOnlyList<SamplePoint> samples, DateTimeOffset from, DateTimeOffset to)
+    private static List<SamplePoint> SlicePower(IReadOnlyList<SamplePoint> samples, DateTimeOffset from, DateTimeOffset to)
     {
         var first = FirstAtOrAfter(samples, from, 0);
         var end = FirstAtOrAfter(samples, to, first);

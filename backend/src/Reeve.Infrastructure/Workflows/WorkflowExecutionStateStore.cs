@@ -526,7 +526,7 @@ public sealed class WorkflowExecutionStateStore(
         }
 
         private static ArgumentException Refuse(string because) =>
-            new($"That page cursor was not issued by this store: {because}.", "request");
+            new($"That page cursor was not issued by this store: {because}.");
     }
 
     private static WorkflowExecutionStateStatus ToReeve(WorkflowRunStateStatus status) => status switch

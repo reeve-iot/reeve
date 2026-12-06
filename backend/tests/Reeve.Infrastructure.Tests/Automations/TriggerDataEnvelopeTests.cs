@@ -11,7 +11,7 @@ public sealed class TriggerDataEnvelopeTests
     private static readonly Guid TriggerId = Guid.Parse("11111111-2222-3333-4444-555555555555");
     private static readonly DateTimeOffset FiredAt = new(2026, 8, 24, 23, 14, 0, TimeSpan.Zero);
 
-    private static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement;
+    private static JsonElement Parse(string json) => JsonElement.Parse(json);
 
     [Fact]
     public void A_trigger_with_no_payload_still_stamps_triggerId_id_and_firedAt()
@@ -194,7 +194,7 @@ public sealed class TriggerDataEnvelopeTests
         {
             var json = "{\"password\":\"ELEMENT-SECRET\"}";
             for (var level = 0; level < depth; level++) json = "{\"level\":" + json + "}";
-            var element = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 256 }).RootElement.Clone();
+            var element = JsonElement.Parse(json, new JsonDocumentOptions { MaxDepth = 256 }).Clone();
 
             var result = WorkflowPayloadSanitizer.Sanitize(new Dictionary<string, object?> { ["nested"] = element }, 1024);
 

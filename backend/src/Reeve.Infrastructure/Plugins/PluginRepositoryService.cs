@@ -148,11 +148,25 @@ public sealed partial class PluginRepositoryService(
     private readonly IPluginInstallGate installGate = pluginInstallGate;
     private readonly TimeProvider time = timeProvider ?? TimeProvider.System;
     internal IPluginInstallGate InstallGate => installGate;
-    private static readonly Regex SlugRegex = new("^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$", RegexOptions.Compiled);
-    private static readonly Regex DllAssetNameRegex = new(@"^[A-Za-z0-9._-]+\.dll$", RegexOptions.Compiled);
-    private static readonly Regex ModuleAssetNameRegex = new(@"^[A-Za-z0-9._-]+\.wasm$", RegexOptions.Compiled);
-    private static readonly Regex WasmAssetNameRegex = new(@"^[A-Za-z0-9._-]+\.wasm$", RegexOptions.Compiled);
-    private static readonly Regex Sha256Regex = new("^[a-f0-9]{64}$", RegexOptions.Compiled);
+
+    [GeneratedRegex("^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")]
+    private static partial Regex SlugRegex { get; }
+
+
+    [GeneratedRegex(@"^[A-Za-z0-9._-]+\.dll$")]
+    private static partial Regex DllAssetNameRegex { get; }
+
+
+    [GeneratedRegex(@"^[A-Za-z0-9._-]+\.wasm$")]
+    private static partial Regex ModuleAssetNameRegex { get; }
+
+
+    [GeneratedRegex(@"^[A-Za-z0-9._-]+\.wasm$")]
+    private static partial Regex WasmAssetNameRegex { get; }
+
+
+    [GeneratedRegex("^[a-f0-9]{64}$")]
+    private static partial Regex Sha256Regex { get; }
 
     private static readonly HashSet<string> ReservedRouteSegments =
         new(StringComparer.OrdinalIgnoreCase) { "types", "instances", "repositories", "marketplace", "config-flow", "oauth", "diagnostics", Persistence.SeedData.SeedIds.SystemPluginTypeId };
@@ -277,7 +291,7 @@ public sealed partial class PluginRepositoryService(
         return contributor.DescribeRefusal(decision, facts, installedVersion, candidateVersion);
     }
 
-    private static IReadOnlyDictionary<string, Reeve.Workloads.Abstractions.Domain.WorkloadPrivilegeRequirements> ProfilesFromManifest(
+    private static Dictionary<string, Reeve.Workloads.Abstractions.Domain.WorkloadPrivilegeRequirements> ProfilesFromManifest(
         Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest manifest)
         => manifest.Workloads.ToDictionary(
             w => w.Id,
@@ -908,7 +922,7 @@ public sealed partial class PluginRepositoryService(
             Exists = byName.ContainsKey(name),
         };
 
-    private static IReadOnlyDictionary<string, string>? ResolvedNodeEligibilitySelector(
+    private static Dictionary<string, string>? ResolvedNodeEligibilitySelector(
         Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadManifest workload,
         IReadOnlyDictionary<string, string?> resolved)
     {
@@ -1503,7 +1517,7 @@ public sealed partial class PluginRepositoryService(
         return successfulWorkloads;
     }
 
-    private static Task SetParametersRetryingLostRaceAsync(
+    private static Task<bool> SetParametersRetryingLostRaceAsync(
         Reeve.Workloads.Abstractions.IWorkloadInstanceRepository workloadInstanceRepository,
         Reeve.Workloads.Abstractions.IWorkloadLifecycleService workloadLifecycle,
         Guid workloadInstanceId,
@@ -1827,7 +1841,7 @@ public sealed partial class PluginRepositoryService(
         capabilities.Ensure(CapabilitySwitches.CustomRepositories, caller, "Adding a plugin repository is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
 
-        if (request == null) throw new ArgumentNullException(nameof(request));
+        ArgumentNullException.ThrowIfNull(request);
 
         var provider = ParseProvider(request.Provider);
         if (provider == PluginRepositoryProvider.Oci)
@@ -2357,7 +2371,7 @@ public sealed partial class PluginRepositoryService(
         using var autoUpdateAudit = isAutoUpdate ? Reeve.Infrastructure.Auditing.AutoUpdateAuditScope.Enter() : null;
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
 
-        if (request == null) throw new ArgumentNullException(nameof(request));
+        ArgumentNullException.ThrowIfNull(request);
         if (string.IsNullOrWhiteSpace(request.Version))
             throw new ArgumentException("version is required.", nameof(request));
 
@@ -2843,7 +2857,7 @@ public sealed partial class PluginRepositoryService(
             };
         }
 
-        IReadOnlyList<WorkloadSecretBindingPolicy.WorkloadChange> workloadBindingChanges = [];
+        WorkloadSecretBindingPolicy.WorkloadChange[] workloadBindingChanges = [];
         IReadOnlyDictionary<string, WorkloadSecretBindingPolicy.EffectiveParameters> workloadCandidates =
             new Dictionary<string, WorkloadSecretBindingPolicy.EffectiveParameters>(StringComparer.Ordinal);
         if (manifest.Deployment is { } secretDeployment)
@@ -2869,7 +2883,7 @@ public sealed partial class PluginRepositoryService(
             workloadCandidates = WorkloadSecretBindingPolicy.BuildCandidates(
                 secretDeployment.Workloads, priorParameters, secretParameters, workloadParameterSecretCodec, ambiguousKeys);
             workloadBindingChanges = WorkloadSecretBindingPolicy.Changes(secretDeployment.Workloads, workloadCandidates).ToArray();
-            if (workloadBindingChanges.Count > 0)
+            if (workloadBindingChanges.Length > 0)
             {
                 if (isAutoUpdate)
                     throw new PluginInstallFailedException(
@@ -3572,7 +3586,7 @@ public sealed partial class PluginRepositoryService(
                 }
 
                 if (initiation.Outcome == Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationOutcome.Started
-                    && workloadBindingChanges.Count > 0)
+                    && workloadBindingChanges.Length > 0)
                     await AuditWorkloadBindingChangesAsync(actorUserId, updatedInstance.Id, workloadBindingChanges, cancellationToken);
 
                 await auditWriter.WriteAsync(
@@ -4018,7 +4032,7 @@ public sealed partial class PluginRepositoryService(
         capabilities.Ensure(CapabilitySwitches.CustomRepositories, caller, "Setting or clearing a repository signing key is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
 
-        if (request == null) throw new ArgumentNullException(nameof(request));
+        ArgumentNullException.ThrowIfNull(request);
 
         var repo = await db.PluginRepositories.FirstOrDefaultAsync(r => r.Id == repositoryId, cancellationToken)
             ?? throw new PluginInstallFailedException("repository_not_found", $"Plugin repository '{repositoryId}' was not found.");
@@ -4070,7 +4084,7 @@ public sealed partial class PluginRepositoryService(
 
         trustedKeysConfig.EnsureWritable();
 
-        if (request == null) throw new ArgumentNullException(nameof(request));
+        ArgumentNullException.ThrowIfNull(request);
 
         var validationErrors = PluginManifestSignatureValidator.ValidatePublicKey(request.PublicKeyEd25519);
         if (validationErrors.Count > 0)
@@ -4966,7 +4980,7 @@ public sealed partial class PluginRepositoryService(
 
         IReadOnlyList<Reeve.Application.Versioning.PluginBuildDeclaration>? Builds = null);
 
-    private static IReadOnlyList<string>? BuildEntries(ManifestDocument manifest) =>
+    private static List<string>? BuildEntries(ManifestDocument manifest) =>
         manifest.Builds?.Select(build => $"{build.TargetFramework}/{manifest.DllAssetName}").ToList();
 
     internal static string AnomalyDigest(ManifestDocument manifest, string layerDigest) =>

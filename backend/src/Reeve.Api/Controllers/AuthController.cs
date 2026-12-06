@@ -32,7 +32,7 @@ public sealed partial class AuthController(
     private readonly IOidcHandoffStore oidcHandoffStore = oidcHandoffStore;
     private readonly IDeploymentCapabilities deploymentCapabilities = deploymentCapabilities;
 
-    private IActionResult OidcDisabledInSafeMode()
+    private ObjectResult OidcDisabledInSafeMode()
     {
         return StatusCode(
             StatusCodes.Status503ServiceUnavailable,

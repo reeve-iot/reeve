@@ -454,7 +454,7 @@ public sealed class OidcBackchannelClient(
         return oidcConfiguration;
     }
 
-    private static IEnumerable<KeyValuePair<string, string>> BuildTokenRequest(OidcBackchannelRequest request)
+    private static List<KeyValuePair<string, string>> BuildTokenRequest(OidcBackchannelRequest request)
     {
         var values = new List<KeyValuePair<string, string>>
         {
@@ -473,7 +473,7 @@ public sealed class OidcBackchannelClient(
         return values;
     }
 
-    private static IEnumerable<KeyValuePair<string, string>> BuildRefreshRequest(OidcRefreshRequest request)
+    private static List<KeyValuePair<string, string>> BuildRefreshRequest(OidcRefreshRequest request)
     {
         var values = new List<KeyValuePair<string, string>>
         {

@@ -43,10 +43,10 @@ public sealed class ObservationSessionFactoryTests(RedisContainerFixture redis) 
         var state = SessionProtocol.CreateData(new DeviceStateMessage("dev", new Dictionary<string, object> { ["on"] = true }));
         const string vendorPayload = """{ "b" : [1, 2] }""";
         Applied(session, state, ReceivedAt).Should().Be(1);
-        Applied(session, new SessionEnvelope("m-vendor", SessionFrameType.Data, JsonDocument.Parse(vendorPayload).RootElement, "vendor"),
+        Applied(session, new SessionEnvelope("m-vendor", SessionFrameType.Data, JsonElement.Parse(vendorPayload), "vendor"),
             ReceivedAt.AddMilliseconds(1)).Should().Be(2);
         Applied(session, new SessionEnvelope("m-absent", SessionFrameType.Data, null, "vendor"), ReceivedAt).Should().Be(3);
-        Applied(session, new SessionEnvelope("m-null", SessionFrameType.Data, JsonDocument.Parse("null").RootElement, "vendor"),
+        Applied(session, new SessionEnvelope("m-null", SessionFrameType.Data, JsonElement.Parse("null"), "vendor"),
             ReceivedAt).Should().Be(4);
         await EventuallyAsync(async () => (await DataEntriesAsync()).Length == 4, "four observations appended");
 

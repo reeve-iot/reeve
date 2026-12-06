@@ -268,7 +268,7 @@ public sealed class DeploymentPermitEvaluatorTests
         var decision = Evaluate(prev, cand);
 
         decision.Outcome.Should().Be(DeploymentPermitOutcome.AutoApprove);
-        decision.InformationalNotes.Should().Contain(n => n.Contains("b"));
+        decision.InformationalNotes.Should().Contain(n => n.Contains('b'));
     }
 
     private static IReadOnlyDictionary<string, WorkloadPrivilegeRequirements> ProfilesOfWith(
@@ -425,7 +425,7 @@ public sealed class DeploymentPermitEvaluatorTests
         decision.Outcome.Should().Be(DeploymentPermitOutcome.AutoApprove,
             "mdns/ipv6 are informational, never a red-list approval trigger — no over-refusal");
         decision.ParkReasons.Should().NotContain(r => r.Kind == DeploymentParkReasonKind.WorkloadAdded);
-        decision.InformationalNotes.Should().Contain(n => n.Contains("b"));
+        decision.InformationalNotes.Should().Contain(n => n.Contains('b'));
     }
 
     [Fact]

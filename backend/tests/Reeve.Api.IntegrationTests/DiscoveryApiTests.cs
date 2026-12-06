@@ -83,7 +83,7 @@ public sealed class DiscoveryApiTests : IDisposable
         response.EnsureSuccessStatusCode();
         var candidates = await response.Content.ReadFromJsonAsync<IReadOnlyList<DiscoveryCandidateResponse>>();
         candidates.Should().HaveCount(1);
-        candidates.First().Type.Should().Be("mdns");
+        candidates[0].Type.Should().Be("mdns");
     }
 
     [Fact]
@@ -144,7 +144,7 @@ public sealed class DiscoveryApiTests : IDisposable
         response.EnsureSuccessStatusCode();
         var candidates = await response.Content.ReadFromJsonAsync<IReadOnlyList<DiscoveryCandidateResponse>>();
         candidates.Should().HaveCount(1);
-        candidates.First().DismissedAtUtc.Should().NotBeNull();
+        candidates[0].DismissedAtUtc.Should().NotBeNull();
     }
 
     [Fact]
@@ -280,7 +280,7 @@ public sealed class DiscoveryApiTests : IDisposable
         response.EnsureSuccessStatusCode();
         var candidates = await response.Content.ReadFromJsonAsync<IReadOnlyList<DiscoveryCandidateResponse>>();
         candidates.Should().HaveCount(1);
-        candidates.First().Id.Should().Be(validCandidate.Id);
+        candidates[0].Id.Should().Be(validCandidate.Id);
     }
 
     [Fact]
@@ -318,7 +318,7 @@ public sealed class DiscoveryApiTests : IDisposable
         var candidates = await response.Content.ReadFromJsonAsync<IReadOnlyList<DiscoveryCandidateResponse>>();
         candidates.Should().HaveCount(1);
 
-        var json = candidates.First().MetadataJson;
+        var json = candidates[0].MetadataJson;
         json.Should().Contain("host");
         json.Should().Contain("port");
         json.Should().NotContain("txt");
@@ -358,7 +358,7 @@ public sealed class DiscoveryApiTests : IDisposable
         response.EnsureSuccessStatusCode();
         var candidates = await response.Content.ReadFromJsonAsync<IReadOnlyList<DiscoveryCandidateResponse>>();
         candidates.Should().HaveCount(1);
-        candidates.First().FirstSeenUtc.Should().Be(firstSeenUtc);
-        candidates.First().LastSeenUtc.Should().BeAfter(firstSeenUtc);
+        candidates[0].FirstSeenUtc.Should().Be(firstSeenUtc);
+        candidates[0].LastSeenUtc.Should().BeAfter(firstSeenUtc);
     }
 }

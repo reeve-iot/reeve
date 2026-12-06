@@ -67,7 +67,7 @@ public sealed class CSharpScriptCompilerRetentionTests(ITestOutputHelper output)
             result.Success.Should().BeTrue("the probe's script must compile, or the count means nothing");
 
             var output = new Dictionary<string, object?>();
-            await compiler.ExecuteAsync(result, new CSharpScriptContext
+            await CSharpScriptCompiler.ExecuteAsync(result, new CSharpScriptContext
             {
                 Input = new Dictionary<string, object?> { ["n"] = i },
                 Output = output,

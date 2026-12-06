@@ -123,7 +123,7 @@ public sealed class RecordParameterValidationSchemaFilter : ISchemaFilter
         return decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out _) ? text : null;
     }
 
-    private static IEnumerable<ParameterInfo> PrimaryConstructorParameters(Type type)
+    private static ParameterInfo[] PrimaryConstructorParameters(Type type)
     {
         var constructors = type.GetConstructors(BindingFlags.Public | BindingFlags.Instance);
         if (constructors.Length == 0)

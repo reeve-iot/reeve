@@ -67,7 +67,7 @@ internal static class AdapterProtocolJson
 
     public static JsonSerializerOptions Options { get; } = CreateOptions();
 
-    public static JsonTypeInfo<T> Info<T>() => (JsonTypeInfo<T>)Options.GetTypeInfo(typeof(T));
+    public static JsonTypeInfo<T> Info<T>() => Options.GetTypeInfo<T>();
 
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = FallbackGuard)]
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = FallbackGuard)]

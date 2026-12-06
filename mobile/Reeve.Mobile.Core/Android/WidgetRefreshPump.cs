@@ -9,7 +9,7 @@ public sealed class WidgetRefreshTickEventArgs(DateTimeOffset tickedAtUtc) : Eve
 
 public sealed class WidgetRefreshPump
 {
-    private readonly IReadOnlyList<IWidgetUpdater> updaters;
+    private readonly IWidgetUpdater[] updaters;
     private readonly IMainThreadDispatcher? dispatcher;
     private readonly Action<string> log;
     private readonly TimeProvider timeProvider;
@@ -34,7 +34,7 @@ public sealed class WidgetRefreshPump
 
     public async Task OnTickAsync()
     {
-        if (updaters.Count == 0)
+        if (updaters.Length == 0)
         {
             log("WidgetRefreshPump: no IWidgetUpdater registered — tick refreshed nothing.");
         }

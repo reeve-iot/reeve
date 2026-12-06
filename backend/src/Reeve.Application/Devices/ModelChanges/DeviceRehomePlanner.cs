@@ -9,7 +9,7 @@ public static class DeviceRehomePlanner
     public static DeviceRehomePlan Plan(global::Reeve.Contracts.Devices.Canonical.DeviceType logicalType,
         global::Reeve.Contracts.Devices.Canonical.DeviceType reportedType, int sourceCount, bool hasReturnTarget)
     {
-        if (sourceCount < 1) throw new ArgumentOutOfRangeException(nameof(sourceCount));
+        ArgumentOutOfRangeException.ThrowIfLessThan(sourceCount, 1);
         if (reportedType == global::Reeve.Contracts.Devices.Canonical.DeviceType.Unknown || logicalType == reportedType)
             return new(DeviceRehomeAction.None, false);
         if (logicalType == global::Reeve.Contracts.Devices.Canonical.DeviceType.Unknown)

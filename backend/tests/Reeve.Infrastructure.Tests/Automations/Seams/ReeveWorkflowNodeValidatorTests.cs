@@ -89,7 +89,7 @@ public sealed class ReeveWorkflowNodeValidatorTests : IDisposable
         (await Validate(Guid.NewGuid(), "Boolean")).Should().BeEmpty();
     }
 
-    private static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement.Clone();
+    private static JsonElement Json(string json) => JsonElement.Parse(json);
 
     private static string TargetJson(Guid deviceId, string key) => $"{{\"deviceId\":\"{deviceId:D}\",\"key\":\"{key}\"}}";
 

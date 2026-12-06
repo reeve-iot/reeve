@@ -203,7 +203,7 @@ public sealed class HelperTypedTreeCacheTests : IAsyncLifetime
     {
         static HelperDeviceReading Reading(string raw, params string[] declared) =>
             new(declared, new Dictionary<string, Reeve.Contracts.Devices.Canonical.CanonicalCapabilityStateValue?>(),
-                System.Text.Json.JsonDocument.Parse(raw).RootElement);
+                JsonElement.Parse(raw));
 
         string Sign(params (string Name, HelperDeviceReading Reading)[] devices) =>
             HelperEvaluationContextBuilder.TypingSignature(devices.ToDictionary(d => d.Name, d => d.Reading, StringComparer.Ordinal));

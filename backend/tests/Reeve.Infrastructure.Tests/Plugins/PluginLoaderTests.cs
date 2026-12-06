@@ -25,7 +25,7 @@ public sealed class PluginLoaderTests
         _loader = new PluginLoader(_logger, _scopeFactory, DefaultOptions, DefaultOAuthOptions, TestTypeRegistry.Create(), hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(_scopeFactory));
     }
 
-    private (IServiceScopeFactory ScopeFactory, IAuditWriter AuditWriter) SetupAuditCapture()
+    private static (IServiceScopeFactory ScopeFactory, IAuditWriter AuditWriter) SetupAuditCapture()
     {
         var auditWriter = Substitute.For<IAuditWriter>();
         var services = new ServiceCollection()

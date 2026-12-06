@@ -84,7 +84,7 @@ public sealed class AdministrationService(
         var normalizedUserName = User.NormalizeUserName(request.UserName);
         if (await dbContext.Users.AnyAsync(entity => entity.NormalizedUserName == normalizedUserName, cancellationToken))
         {
-            throw new ArgumentException("A user with the same user name already exists.", nameof(request.UserName));
+            throw new ArgumentException("A user with the same user name already exists.", nameof(request));
         }
 
         if (!string.IsNullOrWhiteSpace(request.Email))
@@ -97,7 +97,7 @@ public sealed class AdministrationService(
         var roles = await dbContext.Roles.Where(entity => roleIds.Contains(entity.Id)).ToListAsync(cancellationToken);
         if (roles.Count != roleIds.Length)
         {
-            throw new ArgumentException("One or more roles do not exist.", nameof(request.RoleIds));
+            throw new ArgumentException("One or more roles do not exist.", nameof(request));
         }
 
         var requestedPermissionCodes = await dbContext.RolePermissions
@@ -240,7 +240,7 @@ public sealed class AdministrationService(
         var normalizedName = request.Name.Trim().ToUpperInvariant();
         if (await dbContext.Roles.AnyAsync(entity => entity.NormalizedName == normalizedName, cancellationToken))
         {
-            throw new ArgumentException("A role with the same name already exists.", nameof(request.Name));
+            throw new ArgumentException("A role with the same name already exists.", nameof(request));
         }
 
         var permissions = await LoadPermissionsAsync(request.PermissionCodes, cancellationToken);
@@ -595,7 +595,7 @@ public sealed class AdministrationService(
         var roles = await dbContext.Roles.Where(entity => roleIds.Contains(entity.Id)).ToListAsync(cancellationToken);
         if (roles.Count != roleIds.Length)
         {
-            throw new ArgumentException("One or more roles do not exist.", nameof(request.RoleIds));
+            throw new ArgumentException("One or more roles do not exist.", nameof(request));
         }
 
         var currentUserRoleIds = user.UserRoles.Select(ur => ur.RoleId).ToHashSet();

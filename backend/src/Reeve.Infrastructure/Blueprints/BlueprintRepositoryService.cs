@@ -411,9 +411,9 @@ internal sealed class BlueprintRepositoryService(
 
             if (!string.IsNullOrWhiteSpace(search))
             {
-                var searchLower = search.ToLowerInvariant();
-                if (!manifestEntry.Name.ToLowerInvariant().Contains(searchLower) &&
-                    !(manifestEntry.Description?.ToLowerInvariant().Contains(searchLower) ?? false))
+                var searchLower = search;
+                if (!manifestEntry.Name.Contains(searchLower, StringComparison.OrdinalIgnoreCase) &&
+                    !(manifestEntry.Description?.Contains(searchLower, StringComparison.OrdinalIgnoreCase) ?? false))
                     continue;
             }
 
@@ -992,7 +992,7 @@ internal sealed class BlueprintRepositoryService(
                 if (switchOff)
                     workflowIdsToDisable.Add(installation.WorkflowId);
 
-                var firstError = validationResult.Errors.FirstOrDefault();
+                var firstError = validationResult.Errors.Count > 0 ? validationResult.Errors[0] : default;
                 pendingAuditEntries.Add(
                     new AuditEntry(userId, "blueprint.installation.binding-error-detected",
                         "BlueprintInstallation", installation.Id,
@@ -1208,14 +1208,14 @@ internal sealed class BlueprintRepositoryService(
             bindings.Keys.Where(k => !declared.Contains(k)).ToList());
     }
 
-    private static IReadOnlyDictionary<string, object?> BuildBindingsDictionary(
+    private static Dictionary<string, object?> BuildBindingsDictionary(
         IReadOnlyDictionary<string, object?>? source)
     {
         if (source == null) return new Dictionary<string, object?>();
         return source.ToDictionary(kv => kv.Key, kv => kv.Value);
     }
 
-    private static IReadOnlyDictionary<string, object?> BuildBindingsDictionary(
+    private static Dictionary<string, object?> BuildBindingsDictionary(
         Dictionary<string, object?>? source)
     {
         if (source == null) return new Dictionary<string, object?>();
@@ -1517,7 +1517,7 @@ internal sealed class BlueprintRepositoryService(
     private static bool IsWithheldCredentialFailure(BlueprintRepository repo, Exception ex) =>
         CredentialWithheld(repo) && ex is not OperationCanceledException;
 
-    private static Exception MarkWithheld(BlueprintRepository repo, Exception ex)
+    private static Reeve.Application.Repositories.RepositoryCredentialWithheldException MarkWithheld(BlueprintRepository repo, Exception ex)
     {
         var withheld = ex as Reeve.Application.Repositories.RepositoryCredentialWithheldException
             ?? new Reeve.Application.Repositories.RepositoryCredentialWithheldException(repo.Url, ex);
