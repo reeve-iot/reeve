@@ -101,6 +101,8 @@ internal sealed class PooledPartsRig : IDisposable
 
     public ControllableReplicas Replicas { get; } = new();
 
+    public FixedPoolAssignments Assignments { get; } = new();
+
     public FakeTimeProvider Time { get; } = new();
 
     public PluginTypeActivationGate Gate { get; } = new();
@@ -145,12 +147,12 @@ internal sealed class PooledPartsRig : IDisposable
         IPluginAssemblyPaths paths, WorkflowBlockRegistry blocks, NativeBootLedger ledger, PluginRuntimeRecords records, Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots slots) =>
         new(
             paths, TestTypeRegistry.Create(), blocks, new TriggerPluginRegistry([], []), new AutomationTriggerReloader(), ledger, records,
-            new SafeModeState(false, null), InertTriggerServices.Create(), slots, new PluginTypeActivationGate(), NullLogger<PooledPartsRegistrar>.Instance, []);
+            new SafeModeState(false, null), InertTriggerServices.Create(), new FixedPoolAssignments(), slots, new PluginTypeActivationGate(), NullLogger<PooledPartsRegistrar>.Instance, []);
 
     public PooledPartsRegistrar Registrar(IReadOnlyList<PooledPartsOwner>? bootOwners = null, bool safeMode = false) =>
         new(
             Paths, TestTypeRegistry.Create(), Blocks, TriggerTypes, Reloader, Ledger, Records,
-            new SafeModeState(safeMode, safeMode ? "test" : null), InertTriggerServices.Create(), AlertSubscribers, Gate, Log, bootOwners ?? []);
+            new SafeModeState(safeMode, safeMode ? "test" : null), InertTriggerServices.Create(), Assignments, AlertSubscribers, Gate, Log, bootOwners ?? []);
 
     public PooledTypeRelease Release(IPooledScopes scopes, PooledPartsRegistrar registrar, ILogger<PooledTypeRelease> log) =>
         new(scopes, InertTypeVerification.Instance, registrar, TriggerTypes, Reloader, log);

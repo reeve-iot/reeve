@@ -751,6 +751,7 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<Reeve.Infrastructure.Plugins.Runtime.PluginRuntimeRecords>(),
                 sp.GetRequiredService<Reeve.Application.Bootstrap.ISafeModeState>(),
                 sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTriggerServices>(),
+                sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolAssignments>(),
                 sp.GetRequiredService<Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots>(),
                 sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginTypeActivationGate>(),
                 sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar>>(),
