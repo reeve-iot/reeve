@@ -19,23 +19,18 @@ public static class Program
             return 2;
         }
 
-        if (UsageForHelpRequest(args) is { } usage)
-        {
-            Console.WriteLine(usage);
-            return 0;
-        }
-
         try
         {
+            var rest = args[1..];
             return args[0] switch
             {
-                "watch" => await WatchCommand.RunAsync(args[1..], log, loggerFactory),
-                "test" => await TestCommand.RunAsync(args[1..], log),
-                "validate" => await ValidateCommand.RunAsync(args[1..], log, loggerFactory),
-                "deploy" => await DeployCommand.RunAsync(args[1..], log),
-                "pack" => await PackCommand.RunAsync(args[1..], log),
-                "declare" => await DeclareCommand.RunAsync(args[1..], log),
-                "observe" => await ObserveCommand.RunAsync(args[1..], log),
+                "watch" => Help(rest, UsageText) ?? await WatchCommand.RunAsync(rest, log, loggerFactory),
+                "test" => Help(rest, UsageText) ?? await TestCommand.RunAsync(rest, log),
+                "validate" => Help(rest, UsageText) ?? await ValidateCommand.RunAsync(rest, log, loggerFactory),
+                "deploy" => Help(rest, UsageText, hasVerb: true) ?? await DeployCommand.RunAsync(rest, log),
+                "pack" => Help(rest, PackCommand.Usage) ?? await PackCommand.RunAsync(rest, log),
+                "declare" => Help(rest, DeclareCommand.Usage) ?? await DeclareCommand.RunAsync(rest, log),
+                "observe" => Help(rest, ObserveCommand.Usage, hasVerb: true) ?? await ObserveCommand.RunAsync(rest, log),
                 "--help" or "-h" or "help" => PrintToolUsage(),
                 _ => UnknownCommand(args[0]),
             };
@@ -59,20 +54,12 @@ public static class Program
         return 0;
     }
 
-    private static string? UsageForHelpRequest(string[] args)
+    private static int? Help(string[] args, string usage, bool hasVerb = false)
     {
-        var tail = args[1..];
-        if (args[0] == "deploy" && tail is ["validate" or "render", ..]) tail = tail[1..];
-        else if (args[0] == "observe" && tail is ["replay", ..]) tail = tail[1..];
-        if (!CommandLineArgs.IsHelp(tail)) return null;
-        return args[0] switch
-        {
-            "declare" => DeclareCommand.Usage,
-            "pack" => PackCommand.Usage,
-            "observe" => ObserveCommand.Usage,
-            "watch" or "test" or "validate" or "deploy" => UsageText,
-            _ => null,
-        };
+        var tail = hasVerb && args is [var verb, ..] && !verb.StartsWith('-') ? args[1..] : args;
+        if (!CommandLineArgs.IsHelp(args) && !CommandLineArgs.IsHelp(tail)) return null;
+        Console.WriteLine(usage);
+        return 0;
     }
 
     private const string UsageText = @"reeve-plugindev — plugin author workflow helper.

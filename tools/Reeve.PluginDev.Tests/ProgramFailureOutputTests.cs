@@ -53,15 +53,22 @@ public sealed class ProgramFailureOutputTests : IDisposable
     [InlineData("deploy", "validate", "reeve-plugindev validate")]
     [InlineData("deploy", "render", "reeve-plugindev validate")]
     [InlineData("observe", "replay", "observe replay --plugin")]
-    [InlineData("observe", "--help", "observe replay --plugin")]
     public async Task Help_on_a_subcommand_prints_the_usage_and_succeeds(string command, string verb, string expected)
     {
-        var args = verb == "--help" ? new[] { command, verb } : new[] { command, verb, "--help" };
-
-        var (exitCode, output, error) = await RunAsync(args);
+        var (exitCode, output, error) = await RunAsync(command, verb, "--help");
 
         exitCode.Should().Be(0, error);
         output.Should().Contain(expected);
+        error.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Help_on_observe_prints_its_own_usage_and_succeeds()
+    {
+        var (exitCode, output, error) = await RunAsync("observe", "--help");
+
+        exitCode.Should().Be(0, error);
+        output.Should().Contain("observe replay --plugin").And.NotContain("reeve-plugindev validate");
         error.Should().BeEmpty();
     }
 
@@ -79,15 +86,15 @@ public sealed class ProgramFailureOutputTests : IDisposable
     }
 
     [Theory]
-    [InlineData("deploy", "validate", "-h")]
-    [InlineData("deploy", "render", "help")]
-    [InlineData("observe", "replay", "-h")]
-    public async Task The_help_aliases_work_after_a_subcommand(string command, string verb, string alias)
+    [InlineData("deploy", "validate", "-h", "reeve-plugindev validate")]
+    [InlineData("deploy", "render", "help", "reeve-plugindev validate")]
+    [InlineData("observe", "replay", "-h", "observe replay --plugin")]
+    public async Task The_help_aliases_work_after_a_subcommand(string command, string verb, string alias, string expected)
     {
         var (exitCode, output, error) = await RunAsync(command, verb, alias);
 
         exitCode.Should().Be(0, error);
-        output.Should().Contain("reeve-plugindev");
+        output.Should().Contain(expected);
     }
 
     [Theory]
