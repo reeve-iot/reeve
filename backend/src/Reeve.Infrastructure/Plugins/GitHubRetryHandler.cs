@@ -2,7 +2,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Reeve.Infrastructure.Plugins;
 
-public sealed class GitHubRetryHandler(ILogger<GitHubRetryHandler> logger) : DelegatingHandler
+public sealed partial class GitHubRetryHandler(ILogger<GitHubRetryHandler> logger) : DelegatingHandler
 {
     public TimeSpan MaxRetryAfter { get; init; } = TimeSpan.FromMinutes(2);
 
@@ -20,7 +20,7 @@ public sealed class GitHubRetryHandler(ILogger<GitHubRetryHandler> logger) : Del
             return response;
         }
 
-        logger.LogInformation("GitHub 429: backing off for {Delay} before single retry.", delay);
+        LogGitHubBackingOffBeforeSingle(logger, delay);
         response.Dispose();
         try { await Task.Delay(delay.Value, Time, cancellationToken); }
         catch (OperationCanceledException) { throw; }
@@ -58,4 +58,7 @@ public sealed class GitHubRetryHandler(ILogger<GitHubRetryHandler> logger) : Del
 
         return clone;
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "GitHub 429: backing off for {Delay} before single retry.")]
+    private static partial void LogGitHubBackingOffBeforeSingle(ILogger logger, TimeSpan? delay);
 }

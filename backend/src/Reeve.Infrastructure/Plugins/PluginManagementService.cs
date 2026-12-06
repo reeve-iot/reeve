@@ -34,7 +34,7 @@ using Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 namespace Reeve.Infrastructure.Plugins;
 
-public sealed class PluginManagementService(
+public sealed partial class PluginManagementService(
     ReeveDbContext dbContext,
     IDeviceModelGate modelGate,
     IDeviceModelJobSignal modelJobSignal,
@@ -1016,8 +1016,7 @@ public sealed class PluginManagementService(
             }
             catch (Exception exception) when (attempt < TeardownConfirmAttempts)
             {
-                logger.LogInformation(exception, "Workload teardown for plugin instance {InstanceId} not confirmed (attempt {Attempt}); retrying.",
-                    instanceId, attempt);
+                LogWorkloadTeardownPluginInstanceNot(logger, exception, instanceId, attempt);
             }
         }
     }
@@ -1815,4 +1814,7 @@ public sealed class PluginManagementService(
             throw new PluginConfigFieldInvalidException(invalid);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Workload teardown for plugin instance {InstanceId} not confirmed (attempt {Attempt}); retrying.")]
+    private static partial void LogWorkloadTeardownPluginInstanceNot(ILogger logger, Exception exception, Guid instanceId, int attempt);
 }

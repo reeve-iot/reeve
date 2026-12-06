@@ -9,7 +9,7 @@ using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Plugins;
 
-internal sealed class PluginHostServicesFactory : IPluginHostServicesFactory
+internal sealed partial class PluginHostServicesFactory : IPluginHostServicesFactory
 {
     private readonly IPluginGrantStore grantStore;
     private readonly IServiceScopeFactory scopeFactory;
@@ -99,9 +99,11 @@ internal sealed class PluginHostServicesFactory : IPluginHostServicesFactory
     {
         if (resolution.Hosts.Count > 0)
         {
-            context.Logger.LogInformation(
-                "Plugin instance {InstanceId} ({PluginTypeId}) may reach {ConfigHosts} through the addresses entered in its config.",
-                context.InstanceId, context.PluginTypeId, string.Join(", ", resolution.Hosts.Select(host => host.Display)));
+            if (context.Logger.IsEnabled(LogLevel.Information))
+            {
+                var configHosts = string.Join(", ", resolution.Hosts.Select(host => host.Display));
+                LogPluginInstanceMayReachThrough(context.Logger, context.InstanceId, context.PluginTypeId, configHosts);
+            }
         }
 
         var registry = context.IssueRegistry;
@@ -133,4 +135,7 @@ internal sealed class PluginHostServicesFactory : IPluginHostServicesFactory
                 PluginConfigHosts.InvalidIssueCode, context.InstanceId);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} ({PluginTypeId}) may reach {ConfigHosts} through the addresses entered in its config.")]
+    private static partial void LogPluginInstanceMayReachThrough(ILogger logger, Guid instanceId, string pluginTypeId, string configHosts);
 }

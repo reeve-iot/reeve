@@ -5,7 +5,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed class PooledTriggerSwap
+internal sealed partial class PooledTriggerSwap
 {
     private readonly IReadOnlyList<PooledTriggerFactory> factories;
     private readonly TriggerPluginRegistry registry;
@@ -46,9 +46,7 @@ internal sealed class PooledTriggerSwap
         var removed = 0;
         if (!commit(() => (registered, removed) = Write()))
         {
-            logger.LogInformation(
-                "Native hot-install: the trigger type swap of '{PluginTypeId}' {Version} was superseded by a newer install; its trigger types stay as they are.",
-                PluginTypeId, Version);
+            LogNativeHotInstallTriggerType(logger, PluginTypeId, Version);
             return false;
         }
 
@@ -92,4 +90,7 @@ internal sealed class PooledTriggerSwap
 
         return (registered, removed);
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Native hot-install: the trigger type swap of '{PluginTypeId}' {Version} was superseded by a newer install; its trigger types stay as they are.")]
+    private static partial void LogNativeHotInstallTriggerType(ILogger logger, string pluginTypeId, string? version);
 }

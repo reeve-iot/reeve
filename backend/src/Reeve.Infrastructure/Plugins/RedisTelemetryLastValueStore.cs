@@ -9,7 +9,7 @@ using StackExchange.Redis;
 
 namespace Reeve.Infrastructure.Plugins;
 
-internal sealed class RedisTelemetryLastValueStore(
+internal sealed partial class RedisTelemetryLastValueStore(
     Lazy<IConnectionMultiplexer> redis,
     ISystemClock clock,
     ILogger<RedisTelemetryLastValueStore> logger,
@@ -378,7 +378,7 @@ internal sealed class RedisTelemetryLastValueStore(
                 return true;
             }
 
-            logger.LogDebug("Telemetry last value for {Series} changed while advancing; retrying.", advance.Series);
+            LogTelemetryLastValueChangedWhile(logger, advance.Series);
         }
 
         return false;
@@ -475,4 +475,7 @@ internal sealed class RedisTelemetryLastValueStore(
         value = new TelemetryLastValue(rest, new DateTimeOffset(ticks, TimeSpan.Zero), refreshed);
         return true;
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Telemetry last value for {Series} changed while advancing; retrying.")]
+    private static partial void LogTelemetryLastValueChangedWhile(ILogger logger, TelemetrySeriesKey series);
 }

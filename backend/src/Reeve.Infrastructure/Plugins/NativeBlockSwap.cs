@@ -5,7 +5,7 @@ using ReeveWorkflow.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins;
 
-public sealed class NativeBlockSwap
+public sealed partial class NativeBlockSwap
 {
     private readonly IReadOnlyList<IWorkflowBlockFactory> _blocks;
     private readonly WorkflowBlockRegistry _registry;
@@ -84,9 +84,7 @@ public sealed class NativeBlockSwap
         OwnedBlocksReplaced? replaced = null;
         if (!commit(() => replaced = _registry.ReplaceOwnedBlocks(PluginTypeId, _blocks)))
         {
-            _logger.LogInformation(
-                "Native hot-install: the block swap of '{PluginTypeId}' {Version} was superseded by a newer install; its blocks stay as they are.",
-                PluginTypeId, Version);
+            LogNativeHotInstallBlockSwap(_logger, PluginTypeId, Version);
             return null;
         }
 
@@ -98,9 +96,10 @@ public sealed class NativeBlockSwap
     {
         if (!commit(() => _registry.ReplaceOwnedBlocks(PluginTypeId, [])))
         {
-            _logger.LogInformation(
-                "Native hot-install: the refusal of the blocks of '{PluginTypeId}' {Version} was superseded by a newer install; its blocks stay as they are.",
-                PluginTypeId, Version);
+            if (_logger.IsEnabled(LogLevel.Information))
+            {
+                LogNativeHotInstallRefusalBlocks(_logger, PluginTypeId, Version);
+            }
             return false;
         }
 
@@ -111,10 +110,21 @@ public sealed class NativeBlockSwap
     private BlockSwapOutcome Record(BlockSwapOutcome outcome)
     {
         _records.RecordBlocks(PluginTypeId, outcome);
-        _logger.Log(
-            outcome is { Swapped: true, Refused.Count: 0 } ? LogLevel.Information : LogLevel.Warning,
-            "Native hot-install: '{PluginTypeId}' {Version} on this replica: {BlocksOutcome}.",
-            PluginTypeId, Version, outcome.Describe());
+        var level = outcome is { Swapped: true, Refused.Count: 0 } ? LogLevel.Information : LogLevel.Warning;
+        if (_logger.IsEnabled(level))
+        {
+            _logger.Log(
+                level,
+                "Native hot-install: '{PluginTypeId}' {Version} on this replica: {BlocksOutcome}.",
+                PluginTypeId, Version, outcome.Describe());
+        }
+
         return outcome;
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Native hot-install: the block swap of '{PluginTypeId}' {Version} was superseded by a newer install; its blocks stay as they are.")]
+    private static partial void LogNativeHotInstallBlockSwap(ILogger logger, string pluginTypeId, string? version);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Native hot-install: the refusal of the blocks of '{PluginTypeId}' {Version} was superseded by a newer install; its blocks stay as they are.")]
+    private static partial void LogNativeHotInstallRefusalBlocks(ILogger logger, string pluginTypeId, string? version);
 }

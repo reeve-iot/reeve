@@ -5,7 +5,7 @@ using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Plugins.Wasm;
 
-internal static class WasmManifestGate
+internal static partial class WasmManifestGate
 {
     public static async Task<WasmGateResult> EvaluateAsync(
         InstalledPluginManifest manifest,
@@ -97,7 +97,7 @@ internal static class WasmManifestGate
                     repeatsOnBoot: SignatureDeclineRepeatsOnBoot(reason));
             }
 
-            logger.LogInformation("WASM module '{Module}' signature verified.", wasmPath);
+            LogWASMModuleSignatureVerified(logger, wasmPath);
         }
 
         IWasmModule module;
@@ -230,6 +230,9 @@ internal static class WasmManifestGate
 
         return true;
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "WASM module '{Module}' signature verified.")]
+    private static partial void LogWASMModuleSignatureVerified(ILogger logger, string module);
 }
 
 internal sealed record WasmGateResult(

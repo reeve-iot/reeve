@@ -11,7 +11,7 @@ using AppAuditEntry = Reeve.Application.Auditing.AuditEntry;
 
 namespace Reeve.Infrastructure.Plugins;
 
-public sealed class InstalledPluginFiles(
+public sealed partial class InstalledPluginFiles(
     ILogger<InstalledPluginFiles> logger,
     IServiceScopeFactory scopeFactory,
     IOptions<PluginsOptions> pluginsOptions,
@@ -47,7 +47,7 @@ public sealed class InstalledPluginFiles(
             }
             catch (Exception ex)
             {
-                logger.LogDebug(ex, "Failed to write the {Action} audit entry for {PluginTypeId}.", action, pluginTypeId);
+                LogFailedWriteAuditEntry(logger, ex, action, pluginTypeId);
             }
         });
 
@@ -397,7 +397,7 @@ public sealed class InstalledPluginFiles(
                 }
                 catch (Exception ex)
                 {
-                    logger.LogDebug(ex, "Failed to persist updated signature status for installation {InstallationId} (best-effort, non-fatal).", installationId);
+                    LogFailedPersistUpdatedSignatureStatus(logger, ex, installationId);
                 }
             });
         }
@@ -425,7 +425,7 @@ public sealed class InstalledPluginFiles(
                 }
                 catch (Exception ex)
                 {
-                    logger.LogDebug(ex, "Failed to write plugin.signature.rejected audit entry for {DllName} (best-effort, non-fatal).", dllName);
+                    LogFailedWritePluginSignatureRejected(logger, ex, dllName);
                 }
             });
 
@@ -434,7 +434,7 @@ public sealed class InstalledPluginFiles(
 
         if (result.Status == SignatureStatus.Verified)
         {
-            logger.LogInformation("DLL '{Assembly}' signature verified.", assemblyPath);
+            LogDLLSignatureVerified(logger, assemblyPath);
         }
 
         if (statusChanged)
@@ -463,11 +463,26 @@ public sealed class InstalledPluginFiles(
                 }
                 catch (Exception ex)
                 {
-                    logger.LogDebug(ex, "Failed to write {Action} audit entry for {DllName} (best-effort, non-fatal).", action, dllName);
+                    LogFailedWriteAuditEntryBest(logger, ex, action, dllName);
                 }
             });
         }
 
         return true;
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Failed to write the {Action} audit entry for {PluginTypeId}.")]
+    private static partial void LogFailedWriteAuditEntry(ILogger logger, Exception exception, string action, string pluginTypeId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Failed to persist updated signature status for installation {InstallationId} (best-effort, non-fatal).")]
+    private static partial void LogFailedPersistUpdatedSignatureStatus(ILogger logger, Exception exception, Guid installationId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Failed to write plugin.signature.rejected audit entry for {DllName} (best-effort, non-fatal).")]
+    private static partial void LogFailedWritePluginSignatureRejected(ILogger logger, Exception exception, string dllName);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "DLL '{Assembly}' signature verified.")]
+    private static partial void LogDLLSignatureVerified(ILogger logger, string assembly);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Failed to write {Action} audit entry for {DllName} (best-effort, non-fatal).")]
+    private static partial void LogFailedWriteAuditEntryBest(ILogger logger, Exception exception, string action, string dllName);
 }

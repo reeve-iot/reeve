@@ -8,7 +8,7 @@ using Reeve.Domain.Entities;
 
 namespace Reeve.Infrastructure.Plugins;
 
-internal sealed class AutoUpdateRolloutLedger(
+internal sealed partial class AutoUpdateRolloutLedger(
     IActivePluginUpdates updates,
     IAuditWriter audit,
     ILogger logger,
@@ -109,9 +109,7 @@ internal sealed class AutoUpdateRolloutLedger(
 
         if (!await ParkIfExhaustedAsync(sub, outcome.ToVersion, reason, outcome.FromVersion, outcome.Detail, cancellationToken))
         {
-            logger.LogInformation(
-                "Plugin auto-update: subscription {SubId} rollout of {Version} {Reason} (attempt {Attempt} of {Max}); it is tried again on a later pass.",
-                sub.Id, outcome.ToVersion, reason, sub.AutoUpdateAttempts, budget);
+            LogPluginAutoUpdateSubscriptionRollout(logger, sub.Id, outcome.ToVersion, reason, sub.AutoUpdateAttempts, budget);
         }
     }
 
@@ -186,9 +184,7 @@ internal sealed class AutoUpdateRolloutLedger(
         {
             sub.BeginAttempt(candidate, startedUtc);
             sub.RecordCheck(clock.UtcNow);
-            logger.LogInformation(
-                "Plugin auto-update: subscription {SubId} staged {Version} (attempt {Attempt} of {Max}).",
-                sub.Id, candidate, sub.AutoUpdateAttempts, budget);
+            LogPluginAutoUpdateSubscriptionStaged(logger, sub.Id, candidate, sub.AutoUpdateAttempts, budget);
             return;
         }
 
@@ -203,4 +199,10 @@ internal sealed class AutoUpdateRolloutLedger(
             new { sub.PluginTypeId, oldVersion = priorVersion, newVersion = candidate, success = true }),
             cancellationToken);
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin auto-update: subscription {SubId} rollout of {Version} {Reason} (attempt {Attempt} of {Max}); it is tried again on a later pass.")]
+    private static partial void LogPluginAutoUpdateSubscriptionRollout(ILogger logger, Guid subId, string version, string reason, int attempt, int max);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin auto-update: subscription {SubId} staged {Version} (attempt {Attempt} of {Max}).")]
+    private static partial void LogPluginAutoUpdateSubscriptionStaged(ILogger logger, Guid subId, string version, int attempt, int max);
 }

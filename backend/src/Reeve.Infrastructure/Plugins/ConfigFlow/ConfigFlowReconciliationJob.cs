@@ -9,7 +9,7 @@ using StackExchange.Redis;
 
 namespace Reeve.Infrastructure.Plugins.ConfigFlow;
 
-public sealed class ConfigFlowReconciliationJob(
+public sealed partial class ConfigFlowReconciliationJob(
     IConfigFlowStore store,
     IConnectionMultiplexer redis,
     IOptions<ConfigFlowOptions> options,
@@ -24,7 +24,7 @@ public sealed class ConfigFlowReconciliationJob(
 
     public async Task RunAsync(OwnedContext context, CancellationToken stop)
     {
-        logger.LogInformation("ConfigFlowReconciliationJob started. Interval: {Interval}s.", opts.ReconciliationIntervalSeconds);
+        LogConfigFlowReconciliationJobStartedIntervalS(logger, opts.ReconciliationIntervalSeconds);
         while (!stop.IsCancellationRequested)
         {
             try
@@ -59,8 +59,7 @@ public sealed class ConfigFlowReconciliationJob(
         var corrected = await ReconcileSlotsAsync(ct);
         if (corrected > 0 || expired > 0)
         {
-            logger.LogInformation(
-                "ConfigFlow reconciliation complete. Corrected {Corrected} slot(s); ended {Expired} expired flow(s).", corrected, expired);
+            LogConfigFlowReconciliationCompleteCorrectedSlot(logger, corrected, expired);
         }
         else
         {
@@ -108,7 +107,7 @@ public sealed class ConfigFlowReconciliationJob(
                         ? (object)new { flowId = target.FlowId, pluginTypeId = target.PluginTypeId, actionId = target.ActionId }
                         : new { flowId = target.FlowId }),
                 ct);
-            logger.LogInformation("ConfigFlow reconciliation: emitted the expired audit entry for flow {FlowId} user {UserId}.", target.FlowId, target.UserId);
+            LogConfigFlowReconciliationEmittedExpiredAudit(logger, target.FlowId, target.UserId);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -139,7 +138,7 @@ public sealed class ConfigFlowReconciliationJob(
             if (parts.Length >= 4 && Guid.TryParseExact(parts[2], "N", out var userId)) userIds.Add(userId);
         }
 
-        logger.LogDebug("ConfigFlow reconciliation: checking {Count} users.", userIds.Count);
+        LogConfigFlowReconciliationCheckingUsers(logger, userIds.Count);
 
         var corrected = 0;
         foreach (var userId in userIds)
@@ -177,4 +176,16 @@ public sealed class ConfigFlowReconciliationJob(
             return null;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "ConfigFlowReconciliationJob started. Interval: {Interval}s.")]
+    private static partial void LogConfigFlowReconciliationJobStartedIntervalS(ILogger logger, int interval);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "ConfigFlow reconciliation complete. Corrected {Corrected} slot(s); ended {Expired} expired flow(s).")]
+    private static partial void LogConfigFlowReconciliationCompleteCorrectedSlot(ILogger logger, int corrected, int expired);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "ConfigFlow reconciliation: emitted the expired audit entry for flow {FlowId} user {UserId}.")]
+    private static partial void LogConfigFlowReconciliationEmittedExpiredAudit(ILogger logger, string flowId, Guid userId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "ConfigFlow reconciliation: checking {Count} users.")]
+    private static partial void LogConfigFlowReconciliationCheckingUsers(ILogger logger, int count);
 }

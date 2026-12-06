@@ -5,7 +5,7 @@ using StoredGrant = (System.Collections.Generic.IReadOnlyCollection<string> Code
 
 namespace Reeve.Infrastructure.Plugins;
 
-internal sealed class PluginGrantReconciler(
+internal sealed partial class PluginGrantReconciler(
     IRunningPluginGrants instances,
     IArmedTriggerGrants armedTriggers,
     IAlertSubscriberGrants alertSubscribers,
@@ -70,9 +70,7 @@ internal sealed class PluginGrantReconciler(
                 armedTriggers.RequestRearm(armed);
                 reloaded++;
                 unsettled = true;
-                logger.LogInformation(
-                    "Re-arming WASM trigger {TriggerId} of '{PluginTypeId}' on its current permission grant.",
-                    armed.TriggerId, armed.Grant.PluginTypeId);
+                LogReArmingWASMTriggerCurrent(logger, armed.TriggerId, armed.Grant.PluginTypeId);
             }
 
             foreach (var alertSubscriber in alertSubscribers.SubscriberGrants())
@@ -91,18 +89,13 @@ internal sealed class PluginGrantReconciler(
                 {
                     case AlertSubscriberRebuild.Rebuilt:
                         reloaded++;
-                        logger.LogInformation(
-                            "Rebuilt plugin alert subscriber '{SubscriberType}' of '{PluginTypeId}' on its current permission grant.",
-                            alertSubscriber.SubscriberType, alertSubscriber.Grant.PluginTypeId);
+                        LogRebuiltPluginAlertSubscriberCurrent(logger, alertSubscriber.SubscriberType, alertSubscriber.Grant.PluginTypeId);
                         break;
                     case AlertSubscriberRebuild.AlreadyMoved:
                         break;
                     default:
                         unsettled = true;
-                        logger.LogDebug(
-                            "Plugin alert subscriber '{SubscriberType}' of '{PluginTypeId}' was withdrawn after a failed "
-                            + "rebuild; it receives no alerts until a later pass rebuilds it.",
-                            alertSubscriber.SubscriberType, alertSubscriber.Grant.PluginTypeId);
+                        LogPluginAlertSubscriberWithdrawnAfter(logger, alertSubscriber.SubscriberType, alertSubscriber.Grant.PluginTypeId);
                         break;
                 }
             }
@@ -167,9 +160,7 @@ internal sealed class PluginGrantReconciler(
             switch (answer.Result)
             {
                 case CallResult.Ok ok:
-                    logger.LogInformation(
-                        "Reloaded plugin instance {InstanceId} of '{PluginTypeId}' onto its current permission grant ({Version}).",
-                        running.InstanceId, running.Grant.PluginTypeId, ok.Version);
+                    LogReloadedPluginInstanceOntoCurrent(logger, running.InstanceId, running.Grant.PluginTypeId, ok.Version);
                     break;
                 case CallResult.NotApplicable:
                 case CallResult.Gone:
@@ -177,9 +168,7 @@ internal sealed class PluginGrantReconciler(
                     break;
                 case CallResult.Cancelled:
                 case CallResult.Refused { Kind: RefusalKind.Stopping }:
-                    logger.LogDebug(
-                        "Reload of plugin instance {InstanceId} of '{PluginTypeId}' for a permission change was cancelled.",
-                        running.InstanceId, running.Grant.PluginTypeId);
+                    LogReloadPluginInstancePermissionChange(logger, running.InstanceId, running.Grant.PluginTypeId);
                     break;
                 default:
                     WarnAboutFailedReload(running, answer.Result);
@@ -227,4 +216,19 @@ internal sealed class PluginGrantReconciler(
                 running.InstanceId, running.Grant.PluginTypeId, result);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Re-arming WASM trigger {TriggerId} of '{PluginTypeId}' on its current permission grant.")]
+    private static partial void LogReArmingWASMTriggerCurrent(ILogger logger, Guid triggerId, string pluginTypeId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Rebuilt plugin alert subscriber '{SubscriberType}' of '{PluginTypeId}' on its current permission grant.")]
+    private static partial void LogRebuiltPluginAlertSubscriberCurrent(ILogger logger, string subscriberType, string pluginTypeId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin alert subscriber '{SubscriberType}' of '{PluginTypeId}' was withdrawn after a failed rebuild; it receives no alerts until a later pass rebuilds it.")]
+    private static partial void LogPluginAlertSubscriberWithdrawnAfter(ILogger logger, string subscriberType, string pluginTypeId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Reloaded plugin instance {InstanceId} of '{PluginTypeId}' onto its current permission grant ({Version}).")]
+    private static partial void LogReloadedPluginInstanceOntoCurrent(ILogger logger, Guid instanceId, string pluginTypeId, string? version);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Reload of plugin instance {InstanceId} of '{PluginTypeId}' for a permission change was cancelled.")]
+    private static partial void LogReloadPluginInstancePermissionChange(ILogger logger, Guid instanceId, string pluginTypeId);
 }

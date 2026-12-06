@@ -11,7 +11,7 @@ public interface IPluginVersionPruner
     Task PruneAsync(Guid repositoryId, string pluginTypeId, string target, string? replaced, CancellationToken cancellationToken);
 }
 
-internal sealed class PluginVersionPruner(
+internal sealed partial class PluginVersionPruner(
     IServiceScopeFactory scopes,
     IPluginInstallationRecords records,
     IOptions<PluginsOptions> options,
@@ -71,9 +71,7 @@ internal sealed class PluginVersionPruner(
                 .ForTypeAsync(pluginTypeId, cancellationToken).ConfigureAwait(false);
             if (open is not null && !string.Equals(open.ToVersion.Trim(), target.Trim(), StringComparison.Ordinal))
             {
-                logger.LogInformation(
-                    "Plugin retention: '{PluginTypeId}' has an update to {Open} in flight; superseded versions of {Target} stay.",
-                    pluginTypeId, open.ToVersion, target);
+                LogPluginRetentionHasUpdateFlight(logger, pluginTypeId, open.ToVersion, target);
                 return;
             }
         }
@@ -86,11 +84,8 @@ internal sealed class PluginVersionPruner(
 
         var deleted = DeleteDirectories(
             superseded, directoriesInUse.Snapshot(),
-            onDeleted: directory => logger.LogInformation(
-                "Plugin retention: deleted superseded version directory '{Directory}' of '{PluginTypeId}' (kept {Target} and {Replaced}).",
-                directory, pluginTypeId, target, replaced),
-            onKept: (directory, why) => logger.LogInformation(
-                "Plugin retention: kept '{Directory}' of '{PluginTypeId}': {Why}.", directory, pluginTypeId, why));
+            onDeleted: directory => LogPluginRetentionDeletedSupersededDirectory(logger, directory, pluginTypeId, target, replaced),
+            onKept: (directory, why) => LogPluginRetentionKeptDirectory(logger, directory, pluginTypeId, why));
         if (deleted > 0)
         {
             manifestCache?.Invalidate();
@@ -177,4 +172,13 @@ internal sealed class PluginVersionPruner(
 
         return deleted;
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin retention: '{PluginTypeId}' has an update to {Open} in flight; superseded versions of {Target} stay.")]
+    private static partial void LogPluginRetentionHasUpdateFlight(ILogger logger, string pluginTypeId, string open, string target);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin retention: deleted superseded version directory '{Directory}' of '{PluginTypeId}' (kept {Target} and {Replaced}).")]
+    private static partial void LogPluginRetentionDeletedSupersededDirectory(ILogger logger, string directory, string pluginTypeId, string target, string replaced);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin retention: kept '{Directory}' of '{PluginTypeId}': {Why}.")]
+    private static partial void LogPluginRetentionKeptDirectory(ILogger logger, string directory, string pluginTypeId, string why);
 }

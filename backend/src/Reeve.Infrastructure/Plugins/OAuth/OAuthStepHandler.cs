@@ -14,7 +14,7 @@ using StackExchange.Redis;
 using Reeve.Application.Secrets;
 namespace Reeve.Infrastructure.Plugins.OAuth;
 
-public sealed class OAuthStepHandler(
+public sealed partial class OAuthStepHandler(
     IConnectionMultiplexer redis,
     IOptions<PluginOAuthOptions> options,
     IAuditWriter auditWriter,
@@ -136,9 +136,13 @@ public sealed class OAuthStepHandler(
                 pkce = definition.Pkce,
             }), cancellationToken);
 
-        logger.LogInformation(
-            "OAuth flow {FlowId} for plugin type {PluginTypeId}: built authorisation URL (PKCE={Pkce}, scopes={Scopes}).",
-            LogValue.Safe(binding.FlowId), LogValue.Safe(binding.PluginTypeId), definition.Pkce, string.Join(',', definition.Scopes));
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            var flowId = LogValue.Safe(binding.FlowId);
+            var pluginTypeId = LogValue.Safe(binding.PluginTypeId);
+            var scopes = string.Join(',', definition.Scopes);
+            LogOAuthFlowPluginTypeBuilt(logger, flowId, pluginTypeId, definition.Pkce, scopes);
+        }
 
         return url;
     }
@@ -241,6 +245,9 @@ public sealed class OAuthStepHandler(
         var db = redis.GetDatabase();
         return await db.KeyExistsAsync(BuildPendingTokensKey(flowId, stepId));
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "OAuth flow {FlowId} for plugin type {PluginTypeId}: built authorisation URL (PKCE={Pkce}, scopes={Scopes}).")]
+    private static partial void LogOAuthFlowPluginTypeBuilt(ILogger logger, string flowId, string pluginTypeId, bool pkce, string scopes);
 }
 
 public sealed class OAuthStateBindingInput

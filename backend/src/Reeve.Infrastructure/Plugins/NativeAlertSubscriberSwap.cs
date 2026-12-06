@@ -4,7 +4,7 @@ using Reeve.Infrastructure.Plugins.Runtime;
 
 namespace Reeve.Infrastructure.Plugins;
 
-public sealed class NativeAlertSubscriberSwap
+public sealed partial class NativeAlertSubscriberSwap
 {
     private readonly IReadOnlyList<PluginAlertSubscriberType> _types;
     private readonly IAlertSubscriberSlots _slots;
@@ -69,9 +69,7 @@ public sealed class NativeAlertSubscriberSwap
         switch (replacement.Result)
         {
             case AlertSubscriberReplacementResult.Superseded:
-                _logger.LogInformation(
-                    "Native hot-install: the alert subscriber swap of '{PluginTypeId}' {Version} was superseded by a newer install; its subscribers stay as they are.",
-                    PluginTypeId, Version);
+                LogNativeHotInstallAlertSubscriber(_logger, PluginTypeId, Version);
                 return null;
             case AlertSubscriberReplacementResult.Failed:
                 return Record(AlertSubscriberSwapOutcome.AfterRestart(Version, replacement.Reason ?? "they could not be built"));
@@ -89,10 +87,18 @@ public sealed class NativeAlertSubscriberSwap
     private AlertSubscriberSwapOutcome Record(AlertSubscriberSwapOutcome outcome)
     {
         _records.RecordAlertSubscribers(PluginTypeId, outcome);
-        _logger.Log(
-            outcome.Swapped ? LogLevel.Information : LogLevel.Warning,
-            "Native hot-install: '{PluginTypeId}' {Version} on this replica: {AlertSubscribersOutcome}.",
-            PluginTypeId, Version, outcome.Describe());
+        var level = outcome.Swapped ? LogLevel.Information : LogLevel.Warning;
+        if (_logger.IsEnabled(level))
+        {
+            _logger.Log(
+                level,
+                "Native hot-install: '{PluginTypeId}' {Version} on this replica: {AlertSubscribersOutcome}.",
+                PluginTypeId, Version, outcome.Describe());
+        }
+
         return outcome;
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Native hot-install: the alert subscriber swap of '{PluginTypeId}' {Version} was superseded by a newer install; its subscribers stay as they are.")]
+    private static partial void LogNativeHotInstallAlertSubscriber(ILogger logger, string pluginTypeId, string? version);
 }

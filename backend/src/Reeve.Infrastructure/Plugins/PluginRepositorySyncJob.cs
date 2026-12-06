@@ -8,7 +8,7 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Plugins;
 
-public sealed class PluginRepositorySyncJob(
+public sealed partial class PluginRepositorySyncJob(
     IServiceScopeFactory scopeFactory,
     IOptions<PluginsOptions> options,
     TimeProvider time,
@@ -71,7 +71,7 @@ public sealed class PluginRepositorySyncJob(
                 .ToListAsync(cancellationToken);
         }
 
-        logger.LogInformation("Plugin sync: scheduling {Count} enabled repositories.", repos.Count);
+        LogPluginSyncSchedulingEnabledRepositories(logger, repos.Count);
 
         foreach (var repoId in repos)
         {
@@ -92,4 +92,7 @@ public sealed class PluginRepositorySyncJob(
             }
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin sync: scheduling {Count} enabled repositories.")]
+    private static partial void LogPluginSyncSchedulingEnabledRepositories(ILogger logger, int count);
 }

@@ -3,7 +3,7 @@ using Reeve.Infrastructure.Security;
 
 namespace Reeve.Infrastructure.Plugins;
 
-internal sealed class PluginEgressGate(
+internal sealed partial class PluginEgressGate(
     PluginConnectPolicy connectPolicy,
     string pluginTypeId,
     Guid subjectId,
@@ -47,10 +47,18 @@ internal sealed class PluginEgressGate(
 
     public void Connected(string host, int port) => openAlerts.CallAllowed(_alertSubject, pluginInstanceId, host, port);
 
-    public void ConnectionClosed(string host, int port, TimeSpan duration, long bytesSent, long bytesReceived) =>
-        logger.LogInformation(
-            "Plugin connection {Host}:{Port} closed after {DurationMs}ms, {BytesSent} bytes sent, {BytesReceived} bytes received",
-            host.ToLowerInvariant(), port, (long)duration.TotalMilliseconds, bytesSent, bytesReceived);
+    public void ConnectionClosed(string host, int port, TimeSpan duration, long bytesSent, long bytesReceived)
+    {
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            var loggedHost = host.ToLowerInvariant();
+            var durationMs = (long)duration.TotalMilliseconds;
+            LogPluginConnectionClosedAfterMs(logger, loggedHost, port, durationMs, bytesSent, bytesReceived);
+        }
+    }
 
     private void Record(BlockedEgressSignal signal) => blockedEgress?.Record(signal);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin connection {Host}:{Port} closed after {DurationMs}ms, {BytesSent} bytes sent, {BytesReceived} bytes received")]
+    private static partial void LogPluginConnectionClosedAfterMs(ILogger logger, string host, int port, long durationMs, long bytesSent, long bytesReceived);
 }

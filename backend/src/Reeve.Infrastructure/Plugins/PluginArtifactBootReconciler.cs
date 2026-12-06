@@ -8,7 +8,7 @@ namespace Reeve.Infrastructure.Plugins;
 
 public readonly record struct PluginArtifactCoordinate(Guid RepositoryId, string PluginTypeId, string Version);
 
-public sealed class PluginArtifactBootReconciler(
+public sealed partial class PluginArtifactBootReconciler(
     IServiceScopeFactory scopeFactory,
     IPluginArtifactRePull rePull,
     ILogger<PluginArtifactBootReconciler> logger)
@@ -64,11 +64,7 @@ public sealed class PluginArtifactBootReconciler(
             }
             catch (PluginInstallFailedException ex) when (ex.Reason == PluginRepositoryService.InstalledDigestChangedReason)
             {
-                logger.LogInformation(
-                    "Plugin self-heal: plugin '{PluginTypeId}' (repository {RepositoryId}, version {Version}) is not pulled on this replica because its repository serves other bytes than the installation record names; the replica keeps only the files it already holds, if any; continuing boot.",
-                    coordinate.PluginTypeId,
-                    coordinate.RepositoryId,
-                    coordinate.Version);
+                LogPluginSelfHealPluginRepository(logger, coordinate.PluginTypeId, coordinate.RepositoryId, coordinate.Version);
             }
             catch (Exception ex) when (!(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
             {
@@ -86,4 +82,7 @@ public sealed class PluginArtifactBootReconciler(
 
     private static bool IsPermanentSourceLoss(string reason) =>
         reason is "repository_not_found" or "release_not_found";
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin self-heal: plugin '{PluginTypeId}' (repository {RepositoryId}, version {Version}) is not pulled on this replica because its repository serves other bytes than the installation record names; the replica keeps only the files it already holds, if any; continuing boot.")]
+    private static partial void LogPluginSelfHealPluginRepository(ILogger logger, string pluginTypeId, Guid repositoryId, string version);
 }

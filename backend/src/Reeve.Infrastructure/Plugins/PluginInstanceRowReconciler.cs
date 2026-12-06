@@ -83,7 +83,7 @@ internal static class PluginInstanceConfigRevision
             .ExecuteUpdateAsync(s => s.SetProperty(p => p.ConfigRevision, p => p.ConfigRevision + 1), ct);
 }
 
-internal sealed class PluginInstanceRowReconciler(
+internal sealed partial class PluginInstanceRowReconciler(
     IRunningPluginInstances instances,
     ILogger<PluginInstanceRowReconciler> logger) : IPluginInstanceRowReconciler
 {
@@ -162,9 +162,9 @@ internal sealed class PluginInstanceRowReconciler(
             var answer = await completion.ConfigureAwait(false);
             var result = answer.Result;
             if (result is CallResult.Stopped)
-                logger.LogInformation("Stopped plugin instance {InstanceId}: its row is disabled or gone.", instanceId);
+                LogStoppedPluginInstanceRowDisabled(logger, instanceId);
             else if (result is CallResult.Cancelled or CallResult.Refused { Kind: RefusalKind.Stopping })
-                logger.LogDebug("Stop of plugin instance {InstanceId} for a disabled or gone row was cancelled.", instanceId);
+                LogStopPluginInstanceDisabledOr(logger, instanceId);
             else if (result is CallResult.Failed or CallResult.FailedToStop)
                 logger.LogWarning(answer.Failure?.SourceException,
                     "Stopping plugin instance {InstanceId} for a disabled or gone row failed ({Result}).", instanceId, result);
@@ -180,7 +180,7 @@ internal sealed class PluginInstanceRowReconciler(
             switch (answer.Result)
             {
                 case CallResult.Ok:
-                    logger.LogInformation("Restarted plugin instance {InstanceId} on config revision {Revision}.", instanceId, revision);
+                    LogRestartedPluginInstanceConfigRevision(logger, instanceId, revision);
                     break;
                 case CallResult.NotApplicable:
                 case CallResult.Gone:
@@ -188,7 +188,7 @@ internal sealed class PluginInstanceRowReconciler(
                     break;
                 case CallResult.Cancelled:
                 case CallResult.Refused { Kind: RefusalKind.Stopping }:
-                    logger.LogDebug("Restart of plugin instance {InstanceId} for a config change was cancelled.", instanceId);
+                    LogRestartPluginInstanceConfigChange(logger, instanceId);
                     break;
                 default:
                     WarnAboutFailedRestart(instanceId, answer.Result);
@@ -203,4 +203,16 @@ internal sealed class PluginInstanceRowReconciler(
             "Restarting plugin instance {InstanceId} after a configuration change failed once it was stopped "
             + "({Result}); recovery restarts it.",
             instanceId, result);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Stopped plugin instance {InstanceId}: its row is disabled or gone.")]
+    private static partial void LogStoppedPluginInstanceRowDisabled(ILogger logger, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Stop of plugin instance {InstanceId} for a disabled or gone row was cancelled.")]
+    private static partial void LogStopPluginInstanceDisabledOr(ILogger logger, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Restarted plugin instance {InstanceId} on config revision {Revision}.")]
+    private static partial void LogRestartedPluginInstanceConfigRevision(ILogger logger, Guid instanceId, long revision);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Restart of plugin instance {InstanceId} for a config change was cancelled.")]
+    private static partial void LogRestartPluginInstanceConfigChange(ILogger logger, Guid instanceId);
 }

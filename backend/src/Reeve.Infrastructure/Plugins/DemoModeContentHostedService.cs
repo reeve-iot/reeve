@@ -11,7 +11,7 @@ using Reeve.Infrastructure.Persistence.SeedData.DemoContent;
 
 namespace Reeve.Infrastructure.Plugins;
 
-public sealed class DemoModeContentHostedService(
+public sealed partial class DemoModeContentHostedService(
     IServiceScopeFactory scopeFactory,
     IBootLockProvider bootLocks,
     IOptions<DemoModeOptions> demoModeOptions,
@@ -92,11 +92,17 @@ public sealed class DemoModeContentHostedService(
         var result = await seeder.SeedAsync(target, cancellationToken);
         if (result.Outcome == DemoSeedOutcome.Seeded)
         {
-            logger.LogInformation("Demo-mode content seeded ({DeviceCount} devices).", result.DeviceCount);
+            LogDemoModeContentSeededDevices(logger, result.DeviceCount);
             return true;
         }
 
-        logger.LogInformation("Demo-mode content seeding not ready yet ({Outcome}); will retry.", result.Outcome);
+        LogDemoModeContentSeedingNot(logger, result.Outcome);
         return false;
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Demo-mode content seeded ({DeviceCount} devices).")]
+    private static partial void LogDemoModeContentSeededDevices(ILogger logger, int deviceCount);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Demo-mode content seeding not ready yet ({Outcome}); will retry.")]
+    private static partial void LogDemoModeContentSeedingNot(ILogger logger, DemoSeedOutcome outcome);
 }

@@ -4,7 +4,7 @@ using Microsoft.Extensions.Options;
 
 namespace Reeve.Infrastructure.Plugins;
 
-public sealed class PluginAssemblyWatcher(
+public sealed partial class PluginAssemblyWatcher(
     IPluginInstanceManager pluginInstanceManager,
     IPluginAssemblyChangeStore changeStore,
     IOptions<PluginsOptions> options,
@@ -42,7 +42,7 @@ public sealed class PluginAssemblyWatcher(
     {
         var effectiveInterval = EffectiveIntervalSeconds;
 
-        logger.LogInformation("PluginAssemblyWatcher started. Check interval: {IntervalSeconds}s.", effectiveInterval);
+        LogPluginAssemblyWatcherStartedCheckIntervalS(logger, effectiveInterval);
 
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(effectiveInterval));
 
@@ -77,9 +77,7 @@ public sealed class PluginAssemblyWatcher(
                 if (!string.Equals(diskSha, loadedSha, StringComparison.OrdinalIgnoreCase))
                 {
                     changeStore.SetPendingSha(assemblyPath, diskSha);
-                    logger.LogInformation(
-                        "Assembly change detected for {AssemblyPath}: loaded={LoadedSha}, disk={DiskSha}.",
-                        assemblyPath, loadedSha, diskSha);
+                    LogAssemblyChangeDetectedLoadedDisk(logger, assemblyPath, loadedSha, diskSha);
                 }
                 else
                 {
@@ -140,4 +138,10 @@ public sealed class PluginAssemblyWatcher(
 
     internal static Task<string?> ComputeSha256Async(string assemblyPath, CancellationToken cancellationToken)
         => PluginAssemblyShaHasher.TryComputeAsync(assemblyPath, cancellationToken);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "PluginAssemblyWatcher started. Check interval: {IntervalSeconds}s.")]
+    private static partial void LogPluginAssemblyWatcherStartedCheckIntervalS(ILogger logger, int intervalSeconds);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Assembly change detected for {AssemblyPath}: loaded={LoadedSha}, disk={DiskSha}.")]
+    private static partial void LogAssemblyChangeDetectedLoadedDisk(ILogger logger, string assemblyPath, string loadedSha, string diskSha);
 }

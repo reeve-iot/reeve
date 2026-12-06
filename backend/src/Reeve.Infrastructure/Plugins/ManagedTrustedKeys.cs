@@ -35,7 +35,7 @@ public sealed class ManagedRevokedKeyOptions
     public string? Key { get; set; }
 }
 
-public static class ManagedTrustedKeys
+public static partial class ManagedTrustedKeys
 {
     public const int MaxSignerLength = 200;
 
@@ -142,9 +142,11 @@ public static class ManagedTrustedKeys
         var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger($"Reeve.Managed.{FeatureKeys.TrustedKeys}");
         return config =>
         {
-            logger.LogInformation(
-                "The managed trusted signing keys declare {TrustedCount} trusted and {RevokedCount} revoked keys (digest {Digest}).",
-                config.Trusted.Count, config.Revoked.Count, Digest(config));
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                var digest = Digest(config);
+                LogManagedTrustedSigningKeysDeclare(logger, config.Trusted.Count, config.Revoked.Count, digest);
+            }
         };
     };
 
@@ -174,6 +176,9 @@ public static class ManagedTrustedKeys
         if (text.Length > max) problems.Add($"{name} is longer than {max} characters");
         if (text.Any(char.IsControl)) problems.Add($"{name} contains control characters");
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The managed trusted signing keys declare {TrustedCount} trusted and {RevokedCount} revoked keys (digest {Digest}).")]
+    private static partial void LogManagedTrustedSigningKeysDeclare(ILogger logger, int trustedCount, int revokedCount, string digest);
 }
 
 public sealed class ManagedTrustedKeysSource(IFeatureConfig<TrustedKeysConfig> feature) : ITrustedKeysSource

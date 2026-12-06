@@ -8,7 +8,7 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Plugins;
 
-internal sealed class PluginHostedService(
+internal sealed partial class PluginHostedService(
     IPluginInstanceManager pluginInstanceManager,
     PluginRegistry pluginRegistry,
     Reeve.Infrastructure.Plugins.Wasm.WasmBootRegistrationActivator wasmBootActivator,
@@ -84,7 +84,7 @@ internal sealed class PluginHostedService(
         {
             var restored = await artifactBootReconciler.ReconcileAsync(stopping).ConfigureAwait(false);
             if (restored > 0)
-                logger.LogInformation("Plugin self-heal: restored {Count} installed custom-plugin artifact(s) to local storage on boot.", restored);
+                LogPluginSelfHealRestoredInstalled(logger, restored);
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)
         {
@@ -124,7 +124,7 @@ internal sealed class PluginHostedService(
 
             var enabledInstances = await instanceRows.LoadEnabledAsync(stopping).ConfigureAwait(false);
 
-            logger.LogInformation("Starting {Count} enabled plugin instances.", enabledInstances.Count);
+            LogStartingEnabledPluginInstances(logger, enabledInstances.Count);
 
             using var slots = new SemaphoreSlim(StartParallelism);
             await Task.WhenAll(enabledInstances.Select(instance => StartInSlotAsync(slots, instance.Id, instance.PluginTypeId, stopping)))
@@ -207,4 +207,10 @@ internal sealed class PluginHostedService(
         logger.LogInformation("Stopping all plugin instances.");
         await pluginInstanceManager.StopAllAsync(cancellationToken);
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin self-heal: restored {Count} installed custom-plugin artifact(s) to local storage on boot.")]
+    private static partial void LogPluginSelfHealRestoredInstalled(ILogger logger, int count);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Starting {Count} enabled plugin instances.")]
+    private static partial void LogStartingEnabledPluginInstances(ILogger logger, int count);
 }
