@@ -44,7 +44,7 @@ public sealed class PoolEgressGrantsTests
         using var registration = token.Register(() => cancelled.TrySetResult());
         try
         {
-            await cancelled.Task.WaitAsync(HangGuard);
+            await cancelled.Task.WaitAsync(HangGuard, TestContext.Current.CancellationToken);
             return true;
         }
         catch (TimeoutException)

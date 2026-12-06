@@ -274,7 +274,7 @@ public sealed class ExtismWasmRuntimeEvictionTests : IDisposable
         public Task SetAsync(string key, string value, TimeSpan? ttl, CancellationToken ct)
         {
             entered.Set();
-            release.Wait(TimeSpan.FromSeconds(60));
+            release.Wait(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
             _store[key] = value;
             return Task.CompletedTask;
         }

@@ -145,7 +145,7 @@ public sealed class ConfigFlowEndHookRunner(
             var winner = await Task.WhenAny(work, Task.Delay(HookBound, time, linked.Token));
             if (winner != work)
             {
-                linked.Cancel();
+                await linked.CancelAsync();
                 if (!outer.IsCancellationRequested && !lifetime.ApplicationStopping.IsCancellationRequested)
                 {
                     logger.LogWarning("The end-of-flow hook of flow {FlowId} ({Reason}) did not return within {TimeoutMs}ms; not waiting for it.",

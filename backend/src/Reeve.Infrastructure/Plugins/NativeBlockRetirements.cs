@@ -88,7 +88,7 @@ public sealed class NativeBlockRetirements
             _active[pluginTypeId] = retirement;
             PublishOwners();
             _records.RecordRetirement(pluginTypeId, retirement.Outcome(BlockRetirementOutcome.Waiting));
-            retirement.Settled = Task.Run(() => SettleAsync(retirement));
+            retirement.Settled = Task.Run(() => SettleAsync(retirement), CancellationToken.None);
         }
 
         _logger.LogInformation(

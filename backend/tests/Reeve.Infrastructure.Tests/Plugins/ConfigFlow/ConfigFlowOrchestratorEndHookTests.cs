@@ -350,7 +350,7 @@ public sealed partial class ConfigFlowOrchestratorTests
             OnEnded = async _ =>
             {
                 entered.TrySetResult();
-                await Task.Delay(Timeout.InfiniteTimeSpan);
+                await Task.Delay(Timeout.InfiniteTimeSpan, TestContext.Current.CancellationToken);
             },
         };
         var time = new FakeTimeProvider();

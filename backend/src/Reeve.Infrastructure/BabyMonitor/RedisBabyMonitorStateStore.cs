@@ -18,12 +18,12 @@ public sealed class RedisBabyMonitorStateStore(IConnectionMultiplexer redis, Tim
         if (lapsedSessionIds.Count > 0) _ = tx.HashDeleteAsync(BabyMonitorRedisKeys.SessionIndex(profileId), lapsedSessionIds.Select(x => (RedisValue)x.ToString("N")).ToArray());
         try
         {
-            if (!await tx.ExecuteAsync().WaitAsync(CommitTimeout, time)) throw new InvalidOperationException("The baby monitor state transaction was aborted.");
+            if (!await tx.ExecuteAsync().WaitAsync(CommitTimeout, time, CancellationToken.None)) throw new InvalidOperationException("The baby monitor state transaction was aborted.");
             return await set ? BabyMonitorCommitOutcome.Committed : BabyMonitorCommitOutcome.Lost;
         }
         catch (Exception ex) when (ex is TimeoutException or RedisConnectionException)
         {
-            return (string?)await db.StringGetAsync(key).WaitAsync(CommitTimeout, time) == json ? BabyMonitorCommitOutcome.Committed : BabyMonitorCommitOutcome.Lost;
+            return (string?)await db.StringGetAsync(key).WaitAsync(CommitTimeout, time, CancellationToken.None) == json ? BabyMonitorCommitOutcome.Committed : BabyMonitorCommitOutcome.Lost;
         }
     }
     public async Task<bool> TryDeleteIdleAsync(Guid profileId, string? expectedRaw, CancellationToken ct)

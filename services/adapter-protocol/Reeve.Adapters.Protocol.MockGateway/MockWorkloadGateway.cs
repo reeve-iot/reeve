@@ -45,7 +45,7 @@ public sealed class MockWorkloadGateway : IWorkloadClientTransportFactory, IAsyn
         var ordinal = Interlocked.Increment(ref nextOrdinal) - 1;
         var session = new MockGatewaySession(pipe.ServerEndpoint, options, Recorder, ordinal, clock);
         var cts = new CancellationTokenSource();
-        var serverTask = Task.Run(() => session.RunAsync(cts.Token));
+        var serverTask = Task.Run(() => session.RunAsync(cts.Token), CancellationToken.None);
 
         lock (gate)
         {
@@ -77,7 +77,11 @@ public sealed class MockWorkloadGateway : IWorkloadClientTransportFactory, IAsyn
         }
 
         pipe.Disconnect();
-        cts?.Cancel();
+        if (cts is not null)
+        {
+            await cts.CancelAsync().ConfigureAwait(false);
+        }
+
         if (serverTask is not null)
         {
             try
@@ -119,7 +123,11 @@ public sealed class MockWorkloadGateway : IWorkloadClientTransportFactory, IAsyn
             serverTask = currentServerTask;
         }
 
-        cts?.Cancel();
+        if (cts is not null)
+        {
+            await cts.CancelAsync().ConfigureAwait(false);
+        }
+
         if (serverTask is not null)
         {
             try

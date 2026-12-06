@@ -357,7 +357,7 @@ internal sealed partial class DefaultPoolSupervisor(
 
             try
             {
-                await process.Exited.WaitAsync(ExitWait, timeProvider).ConfigureAwait(false);
+                await process.Exited.WaitAsync(ExitWait, timeProvider, CancellationToken.None).ConfigureAwait(false);
             }
             catch (TimeoutException)
             {

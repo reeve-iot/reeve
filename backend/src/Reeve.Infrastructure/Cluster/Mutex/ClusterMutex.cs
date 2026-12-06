@@ -118,7 +118,7 @@ public sealed class ClusterMutex : IClusterMutex
     {
         FireLost("the holder disposed it", expected: true);
         deadline?.Dispose();
-        stop.Cancel();
+        await stop.CancelAsync().ConfigureAwait(false);
 
         await Task.WhenAll(renewal, phaseWatch).ConfigureAwait(false);
         try

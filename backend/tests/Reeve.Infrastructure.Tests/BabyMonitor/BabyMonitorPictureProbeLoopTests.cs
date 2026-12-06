@@ -170,7 +170,7 @@ public sealed class BabyMonitorPictureProbeLoopTests
         rig.Probe.Behaviour = (probed, _, _) =>
         {
             if (probed != route) return Task.FromResult<BabyMonitorVerdict?>(BabyMonitorVerdict.Failing);
-            entered.Set(); release.Wait();
+            entered.Set(); release.Wait(TestContext.Current.CancellationToken);
             return Task.FromResult<BabyMonitorVerdict?>(BabyMonitorVerdict.Ok);
         };
         var run = rig.Loop.BeginRun();

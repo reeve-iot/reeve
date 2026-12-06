@@ -132,7 +132,7 @@ internal sealed class LeaseRig : IAsyncDisposable
     }
 
     public async Task<LeaseAcquireResponse> AcquireAsync(PooledBinding binding, string resourceId = "bridge-1", CancellationToken cancellationToken = default) =>
-        await Leases.AcquireAsync(binding, resourceId, cancellationToken).WaitAsync(Guard);
+        await Leases.AcquireAsync(binding, resourceId, cancellationToken).WaitAsync(Guard, TestContext.Current.CancellationToken);
 
     public async ValueTask DisposeAsync()
     {

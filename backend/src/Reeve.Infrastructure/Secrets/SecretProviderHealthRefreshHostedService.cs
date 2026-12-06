@@ -49,7 +49,7 @@ public sealed class SecretProviderHealthRefreshHostedService(
             }
             catch (TimeoutException) when (!stoppingToken.IsCancellationRequested)
             {
-                linked.Cancel();
+                await linked.CancelAsync().ConfigureAwait(false);
                 _ = check.ContinueWith(task => _ = task.Exception, CancellationToken.None,
                     TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                 snapshot.Set(provider.Id, SecretProviderHealthStatuses.Degraded, "health check timed out", timeProvider.GetUtcNow());

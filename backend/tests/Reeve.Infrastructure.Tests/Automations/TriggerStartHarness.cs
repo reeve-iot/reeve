@@ -209,7 +209,7 @@ internal sealed class ParkedTriggerPlugin : ITriggerPlugin, ILosableTrigger
         cancellationToken.Register(() => TokenCancelled.TrySetResult());
         Context = context;
         Entered.TrySetResult();
-        SynchronousStartGate?.Wait();
+        SynchronousStartGate?.Wait(TestContext.Current.CancellationToken);
         await _completion.Task;
     }
     public void Finish() => _completion.TrySetResult();

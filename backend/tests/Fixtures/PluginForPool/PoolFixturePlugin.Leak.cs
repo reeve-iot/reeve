@@ -14,7 +14,7 @@ public sealed partial class PoolFixturePlugin
             return;
         }
 
-        _heldLease = await _host.TryGet<IPluginConnectionOwnership>()!.TryAcquireAsync(resource);
+        _heldLease = await _host.TryGet<IPluginConnectionOwnership>()!.TryAcquireAsync(resource, CancellationToken.None);
         Probe(_heldLease is null ? "lease-refused" : "lease-held");
     }
 
@@ -42,7 +42,7 @@ public sealed partial class PoolFixturePlugin
         _ = Task.Run(async () =>
         {
             WaitForFile(gate);
-            await LeakedCallAsync("acquire", async () => await ownership.TryAcquireAsync("leaked-resource"));
+            await LeakedCallAsync("acquire", async () => await ownership.TryAcquireAsync("leaked-resource", CancellationToken.None));
             await LeakedCallAsync("subscribe", () =>
             {
                 feed.Subscribe((_, _) => Task.CompletedTask);
@@ -50,7 +50,7 @@ public sealed partial class PoolFixturePlugin
             });
             await LeakedCallAsync("cache", async () => await cache.GetAsync("leaked-key", CancellationToken.None));
             Probe("leak-done");
-        });
+        }, CancellationToken.None);
     }
 
     private async Task LeakedCallAsync(string name, Func<Task> call)

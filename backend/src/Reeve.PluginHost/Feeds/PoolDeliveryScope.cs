@@ -22,7 +22,7 @@ internal sealed class PoolDeliveryScope
                 return;
             }
 
-            cancelling = PluginCalls.Observed(Task.Run(source.CancelAsync), failed);
+            cancelling = PluginCalls.Observed(Task.Run(source.CancelAsync, CancellationToken.None), failed);
         }
     }
 

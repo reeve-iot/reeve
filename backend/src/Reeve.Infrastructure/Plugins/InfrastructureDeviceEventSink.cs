@@ -218,11 +218,11 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
 
         _feedMirrorChannel = Channel.CreateBounded<QueuedFeedPublish>(
             new BoundedChannelOptions(FeedMirrorCapacity) { FullMode = BoundedChannelFullMode.Wait });
-        _feedMirrorTask = Task.Run(() => DrainFeedMirrorLoopAsync(_cts.Token));
+        _feedMirrorTask = Task.Run(() => DrainFeedMirrorLoopAsync(_cts.Token), CancellationToken.None);
         _realtimePushes = new RealtimePushQueue(
             RealtimePushCapacity, deviceIngest.SinkQueueByteBudget, _realtimeBudget, deviceIngest.RealtimeProcessQueueByteBudget,
             reason => RecordQueueDrop("realtime", reason), logger, instanceId);
-        _processingTask = Task.Run(() => ProcessUpdatesLoopAsync(_cts.Token));
+        _processingTask = Task.Run(() => ProcessUpdatesLoopAsync(_cts.Token), CancellationToken.None);
     }
 
     private static Reeve.PluginAbstractions.Alerts.ISystemAlertBus? ResolveAlertBus(IServiceScopeFactory serviceScopeFactory)

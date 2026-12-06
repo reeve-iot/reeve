@@ -71,11 +71,11 @@ public sealed class PoolFiringTrigger(IReadOnlyDictionary<string, string> config
         }
         else if (fire is not null && fire.StartsWith(GatePrefix, StringComparison.Ordinal))
         {
-            gated = Task.Run(() => FireAfterGateAsync(fire[GatePrefix.Length..], lifetime));
+            gated = Task.Run(() => FireAfterGateAsync(fire[GatePrefix.Length..], lifetime), CancellationToken.None);
         }
         else if (fire is not null && fire.StartsWith(GateAfterClosePrefix, StringComparison.Ordinal))
         {
-            _ = Task.Run(() => FireAfterGateAsync(fire[GateAfterClosePrefix.Length..], CancellationToken.None));
+            _ = Task.Run(() => FireAfterGateAsync(fire[GateAfterClosePrefix.Length..], CancellationToken.None), CancellationToken.None);
         }
     }
 
@@ -84,7 +84,7 @@ public sealed class PoolFiringTrigger(IReadOnlyDictionary<string, string> config
         Mark("stop");
         if (Setting("stop") is { } stop && stop.StartsWith(BlockPrefix, StringComparison.Ordinal))
         {
-            FixtureGates.WaitForFile(stop[BlockPrefix.Length..], FixtureGates.Bound);
+            FixtureGates.WaitForFile(stop[BlockPrefix.Length..], FixtureGates.Bound, CancellationToken.None);
         }
 
         if (Setting("fire-stop") == "true")

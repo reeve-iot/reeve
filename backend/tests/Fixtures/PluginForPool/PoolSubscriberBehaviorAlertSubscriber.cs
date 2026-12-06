@@ -25,7 +25,7 @@ public sealed class PoolSubscriberBehaviorAlertSubscriber(IPluginHostServices ho
                 await host.AuditSink.WriteAsync("subscriber.echo", "alert", metadata: Members(alert), cancellationToken: ct);
                 break;
             case AuditAfterReturn:
-                _ = Task.Run(() => AuditAfterGateAsync(alert.Message));
+                _ = Task.Run(() => AuditAfterGateAsync(alert.Message), CancellationToken.None);
                 break;
             case Log:
                 logger.LogInformation("typed-logger:{Text}", alert.Message);
