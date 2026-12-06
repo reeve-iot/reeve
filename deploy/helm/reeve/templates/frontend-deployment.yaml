@@ -53,7 +53,7 @@ spec:
               value: {{ printf "%s.%s.svc.%s:%v" (include "reeve.backend.serviceName" .) .Release.Namespace .Values.clusterDomain .Values.service.backend.port | quote }}
           ports:
             - name: http
-              containerPort: 80
+              containerPort: 8080
               protocol: TCP
           livenessProbe:
             httpGet:
@@ -80,8 +80,6 @@ spec:
               mountPath: /tmp
             - name: nginx-cache
               mountPath: /var/cache/nginx
-            - name: nginx-run
-              mountPath: /var/run
             {{- if .Values.assetlinks.extraFingerprints }}
             - name: assetlinks
               mountPath: /usr/share/nginx/html/.well-known/assetlinks.json
@@ -92,8 +90,6 @@ spec:
         - name: tmp
           emptyDir: {}
         - name: nginx-cache
-          emptyDir: {}
-        - name: nginx-run
           emptyDir: {}
         {{- if .Values.assetlinks.extraFingerprints }}
         - name: assetlinks
