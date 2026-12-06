@@ -711,9 +711,9 @@ jobs:
           dotnet test unit-tests.slnx --verbosity=minimal --collect "XPlat Code Coverage;Format=opencover"
       - if: ${{ env.SONAR_TOKEN != '' }}
         working-directory: frontend
-        run: npm ci
+        run: npm ci --ignore-scripts
       - if: ${{ env.SONAR_TOKEN != '' }}
         working-directory: frontend
-        run: npx vitest run --coverage
+        run: npm test -- --coverage
       - if: ${{ success() && env.SONAR_TOKEN != '' }}
         run: dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
