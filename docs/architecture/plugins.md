@@ -1633,8 +1633,10 @@ and the pooled parts registrar withdraws the type's workflow blocks, trigger typ
 problem as the reason. The withdrawal waits for the type's activation gate in the background, so the refused call, which
 can be a block execution or the open of a scope, never waits for a hot install that holds the gate, and it withdraws
 only while the owner that was refused, identified by its assembly path and version, is still the current owner of the
-type: a reinstall that registered another owner meanwhile keeps its parts. The registry keeps the type's factory, so a
-listing shows the type with its occurrence until it is reinstalled. The instances of the type fault with the refusal's
+type: a reinstall that registered another owner meanwhile keeps its parts. The registry keeps the type's factory, so the
+listing keeps showing the type with `isLoaded: true` and `loadError: null`; it does not show the refusal. The refusal is
+shown by the faulted instances' health and by the replica's registration occurrence, which stay until the type is
+reinstalled. The instances of the type fault with the refusal's
 text and the recovery retries them as it retries any start.
 
 A failure that does not judge the artifact keeps nothing: `pool_not_running` (a replica that was already lost when the
