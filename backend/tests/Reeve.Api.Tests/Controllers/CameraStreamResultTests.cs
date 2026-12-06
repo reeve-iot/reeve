@@ -93,13 +93,14 @@ public sealed class CameraStreamResultTests
     }
 
     [Theory]
-    [InlineData(CameraMediaKind.Image)]
-    [InlineData(CameraMediaKind.Video)]
-    public async Task The_response_is_a_sandboxed_document_that_runs_no_script(CameraMediaKind kind)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_response_is_a_sandboxed_document_that_runs_no_script(bool video)
     {
         var (context, _) = Context();
 
-        await new CameraStreamResult(Upstream(Jpeg([1])), kind).ExecuteResultAsync(context);
+        await new CameraStreamResult(Upstream(Jpeg([1])), video ? CameraMediaKind.Video : CameraMediaKind.Image)
+            .ExecuteResultAsync(context);
 
         var policy = context.HttpContext.Response.Headers.ContentSecurityPolicy.ToString();
         policy.Should().StartWith("sandbox").And.Contain("default-src 'none'")
