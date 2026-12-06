@@ -20,9 +20,9 @@ function hexToRgb(hex: string): { r: number; g: number; b: number } | null {
   const normalized = normalizeHex(hex)
   if (!normalized) return null
   return {
-    r: parseInt(normalized.slice(1, 3), 16),
-    g: parseInt(normalized.slice(3, 5), 16),
-    b: parseInt(normalized.slice(5, 7), 16),
+    r: Number.parseInt(normalized.slice(1, 3), 16),
+    g: Number.parseInt(normalized.slice(3, 5), 16),
+    b: Number.parseInt(normalized.slice(5, 7), 16),
   }
 }
 

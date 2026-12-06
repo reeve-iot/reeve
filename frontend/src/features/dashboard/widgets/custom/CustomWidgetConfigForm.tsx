@@ -304,7 +304,7 @@ const DurationField: React.FC<DurationFieldProps> = ({
   description,
   required
 }) => {
-  const totalSeconds = typeof value === 'string' ? parseInt(value, 10) || 0 : value || 0;
+  const totalSeconds = typeof value === 'string' ? Number.parseInt(value, 10) || 0 : value || 0;
 
   const h = Math.floor(totalSeconds / 3600);
   const m = Math.floor((totalSeconds % 3600) / 60);

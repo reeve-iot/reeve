@@ -233,7 +233,7 @@ export function useWorkflowDebugSession({
       await open()
     }
 
-    connect()
+    connect().catch((err) => console.error('WorkflowDebugHub: setup failed', err))
 
     return () => {
       isMounted = false
@@ -243,7 +243,7 @@ export function useWorkflowDebugSession({
       if (conn) {
         conn.invoke('LeaveDebugSession', sessionId).catch(() => {
         })
-        conn.stop()
+        conn.stop().catch((err) => console.error('WorkflowDebugHub: stop failed', err))
         connectionRef.current = null
       }
     }

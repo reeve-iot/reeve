@@ -7,7 +7,7 @@ export interface RgbChannels {
 export function hexToRgb(hex: string): RgbChannels | null {
   const match = /^#?([0-9a-fA-F]{6})$/.exec(hex)
   if (!match) return null
-  const int = parseInt(match[1], 16)
+  const int = Number.parseInt(match[1], 16)
   return { red: (int >> 16) & 0xff, green: (int >> 8) & 0xff, blue: int & 0xff }
 }
 

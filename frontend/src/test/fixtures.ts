@@ -580,10 +580,12 @@ export const loginOptionsFixture: LoginOptions = {
   oidcProviders: oidcProvidersFixture,
 }
 
+const DEFAULT_USER_FEATURES: CurrentUser['features'] = { matterBridge: true, managedFeatures: [] }
+
 export function buildUser(
   permissionCodes = [...rolesFixture[0].permissionCodes, 'dashboards.view'],
   roles = ['Administrator'],
-  features: CurrentUser['features'] = { matterBridge: true, managedFeatures: [] },
+  features: CurrentUser['features'] = DEFAULT_USER_FEATURES,
 ): CurrentUser {
   return {
     id: testIds.adminUser,

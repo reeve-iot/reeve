@@ -82,7 +82,7 @@ export const ResizeHandle: React.FC<ResizeHandleProps> = ({ direction, parentId,
         '&::after': {
           content: '""',
           width: direction === 'columns' ? '2px' : '20px',
-          height: direction === 'rows' ? '2px' : '2px',
+          height: direction === 'columns' ? '20px' : '2px',
           backgroundColor: 'divider',
           borderRadius: '1px'
         }

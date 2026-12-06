@@ -9,9 +9,9 @@ export function parseScheduleString(s: string): ScheduleSlot[] {
   return s.trim().split(' ').map((part) => {
     const [time, tempRaw] = part.split('/')
     const [hourStr, minuteStr] = time.split(':')
-    const hour = parseInt(hourStr, 10)
-    const minute = parseInt(minuteStr, 10)
-    const temperature = parseFloat(tempRaw)
+    const hour = Number.parseInt(hourStr, 10)
+    const minute = Number.parseInt(minuteStr, 10)
+    const temperature = Number.parseFloat(tempRaw)
     return { hour, minute, temperature }
   })
 }

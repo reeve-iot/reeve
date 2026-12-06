@@ -35,20 +35,25 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/.well-known/')) return
 
   if (request.mode === 'navigate') {
-    event.respondWith(navigate(request))
+    event.respondWith(navigate(event))
     return
   }
 
   if (url.pathname.startsWith('/assets/')) {
-    event.respondWith(cacheFirst(request))
+    event.respondWith(cacheFirst(event))
   }
 })
 
-async function navigate(request) {
+function storeBestEffort(cache, key, response) {
+  return cache.put(key, response).catch((err) => console.warn('Shell cache write failed:', err))
+}
+
+async function navigate(event) {
+  const { request } = event
   const cache = await caches.open(CACHE_NAME)
   try {
     const networkResponse = await fetch(request, { cache: 'no-cache' })
-    if (networkResponse.ok && !networkResponse.redirected) cache.put(SHELL_URL, networkResponse.clone())
+    if (networkResponse.ok && !networkResponse.redirected) event.waitUntil(storeBestEffort(cache, SHELL_URL, networkResponse.clone()))
     return networkResponse
   } catch {
     const shell = await cache.match(SHELL_URL)
@@ -57,14 +62,15 @@ async function navigate(request) {
   }
 }
 
-async function cacheFirst(request) {
+async function cacheFirst(event) {
+  const { request } = event
   const cache = await caches.open(CACHE_NAME)
   const cached = await cache.match(request)
   if (cached) return cached
 
   try {
     const networkResponse = await fetch(request)
-    if (networkResponse.ok) cache.put(request, networkResponse.clone())
+    if (networkResponse.ok) event.waitUntil(storeBestEffort(cache, request, networkResponse.clone()))
     return networkResponse
   } catch {
     return new Response('Offline', { status: 503, statusText: 'Service Unavailable' })

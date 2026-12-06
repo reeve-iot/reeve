@@ -29,7 +29,7 @@ const WHOLE_MINUTES = /^-?\d+$/
 
 function parseOffset(raw: unknown): number {
   if (typeof raw === 'number' && Number.isInteger(raw)) return raw
-  if (typeof raw === 'string' && WHOLE_MINUTES.test(raw.trim())) return parseInt(raw, 10)
+  if (typeof raw === 'string' && WHOLE_MINUTES.test(raw.trim())) return Number.parseInt(raw, 10)
   return 0
 }
 
@@ -99,7 +99,7 @@ export function SunTriggerForm({ configurationJson, onChange, disabled }: SunTri
           setOffsetText(nextValue)
 
           if (WHOLE_MINUTES.test(nextValue.trim())) {
-            const parsed = parseInt(nextValue, 10)
+            const parsed = Number.parseInt(nextValue, 10)
             setConfig((current) => ({
               ...current,
               offsetMinutes: parsed,

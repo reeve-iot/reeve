@@ -116,8 +116,8 @@ export function SirenDeviceControl({
 
   const handleDurationChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     if (!canChangeDuration) return
-    const parsed = parseInt(event.target.value, 10)
-    if (!isNaN(parsed) && parsed >= durationMin && parsed <= durationMax) {
+    const parsed = Number.parseInt(event.target.value, 10)
+    if (!Number.isNaN(parsed) && parsed >= durationMin && parsed <= durationMax) {
       canonicalCommandMutation.mutate([canonicalNumber(SirenCapabilityKeys.duration, parsed)])
     }
   }

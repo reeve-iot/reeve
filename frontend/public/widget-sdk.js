@@ -4,6 +4,7 @@
   const subscriptions = new Map();
 
   window.addEventListener('message', (event) => {
+    if (event.source !== window.parent) return;
     const { type, requestId, payload, error } = event.data;
 
     if (type === 'widget:config') {

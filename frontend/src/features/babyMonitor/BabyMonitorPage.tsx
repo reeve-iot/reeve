@@ -120,7 +120,7 @@ export function BabyMonitorPage() {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => apiClient.babyMonitor.delete(id),
     onSuccess: () => {
-      invalidate()
+      void invalidate()
       setDeleteTarget(null)
       setDeleteError(null)
     },

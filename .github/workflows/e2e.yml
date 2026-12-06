@@ -50,7 +50,7 @@ jobs:
       - name: Install oras
         run: |
           set -euo pipefail
-          curl -fsSLo "$RUNNER_TEMP/oras.tar.gz" "https://github.com/oras-project/oras/releases/download/v${ORAS_VERSION}/oras_${ORAS_VERSION}_linux_amd64.tar.gz"
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/oras.tar.gz" "https://github.com/oras-project/oras/releases/download/v${ORAS_VERSION}/oras_${ORAS_VERSION}_linux_amd64.tar.gz"
           echo "$ORAS_SHA256  $RUNNER_TEMP/oras.tar.gz" | sha256sum -c -
           sudo tar -xzf "$RUNNER_TEMP/oras.tar.gz" -C /usr/local/bin oras
           oras version
@@ -62,10 +62,10 @@ jobs:
         working-directory: frontend
         run: |
           npm ci
-          npx playwright install --with-deps --only-shell chromium
+          npm run e2e:install:ci
       - name: Run the suite
         working-directory: frontend
-        run: npx playwright test --reporter=list,junit,html,json
+        run: npm run e2e -- --reporter=list,junit,html,json
       - name: Collect logs
         if: always()
         run: |

@@ -80,7 +80,7 @@ export function PluginMarketplacePage() {
     for (const item of searchQuery.data?.items ?? []) {
       for (const cap of item.capabilities) seen.add(cap)
     }
-    return Array.from(seen).sort()
+    return Array.from(seen).sort((a, b) => a.localeCompare(b))
   }, [searchQuery.data])
 
   if (!canBrowse) {

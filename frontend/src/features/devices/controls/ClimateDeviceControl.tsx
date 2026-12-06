@@ -391,7 +391,7 @@ export function ClimateDeviceControl({
   const commitEditing = (field: string) => {
     if (!canControl) return
     const val = editValue
-    if (val !== null && !isNaN(val) && !inlineGuard.blocked) {
+    if (val !== null && !Number.isNaN(val) && !inlineGuard.blocked) {
       const key = NUMERIC_FIELD_KEYS[field]
       if (key) canonicalCommandMutation.mutate([canonicalNumber(key, val)])
     }

@@ -75,11 +75,11 @@ export function CronTriggerForm({ configurationJson, onChange, disabled }: CronT
       return '0 * * * *'
     } else if (mode === 'daily') {
       const [hour, minute] = time.split(':')
-      return `${parseInt(minute)} ${parseInt(hour)} * * *`
+      return `${Number.parseInt(minute)} ${Number.parseInt(hour)} * * *`
     } else if (mode === 'weekly') {
       const [hour, minute] = time.split(':')
       const daysStr = days.length > 0 ? days.join(',') : '*'
-      return `${parseInt(minute)} ${parseInt(hour)} * * ${daysStr}`
+      return `${Number.parseInt(minute)} ${Number.parseInt(hour)} * * ${daysStr}`
     }
     return '0 * * * *'
   }, [mode, time, days])
