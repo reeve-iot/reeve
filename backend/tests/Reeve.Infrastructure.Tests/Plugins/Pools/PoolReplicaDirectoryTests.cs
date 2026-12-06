@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -10,6 +11,7 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 public sealed class PoolReplicaDirectoryTests
 {
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan LockedGuard = TimeSpan.FromSeconds(5);
 
     private readonly PoolReplicaDirectory directory = new(NullLogger<PoolReplicaDirectory>.Instance);
 
@@ -151,12 +153,13 @@ public sealed class PoolReplicaDirectoryTests
     public void The_callback_runs_outside_the_lock()
     {
         var replica = NewReplica("alpha");
-        PoolReplica? seen = replica;
-        using var publication = directory.Publish(replica, CancellationToken.None, _ => seen = directory.TryGetLocal("alpha"));
+        var answeredFromAnotherThread = false;
+        using var publication = directory.Publish(replica, CancellationToken.None, _ =>
+            answeredFromAnotherThread = Task.Run(() => directory.TryGetLocal("alpha")).Wait(LockedGuard));
 
         directory.Abandon(replica.ReplicaId, "reason");
 
-        seen.Should().BeNull("the replica is already unpublished when the callback asks");
+        answeredFromAnotherThread.Should().BeTrue("another thread can use the directory while the callback runs");
     }
 
     [Fact]
@@ -189,26 +192,39 @@ public sealed class PoolReplicaDirectoryTests
     }
 
     [Fact]
-    public void A_throwing_observer_does_not_keep_the_next_from_being_called()
+    public void A_throwing_observer_does_not_keep_the_next_from_being_called_and_is_logged()
     {
+        var recording = new RecordingLoggerProvider();
+        var logged = NewDirectory(recording);
         var seen = new List<PoolReplica>();
         var replica = NewReplica("alpha");
-        using var throwing = directory.Observe(_ => throw new InvalidOperationException("observer failed"));
-        using var next = directory.Observe(seen.Add);
+        using var throwing = logged.Observe(_ => throw new InvalidOperationException("observer failed"));
+        using var next = logged.Observe(seen.Add);
 
-        using var publication = directory.Publish(replica, CancellationToken.None, _ => { });
+        using var publication = logged.Publish(replica, CancellationToken.None, _ => { });
 
         seen.Should().Equal(replica);
+        recording.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Error && entry.Message.Contains("alpha"));
     }
 
     [Fact]
-    public void A_throwing_observer_does_not_stop_the_observers_called_at_registration()
+    public void A_throwing_observer_is_still_called_for_each_replica_published_at_registration_and_each_failure_is_logged()
     {
-        using var publication = directory.Publish(NewReplica("alpha"), CancellationToken.None, _ => { });
+        var recording = new RecordingLoggerProvider();
+        var logged = NewDirectory(recording);
+        using var first = logged.Publish(NewReplica("alpha"), CancellationToken.None, _ => { });
+        using var second = logged.Publish(NewReplica("beta"), CancellationToken.None, _ => { });
+        var called = new List<string>();
 
-        var register = () => directory.Observe(_ => throw new InvalidOperationException("observer failed")).Dispose();
+        var register = () => logged.Observe(replica =>
+        {
+            called.Add(replica.PoolId);
+            throw new InvalidOperationException("observer failed");
+        }).Dispose();
 
         register.Should().NotThrow();
+        called.Should().BeEquivalentTo(["alpha", "beta"]);
+        recording.Entries.Where(entry => entry.Level == LogLevel.Error).Should().HaveCount(2);
     }
 
     [Fact]
@@ -267,27 +283,35 @@ public sealed class PoolReplicaDirectoryTests
     }
 
     [Fact]
-    public async Task Abandon_against_the_disposal_of_the_publication_runs_the_callback_at_most_once()
+    public async Task Two_abandons_against_the_disposal_of_the_publication_never_run_the_callback_after_the_disposal_returned()
     {
-        var calls = 0;
-        var replica = NewReplica("alpha");
-        var publication = directory.Publish(replica, CancellationToken.None, _ => Interlocked.Increment(ref calls));
-        using var start = new Barrier(2);
-
-        var abandoning = Task.Run(() =>
+        const int Rounds = 200;
+        for (var round = 0; round < Rounds; round++)
         {
-            start.SignalAndWait(HangGuard);
-            directory.Abandon(replica.ReplicaId, "reason");
-        });
-        var disposing = Task.Run(() =>
-        {
-            start.SignalAndWait(HangGuard);
-            publication.Dispose();
-        });
+            var calls = 0;
+            var countWhenDisposed = -1;
+            var racing = new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance);
+            var replica = NewReplica("alpha");
+            var publication = racing.Publish(replica, CancellationToken.None, _ => Interlocked.Increment(ref calls));
+            using var start = new Barrier(3);
 
-        await Task.WhenAll(abandoning, disposing).WaitAsync(HangGuard);
-        Volatile.Read(ref calls).Should().BeLessThanOrEqualTo(1);
-        directory.TryGetLocal("alpha").Should().BeNull();
+            var abandoning = Enumerable.Range(0, 2).Select(_ => Task.Run(() =>
+            {
+                start.SignalAndWait(HangGuard);
+                racing.Abandon(replica.ReplicaId, "reason");
+            })).ToArray();
+            var disposing = Task.Run(() =>
+            {
+                start.SignalAndWait(HangGuard);
+                publication.Dispose();
+                Volatile.Write(ref countWhenDisposed, Volatile.Read(ref calls));
+            });
+
+            await Task.WhenAll([.. abandoning, disposing]).WaitAsync(HangGuard);
+            Volatile.Read(ref calls).Should().BeLessThanOrEqualTo(1);
+            Volatile.Read(ref calls).Should().Be(Volatile.Read(ref countWhenDisposed), "the callback does not run after the disposal returned");
+            racing.TryGetLocal("alpha").Should().BeNull();
+        }
     }
 
     [Fact]
@@ -325,6 +349,9 @@ public sealed class PoolReplicaDirectoryTests
             seen.Should().Equal(replica);
         }
     }
+
+    private static PoolReplicaDirectory NewDirectory(RecordingLoggerProvider recording) =>
+        new(LoggerFactory.Create(builder => builder.AddProvider(recording)).CreateLogger<PoolReplicaDirectory>());
 
     private static PoolReplica NewReplica(string poolId) =>
         new(poolId, PoolReplicaId.New(), Environment.ProcessId, Substitute.For<IPoolCaller>(), CancellationToken.None);

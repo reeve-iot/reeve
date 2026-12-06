@@ -51,13 +51,14 @@ internal sealed class ScopeRig : IAsyncDisposable
         Handles = new PooledHandles(new FakeTimeProvider(), NullLogger<PooledHandles>.Instance);
         Bindings = new PooledBindings([parts.Grants, Cleanup, Handles], NullLogger<PooledBindings>.Instance);
         loggers = LoggerFactory.Create(builder => builder.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
-        replicas = new ObservedReplicas(() => Supervisor.Replicas, target => CallFault?.Invoke(target));
+        SupervisorRig? supervisor = null;
+        replicas = new ObservedReplicas(() => supervisor!.Replicas, target => CallFault?.Invoke(target));
         var calls = new PoolCalls(() => replicas);
         var leases = new PooledLeases(calls, Options.Create(new ClusterMutexOptions()), new FakeTimeProvider(), NullLogger<PooledLeases>.Instance, Lifetime);
         var hostEndpoints = new HostEndpoints(Bindings, NullLogger<HostEndpoints>.Instance);
         ReplicaWaits = new CountingReplicas(replicas);
         Arms = new PooledTriggerArms(() => ReplicaWaits, Reloader, Lifetime, NullLogger<PooledTriggerArms>.Instance);
-        Supervisor = new SupervisorRig(
+        supervisor = Supervisor = new SupervisorRig(
             options => options.HeartbeatSeconds = SessionHeartbeatSeconds,
             new LeaseHostEndpoints(hostEndpoints, leases),
             new DataHostEndpoints(hostEndpoints, Bindings),

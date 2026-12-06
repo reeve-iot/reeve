@@ -77,21 +77,38 @@ internal sealed partial class PoolReplicaDirectory(ILogger<PoolReplicaDirectory>
 
     public void Abandon(PoolReplicaId replicaId, string reason)
     {
-        Action<string>? callback = null;
+        PoolPublication? target = null;
         lock (gate)
         {
             foreach (var state in pools.Values)
             {
-                if (Live(state) is { } publication && publication.Replica.ReplicaId == replicaId && publication.TakeAbandoned() is { } taken)
+                if (Live(state) is { } publication && publication.Replica.ReplicaId == replicaId)
                 {
-                    state.Current = null;
-                    callback = taken;
+                    target = publication;
                     break;
                 }
             }
         }
 
-        callback?.Invoke(reason);
+        if (target is null)
+        {
+            return;
+        }
+
+        lock (target.Exclusion)
+        {
+            Action<string>? callback;
+            lock (gate)
+            {
+                callback = target.TakeAbandoned();
+                if (callback is not null && pools.TryGetValue(target.Replica.PoolId, out var state) && ReferenceEquals(state.Current, target))
+                {
+                    state.Current = null;
+                }
+            }
+
+            callback?.Invoke(reason);
+        }
     }
 
     public PoolPublication Publish(PoolReplica replica, CancellationToken sessionEnded, Action<string> abandoned)
@@ -235,6 +252,8 @@ internal sealed class PoolPublication : IDisposable
         this.abandoned = abandoned;
     }
 
+    internal Lock Exclusion { get; } = new();
+
     internal PoolReplica Replica { get; }
 
     internal CancellationToken SessionEnded { get; }
@@ -246,5 +265,11 @@ internal sealed class PoolPublication : IDisposable
         return taken;
     }
 
-    public void Dispose() => directory.Unpublish(this);
+    public void Dispose()
+    {
+        lock (Exclusion)
+        {
+            directory.Unpublish(this);
+        }
+    }
 }
