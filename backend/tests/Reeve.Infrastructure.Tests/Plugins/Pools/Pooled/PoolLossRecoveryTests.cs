@@ -168,7 +168,7 @@ public sealed class PoolLossRecoveryTests : IAsyncDisposable
 
         await replicas.LoseAsync(second);
         await restartCount.Task.WaitAsync(HangGuard);
-        await recovery.StopAsync(CancellationToken.None);
+        await recovery.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
 
         RestartedIds().Should().BeEquivalentTo(secondBound);
         RestartedIds().Should().NotIntersectWith(firstBound);
@@ -216,7 +216,7 @@ public sealed class PoolLossRecoveryTests : IAsyncDisposable
         await replicas.LoseAsync(second);
         release.SetResult();
         await restartCount.Task.WaitAsync(HangGuard);
-        await recovery.StopAsync(CancellationToken.None);
+        await recovery.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
 
         RestartedIds().Should().BeEquivalentTo(firstBound.Concat(secondBound));
     }
@@ -232,7 +232,7 @@ public sealed class PoolLossRecoveryTests : IAsyncDisposable
 
         await replicas.LoseAsync(replica);
         await restartCount.Task.WaitAsync(HangGuard);
-        await recovery.StopAsync(CancellationToken.None);
+        await recovery.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
 
         RestartedIds().Should().BeEquivalentTo(bound);
     }

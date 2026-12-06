@@ -389,13 +389,6 @@ public sealed class PooledEgressStartTests
         }
     }
 
-    private sealed class NoObservation : IDisposable
-    {
-        public void Dispose()
-        {
-        }
-    }
-
     private sealed class ScriptedCaller : IPoolCaller
     {
         private readonly object gate = new();

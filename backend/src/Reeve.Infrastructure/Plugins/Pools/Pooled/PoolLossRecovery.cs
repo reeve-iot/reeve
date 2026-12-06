@@ -14,8 +14,8 @@ internal sealed partial class PoolLossRecovery(
 {
     public const int RestartParallelism = 4;
 
-    [SingleNodeState("The restarts of bound instances that this process has under way after the loss of a pool replica it observed. A peer replica recovers the loss of the pool replicas it observed, and a restarted process has none under way.")]
-    private readonly ConcurrentDictionary<Task, byte> restarts = new();
+    [SingleNodeState("The recovery of each pool replica this process observed, waiting for the replica's loss or restarting its bound instances. A peer replica recovers the loss of the pool replicas it observed, and a restarted process has none under way.")]
+    private readonly ConcurrentDictionary<Task, byte> recoveries = new();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -29,7 +29,7 @@ internal sealed partial class PoolLossRecovery(
         }
         finally
         {
-            await Task.WhenAll(restarts.Keys).ConfigureAwait(false);
+            await Task.WhenAll(recoveries.Keys).ConfigureAwait(false);
         }
     }
 
@@ -49,11 +49,11 @@ internal sealed partial class PoolLossRecovery(
         await RestartBoundInstancesAsync(replica, stoppingToken).ConfigureAwait(false);
     }
 
-    private void Track(Task restart)
+    private void Track(Task recovery)
     {
-        restarts[restart] = 0;
-        _ = restart.ContinueWith(
-            finished => restarts.TryRemove(finished, out _),
+        recoveries[recovery] = 0;
+        _ = recovery.ContinueWith(
+            finished => recoveries.TryRemove(finished, out _),
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);

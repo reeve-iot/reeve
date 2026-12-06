@@ -26,6 +26,7 @@ internal sealed class PooledRig : IAsyncDisposable
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     private readonly CancellationTokenSource lost = new();
+    private readonly FixedReplicas fixedReplicas;
     private readonly GatedPoolCaller backendCaller;
     private readonly GatedPoolCaller poolCaller;
     private readonly List<ProbeFile> probes = [];
@@ -61,7 +62,7 @@ internal sealed class PooledRig : IAsyncDisposable
         });
         backendCaller = new GatedPoolCaller(Pair.A, Time);
         Calls = new RecordingPoolCaller(backendCaller);
-        Replicas = new FixedReplicas(new PoolReplica(PoolIds.Default, ReplicaId, Environment.ProcessId, Calls, lost.Token));
+        fixedReplicas = new FixedReplicas(new PoolReplica(PoolIds.Default, ReplicaId, Environment.ProcessId, Calls, lost.Token));
         Descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(PoolFixtureAssemblies.PathOf("PluginForPool"), FixtureTypeId));
         Factory = FactoryOf(Descriptor);
         foreach (var endpoints in hostSets?.Invoke(this) ?? [])
@@ -94,9 +95,9 @@ internal sealed class PooledRig : IAsyncDisposable
 
     public RecordingPoolCaller Calls { get; }
 
-    public IPoolReplicas Replicas { get; }
+    public IPoolReplicas Replicas => fixedReplicas;
 
-    public IPoolPublications Publications => (IPoolPublications)Replicas;
+    public IPoolPublications Publications => fixedReplicas;
 
     public PluginTypeDescriptor Descriptor { get; }
 
@@ -264,10 +265,4 @@ internal sealed class PooledRig : IAsyncDisposable
         public Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken) => Task.FromResult(replica);
     }
 
-    private sealed class NoObservation : IDisposable
-    {
-        public void Dispose()
-        {
-        }
-    }
 }
