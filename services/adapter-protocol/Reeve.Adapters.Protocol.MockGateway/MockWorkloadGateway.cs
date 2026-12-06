@@ -82,7 +82,7 @@ public sealed class MockWorkloadGateway : IWorkloadClientTransportFactory, IAsyn
         {
             try
             {
-                await serverTask;
+                await serverTask.ConfigureAwait(false);
             }
             catch
             {
@@ -124,7 +124,7 @@ public sealed class MockWorkloadGateway : IWorkloadClientTransportFactory, IAsyn
         {
             try
             {
-                await serverTask;
+                await serverTask.ConfigureAwait(false);
             }
             catch
             {

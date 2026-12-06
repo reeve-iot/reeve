@@ -43,7 +43,7 @@ public sealed class InMemoryDuplexTransport
         {
             try
             {
-                if (await pipe.serverToClient.Reader.WaitToReadAsync(cancellationToken) &&
+                if (await pipe.serverToClient.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false) &&
                     pipe.serverToClient.Reader.TryRead(out var frame))
                 {
                     return frame;
@@ -81,7 +81,7 @@ public sealed class InMemoryDuplexTransport
         {
             try
             {
-                if (await pipe.clientToServer.Reader.WaitToReadAsync(cancellationToken) &&
+                if (await pipe.clientToServer.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false) &&
                     pipe.clientToServer.Reader.TryRead(out var frame))
                 {
                     return frame;

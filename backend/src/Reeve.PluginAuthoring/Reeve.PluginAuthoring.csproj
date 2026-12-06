@@ -7,6 +7,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);1591</NoWarn>
     <IsPackable>true</IsPackable>
+    <ReevePublishedLibrary>true</ReevePublishedLibrary>
     <PackageId>Reeve.PluginAuthoring</PackageId>
     <Description>Convenience helpers for Reeve plugin authors (drivers): inbound vendor-to-canonical value maps, numeric unit converters, typed canonical-device builders, and outbound canonical-command-to-vendor-wire maps with a DeviceCommand walker. A convenience layer, not a trust or enforcement boundary. References only Reeve.Contracts.</Description>
     <PackageTags>reeve plugin sdk driver home-automation iot</PackageTags>

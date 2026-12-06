@@ -35,7 +35,7 @@ public sealed class ClientWebSocketTransport : IWorkloadClientTransport
         {
             try
             {
-                result = await socket.ReceiveAsync(buffer, cancellationToken);
+                result = await socket.ReceiveAsync(buffer, cancellationToken).ConfigureAwait(false);
             }
             catch (WebSocketException)
             {
@@ -65,7 +65,7 @@ public sealed class ClientWebSocketTransport : IWorkloadClientTransport
             try
             {
                 var truncated = reason.Length > 120 ? reason[..120] : reason;
-                await socket.CloseAsync(status, truncated, cancellationToken);
+                await socket.CloseAsync(status, truncated, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or ObjectDisposedException)
             {

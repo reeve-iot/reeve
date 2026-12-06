@@ -47,7 +47,7 @@ public sealed class MockGatewaySession
     public async Task<string> SendCommandAsync(AdapterCommand command, CancellationToken cancellationToken)
     {
         var envelope = SessionProtocol.CreateCommand(command);
-        await SendAsync(envelope, cancellationToken);
+        await SendAsync(envelope, cancellationToken).ConfigureAwait(false);
         return envelope.MessageId;
     }
 
@@ -60,17 +60,17 @@ public sealed class MockGatewaySession
 
     internal async Task RunAsync(CancellationToken cancellationToken)
     {
-        if (!await HandshakeAsync(cancellationToken))
+        if (!await HandshakeAsync(cancellationToken).ConfigureAwait(false))
         {
             return;
         }
 
-        await ServeAsync(cancellationToken);
+        await ServeAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<bool> HandshakeAsync(CancellationToken cancellationToken)
     {
-        var raw = await channel.ReceiveAsync(cancellationToken);
+        var raw = await channel.ReceiveAsync(cancellationToken).ConfigureAwait(false);
         if (raw is null)
         {
             return false;
@@ -79,7 +79,7 @@ public sealed class MockGatewaySession
         var parsed = SessionProtocol.Parse(raw);
         if (!parsed.IsSuccess || parsed.Envelope is not { Type: SessionFrameType.Hello } envelope)
         {
-            await SendAsync(SessionProtocol.CreateError(new ErrorFrame("expected_hello", "First frame must be HELLO.")), cancellationToken);
+            await SendAsync(SessionProtocol.CreateError(new ErrorFrame("expected_hello", "First frame must be HELLO.")), cancellationToken).ConfigureAwait(false);
             return false;
         }
 
@@ -87,7 +87,7 @@ public sealed class MockGatewaySession
         var conformance = HelloConformance.Verify(hello, options.ExpectedInstanceId);
         if (!conformance.IsValid)
         {
-            await SendAsync(SessionProtocol.CreateError(new ErrorFrame("bad_hello", conformance.Error.ToString())), cancellationToken);
+            await SendAsync(SessionProtocol.CreateError(new ErrorFrame("bad_hello", conformance.Error.ToString())), cancellationToken).ConfigureAwait(false);
             return false;
         }
 
@@ -98,13 +98,13 @@ public sealed class MockGatewaySession
         {
             if (options.HoldHelloAck is not null)
             {
-                await options.HoldHelloAck(cancellationToken);
+                await options.HoldHelloAck(cancellationToken).ConfigureAwait(false);
             }
 
             var ack = new HelloAckFrame(options.ServerProtocol, options.HeartbeatSeconds, Guid.NewGuid().ToString());
             SentHelloAck = ack;
             recorder.RecordHelloAck(ack);
-            await SendAsync(SessionProtocol.CreateHelloAck(ack), cancellationToken);
+            await SendAsync(SessionProtocol.CreateHelloAck(ack), cancellationToken).ConfigureAwait(false);
         }
 
         helloAccepted = true;
@@ -118,7 +118,7 @@ public sealed class MockGatewaySession
             byte[]? raw;
             try
             {
-                raw = await channel.ReceiveAsync(cancellationToken);
+                raw = await channel.ReceiveAsync(cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -137,7 +137,7 @@ public sealed class MockGatewaySession
             }
 
             recorder.RecordFrame(new RecordedFrame(envelope, clock(), sessionOrdinal));
-            await OnFrameAsync(envelope, cancellationToken);
+            await OnFrameAsync(envelope, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -153,7 +153,7 @@ public sealed class MockGatewaySession
                 recorder.RecordProtocolViolation(envelope);
                 await SendAsync(
                     SessionProtocol.CreateError(new ErrorFrame("unexpected_hello", "HELLO is only valid as the first frame of a connection; reauthenticate by reconnecting.")),
-                    cancellationToken);
+                    cancellationToken).ConfigureAwait(false);
                 return;
 
             case SessionFrameType.Snapshot:
@@ -161,7 +161,7 @@ public sealed class MockGatewaySession
             case SessionFrameType.CommandResponse:
                 if (options.AckDataPlaneFrames)
                 {
-                    await SendAsync(SessionProtocol.CreateAck(envelope.MessageId), cancellationToken);
+                    await SendAsync(SessionProtocol.CreateAck(envelope.MessageId), cancellationToken).ConfigureAwait(false);
                 }
 
                 deduplicator.TrySee(envelope.MessageId);
@@ -176,7 +176,7 @@ public sealed class MockGatewaySession
     {
         try
         {
-            await channel.SendAsync(SessionProtocol.SerializeToUtf8Bytes(envelope), cancellationToken);
+            await channel.SendAsync(SessionProtocol.SerializeToUtf8Bytes(envelope), cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

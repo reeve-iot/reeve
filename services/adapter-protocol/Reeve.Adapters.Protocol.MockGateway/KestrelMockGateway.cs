@@ -83,7 +83,7 @@ public sealed class KestrelMockGateway : IAsyncDisposable
         var gateway = new KestrelMockGateway(appInstance, opts, effectiveClock);
         appInstance.Map("/ws/workloads/{instanceId}", gateway.HandleAsync);
 
-        await appInstance.StartAsync();
+        await appInstance.StartAsync().ConfigureAwait(false);
 
         var address = appInstance.Urls.First().Replace("http://", "ws://");
         gateway.BaseAddress = new Uri(address);
@@ -110,7 +110,7 @@ public sealed class KestrelMockGateway : IAsyncDisposable
             }
         }
 
-        using var socket = await context.WebSockets.AcceptWebSocketAsync();
+        using var socket = await context.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
         var channel = new WebSocketServerChannel(socket);
         var ordinal = Interlocked.Increment(ref nextOrdinal) - 1;
         var session = new MockGatewaySession(channel, options, Recorder, ordinal, clock);
@@ -120,7 +120,7 @@ public sealed class KestrelMockGateway : IAsyncDisposable
             currentSession = session;
         }
 
-        await session.RunAsync(context.RequestAborted);
+        await session.RunAsync(context.RequestAborted).ConfigureAwait(false);
     }
 
     /// <summary>Force-closes the current live socket to exercise the client's reconnect + snapshot path.</summary>
@@ -134,13 +134,13 @@ public sealed class KestrelMockGateway : IAsyncDisposable
 
         if (channel is not null)
         {
-            await channel.ForceCloseAsync();
+            await channel.ForceCloseAsync().ConfigureAwait(false);
         }
     }
 
     public async ValueTask DisposeAsync()
     {
-        await app.StopAsync();
-        await app.DisposeAsync();
+        await app.StopAsync().ConfigureAwait(false);
+        await app.DisposeAsync().ConfigureAwait(false);
     }
 }

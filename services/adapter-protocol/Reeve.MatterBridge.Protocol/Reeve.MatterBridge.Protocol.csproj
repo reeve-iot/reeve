@@ -7,6 +7,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);1591</NoWarn>
     <IsPackable>true</IsPackable>
+    <ReevePublishedLibrary>true</ReevePublishedLibrary>
     <PackageId>Reeve.MatterBridge.Protocol</PackageId>
     <Description>Message records, topic helpers and session-frame mappings shared by the Reeve backend and the Matter bridge.</Description>
     <PackageTags>reeve matter bridge protocol home-automation iot</PackageTags>

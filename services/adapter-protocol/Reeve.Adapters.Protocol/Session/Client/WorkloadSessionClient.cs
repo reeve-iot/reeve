@@ -127,7 +127,7 @@ public sealed class WorkloadSessionClient : IAsyncDisposable
             var healthy = false;
             try
             {
-                healthy = await RunOneSessionAsync(stoppingToken);
+                healthy = await RunOneSessionAsync(stoppingToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -152,7 +152,7 @@ public sealed class WorkloadSessionClient : IAsyncDisposable
             observer.OnReconnectScheduled(backoff.Attempt, wait);
             try
             {
-                await delay(wait, stoppingToken);
+                await delay(wait, stoppingToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -163,11 +163,12 @@ public sealed class WorkloadSessionClient : IAsyncDisposable
 
     private async Task<bool> RunOneSessionAsync(CancellationToken stoppingToken)
     {
-        await using var transport = transportFactory.Create();
+        var transport = transportFactory.Create();
+        await using var transportDisposal = transport.ConfigureAwait(false);
 
         try
         {
-            await transport.ConnectAsync(stoppingToken);
+            await transport.ConnectAsync(stoppingToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -181,12 +182,12 @@ public sealed class WorkloadSessionClient : IAsyncDisposable
             options.SpecHash,
             options.Protocol,
             options.ApiSchema);
-        await transport.SendAsync(SessionProtocol.SerializeToUtf8Bytes(SessionProtocol.CreateHello(hello)), stoppingToken);
+        await transport.SendAsync(SessionProtocol.SerializeToUtf8Bytes(SessionProtocol.CreateHello(hello)), stoppingToken).ConfigureAwait(false);
 
-        var handshake = await AwaitHelloAckAsync(transport, stoppingToken);
+        var handshake = await AwaitHelloAckAsync(transport, stoppingToken).ConfigureAwait(false);
         if (handshake is not { } established)
         {
-            await transport.CloseAsync(WebSocketCloseStatus.ProtocolError, "no hello-ack", stoppingToken);
+            await transport.CloseAsync(WebSocketCloseStatus.ProtocolError, "no hello-ack", stoppingToken).ConfigureAwait(false);
             return false;
         }
 
@@ -197,17 +198,17 @@ public sealed class WorkloadSessionClient : IAsyncDisposable
         DrainOutbound();
         Volatile.Write(ref resyncPending, 0);
 
-        var snapshot = await owner.BuildSnapshotAsync(stoppingToken);
+        var snapshot = await owner.BuildSnapshotAsync(stoppingToken).ConfigureAwait(false);
         foreach (var frame in SessionProtocol.CreateSnapshotFrames(snapshot))
         {
-            await transport.SendAsync(SessionProtocol.SerializeToUtf8Bytes(frame), stoppingToken);
+            await transport.SendAsync(SessionProtocol.SerializeToUtf8Bytes(frame), stoppingToken).ConfigureAwait(false);
         }
 
         observer.OnSnapshotSent(snapshot);
 
         if (Volatile.Read(ref lastHealth) is { } health)
         {
-            await transport.SendAsync(SessionProtocol.SerializeToUtf8Bytes(SessionProtocol.CreateData(health)), stoppingToken);
+            await transport.SendAsync(SessionProtocol.SerializeToUtf8Bytes(SessionProtocol.CreateData(health)), stoppingToken).ConfigureAwait(false);
         }
 
         var servingSince = options.Time.GetTimestamp();
@@ -220,13 +221,13 @@ public sealed class WorkloadSessionClient : IAsyncDisposable
 
         try
         {
-            await Task.WhenAny(send, receive, heartbeat);
+            await Task.WhenAny(send, receive, heartbeat).ConfigureAwait(false);
         }
         finally
         {
             sessionCts.Cancel();
-            await transport.CloseAsync(WebSocketCloseStatus.NormalClosure, "session ending", CancellationToken.None);
-            await Task.WhenAll(Swallow(send), Swallow(receive), Swallow(heartbeat));
+            await transport.CloseAsync(WebSocketCloseStatus.NormalClosure, "session ending", CancellationToken.None).ConfigureAwait(false);
+            await Task.WhenAll(Swallow(send), Swallow(receive), Swallow(heartbeat)).ConfigureAwait(false);
         }
 
         // A CLOSE frame after the handshake is the gateway asking for a reconnect (a plugin instance start wants a
@@ -251,7 +252,7 @@ public sealed class WorkloadSessionClient : IAsyncDisposable
         {
             while (!token.IsCancellationRequested)
             {
-                var raw = await transport.ReceiveAsync(token);
+                var raw = await transport.ReceiveAsync(token).ConfigureAwait(false);
                 if (raw is null)
                 {
                     return null;
@@ -308,13 +309,13 @@ public sealed class WorkloadSessionClient : IAsyncDisposable
         {
             while (!token.IsCancellationRequested)
             {
-                await heartbeatDelay(interval, token);
+                await heartbeatDelay(interval, token).ConfigureAwait(false);
                 if (token.IsCancellationRequested)
                 {
                     return;
                 }
 
-                await SendControlAsync(transport, sendLock, SessionProtocol.CreateHeartbeat(), token);
+                await SendControlAsync(transport, sendLock, SessionProtocol.CreateHeartbeat(), token).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException)
@@ -329,19 +330,19 @@ public sealed class WorkloadSessionClient : IAsyncDisposable
     {
         try
         {
-            while (await outbound.Reader.WaitToReadAsync(token))
+            while (await outbound.Reader.WaitToReadAsync(token).ConfigureAwait(false))
             {
                 while (outbound.Reader.TryRead(out var frame))
                 {
                     if (!ReferenceEquals(frame, resyncMarker))
                     {
-                        await SendBytesAsync(transport, sendLock, frame, token);
+                        await SendBytesAsync(transport, sendLock, frame, token).ConfigureAwait(false);
                     }
                 }
 
                 if (Interlocked.Exchange(ref resyncPending, 0) == 1)
                 {
-                    await ResyncAsync(transport, sendLock, token);
+                    await ResyncAsync(transport, sendLock, token).ConfigureAwait(false);
                 }
             }
         }
@@ -355,17 +356,17 @@ public sealed class WorkloadSessionClient : IAsyncDisposable
 
     private async Task ResyncAsync(IWorkloadClientTransport transport, SemaphoreSlim sendLock, CancellationToken token)
     {
-        var snapshot = await owner.BuildSnapshotAsync(token);
+        var snapshot = await owner.BuildSnapshotAsync(token).ConfigureAwait(false);
         foreach (var frame in SessionProtocol.CreateSnapshotFrames(snapshot))
         {
-            await SendSerializedAsync(transport, sendLock, frame, token);
+            await SendSerializedAsync(transport, sendLock, frame, token).ConfigureAwait(false);
         }
 
         observer.OnSnapshotSent(snapshot);
 
         if (Volatile.Read(ref lastHealth) is { } health)
         {
-            await SendSerializedAsync(transport, sendLock, SessionProtocol.CreateData(health), token);
+            await SendSerializedAsync(transport, sendLock, SessionProtocol.CreateData(health), token).ConfigureAwait(false);
         }
     }
 
@@ -387,12 +388,12 @@ public sealed class WorkloadSessionClient : IAsyncDisposable
                     return false;
                 }
 
-                await DispatchAsync(transport, sendLock, deduplicator, commands, buffered, token);
+                await DispatchAsync(transport, sendLock, deduplicator, commands, buffered, token).ConfigureAwait(false);
             }
 
             while (!token.IsCancellationRequested)
             {
-                var raw = await transport.ReceiveAsync(token);
+                var raw = await transport.ReceiveAsync(token).ConfigureAwait(false);
                 if (raw is null)
                 {
                     return false;
@@ -404,7 +405,7 @@ public sealed class WorkloadSessionClient : IAsyncDisposable
                     continue;
                 }
 
-                await DispatchAsync(transport, sendLock, deduplicator, commands, envelope, token);
+                await DispatchAsync(transport, sendLock, deduplicator, commands, envelope, token).ConfigureAwait(false);
             }
         }
         catch (SessionClosedByPeerException)
@@ -419,7 +420,7 @@ public sealed class WorkloadSessionClient : IAsyncDisposable
         }
         finally
         {
-            await commands.DrainAsync();
+            await commands.DrainAsync().ConfigureAwait(false);
         }
 
         return false;
@@ -436,7 +437,7 @@ public sealed class WorkloadSessionClient : IAsyncDisposable
         switch (envelope.Type)
         {
             case SessionFrameType.Heartbeat:
-                await SendControlAsync(transport, sendLock, SessionProtocol.CreateHeartbeat(), token);
+                await SendControlAsync(transport, sendLock, SessionProtocol.CreateHeartbeat(), token).ConfigureAwait(false);
                 return;
 
             case SessionFrameType.Ack:
@@ -454,11 +455,11 @@ public sealed class WorkloadSessionClient : IAsyncDisposable
                 throw new SessionClosedByPeerException();
 
             case SessionFrameType.Command:
-                await HandleCommandAsync(transport, sendLock, deduplicator, commands, envelope, token);
+                await HandleCommandAsync(transport, sendLock, deduplicator, commands, envelope, token).ConfigureAwait(false);
                 return;
 
             default:
-                await SendControlAsync(transport, sendLock, SessionProtocol.CreateAck(envelope.MessageId), token);
+                await SendControlAsync(transport, sendLock, SessionProtocol.CreateAck(envelope.MessageId), token).ConfigureAwait(false);
                 return;
         }
     }
@@ -471,7 +472,7 @@ public sealed class WorkloadSessionClient : IAsyncDisposable
         SessionEnvelope envelope,
         CancellationToken token)
     {
-        await SendControlAsync(transport, sendLock, SessionProtocol.CreateAck(envelope.MessageId), token);
+        await SendControlAsync(transport, sendLock, SessionProtocol.CreateAck(envelope.MessageId), token).ConfigureAwait(false);
         if (!deduplicator.TrySee(envelope.MessageId))
         {
             return;
@@ -495,7 +496,7 @@ public sealed class WorkloadSessionClient : IAsyncDisposable
         AdapterCommandResponse response;
         try
         {
-            response = await owner.HandleCommandAsync(command, token);
+            response = await owner.HandleCommandAsync(command, token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -508,7 +509,7 @@ public sealed class WorkloadSessionClient : IAsyncDisposable
 
         try
         {
-            await SendControlAsync(transport, sendLock, SessionProtocol.CreateCommandResponse(response), token);
+            await SendControlAsync(transport, sendLock, SessionProtocol.CreateCommandResponse(response), token).ConfigureAwait(false);
         }
         catch (Exception)
         {
@@ -527,7 +528,7 @@ public sealed class WorkloadSessionClient : IAsyncDisposable
             {
                 try
                 {
-                    await gate.WaitAsync(token);
+                    await gate.WaitAsync(token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
@@ -536,7 +537,7 @@ public sealed class WorkloadSessionClient : IAsyncDisposable
 
                 try
                 {
-                    await work(token);
+                    await work(token).ConfigureAwait(false);
                 }
                 catch (Exception)
                 {
@@ -562,7 +563,7 @@ public sealed class WorkloadSessionClient : IAsyncDisposable
         {
             try
             {
-                await Task.WhenAll(inFlight.Keys.ToArray());
+                await Task.WhenAll(inFlight.Keys.ToArray()).ConfigureAwait(false);
             }
             catch (Exception)
             {
@@ -573,17 +574,17 @@ public sealed class WorkloadSessionClient : IAsyncDisposable
     }
 
     private static async Task SendControlAsync(IWorkloadClientTransport transport, SemaphoreSlim sendLock, SessionEnvelope envelope, CancellationToken token) =>
-        await SendSerializedAsync(transport, sendLock, envelope, token);
+        await SendSerializedAsync(transport, sendLock, envelope, token).ConfigureAwait(false);
 
     private static Task SendSerializedAsync(IWorkloadClientTransport transport, SemaphoreSlim sendLock, SessionEnvelope envelope, CancellationToken token) =>
         SendBytesAsync(transport, sendLock, SessionProtocol.SerializeToUtf8Bytes(envelope), token);
 
     private static async Task SendBytesAsync(IWorkloadClientTransport transport, SemaphoreSlim sendLock, byte[] frame, CancellationToken token)
     {
-        await sendLock.WaitAsync(token);
+        await sendLock.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            await transport.SendAsync(frame, token);
+            await transport.SendAsync(frame, token).ConfigureAwait(false);
         }
         finally
         {
@@ -595,7 +596,7 @@ public sealed class WorkloadSessionClient : IAsyncDisposable
     {
         try
         {
-            await task;
+            await task.ConfigureAwait(false);
         }
         catch
         {
