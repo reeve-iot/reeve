@@ -362,7 +362,7 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
             .Returns(call =>
             {
                 var health = call.ArgAt<ContractSourceHealth>(2);
-                var deferPush = call.ArgAt<Action<Func<CancellationToken, Task>>?>(5);
+                var deferPush = call.ArgAt<Action<Func<CancellationToken, Task>>?>(4);
                 if (deferPush is null)
                 {
                     order.Enqueue($"inline:{health}");
