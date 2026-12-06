@@ -22,7 +22,7 @@ Bring your own; see [Observability](observability.md) and [Backup and restore](b
 ## Platform
 
 - **Images.** The published images (`ghcr.io/reeve-iot/reeve-backend`, `reeve-frontend` and `reeve-matter-bridge`) are multi-architecture images for linux/amd64 and linux/arm64. The backend image is built on Microsoft's
-  `aspnet:11.0` image, whose userland is Ubuntu 26.04 LTS (glibc 2.43); an image you derive from it
+  `aspnet:11.0` image, whose userland is Ubuntu 26.04 LTS (glibc 2.43, OpenSSL 3.5); an image you derive from it
   installs Ubuntu 26.04 packages. The machine's own distribution does not matter to the containers.
 - **Docker Compose.** Docker Engine with the Compose plugin (profiles and `--profile '*'` are used). The
   Docker workload provider needs the daemon socket and the host's docker group id, which only the opt-in
@@ -104,6 +104,9 @@ replicas](running-multiple-replicas.md#timings). Disk use is dominated by teleme
 - With a standby, synchronous replication, and `wal_receiver_status_interval` at 1 s; see
   [PostgreSQL with a standby](deployment.md#postgresql-with-a-standby-cloudnativepg).
 - Enough `max_connections` for every replica's pools; see [Database](configuration.md#database).
+- Over TLS, `ssl_groups` listing the hybrid group first, for example
+  `ssl_groups = 'X25519MLKEM768:X25519:prime256v1'` on a server built with OpenSSL 3.5 or newer. PostgreSQL 18's
+  default list is classical only, so the backend, which offers the hybrid, otherwise agrees on X25519.
 
 ## Network
 
@@ -111,6 +114,11 @@ replicas](running-multiple-replicas.md#timings). Disk use is dominated by teleme
   own. A reverse proxy in front must pass WebSocket upgrades on `/hubs` and `/ws/workloads`, keep read
   timeouts above the 25-second workload heartbeat, and must not compress the API or hub paths; see
   [Network policy and ingress](deployment.md#network-policy-and-ingress).
+- **A hybrid key exchange at your TLS edge.** The edge should offer X25519MLKEM768 (X25519 combined with ML-KEM-768),
+  so that recorded traffic stays unreadable to a future quantum computer; current Chrome, Firefox and Safari offer it.
+  nginx built with OpenSSL 3.5 or newer does by default, and so do Traefik and Caddy built with Go 1.24 or newer, unless
+  their group or curve list is set by hand. The backend's own outbound TLS already offers it; see
+  [key exchange](../architecture/security/network-egress.md#key-exchange).
 - **HTTPS and a domain for passkeys.** The WebAuthn relying-party id is a registrable domain or
   `localhost`, never an IP address, and browsers allow passkeys only in a secure context. Passkeys in the
   Android app also need `/.well-known/assetlinks.json` served as JSON; see
