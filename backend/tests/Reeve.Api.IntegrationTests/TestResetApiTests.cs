@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Reeve.Api.IntegrationTests.ClusterAcceptance;
 using Reeve.Contracts;
 using Reeve.Contracts.Workloads;
 using Reeve.Domain.Entities;
@@ -66,6 +67,7 @@ public sealed class TestResetApiTests
         var plugins = e2eFactory.Services.GetRequiredService<IPluginInstanceManager>();
 
         var firstInstanceId = await CreateVirtualDevicesPluginAsync(client, "E2E Virtual Devices Before Reset");
+        await WaitUntilRunningAsync(plugins, firstInstanceId);
         await TriggerResyncAsync(client, firstInstanceId);
 
         plugins.IsInstanceRunning(firstInstanceId).Should().BeTrue("the reset must have a RUNNING plugin to stop");
@@ -81,6 +83,7 @@ public sealed class TestResetApiTests
         TestAuthHandler.UserId = secondAdminId;
 
         var secondInstanceId = await CreateVirtualDevicesPluginAsync(client, "E2E Virtual Devices After Reset");
+        await WaitUntilRunningAsync(plugins, secondInstanceId);
         await TriggerResyncAsync(client, secondInstanceId);
         plugins.IsInstanceRunning(secondInstanceId).Should().BeTrue("a post-reset instance must still be able to start and resync");
 
@@ -349,6 +352,9 @@ public sealed class TestResetApiTests
         created.Should().NotBeNull();
         return created!.Id;
     }
+
+    private static Task WaitUntilRunningAsync(IPluginInstanceManager plugins, Guid instanceId) =>
+        Waits.UntilAsync(() => plugins.IsInstanceRunning(instanceId), "convergence starts the created instance");
 
     private static async Task TriggerResyncAsync(HttpClient client, Guid instanceId)
     {
