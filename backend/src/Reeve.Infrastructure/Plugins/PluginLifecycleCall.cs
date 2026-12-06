@@ -23,7 +23,7 @@ internal static class PluginLifecycleCall
         var running = Task.Run(() => call(callCancellation.Token), CancellationToken.None);
         try
         {
-            await running.WaitAsync(budget > Floor ? budget : Floor, time).ConfigureAwait(false);
+            await running.WaitAsync(budget > Floor ? budget : Floor, time, CancellationToken.None).ConfigureAwait(false);
         }
         catch (TimeoutException) when (!running.IsCompleted)
         {

@@ -131,7 +131,7 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
         _time = time;
         _metrics = metrics;
         _logger = logger;
-        _dispatch = Task.Run(() => DispatchLoopAsync(_stopping.Token));
+        _dispatch = Task.Run(() => DispatchLoopAsync(_stopping.Token), CancellationToken.None);
     }
 
     public StreamId Position
@@ -312,7 +312,7 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
     {
         try
         {
-            await _dispatch.WaitAsync(_drainTimeout, _time).ConfigureAwait(false);
+            await _dispatch.WaitAsync(_drainTimeout, _time, CancellationToken.None).ConfigureAwait(false);
             return true;
         }
         catch (OperationCanceledException)

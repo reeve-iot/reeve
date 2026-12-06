@@ -254,7 +254,7 @@ public sealed class LifecycleCallBudgetTests : PluginInstanceManagerExitTestBase
             Interlocked.Increment(ref Starts);
             Token = cancellationToken;
             Entered.TrySetResult();
-            BlockingGate?.Wait();
+            BlockingGate?.Wait(TestContext.Current.CancellationToken);
             return Release.Task;
         }
 

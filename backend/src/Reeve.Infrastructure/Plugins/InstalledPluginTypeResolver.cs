@@ -117,7 +117,7 @@ internal sealed class InstalledPluginTypeResolver(
     private Task<bool> CatchUp(PluginInstallation installation)
     {
         var key = installation.PluginTypeId.Trim();
-        var entry = catchUps.GetOrAdd(key, _ => new Lazy<Task<bool>>(() => Task.Run(() => ApplyAsync(installation))));
+        var entry = catchUps.GetOrAdd(key, _ => new Lazy<Task<bool>>(() => Task.Run(() => ApplyAsync(installation), CancellationToken.None)));
         var task = entry.Value;
         _ = task.ContinueWith(
             _ => catchUps.TryRemove(new KeyValuePair<string, Lazy<Task<bool>>>(key, entry)),

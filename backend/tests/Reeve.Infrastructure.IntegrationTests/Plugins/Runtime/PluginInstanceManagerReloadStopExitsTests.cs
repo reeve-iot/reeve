@@ -140,7 +140,7 @@ public sealed class PluginInstanceManagerReloadStopExitsTests : PluginInstanceMa
         var release = new ManualResetEventSlim();
         var manager = NewManager(new StubFactory
         {
-            Plugin = new StubPlugin { OnStart = _ => { entered.Set(); release.Wait(TimeSpan.FromSeconds(10)); } },
+            Plugin = new StubPlugin { OnStart = _ => { entered.Set(); release.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken); } },
         });
         var start = Task.Run(() => manager.StartInstanceWithResultAsync(_instanceId, default));
         entered.Wait(TimeSpan.FromSeconds(10)).Should().BeTrue();
@@ -167,7 +167,7 @@ public sealed class PluginInstanceManagerReloadStopExitsTests : PluginInstanceMa
                 OnStart = _ =>
                 {
                     entered.Set();
-                    release.Wait(TimeSpan.FromSeconds(10));
+                    release.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
                     throw new InvalidOperationException("boom");
                 },
             },

@@ -41,7 +41,7 @@ public sealed class MatterBridgeLinkOwnedUnit(
     public void Bind(Func<CancellationToken, Task> onEnter, Func<CancellationToken, Task> onExit)
     {
         Tenure? replay;
-        _gate.Wait();
+        _gate.Wait(CancellationToken.None);
         try
         {
             _onEnter = onEnter;
@@ -98,7 +98,7 @@ public sealed class MatterBridgeLinkOwnedUnit(
             {
                 logger.LogError(ex, "Matter-bridge link failed to enter on Bind; the host stays stopped until its next reconcile.");
             }
-        });
+        }, CancellationToken.None);
     }
 
     public async Task OnAcquiredAsync(OwnedContext context, CancellationToken stop)

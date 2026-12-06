@@ -368,7 +368,7 @@ internal sealed partial class PooledLeases(
 
     private async Task TellLostAsync(PooledBinding binding)
     {
-        await Task.Delay(PooledLeaseLimits.LossBatchWindow, timeProvider).ConfigureAwait(false);
+        await Task.Delay(PooledLeaseLimits.LossBatchWindow, timeProvider, CancellationToken.None).ConfigureAwait(false);
         List<Entry> lost;
         lock (gate)
         {

@@ -39,7 +39,7 @@ internal sealed class PluginFeedSubscriberQueue<T> : IDisposable
         _logger = logger;
         _timeProvider = timeProvider;
         var shutdownToken = _shutdown.Token;
-        Completion = Task.Run(() => ConsumeAsync(shutdownToken));
+        Completion = Task.Run(() => ConsumeAsync(shutdownToken), CancellationToken.None);
     }
 
     internal Task Completion { get; }

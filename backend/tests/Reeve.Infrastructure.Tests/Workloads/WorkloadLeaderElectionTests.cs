@@ -267,6 +267,6 @@ public sealed class WorkloadLeaderElectionTests
     {
         var fired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var registration = lost.UnsafeRegister(_ => fired.TrySetResult(), null);
-        await fired.Task.WaitAsync(Bound);
+        await fired.Task.WaitAsync(Bound, TestContext.Current.CancellationToken);
     }
 }

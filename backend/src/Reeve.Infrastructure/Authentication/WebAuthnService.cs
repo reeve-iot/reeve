@@ -171,7 +171,7 @@ public sealed class WebAuthnService : IWebAuthnService
                         .AnyAsync(c => c.CredentialId == args.CredentialId, ct);
                 },
             };
-            newCred = await fido2!.MakeNewCredentialAsync(p);
+            newCred = await fido2!.MakeNewCredentialAsync(p, cancellationToken);
         }
         catch (Fido2VerificationException ex)
         {
@@ -362,7 +362,7 @@ public sealed class WebAuthnService : IWebAuthnService
                     return Task.FromResult(match);
                 },
             };
-            result = await fido2!.MakeAssertionAsync(p);
+            result = await fido2!.MakeAssertionAsync(p, cancellationToken);
         }
         catch (Fido2VerificationException ex)
         {

@@ -599,7 +599,7 @@ public sealed class VaultTokenLifecycleTests
             var requests = new ConcurrentQueue<(string Path, string? Namespace, string? Body)>();
             var handler = Handler(async (request, _) =>
             {
-                var body = request.Content is null ? null : await request.Content.ReadAsStringAsync();
+                var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
                 requests.Enqueue((request.RequestUri!.AbsolutePath, request.Headers.GetValues("X-Vault-Namespace").SingleOrDefault(), body));
                 return Auth("kube-token", 10, true);
             });
