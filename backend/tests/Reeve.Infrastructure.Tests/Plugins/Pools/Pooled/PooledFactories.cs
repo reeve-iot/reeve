@@ -9,6 +9,7 @@ using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Plugins.Declarations;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 
@@ -29,15 +30,18 @@ internal static class PooledFactories
         PooledCallBudgets budgets,
         PooledHandles handles,
         int cacheMaxEntries,
-        string? version = null) =>
+        string? version = null,
+        IPoolAssignments? assignments = null,
+        IPooledTypeVerification? verification = null) =>
         new(
             descriptor.PluginTypeId,
             version,
             assemblyPath,
             PluginDeclarations.Of(descriptor),
-            InertTypeVerification.Instance,
+            verification ?? InertTypeVerification.Instance,
             Hashes,
             replicas,
+            assignments ?? new FixedPoolAssignments(),
             calls,
             bindings,
             timeProvider,
@@ -54,6 +58,7 @@ internal static class PooledFactories
             InertTypeVerification.Instance,
             Hashes,
             replicas,
+            new FixedPoolAssignments(),
             calls,
             bindings,
             timeProvider,

@@ -18,6 +18,7 @@ internal static class InertPooledFactories
             InertTypeVerification.Instance,
             new PluginAssemblyHashes(NullLogger<PluginAssemblyHashes>.Instance),
             replicas,
+            new FixedPoolAssignments(),
             new PoolCalls(() => replicas),
             new PooledBindings(),
             TimeProvider.System,

@@ -213,6 +213,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
             Reeve.Tests.Shared.InertTypeVerification.Instance,
             hashes,
             activeReplicas,
+            new Reeve.Tests.Shared.FixedPoolAssignments(),
             calls,
             instances,
             TimeProvider.System,

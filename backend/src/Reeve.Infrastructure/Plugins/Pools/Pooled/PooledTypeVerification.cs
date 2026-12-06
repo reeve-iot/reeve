@@ -163,7 +163,7 @@ internal sealed class PooledTypeVerification(
     {
         if (replica.Lost.IsCancellationRequested)
         {
-            throw PooledCallFailures.PoolNotRunningForVerification(source.PluginTypeId, "the pool process ended");
+            throw PooledCallFailures.PoolNotRunningForVerification(source.PluginTypeId, replica.PoolId, "the pool process ended");
         }
 
         using var budget = new CancellationTokenSource(DescribeBudget, timeProvider);

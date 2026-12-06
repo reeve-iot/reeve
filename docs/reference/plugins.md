@@ -604,7 +604,7 @@ the target version, the manifest's selection of the build, and the pool's verifi
 manifest's declaration. Under `Repositories:CompatibilityEnforcement = Enforce` a floor above the host refuses the
 reload with a reason that starts with `incompatible_host_version`; under `Warn` the reload runs, as a start does. A
 manifest that is missing, one that declares no factory or one whose signature is refused refuses the reload with the
-reason the selection gives. The verification asks the default pool to describe the build and refuses a declaration that
+reason the selection gives. The verification asks the pool the type is assigned to describe the build and refuses a declaration that
 differs from it (`declaration_mismatch`), a build the pool cannot load (`assembly_not_loadable`) and the other refusals
 a start's verification gives; it creates nothing in the pool. A verification that cannot reach the pool (the pool is not
 running, a deadline passes) is not a verdict: the reload goes on and the start verifies again. A refused reload fails at

@@ -34,6 +34,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
     private readonly IReadOnlyDictionary<string, string> config;
     private readonly IPluginHostServices host;
     private readonly IPoolReplicas replicas;
+    private readonly IPoolAssignments assignments;
     private readonly PoolCalls calls;
     private readonly PooledBindings bindings;
     private readonly TimeProvider timeProvider;
@@ -44,6 +45,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
     private readonly TimeSpan contractBound;
     private readonly int cacheMaxEntries;
     private volatile bool started;
+    private volatile string? poolId;
     private volatile PooledBinding? binding;
     private volatile Exposed? exposed;
 
@@ -60,6 +62,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         IReadOnlyDictionary<string, string> config,
         IPluginHostServices host,
         IPoolReplicas replicas,
+        IPoolAssignments assignments,
         PoolCalls calls,
         PooledBindings bindings,
         TimeProvider timeProvider,
@@ -83,6 +86,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         this.config = config;
         this.host = host;
         this.replicas = replicas;
+        this.assignments = assignments;
         this.calls = calls;
         this.bindings = bindings;
         this.timeProvider = timeProvider;
@@ -94,6 +98,19 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
     }
 
     public Guid InstanceId { get; }
+
+    internal string? PoolId => poolId;
+
+    internal string? AssignedElsewhere()
+    {
+        if (poolId is not { } bound)
+        {
+            return null;
+        }
+
+        var assigned = assignments.PoolOf(pluginTypeId);
+        return string.Equals(assigned, bound, StringComparison.Ordinal) ? null : assigned;
+    }
 
     internal Task HealthSettled => health.Settled;
 
@@ -116,7 +133,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         var (running, assemblySha256) = await VerifyTypeAsync(
-            replicas, timeProvider, verification, hashes, pluginTypeId, version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
+            replicas, timeProvider, verification, hashes, pluginTypeId, assignments.PoolOf(pluginTypeId), version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
+        poolId = running.PoolId;
         var replicaId = running.ReplicaId;
         var bound = new PooledBinding(PooledBindingKind.Instance, pluginTypeId, InstanceId, replicaId, host);
         binding = bound;
@@ -199,6 +217,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         IPooledTypeVerification verification,
         PluginAssemblyHashes hashes,
         string pluginTypeId,
+        string poolId,
         string? version,
         string assemblyPath,
         PluginDeclaration declared,
@@ -210,11 +229,11 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         {
             try
             {
-                running = await replicas.WaitForLocalAsync(PoolIds.Default, waiting.Token).ConfigureAwait(false);
+                running = await replicas.WaitForLocalAsync(poolId, waiting.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
             {
-                throw PooledCallFailures.PoolNotRunningForStart(pluginTypeId, PoolComesUp);
+                throw PooledCallFailures.PoolNotRunningForStart(pluginTypeId, poolId, PoolComesUp);
             }
         }
 

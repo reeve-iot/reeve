@@ -476,7 +476,7 @@ its status, is not marked faulted and keeps answering, and the refusal is record
 version. Under `Warn` a floor above the host does not refuse the reload, as it does not refuse a start; under `Enforce`
 the reason starts with `incompatible_host_version`, so the activation answers that the host needs an upgrade.
 
-The verification asks the default pool to describe the build and creates nothing in it. It refuses a declaration that
+The verification asks the pool the type is assigned to describe the build and creates nothing in it. It refuses a declaration that
 differs from the build and the builds the pool judges unloadable, and it records each refusal once, on the type and in
 the `plugin.load.rejected` audit entry. A verification that cannot reach the pool (the pool is not running, a deadline
 passes, the pool is busy) is not a verdict: the reload goes on, stops the running instance and lets the start verify
@@ -1321,7 +1321,7 @@ The deadlines that both sides must agree on live in `PoolDeadlines` of the proto
 from there: the 30 s call deadline, the 2 s health deadline, the 20 s scope close wait, the 25 s teardown clock, and the
 lease check's 5 s interval and 5 s deadline with its 2 s margin. The backend's close of a type scope and its dispose of
 an instance have the 30 s call deadline, which covers the 25 s teardown clock. A deadline only one side uses stays
-beside the code that uses it: the backend's 20 s wait for the local replica of the default pool to come up is
+beside the code that uses it: the backend's 20 s wait for the local replica of the type's pool to come up is
 `PooledPlugin.PoolComesUp`. The payload limits live in `PoolPayloadLimits`: the body of an HTTP endpoint request is at
 most 512 KiB (`MaxEndpointBodyBytes`).
 
@@ -1570,7 +1570,7 @@ the reason of a redescribe result, the message of the health report from a start
 name and error message of a test notification result, and the type, the identifier and the suggested plugin type of a
 discovered candidate and the node id and fabric id of a commission result.
 
-Starting the plugin waits for the local replica of the default pool, opens the instance's egress credentials, binds the
+Starting the plugin reads the pool of its type once, waits for the local replica of that pool, opens the instance's egress credentials, binds the
 instance to the replica before it calls `plugin.create` with the 30 s lifecycle budget, so host calls made while the
 plugin is created are accepted, then calls `plugin.start` with the same budget; a failure attempts `plugin.dispose` once
 while the instance is still bound, so the plugin's log of the failure and the host calls of its dispose are served, and
@@ -1734,9 +1734,10 @@ the registry's factory for an installed assembly. A start with no native path ru
 it is not a `PooledPluginFactory` (a WASM type, or a factory a host registered itself), refuses a `PooledPluginFactory`
 whose assembly is gone with `assembly_missing`, and for a type with no factory at all answers with the problem text of
 the latest registration occurrence of the type, or "is not loaded" when it has none. Creating the pooled plugin starts
-the pool part: waiting for the local replica of the default pool is bounded by `PooledPlugin.PoolComesUp` (20 s, read
+the pool part: waiting for the local replica of the type's pool is bounded by `PooledPlugin.PoolComesUp` (20 s, read
 through the factory's `TimeProvider`), and a pool that has not come up within it fails the start with the code
-`pool_not_running` (`PluginCallCodes.PoolNotRunning`). A start that met no pool (`pool_not_running`, from the wait for
+`pool_not_running` (`PluginCallCodes.PoolNotRunning`) and a text that names the pool. The start logs the pool it bound in
+("started in pool {PoolId}"). A start that met no pool (`pool_not_running`, from the wait for
 the pool or from a verification that found its replica already lost) records no failure in the recovery's backoff: the
 instance is due at every sweep while the pool is away, each sweep costs one start that waits up to `PoolComesUp`, and
 the instance starts at the first sweep after the pool is back. The instance stays faulted with the pool-not-running text

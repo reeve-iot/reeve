@@ -685,9 +685,9 @@ public sealed partial class PluginInstanceManager(
             remedies.TryRemove(instanceId, out _);
             restartCounts.AddOrUpdate(instanceId, 0, (_, current) => current + 1);
             runtimeRecords.SetFinal(instanceId, pluginTypeId, loadedVersion, InstanceStatus.Running);
-            if (factory is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory)
+            if (starting is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPlugin { PoolId: { } poolId })
             {
-                logger.LogInformation("Plugin instance {InstanceId} ({PluginTypeId}) started in the default pool.", instanceId, pluginTypeId);
+                logger.LogInformation("Plugin instance {InstanceId} ({PluginTypeId}) started in pool {PoolId}.", instanceId, pluginTypeId, poolId);
             }
             else
             {

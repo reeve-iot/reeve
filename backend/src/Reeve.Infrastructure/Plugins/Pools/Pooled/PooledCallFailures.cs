@@ -25,15 +25,15 @@ internal static class PooledCallFailures
 
     public static PooledPluginCallException Malformed(string message) => new(PoolCallCodes.MalformedResponse, message);
 
-    public static PooledPluginCallException PoolNotRunningForStart(string pluginTypeId, TimeSpan waited) =>
+    public static PooledPluginCallException PoolNotRunningForStart(string pluginTypeId, string poolId, TimeSpan waited) =>
         new(
             PluginCallCodes.PoolNotRunning,
-            $"The plugin type '{pluginTypeId}' cannot start while the default pool is not running ({PluginCallCodes.PoolNotRunning}): the pool did not come up within {waited.TotalSeconds:0} s.");
+            $"The plugin type '{pluginTypeId}' cannot start while the pool '{poolId}' is not running ({PluginCallCodes.PoolNotRunning}): the pool did not come up within {waited.TotalSeconds:0} s.");
 
-    public static PooledPluginCallException PoolNotRunningForVerification(string pluginTypeId, string reason) =>
+    public static PooledPluginCallException PoolNotRunningForVerification(string pluginTypeId, string poolId, string reason) =>
         Verification(
             PluginCallCodes.PoolNotRunning,
-            $"The plugin type '{pluginTypeId}' cannot be verified while the default pool is not running: {reason}.");
+            $"The plugin type '{pluginTypeId}' cannot be verified while the pool '{poolId}' is not running: {reason}.");
 
     public static PooledPluginCallException DescribeOverran(string pluginTypeId, TimeSpan budget) =>
         Verification(
