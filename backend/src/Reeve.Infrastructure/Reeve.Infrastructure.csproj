@@ -16,6 +16,7 @@
     <PackageReference Include="ReeveWorkflow.Redis" />
     <ProjectReference Include="..\Reeve.Domain\Reeve.Domain.csproj" />
     <ProjectReference Include="..\Reeve.Contracts\Reeve.Contracts.csproj" />
+    <ProjectReference Include="..\Reeve.Api.Contracts\Reeve.Api.Contracts.csproj" />
     <ProjectReference Include="..\Reeve.Egress\Reeve.Egress.csproj" />
     <ProjectReference Include="..\Reeve.PluginAbstractions\Reeve.PluginAbstractions.csproj" />
     <ProjectReference Include="..\Reeve.PluginAuthoring\Reeve.PluginAuthoring.csproj" />

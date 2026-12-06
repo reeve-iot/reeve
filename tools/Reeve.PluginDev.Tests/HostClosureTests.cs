@@ -13,7 +13,6 @@ public sealed class HostClosureTests
     [InlineData("Reeve.Contracts")]
     [InlineData("Reeve.Adapters.Protocol")]
     [InlineData("Microsoft.Extensions.Logging.Abstractions")]
-    [InlineData("Reeve.Workloads.Abstractions")]
     [InlineData("Geralt")]
     public void The_host_provides_what_pack_strips(string assemblyName) =>
         Host.Provides(assemblyName).Should().BeTrue();
@@ -28,6 +27,8 @@ public sealed class HostClosureTests
     [Theory]
     [InlineData("Reeve.Infrastructure")]
     [InlineData("Reeve.Application")]
+    [InlineData("Reeve.Workloads.Abstractions")]
+    [InlineData("Reeve.Pipeline")]
     [InlineData("reeve-plugindev")]
     [InlineData("Tmds.LibC")]
     public void The_host_does_not_provide_the_tool_s_own_assemblies(string assemblyName) =>

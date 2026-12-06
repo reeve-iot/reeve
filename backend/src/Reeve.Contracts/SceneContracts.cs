@@ -58,33 +58,6 @@ public sealed record SceneDeviceActionResponse(
     public bool DeviceMissing { get; init; }
 }
 
-public sealed record CreateSceneRequest(
-    [Required][StringLength(200)][NoControlCharacters] string Name,
-    [StringLength(1000)][NoControlCharacters(AllowLineBreaks = true)] string? Description,
-    [StringLength(64)][NoControlCharacters] string? Icon,
-    [StringLength(64)][NoControlCharacters] string? Color,
-    bool IsEnabled,
-    IReadOnlyCollection<CreateSceneDeviceActionRequest> Actions,
-    bool BypassExecutorPermissions = false);
-
-public sealed record UpdateSceneRequest(
-    [Required][StringLength(200)][NoControlCharacters] string Name,
-    [StringLength(1000)][NoControlCharacters(AllowLineBreaks = true)] string? Description,
-    [StringLength(64)][NoControlCharacters] string? Icon,
-    [StringLength(64)][NoControlCharacters] string? Color,
-    bool IsEnabled,
-    IReadOnlyCollection<CreateSceneDeviceActionRequest> Actions,
-    [property: JsonRequired] bool BypassExecutorPermissions);
-
-/// <summary>A single canonical per-device target action to persist on a scene. <c>CapabilityKey</c> is the
-/// canonical key (never vendor); <c>TargetValueJson</c> is validated well-formed/kind-consistent and stored normalised.</summary>
-public sealed record CreateSceneDeviceActionRequest(
-    Guid DeviceId,
-    [StringLength(256)] [NoControlCharacters] string CapabilityKey,
-    [UnboundedText("free-form JSON payload")] string TargetValueJson);
-
-public sealed record SetSceneEnabledRequest(bool IsEnabled);
-
 /// <summary>The result of activating a scene: how many device actions were delivered to their devices and which were
 /// skipped. Fail-soft per action — a single malformed/rejected action does not abort the rest of the scene.</summary>
 public sealed record SceneActivationResult(
@@ -122,16 +95,10 @@ public enum SkippedSceneActionReason
 }
 
 /// <summary>A scene action skipped during <see cref="SceneActivationResult">activation</see>; <c>Code</c> is the named
-/// target code (<see cref="Reeve.Contracts.Devices.DeviceModelFindingCodes"/>) when the target was refused, else null.</summary>
+/// target code (<c>DeviceModelFindingCodes</c>) when the target was refused, else null.</summary>
 public sealed record SkippedSceneAction(
     Guid DeviceId,
     string CapabilityKey,
     SkippedSceneActionReason Reason,
     string? Detail,
     string? Code = null);
-
-public sealed record SceneDefinitionRequest(
-    IReadOnlyCollection<Guid> LogicalDeviceIds);
-
-public sealed record SceneDefinitionResponse(
-    IReadOnlyCollection<CreateSceneDeviceActionRequest> Actions);

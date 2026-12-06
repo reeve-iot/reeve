@@ -14,6 +14,3 @@ public sealed record ExpressionContextSchemaNode(
     /// <summary>Human-readable note shown beside the leaf in the editor's autocomplete popover.</summary>
     public string? Description { get; init; }
 }
-
-public sealed record ExpressionContextSchemaResponse(
-    IReadOnlyList<ExpressionContextSchemaNode> Namespaces);

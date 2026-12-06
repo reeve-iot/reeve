@@ -8,9 +8,11 @@ generated-file comparison) and the text says so. The others are conventions held
 
 ### Dependency direction
 
-`Reeve.Domain` references `Reeve.Contracts` and no other Reeve project. `Reeve.Application` references Domain,
-Contracts and the plugin abstractions, never Infrastructure. `Reeve.Infrastructure` and `Reeve.Api` sit outermost
-and may reference inward.
+`Reeve.Domain` references `Reeve.Contracts`, `Reeve.Api.Contracts` and no other Reeve project. `Reeve.Api.Contracts`
+references `Reeve.Contracts` only, and no plugin and no SDK project (`REEVE0007`) may reference it. `Reeve.PluginDev`
+reaches it through its exempted host references. `Reeve.Application` references Domain, Contracts, Api.Contracts and the
+plugin abstractions, never Infrastructure. `Reeve.Infrastructure` and `Reeve.Api` sit outermost and may reference
+inward.
 
 MSBuild targets in `backend/Directory.Build.targets` fail the build on a forbidden edge. Each constrained layer
 declares the projects it may reference (`REEVE0001`) and the full `Reeve.*` assembly closure it may compile
@@ -37,9 +39,9 @@ from its module, and the workflow engine dispatches by block-type string and ref
 ### The plugin reference set
 
 A plugin references only the plugin-abstractions package, the contracts package, the plugin-authoring helpers,
-the shared adapter wire-protocol contracts and NuGet packages, never the application, infrastructure or domain
-assemblies. Those are the only assemblies shared with a plugin's load context. Anything else a plugin ships
-loads isolated, and a shared type whose identity splits fails with a missing-method error at first use.
+the shared adapter wire-protocol contracts and NuGet packages, never the application, infrastructure, domain or
+API-contracts assemblies. Those are the only assemblies shared with a plugin's load context. Anything else a plugin
+ships loads isolated, and a shared type whose identity splits fails with a missing-method error at first use.
 
 The projects that make up the plugin SDK declare `ReeveSdkProject=true`. `REEVE0007` fails the build of such a project
 that has a project reference to a project without the property, or a package reference whose id starts with `Reeve.`

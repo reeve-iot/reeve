@@ -551,6 +551,7 @@ jobs:
               - 'mobile/**'
               - 'backend/Directory.Build.*'
               - 'backend/src/Reeve.Contracts/**'
+              - 'backend/src/Reeve.Api.Contracts/**'
             protocol:
               - *workflows
               - *dotnet
@@ -595,6 +596,7 @@ jobs:
               - 'backend/contracts-codegen/**'
               - 'backend/contracts-codegen.Tests/**'
               - 'backend/src/Reeve.Contracts/**'
+              - 'backend/src/Reeve.Api.Contracts/**'
               - 'frontend/src/contracts/generated/**'
             helm:
               - *workflows

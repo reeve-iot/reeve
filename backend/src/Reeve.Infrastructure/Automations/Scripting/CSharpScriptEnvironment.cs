@@ -13,6 +13,7 @@ public static class CSharpScriptEnvironment
         typeof(System.Text.Json.JsonSerializer).Assembly,
         typeof(Microsoft.CSharp.RuntimeBinder.Binder).Assembly,
         typeof(Reeve.Contracts.TypedDeviceSummaryResponse).Assembly,
+        typeof(Reeve.Contracts.Devices.LogicalDeviceDto).Assembly,
     ];
 
     public static IReadOnlyList<string> Imports { get; } =

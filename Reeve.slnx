@@ -3,6 +3,7 @@
   <Folder Name="/backend/src/">
     <Project Path="backend/src/Reeve.Api/Reeve.Api.csproj" />
     <Project Path="backend/src/Reeve.Api.E2E/Reeve.Api.E2E.csproj" />
+    <Project Path="backend/src/Reeve.Api.Contracts/Reeve.Api.Contracts.csproj" />
     <Project Path="backend/src/Reeve.Application/Reeve.Application.csproj" />
     <Project Path="backend/src/Reeve.Contracts/Reeve.Contracts.csproj" />
     <Project Path="backend/src/Reeve.Domain/Reeve.Domain.csproj" />

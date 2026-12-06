@@ -13,17 +13,18 @@ repositories. They are listed in `Directory.Packages.props` and are never refere
 
 | Project | Owns | May reference | Notable contents |
 | --- | --- | --- | --- |
-| `Reeve.Contracts` | Every DTO on the wire: REST request and response shapes, realtime event payloads, validation attributes, serializer options. | no project (packages `ReeveWorkflow.Abstractions`, `Reeve.Workloads.Abstractions`) | `Devices/`, `Cameras/`, `Automations/`, `Workloads/`, `Serialization/`, `Validation/` |
-| `Reeve.Domain` | Entities, aggregate invariants, the permission catalog, the authorization policy evaluator. | Contracts | `Entities/`, `Authorization/`, `Permissions/`, `Alerts/`, `Workloads/` |
-| `Reeve.Application` | Use cases: service interfaces, command and query objects, validation, per-feature exceptions, the audit-writer abstraction. | Domain, Contracts, PluginAbstractions | one folder per feature area, for example `Devices/`, `Automations/`, `Plugins/`, `Workloads/`, `Security/` |
-| `Reeve.Infrastructure` | Every implementation: EF Core persistence and migrations, identity, the plugin host (including the launcher that starts pool processes over two anonymous pipes with an allowlisted environment, the endpoints that answer a pool's host calls, the SOCKS5 proxy that carries a pooled plugin's HTTP egress, and the proxies that stand in for plugins running in a pool), the workflow engine integration, object storage, cluster locks, health checks, telemetry writes. | Application, Domain, Contracts, PluginAbstractions, PluginAuthoring, Discovery.Contracts, the two protocol libraries, PluginHost.Protocol, Egress | `Persistence/`, `Migrations/`, `Plugins/`, `Automations/`, `Cluster/`, `Locks/`, `ObjectStorage/`, `HealthChecks/` |
-| `Reeve.Api` | The HTTP and realtime entry point: controllers, hubs, authentication handlers, rate limiting, exception-to-ProblemDetails mapping, the cluster pipeline (`UseReeveCluster` runs first, after request logging, security headers and CORS) and its error writer in `ClusterHost/`, and the composition root. | Application, Infrastructure, Contracts, Discovery.Contracts | `Controllers/`, `Hubs/`, `Realtime/`, `RateLimiting/`, `ExceptionHandling/`, `Swagger/` |
+| `Reeve.Contracts` | What a plugin can reach: the canonical device model, the device events and device types, and the DTOs the `IPluginHostServices` facades take and return, with the validation attributes they use. Published as an SDK package. | no project (package `ReeveWorkflow.Abstractions`) | `Devices/Canonical/`, `Validation/` |
+| `Reeve.Api.Contracts` | The remaining DTOs on the wire between the backend and the SPA or the mobile app: REST request and response shapes, realtime event payloads, the workload and plugin-repository DTOs, serializer options. Same namespaces as `Reeve.Contracts`. Not published. | Contracts (packages `ReeveWorkflow.Abstractions`, `Reeve.Workloads.Abstractions`) | `Devices/`, `Cameras/`, `Automations/`, `Workloads/`, `Serialization/`, `Validation/` |
+| `Reeve.Domain` | Entities, aggregate invariants, the permission catalog, the authorization policy evaluator. | Contracts, Api.Contracts | `Entities/`, `Authorization/`, `Permissions/`, `Alerts/`, `Workloads/` |
+| `Reeve.Application` | Use cases: service interfaces, command and query objects, validation, per-feature exceptions, the audit-writer abstraction. | Domain, Contracts, Api.Contracts, PluginAbstractions | one folder per feature area, for example `Devices/`, `Automations/`, `Plugins/`, `Workloads/`, `Security/` |
+| `Reeve.Infrastructure` | Every implementation: EF Core persistence and migrations, identity, the plugin host (including the launcher that starts pool processes over two anonymous pipes with an allowlisted environment, the endpoints that answer a pool's host calls, the SOCKS5 proxy that carries a pooled plugin's HTTP egress, and the proxies that stand in for plugins running in a pool), the workflow engine integration, object storage, cluster locks, health checks, telemetry writes. | Application, Domain, Contracts, Api.Contracts, PluginAbstractions, PluginAuthoring, Discovery.Contracts, the two protocol libraries, PluginHost.Protocol, Egress | `Persistence/`, `Migrations/`, `Plugins/`, `Automations/`, `Cluster/`, `Locks/`, `ObjectStorage/`, `HealthChecks/` |
+| `Reeve.Api` | The HTTP and realtime entry point: controllers, hubs, authentication handlers, rate limiting, exception-to-ProblemDetails mapping, the cluster pipeline (`UseReeveCluster` runs first, after request logging, security headers and CORS) and its error writer in `ClusterHost/`, and the composition root. | Application, Infrastructure, Contracts, Api.Contracts, Discovery.Contracts | `Controllers/`, `Hubs/`, `Realtime/`, `RateLimiting/`, `ExceptionHandling/`, `Swagger/` |
 | `Reeve.Api.E2E` | The end-to-end test surface: the anonymous `api/test` controller, the settable clock, the plugin release-asset fixture, and the module that registers them. Only the E2E image contains it; the host loads it under the `E2E` environment. | Api | none |
 | `Reeve.PluginAbstractions` | The device plugin SDK: every interface, attribute and base type a plugin implements. The workflow block SDK is the `ReeveWorkflow.Abstractions` package. | Contracts, Adapters.Protocol | `Devices/`, `Discovery/`, `Configuration/`, `Cameras/`, `Actions/` |
 | `Reeve.PluginAuthoring` | Helpers for plugin authors: inbound vendor-to-canonical value maps, unit converters, typed canonical-device builders, outbound command maps. | Contracts | `Inbound/`, `Commands/`, `Units/`, `Values/`, `Building/` |
 | `Reeve.Discovery.Contracts` | Discovered-device records and provider and matcher types shared with out-of-process adapters. | nothing | none |
 | `Reeve.Ble.Decoding` | Transport-agnostic BLE advertisement decoding: encrypted MiBeacon and unencrypted BTHome v2 payloads, a rotating-telemetry accumulator and a raw GAP parser. | nothing | none |
-| `ContractsCodegen` (`backend/contracts-codegen`) | The generator that writes the frontend's Zod mirrors of the contract types into `frontend/src/contracts/generated/`. CI fails when the committed files differ from its output. | Contracts | `Areas/`, `Zod/` |
+| `ContractsCodegen` (`backend/contracts-codegen`) | The generator that writes the frontend's Zod mirrors of the contract types into `frontend/src/contracts/generated/`. CI fails when the committed files differ from its output. | Contracts, Api.Contracts | `Areas/`, `Zod/` |
 | `Reeve.Adapters.Protocol` | The wire protocol between the host and an out-of-process adapter. | nothing | `services/adapter-protocol/` |
 | `Reeve.MatterBridge.Protocol` | The wire protocol between the host and the Matter bridge sidecar. | Adapters.Protocol, Contracts | `services/adapter-protocol/` |
 | `Reeve.Adapters.Protocol.MockGateway` | Mock workload-gateway conformance fixtures for adapter and sidecar session clients, for plugin repositories' tests. | Adapters.Protocol | `services/adapter-protocol/` |
@@ -54,11 +55,13 @@ are Android workload projects and are not part of `Reeve.slnx`; see [mobile.md](
 
 ## Notes
 
-- Contracts is the shared vocabulary of four consumers. The backend, the web SPA (`frontend/src/contracts/`,
-  TypeScript generated by `backend/contracts-codegen`), the mobile app (a project reference) and third-party plugins all read it. A breaking
-  DTO change touches all four.
-- Domain references Contracts. It reads contract enums and value types so that a canonical capability has one
-  spelling. It takes no dependency on EF Core, ASP.NET or any database provider.
+- Contracts is the vocabulary plugins share with the host: the canonical device model, the device events and the DTOs
+  the plugin host facades exchange. Api.Contracts is the vocabulary of the other three consumers, the backend, the web
+  SPA (`frontend/src/contracts/`, TypeScript generated by `backend/contracts-codegen` from both) and the mobile app
+  (a project reference). A breaking change to a Contracts type touches all four consumers and every plugin; one to an
+  Api.Contracts type touches the first three.
+- Domain references Contracts and Api.Contracts. It reads contract enums and value types so that a canonical
+  capability has one spelling. It takes no dependency on EF Core, ASP.NET or any database provider.
 - Nine projects ship as packages: Contracts, PluginAbstractions, PluginAuthoring, Discovery.Contracts,
   Ble.Decoding, Adapters.Protocol, MatterBridge.Protocol, Adapters.Protocol.MockGateway and the `Reeve.PluginDev`
   tool. The list is the set the release workflow packs (`.github/workflows/release.yml`).

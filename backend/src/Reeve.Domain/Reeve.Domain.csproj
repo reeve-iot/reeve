@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Reeve.Contracts\Reeve.Contracts.csproj" />
+    <ProjectReference Include="..\Reeve.Api.Contracts\Reeve.Api.Contracts.csproj" />
     <InternalsVisibleTo Include="Reeve.Domain.Tests" />
     <InternalsVisibleTo Include="Reeve.Infrastructure" />
     <InternalsVisibleTo Include="Reeve.Infrastructure.Tests" />

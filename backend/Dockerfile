@@ -22,6 +22,7 @@ COPY ["Directory.Build.targets", "./"]
 COPY ["tools/third-party-notices/ThirdPartyNotices.targets", "tools/third-party-notices/"]
 
 COPY ["backend/src/Reeve.Api/Reeve.Api.csproj", "backend/src/Reeve.Api/"]
+COPY ["backend/src/Reeve.Api.Contracts/Reeve.Api.Contracts.csproj", "backend/src/Reeve.Api.Contracts/"]
 COPY ["backend/src/Reeve.Application/Reeve.Application.csproj", "backend/src/Reeve.Application/"]
 COPY ["backend/src/Reeve.Contracts/Reeve.Contracts.csproj", "backend/src/Reeve.Contracts/"]
 COPY ["backend/src/Reeve.Discovery.Contracts/Reeve.Discovery.Contracts.csproj", "backend/src/Reeve.Discovery.Contracts/"]

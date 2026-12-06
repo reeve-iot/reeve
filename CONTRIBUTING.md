@@ -29,10 +29,10 @@ contributor guides.
 Dependencies flow `Api` to `Infrastructure` to `Application` to `Domain`. `Application` declares interfaces and
 `Infrastructure` implements them, so `Application` never references `Infrastructure`.
 
-A plugin may reference `Reeve.PluginAbstractions`, `Reeve.PluginAuthoring`, `Reeve.Contracts` and NuGet packages,
-never `Reeve.Application`, `Reeve.Infrastructure` or `Reeve.Domain`. Plugins live in their own repositories and
-compile against the published SDK packages. Nothing in this tree references one, and they load through the plugin host
-at runtime.
+A plugin may reference `Reeve.PluginAbstractions`, `Reeve.PluginAuthoring`, `Reeve.Contracts` and NuGet packages, never
+`Reeve.Application`, `Reeve.Infrastructure`, `Reeve.Domain` or `Reeve.Api.Contracts`. Plugins live in their own
+repositories and compile against the published SDK packages. Nothing in this tree references one, and they load through
+the plugin host at runtime.
 
 Plugins own vendor translation. Core code dispatches on capability and kind, never on a plugin's identity or a
 vendor's field names. Adding a device type, a capability or a canonical value is a change to the canonical model, not
@@ -67,8 +67,9 @@ code cannot show goes into the documentation: a rule of the system into
 [docs/architecture/](docs/architecture/README.md), anything an operator needs into
 [docs/operations/](docs/operations/README.md) or [docs/faq.md](docs/faq.md).
 
-The exceptions are tool and compiler directives, doc comments on the public API of the published packages and on the API controllers, the comments in the Helm
-values and templates, and licence headers of vendored files.
+The exceptions are tool and compiler directives, doc comments on the public API of the published packages and on the
+API controllers, doc comments in `Reeve.Api.Contracts` that feed the generated OpenAPI document, the comments in the
+Helm values and templates, and licence headers of vendored files.
 
 ## Testing
 

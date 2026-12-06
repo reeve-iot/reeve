@@ -6,6 +6,16 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+### Breaking changes for plugins
+
+- **Breaking (plugin SDK):** the `Reeve.Contracts` package no longer carries the SPA and mobile DTOs, which are
+  host-internal and now live in the unpublished `Reeve.Api.Contracts`, and no longer depends on
+  `Reeve.Workloads.Abstractions`. The plugin-facing types are unchanged: the canonical device model, the device events
+  and the DTOs the plugin host services exchange. A consumer outside a plugin that used the REST DTOs from the package
+  has to define its own.
+- **Breaking:** the plugin host no longer provides `Reeve.Workloads.Abstractions` or `Reeve.Pipeline` to plugins. A
+  plugin that uses either must reference it itself and ship it.
+
 ## [1.3.0] - 2026-12-06
 
 Upgrading from 1.2.0:

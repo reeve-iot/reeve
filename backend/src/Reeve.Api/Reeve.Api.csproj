@@ -7,6 +7,7 @@
     <PackageReference Include="ReeveWorkflow.Core" />
     <ProjectReference Include="..\Reeve.Infrastructure\Reeve.Infrastructure.csproj" />
     <ProjectReference Include="..\Reeve.Contracts\Reeve.Contracts.csproj" />
+    <ProjectReference Include="..\Reeve.Api.Contracts\Reeve.Api.Contracts.csproj" />
     <ProjectReference Include="..\Reeve.Discovery.Contracts\Reeve.Discovery.Contracts.csproj" />
     <ProjectReference Include="..\Reeve.PluginHost\Reeve.PluginHost.csproj" />
   </ItemGroup>

@@ -32,7 +32,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ReeveSdkBoundaryExemption Include="Reeve.Workloads.Abstractions" Project="Reeve.Contracts" RemovedBy="A2" />
     <ReeveSdkBoundaryExemption Include="Reeve.Application" Project="Reeve.PluginDev" RemovedBy="A8" />
     <ReeveSdkBoundaryExemption Include="Reeve.Infrastructure" Project="Reeve.PluginDev" RemovedBy="A8" />
     <ReeveSdkBoundaryExemption Include="Reeve.PluginHost" Project="Reeve.PluginDev" RemovedBy="A8" />

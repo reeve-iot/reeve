@@ -39,6 +39,7 @@
   <ItemGroup Condition="'$(Configuration)' == 'Release'">
     <ProguardConfiguration Include="Platforms\Android\proguard.cfg" />
     <TrimmerRootAssembly Include="Reeve.Contracts" />
+    <TrimmerRootAssembly Include="Reeve.Api.Contracts" />
     <TrimmerRootAssembly Include="Reeve.Workloads.Abstractions" />
     <TrimmerRootAssembly Include="ReeveWorkflow.Abstractions" />
   </ItemGroup>
