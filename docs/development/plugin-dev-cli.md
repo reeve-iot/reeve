@@ -75,14 +75,17 @@ reeve-plugindev validate \
 - It runs the manifest through the parser the backend's install uses (`invalid_manifest` and the other install
   reasons), with a source manifest's placeholder `sha256` (`REPLACED_BY_CI`) replaced by the hash of `--dll`. It then
   runs the tool's own pre-flight against the DLL, through `MetadataLoadContext`, so no plugin code executes.
-- It then judges the `declared` section as the install does, in both modes and before the comparison below. A section
-  the backend refuses is rejected with `invalid_declaration` and the backend's reason. A built manifest, one that names
-  `builds` or whose `sha256` is not the placeholder `REPLACED_BY_CI`, without the section is rejected with
-  `declaration_missing`. A source manifest, one with no `builds` and the placeholder `sha256`, wherever it lies,
-  passes without the section and the tool writes one line to standard error: the manifest has no declared section,
-  `pack` or the build writes it, and a host refuses a release without it. The manifest in a build directory stays a
-  source manifest, because `declare` leaves the placeholder as it is. `pack` does not change it: it writes the built
-  manifest to `<out>/reeve-plugin.json`, and the install gate's judgement of the declaration is made for that file.
+- It then reads the `declared` section as the install reads it, in both modes and before the comparison below. A section
+  the install's reading of the manifest refuses is rejected with `invalid_declaration` and the backend's reason. The
+  tool's reading of the section does not judge the parts as the install does: it passes a trigger type id or an alert
+  subscriber name declared twice, and a block with a port that is both an input and an output or a shape the workflow
+  library refuses, which the install refuses. A built manifest, one that names `builds` or whose `sha256` is not the
+  placeholder `REPLACED_BY_CI`, without the section is rejected with `declaration_missing`. A source manifest, one with
+  no `builds` and the placeholder `sha256`, wherever it lies, passes without the section and the tool writes one line to
+  standard error: the manifest has no declared section, `pack` or the build writes it, and a host refuses a release
+  without it. The manifest in a build directory stays a source manifest, because `declare` leaves the placeholder as it
+  is. `pack` does not change it: it writes the built manifest to `<out>/reeve-plugin.json`, and the install gate's
+  judgement of the declaration is made for that file.
 - Unless `--metadata-only` is given, it then loads the plugin's code in this process with the pool host's describer, as
   `declare` does, and compares what the code declares with the manifest's `declared` section. A build `declare` would
   refuse, among them a plugin that uses a host type the tool's SDK does not have (`preflight_host_type_missing`), is
@@ -141,9 +144,9 @@ reeve-plugindev declare --manifest <path>
   its files nor provided by the plugin host (the message names it), a build that uses a type of a host-shared assembly
   that the tool's SDK does not have (`preflight_host_type_missing`, the message names the type), an assembly that
   exports more than one plugin type, a plugin type id that differs from the manifest's, a build that references a newer
-  `Reeve.PluginAbstractions` than the tool carries, a factory that fails to describe itself, a build whose types do
-  not all load, and a declaration the backend's readers or install check would refuse, which the message starts with
-  `invalid_declaration:`. A `wasm` manifest declares nothing and is refused.
+  `Reeve.PluginAbstractions` than the tool carries, a factory that fails to describe itself, a build whose types do not
+  all load, and a declaration the backend's readers or its checks on a factory would refuse, which the message starts
+  with `invalid_declaration:`. A `wasm` manifest declares nothing and is refused.
 - What the plugin host provides is computed from `Reeve.PluginHost.deps.json`, which ships beside the tool, and from
   the shared frameworks the tool runs on. A tool package without that file refuses every build.
 
@@ -206,8 +209,8 @@ steps a release could go out unsigned, and every host that has verified the prev
 
 #### A release job
 
-If the plugin has a sidecar, the image digest goes into a copy of the manifest before
-`pack`, because `pack` refuses a manifest the backend would refuse, and a `sha256:REPLACED_BY_CI` digest is one.
+If the plugin has a sidecar, the image digest goes into a copy of the manifest before `pack`, because `pack` refuses a
+manifest the backend's manifest parser refuses, and a `sha256:REPLACED_BY_CI` digest is one.
 
 This is the shape of the GitHub Actions step in the plugin template. The repository secret
 `REEVE_PLUGIN_SIGNING_KEY` holds the Ed25519 private key in PEM form, and the repository variable

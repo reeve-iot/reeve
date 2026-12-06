@@ -278,12 +278,12 @@ Every call through the vended client is summarised into the plugin call log: met
 status, duration. A plugin in the default pool has no entry in that log: its pool process writes one line per request to the
 binding's log (the instance's or the scope's), and each ends with "(reported by the plugin process)". Bodies,
 headers and the query are never captured, and neither is the path's text,
-which may hold a credential: the log and the trace span's `url.full` carry the route template the
-plugin set for the request, or a per-process keyed fingerprint of the path. A denial lands on the egress dashboard,
-attributed to the plugin type and, for an instance, the instance (a type scope and the other subjects that are no plugin
-instance carry the plugin type only), and raises an `egress.denied` alert for that subject, host and port that the
-subject's next allowed call to them clears (for a pooled plugin, its next successful connect through the proxy). It
-raises no plugin issue.
+which may hold a credential: the log, and the trace span's `url.full` of a call made in the backend (a WASM plugin's),
+carry the route template the plugin set for the request, or a per-process keyed fingerprint of the path. A denial lands
+on the egress dashboard, attributed to the plugin type and, for an instance, the instance (a type scope and the other
+subjects that are no plugin instance carry the plugin type only), and raises an `egress.denied` alert for that subject,
+host and port that the subject's next allowed call to them clears (for a pooled plugin, its next successful connect
+through the proxy). It raises no plugin issue.
 
 Every WASM module the host loads runs under the same limits, whether it is loaded to read its `describe` at
 install or boot, to run a workflow block, or for a plugin instance or trigger: its memory cannot grow past 512
@@ -559,9 +559,11 @@ compatibility gates at install and start. For the selected entry the resolver al
 framework without loading it and refuses one newer than the running runtime. Boot, hot registration, reload and
 instance start apply any refusal before anything is loaded: boot skips the type, records a `plugin.load.rejected` audit
 and an occurrence, hot registration declines, a start marks the instance faulted and a reload fails while the running
-copy keeps running, and a framework or floor refusal offers the host upgrade as the remedy. A manifest the resolver
-cannot take an entry from is refused as `invalid_manifest`, without the upgrade remedy. The install gate judges the
-declaration of the manifest of that selected build and loads no assembly.
+copy keeps running. The refusals are named `target_framework_unsupported` (the framework),
+`incompatible_host_version` (the floor) and `invalid_manifest` (a manifest the resolver cannot take an entry from), and
+what an install reads for each is in
+[the table of an install's outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
+The install gate judges the declaration of the manifest of that selected build and loads no assembly.
 
 Signing information is per installation and per framework. The boot and hot-registration check takes the hash and
 signature of the selected build, keyed by that entry's full path (`<version>/<framework>/<dll>`), so a dual-build plugin

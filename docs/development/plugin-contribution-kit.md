@@ -126,9 +126,9 @@ reeve-plugindev validate \
     --dll ./bin/Debug/net11.0/Reeve.Plugins.MyWeatherInput.dll
 ```
 
-To learn what an install will say, validate the manifest `pack` wrote (the same `pack` Step 5 runs in CI), which
-names `builds` and carries the `declared` section. Pack unsigned into a scratch directory, then validate the manifest
-and the DLL of the build for your runtime (the project file is named after the plugin, the assembly is
+To learn how an install reads the manifest, validate the manifest `pack` wrote (the same `pack` Step 5 runs in CI),
+which names `builds` and carries the `declared` section. Pack unsigned into a scratch directory, then validate the
+manifest and the DLL of the build for your runtime (the project file is named after the plugin, the assembly is
 `Reeve.Plugins.<name>`):
 
 ```bash
@@ -138,19 +138,21 @@ reeve-plugindev validate \
     --dll ./reeve-plugin-pack/net11.0/Reeve.Plugins.MyWeatherInput.dll
 ```
 
-The validator runs the manifest through the parser the backend's install uses, then the
-tool's `MetadataLoadContext`-based pre-flight, so "passes locally" for that manifest implies that the install
-accepts it and that the build matches it. A built manifest, one that names `builds` or whose `sha256` is not the
-placeholder `REPLACED_BY_CI`, without a `declared` section is refused as `declaration_missing`, as a host refuses it.
-A manifest that still carries the placeholder and no `builds` is a source manifest, wherever it lies, and that
-includes the copy the build writes beside the DLL, because `declare` leaves the placeholder as it is. For a source
-manifest `validate` checks the manifest against the code and passes without the section, and the tool says on
+The validator runs the manifest through the parser the backend's install uses, then the tool's
+`MetadataLoadContext`-based pre-flight, so "passes locally" for that manifest means that the install reads it and that
+the build matches it. The tool's reading of the section does not judge the parts as the install does: it passes a
+trigger type id or an alert subscriber name declared twice, and a block with a port that is both an input and an output
+or a shape the workflow library refuses, which the install refuses. A built manifest, one that names `builds` or whose
+`sha256` is not the placeholder `REPLACED_BY_CI`, without a `declared` section is refused as `declaration_missing`, as a
+host refuses it. A manifest that still carries the placeholder and no `builds` is a source manifest, wherever it lies,
+and that includes the copy the build writes beside the DLL, because `declare` leaves the placeholder as it is. For a
+source manifest `validate` checks the manifest against the code and passes without the section, and the tool says on
 standard error that the build or `pack` adds it: a pass for a source manifest does not imply that the release is
-accepted. A source manifest's placeholder `sha256`
-(`REPLACED_BY_CI`) is replaced by the hash of `--dll` before the parse. A `declared` section the install refuses is
-refused in both modes. By default the tool also loads the plugin in its own process, describes it and compares the
-result with the section (`declaration_mismatch`, `declaration_failed`); add `--metadata-only` to run no plugin code.
-A `Trigger` or `Block` plugin, which has no `IPluginFactory`, passes when it exports its registration.
+accepted. A source manifest's placeholder `sha256` (`REPLACED_BY_CI`) is replaced by the hash of `--dll` before the
+parse. A `declared` section the install's reading of the manifest refuses is refused in both modes. By default the tool
+also loads the plugin in its own process, describes it and compares the result with the section (`declaration_mismatch`,
+`declaration_failed`); add `--metadata-only` to run no plugin code. A `Trigger` or `Block` plugin, which has no
+`IPluginFactory`, passes when it exports its registration.
 
 ## Step 5 — Publish to an OCI registry
 

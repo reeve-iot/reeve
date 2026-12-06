@@ -77,6 +77,11 @@ id, not a health response.
 Only `ready`-tagged checks affect `/health/ready`. Redis start-up is checked separately: the host does not start until
 Redis answers PING within `Redis:StartupWaitSeconds` and reports version 8.4 or later.
 
+No check reads the pool process, so that one crashing plugin does not take the replica out of rotation. A replica whose
+pool does not start stays ready; its signals are the `Faulted` instances, the Error entry
+`Pool default replica … ended` (or `Pool default could not be run.` when the launch itself throws, with no `ended`
+entry after it) and `PluginPoolRestarting`.
+
 The permission-filtered `GET /api/system/status` adds what a probe should not expose: the security box reports
 key-ring posture, the active and oldest key-encryption-key versions and the count of key rows still wrapped by an older
 version (read from envelope metadata, without decrypting rows), and the configured host CA certificates. The workloads
@@ -98,6 +103,7 @@ with a `home.manage` credential. Degraded checks never pull a pod out of rotatio
 | `PluginUnhealthy` | `reeve_plugin_errors_total` above 0.1 per second | 2 min | Warning |
 | `DbConnectionsExhausted` | `pg_stat_activity_count` above 80 (needs a PostgreSQL exporter) | 1 min | Critical |
 | `BackendDown` | `absent(reeve_workload_instances)`: the workload gauge is observed on every scrape, so it is present whenever the backend is | 2 min | Critical |
+| `PluginPoolRestarting` | `reeve_pool_restarts_total` (label `pool_id`, present from the first relaunch of a backend process) rose by 3 or more in 15 minutes on one replica: the pool fails to start, or a plugin crashes or hangs it | (the 15 minute window) | Warning |
 
 ### The `reeve-cluster` group
 
@@ -248,6 +254,7 @@ reaches the exporters up to five seconds after the plugin records it.
 
 - **A restart of the pool resets the plugin's counters**, as a restart of the backend does. The meters of a pool that
   has ended are removed from the backend with its session, so the series of its plugins stop.
+- **Spans and runtime metrics of code in the pool are not exported.** See [Traces](#traces).
 - **The measurements of the last seconds before a pool stops are lost.** The pool sends no final report: it tears down
   after its session has ended.
 - **A pool collects at most 256 meters and 1024 instruments** of the namespace, with bounded names, tags and series per
@@ -327,7 +334,7 @@ advises.
 | Login attempts | Result | Authentication health |
 | Analytics routing | Source (`raw` or `hourly`) | Which store analytics queries land on; a ratio near zero or one means the routing threshold is mistuned for the workload |
 | Database activity and query timing | — | Connection pressure and slow queries |
-| Pool restarts | `pool_id` | Pool processes launched again after one ended or failed to start. The backend counts each relaunch it schedules, so a rate above zero for a pool that nobody stopped is a crash loop; the Error entry of the pool's end names the cause |
+| Pool restarts | `pool_id` | Pool processes launched again after one ended or failed to start. The backend counts each relaunch it schedules, so a rate that stays above zero for a pool that nobody stopped is a crash loop; the Error entry `Pool default replica … ended`, or `Pool default could not be run.` when the launch throws, names the cause |
 | Observation replication | Workload id, plus kind, reason, outcome, side or path | Traffic replicated per workload, stream bytes against their share, gaps by reason, how far replicas trail the owner, handovers by outcome, paused writers and the budget report |
 
 To compare the query plan and timing of a changed statement against the current one on a scaled copy of production
@@ -463,13 +470,19 @@ operation inside a trace, the span carries a link to the caller's span. It is ta
 `stopped`, `failed`, `failedtostop`, `cancelled`, `gone` and so on); `failed` and `failedtostop` set error status. The
 span carries no status description, because the failure's text comes from plugin code; the log line has it.
 
+The pool process exports no traces and no metrics of its own runtime. The HTTP client spans and the runtime metrics
+describe the backend process, so a native plugin's HTTP calls, threads and allocations are in neither, and the pool's
+memory is visible only as the container's. A plugin's own meters are collected ([plugin meters](#plugin-meters)); an
+`Activity` a plugin starts goes nowhere.
+
 An inbound request span carries the HTTP semantic-convention attributes ASP.NET Core sets, each once. Its `url.query`
 keeps the parameter names and redacts every value.
 
 **Spans carry no secrets.** Workflow input and output values, authentication tokens and signing keys, and broker
 passwords or connection strings are omitted. An outbound HTTP span made through the plugin or workflow egress pipeline
 carries no path text in `url.full`: the route template the plugin names, or a keyed fingerprint, stands in for it,
-because a plugin's path can carry a token. Anything added to a span is checked against that list.
+because a plugin's path can carry a token. A native plugin's calls run in the pool process, which exports no span.
+Anything added to a span is checked against that list.
 
 ## Logs
 
@@ -486,9 +499,10 @@ Two application-level logs are read through the interface rather than through lo
   (the instance's or the scope's) that end with
   "(reported by the plugin process)". Bodies, headers and the query string are never captured, nor is the path's text, since plugins carry
   credentials there (a webhook token, a bridge key): the log shows the route template the plugin names for the request,
-  or `/<redacted:1a2b3c4d>`, a fingerprint that is equal for equal paths within one backend process and shows nothing
-  of the path. Workflow HTTP blocks and scripts keep the path in the run log, which only those who can view the
-  workflow's runs read.
+  or `/<redacted:1a2b3c4d>`, a fingerprint that is equal for equal paths within the process that wrote the line (the
+  backend, or for a native plugin the pool process, whose key changes when it restarts) and shows nothing of the path.
+  Workflow HTTP blocks and scripts keep the path in the run log, which only those who can view the workflow's runs
+  read.
 
 Permission denials are logged with the exact missing code; the client sees a generic message.
 

@@ -83,7 +83,10 @@ A granted host may resolve to a private LAN address (RFC 1918 or `fc00::/7`) wit
 
 The vended client buffers at most 4 MiB of a response body by default (`Plugins:Egress:MaxResponseContentBufferBytes`). The cap applies only when the client itself buffers the body: `GetStringAsync`, `GetByteArrayAsync`, and `GetAsync` or `SendAsync` with the default `HttpCompletionOption.ResponseContentRead` fail with an `HttpRequestException` past it. After `HttpCompletionOption.ResponseHeadersRead`, or with `GetStreamAsync`, no read of the content is capped (including `ReadAsStringAsync`, `ReadAsByteArrayAsync`, `LoadIntoBufferAsync` and `ReadFromJsonAsync`), so a plugin that reads a body that way must bound how much it reads.
 
-The host logs and traces every call through the vended client by method, host, status and duration, never by path, because the path may hold a credential. The path is recorded as a fingerprint. To get a readable record, name a route template on the request. The host keeps no text from the real path.
+The host logs every call through the vended client by method, host, status and duration, never by path, because the
+path may hold a credential. A native plugin's call is a line of its binding's log, and no trace span is exported for it.
+The path is recorded as a fingerprint. To get a readable record, name a route template on the request. The host keeps no
+text from the real path.
 
 ```csharp
 using var request = new HttpRequestMessage(HttpMethod.Post, webhookUrl);
@@ -162,8 +165,8 @@ instance's connection-ownership lease, so one replica's dropped link does not ma
 [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) has three plugins written this way.
 
 A plugin build that still uses `IMqttEgress` is refused with `preflight_host_type_missing`: the pool refuses it when
-it describes an assembly that this host build has not described, and `reeve-plugindev validate` refuses it before the
-build is installed.
+it describes the assembly, at the first use of the type on each pool process, and `reeve-plugindev validate` refuses it
+before the build is installed.
 
 ### Compatibility is enforced
 
@@ -173,12 +176,17 @@ Your release pipeline reads the resolved plugin-abstractions package version out
 
 ### The declaration
 
-A native plugin's manifest can carry a `declared` section: what the plugin's code says about itself, in the form the
+A native plugin's manifest needs a `declared` section: what the plugin's code says about itself, in the form the
 backend reads without loading the code. It holds the factory section (display name, description, category,
 configuration schema, discovery matchers, requested permissions, device types and hosts, and whether the factory
 supports the config flow) and the parts section (the workflow blocks, triggers and alert subscribers, ordered by type
 id and class name). The tool generates it and checks it. Do not write it by hand: `reeve-plugindev declare` rewrites
 it from the build, `pack` writes it into the packed manifest, and `validate` compares it with the code.
+
+Pack with Reeve.PluginDev 1.3.0 or later and leave the SDK reference where it is. `pack` sets each build's
+`minBackendVersion` to the higher of the committed floor and the SDK version the build resolved, so a release built
+against SDK 1.2.0 installs on 1.2.0, which ignores the section, and on 1.3.0. Raise the SDK only when the plugin needs a
+member it adds; your users then upgrade the platform first.
 
 - **Where it lives.** In the packed manifest of a release, which is the manifest the backend installs, and in the copy
   of `reeve-plugin.json` in a build output when `declare` runs there (a generated project's build does). The manifest
@@ -239,8 +247,8 @@ The tool is the `Reeve.PluginDev` dotnet tool, published on nuget.org at the SDK
   - a written manifest the backend's own manifest parser refuses
   - a build whose described declaration is refused (an assembly it needs that neither the build nor the plugin host
     provides, a newer `Reeve.PluginAbstractions` than the tool carries, several exported plugin types, a factory whose
-    type id is not the manifest's, a declaration the backend would refuse), frameworks whose builds declare differently,
-    and a written manifest over 1 MiB
+    type id is not the manifest's, a declaration the backend's readers or its checks on a factory refuse), frameworks
+    whose builds declare differently, and a written manifest over 1 MiB
   - a `config:` host token that a build's factory does not back (the [CLI reference](plugin-dev-cli.md#pack-publish-one-build-per-target-framework) lists each check)
 - **Signing.** One of `--key` and `--unsigned` is required. `pack` refuses to produce an unsigned manifest by accident, and `--unsigned` says so on stderr. `--key` signs each build and needs a signer label, `--signed-by` or a committed `signedBy`. `--signed-by` writes the manifest's `signedBy` label (a committed one is kept otherwise). The label is not part of the signed payload, but the host matches it against the label of the trusted key and flags a release whose label changed.
 - **Version.** `--version`, else the `GITHUB_REF_NAME` environment variable on a tag build (`GITHUB_REF_TYPE` is `tag`), else the manifest's `version`. A leading path (`cast/`) and a leading `v` are removed. The result is stamped as the assembly `Version` and `InformationalVersion`.
@@ -517,6 +525,8 @@ What a plugin notices in a pool:
   replica.
 - **Metrics.** A `Meter` you create is collected from the pool ([how the pool collects your
   meter](#how-the-pool-collects-your-meter)).
+- **Traces.** The pool exports no span: a call through the vended client is a log line, and an `Activity` your code
+  starts is not exported.
 - **Isolation.** The pool process is the unit of isolation, not the instance. The backend authenticates the pool, so any
   instance in it can name any other instance of the same pool on a `host.*` call, which includes reading its tokens and
   configuration, using its egress grant, taking its leases and setting its OAuth refresh context, within that instance's
@@ -1113,11 +1123,16 @@ meter, instrument and tag names. What the pool does:
   the pool's exit until the backend stops the pool.
 - **Disposal.** Dispose the meter when your instance is disposed. An undisposed meter keeps its instruments and series
   until the pool restarts; the backend drops them when the meter is disposed, and all of them when the pool's session
-  ends. A restart of the pool starts every counter from zero, as a restart of the backend does.
+  ends. The 256 meters and 1024 instruments are counted for the whole pool: a plugin that creates a meter per instance
+  and never disposes it adds one at every create of an instance (a configuration change, an update, a recovery), and
+  once the table is full no plugin of the pool gets a new instrument until a plugin disposes a meter or the pool
+  restarts. A restart of the pool starts every counter from zero, as a restart of the backend does.
 - **Tag values.** A tag value is sent as a string, a boolean, a whole number or a number, and `null` stays `null`. A
   value of any other type is told apart from the others by its own `Equals` and is sent as its text in the invariant
-  culture, so give such a type value equality. Strings, numbers, booleans, enums, `Guid`, `Uri` and records behave as
-  you expect. A `float` or `double` that is not finite is sent as the text `NaN`, `Infinity` or `-Infinity`.
+  culture, so give such a type value equality. The pool calls that type's `GetHashCode`, `Equals` and `ToString` while
+  it holds the one lock every plugin's measurement takes, so they must return at once: a member that blocks stalls the
+  measurements of every plugin in the pool. Strings, numbers, booleans, enums, `Guid`, `Uri` and records behave as you
+  expect. A `float` or `double` that is not finite is sent as the text `NaN`, `Infinity` or `-Infinity`.
 - **Limits.** A pool collects at most 256 meters and 1024 instruments of the namespace. A meter or instrument name is at
   most 255 characters, a unit 63, a description 1024; a tag set holds at most 32 tags, a key at most 128 characters and
   a text value at most 256; a histogram advises at most 64 bucket boundaries with finite values. Per instrument and

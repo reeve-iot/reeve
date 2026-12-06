@@ -52,14 +52,15 @@ plugin's alert subscribers need a restart only when one could not be built or ac
 with `alert subscribers after restart:` and why). What an install reads and what the badge shows after any other
 activation is in [the table of an install's
 outcome](architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help);
-the replica's log names the failed call and says `blocks not swapped:` and why. A reload or start that fails in the
-version's own code leaves no badge: the blocks stay at the version before until an activation succeeds or the backend
-starts, and the plugin's replica outcomes and the log name the failure. A plugin that exports only blocks has no badge,
-so its outcome is only in each replica's log.
+the replica's log names the failed call and says `blocks not swapped:` and why. Where the table says no outcome, the
+blocks stay at the version before until an activation succeeds or the backend starts, and the plugin's replica outcomes
+and the log name the failure. A plugin without instances has no badge, so its outcome is in the install's response and
+in each replica's log.
 
 Fix: retry after the `Retry-After` interval, or restart the replica the badge names. The badge tells a plain
 restart-needed apart from a refusal of the artifact (install another version) and from a backend that is too old
-(upgrade the host). See [Running several replicas](operations/troubleshooting.md#running-several-replicas).
+(run a backend the version supports, or install a version this backend supports). See
+[Running several replicas](operations/troubleshooting.md#running-several-replicas).
 
 ## Installing and container images
 
@@ -202,11 +203,11 @@ Fix: upgrade the backend; the next sync releases the hold and installs the relea
 
 ### A plugin installed under `Warn` is faulted with `incompatible_host_version` after a restart
 
-Cause: the version needs a newer backend and was loaded only because of `CompatibilityEnforcement=Warn`, and its
-start failed (typically a missing type or method from a newer plugin API). The host does not fall back to an earlier
-version on its own.
+Cause: this backend is outside the host range the version declares, and the version was loaded only because of
+`CompatibilityEnforcement=Warn`, and its start failed (for example a missing type or method). The host does not fall
+back to an earlier version on its own.
 
-Fix: upgrade the backend, or install a release this host supports from the plugin's marketplace page.
+Fix: run a backend the version supports, or install a release this host supports from the plugin's marketplace page.
 
 ### Devices are missing after a plugin version moved
 

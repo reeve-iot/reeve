@@ -261,7 +261,7 @@ python3 tools/roll-harness/roll.py --project reeve-roll-local --pair-file roll-p
 
 The driver joins the stack's network through `deploy/e2e/ci-join-network.sh`, so it expects to run in a container on
 the same Docker daemon. `ROLL_JOIN_NETWORK=0` skips that step. `--self-test` on either script runs its own unit checks
-without a stack.
+without a stack. CI runs both self-tests in the build job.
 
 **Pair.** `tools/roll-pair.py` picks the old release and the mode, and refuses a pair with a named reason: the old
 core is below the candidate's, or equal with the old commit a strict ancestor of the candidate's. Releases are tags
