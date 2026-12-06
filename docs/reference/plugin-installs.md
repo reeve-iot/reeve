@@ -133,9 +133,9 @@ An install of a deployment-bearing update stages a durable intent, and the versi
 the intent stays active. The 201 carries no outcome and the install does not judge the code in the pool: a release
 the pool refuses halts the roll at its first turn, after the workload has moved and the version is committed. The
 operator gives that update up and installs the previous version (see
-[a halt on a build the pool refuses](../operations/upgrading.md#a-halt-on-a-build-the-pool-refuses)). Under the type's update-start lock the answer is decided from the recorded
-version of the requested repository, the active intent and its target, and whether the request carries
-deployment parameters or adopted resources:
+[a halt on a build the pool refuses](../operations/upgrading.md#a-halt-on-a-build-the-pool-refuses)). Under the type's
+update-start lock the answer is decided from the recorded version of the requested repository, the active intent and its
+target, and whether the request carries deployment parameters or adopted resources:
 
 | Recorded version (this repository) | Active intent | Request | Answer |
 |---|---|---|---|

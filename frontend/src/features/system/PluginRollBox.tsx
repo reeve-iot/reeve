@@ -97,7 +97,7 @@ function RollActions({ alert, intentId }: { alert: Alert; intentId: string }) {
       <ConfirmDialog
         open={confirming}
         title="Give up this update?"
-        message="The update ends as rollback-failed and nothing is undone. Its failure reason says which replicas report the new version and what to do next."
+        message="The update ends as rollback-failed and nothing is undone. Its failure reason says what the replicas reported."
         confirmLabel="Give up"
         busy={giveUp.isPending}
         onConfirm={() => giveUp.mutate()}

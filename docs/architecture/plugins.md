@@ -383,7 +383,8 @@ The table is the road without a workload. An update of a type with a workload is
 outcome, and the pool judges the release when the roll's first turn reloads an instance; a refusal of the build there
 shows as the faults of the halted roll (`plugin.roll_incomplete`, the roll's `faults`) and as the instance's health
 after a restart, not as *Rejected* on a response, and the instance's badge is not written, because only the serving
-install writes the markers. See [a halt on a build the pool refuses](../operations/upgrading.md#a-halt-on-a-build-the-pool-refuses).
+install writes the markers. See
+[a halt on a build the pool refuses](../operations/upgrading.md#a-halt-on-a-build-the-pool-refuses).
 
 A refusal that repeats on boot is a registration the next boot would repeat, the pool's verification of the build
 against its declaration, or the manifest's selection of the build, at a start or at a reload; a kept verification
