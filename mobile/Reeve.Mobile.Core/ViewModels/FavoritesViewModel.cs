@@ -44,11 +44,10 @@ public sealed partial class FavoritesViewModel : ObservableObject, IDisposable
     }
 
     [ObservableProperty]
-    private bool isBusy;
+    public partial bool IsBusy { get; set; }
 
     [ObservableProperty]
-    private string statusMessage = string.Empty;
-
+    public partial string StatusMessage { get; set; } = string.Empty;
     public BatchObservableCollection<TypedDeviceSummaryResponse> FavoriteDevices { get; } = [];
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)

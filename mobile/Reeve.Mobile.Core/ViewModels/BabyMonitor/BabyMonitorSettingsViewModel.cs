@@ -16,20 +16,20 @@ public sealed partial class BabyMonitorSettingsViewModel(IBabyMonitorLocalStore 
     public static string[] SoundChoices { get; } = ["System alarm", "Chime", "Pulse"];
 
     [ObservableProperty]
-    private bool soundEnabled = true;
+    public partial bool SoundEnabled { get; set; } = true;
 
     [ObservableProperty]
-    private int soundIndex;
+    public partial int SoundIndex { get; set; }
 
     [ObservableProperty]
-    private bool autoStopEnabled;
+    public partial bool AutoStopEnabled { get; set; }
 
     [ObservableProperty]
-    private TimeSpan autoStopTime = new(7, 0, 0);
+    public partial TimeSpan AutoStopTime { get; set; } = new(7, 0, 0);
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(VolumeSlider), nameof(VolumeText), nameof(VolumeEntry))]
-    private int volumePercent = AlarmVolume.DefaultPercent;
+    public partial int VolumePercent { get; set; } = AlarmVolume.DefaultPercent;
 
     public double VolumeSlider
     {

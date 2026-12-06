@@ -151,23 +151,22 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
     }
 
     [ObservableProperty]
-    private TypedDeviceDetailResponse? device;
+    public partial TypedDeviceDetailResponse? Device { get; set; }
 
     [ObservableProperty]
-    private bool isBusy;
+    public partial bool IsBusy { get; set; }
 
     [ObservableProperty]
-    private bool isUsingOfflineData;
+    public partial bool IsUsingOfflineData { get; set; }
 
     [ObservableProperty]
-    private bool isSendingCommand;
+    public partial bool IsSendingCommand { get; set; }
 
     [ObservableProperty]
-    private string statusMessage = string.Empty;
+    public partial string StatusMessage { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string? selectedCapabilityKey;
-
+    public partial string? SelectedCapabilityKey { get; set; }
     public ObservableCollection<DeviceStateEntry> StateEntries { get; } = [];
 
     public ObservableCollection<TimelineEntry> TimelineEntries { get; } = [];
@@ -181,20 +180,20 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
     public ObservableCollection<CapabilityGroup> CameraGroups { get; } = [];
 
     [ObservableProperty]
-    private DeviceControlRow? cameraStreamState;
+    public partial DeviceControlRow? CameraStreamState { get; set; }
 
     public bool HasCameraStreamState => CameraStreamState is not null;
 
     partial void OnCameraStreamStateChanged(DeviceControlRow? value) => OnPropertyChanged(nameof(HasCameraStreamState));
 
     [ObservableProperty]
-    private bool hasTypedControls;
+    public partial bool HasTypedControls { get; set; }
 
     [ObservableProperty]
-    private bool hasControlRows;
+    public partial bool HasControlRows { get; set; }
 
     [ObservableProperty]
-    private bool hasReadingRows;
+    public partial bool HasReadingRows { get; set; }
 
     public bool ShowRawState => !HasTypedControls;
 
@@ -1215,11 +1214,11 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsFullControlsOpen), nameof(ShowsSharedHeader))]
-    private DeviceSheetKind sheetKind;
+    public partial DeviceSheetKind SheetKind { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanFullScreenCamera))]
-    private string? cameraEmbedUrl;
+    public partial string? CameraEmbedUrl { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsNotCameraFullScreen), nameof(ShowsSharedHeader))]
@@ -1897,7 +1896,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
     }
 
     [ObservableProperty]
-    private bool isFavourite;
+    public partial bool IsFavourite { get; set; }
 
     private async Task SeedFavouriteAsync(Guid deviceId)
     {

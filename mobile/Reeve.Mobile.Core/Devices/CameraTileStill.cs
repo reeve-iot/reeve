@@ -30,19 +30,19 @@ public sealed partial class CameraTileStill : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasStill), nameof(TileHeightRequest))]
-    private byte[]? bytes;
+    public partial byte[]? Bytes { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PreviewButtonText))]
-    private bool requested;
+    public partial bool Requested { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowsPreviewButton))]
-    private bool? autoPreview;
+    public partial bool? AutoPreview { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowsPreviewButton))]
-    private bool offersPreview;
+    public partial bool OffersPreview { get; set; }
 
     public bool HasStill => Bytes is { Length: > 0 };
 

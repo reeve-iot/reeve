@@ -22,19 +22,19 @@ public partial class ChangePasswordViewModel : ObservableObject
     }
 
     [ObservableProperty]
-    private string currentPassword = string.Empty;
+    public partial string CurrentPassword { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string newPassword = string.Empty;
+    public partial string NewPassword { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string confirmPassword = string.Empty;
+    public partial string ConfirmPassword { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string errorMessage = string.Empty;
+    public partial string ErrorMessage { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private bool isBusy;
+    public partial bool IsBusy { get; set; }
 
     public void Initialize()
     {

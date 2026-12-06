@@ -15,7 +15,7 @@ public sealed partial class CapabilityGroup : ObservableObject
         Slug = slug;
         Title = title;
         Rows = rows;
-        this.isExpanded = isExpanded;
+        IsExpanded = isExpanded;
         HasControls = rows.Any(row => row.IsControllable);
 
         foreach (var row in Listened())
@@ -23,7 +23,7 @@ public sealed partial class CapabilityGroup : ObservableObject
             row.PropertyChanged += OnRowChanged;
         }
 
-        summary = BuildSummary();
+        Summary = BuildSummary();
     }
 
     public string Slug { get; }
@@ -35,14 +35,14 @@ public sealed partial class CapabilityGroup : ObservableObject
     public bool HasControls { get; }
 
     [ObservableProperty]
-    private bool isExpanded;
+    public partial bool IsExpanded { get; set; }
 
     public string AccessibleDescription => $"{Title}, {(IsExpanded ? "expanded" : "collapsed")}. {Summary}";
 
     partial void OnIsExpandedChanged(bool value) => OnPropertyChanged(nameof(AccessibleDescription));
 
     [ObservableProperty]
-    private string summary;
+    public partial string Summary { get; set; }
 
     [RelayCommand]
     private void Toggle() => IsExpanded = !IsExpanded;
