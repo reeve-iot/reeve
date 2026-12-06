@@ -192,9 +192,13 @@ public sealed class WorkloadObservationCatchUpTests
     {
         await using var rig = new Rig();
         await rig.StartAsync();
-        rig.Consumer.FailAt(FirstSession, 3);
+        rig.Consumer.Hold(FirstSession, 3, fail: true);
         rig.Script.Add(rig.Data(FirstSession, 2), rig.Data(FirstSession, 3));
         await rig.PollAsync();
+        await rig.Consumer.StartedAsync(FirstSession, 3);
+        rig.Reader.Status.Applied.Should().NotBe(new ObservationPosition(FirstSession, 3),
+            "the status of the arranging poll was published while the plugin still held the third frame");
+        rig.Consumer.Release();
         await rig.Consumer.EndedAsync(FirstSession, 3);
         await Spin.UntilAsync(() => rig.Reader.Applied == new ObservationPosition(FirstSession, 3), because: "the plugin's delivery ended");
         var round = await rig.HoldRoundAsync();
@@ -208,6 +212,28 @@ public sealed class WorkloadObservationCatchUpTests
 
         caught.Availability.Should().Be(ObservationAvailability.Replicated);
         caught.Complete.Should().BeFalse("the plugin threw on the third frame and the answer says so");
+    }
+
+    [Fact]
+    public async Task A_catch_up_whose_status_holds_the_cursor_over_a_failed_frame_not_yet_folded_answers_at_once_and_is_not_complete()
+    {
+        await using var rig = new Rig();
+        await rig.StartAsync();
+        rig.Consumer.FailAt(FirstSession, 3);
+        rig.Script.Add(rig.Data(FirstSession, 2), rig.Data(FirstSession, 3));
+        await rig.PollAsync();
+        await rig.Consumer.EndedAsync(FirstSession, 3);
+        await Spin.UntilAsync(() => rig.Reader.Applied == new ObservationPosition(FirstSession, 3), because: "the plugin's delivery ended");
+        await rig.Reader.ApplyReadAsync([], 100, CancellationToken.None);
+        rig.Reader.LossPending.Should().BeTrue("no round has folded the failure yet");
+        rig.Reader.Status.Applied.Should().Be(new ObservationPosition(FirstSession, 3), "the status already holds the cursor's position");
+        var pollsBefore = rig.Polls;
+
+        var caught = await rig.CatchUp().GuardedAsync("the catch-up to answer at once");
+
+        caught.Availability.Should().Be(ObservationAvailability.Replicated);
+        caught.Complete.Should().BeFalse("the plugin threw on the third frame and nothing has recovered it yet");
+        rig.Polls.Should().Be(pollsBefore, "the published status already reached the cursor, so the catch-up asks for no poll");
     }
 
     [Fact]
@@ -234,11 +260,7 @@ public sealed class WorkloadObservationCatchUpTests
     {
         await using var rig = new Rig();
         await rig.StartAsync();
-        rig.Consumer.FailAt(FirstSession, 3);
-        rig.Script.Add(rig.Data(FirstSession, 2), rig.Data(FirstSession, 3), rig.Data(FirstSession, 4), rig.Data(FirstSession, 5));
-        await rig.PollAsync();
-        await rig.Consumer.EndedAsync(FirstSession, 5);
-        await Spin.UntilAsync(() => rig.Reader.Applied == new ObservationPosition(FirstSession, 5), because: "the plugin's deliveries ended");
+        await rig.ArrangeAFailedFrameAndAStatusBelowTheCursorAsync();
         rig.CheckpointAt(FirstSession, 3, new StreamId(22, 0));
 
         var caught = await rig.DriveAsync(rig.CatchUp());
@@ -257,11 +279,7 @@ public sealed class WorkloadObservationCatchUpTests
     {
         await using var rig = new Rig();
         await rig.StartAsync();
-        rig.Consumer.FailAt(FirstSession, 3);
-        rig.Script.Add(rig.Data(FirstSession, 2), rig.Data(FirstSession, 3), rig.Data(FirstSession, 4), rig.Data(FirstSession, 5));
-        await rig.PollAsync();
-        await rig.Consumer.EndedAsync(FirstSession, 5);
-        await Spin.UntilAsync(() => rig.Reader.Applied == new ObservationPosition(FirstSession, 5), because: "the plugin's deliveries ended");
+        await rig.ArrangeAFailedFrameAndAStatusBelowTheCursorAsync();
         rig.RestoreInARoundAfterTheNextPoll(FirstSession, 3, new StreamId(22, 0));
 
         var caught = await rig.DriveAsync(rig.CatchUp());
@@ -514,6 +532,21 @@ public sealed class WorkloadObservationCatchUpTests
         public Task ArmPollSignal() => Scripted.ArmPollSignal();
 
         public void BetweenWaitAndAnswer(Func<Task> rounds) => Volatile.Write(ref _beforeAnswer, rounds);
+
+        public async Task ArrangeAFailedFrameAndAStatusBelowTheCursorAsync()
+        {
+            Consumer.FailAt(FirstSession, 3);
+            Consumer.Hold(FirstSession, 5);
+            Script.Add(Data(FirstSession, 2), Data(FirstSession, 3), Data(FirstSession, 4), Data(FirstSession, 5));
+            await PollAsync();
+            await Consumer.StartedAsync(FirstSession, 5);
+            Reader.Status.Applied.Should().NotBe(new ObservationPosition(FirstSession, 5),
+                "the status of the arranging poll was published while the plugin still held the last frame");
+            Consumer.Release();
+            await Consumer.EndedAsync(FirstSession, 5);
+            await Spin.UntilAsync(() => Reader.Applied == new ObservationPosition(FirstSession, 5),
+                because: "the plugin's deliveries ended");
+        }
 
         public async Task OpenAnObserverGapAtTheCursorAsync()
         {
