@@ -701,14 +701,14 @@ jobs:
           /d:sonar.cs.opencover.reportsPaths="**/TestResults/**/coverage.opencover.xml"
           /d:sonar.javascript.lcov.reportsPaths="frontend/coverage/lcov.info"
       - if: ${{ env.SONAR_TOKEN != '' }}
-        run: dotnet build Reeve.slnx -c Release
+        run: dotnet build Reeve.slnx
       - if: ${{ env.SONAR_TOKEN != '' }}
         run: |
           set -euo pipefail
           mapfile -t projects < <(find backend/tests tools examples -name '*.Tests.csproj' ! -name '*IntegrationTests*' | sort)
           dotnet new sln -n unit-tests --format slnx
           dotnet sln unit-tests.slnx add --in-root --include-references false "${projects[@]}"
-          dotnet test unit-tests.slnx -c Release --verbosity=minimal --collect "XPlat Code Coverage;Format=opencover"
+          dotnet test unit-tests.slnx --verbosity=minimal --collect "XPlat Code Coverage;Format=opencover"
       - if: ${{ env.SONAR_TOKEN != '' }}
         working-directory: frontend
         run: npm ci
