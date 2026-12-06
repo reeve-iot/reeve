@@ -140,13 +140,13 @@ public sealed class PluginScopedDeviceStateFeedTests
     {
         var target = new HandlerTarget();
         var reference = new WeakReference(target);
-        wrapper.Subscribe(target.Handle);
+        wrapper.Subscribe(HandlerTarget.Handle);
         wrapper.Dispose();
         return reference;
     }
 
     private sealed class HandlerTarget
     {
-        public Task Handle(DeviceStateSnapshot snapshot, CancellationToken cancellationToken) => Task.CompletedTask;
+        public static Task Handle(DeviceStateSnapshot snapshot, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 }

@@ -124,7 +124,7 @@ public sealed class StalledReplicaFenceTests(ClusterAcceptanceFactory factory) :
         }
     }
 
-    private async Task AssertServingInitialWorkAsync(FencedReplica replica, Guid instance)
+    private static async Task AssertServingInitialWorkAsync(FencedReplica replica, Guid instance)
     {
         ReplicaPhases.PhaseOf(replica.Services).Should().Be(ReplicaPhase.Serving);
         await Waits.UntilAsync(
@@ -133,7 +133,7 @@ public sealed class StalledReplicaFenceTests(ClusterAcceptanceFactory factory) :
         Dispatchable(replica.Services, instance).Should().BeTrue("a serving replica dispatches to its running instance");
     }
 
-    private async Task AssertFencedAnswersAsync(FencedReplica replica)
+    private static async Task AssertFencedAnswersAsync(FencedReplica replica)
     {
         ReplicaPhases.PhaseOf(replica.Services).Should().Be(ReplicaPhase.Fenced, "the backoff holds a replica whose epoch was short in Fenced");
         using var read = await replica.Client.GetAsync("/api/rooms");
@@ -155,7 +155,7 @@ public sealed class StalledReplicaFenceTests(ClusterAcceptanceFactory factory) :
         ReplicaPhases.PhaseOf(replica.Services).Should().Be(ReplicaPhase.Fenced);
     }
 
-    private async Task AssertInitialWorkReleasedAsync(FencedReplica replica, Guid instance)
+    private static async Task AssertInitialWorkReleasedAsync(FencedReplica replica, Guid instance)
     {
         await Waits.UntilAsync(
             () => !replica.Services.GetRequiredService<ReplicaEligibility>().IsEligible, "eligibility turns off at the fence");

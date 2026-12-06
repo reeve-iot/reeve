@@ -547,7 +547,7 @@ public sealed class MatterBridgeIntegrationService(
         };
     }
 
-    private async Task<MatterBridgeCommissioningState?> RunLocallyAsync(
+    private static async Task<MatterBridgeCommissioningState?> RunLocallyAsync(
         string action,
         Func<CancellationToken, Task<MatterBridgeCommissioningState?>> localVerb,
         CancellationToken cancellationToken)
@@ -707,7 +707,7 @@ public sealed class MatterBridgeIntegrationService(
     private const string CategoryCheck = "check";
     private const string CategoryDeployment = "deployment";
 
-    private IReadOnlyList<MatterBridgePreflightItem> BuildPreflight(
+    private static IReadOnlyList<MatterBridgePreflightItem> BuildPreflight(
         MatterBridgeOptions options, bool hasEffectiveIdentity, bool identityIsExplicit,
         LinkOwnership linkOwner)
     {

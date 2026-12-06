@@ -110,7 +110,7 @@ public sealed class OidcRoleSyncAuditTests
     {
         entry.Should().NotBeNull();
         entry!.MetadataJson.Should().NotBeNullOrWhiteSpace();
-        return JsonDocument.Parse(entry.MetadataJson!).RootElement.Clone();
+        return JsonElement.Parse(entry.MetadataJson!);
     }
 
     private static string[] Strings(JsonElement metadata, string propertyName)

@@ -22,7 +22,7 @@ public sealed class SettingsRoutesTests
 
     private static readonly GatewaySettingsRow Urls = new("ws://docker", "ws://kubernetes", null, "ws://manual");
 
-    private static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement;
+    private static JsonElement Json(string json) => JsonElement.Parse(json);
 
     private static WorkloadInstance InstanceOn(WorkloadProviderId provider)
     {

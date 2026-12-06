@@ -61,7 +61,7 @@ public sealed class DeviceHubFilteredDeliveryMetricsTests : IDisposable
         var now = DateTimeOffset.UtcNow;
         return new DeviceStateChangedEvent(
             deviceId,
-            JsonDocument.Parse("{\"on\":true}").RootElement,
+            JsonElement.Parse("{\"on\":true}"),
             now,
             now,
             "Fresh");

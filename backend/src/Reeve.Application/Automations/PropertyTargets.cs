@@ -59,7 +59,7 @@ public static class PropertyTargets
     public static IReadOnlyList<string> AllowedArguments { get; } = [BooleanTerm, NumberTerm, StringTerm, TokenSetTerm];
 
     public static JsonTypeInfo<PropertyRef> JsonTypeInfo { get; } =
-        (JsonTypeInfo<PropertyRef>)JsonSerializerOptions.Default.GetTypeInfo(typeof(PropertyRef));
+        JsonSerializerOptions.Default.GetTypeInfo<PropertyRef>();
 
     private static readonly IReadOnlyDictionary<string, (DeviceType Type, CapabilityKind Kind)> Catalogue =
         CanonicalCapabilityCatalog.All

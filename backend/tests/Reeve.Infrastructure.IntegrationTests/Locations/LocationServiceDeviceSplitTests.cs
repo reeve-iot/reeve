@@ -38,7 +38,7 @@ public class LocationServiceDeviceSplitTests
             WindowClaimRig.FirstWins());
     }
 
-    private UpdateUserLocationRequest Request(double latitude, string label, string deviceName, DateTimeOffset at) =>
+    private static UpdateUserLocationRequest Request(double latitude, string label, string deviceName, DateTimeOffset at) =>
         new(latitude, 18.6, null, 10, null, null, at, DeviceKind.Phone, label, deviceName);
 
     [Fact]
@@ -351,7 +351,7 @@ public class LocationServiceDeviceSplitTests
         rows.Single(row => row.LogicalDeviceId != oldDevice.Id).ReporterLabel.Should().Be("pixel");
     }
 
-    private UpdateUserLocationRequest Unlabelled(double latitude, DateTimeOffset at) =>
+    private static UpdateUserLocationRequest Unlabelled(double latitude, DateTimeOffset at) =>
         new(latitude, 18.6, null, 10, null, null, at, DeviceKind.Phone, null, null);
 
     private async Task<Guid> SeedTokenAsync(DateTimeOffset? expiresAtUtc = null)

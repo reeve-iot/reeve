@@ -30,7 +30,7 @@ public sealed class WorkflowConcurrencyModesTests : IDisposable
         factory.Clock.Reset();
     }
 
-    private string CreateSimpleWorkflowDefinition()
+    private static string CreateSimpleWorkflowDefinition()
     {
         var definition = new
         {

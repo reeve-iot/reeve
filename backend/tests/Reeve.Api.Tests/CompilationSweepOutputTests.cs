@@ -38,7 +38,7 @@ public sealed class CompilationSweepOutputTests
             report.WriteLine("""{ "ran": true }""");
             report.Flush();
 
-            JsonDocument.Parse(stdout.ToString()).RootElement.GetProperty("ran").GetBoolean().Should().BeTrue();
+            JsonElement.Parse(stdout.ToString()).GetProperty("ran").GetBoolean().Should().BeTrue();
             stderr.ToString().Should().Contain("Applying migration").And.Contain("a stray boot line");
         }
         finally

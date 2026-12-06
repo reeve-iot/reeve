@@ -277,7 +277,7 @@ internal sealed class PluginIssueRegistry : PluginAbstractionsRegistry
         return await OpenIssueAsync(lookup, outage.Hash, cancellationToken) is not null;
     }
 
-    private async Task<AlertRecord?> OpenIssueAsync(IAlertLookup lookup, string fingerprint, CancellationToken cancellationToken)
+    private static async Task<AlertRecord?> OpenIssueAsync(IAlertLookup lookup, string fingerprint, CancellationToken cancellationToken)
     {
         var row = await lookup.FindAsync(fingerprint, cancellationToken);
         return row is { State: AlertState.Open } ? row : null;

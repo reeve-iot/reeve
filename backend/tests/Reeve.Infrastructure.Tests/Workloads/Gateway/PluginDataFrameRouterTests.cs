@@ -345,7 +345,7 @@ public sealed class PluginDataFrameRouterTests
         var (sink, pipeline, _, router, logger, _) = Build();
         router.ResolveDataFrameIngestor(ModuleInstanceId).Returns(frameIngestor);
 
-        var payload = JsonDocument.Parse("""{"nodeId":42,"eventId":6,"payload":{"buttonIndex":1}}""").RootElement;
+        var payload = JsonElement.Parse("""{"nodeId":42,"eventId":6,"payload":{"buttonIndex":1}}""");
         await sink.OnDataAsync(
             WorkloadInstanceId,
             new SessionEnvelope("m1", SessionFrameType.Data, payload, "matterClusterEvent"),
@@ -365,7 +365,7 @@ public sealed class PluginDataFrameRouterTests
         var (sink, _, _, router, logger, _) = Build();
         router.ResolveDataFrameIngestor(ModuleInstanceId).Returns((IAdapterDataFrameIngestor?)null);
 
-        var frame = new SessionEnvelope("m1", SessionFrameType.Data, JsonDocument.Parse("{}").RootElement, "matterClusterEvent");
+        var frame = new SessionEnvelope("m1", SessionFrameType.Data, JsonElement.Parse("{}"), "matterClusterEvent");
         await sink.OnDataAsync(WorkloadInstanceId, frame, CancellationToken.None);
         await sink.OnDataAsync(WorkloadInstanceId, frame, CancellationToken.None);
         await sink.OnDataAsync(WorkloadInstanceId, frame, CancellationToken.None);
@@ -376,7 +376,7 @@ public sealed class PluginDataFrameRouterTests
 
         await sink.OnDataAsync(
             WorkloadInstanceId,
-            new SessionEnvelope("m2", SessionFrameType.Data, JsonDocument.Parse("{}").RootElement, "matterThreadStatus"),
+            new SessionEnvelope("m2", SessionFrameType.Data, JsonElement.Parse("{}"), "matterThreadStatus"),
             CancellationToken.None);
         logger.Entries.Count(e => e.Level == LogLevel.Warning).Should().Be(2);
     }
@@ -386,7 +386,7 @@ public sealed class PluginDataFrameRouterTests
     {
         var (sink, _, _, router, logger, _) = Build();
         router.ResolveDataFrameIngestor(ModuleInstanceId).Returns((IAdapterDataFrameIngestor?)null);
-        var payload = JsonDocument.Parse("{}").RootElement;
+        var payload = JsonElement.Parse("{}");
         await sink.OnDataAsync(WorkloadInstanceId, new SessionEnvelope("m1", SessionFrameType.Data, payload, "recovering"), CancellationToken.None);
         var cap = DevicePipelineWorkloadSessionSink.MaxUnclaimedDataKindWarnings;
         for (var i = 0; i < cap; i++)
@@ -409,7 +409,7 @@ public sealed class PluginDataFrameRouterTests
         var (sink, _, _, router, logger, _) = Build();
         router.ResolveDataFrameIngestor(ModuleInstanceId).Returns((IAdapterDataFrameIngestor?)null);
         var kind = new string('x', DevicePipelineWorkloadSessionSink.MaxUnclaimedDataKindLength + 1);
-        var frame = new SessionEnvelope("m1", SessionFrameType.Data, JsonDocument.Parse("{}").RootElement, kind);
+        var frame = new SessionEnvelope("m1", SessionFrameType.Data, JsonElement.Parse("{}"), kind);
         await sink.OnDataAsync(WorkloadInstanceId, frame, CancellationToken.None);
         await sink.OnDataAsync(WorkloadInstanceId, frame, CancellationToken.None);
         sink.UnclaimedDataKindWarningCount.Should().Be(0);
@@ -425,7 +425,7 @@ public sealed class PluginDataFrameRouterTests
         var (sink, _, _, router, _, _) = Build();
         router.ResolveDataFrameIngestor(ModuleInstanceId).Returns(handler);
         var kind = new string('x', DevicePipelineWorkloadSessionSink.MaxUnclaimedDataKindLength + 1);
-        var payload = JsonDocument.Parse("{}").RootElement;
+        var payload = JsonElement.Parse("{}");
 
         await sink.OnDataAsync(WorkloadInstanceId, new SessionEnvelope("m1", SessionFrameType.Data, payload, kind), CancellationToken.None);
 
@@ -440,14 +440,14 @@ public sealed class PluginDataFrameRouterTests
         var cap = DevicePipelineWorkloadSessionSink.MaxUnclaimedDataKindWarnings;
         for (var i = 0; i < cap + 100; i++)
             await sink.OnDataAsync(WorkloadInstanceId, new SessionEnvelope("m1", SessionFrameType.Data,
-                JsonDocument.Parse("{}").RootElement, $"kind-{i}"), CancellationToken.None);
+                JsonElement.Parse("{}"), $"kind-{i}"), CancellationToken.None);
         sink.UnclaimedDataKindWarningCount.Should().Be(cap);
         logger.Entries.Count(e => e.Level == LogLevel.Warning).Should().Be(cap + 1);
         logger.Entries.Count(e => e.Level == LogLevel.Warning && e.Message.Contains("cap reached")).Should().Be(1);
 
         for (var i = 0; i < cap + 100; i++)
             await sink.OnDataAsync(WorkloadInstanceId, new SessionEnvelope("m1", SessionFrameType.Data,
-                JsonDocument.Parse("{}").RootElement, i % 2 == 0 ? $"kind-{i}" : "kind-recent"), CancellationToken.None);
+                JsonElement.Parse("{}"), i % 2 == 0 ? $"kind-{i}" : "kind-recent"), CancellationToken.None);
         logger.Entries.Count(e => e.Level == LogLevel.Warning).Should().Be(cap + 1);
     }
 

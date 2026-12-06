@@ -39,7 +39,7 @@ internal sealed class MutexRig : IAsyncDisposable
 
     public IClusterMutexProvider Provider { get; }
 
-    public TimeSpan SafetyMargin => new ClusterOptions().SafetyMargin;
+    public static TimeSpan SafetyMargin => new ClusterOptions().SafetyMargin;
 
     public async Task<IClusterMutex> AcquireAsync(string key = "key")
     {

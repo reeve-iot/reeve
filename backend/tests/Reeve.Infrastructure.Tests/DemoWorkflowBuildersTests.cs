@@ -10,7 +10,7 @@ public class DemoWorkflowBuildersTests
     private static JsonElement Roundtrip(object value)
     {
         var json = JsonSerializer.Serialize(value, DemoWorkflowBuilders.JsonOptions);
-        return JsonDocument.Parse(json).RootElement;
+        return JsonElement.Parse(json);
     }
 
     [Fact]
@@ -113,14 +113,14 @@ public class DemoWorkflowBuildersTests
 
         var inPortsRaw = config.GetProperty("InputPorts");
         inPortsRaw.ValueKind.Should().Be(JsonValueKind.String);
-        var inPorts = JsonDocument.Parse(inPortsRaw.GetString()!).RootElement;
+        var inPorts = JsonElement.Parse(inPortsRaw.GetString()!);
         inPorts.ValueKind.Should().Be(JsonValueKind.Array);
         inPorts[0].GetProperty("name").GetString().Should().Be("In");
         inPorts[0].GetProperty("type").GetString().Should().Be("number");
 
         var outPortsRaw = config.GetProperty("OutputPorts");
         outPortsRaw.ValueKind.Should().Be(JsonValueKind.String);
-        var outPorts = JsonDocument.Parse(outPortsRaw.GetString()!).RootElement;
+        var outPorts = JsonElement.Parse(outPortsRaw.GetString()!);
         outPorts[0].GetProperty("name").GetString().Should().Be("Result");
     }
 
@@ -142,7 +142,7 @@ public class DemoWorkflowBuildersTests
             nodes: new object[] { DemoWorkflowBuilders.ActivateSceneNode("scene", x: 320) },
             edges: new object[] { DemoWorkflowBuilders.Edge(DemoWorkflowBuilders.WorkflowInputId, "scene") });
 
-        var root = JsonDocument.Parse(json).RootElement;
+        var root = JsonElement.Parse(json);
         var nodes = root.GetProperty("nodes");
 
         nodes[0].GetProperty("id").GetString().Should().Be("__workflow_input__");
@@ -157,7 +157,7 @@ public class DemoWorkflowBuildersTests
     {
         var json = DemoWorkflowBuilders.InputParams(("Sensor", "device"), ("Threshold", "number"));
 
-        var root = JsonDocument.Parse(json).RootElement;
+        var root = JsonElement.Parse(json);
         root.ValueKind.Should().Be(JsonValueKind.Array);
         root.GetArrayLength().Should().Be(2);
 
@@ -188,7 +188,7 @@ public class DemoWorkflowBuildersTests
     public void IfElseReturnsValue_demo_definition_declares_output_port_and_wires_WorkflowOutput()
     {
         var defJson = DemoWorkflowBuilders.IfElseReturnsValueDefinition();
-        var root = JsonDocument.Parse(defJson).RootElement;
+        var root = JsonElement.Parse(defJson);
         var nodes = root.GetProperty("nodes").EnumerateArray().ToList();
         var edges = root.GetProperty("edges").EnumerateArray().ToList();
 

@@ -12,11 +12,11 @@ public sealed class VirtualAuthenticatorTests
     {
         using var f = await WebAuthnFixture.CreateWithRegisteredCredentialAsync();
 
-        var begin = await f.Sut.BeginAssertionAsync(f.LoginChallengeToken, f.Verifier);
+        var begin = await f.Sut.BeginAssertionAsync(f.LoginChallengeToken, WebAuthnFixture.Verifier);
         var assertion = f.Authenticator.CreateAssertionResponse(
-            begin.OptionsJson, f.RpId, f.Origin, userVerified: true);
+            begin.OptionsJson, WebAuthnFixture.RpId, WebAuthnFixture.Origin, userVerified: true);
 
-        var result = await f.Sut.VerifyAssertionAsync(f.LoginChallengeToken, f.Verifier, assertion);
+        var result = await f.Sut.VerifyAssertionAsync(f.LoginChallengeToken, WebAuthnFixture.Verifier, assertion);
 
         result.UserId.Should().Be(f.UserId);
     }
@@ -27,10 +27,10 @@ public sealed class VirtualAuthenticatorTests
     public async Task It_can_produce_an_assertion_with_the_user_verified_flag_either_way(bool userVerified, int expectedFlags)
     {
         using var f = await WebAuthnFixture.CreateWithRegisteredCredentialAsync();
-        var begin = await f.Sut.BeginAssertionAsync(f.LoginChallengeToken, f.Verifier);
+        var begin = await f.Sut.BeginAssertionAsync(f.LoginChallengeToken, WebAuthnFixture.Verifier);
 
         var assertion = f.Authenticator.CreateAssertionResponse(
-            begin.OptionsJson, f.RpId, f.Origin, userVerified: userVerified);
+            begin.OptionsJson, WebAuthnFixture.RpId, WebAuthnFixture.Origin, userVerified: userVerified);
 
         FlagsByteOf(assertion).Should().Be((byte)expectedFlags);
     }

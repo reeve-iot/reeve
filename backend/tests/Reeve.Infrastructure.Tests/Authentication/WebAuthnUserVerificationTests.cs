@@ -22,7 +22,7 @@ public sealed class WebAuthnUserVerificationTests
             globalUv: WebAuthnUserVerificationRequirement.Preferred);
 
         var begin = await f.Sut.BeginAssertionAsync(
-            f.StepUpChallengeToken, f.Verifier, requireUserVerification: true);
+            f.StepUpChallengeToken, WebAuthnFixture.Verifier, requireUserVerification: true);
 
         begin.OptionsJson.Should().Contain("\"userVerification\":\"required\"");
     }
@@ -34,7 +34,7 @@ public sealed class WebAuthnUserVerificationTests
             globalUv: WebAuthnUserVerificationRequirement.Preferred);
 
         var begin = await f.Sut.BeginAssertionAsync(
-            f.LoginChallengeToken, f.Verifier, requireUserVerification: false);
+            f.LoginChallengeToken, WebAuthnFixture.Verifier, requireUserVerification: false);
 
         begin.OptionsJson.Should().Contain("\"userVerification\":\"preferred\"");
     }
@@ -48,13 +48,13 @@ public sealed class WebAuthnUserVerificationTests
         var begin = await f.BeginStepUpAssertionAsync();
 
         var assertion = f.Authenticator.CreateAssertionResponse(
-            begin.OptionsJson, f.RpId, f.Origin, userVerified: false);
+            begin.OptionsJson, WebAuthnFixture.RpId, WebAuthnFixture.Origin, userVerified: false);
 
         FlagsByteOf(assertion).Should().Be(0x01);
 
         var refusal = await FluentActions
             .Awaiting(() => f.Sut.VerifyAssertionAsync(
-                f.StepUpChallengeToken, f.Verifier, assertion, allowStepUpChallenge: true))
+                f.StepUpChallengeToken, WebAuthnFixture.Verifier, assertion, allowStepUpChallenge: true))
             .Should().ThrowAsync<WebAuthnVerificationException>();
 
         refusal.Which.Message.Should().Be(LibraryUserVerificationMessage);
@@ -71,12 +71,12 @@ public sealed class WebAuthnUserVerificationTests
         var begin = await f.BeginStepUpAssertionAsync();
 
         var assertion = f.Authenticator.CreateAssertionResponse(
-            begin.OptionsJson, f.RpId, f.Origin, userVerified: true);
+            begin.OptionsJson, WebAuthnFixture.RpId, WebAuthnFixture.Origin, userVerified: true);
 
         FlagsByteOf(assertion).Should().Be(0x05);
 
         var result = await f.Sut.VerifyAssertionAsync(
-            f.StepUpChallengeToken, f.Verifier, assertion, allowStepUpChallenge: true);
+            f.StepUpChallengeToken, WebAuthnFixture.Verifier, assertion, allowStepUpChallenge: true);
 
         result.UserId.Should().Be(f.UserId);
     }
@@ -87,13 +87,13 @@ public sealed class WebAuthnUserVerificationTests
         using var f = await WebAuthnFixture.CreateWithRegisteredCredentialAsync(
             globalUv: WebAuthnUserVerificationRequirement.Preferred);
 
-        var begin = await f.Sut.BeginAssertionAsync(f.LoginChallengeToken, f.Verifier);
+        var begin = await f.Sut.BeginAssertionAsync(f.LoginChallengeToken, WebAuthnFixture.Verifier);
 
         var assertion = f.Authenticator.CreateAssertionResponse(
-            begin.OptionsJson, f.RpId, f.Origin, userVerified: false);
+            begin.OptionsJson, WebAuthnFixture.RpId, WebAuthnFixture.Origin, userVerified: false);
         FlagsByteOf(assertion).Should().Be(0x01);
 
-        var result = await f.Sut.VerifyAssertionAsync(f.LoginChallengeToken, f.Verifier, assertion);
+        var result = await f.Sut.VerifyAssertionAsync(f.LoginChallengeToken, WebAuthnFixture.Verifier, assertion);
 
         result.UserId.Should().Be(f.UserId);
     }
@@ -110,11 +110,11 @@ public sealed class WebAuthnUserVerificationTests
 
         var begin = await f.BeginStepUpAssertionAsync();
         var assertion = f.Authenticator.CreateAssertionResponse(
-            begin.OptionsJson, f.RpId, f.Origin, userVerified: false);
+            begin.OptionsJson, WebAuthnFixture.RpId, WebAuthnFixture.Origin, userVerified: false);
 
         var refusal = await FluentActions
             .Awaiting(() => f.Sut.VerifyAssertionAsync(
-                f.StepUpChallengeToken, f.Verifier, assertion, allowStepUpChallenge: true))
+                f.StepUpChallengeToken, WebAuthnFixture.Verifier, assertion, allowStepUpChallenge: true))
             .Should().ThrowAsync<WebAuthnVerificationException>();
 
         refusal.Which.Message.Should().Be(LibraryUserVerificationMessage);

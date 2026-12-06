@@ -14,7 +14,7 @@ public sealed partial class SceneListSheetViewModel : ObservableObject
         this.run = run;
     }
 
-    public string Title => "Scenes";
+    public static string Title => "Scenes";
 
     public IReadOnlyList<SceneChip> Scenes { get; }
 

@@ -31,9 +31,7 @@ public sealed class CameraStateUpsertTests
     };
 
     private static string Typed(DateTimeOffset observed, double? pan = null, double? tilt = null, int? zoom = null, string? preset = null, bool? moving = null) =>
-        JsonSerializer.Serialize(
-            new CameraDevice(Guid.NewGuid(), "cam", "Camera", Online: true, LastUpdateUtc: observed, Pan: pan, Tilt: tilt, Zoom: zoom, PtzPreset: preset, PtzMoving: moving),
-            typeof(CameraDevice), Web);
+        JsonSerializer.Serialize(new CameraDevice(Guid.NewGuid(), "cam", "Camera", Online: true, LastUpdateUtc: observed, Pan: pan, Tilt: tilt, Zoom: zoom, PtzPreset: preset, PtzMoving: moving), Web);
 
     private static async Task<(ReeveDbContext Db, Guid SourceId, Guid DeviceId)> CameraAsync()
     {
@@ -431,7 +429,7 @@ public sealed class InfrastructureDeviceEventSinkCameraPtzTests
             await using var other = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(db.Database.GetConnectionString()!).Options);
             var json = await other.Database.SqlQueryRaw<string>(
                 "SELECT typed_state_json::text AS \"Value\" FROM core.device_current_states").ToListAsync();
-            return json.Select(j => JsonDocument.Parse(j).RootElement)
+            return json.Select(j => JsonElement.Parse(j))
                 .Where(e => e.TryGetProperty("pan", out _))
                 .Select(e => (double?)e.GetProperty("pan").GetDouble())
                 .SingleOrDefault();

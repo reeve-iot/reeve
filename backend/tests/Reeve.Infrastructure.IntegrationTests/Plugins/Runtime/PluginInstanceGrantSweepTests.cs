@@ -230,7 +230,7 @@ public sealed class PluginInstanceGrantSweepTests : PluginInstanceManagerExitTes
                 && (method.Name == "ResolveRequestedAsync"
                     || method.DeclaringType?.Name.Contains("ResolveRequestedAsync", StringComparison.Ordinal) == true));
 
-        private object? GetService(IServiceScope scope, Type serviceType, bool shouldFail)
+        private static object? GetService(IServiceScope scope, Type serviceType, bool shouldFail)
         {
             if (shouldFail && serviceType == typeof(Reeve.Infrastructure.Persistence.ReeveDbContext) && InsideResolver())
                 throw new InvalidOperationException("requested-permissions resolver unavailable");
@@ -247,7 +247,7 @@ public sealed class PluginInstanceGrantSweepTests : PluginInstanceManagerExitTes
         private sealed class ResolverFailureProvider(IServiceScope innerScope, ResolverFailureScopeFactory owner, bool shouldFail)
             : IServiceProvider
         {
-            public object? GetService(Type serviceType) => owner.GetService(innerScope, serviceType, shouldFail);
+            public object? GetService(Type serviceType) => ResolverFailureScopeFactory.GetService(innerScope, serviceType, shouldFail);
         }
     }
 }

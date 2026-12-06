@@ -59,7 +59,7 @@ public sealed class WorkloadMetricsTests : IDisposable
         observed.Values.Should().NotBeEmpty().And.OnlyContain(v => v == 0);
     }
 
-    private Dictionary<string, int> CollectByState()
+    private static Dictionary<string, int> CollectByState()
     {
         var result = new Dictionary<string, int>(StringComparer.Ordinal);
         using var listener = new MeterListener();

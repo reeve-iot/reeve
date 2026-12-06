@@ -512,7 +512,7 @@ public sealed class DeviceModelLockOrderTests
         }
     }
 
-    private async Task<(Guid DeviceId, Guid SourceId)> AddDeviceAsync(Seeded seed, Guid instanceId, string externalId)
+    private static async Task<(Guid DeviceId, Guid SourceId)> AddDeviceAsync(Seeded seed, Guid instanceId, string externalId)
     {
         await using var db = Context(seed);
         var source = new DeviceSource(instanceId, externalId, "Light", null, Now);
@@ -553,7 +553,7 @@ public sealed class DeviceModelLockOrderTests
         return seed with { S1 = s1.Id, S2 = s2.Id, S3 = s3.Id, Sx = sx.Id };
     }
 
-    private ReeveDbContext Context(Seeded seed, params IInterceptor[] interceptors) =>
+    private static ReeveDbContext Context(Seeded seed, params IInterceptor[] interceptors) =>
         TestDbContextFactory.Create(seed.DbName, ensureFresh: false, interceptors: interceptors);
 
     private LogicalDeviceService Logical(ReeveDbContext db)
@@ -573,7 +573,7 @@ public sealed class DeviceModelLockOrderTests
             historySweep: new DeviceHistorySweepSignal(TimeProvider.System, new FakeClusterBus()), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), global::NSubstitute.Substitute.For<global::Reeve.Cluster.IChangeLog>());
     }
 
-    private PluginManagementService PluginManagement(ReeveDbContext db)
+    private static PluginManagementService PluginManagement(ReeveDbContext db)
     {
         var clock = new TestClock(DateTimeOffset.UtcNow);
         var (gate, signal) = Gate(db);

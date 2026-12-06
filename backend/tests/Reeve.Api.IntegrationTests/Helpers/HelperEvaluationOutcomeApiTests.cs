@@ -197,7 +197,7 @@ public sealed class HelperEvaluationOutcomeApiTests : IAsyncLifetime, IDisposabl
         Task Record(DeviceStateSnapshot snapshot, CancellationToken _)
         {
             if (snapshot.SourceId == ownSource)
-                events.Enqueue(JsonDocument.Parse(snapshot.StateJson!).RootElement.Clone());
+                events.Enqueue(JsonElement.Parse(snapshot.StateJson!));
             return Task.CompletedTask;
         }
 

@@ -487,8 +487,7 @@ public sealed class DeviceServiceTests
         var canonical = new Reeve.Contracts.Devices.Canonical.SwitchDevice(
             deviceId, device.SourceId, "Switch", true, clock.UtcNow,
             Channels: [new Reeve.Contracts.Devices.Canonical.SwitchChannel(0, IsOn: true)]);
-        var typedStateDoc = JsonSerializer.SerializeToDocument(
-            canonical, typeof(Reeve.Contracts.Devices.Canonical.SwitchDevice), TypedStateSerializerOptions);
+        var typedStateDoc = JsonSerializer.SerializeToDocument(canonical, TypedStateSerializerOptions);
         var activeSourceId = device.Sources.First(s => s.Id == device.ActiveSourceId).Id;
         dbContext.DeviceCurrentStates.Add(new DeviceCurrentState(activeSourceId, null, clock.UtcNow, clock.UtcNow, typedStateJson: typedStateDoc));
 
@@ -614,7 +613,7 @@ public sealed class DeviceServiceTests
             });
         var activeSourceId = device.Sources.First(s => s.Id == device.ActiveSourceId).Id;
         var descriptorDoc = JsonSerializer.SerializeToDocument(descriptor, CapabilityDescriptorSerialization.Options);
-        var typedStateDoc = JsonSerializer.SerializeToDocument(canonical, typeof(Reeve.Contracts.Devices.Canonical.OutletDevice), TypedStateSerializerOptions);
+        var typedStateDoc = JsonSerializer.SerializeToDocument(canonical, TypedStateSerializerOptions);
         dbContext.DeviceCurrentStates.Add(new DeviceCurrentState(activeSourceId, null, clock.UtcNow, clock.UtcNow, typedStateJson: typedStateDoc, capabilityDescriptorJson: descriptorDoc));
         dbContext.DeviceChannelLabels.Add(new DeviceChannelLabel(Guid.NewGuid(), deviceId, "outlet.channels", 1, "By the door"));
         await dbContext.SaveChangesAsync();

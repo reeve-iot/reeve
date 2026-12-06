@@ -39,9 +39,9 @@ public sealed class MultiReplicaTotpTestFixture : IAsyncLifetime, Reeve.Api.Inte
     private static string? CiRedisHost => Environment.GetEnvironmentVariable("CI_REDIS_HOST");
     private static bool UseCiServices => CiPostgresHost is not null;
 
-    public string PostgresHost => CiPostgresHost ?? "127.0.0.1";
+    public static string PostgresHost => CiPostgresHost ?? "127.0.0.1";
     public int PostgresPort => CiPostgresHost is null ? postgresPort : 5432;
-    public string RedisHost => CiRedisHost ?? "127.0.0.1";
+    public static string RedisHost => CiRedisHost ?? "127.0.0.1";
     public int RedisPort => CiRedisHost is null ? redisPort : 6379;
 
     public string DatabaseName => databaseName;
@@ -302,7 +302,7 @@ public sealed class TotpReplicaApiFactory : WebApplicationFactory<Program>
         {
             builder.ConfigureServices(services =>
             {
-                services.RemoveAll(typeof(Reeve.Infrastructure.Authentication.IOidcBackchannelClient));
+                services.RemoveAll<IOidcBackchannelClient>();
                 services.AddSingleton(oidcBackchannelStub);
             });
         }
@@ -333,20 +333,20 @@ public sealed class TotpReplicaApiFactory : WebApplicationFactory<Program>
 
             if (sharedEncryptor is not null)
             {
-                services.RemoveAll(typeof(Reeve.Infrastructure.Authentication.TotpSecretEncryptor));
+                services.RemoveAll<TotpSecretEncryptor>();
                 services.AddSingleton(sharedEncryptor);
             }
 
-            services.RemoveAll(typeof(IDeviceRealtimeNotifier));
-            services.RemoveAll(typeof(Reeve.Application.Devices.ILogicalDeviceRealtimeNotifier));
-            services.RemoveAll(typeof(Reeve.Application.Abstractions.ISystemClock));
+            services.RemoveAll<IDeviceRealtimeNotifier>();
+            services.RemoveAll<ILogicalDeviceRealtimeNotifier>();
+            services.RemoveAll<Application.Abstractions.ISystemClock>();
 
             services.AddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();
             services.AddSingleton<Reeve.Application.Devices.ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();
             services.AddSingleton<Reeve.Application.Abstractions.ISystemClock>(Clock);
 
-            services.RemoveAll(typeof(Microsoft.Extensions.Options.IConfigureOptions<AuthenticationOptions>));
-            services.RemoveAll(typeof(Microsoft.Extensions.Options.IPostConfigureOptions<AuthenticationOptions>));
+            services.RemoveAll<Microsoft.Extensions.Options.IConfigureOptions<AuthenticationOptions>>();
+            services.RemoveAll<Microsoft.Extensions.Options.IPostConfigureOptions<AuthenticationOptions>>();
 
             services.AddAuthentication(options =>
             {

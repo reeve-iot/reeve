@@ -31,25 +31,18 @@ public sealed class PasskeySeamContractTests
 
             method.Should().NotBeNull("{0} is the seam member this fact is about", name);
 
-            method!.ReturnType.Should().Be(
-                typeof(Task<PasskeyResult>),
-                "{0} must answer with the outcome record, not with a bare string or bool — the Cancelled/Unavailable "
-                + "split has nowhere to live otherwise", name);
+            method!.ReturnType.Should().Be<Task<PasskeyResult>>("{0} must answer with the outcome record, not with a bare string or bool — the Cancelled/Unavailable "
+                + "split has nowhere to live otherwise");
 
             var parameters = method.GetParameters();
 
             parameters.Should().HaveCount(2, "{0} takes the options JSON and a cancellation token, nothing else", name);
-            parameters[0].ParameterType.Should().Be(
-                typeof(string),
-                "the backend's options JSON crosses {0} verbatim; a typed parameter would mean the app reshapes "
-                + "WebAuthn JSON, which nothing in this app is allowed to do", name);
-            parameters[1].ParameterType.Should().Be(
-                typeof(CancellationToken), "{0} is cancellable like every other async seam member", name);
+            parameters[0].ParameterType.Should().Be<string>("the backend's options JSON crosses {0} verbatim; a typed parameter would mean the app reshapes "
+                + "WebAuthn JSON, which nothing in this app is allowed to do");
+            parameters[1].ParameterType.Should().Be<CancellationToken>("{0} is cancellable like every other async seam member");
         }
 
-        typeof(PasskeyResult).GetProperty(nameof(PasskeyResult.ResponseJson))!.PropertyType.Should().Be(
-            typeof(string),
-            "the platform's response crosses back verbatim too — same reason, other direction");
+        typeof(PasskeyResult).GetProperty(nameof(PasskeyResult.ResponseJson))!.PropertyType.Should().Be<string>("the platform's response crosses back verbatim too — same reason, other direction");
     }
 
     [Theory]

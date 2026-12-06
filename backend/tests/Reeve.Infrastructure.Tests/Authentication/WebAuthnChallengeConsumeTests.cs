@@ -32,13 +32,13 @@ public sealed class WebAuthnChallengeConsumeTests
         var totpSignedIn = false;
         rival = async () =>
         {
-            await totp.VerifyForLoginAsync(challenge, fixture.Verifier, CodeAt(secret, Now.AddSeconds(30)), backupCode: null);
+            await totp.VerifyForLoginAsync(challenge, WebAuthnFixture.Verifier, CodeAt(secret, Now.AddSeconds(30)), backupCode: null);
             totpSignedIn = true;
         };
-        var begin = await fixture.Sut.BeginAssertionAsync(challenge, fixture.Verifier);
-        var assertion = fixture.Authenticator.CreateAssertionResponse(begin.OptionsJson, fixture.RpId, fixture.Origin, userVerified: true);
+        var begin = await fixture.Sut.BeginAssertionAsync(challenge, WebAuthnFixture.Verifier);
+        var assertion = fixture.Authenticator.CreateAssertionResponse(begin.OptionsJson, WebAuthnFixture.RpId, WebAuthnFixture.Origin, userVerified: true);
 
-        var passkeySignIn = () => fixture.Sut.VerifyAssertionAsync(challenge, fixture.Verifier, assertion);
+        var passkeySignIn = () => fixture.Sut.VerifyAssertionAsync(challenge, WebAuthnFixture.Verifier, assertion);
 
         (await passkeySignIn.Should().ThrowAsync<WebAuthnVerificationException>(
             "the TOTP answer already turned the challenge into a session")).Which.Reason.Should().Be("expired_challenge");
@@ -52,19 +52,19 @@ public sealed class WebAuthnChallengeConsumeTests
         using var fixture = await WebAuthnFixture.CreateWithRegisteredCredentialAsync(
             rivalBeforeConsume: () => rival());
         var challenge = fixture.LoginChallengeToken;
-        var begin = await fixture.Sut.BeginAssertionAsync(challenge, fixture.Verifier);
-        var first = fixture.Authenticator.CreateAssertionResponse(begin.OptionsJson, fixture.RpId, fixture.Origin, userVerified: true);
+        var begin = await fixture.Sut.BeginAssertionAsync(challenge, WebAuthnFixture.Verifier);
+        var first = fixture.Authenticator.CreateAssertionResponse(begin.OptionsJson, WebAuthnFixture.RpId, WebAuthnFixture.Origin, userVerified: true);
 
         var secondSignedIn = false;
         rival = async () =>
         {
-            var again = await fixture.Sut.BeginAssertionAsync(challenge, fixture.Verifier);
-            var second = fixture.Authenticator.CreateAssertionResponse(again.OptionsJson, fixture.RpId, fixture.Origin, userVerified: true);
-            await fixture.Sut.VerifyAssertionAsync(challenge, fixture.Verifier, second);
+            var again = await fixture.Sut.BeginAssertionAsync(challenge, WebAuthnFixture.Verifier);
+            var second = fixture.Authenticator.CreateAssertionResponse(again.OptionsJson, WebAuthnFixture.RpId, WebAuthnFixture.Origin, userVerified: true);
+            await fixture.Sut.VerifyAssertionAsync(challenge, WebAuthnFixture.Verifier, second);
             secondSignedIn = true;
         };
 
-        var firstSignIn = () => fixture.Sut.VerifyAssertionAsync(challenge, fixture.Verifier, first);
+        var firstSignIn = () => fixture.Sut.VerifyAssertionAsync(challenge, WebAuthnFixture.Verifier, first);
 
         await firstSignIn.Should().ThrowAsync<WebAuthnVerificationException>();
         secondSignedIn.Should().BeTrue();

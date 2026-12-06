@@ -426,7 +426,7 @@ public sealed class MotionStretchCloserTests(RedisContainerFixture redisFixture)
         replica.Edges.Of(DeviceEventTypeTokens.CameraMotionStarted).Should().ContainSingle();
     }
 
-    private CameraMotionGate NewGate(Replica replica)
+    private static CameraMotionGate NewGate(Replica replica)
     {
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(CancellationToken.None);

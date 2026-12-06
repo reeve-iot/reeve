@@ -58,7 +58,7 @@ public sealed class CanonicalWireRoundTripTests
     {
         var bus = Build(replicaId: "replica-A");
         var payload = new SamplePayload("instance-7", Enabled: true, Mood: Mood.Anxious, Rank: 42);
-        var json = bus.SerializeEnvelopeAs("replica-B", payload);
+        var json = RedisClusterBus.SerializeEnvelopeAs("replica-B", payload);
 
         json.Should().Contain("\"schemaVersion\":" + RedisClusterBus.CurrentSchemaVersion);
         json.Should().Contain("replica-B", "the origin replica id must be stamped on the envelope");
@@ -82,7 +82,7 @@ public sealed class CanonicalWireRoundTripTests
         var bus = Build(replicaId: "replica-A");
         var payload = new SamplePayload("instance-7", Enabled: false, Mood: Mood.Excited, Rank: null);
 
-        var viaBus = bus.SerializeEnvelopeAs("replica-B", payload);
+        var viaBus = RedisClusterBus.SerializeEnvelopeAs("replica-B", payload);
 
         var envelope = new ClusterEnvelope<SamplePayload>(
             RedisClusterBus.CurrentSchemaVersion, "replica-B", payload);

@@ -2698,7 +2698,7 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
                 .GroupBy(e => e.Key, StringComparer.Ordinal)
                 .ToFrozenDictionary(g => g.Key, g => g.First().Unit!, StringComparer.Ordinal));
 
-    private Dictionary<string, MetricValue> ExtractScalarValues(JsonElement? element)
+    private static Dictionary<string, MetricValue> ExtractScalarValues(JsonElement? element)
     {
         var result = new Dictionary<string, MetricValue>(StringComparer.OrdinalIgnoreCase);
 

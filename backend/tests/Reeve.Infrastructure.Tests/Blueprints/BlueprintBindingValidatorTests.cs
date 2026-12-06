@@ -553,10 +553,10 @@ public sealed class BlueprintBindingValidatorTests
             result.Errors.Should().ContainSingle(e => e.InputName == "cap" && e.ErrorCode == "device.capability.kind_mismatch");
     }
 
-    private BlueprintInputDefinition DeviceDef(string name) =>
+    private static BlueprintInputDefinition DeviceDef(string name) =>
         new() { Name = name, Label = name, Required = true, Selector = new DeviceSelector() };
 
-    private IBlueprintEntityResolver BuildResolver(
+    private static IBlueprintEntityResolver BuildResolver(
         IEnumerable<(Guid Id, string DeviceType)> devices,
         IEnumerable<Guid> rooms,
         IEnumerable<(Guid DeviceId, IEnumerable<string> Caps)> capabilities,

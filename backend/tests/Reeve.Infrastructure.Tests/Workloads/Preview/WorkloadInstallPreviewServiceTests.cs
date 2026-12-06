@@ -676,7 +676,7 @@ public sealed class WorkloadInstallPreviewServiceTests
         codes.Should().NotContain(ConsentPrivilegeCatalog.Codes.NetworkUnfiltered);
     }
 
-    private async Task<WorkloadConsentPreviewResponse> ConsentFor(INetworkAttachmentEnumerationService enumeration)
+    private static async Task<WorkloadConsentPreviewResponse> ConsentFor(INetworkAttachmentEnumerationService enumeration)
     {
         var svc = Build(ManifestJson(AttachableWorkloadJson()), pluginArtifactRegistryHost: "ghcr.io", enumeration: enumeration);
         return await svc.GetConsentPreviewAsync(RepoId, Version, OperatorNetworkParameters("iot"));
@@ -1208,7 +1208,7 @@ public sealed class WorkloadInstallPreviewServiceTests
     }
 
 
-    private WorkloadInstallPreviewService Build(
+    private static WorkloadInstallPreviewService Build(
         string? manifestJson,
         string? pluginArtifactRegistryHost,
         Action<IWorkloadProvider>? configureProvider = null,

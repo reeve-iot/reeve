@@ -429,7 +429,7 @@ public sealed class WorkflowBundleService(
         return order;
     }
 
-    private async Task<BundleManifest> ReadManifestAsync(ZipArchive zipArchive, CancellationToken cancellationToken)
+    private static async Task<BundleManifest> ReadManifestAsync(ZipArchive zipArchive, CancellationToken cancellationToken)
     {
         var manifestEntry = zipArchive.GetEntry("manifest.json")
             ?? throw new InvalidOperationException("manifest.json not found in bundle");
@@ -489,7 +489,7 @@ public sealed class WorkflowBundleService(
             FolderId: formRequest.FolderId);
     }
 
-    private string SanitizeSlug(string name)
+    private static string SanitizeSlug(string name)
     {
         var slug = name.ToLower()
             .Replace(' ', '-')
@@ -502,7 +502,7 @@ public sealed class WorkflowBundleService(
         return slug.Trim('-');
     }
 
-    private string GetUniqueSlug(string baseSlug, HashSet<string> usedSlugs)
+    private static string GetUniqueSlug(string baseSlug, HashSet<string> usedSlugs)
     {
         if (!usedSlugs.Contains(baseSlug))
             return baseSlug;
@@ -517,7 +517,7 @@ public sealed class WorkflowBundleService(
         }
     }
 
-    private ZipArchive OpenBundle(byte[] bundleData)
+    private static ZipArchive OpenBundle(byte[] bundleData)
     {
         if (bundleData.Length > MaxBundleSizeBytes)
             throw new InvalidOperationException($"Bundle size exceeds maximum of {MaxBundleSizeBytes / 1024 / 1024} MB");
@@ -565,7 +565,7 @@ public sealed class WorkflowBundleService(
         return await reader.ReadToEndAsync(cancellationToken);
     }
 
-    private void ValidateZipEntryPaths(ZipArchive zipArchive)
+    private static void ValidateZipEntryPaths(ZipArchive zipArchive)
     {
         var invalidEntries = zipArchive.Entries
             .Where(e => !EntryPathValidationRegex.IsMatch(e.FullName))
@@ -577,7 +577,7 @@ public sealed class WorkflowBundleService(
                 $"Bundle contains invalid file paths (must match whitelisted patterns): {string.Join(", ", invalidEntries)}");
     }
 
-    private void ValidateManifestSlugs(BundleManifest manifest)
+    private static void ValidateManifestSlugs(BundleManifest manifest)
     {
         var invalidWorkflowSlugs = manifest.Workflows
             .Where(w => !SlugValidationRegex.IsMatch(w.Slug))

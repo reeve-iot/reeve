@@ -40,7 +40,7 @@ public sealed class PersistenceModelTests
         var currentStateForeignKey = dbContext.Model.FindEntityType(typeof(DeviceCurrentState))!.GetForeignKeys().Single();
         var commandLogForeignKeys = dbContext.Model.FindEntityType(typeof(DeviceCommandLog))!.GetForeignKeys().ToArray();
 
-        currentStateForeignKey.PrincipalEntityType.ClrType.Should().Be(typeof(DeviceSource));
+        currentStateForeignKey.PrincipalEntityType.ClrType.Should().Be<DeviceSource>();
         currentStateForeignKey.IsUnique.Should().BeTrue();
 
         commandLogForeignKeys.Select(fk => fk.PrincipalEntityType.ClrType)

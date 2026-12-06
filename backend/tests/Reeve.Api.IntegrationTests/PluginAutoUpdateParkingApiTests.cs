@@ -460,7 +460,7 @@ public sealed class PluginAutoUpdateParkingApiTests : IDisposable
         };
     }
 
-    private async Task<byte[]> LoadFixtureDllAsync()
+    private static async Task<byte[]> LoadFixtureDllAsync()
     {
         var dllPath = Path.Combine(AppContext.BaseDirectory, "Resources", "PluginRepository", FixtureDllAssetName);
         if (!File.Exists(dllPath))

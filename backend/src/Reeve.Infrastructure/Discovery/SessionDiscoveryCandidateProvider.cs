@@ -30,7 +30,7 @@ public sealed class SessionDiscoveryCandidateProvider : IWorkloadDiscoveryCandid
     {
         ArgumentNullException.ThrowIfNull(envelope);
 
-        var (isValid, rejectionReason) = _validator.Validate(envelope);
+        var (isValid, rejectionReason) = DiscoveryCandidateEnvelopeValidator.Validate(envelope);
         if (!isValid)
         {
             _logger.LogDebug(

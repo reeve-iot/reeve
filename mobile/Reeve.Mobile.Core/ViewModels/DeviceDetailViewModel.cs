@@ -1122,7 +1122,7 @@ public partial class DeviceDetailViewModel : ObservableObject, IDisposable
         }
     }
 
-    private List<(string Key, string Label)> ResolveControllableChannelGangs(TypedDeviceDetailResponse detail)
+    private static List<(string Key, string Label)> ResolveControllableChannelGangs(TypedDeviceDetailResponse detail)
     {
         var gangs = new List<(string Key, string Label)>();
         var channelEntries = detail.AvailabilityDescriptor?.Capabilities

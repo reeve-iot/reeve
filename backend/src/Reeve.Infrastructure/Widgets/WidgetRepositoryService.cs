@@ -712,7 +712,7 @@ internal sealed class WidgetRepositoryService(
         }
     }
 
-    private async Task<(string? Tag, string? AssetUrl)> ResolveReleaseAssetAsync(
+    private static async Task<(string? Tag, string? AssetUrl)> ResolveReleaseAssetAsync(
         HttpClient client, WidgetRepository repo, string? token, CancellationToken cancellationToken)
     {
         if (!Uri.TryCreate(repo.Url, UriKind.Absolute, out var uri)) return (null, null);

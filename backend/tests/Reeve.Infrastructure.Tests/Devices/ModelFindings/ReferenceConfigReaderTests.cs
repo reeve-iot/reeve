@@ -355,7 +355,7 @@ public sealed class WorkflowReferenceDefinitionReaderTests
     [InlineData("{\"deviceId\":\"not-a-guid\",\"key\":\"outlet.isOn\"}")]
     public void A_literal_target_its_reader_refuses_gives_no_reference(string literalJson)
     {
-        var json = TargetBlock("GetProperty", new() { ["Target"] = Literal(JsonDocument.Parse(literalJson).RootElement) });
+        var json = TargetBlock("GetProperty", new() { ["Target"] = Literal(JsonElement.Parse(literalJson)) });
 
         WorkflowReferenceDefinitionReader.Read(Guid.NewGuid(), json).Should().BeEmpty();
     }

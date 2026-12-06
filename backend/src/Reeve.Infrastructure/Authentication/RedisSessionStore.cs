@@ -12,7 +12,7 @@ public sealed class RedisSessionStore(IConnectionMultiplexer redis, IOptions<Red
     private readonly RedisOptions _options = options.Value;
 
     private static string GetSessionKey(string sessionId) => $"reeve:session:{sessionId}";
-    private string GetUserSessionsKey(Guid userId) => $"reeve:user:{userId}:sessions";
+    private static string GetUserSessionsKey(Guid userId) => $"reeve:user:{userId}:sessions";
 
     private const int CompareAndSetAttempts = 3;
 

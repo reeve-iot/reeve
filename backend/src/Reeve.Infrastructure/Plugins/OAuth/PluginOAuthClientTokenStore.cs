@@ -84,7 +84,7 @@ public sealed class PluginOAuthClientTokenStore : IPluginOAuthClientTokenStore
         }
     }
 
-    internal async Task<OAuthClientTokenRecord?> LoadRawAsync(Guid pluginInstanceId, ReeveDbContext db, CancellationToken cancellationToken)
+    internal static async Task<OAuthClientTokenRecord?> LoadRawAsync(Guid pluginInstanceId, ReeveDbContext db, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
         return await db.OAuthClientTokens.FirstOrDefaultAsync(t => t.PluginInstanceId == pluginInstanceId, cancellationToken);

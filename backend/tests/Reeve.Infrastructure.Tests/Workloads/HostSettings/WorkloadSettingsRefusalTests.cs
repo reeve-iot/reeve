@@ -26,7 +26,7 @@ public sealed class WorkloadSettingsRefusalTests
     {
         var served = ServedActiveKubernetes();
         var proposed = WorkloadSettingsChange.ReplaceProviderEntry(
-            rules, served, KubernetesProvider.Id, JsonDocument.Parse("""{"namespace":"elsewhere"}""").RootElement);
+            rules, served, KubernetesProvider.Id, JsonElement.Parse("""{"namespace":"elsewhere"}"""));
         return await Judge(served, instances).JudgeAsync(proposed, new WorkloadSettingsHostFacts());
     }
 
@@ -60,7 +60,7 @@ public sealed class WorkloadSettingsRefusalTests
             Guid.NewGuid(), "acme.zwave", "controller", "data", "reeve-wl-controller-data", "1Gi", VolumeCriticality.Critical, null,
             KubernetesProvider.Id, RetainedVolumeSchemeId.Kubernetes, Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UtcNow);
         var proposed = WorkloadSettingsChange.ReplaceProviderEntry(
-            rules, served, KubernetesProvider.Id, JsonDocument.Parse("""{"namespace":"elsewhere"}""").RootElement);
+            rules, served, KubernetesProvider.Id, JsonElement.Parse("""{"namespace":"elsewhere"}"""));
 
         var verdict = await Judge(served, [], [volume]).JudgeAsync(proposed, new WorkloadSettingsHostFacts());
 
@@ -141,7 +141,7 @@ public sealed class WorkloadSettingsRefusalTests
         var served = Served();
         var proposed = WorkloadSettingsChange.ReplaceSelection(rules, served, new WorkloadOrchestratorConfig { Provider = ManualProvider.Id });
         proposed = WorkloadSettingsChange.ReplaceProviderEntry(
-            rules, proposed, KubernetesProvider.Id, JsonDocument.Parse("""{"namespace":"elsewhere"}""").RootElement);
+            rules, proposed, KubernetesProvider.Id, JsonElement.Parse("""{"namespace":"elsewhere"}"""));
 
         var verdict = await Judge(served, [InstanceOn(DockerProvider.Id), InstanceOn(KubernetesProvider.Id)])
             .JudgeAsync(proposed, new WorkloadSettingsHostFacts());

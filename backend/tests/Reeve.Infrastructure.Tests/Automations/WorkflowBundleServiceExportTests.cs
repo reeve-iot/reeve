@@ -81,7 +81,7 @@ public sealed class WorkflowBundleServiceExportTests : IDisposable
         using var stream = entry.Open();
         using var reader = new StreamReader(stream);
         var json = reader.ReadToEnd();
-        root = JsonDocument.Parse(json).RootElement.Clone();
+        root = JsonElement.Parse(json);
         return json;
     }
 

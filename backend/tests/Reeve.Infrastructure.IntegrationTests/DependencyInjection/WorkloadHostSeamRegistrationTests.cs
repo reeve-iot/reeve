@@ -107,7 +107,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         Implementations<IWorkloadLockProvider>(services).Should().Equal(
             typeof(InProcessWorkloadLockProvider), typeof(WorkloadLockProvider));
 
-        Implementations<IWorkloadLeaderElection>(services).Last().Should().Be(typeof(WorkloadLeaderElection));
+        Implementations<IWorkloadLeaderElection>(services).Last().Should().Be<WorkloadLeaderElection>();
         Implementations<IWorkloadLeaderElection>(services).Should().NotContain(
             typeof(Reeve.Workloads.EntityFrameworkCore.PostgreSql.PostgreSqlAdvisoryLockLeaderElection));
 

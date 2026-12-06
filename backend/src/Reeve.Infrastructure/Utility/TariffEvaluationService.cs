@@ -453,7 +453,7 @@ internal sealed class TariffEvaluationService(
         return values;
     }
 
-    private double CalculatePerUsage(
+    private static double CalculatePerUsage(
         TariffComponent component,
         TariffPlan plan,
         Dictionary<string, double> variableValues)
@@ -547,13 +547,13 @@ internal sealed class TariffEvaluationService(
         return await consumptionService.GetSamplesAsync(meter, from, to, ct);
     }
 
-    private double CalculateFixedPerDay(TariffComponent component, DateTimeOffset from, DateTimeOffset to, TimeZoneInfo homeZone)
+    private static double CalculateFixedPerDay(TariffComponent component, DateTimeOffset from, DateTimeOffset to, TimeZoneInfo homeZone)
     {
         var days = HomeZoneCalendar.LocalDays(from, to, homeZone);
         return days * (component.FixedValue ?? 0);
     }
 
-    private double CalculateFixedPerMonth(TariffComponent component, DateTimeOffset from, DateTimeOffset to, TimeZoneInfo homeZone)
+    private static double CalculateFixedPerMonth(TariffComponent component, DateTimeOffset from, DateTimeOffset to, TimeZoneInfo homeZone)
     {
         double totalMonths = 0;
         var current = from;
@@ -573,7 +573,7 @@ internal sealed class TariffEvaluationService(
         return totalMonths * (component.FixedValue ?? 0);
     }
 
-    private double CalculateBillingPeriodValue(string name, DateTimeOffset from, DateTimeOffset to, int startDay, TimeZoneInfo homeZone)
+    private static double CalculateBillingPeriodValue(string name, DateTimeOffset from, DateTimeOffset to, int startDay, TimeZoneInfo homeZone)
     {
         return name.ToLowerInvariant() switch
         {
@@ -583,7 +583,7 @@ internal sealed class TariffEvaluationService(
         };
     }
 
-    private double CalculateElapsedDays(DateTimeOffset to, int startDay, TimeZoneInfo homeZone)
+    private static double CalculateElapsedDays(DateTimeOffset to, int startDay, TimeZoneInfo homeZone)
     {
         var (periodFrom, _) = BillingPeriodCalculator.GetCurrentBillingPeriod(startDay, to, homeZone);
         return HomeZoneCalendar.LocalDays(periodFrom, to, homeZone);

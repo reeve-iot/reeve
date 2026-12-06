@@ -32,8 +32,8 @@ public sealed class PluginDiagnosticsCustomDataTests
         var instanceId = await factory.CreatePluginInstanceAsync("zigbee2mqtt", "200 Z2M");
         await factory.AddPluginConfigAsync(instanceId, new Dictionary<string, string>
         {
-            ["Host"] = factory.MqttHost,
-            ["Port"] = factory.MqttPort.ToString(),
+            ["Host"] = ReeveApiFactory.MqttHost,
+            ["Port"] = ReeveApiFactory.MqttPort.ToString(),
             ["TopicPrefix"] = "zigbee2mqtt",
             ["ClientId"] = $"probe-200-{instanceId:N}",
         });
@@ -178,8 +178,8 @@ public sealed class PluginDiagnosticsCustomDataTests
         var instanceId = await factory.CreatePluginInstanceAsync(pluginTypeId, $"KeyShape {pluginTypeId}");
         await factory.AddPluginConfigAsync(instanceId, new Dictionary<string, string>
         {
-            [k1] = v1.Replace("127.0.0.1", factory.MqttHost).Replace("1883", factory.MqttPort.ToString()),
-            [k2] = v2.Replace("127.0.0.1", factory.MqttHost).Replace("1883", factory.MqttPort.ToString()),
+            [k1] = v1.Replace("127.0.0.1", ReeveApiFactory.MqttHost).Replace("1883", ReeveApiFactory.MqttPort.ToString()),
+            [k2] = v2.Replace("127.0.0.1", ReeveApiFactory.MqttHost).Replace("1883", ReeveApiFactory.MqttPort.ToString()),
             [k3] = v3,
             [k4] = $"{v4}-{instanceId:N}",
         });
@@ -278,8 +278,8 @@ public sealed class PluginDiagnosticsCustomDataTests
         var z2mId = await factory.CreatePluginInstanceAsync("zigbee2mqtt", "Isolation Z2M");
         await factory.AddPluginConfigAsync(z2mId, new Dictionary<string, string>
         {
-            ["Host"] = factory.MqttHost,
-            ["Port"] = factory.MqttPort.ToString(),
+            ["Host"] = ReeveApiFactory.MqttHost,
+            ["Port"] = ReeveApiFactory.MqttPort.ToString(),
             ["TopicPrefix"] = "zigbee2mqtt-isolation",
             ["ClientId"] = $"isolation-z2m-{z2mId:N}",
         });
@@ -287,8 +287,8 @@ public sealed class PluginDiagnosticsCustomDataTests
         var haId = await factory.CreatePluginInstanceAsync("ha-mqtt-discovery", "Isolation HA");
         await factory.AddPluginConfigAsync(haId, new Dictionary<string, string>
         {
-            ["Host"] = factory.MqttHost,
-            ["Port"] = factory.MqttPort.ToString(),
+            ["Host"] = ReeveApiFactory.MqttHost,
+            ["Port"] = ReeveApiFactory.MqttPort.ToString(),
             ["DiscoveryPrefix"] = "homeassistant-isolation",
             ["ClientId"] = $"isolation-ha-{haId:N}",
         });

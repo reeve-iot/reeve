@@ -421,7 +421,7 @@ public class WorkloadTokenService(
             .ToListAsync(cancellationToken);
     }
 
-    private List<Guid> RevokeActiveTokens(List<WorkloadToken> tokens, DateTimeOffset now)
+    private static List<Guid> RevokeActiveTokens(List<WorkloadToken> tokens, DateTimeOffset now)
     {
         var revokedIds = new List<Guid>(tokens.Count);
         foreach (var token in tokens)

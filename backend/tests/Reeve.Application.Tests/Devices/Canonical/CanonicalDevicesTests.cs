@@ -22,7 +22,7 @@ public class CanonicalDevicesTests
             .Where(t => t.Namespace == canonicalNamespace)
             .ToList();
 
-        var realDeviceTypes = Enum.GetValues(typeof(DeviceType))
+        var realDeviceTypes = Enum.GetValues<DeviceType>()
             .Cast<DeviceType>()
             .Where(dt => dt != DeviceType.Unknown)
             .ToList();
@@ -55,8 +55,7 @@ public class CanonicalDevicesTests
         channelsPropertyType.IsGenericType.Should().BeTrue();
         var channelElementType = channelsPropertyType.GetGenericArguments().FirstOrDefault();
         channelElementType.Should()
-            .Be(typeof(OutletChannel),
-                "Channels property should be a collection of OutletChannel");
+            .Be<OutletChannel>("Channels property should be a collection of OutletChannel");
 
         var outletChannelType = typeof(OutletChannel);
         var isOnProperty = outletChannelType.GetProperty("IsOn",
@@ -64,7 +63,7 @@ public class CanonicalDevicesTests
         isOnProperty.Should()
             .NotBeNull("OutletChannel should have an IsOn property");
         isOnProperty!.PropertyType.Should()
-            .Be(typeof(bool), "IsOn should be a bool");
+            .Be<bool>("IsOn should be a bool");
 
         var powerProperty = outletChannelType.GetProperty("Power",
             BindingFlags.Public | BindingFlags.Instance);
@@ -72,8 +71,7 @@ public class CanonicalDevicesTests
             .NotBeNull("OutletChannel should have a Power property");
         var powerPropertyType = powerProperty!.PropertyType;
         powerPropertyType.Should()
-            .Be(typeof(PowerSpec),
-                "Power should be of type PowerSpec (nullable reference type)");
+            .Be<PowerSpec>("Power should be of type PowerSpec (nullable reference type)");
 
         typeof(PowerSpec).Should().NotBeNull();
     }

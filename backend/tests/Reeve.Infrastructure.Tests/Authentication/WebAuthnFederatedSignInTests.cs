@@ -16,11 +16,11 @@ public sealed class WebAuthnFederatedSignInTests
     {
         using var fixture = await WebAuthnFixture.CreateWithRegisteredCredentialAsync();
         var challenge = fixture.ChallengeStore.CreateChallenge(
-            fixture.UserId, link is null ? "password" : "oidc", ChallengeBinding.Compute(fixture.Verifier), link);
-        var begin = await fixture.Sut.BeginAssertionAsync(challenge, fixture.Verifier);
-        var assertion = fixture.Authenticator.CreateAssertionResponse(begin.OptionsJson, fixture.RpId, fixture.Origin, userVerified: true);
+            fixture.UserId, link is null ? "password" : "oidc", ChallengeBinding.Compute(WebAuthnFixture.Verifier), link);
+        var begin = await fixture.Sut.BeginAssertionAsync(challenge, WebAuthnFixture.Verifier);
+        var assertion = fixture.Authenticator.CreateAssertionResponse(begin.OptionsJson, WebAuthnFixture.RpId, WebAuthnFixture.Origin, userVerified: true);
 
-        var result = await fixture.Sut.VerifyAssertionAsync(challenge, fixture.Verifier, assertion);
+        var result = await fixture.Sut.VerifyAssertionAsync(challenge, WebAuthnFixture.Verifier, assertion);
 
         result.Federation.Should().Be(link);
     }

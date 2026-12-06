@@ -147,7 +147,7 @@ public sealed class CameraMotionRepeatersTests
             for (var i = 0; i < count; i++) await _attempted.WaitAsync(TimeSpan.FromSeconds(10));
         }
 
-        public async Task WaitUntilAsync(Func<bool> condition)
+        public static async Task WaitUntilAsync(Func<bool> condition)
         {
             var deadline = DateTime.UtcNow.AddSeconds(10);
             while (!condition())
@@ -267,7 +267,7 @@ public sealed class CameraMotionRepeatersTests
 
         h.MoveSource(CameraB);
         h.Time.Advance(CameraMotionReporting.RepeatEvery);
-        await h.WaitUntilAsync(() => h.Repeaters.RunningCount == 0);
+        await Harness.WaitUntilAsync(() => h.Repeaters.RunningCount == 0);
         h.Time.Advance(CameraMotionReporting.RepeatEvery * 3);
 
         h.Beats.Should().ContainSingle("only the start's heartbeat");
@@ -285,7 +285,7 @@ public sealed class CameraMotionRepeatersTests
         if (deviceDeletedButSourceRowRemains) h.DeleteDevices();
         else h.MoveSource(null);
         h.Time.Advance(CameraMotionReporting.RepeatEvery);
-        await h.WaitUntilAsync(() => h.Repeaters.RunningCount == 0);
+        await Harness.WaitUntilAsync(() => h.Repeaters.RunningCount == 0);
         h.Time.Advance(CameraMotionReporting.RepeatEvery * 3);
 
         h.Beats.Should().ContainSingle("only the start's heartbeat; the gone source got none");
@@ -301,7 +301,7 @@ public sealed class CameraMotionRepeatersTests
         h.LookupFailure = new InvalidOperationException("database down");
         h.MoveSource(CameraB);
         h.Time.Advance(CameraMotionReporting.RepeatEvery);
-        await h.WaitUntilAsync(() => h.Lookups == 1);
+        await Harness.WaitUntilAsync(() => h.Lookups == 1);
         h.LookupFailure = null;
         h.GateFailure = new InvalidOperationException("redis down");
         h.Time.Advance(CameraMotionReporting.RepeatEvery);

@@ -669,7 +669,7 @@ public sealed class ObservationCheckpointerTests(RedisContainerFixture redis) : 
     }
 
     private static SessionEnvelope State(string messageId) =>
-        new(messageId, SessionFrameType.Data, JsonDocument.Parse("{\"v\":1}").RootElement, "k");
+        new(messageId, SessionFrameType.Data, JsonElement.Parse("{\"v\":1}"), "k");
 
     private ObservationSessionFactory Factory(IObservationOptInResolver resolver, IObservationReaders? readers = null)
     {

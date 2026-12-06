@@ -523,7 +523,7 @@ public sealed class DemoContentBuilderTests
         var sensorId = harness.AddSensorWithIlluminance(illuminanceLux: 5);
         var lamp = harness.AddControllableLight("light.isOn");
 
-        var darkBelow = JsonDocument.Parse("1000").RootElement.Clone();
+        var darkBelow = JsonElement.Parse("1000");
 
         await RunSeededWorkflowByNameAsync(dbContext, engine, "Motion light (when dark)",
             new Dictionary<string, object?> { ["MotionSensor"] = new PropertyRef(sensorId, "sensor.illuminance"), ["DarkBelow"] = darkBelow, ["Light"] = new PropertyRef(lamp.DeviceId, "light.isOn") });
@@ -1076,7 +1076,7 @@ public sealed class DemoContentBuilderTests
         (await dbContext.Automations.AnyAsync(a => a.Name == "Turn off all lights")).Should().BeFalse();
 
         var blockTypes = (await dbContext.WorkflowStore().WorkflowVersions.ToListAsync())
-            .SelectMany(v => WalkNodes(JsonDocument.Parse(v.DefinitionJson).RootElement))
+            .SelectMany(v => WalkNodes(JsonElement.Parse(v.DefinitionJson)))
             .Select(n => n.GetProperty("blockTypeId").GetString())
             .ToHashSet();
         blockTypes.Should().NotContain(new[] { "GetDevices", "IterateOver", "SetDeviceState", "GetDeviceNumberProperty", "GetDeviceBoolProperty" },

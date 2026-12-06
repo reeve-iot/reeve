@@ -70,7 +70,7 @@ public sealed class CameraStillCache(IRoomStillSource source, TimeProvider timeP
         return await pending.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private bool IsUsable(Entry entry, DateTimeOffset now)
+    private static bool IsUsable(Entry entry, DateTimeOffset now)
     {
         if (!entry.Pending.IsCompleted)
         {

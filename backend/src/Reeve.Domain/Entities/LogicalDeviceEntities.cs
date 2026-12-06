@@ -399,7 +399,7 @@ public sealed class LogicalDevice
     public void SetFailoverPolicy(FailoverPolicy policy, DateTimeOffset updatedAtUtc)
     {
         EnsureForwardInTime(updatedAtUtc);
-        if (!Enum.IsDefined(typeof(FailoverPolicy), policy)) throw new ArgumentException("Invalid failover policy.", nameof(policy));
+        if (!Enum.IsDefined(policy)) throw new ArgumentException("Invalid failover policy.", nameof(policy));
         FailoverPolicy = policy;
         UpdatedAtUtc = updatedAtUtc;
     }

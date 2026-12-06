@@ -218,7 +218,7 @@ public sealed class FlowTypeCatchUpApiTests : IAsyncLifetime
     {
         public string? ErrorCode =>
             Status != HttpStatusCode.OK
-            && JsonDocument.Parse(Body).RootElement.TryGetProperty(ConfigFlowErrorCodes.ErrorCodeExtensionKey, out var code)
+            && JsonElement.Parse(Body).TryGetProperty(ConfigFlowErrorCodes.ErrorCodeExtensionKey, out var code)
                 ? code.GetString()
                 : null;
     }

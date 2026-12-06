@@ -40,7 +40,7 @@ public sealed class GetDevicesBlockTests
 
         var dict = new Dictionary<string, JsonElement>
         {
-            ["Id"] = JsonDocument.Parse("42").RootElement,
+            ["Id"] = JsonElement.Parse("42"),
         };
         var act = () => Execute(db, new Dictionary<string, object?> { ["Room"] = dict });
 

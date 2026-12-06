@@ -179,7 +179,7 @@ public sealed class WidgetApiTests : IDisposable
         var unknownManifestResponse = await client.GetAsync($"/api/widgets/installed/{Guid.NewGuid()}/manifest");
 
         manifestResponse.StatusCode.Should().Be(HttpStatusCode.OK);
-        JsonDocument.Parse(await manifestResponse.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString()
+        JsonElement.Parse(await manifestResponse.Content.ReadAsStringAsync()).GetProperty("id").GetString()
             .Should().Be("shared-widget");
         runtimeResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         (await runtimeResponse.Content.ReadAsStringAsync()).Should().Contain(jsContent);

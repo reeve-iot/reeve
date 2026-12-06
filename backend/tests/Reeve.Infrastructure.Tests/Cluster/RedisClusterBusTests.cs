@@ -201,7 +201,7 @@ public sealed class RedisClusterBusTests
     public async Task Envelope_round_trips_payload_and_stamps_schema_version()
     {
         var (bus, _) = Build(replicaId: "replica-A");
-        var json = bus.SerializeEnvelopeAs("replica-B", new SamplePayload("i1", true));
+        var json = RedisClusterBus.SerializeEnvelopeAs("replica-B", new SamplePayload("i1", true));
 
         json.Should().Contain("\"schemaVersion\":" + RedisClusterBus.CurrentSchemaVersion);
         json.Should().Contain("replica-B");
@@ -236,7 +236,7 @@ public sealed class RedisClusterBusTests
     public async Task Receiver_dispatches_messages_from_a_peer_origin()
     {
         var (bus, _) = Build(replicaId: "replica-A");
-        var peerJson = bus.SerializeEnvelopeAs("replica-B", new SamplePayload("i2", false));
+        var peerJson = RedisClusterBus.SerializeEnvelopeAs("replica-B", new SamplePayload("i2", false));
 
         SamplePayload? received = null;
         await bus.DispatchEnvelopeJsonAsync<SamplePayload>(
@@ -253,7 +253,7 @@ public sealed class RedisClusterBusTests
     {
         using var meters = new TestMeterFactory();
         var (bus, _) = Build(replicaId: "replica-A", meters);
-        var peerJson = bus.SerializeEnvelopeAs("replica-B", new SamplePayload("i2", false));
+        var peerJson = RedisClusterBus.SerializeEnvelopeAs("replica-B", new SamplePayload("i2", false));
 
         long received = 0;
         using var listener = new MeterListener();
@@ -300,7 +300,7 @@ public sealed class RedisClusterBusTests
     public async Task A_handler_fault_is_swallowed_by_the_receiver_core()
     {
         var (bus, _) = Build(replicaId: "replica-A");
-        var peerJson = bus.SerializeEnvelopeAs("replica-B", new SamplePayload("i2", false));
+        var peerJson = RedisClusterBus.SerializeEnvelopeAs("replica-B", new SamplePayload("i2", false));
 
         var act = async () => await bus.DispatchEnvelopeJsonAsync<SamplePayload>(
             ClusterChannels.PluginInstall, peerJson,
@@ -315,7 +315,7 @@ public sealed class RedisClusterBusTests
     {
         var (bus, redis, _) = BuildWithBroker(replicaId: "replica-A");
         var channel = ClusterChannels.WorkflowRestartCancel;
-        var peerJson = bus.SerializeEnvelopeAs("replica-B", new SamplePayload("shared", true));
+        var peerJson = RedisClusterBus.SerializeEnvelopeAs("replica-B", new SamplePayload("shared", true));
 
         var received1 = new ConcurrentBag<SamplePayload>();
         var received2 = new ConcurrentBag<SamplePayload>();
@@ -336,7 +336,7 @@ public sealed class RedisClusterBusTests
         redis.UnsubscribeCalls.Should().Be(0, "one handler remains, so the Redis subscription must stay");
         redis.RegisteredCount(channel).Should().Be(1);
 
-        var peerJson2 = bus.SerializeEnvelopeAs("replica-B", new SamplePayload("after-dispose", false));
+        var peerJson2 = RedisClusterBus.SerializeEnvelopeAs("replica-B", new SamplePayload("after-dispose", false));
         redis.DeliverFromRedis(channel, peerJson2);
         await WaitForAsync(() => received2.Any(p => p.InstanceId == "after-dispose"));
 
@@ -456,7 +456,7 @@ public sealed class RedisClusterBusTests
         redis.SubscribeCalls.Should().Be(1, "SE.Redis re-subscribes automatically; the bus must not re-Subscribe");
         redis.RegisteredCount(channel).Should().Be(1, "the FanOut must be registered exactly once, not once per reconnect");
 
-        var peerJson = bus.SerializeEnvelopeAs("replica-B", new SamplePayload("once", true));
+        var peerJson = RedisClusterBus.SerializeEnvelopeAs("replica-B", new SamplePayload("once", true));
         redis.DeliverFromRedis(channel, peerJson);
         await IdleAsync(bus);
 
@@ -485,7 +485,7 @@ public sealed class RedisClusterBusTests
         redis.SubscribeCalls.Should().Be(1, "concurrent first-subscribers must collapse to a single Redis SUBSCRIBE");
         redis.RegisteredCount(channel).Should().Be(1, "the FanOut must be registered exactly once");
 
-        var peerJson = bus.SerializeEnvelopeAs("replica-B", new SamplePayload("x", true));
+        var peerJson = RedisClusterBus.SerializeEnvelopeAs("replica-B", new SamplePayload("x", true));
         redis.DeliverFromRedis(channel, peerJson);
         await IdleAsync(bus);
         Volatile.Read(ref hits).Should().Be(n, "each handler fires once; a double-combined FanOut would double the count");
@@ -551,7 +551,7 @@ public sealed class RedisClusterBusTests
 
         redis.RegisteredCount(channel).Should().Be(1, "the reconnect re-issues the failed SUBSCRIBE, and only once");
 
-        redis.DeliverFromRedis(channel, bus.SerializeEnvelopeAs("replica-B", new SamplePayload("after-restore", true)));
+        redis.DeliverFromRedis(channel, RedisClusterBus.SerializeEnvelopeAs("replica-B", new SamplePayload("after-restore", true)));
         await IdleAsync(bus);
         Volatile.Read(ref hits).Should().Be(1);
     }
@@ -569,7 +569,7 @@ public sealed class RedisClusterBusTests
         using var sub2 = bus.Subscribe<SamplePayload>(channel, (p, _) => { second.Add(p); return Task.CompletedTask; });
 
         redis.RegisteredCount(channel).Should().Be(1, "joining a bucket whose SUBSCRIBE failed must not leave it deaf");
-        redis.DeliverFromRedis(channel, bus.SerializeEnvelopeAs("replica-B", new SamplePayload("both", true)));
+        redis.DeliverFromRedis(channel, RedisClusterBus.SerializeEnvelopeAs("replica-B", new SamplePayload("both", true)));
         await WaitForAsync(() => !first.IsEmpty && !second.IsEmpty);
 
         first.Should().ContainSingle();
@@ -591,7 +591,7 @@ public sealed class RedisClusterBusTests
         bus.HandleConnectionRestored();
 
         redis.RegisteredCount(channel).Should().Be(1);
-        redis.DeliverFromRedis(channel, bus.SerializeEnvelopeAs("replica-B", new SamplePayload("late", true)));
+        redis.DeliverFromRedis(channel, RedisClusterBus.SerializeEnvelopeAs("replica-B", new SamplePayload("late", true)));
         await WaitForAsync(() => Volatile.Read(ref hits) >= 1);
         Volatile.Read(ref hits).Should().Be(1);
     }
@@ -676,7 +676,7 @@ public sealed class RedisClusterBusTests
         redis.RegisteredCount(channel).Should().Be(1,
             "the connection never dropped, so no ConnectionRestored will ever come to retry it");
 
-        redis.DeliverFromRedis(channel, bus.SerializeEnvelopeAs("replica-B", new SamplePayload("live", true)));
+        redis.DeliverFromRedis(channel, RedisClusterBus.SerializeEnvelopeAs("replica-B", new SamplePayload("live", true)));
         await WaitForAsync(() => Volatile.Read(ref hits) >= 1);
         Volatile.Read(ref hits).Should().Be(1);
     }

@@ -74,9 +74,9 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     private static string? CiRedisHost => Environment.GetEnvironmentVariable("CI_REDIS_HOST");
     private static bool UseCiServices => CiPostgresHost is not null;
 
-    private string EffectivePostgresHost => CiPostgresHost ?? "127.0.0.1";
+    private static string EffectivePostgresHost => CiPostgresHost ?? "127.0.0.1";
     private int EffectivePostgresPort => CiPostgresHost is null ? postgresPort : 5432;
-    private string EffectiveRedisHost => CiRedisHost ?? "127.0.0.1";
+    private static string EffectiveRedisHost => CiRedisHost ?? "127.0.0.1";
     private int EffectiveRedisPort => CiRedisHost is null ? redisPort : 6379;
 
     public FakeMediaPlane MediaPlane => mediaPlane
@@ -92,8 +92,8 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? VirtualDevicesHttpResponder { get; set; }
     public Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? GitHubHttpResponder { get; set; }
     public Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? DiscordWebhookHttpResponder { get; set; }
-    public string MqttHost => "127.0.0.1";
-    public int MqttPort => 1883;
+    public static string MqttHost => "127.0.0.1";
+    public static int MqttPort => 1883;
 
     public string PostgresConnectionString => string.Format(
         CultureInfo.InvariantCulture,
@@ -190,9 +190,9 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("DetailedErrors", "true");
         builder.ConfigureServices(services =>
         {
-            services.RemoveAll(typeof(IDeviceRealtimeNotifier));
-            services.RemoveAll(typeof(ILogicalDeviceRealtimeNotifier));
-            services.RemoveAll(typeof(Reeve.Application.Abstractions.ISystemClock));
+            services.RemoveAll<IDeviceRealtimeNotifier>();
+            services.RemoveAll<ILogicalDeviceRealtimeNotifier>();
+            services.RemoveAll<Application.Abstractions.ISystemClock>();
 
             foreach (var mdnsProvider in services
                 .Where(descriptor => descriptor.ServiceType == typeof(IDiscoveryProvider)
@@ -221,8 +221,8 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             services.AddSingleton(WorkflowInsertFaultInjector);
             services.AddSingleton<IInterceptor>(sp => sp.GetRequiredService<WorkflowInsertFaultInjector>());
 
-            services.RemoveAll(typeof(Microsoft.Extensions.Options.IConfigureOptions<Microsoft.AspNetCore.Authentication.AuthenticationOptions>));
-            services.RemoveAll(typeof(Microsoft.Extensions.Options.IPostConfigureOptions<Microsoft.AspNetCore.Authentication.AuthenticationOptions>));
+            services.RemoveAll<Microsoft.Extensions.Options.IConfigureOptions<AuthenticationOptions>>();
+            services.RemoveAll<Microsoft.Extensions.Options.IPostConfigureOptions<AuthenticationOptions>>();
 
             services.AddAuthentication(options =>
             {

@@ -276,7 +276,7 @@ public sealed class AccessReconcilerReplicaTests : IDisposable
     private static DeviceStateChangedEvent StateChanged(Guid device)
     {
         var now = DateTimeOffset.UtcNow;
-        return new DeviceStateChangedEvent(device, JsonDocument.Parse("{\"on\":true}").RootElement, now, now, "Fresh");
+        return new DeviceStateChangedEvent(device, JsonElement.Parse("{\"on\":true}"), now, now, "Fresh");
     }
 
     private static async Task EventuallyAsync(Func<bool> condition)

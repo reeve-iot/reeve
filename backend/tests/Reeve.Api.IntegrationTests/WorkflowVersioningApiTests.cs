@@ -249,7 +249,7 @@ public sealed class WorkflowVersioningApiTests : IDisposable
     {
         var body = await response.Content.ReadAsStringAsync();
         response.StatusCode.Should().Be(status, body);
-        var root = JsonDocument.Parse(body).RootElement;
+        var root = JsonElement.Parse(body);
         root.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(members, body);
         root.GetProperty("detail").GetString().Should().Be(detail);
         return root;

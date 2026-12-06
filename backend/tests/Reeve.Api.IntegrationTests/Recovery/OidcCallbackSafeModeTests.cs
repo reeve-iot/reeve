@@ -23,7 +23,7 @@ public sealed class OidcCallbackSafeModeTests
         {
             builder.ConfigureServices(services =>
             {
-                services.RemoveAll(typeof(ISafeModeState));
+                services.RemoveAll<ISafeModeState>();
                 services.AddSingleton<ISafeModeState>(new SafeModeState(false, null));
             });
         });

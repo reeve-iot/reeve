@@ -24,7 +24,7 @@ public class ProtocolParityTests
     private static T FromWire<T>(JsonNode wire)
     {
         var envelope = new SessionEnvelope("parity", SessionFrameType.Data,
-            JsonDocument.Parse(wire.ToJsonString()).RootElement.Clone(), ParityKind);
+            JsonElement.Parse(wire.ToJsonString()), ParityKind);
 
         var read = SessionProtocol.TryReadData<T>(envelope, ParityKind);
         read.IsSuccess.Should().BeTrue("the fixture entry must deserialise into {0}", typeof(T).Name);
