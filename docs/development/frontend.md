@@ -265,6 +265,7 @@ Both palettes live in one brand-token module. The theme is built with CSS variab
 ## Build and code rules
 
 - A `.tsx` file under `src` exports only components (the fast-refresh lint rule is an error, and lint allows no warnings). Constants, pure helpers and shared copy live in sibling `.ts` modules.
+- Lint is type-aware under `src` (not in tests): `@typescript-eslint/no-floating-promises` is an error. Await the promise, end it with a `.catch` that handles the failure, or mark a deliberate fire-and-forget with `void` where the caller handles errors elsewhere. Calls to `invalidateQueries` and to react-router's `navigate` may float; nothing else is allow-listed.
 - Build and typecheck run a project-references build. A bare no-emit typecheck skips project references.
 - Routes are code-split. Heavy pages are lazy wrappers that also export only components. The build puts the component library, SignalR, charts, maps, video and the code editor into named vendor chunks under a 500 kB warning limit. A new heavy dependency needs a chunk entry.
 - A store selector returns a value that is stable between renders. Do not build a fresh array or object inside it (`state.user?.permissions ?? []`). Read permissions through the permission hooks.

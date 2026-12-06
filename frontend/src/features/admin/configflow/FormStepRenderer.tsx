@@ -66,7 +66,7 @@ export function FormStepRenderer({ step, isPending, onSubmit, onBack, onCancel, 
       if (field.type === 'Boolean') {
         answers[field.name] = raw === 'true'
       } else if (field.type === 'Integer') {
-        answers[field.name] = raw === '' ? null : parseInt(raw, 10)
+        answers[field.name] = raw === '' ? null : Number.parseInt(raw, 10)
       } else {
         answers[field.name] = raw
       }

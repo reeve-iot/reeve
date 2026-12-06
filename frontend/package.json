@@ -17,6 +17,7 @@
     "e2e:smoke": "playwright test --grep @smoke --config=playwright.config.ts",
     "e2e:functional": "playwright test e2e/functional --config=playwright.config.ts",
     "e2e:install": "node scripts/install-playwright.js",
+    "e2e:install:ci": "playwright install --with-deps --only-shell chromium",
     "visual:seed": "VISUAL_MODE=seed playwright test --config e2e/visual/stack.config.ts --pass-with-no-tests",
     "visual:capture": "node e2e/visual/capture.ts",
     "visual:compare": "node e2e/visual/compare.ts",

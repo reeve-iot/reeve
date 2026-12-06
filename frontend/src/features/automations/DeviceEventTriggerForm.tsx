@@ -70,7 +70,7 @@ export function DeviceEventTriggerForm({ configurationJson, onChange, disabled }
     }
     const trimmedButton = config.buttonIndexText.trim()
     if (/^\d+$/.test(trimmedButton)) {
-      emitted.buttonIndex = parseInt(trimmedButton, 10)
+      emitted.buttonIndex = Number.parseInt(trimmedButton, 10)
     }
     emit(JSON.stringify(emitted))
   }, [config, emit])

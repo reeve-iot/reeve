@@ -38,8 +38,8 @@ export function CaptureCurrentStateDialog({
   const [error, setError] = useState<string | null>(null)
 
   const uniqueRooms = useMemo(() => {
-    const rooms = new Set(devices.map(d => d.roomName).filter(Boolean))
-    return Array.from(rooms).sort()
+    const rooms = new Set(devices.map(d => d.roomName).filter((name): name is string => Boolean(name)))
+    return Array.from(rooms).sort((a, b) => a.localeCompare(b))
   }, [devices])
 
   const filteredDevices = useMemo(() => {

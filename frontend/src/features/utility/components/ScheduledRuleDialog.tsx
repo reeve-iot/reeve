@@ -93,7 +93,7 @@ export function ScheduledRuleDialog({ open, onClose, onSave, initialData }: Sche
                   fullWidth
                   error={!!errors.priority}
                   helperText={errors.priority?.message || 'Higher priority wins'}
-                  onChange={(e) => field.onChange(parseInt(e.target.value))}
+                  onChange={(e) => field.onChange(Number.parseInt(e.target.value))}
                 />
               )}
             />

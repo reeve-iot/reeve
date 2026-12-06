@@ -597,7 +597,7 @@ function BlockedEgressTab({ canManage }: { canManage: boolean }) {
           page={page - 1}
           onPageChange={(_event, newPage) => setPage(newPage + 1)}
           onRowsPerPageChange={(event) => {
-            setPageSize(parseInt(event.target.value, 10))
+            setPageSize(Number.parseInt(event.target.value, 10))
             setPage(1)
           }}
         />

@@ -81,7 +81,7 @@ function escapeReferencePart(text: string): string {
 }
 
 function unescapeReferencePart(text: string): string {
-  return text.replace(/%(25|3A|23|3E|2F)/g, (_, code: string) => String.fromCharCode(parseInt(code, 16)))
+  return text.replace(/%(25|3A|23|3E|2F)/g, (_, code: string) => String.fromCharCode(Number.parseInt(code, 16)))
 }
 
 export function findingBlockId(reference: string, knownIds: readonly string[] = []): string | null {

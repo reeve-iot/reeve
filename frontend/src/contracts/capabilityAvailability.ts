@@ -124,10 +124,12 @@ export type CanonicalColorSpace =
   | { model: typeof CanonicalColorModel.HueSaturation; hue: number; saturation: number }
   | { model: typeof CanonicalColorModel.Xy; x: number; y: number }
 
+const DEFAULT_COLOR_SPACE: CanonicalColorSpace = { model: CanonicalColorModel.Rgb }
+
 export function canonicalColor(
   key: string,
   rgb: { red: number; green: number; blue: number },
-  space: CanonicalColorSpace = { model: CanonicalColorModel.Rgb },
+  space: CanonicalColorSpace = DEFAULT_COLOR_SPACE,
 ): DeviceCommandValue {
   const base = { red: rgb.red, green: rgb.green, blue: rgb.blue }
   const colorValue: CanonicalCommandColor =

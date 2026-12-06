@@ -161,7 +161,7 @@ export function OnboardingWizard({ serverSuggestions, onClose, onToast, onDemoSt
 
       const lat = latitude ?? Number.NaN
       const lon = longitude ?? Number.NaN
-      if (!isNaN(lat) && !isNaN(lon)) {
+      if (!Number.isNaN(lat) && !Number.isNaN(lon)) {
         try {
           await apiClient.home.updateLocation({ latitude: lat, longitude: lon, radiusMeters: 100 })
         } catch (err) {

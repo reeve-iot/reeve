@@ -54,7 +54,7 @@ function timeToInputValue(hour: number, minute: number): string {
 
 function inputValueToTime(value: string): { hour: number; minute: number } {
   const [h, m] = value.split(':').map(Number)
-  return { hour: isNaN(h) ? 0 : h, minute: isNaN(m) ? 0 : m }
+  return { hour: Number.isNaN(Number(h)) ? 0 : h, minute: Number.isNaN(Number(m)) ? 0 : m }
 }
 
 const SLOT_LABELS = ['Slot 1', 'Slot 2', 'Slot 3', 'Slot 4', 'Slot 5', 'Slot 6']

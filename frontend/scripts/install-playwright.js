@@ -9,7 +9,7 @@ function getUbuntuMajorVersion() {
   try {
     const content = readFileSync('/etc/os-release', 'utf8');
     const match = content.match(/VERSION_ID="(\d+)\.\d+"/);
-    if (match) return parseInt(match[1], 10);
+    if (match) return Number.parseInt(match[1], 10);
   } catch {
   }
   return null;

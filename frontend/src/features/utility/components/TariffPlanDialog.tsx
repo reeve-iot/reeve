@@ -189,7 +189,7 @@ function TariffPlanForm({
               label="Start day (1-28)"
               type="number"
               fullWidth
-              onChange={(e) => field.onChange(parseInt(e.target.value))}
+              onChange={(e) => field.onChange(Number.parseInt(e.target.value))}
               error={!!errors.billingPeriodStartDay}
               helperText={errors.billingPeriodStartDay?.message || 'Day of month when the billing period starts.'}
             />

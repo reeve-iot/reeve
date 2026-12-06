@@ -122,13 +122,13 @@ export function useExecutionStream(workflowId: string | undefined, enabled: bool
       await open()
     }
 
-    connect()
+    connect().catch((err) => console.error('Failed to set up workflow hub:', err))
 
     return () => {
       isMounted = false
       restartLoop?.cancel()
       if (connection) {
-        connection.stop()
+        connection.stop().catch((err) => console.error('Failed to stop workflow hub:', err))
       }
     }
   }, [workflowId, enabled])

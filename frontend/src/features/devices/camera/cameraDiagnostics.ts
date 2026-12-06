@@ -78,7 +78,7 @@ export function isPrivateAddress(address: string): boolean {
 
   if (!value.includes(':')) return false
   if (value === '::1' || value === '::') return true
-  const first = parseInt(value.split(':')[0] || '0', 16)
+  const first = Number.parseInt(value.split(':')[0] || '0', 16)
   return (first >= 0xfc00 && first <= 0xfdff) || (first >= 0xfe80 && first <= 0xfebf)
 }
 
