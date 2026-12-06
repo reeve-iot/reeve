@@ -9,7 +9,7 @@ using System.Xml.Linq;
 
 namespace Reeve.Infrastructure.Persistence;
 
-public sealed class DataProtectionKeyBootstrapper(
+public sealed partial class DataProtectionKeyBootstrapper(
     ReeveDbContext dbContext,
     IKeyManager keyManager,
     IOptions<KeyManagementOptions> keyManagementOptions,
@@ -43,7 +43,7 @@ public sealed class DataProtectionKeyBootstrapper(
         }
 
         var key = keyManager.CreateNewKey(now, now + keyManagementOptions.Value.NewKeyLifetime);
-        logger.LogInformation("Created data-protection key {KeyId}, expiring {ExpirationDate}, {Storage}.", key.KeyId, key.ExpirationDate,
+        LogKeyCreated(logger, key.KeyId, key.ExpirationDate,
             kekContext.IsConfigured ? "wrapped by the provider key" : "stored unwrapped in the built-in key ring");
         await transaction.CommitAsync(cancellationToken);
         return true;
@@ -74,12 +74,22 @@ public sealed class DataProtectionKeyBootstrapper(
         }
         await dbContext.SaveChangesAsync(cancellationToken);
         var oldestVersion = DataProtectionKekEnvelope.OldestReferencedVersion(xmlRows);
-        logger.LogInformation("Data-protection key ring rewrapped; oldest KEK version still referenced is {OldestKekVersion}.",
-            oldestVersion is null ? "none" : DataProtectionKekEnvelope.DescribeVersion(oldestVersion));
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            var oldestKekVersion = oldestVersion is null ? "none" : DataProtectionKekEnvelope.DescribeVersion(oldestVersion);
+            LogKeyRingRewrapped(logger, oldestKekVersion);
+        }
+
         await transaction.CommitAsync(cancellationToken);
         return expectedKeyIds;
     }
 
     private void ValidateDataProtectionDecryptPath(IReadOnlySet<Guid> expectedKeyIds)
         => DataProtectionKeyRingReadability.Validate(keyManager, expectedKeyIds);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Created data-protection key {KeyId}, expiring {ExpirationDate}, {Storage}.")]
+    private static partial void LogKeyCreated(ILogger logger, Guid keyId, DateTimeOffset expirationDate, string storage);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Data-protection key ring rewrapped; oldest KEK version still referenced is {OldestKekVersion}.")]
+    private static partial void LogKeyRingRewrapped(ILogger logger, string oldestKekVersion);
 }

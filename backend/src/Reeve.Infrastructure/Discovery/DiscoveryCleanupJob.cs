@@ -13,7 +13,7 @@ using Reeve.PluginAbstractions.ObjectStorage;
 
 namespace Reeve.Infrastructure.Discovery;
 
-public sealed class DiscoveryCleanupJob(
+public sealed partial class DiscoveryCleanupJob(
     IServiceScopeFactory scopeFactory,
     IOptions<DiscoveryOptions> options,
     ILogger<DiscoveryCleanupJob> logger,
@@ -29,7 +29,7 @@ public sealed class DiscoveryCleanupJob(
 
     public async Task RunAsync(OwnedContext context, CancellationToken stop)
     {
-        logger.LogInformation("Discovery cleanup job starting. Interval: 24h, MaxCandidates: {Cap}.", opts.MaxCandidates);
+        LogCleanupStarting(logger, opts.MaxCandidates);
 
         using var timer = new PeriodicTimer(CleanupInterval, time);
         try
@@ -75,7 +75,7 @@ public sealed class DiscoveryCleanupJob(
                     .Where(c => expiredIds.Contains(c.Id))
                     .ExecuteDeleteAsync(cancellationToken);
 
-                logger.LogInformation("Discovery cleanup deleted {Count} expired candidate rows.", deleted);
+                LogExpiredCandidatesDeleted(logger, deleted);
             }
 
             var totalCount = await db.DiscoveredCandidates.CountAsync(cancellationToken);
@@ -100,9 +100,7 @@ public sealed class DiscoveryCleanupJob(
                     .Where(c => evictIds.Contains(c.Id))
                     .ExecuteDeleteAsync(cancellationToken);
 
-                logger.LogInformation(
-                    "Discovery cleanup evicted {Count} rows to enforce MaxCandidates cap ({Cap}).",
-                    evicted, opts.MaxCandidates);
+                LogCandidatesEvicted(logger, evicted, opts.MaxCandidates);
             }
 
             var inventoryStaleBefore = now - TimeSpan.FromMinutes(Math.Max(1, opts.InventoryTtlMinutes));
@@ -110,9 +108,7 @@ public sealed class DiscoveryCleanupJob(
             var stalInventory = await SweepStaleInventoryAsync(db, inventoryStaleBefore, cancellationToken);
             if (stalInventory > 0)
             {
-                logger.LogInformation(
-                    "Discovery cleanup deleted {Count} stale node-hardware-inventory rows (older than {Ttl}m).",
-                    stalInventory, opts.InventoryTtlMinutes);
+                LogInventoryDeleted(logger, stalInventory, opts.InventoryTtlMinutes);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -159,4 +155,16 @@ public sealed class DiscoveryCleanupJob(
                 type, identifier);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Discovery cleanup job starting. Interval: 24h, MaxCandidates: {Cap}.")]
+    private static partial void LogCleanupStarting(ILogger logger, int cap);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Discovery cleanup evicted {Count} rows to enforce MaxCandidates cap ({Cap}).")]
+    private static partial void LogCandidatesEvicted(ILogger logger, int count, int cap);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Discovery cleanup deleted {Count} stale node-hardware-inventory rows (older than {Ttl}m).")]
+    private static partial void LogInventoryDeleted(ILogger logger, int count, int ttl);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Discovery cleanup deleted {Count} expired candidate rows.")]
+    private static partial void LogExpiredCandidatesDeleted(ILogger logger, int count);
 }

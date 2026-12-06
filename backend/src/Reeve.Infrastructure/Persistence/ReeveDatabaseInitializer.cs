@@ -15,7 +15,7 @@ using ReeveWorkflow.EntityFrameworkCore;
 
 namespace Reeve.Infrastructure.Persistence;
 
-public sealed class ReeveDatabaseInitializer(
+public sealed partial class ReeveDatabaseInitializer(
     ReeveDbContext dbContext,
     IPasswordHasher passwordHasher,
     ISystemClock systemClock,
@@ -55,15 +55,19 @@ public sealed class ReeveDatabaseInitializer(
 
         var pendingMigrations = (await dbContext.Database.GetPendingMigrationsAsync(cancellationToken)).ToArray();
 
-        logger.LogInformation(
-            "EF Core applied migrations ({Count}): {Migrations}",
-            appliedMigrations.Length,
-            appliedMigrations.Length == 0 ? "<none>" : string.Join(", ", appliedMigrations));
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            var appliedList = appliedMigrations.Length == 0 ? "<none>" : string.Join(", ", appliedMigrations);
+            LogAppliedMigrations(logger, appliedMigrations.Length, appliedList);
+        }
 
-        logger.LogInformation(
-            "EF Core pending migrations ({Count}): {Migrations}",
-            pendingMigrations.Length,
-            pendingMigrations.Length == 0 ? "<none>" : string.Join(", ", pendingMigrations));
+
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            var pendingList = pendingMigrations.Length == 0 ? "<none>" : string.Join(", ", pendingMigrations);
+            LogPendingMigrations(logger, pendingMigrations.Length, pendingList);
+        }
+
 
         await WithoutCommandTimeoutAsync(dbContext, () => dbContext.Database.MigrateAsync(cancellationToken));
         await Reeve.Infrastructure.Devices.ChannelDescriptorStartupCheck.RunAsync(dbContext, logger, cancellationToken);
@@ -117,10 +121,12 @@ public sealed class ReeveDatabaseInitializer(
     private async Task MigrateWorkloadsAsync(CancellationToken cancellationToken)
     {
         var pending = (await workloadsDbContext.Database.GetPendingMigrationsAsync(cancellationToken)).ToArray();
-        logger.LogInformation(
-            "Workloads pending migrations ({Count}): {Migrations}",
-            pending.Length,
-            pending.Length == 0 ? "<none>" : string.Join(", ", pending));
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            var pendingList = pending.Length == 0 ? "<none>" : string.Join(", ", pending);
+            LogWorkloadsPendingMigrations(logger, pending.Length, pendingList);
+        }
+
 
         await WithoutCommandTimeoutAsync(workloadsDbContext, () => workloadsDbContext.Database.MigrateAsync(cancellationToken));
 
@@ -486,6 +492,18 @@ public sealed class ReeveDatabaseInitializer(
         ]
     };
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Workloads pending migrations ({Count}): {Migrations}")]
+    private static partial void LogWorkloadsPendingMigrations(ILogger logger, int count, string migrations);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "EF Core applied migrations ({Count}): {Migrations}")]
+    private static partial void LogAppliedMigrations(ILogger logger, int count, string migrations);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "EF Core pending migrations ({Count}): {Migrations}")]
+    private static partial void LogPendingMigrations(ILogger logger, int count, string migrations);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Seeded the Matter-bridge workload gateway token (instance {InstanceId}, prefix {Prefix}).")]
+    private static partial void LogGatewayTokenSeeded(ILogger logger, Guid instanceId, string prefix);
+
     private sealed record PermissionSeedDefinition(Guid Id, string Code, string DisplayName, string Description);
 
     private sealed record RoleSeedDefinition(Guid Id, string Name, string Description, bool IsSystem);
@@ -525,9 +543,7 @@ public sealed class ReeveDatabaseInitializer(
         {
             var info = await workloadTokenService.EnsureSeededTokenAsync(
                 MatterBridgeWellKnownIds.MatterBridge, rawToken, cancellationToken);
-            logger.LogInformation(
-                "Seeded the Matter-bridge workload gateway token (instance {InstanceId}, prefix {Prefix}).",
-                info.InstanceId, info.Prefix);
+            LogGatewayTokenSeeded(logger, info.InstanceId, info.Prefix);
         }
         catch (ArgumentException ex)
         {

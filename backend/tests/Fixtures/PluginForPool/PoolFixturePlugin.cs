@@ -310,7 +310,11 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
                 break;
             case "log":
                 _host.Logger.LogInformation("fixture log line");
-                _host.Logger.LogInformation("fixture instance {Number}", _instanceNumber);
+                if (_host.Logger.IsEnabled(LogLevel.Information))
+                {
+                    _host.Logger.LogInformation("fixture instance {Number}", _instanceNumber);
+                }
+
                 break;
             case "audit":
                 await _host.AuditSink.WriteAsync("fixture.audit", "fixture", null, null, null, cancellationToken);
@@ -333,10 +337,14 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
                 await _host.IssueRegistry.ClearIssueAsync("fixture-issue", "device-1", cancellationToken);
                 break;
             case "scopes":
-                _host.Logger.LogInformation(
-                    "scopes Switch={Switch} Light={Light}",
-                    _host.GrantedDeviceTypes.Admits("Switch"),
-                    _host.GrantedDeviceTypes.Admits("Light"));
+                if (_host.Logger.IsEnabled(LogLevel.Information))
+                {
+                    _host.Logger.LogInformation(
+                        "scopes Switch={Switch} Light={Light}",
+                        _host.GrantedDeviceTypes.Admits("Switch"),
+                        _host.GrantedDeviceTypes.Admits("Light"));
+                }
+
                 break;
             case "protect":
                 var plain = new byte[] { 1, 2, 3 };
@@ -350,7 +358,10 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
                 }
                 catch (Exception exception)
                 {
-                    _host.Logger.LogInformation("huge-state failed with {ExceptionType}", exception.GetType().Name);
+                    if (_host.Logger.IsEnabled(LogLevel.Information))
+                    {
+                        _host.Logger.LogInformation("huge-state failed with {ExceptionType}", exception.GetType().Name);
+                    }
                 }
 
                 break;

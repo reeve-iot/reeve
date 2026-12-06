@@ -9,7 +9,7 @@ using Reeve.PluginAbstractions.Discovery;
 
 namespace Reeve.Infrastructure.Discovery.Mdns;
 
-public sealed class MdnsDiscoveryProvider : IDiscoveryProvider
+public sealed partial class MdnsDiscoveryProvider : IDiscoveryProvider
 {
     internal static readonly TimeSpan ScanBudget = TimeSpan.FromSeconds(10);
     private readonly MdnsDiscoveryOptions options;
@@ -45,8 +45,7 @@ public sealed class MdnsDiscoveryProvider : IDiscoveryProvider
         }
         catch (TimeoutException)
         {
-            logger.LogDebug("mDNS scan budget of {Budget}s elapsed; returning partial results ({Count} discovered).",
-                ScanBudget.TotalSeconds, discovered.Count);
+            LogScanBudgetElapsed(logger, ScanBudget.TotalSeconds, discovered.Count);
         }
         finally
         {
@@ -210,4 +209,7 @@ public sealed class MdnsDiscoveryProvider : IDiscoveryProvider
         public int Port { get; set; }
         public ConcurrentDictionary<string, bool> Addresses { get; } = new(StringComparer.OrdinalIgnoreCase);
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "mDNS scan budget of {Budget}s elapsed; returning partial results ({Count} discovered).")]
+    private static partial void LogScanBudgetElapsed(ILogger logger, double budget, int count);
 }

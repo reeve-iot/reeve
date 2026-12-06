@@ -22,7 +22,7 @@ using Reeve.PluginAbstractions.Devices;
 
 namespace Reeve.Infrastructure.Scenes;
 
-public sealed class SceneService(
+public sealed partial class SceneService(
     ReeveDbContext db,
     ISystemClock clock,
     IDeviceService deviceService,
@@ -496,7 +496,10 @@ public sealed class SceneService(
         {
             if (ex is DeviceNotFoundException)
             {
-                logger?.LogInformation("Scene {SceneId} activation skipped removed device {DeviceId}.", sceneId, deviceId);
+                if (logger is not null)
+                {
+                    LogRemovedDeviceSkipped(logger, sceneId, deviceId);
+                }
             }
             else
             {
@@ -529,6 +532,9 @@ public sealed class SceneService(
 
     private static bool IsFailed(DeviceCommandResponse response) =>
         string.Equals(response.Status, nameof(CommandExecutionStatus.Failed), StringComparison.Ordinal);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Scene {SceneId} activation skipped removed device {DeviceId}.")]
+    private static partial void LogRemovedDeviceSkipped(ILogger logger, Guid sceneId, Guid deviceId);
 
     private sealed record DevicePlan(
         Guid DeviceId,

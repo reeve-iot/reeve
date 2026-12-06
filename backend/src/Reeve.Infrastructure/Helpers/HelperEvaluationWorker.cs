@@ -21,7 +21,7 @@ using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Helpers;
 
-public sealed class HelperEvaluationWorker : BackgroundService
+public sealed partial class HelperEvaluationWorker : BackgroundService
 {
     private readonly IHelperEvaluationQueue _queue;
     private readonly IServiceScopeFactory _scopeFactory;
@@ -91,7 +91,7 @@ public sealed class HelperEvaluationWorker : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var maxParallel = _maxParallel;
-        _logger.LogInformation("HelperEvaluationWorker starting with {MaxParallel} worker(s).", maxParallel);
+        LogWorkerStarting(_logger, maxParallel);
 
         var tasks = Enumerable.Range(0, maxParallel)
             .Select(_ => RunWorkerLoopAsync(stoppingToken))
@@ -155,6 +155,15 @@ public sealed class HelperEvaluationWorker : BackgroundService
     {
         _lastEvaluated.Clear();
     }
+
+    [LoggerMessage(Level = LogLevel.Trace, Message = "Helper {HelperId} is part of a stored dependency cycle; skipping evaluation.")]
+    private static partial void LogDependencyCycle(ILogger logger, Guid helperId);
+
+    [LoggerMessage(Level = LogLevel.Trace, Message = "Helper {HelperId} debounced (elapsed {Elapsed:F0}ms < debounce {Debounce}ms).")]
+    private static partial void LogDebounced(ILogger logger, Guid helperId, double elapsed, int debounce);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "HelperEvaluationWorker starting with {MaxParallel} worker(s).")]
+    private static partial void LogWorkerStarting(ILogger logger, int maxParallel);
 
     private sealed class HelperRun
     {
@@ -376,7 +385,7 @@ public sealed class HelperEvaluationWorker : BackgroundService
 
         if (_graphView.TryGet() is { } graph && graph.IsCycleMember(helper.Id))
         {
-            _logger.LogTrace("Helper {HelperId} is part of a stored dependency cycle; skipping evaluation.", helper.Id);
+            LogDependencyCycle(_logger, helper.Id);
             return null;
         }
 
@@ -389,9 +398,7 @@ public sealed class HelperEvaluationWorker : BackgroundService
                 var elapsed = (now - lastEval).TotalMilliseconds;
                 if (elapsed < debounceMs)
                 {
-                    _logger.LogTrace(
-                        "Helper {HelperId} debounced (elapsed {Elapsed:F0}ms < debounce {Debounce}ms).",
-                        helper.Id, elapsed, debounceMs);
+                    LogDebounced(_logger, helper.Id, elapsed, debounceMs);
                     var windowEnd = lastEval.AddMilliseconds(debounceMs);
                     var remaining = Math.Max(0, (windowEnd - _clock.UtcNow).TotalMilliseconds);
                     return new DebounceWait(TimeSpan.FromMilliseconds(Math.Min(debounceMs, remaining)), windowEnd);

@@ -28,7 +28,7 @@ internal static class ManagedSectionRegistration
     }
 }
 
-internal sealed class ManagedRestartWatch(
+internal sealed partial class ManagedRestartWatch(
     IEnumerable<ManagedSectionAtBoot> sections,
     IEnumerable<IManagedFeatureRuntime> runtimes,
     ManagedConfigurationRoot root,
@@ -74,7 +74,7 @@ internal sealed class ManagedRestartWatch(
                 }
                 else if (reporter.RestartNotNeeded(section.Feature))
                 {
-                    logger.LogInformation("The managed configuration of {Feature} matches the one read at start again.", section.Feature);
+                    LogMatchesStartAgain(logger, section.Feature);
                 }
             }
         }
@@ -92,4 +92,7 @@ internal sealed class ManagedRestartWatch(
             ? null
             : $"{path} changed after the start; it is read when the host starts, so the change applies at the next restart";
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The managed configuration of {Feature} matches the one read at start again.")]
+    private static partial void LogMatchesStartAgain(ILogger logger, string feature);
 }

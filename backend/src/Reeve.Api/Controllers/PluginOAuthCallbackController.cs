@@ -21,7 +21,7 @@ namespace Reeve.Api.Controllers;
 [AllowAnonymous]
 [EnableRateLimiting("auth")]
 [NoResponseCompression]
-public sealed class PluginOAuthCallbackController(
+public sealed partial class PluginOAuthCallbackController(
     OAuthStepHandler oauthHandler,
     IPluginOAuthEgress oauthEgress,
     IDataProtectionProvider dataProtectionProvider,
@@ -105,9 +105,7 @@ public sealed class PluginOAuthCallbackController(
             pluginTypeId = stateRecord.PluginTypeId,
         }, cancellationToken);
 
-        logger.LogInformation(
-            "OAuth callback for flow {FlowId} step {StepId} succeeded; tokens parked for orchestrator pickup.",
-            stateRecord.FlowId, stateRecord.StepId);
+        LogCallbackSucceeded(logger, stateRecord.FlowId, stateRecord.StepId);
 
         return RenderSuccessPage(stateRecord.FlowId, stateRecord.StepId);
     }
@@ -154,10 +152,10 @@ public sealed class PluginOAuthCallbackController(
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            logger.LogDebug("OAuth token exchange failed: {Status}. Body: {Body}", response.StatusCode, body);
+            LogTokenExchangeFailed(logger, response.StatusCode, body);
             throw new InvalidOperationException($"Token endpoint returned {response.StatusCode}.");
         }
-        logger.LogDebug("OAuth token exchange succeeded with status {Status}.", response.StatusCode);
+        LogTokenExchangeSucceeded(logger, response.StatusCode);
 
         var parsed = JsonSerializer.Deserialize<OAuthTokenResponse>(body, JsonOpts);
         if (parsed is null || string.IsNullOrWhiteSpace(parsed.AccessToken))
@@ -197,6 +195,15 @@ public sealed class PluginOAuthCallbackController(
             logger.LogWarning(ex, "Failed to emit audit event {Action}.", action);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "OAuth callback for flow {FlowId} step {StepId} succeeded; tokens parked for orchestrator pickup.")]
+    private static partial void LogCallbackSucceeded(ILogger logger, string flowId, string stepId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "OAuth token exchange failed: {Status}. Body: {Body}")]
+    private static partial void LogTokenExchangeFailed(ILogger logger, System.Net.HttpStatusCode status, string body);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "OAuth token exchange succeeded with status {Status}.")]
+    private static partial void LogTokenExchangeSucceeded(ILogger logger, System.Net.HttpStatusCode status);
 
     private sealed record OAuthTokenResponse
     {

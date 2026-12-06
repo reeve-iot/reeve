@@ -15,12 +15,23 @@ internal sealed partial class PoolHttpCallLogHandler(ILogger logger, TimeProvide
         try
         {
             var response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
-            LogCompleted(logger, method, host, path, (int)response.StatusCode, DurationMs(started));
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                var durationMs = DurationMs(started);
+                LogCompleted(logger, method, host, path, (int)response.StatusCode, durationMs);
+            }
+
             return response;
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            LogFailed(logger, method, host, path, exception.GetType().Name, DurationMs(started));
+            if (logger.IsEnabled(LogLevel.Warning))
+            {
+                var error = exception.GetType().Name;
+                var durationMs = DurationMs(started);
+                LogFailed(logger, method, host, path, error, durationMs);
+            }
+
             throw;
         }
     }

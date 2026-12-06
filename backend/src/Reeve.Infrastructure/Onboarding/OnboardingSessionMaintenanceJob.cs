@@ -7,7 +7,7 @@ using Reeve.Infrastructure.Cluster.Units;
 
 namespace Reeve.Infrastructure.Onboarding;
 
-public sealed class OnboardingSessionMaintenanceJob(
+public sealed partial class OnboardingSessionMaintenanceJob(
     IServiceScopeFactory scopeFactory,
     IOptions<OnboardingSessionOptions> options,
     TimeProvider time,
@@ -20,9 +20,7 @@ public sealed class OnboardingSessionMaintenanceJob(
     public async Task RunAsync(OwnedContext context, CancellationToken stop)
     {
         var interval = TimeSpan.FromSeconds(opts.SweepIntervalSeconds > 0 ? opts.SweepIntervalSeconds : 60);
-        logger.LogInformation(
-            "Onboarding-session maintenance job started. Sweep interval: {Interval}s.",
-            interval.TotalSeconds);
+        LogJobStarted(logger, interval.TotalSeconds);
 
         while (!stop.IsCancellationRequested)
         {
@@ -65,14 +63,17 @@ public sealed class OnboardingSessionMaintenanceJob(
 
         if (expiredPending > 0 || stuckCommissioning > 0 || uncorrelated > 0 || purged > 0)
         {
-            logger.LogInformation(
-                "Onboarding-session maintenance pass: expired {ExpiredPending} idle-pending, timed out {Stuck} stuck-commissioning, "
-                + "failed {Uncorrelated} uncorrelated-commissioning, purged {Purged} terminal session(s).",
-                expiredPending, stuckCommissioning, uncorrelated, purged);
+            LogPassTransitioned(logger, expiredPending, stuckCommissioning, uncorrelated, purged);
         }
         else
         {
             logger.LogDebug("Onboarding-session maintenance pass completed; no sessions transitioned or purged.");
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Onboarding-session maintenance job started. Sweep interval: {Interval}s.")]
+    private static partial void LogJobStarted(ILogger logger, double interval);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Onboarding-session maintenance pass: expired {ExpiredPending} idle-pending, timed out {Stuck} stuck-commissioning, failed {Uncorrelated} uncorrelated-commissioning, purged {Purged} terminal session(s).")]
+    private static partial void LogPassTransitioned(ILogger logger, int expiredPending, int stuck, int uncorrelated, int purged);
 }

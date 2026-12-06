@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Cameras.MediaPlane;
+using Reeve.PluginAbstractions.Cameras;
 using Reeve.Infrastructure.Configuration;
 
 namespace Reeve.Api.Controllers;
@@ -13,7 +14,7 @@ namespace Reeve.Api.Controllers;
 [ApiController]
 [AllowAnonymous]
 [Route(MediaPlaneIngestRoute.Prefix)]
-public sealed class CameraPlaneIngestController(
+public sealed partial class CameraPlaneIngestController(
     IOptions<CameraMediaPlaneOptions> options,
     MediaPlaneIngestNegotiator negotiator,
     MediaPlaneIngestSessions sessions,
@@ -64,16 +65,13 @@ public sealed class CameraPlaneIngestController(
 
         if (await sessions.EndCameraAsync(pluginInstanceId, deviceSourceId))
         {
-            logger.LogInformation(
-                "The media plane re-pulled {SourceId}; the session it had here was ended first.", deviceSourceId);
+            LogSessionEnded(logger, deviceSourceId);
         }
 
         var negotiated = await negotiator.NegotiateAsync(pluginInstanceId, deviceSourceId, offer, cancellationToken);
         if (negotiated.Session is null || negotiated.AnswerSdp is null)
         {
-            logger.LogInformation(
-                "The camera behind {SourceId} did not answer the plane: {Reason}. {Detail}",
-                deviceSourceId, negotiated.Reason, negotiated.Detail ?? string.Empty);
+            LogCameraDidNotAnswer(logger, deviceSourceId, negotiated.Reason, negotiated.Detail ?? string.Empty);
             return StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
 
@@ -147,4 +145,10 @@ public sealed class CameraPlaneIngestController(
         Response.Headers.WWWAuthenticate = "Basic realm=\"reeve-camera-plane\"";
         return Unauthorized();
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The media plane re-pulled {SourceId}; the session it had here was ended first.")]
+    private static partial void LogSessionEnded(ILogger logger, string sourceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The camera behind {SourceId} did not answer the plane: {Reason}. {Detail}")]
+    private static partial void LogCameraDidNotAnswer(ILogger logger, string sourceId, CameraEndReason reason, string detail);
 }

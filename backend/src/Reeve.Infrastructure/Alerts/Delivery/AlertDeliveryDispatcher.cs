@@ -3,7 +3,7 @@ using Reeve.Cluster;
 
 namespace Reeve.Infrastructure.Alerts.Delivery;
 
-public sealed class AlertDeliveryDispatcher(
+public sealed partial class AlertDeliveryDispatcher(
     IAlertDeliveryOutbox outbox,
     IAlertDeliveryRecheck recheck,
     IAlertNotificationSinkResolver sinks,
@@ -85,8 +85,10 @@ public sealed class AlertDeliveryDispatcher(
             return;
         }
 
-        logger.LogInformation(exception, "Alert delivery row {RowId} to sink {SinkId} failed on attempt {Attempts}; it will be retried.",
-            row.Id, row.SinkInstanceId, attempts);
+        LogDeliveryRetry(logger, exception, row.Id, row.SinkInstanceId, attempts);
         await outbox.RescheduleAsync(row.Id, token, attempts, ct).ConfigureAwait(false);
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Alert delivery row {RowId} to sink {SinkId} failed on attempt {Attempts}; it will be retried.")]
+    private static partial void LogDeliveryRetry(ILogger logger, Exception exception, long rowId, Guid sinkId, int attempts);
 }

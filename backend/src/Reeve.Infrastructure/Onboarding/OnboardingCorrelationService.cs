@@ -6,7 +6,7 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Onboarding;
 
-public sealed class OnboardingCorrelationService : IOnboardingCorrelationService
+public sealed partial class OnboardingCorrelationService : IOnboardingCorrelationService
 {
     private readonly IOnboardingSessionStore _store;
     private readonly ReeveDbContext _db;
@@ -38,9 +38,7 @@ public sealed class OnboardingCorrelationService : IOnboardingCorrelationService
             .ConfigureAwait(false);
         if (session is null)
         {
-            _logger.LogTrace(
-                "No in-flight onboarding session correlates to device {DeviceExternalId} on plugin instance {PluginInstanceId}.",
-                deviceExternalId, pluginInstanceId);
+            LogNoSessionForDevice(_logger, deviceExternalId, pluginInstanceId);
             return;
         }
 
@@ -49,17 +47,15 @@ public sealed class OnboardingCorrelationService : IOnboardingCorrelationService
             await _store.SucceedAsync(session.Id, deviceRef, cancellationToken).ConfigureAwait(false);
 
             var persisted = await _store.GetForSystemAsync(session.Id, cancellationToken).ConfigureAwait(false);
-            _logger.LogInformation(
-                "Onboarding session {SessionId} correlated commissioned node {NodeId} to device {DeviceRef}; session is now {Status}.",
-                session.Id, session.NodeId, deviceRef, persisted?.Status);
+            LogSessionCorrelated(_logger, session.Id, session.NodeId, deviceRef, persisted?.Status);
         }
         catch (InvalidOperationException ex) when (!DatabaseContention.IsDatabaseFault(ex))
         {
-            _logger.LogDebug("Onboarding session {SessionId} already resolved concurrently; skipping correlation.", session.Id);
+            LogAlreadyResolved(_logger, session.Id);
         }
         catch (Exception ex) when (ex is DbUpdateConcurrencyException || DatabaseContention.IsSerializationFailureOrDeadlock(ex))
         {
-            _logger.LogDebug("Onboarding session {SessionId} already resolved concurrently; skipping correlation.", session.Id);
+            LogAlreadyResolved(_logger, session.Id);
         }
     }
 
@@ -86,9 +82,7 @@ public sealed class OnboardingCorrelationService : IOnboardingCorrelationService
             s.LogicalDeviceId.HasValue && NodeIdBoundary.Matches(s.ExternalId, node));
         if (match is null)
         {
-            _logger.LogTrace(
-                "No device yet for commissioned node {NodeId} on plugin instance {PluginInstanceId}; the forward device-sync path will correlate it.",
-                node, pluginInstanceId);
+            LogNoDeviceForNode(_logger, node, pluginInstanceId);
             return;
         }
 
@@ -96,4 +90,16 @@ public sealed class OnboardingCorrelationService : IOnboardingCorrelationService
                 pluginInstanceId, match.ExternalId, match.LogicalDeviceId!.Value.ToString(), cancellationToken)
             .ConfigureAwait(false);
     }
+
+    [LoggerMessage(Level = LogLevel.Trace, Message = "No in-flight onboarding session correlates to device {DeviceExternalId} on plugin instance {PluginInstanceId}.")]
+    private static partial void LogNoSessionForDevice(ILogger logger, string deviceExternalId, Guid pluginInstanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Onboarding session {SessionId} correlated commissioned node {NodeId} to device {DeviceRef}; session is now {Status}.")]
+    private static partial void LogSessionCorrelated(ILogger logger, string sessionId, string? nodeId, string deviceRef, OnboardingSessionStatus? status);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Onboarding session {SessionId} already resolved concurrently; skipping correlation.")]
+    private static partial void LogAlreadyResolved(ILogger logger, string sessionId);
+
+    [LoggerMessage(Level = LogLevel.Trace, Message = "No device yet for commissioned node {NodeId} on plugin instance {PluginInstanceId}; the forward device-sync path will correlate it.")]
+    private static partial void LogNoDeviceForNode(ILogger logger, string nodeId, Guid pluginInstanceId);
 }

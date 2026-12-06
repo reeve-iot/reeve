@@ -72,7 +72,7 @@ public sealed class BootLock : IBootLockProvider
     }
 }
 
-public static class BootLockGate
+public static partial class BootLockGate
 {
     public const int DefaultAttempts = 60;
 
@@ -98,8 +98,7 @@ public static class BootLockGate
                 return;
             }
 
-            logger.LogInformation(
-                "Database initializer lock held by another replica (attempt {Attempt}); waiting.", attempt);
+            LogLockHeldElsewhere(logger, attempt);
             await Task.Delay(wait, time, cancellationToken).ConfigureAwait(false);
         }
 
@@ -107,4 +106,7 @@ public static class BootLockGate
             "Could not acquire the database initializer lock; running InitializeAsync unguarded as a fallback.");
         await work().ConfigureAwait(false);
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Database initializer lock held by another replica (attempt {Attempt}); waiting.")]
+    private static partial void LogLockHeldElsewhere(ILogger logger, int attempt);
 }

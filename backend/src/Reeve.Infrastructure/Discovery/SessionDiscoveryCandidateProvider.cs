@@ -6,7 +6,7 @@ using Reeve.PluginAbstractions.Discovery;
 
 namespace Reeve.Infrastructure.Discovery;
 
-public sealed class SessionDiscoveryCandidateProvider : IWorkloadDiscoveryCandidateSink, IDiscoveryProvider
+public sealed partial class SessionDiscoveryCandidateProvider : IWorkloadDiscoveryCandidateSink, IDiscoveryProvider
 {
     private const int Capacity = 1000;
 
@@ -33,9 +33,12 @@ public sealed class SessionDiscoveryCandidateProvider : IWorkloadDiscoveryCandid
         var (isValid, rejectionReason) = DiscoveryCandidateEnvelopeValidator.Validate(envelope);
         if (!isValid)
         {
-            _logger.LogDebug(
-                "Session discovery candidate rejected: type={Type} identifier={Identifier} reason={Reason}",
-                LogValue.Safe(envelope.Type), LogValue.Safe(envelope.Identifier), rejectionReason);
+            if (_logger.IsEnabled(LogLevel.Debug))
+            {
+                var type = LogValue.Safe(envelope.Type);
+                var identifier = LogValue.Safe(envelope.Identifier);
+                LogCandidateRejected(_logger, type, identifier, rejectionReason);
+            }
             return false;
         }
 
@@ -82,4 +85,7 @@ public sealed class SessionDiscoveryCandidateProvider : IWorkloadDiscoveryCandid
 
         return Task.FromResult<IReadOnlyList<DiscoveredCandidate>>(results.AsReadOnly());
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Session discovery candidate rejected: type={Type} identifier={Identifier} reason={Reason}")]
+    private static partial void LogCandidateRejected(ILogger logger, string? type, string? identifier, string? reason);
 }

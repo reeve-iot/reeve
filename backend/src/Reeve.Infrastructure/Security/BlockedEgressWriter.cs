@@ -14,7 +14,7 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Security;
 
-public sealed class BlockedEgressWriter : BackgroundService
+public sealed partial class BlockedEgressWriter : BackgroundService
 {
     private readonly BlockedEgressRecorder _recorder;
     private readonly IServiceScopeFactory _scopeFactory;
@@ -54,8 +54,7 @@ public sealed class BlockedEgressWriter : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        _logger.LogInformation("Blocked-egress writer starting (flush window {Window}, batch {Batch}).",
-            _options.FlushWindow, _options.FlushBatchSize);
+        LogWriterStarting(_logger, _options.FlushWindow, _options.FlushBatchSize);
 
         try
         {
@@ -191,7 +190,7 @@ public sealed class BlockedEgressWriter : BackgroundService
         var signal = pending.Signal;
         if (EgressAlertFingerprint.TryCreate(signal) is not { } fingerprint)
         {
-            _logger.LogDebug("A denial with no host ({Reason}) has no alert to raise.", signal.Reason);
+            LogDenialWithoutHost(_logger, signal.Reason);
             return;
         }
 
@@ -222,13 +221,19 @@ public sealed class BlockedEgressWriter : BackgroundService
             return;
         }
 
-        _logger.LogInformation(
-            "Blocked-egress load-shedding: {DroppedDelta} channel-dropped (total {Dropped}), " +
-            "{SheddedDelta} per-host-capped (total {Shedded}).",
-            droppedDelta, dropped, sheddedDelta, shedded);
+        LogLoadShedding(_logger, droppedDelta, dropped, sheddedDelta, shedded);
         _lastLoggedDropped = dropped;
         _lastLoggedShedded = shedded;
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A denial with no host ({Reason}) has no alert to raise.")]
+    private static partial void LogDenialWithoutHost(ILogger logger, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Blocked-egress load-shedding: {DroppedDelta} channel-dropped (total {Dropped}), {SheddedDelta} per-host-capped (total {Shedded}).")]
+    private static partial void LogLoadShedding(ILogger logger, long droppedDelta, long dropped, long sheddedDelta, long shedded);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Blocked-egress writer starting (flush window {Window}, batch {Batch}).")]
+    private static partial void LogWriterStarting(ILogger logger, TimeSpan window, int batch);
 
     private sealed class Pending
     {

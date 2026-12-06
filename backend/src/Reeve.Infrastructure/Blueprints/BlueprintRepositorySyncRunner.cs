@@ -7,7 +7,7 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Blueprints;
 
-public sealed class BlueprintRepositorySyncRunner(
+public sealed partial class BlueprintRepositorySyncRunner(
     IServiceScopeFactory scopeFactory,
     ISafeModeState safeModeState,
     ILogger<BlueprintRepositorySyncRunner> logger)
@@ -29,18 +29,18 @@ public sealed class BlueprintRepositorySyncRunner(
             .Where(r => r.Enabled)
             .ToListAsync(cancellationToken);
 
-        logger.LogInformation("Blueprint sync: syncing {Count} enabled repositories.", repos.Count);
+        LogSyncStarting(logger, repos.Count);
 
         foreach (var repo in repos)
         {
             try
             {
                 await syncService.SyncRepositoryStagedAsync(repo.Id, fetchWhenRevisionUnknown: false, cancellationToken);
-                logger.LogInformation("Blueprint repo {RepoId} ({Name}) synced successfully (atomic).", repo.Id, repo.Name);
+                LogRepoSynced(logger, repo.Id, repo.Name);
             }
             catch (BlueprintRepositorySyncInProgressException)
             {
-                logger.LogInformation("Blueprint repo {RepoId} ({Name}) is being synced elsewhere; skipped this cycle.", repo.Id, repo.Name);
+                LogRepoSyncedElsewhere(logger, repo.Id, repo.Name);
             }
             catch (Exception ex)
             {
@@ -49,7 +49,7 @@ public sealed class BlueprintRepositorySyncRunner(
                     if (await syncService.RecordSyncFailureAsync(repo.Id, ex, cancellationToken))
                         logger.LogError(ex, "Error syncing blueprint repository {RepoId} ({Name}).", repo.Id, repo.Name);
                     else
-                        logger.LogInformation("Blueprint repo {RepoId} ({Name}) was removed during its sync; nothing recorded.", repo.Id, repo.Name);
+                        LogRepoRemovedDuringSync(logger, repo.Id, repo.Name);
                 }
                 catch (Exception saveEx)
                 {
@@ -59,4 +59,16 @@ public sealed class BlueprintRepositorySyncRunner(
             }
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Blueprint sync: syncing {Count} enabled repositories.")]
+    private static partial void LogSyncStarting(ILogger logger, int count);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Blueprint repo {RepoId} ({Name}) synced successfully (atomic).")]
+    private static partial void LogRepoSynced(ILogger logger, Guid repoId, string name);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Blueprint repo {RepoId} ({Name}) is being synced elsewhere; skipped this cycle.")]
+    private static partial void LogRepoSyncedElsewhere(ILogger logger, Guid repoId, string name);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Blueprint repo {RepoId} ({Name}) was removed during its sync; nothing recorded.")]
+    private static partial void LogRepoRemovedDuringSync(ILogger logger, Guid repoId, string name);
 }

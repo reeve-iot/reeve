@@ -30,7 +30,7 @@ internal readonly record struct OidcSessionRefreshOutcome(OidcSessionRefreshVerd
     public static readonly OidcSessionRefreshOutcome Unavailable = new(OidcSessionRefreshVerdict.Unavailable, null);
 }
 
-internal sealed class OidcSessionRefresh(
+internal sealed partial class OidcSessionRefresh(
     ISessionStore sessionStore,
     IOidcRefreshLease lease,
     IOidcBackchannelClient backchannel,
@@ -285,8 +285,11 @@ internal sealed class OidcSessionRefresh(
             if (!await sessionStore.WriteIdpRefreshAsync(
                     sessionId, storedToken, user, storedToken, refreshed.IdpAccessTokenExpiresAt, DateTimeOffset.UtcNow, CancellationToken.None))
             {
-                logger.LogInformation(
-                    "OIDC refresh of session {SessionFingerprint} was superseded; the stored session stands.", SessionIdFingerprint.Of(sessionId));
+                if (logger.IsEnabled(LogLevel.Information))
+                {
+                    var sessionFingerprint = SessionIdFingerprint.Of(sessionId);
+                    LogRefreshSuperseded(logger, sessionFingerprint);
+                }
             }
         }
         catch (Exception exception)
@@ -369,4 +372,7 @@ internal sealed class OidcSessionRefresh(
 
         public static SpendResult Resolved(OidcSessionRefreshOutcome verdict) => new(null, null, verdict);
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "OIDC refresh of session {SessionFingerprint} was superseded; the stored session stands.")]
+    private static partial void LogRefreshSuperseded(ILogger logger, string sessionFingerprint);
 }

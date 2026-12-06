@@ -9,7 +9,7 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Blueprints;
 
-public sealed class BlueprintValidationJob(
+public sealed partial class BlueprintValidationJob(
     IServiceScopeFactory scopeFactory,
     IOptions<BlueprintsOptions> options,
     TimeProvider time,
@@ -21,14 +21,12 @@ public sealed class BlueprintValidationJob(
 
     public async Task RunAsync(OwnedContext context, CancellationToken stop)
     {
-        logger.LogInformation(
-            "Blueprint validation job started. Daily validation scheduled at {Hour:D2}:00 local time.",
-            validationHour);
+        LogJobStarted(logger, validationHour);
 
         while (!stop.IsCancellationRequested)
         {
             var delay = ComputeDelayUntilNextRun();
-            logger.LogDebug("Next blueprint validation run in {Delay}", delay);
+            LogNextRun(logger, delay);
 
             try
             {
@@ -74,4 +72,10 @@ public sealed class BlueprintValidationJob(
             next = next.AddDays(1);
         return next - now;
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Blueprint validation job started. Daily validation scheduled at {Hour:D2}:00 local time.")]
+    private static partial void LogJobStarted(ILogger logger, int hour);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Next blueprint validation run in {Delay}")]
+    private static partial void LogNextRun(ILogger logger, TimeSpan delay);
 }

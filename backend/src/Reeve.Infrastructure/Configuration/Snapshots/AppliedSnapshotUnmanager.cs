@@ -138,7 +138,7 @@ internal sealed class AppliedSnapshotUnmanageTarget<TConfig>(
     }
 }
 
-public sealed class AppliedSnapshotUnmanageService(
+public sealed partial class AppliedSnapshotUnmanageService(
     IServiceScopeFactory scopes,
     IRecoveryReplicaIdentity identity,
     IReplicaPhase phase,
@@ -175,7 +175,7 @@ public sealed class AppliedSnapshotUnmanageService(
             var released = await unmanage.RunAsync(
                 scope.ServiceProvider.GetRequiredService<ReeveDbContext>(), scope.ServiceProvider.GetRequiredService<IChangeLog>(), identity.ReplicaId, cancellationToken)
                 .ConfigureAwait(false);
-            if (released > 0) logger.LogInformation("Applied snapshots of {Count} features were carried back into their rows.", released);
+            if (released > 0) LogSnapshotsCarriedBack(logger, released);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -189,4 +189,7 @@ public sealed class AppliedSnapshotUnmanageService(
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Applied snapshots of {Count} features were carried back into their rows.")]
+    private static partial void LogSnapshotsCarriedBack(ILogger logger, int count);
 }
