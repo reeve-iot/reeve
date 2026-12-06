@@ -92,6 +92,11 @@ Each acceptance scenario carries a `History` trait, for example `--filter Histor
 The unit-test job and each integration job pass `--blame-hang-timeout 300s --blame-hang-dump-type none`: a test that
 hangs fails the run after five minutes and aborts the rest of its assembly.
 
+The unit-test job also arms the runtime's crash report. When a test process dies of a signal or a fault, the failed
+job uploads the `*.crashreport.json` files of that process as the artifact `unit-crash-reports-<arch>` (kept for 7
+days; absent when nothing crashed). The report holds the managed and native stack of every thread, with the faulting
+thread marked, and no dump file; read the faulting thread's top frames first.
+
 CI runs `Reeve.Api.IntegrationTests` as five parallel jobs, each with its own database and Redis, split by
 `--filter` on the start of the test's full name: two jobs share the `ClusterAcceptance` classes, two take the
 other classes whose names after `Reeve.Api.IntegrationTests.` start with A, M or P, and with B, H or W, and the last
