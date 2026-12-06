@@ -59,7 +59,8 @@ in each replica's log.
 
 Fix: retry after the `Retry-After` interval, or restart the replica the badge names. The badge tells a plain
 restart-needed apart from a refusal of the artifact (install another version) and from a backend that is too old
-(upgrade the host). See [Running several replicas](operations/troubleshooting.md#running-several-replicas).
+(run a backend inside the version's range, or install a version whose range holds this backend). See
+[Running several replicas](operations/troubleshooting.md#running-several-replicas).
 
 ## Installing and container images
 

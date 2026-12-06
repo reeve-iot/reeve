@@ -372,9 +372,9 @@ row that matches is the answer.
 
 | The activation | The install reads | The instance's badge | Where the cause is named |
 |---|---|---|---|
-| A call failed for a reason a host upgrade cures (`incompatible_host_version`, `target_framework_unsupported`) | *Backend too old* | That reason | The response (`hostUpgradeReason`), the badge and the replica's log |
+| A call failed with a reason that begins `incompatible_host_version` (the backend is outside the version's declared host range or below the build's floor) or `target_framework_unsupported` (the build targets a .NET major the backend does not support) | *Backend too old* | That reason | The response (`hostUpgradeReason`), the badge and the replica's log |
 | A registration, start or reload was refused and the refusal repeats on boot | *Rejected* | The refusal's text | The response (`artifactRejectedReason`), the badge and the replica's log |
-| It failed with no host failure, and every call that did not succeed is a start or reload that failed at the target version, in the version's own code | No outcome | None; the badge is cleared | The instance's health and the replica's log |
+| The activation failed with no host failure, and every call that did not succeed is a start or reload that failed at the target version, in the version's own code | No outcome | None; the badge is cleared | The instance's health and the replica's log |
 | It succeeded, and a part answered after restart (alert subscribers; a native type only) | *Requires restart* | `Version <v> is registered, but some of its parts load only after a restart. (<parts>)` | The badge and the replica's log |
 | It succeeded otherwise | None | None; the badge is cleared | Nothing to name |
 | Anything else: a call failed for another reason (a lost pool, `pool_not_running` or `session_ended`; a verification describe that overran its budget, `deadline_exceeded`; a WASM host step), a call left an instance at another version, or the activation was cancelled or interrupted | *Requires restart* | Native: "Native plugin updated but could not be loaded without a service restart." when the instance's own start or reload fell short, otherwise "Native plugin updated, but its type could not be registered without a service restart." WASM: the activation's reason, which is the text of its first failure, or the registration's decline reason | The replica's log, and a WASM instance's badge; the response carries only `requiresRestart` |
@@ -407,7 +407,7 @@ on the instance badge, so no surface reconciles a restart promise with a determi
 memory on each replica, and a successful start of the instance clears them. Only the install path of the replica that
 served the install writes *Requires restart* and *Rejected*. A peer's activation writes neither: a surface reads the
 serving replica's markers and a peer's would flap. A start or reload on any replica, at an install's activation, at boot
-or in the recovery sweep, writes *Backend too old* when it is refused for a reason a host upgrade cures.
+or in the recovery sweep, can write *Backend too old*, as the first row of the table says.
 
 The write that registers a native factory also replaces its matchers in the index.
 

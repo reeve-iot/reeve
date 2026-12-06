@@ -559,8 +559,11 @@ compatibility gates at install and start. For the selected entry the resolver al
 framework without loading it and refuses one newer than the running runtime. Boot, hot registration, reload and
 instance start apply any refusal before anything is loaded: boot skips the type, records a `plugin.load.rejected` audit
 and an occurrence, hot registration declines, a start marks the instance faulted and a reload fails while the running
-copy keeps running, and a framework or floor refusal offers the host upgrade as the remedy. A manifest the resolver
-cannot take an entry from is refused as `invalid_manifest`, without the upgrade remedy. The install gate judges the
+copy keeps running. The refusals are named `target_framework_unsupported` (the framework),
+`incompatible_host_version` (the floor) and `invalid_manifest` (a manifest the resolver cannot take an entry from), and
+what an install reads for each is in
+[the table of an install's outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
+The install gate judges the
 declaration of the manifest of that selected build and loads no assembly.
 
 Signing information is per installation and per framework. The boot and hot-registration check takes the hash and
