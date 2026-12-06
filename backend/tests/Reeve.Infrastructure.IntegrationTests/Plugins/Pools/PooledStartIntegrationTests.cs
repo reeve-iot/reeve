@@ -38,6 +38,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
     private readonly PoolHostFakes fakes = PoolHostFakes.Create();
     private readonly List<ProbeFile> probes = [];
     private DefaultPoolSupervisor? supervisor;
+    private PoolReplicaDirectory? directory;
     private PluginInstanceManager? first;
     private PluginInstanceManager? second;
 
@@ -113,7 +114,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
         await secondProbe.WaitForLineAsync(StoredSecret);
         firstProbe.Lines().Should().ContainInOrder("creating", "stopped", "disposed");
         first.IsInstanceRunning(instance).Should().BeTrue();
-        instances.InstancesBoundTo((await supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard)).ReplicaId).Should().Equal(instance);
+        instances.InstancesBoundTo((await directory!.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard)).ReplicaId).Should().Equal(instance);
     }
 
     private static async Task Guarded(Task waited, string waitedFor)
@@ -159,16 +160,21 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
         return id;
     }
 
-    private DefaultPoolSupervisor NewSupervisor() => new(
-        launcher,
-        Options.Create(new PluginPoolsOptions
-        {
-            Default = { HostPath = Path.Combine(AppContext.BaseDirectory, "Reeve.PluginHost.dll"), RestartDelay = TimeSpan.FromMilliseconds(100) },
-        }),
-        TimeProvider.System,
-        NullLoggerFactory.Instance,
-        [new BaselineHostEndpoints(new HostEndpoints(instances, NullLogger<HostEndpoints>.Instance))],
-        new TestHostApplicationLifetime());
+    private DefaultPoolSupervisor NewSupervisor()
+    {
+        directory = new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance);
+        return new(
+            launcher,
+            Options.Create(new PluginPoolsOptions
+            {
+                Default = { HostPath = Path.Combine(AppContext.BaseDirectory, "Reeve.PluginHost.dll"), RestartDelay = TimeSpan.FromMilliseconds(100) },
+            }),
+            TimeProvider.System,
+            NullLoggerFactory.Instance,
+            [new BaselineHostEndpoints(new HostEndpoints(instances, NullLogger<HostEndpoints>.Instance))],
+            new TestHostApplicationLifetime(),
+            directory);
+    }
 
     private static readonly PoolEgressAccess NoGates = NewEgressAccess();
 
@@ -200,7 +206,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
 
     private PooledPluginTypes NewTypes(IPoolReplicas? replicas = null)
     {
-        var activeReplicas = replicas ?? supervisor!;
+        var activeReplicas = replicas ?? directory!;
         var calls = new PoolCalls(() => activeReplicas);
         var hashes = new PluginAssemblyHashes(NullLogger<PluginAssemblyHashes>.Instance);
         var factories = new PooledPluginFactories(

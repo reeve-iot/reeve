@@ -53,6 +53,8 @@ internal sealed class PoolHostContainer : IAsyncDisposable
 
     public IServiceProvider Services => provider;
 
+    public PoolReplicaDirectory PoolDirectory => provider.GetRequiredService<PoolReplicaDirectory>();
+
     public DefaultPoolSupervisor Supervisor => provider.GetRequiredService<DefaultPoolSupervisor>();
 
     public PooledBindings Bindings => provider.GetRequiredService<PooledBindings>();
@@ -123,7 +125,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             services.RemoveAll<IPoolReplicas>();
             services.AddSingleton<IPoolReplicas>(provider =>
             {
-                creates.Replicas = provider.GetRequiredService<DefaultPoolSupervisor>();
+                creates.Replicas = provider.GetRequiredService<PoolReplicaDirectory>();
                 return creates;
             });
         }
@@ -146,7 +148,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
     }
 
     public Task<PoolReplica> ReplicaAsync() =>
-        Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(Guard);
+        PoolDirectory.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(Guard);
 
     public PoolLossRecovery NewLossRecovery(IPluginInstanceManager manager, IPoolReplicas? replicas = null)
     {

@@ -672,6 +672,13 @@ The backend starts one child process, `Reeve.PluginHost`, and keeps it running. 
 instances of every native plugin type run in it; the backend loads no native plugin assembly. A WASM type runs as the
 rest of this page describes. Each replica starts its own pool process and none is shared between replicas.
 
+The replica a pool publishes is held by the pool replica directory, which answers `IPoolReplicas` (the lookup by pool
+id or by replica id, the wait for a pool's next replica and `Abandon`) and `IPoolPublications` (the replicas published
+now and an observer that is told of each publication, also of one made before it registered). The directory holds
+replicas of any pool id, answers `null` for an id nothing published and lets a wait for it wait. The supervisor
+publishes the default pool's replica in it and retires the default pool when the supervisor stops, which cancels the
+waits for it.
+
 Every deadline, timer and lease validity the backend keeps for a pool uses only monotonic time from the `TimeProvider`
 of the backend's dependency-injection container, and the pool process uses the system's monotonic time, so moving the
 application clock moves neither.
@@ -767,7 +774,7 @@ running session refuses a call with that code. The backend waits up to 5 s for t
 replica's `Lost` token when it has exited or the wait has passed, so a lease is released for a lost replica only once
 its process has exited, with one exception: a process that has not exited within the 5 s is logged at Error and its
 leases are released anyway, the one case in which a release can come while the process could still run. It starts
-another process after `RestartDelay`. `IPoolReplicas.Abandon` ends a published replica the same way when the backend
+another process after `RestartDelay`. `IPoolReplicas.Abandon`, answered by the directory, ends a published replica the same way when the backend
 decides the pool cannot be trusted: the replica's session is ended at once, so calls through the replica fail with
 `session_ended` and the pool's requests are no longer served, and the kill, the exit wait and the `Lost` signal follow.
 It returns without waiting and does nothing for a replica that is not published, which includes one whose session has

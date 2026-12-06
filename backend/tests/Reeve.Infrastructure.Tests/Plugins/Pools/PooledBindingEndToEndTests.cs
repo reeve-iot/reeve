@@ -71,7 +71,7 @@ public sealed class PooledBindingEndToEndTests : PooledManagerTestBase, IAsyncLi
         probes.Add(probe);
         var gate = Path.Combine(gateDirectory, "leak");
         SetConfig(("probe", probe.Path), ("leak", gate));
-        var replica = await container.Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
+        var replica = await container.PoolDirectory.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
         await probe.WaitForLineAsync($"started {replica.ProcessId}");
         var older = container.Bindings.FindInstance(_instanceId, replica.ReplicaId)!;

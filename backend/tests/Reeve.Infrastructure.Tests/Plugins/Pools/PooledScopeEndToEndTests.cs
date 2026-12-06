@@ -192,7 +192,7 @@ public sealed class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLife
                 restarted.TrySetResult(result);
                 return result;
             });
-        var observed = new ObservedReplicas(container.Supervisor);
+        var observed = new ObservedReplicas(container.PoolDirectory);
         var recovery = container.NewLossRecovery(forwarding, observed);
         await recovery.StartAsync(CancellationToken.None);
         await observed.FirstServedAsync(HangGuard);
@@ -217,7 +217,7 @@ public sealed class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLife
     {
         var first = await container.ReplicaAsync();
         var before = await OpenAsync();
-        var observed = new ObservedReplicas(container.Supervisor);
+        var observed = new ObservedReplicas(container.PoolDirectory);
         await container.NewLossRecovery(Substitute.For<IPluginInstanceManager>(), observed).StartAsync(CancellationToken.None);
         await observed.FirstServedAsync(HangGuard);
         var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
