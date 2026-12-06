@@ -59,7 +59,7 @@ APK=""
 DO_GOOGLE=1
 DO_SELFTEST=0
 
-while [ $# -gt 0 ]; do
+while [[ $# -gt 0 ]]; do
   case "$1" in
     --apk)
       APK="${2:-}"
@@ -98,27 +98,27 @@ warn() { echo "  WARN  $1"; }
 fp_to_colon_hex() {
   local raw="${1-}" hex
   hex="$(printf '%s' "${raw}" | tr -d ' :\r\n' | tr 'A-F' 'a-f')"
-  [ -n "${hex}" ] || return 2
+  [[ -n "${hex}" ]] || return 2
   case "${hex}" in
     *[!0-9a-f]*) return 1 ;;
   esac
-  [ "${#hex}" -eq 64 ] || return 1
+  [[ "${#hex}" -eq 64 ]] || return 1
   printf '%s' "${hex}" | tr 'a-f' 'A-F' | sed 's/../&:/g; s/:$//'
 }
 
 find_build_tool() {
   local tool="${1-}" found root
-  [ -n "${tool}" ] || return 1
+  [[ -n "${tool}" ]] || return 1
   found="$(command -v "${tool}" 2>/dev/null)"
-  if [ -n "${found}" ]; then
+  if [[ -n "${found}" ]]; then
     printf '%s' "${found}"
     return 0
   fi
   for root in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "${HOME}/Android/Sdk" \
               "${HOME}/Library/Android/sdk" /usr/lib/android-sdk /opt/android-sdk; do
-    [ -n "${root}" ] && [ -d "${root}/build-tools" ] || continue
+    [[ -n "${root}" ]] && [[ -d "${root}/build-tools" ]] || continue
     found="$(ls "${root}"/build-tools/*/"${tool}" 2>/dev/null | sort -V | tail -n1)"
-    if [ -n "${found}" ] && [ -x "${found}" ]; then
+    if [[ -n "${found}" ]] && [[ -x "${found}" ]]; then
       printf '%s' "${found}"
       return 0
     fi
@@ -134,7 +134,7 @@ apksigner_digests() {
 
 served_fingerprints() {
   local body="${1-}"
-  [ -f "${body}" ] || return 0
+  [[ -f "${body}" ]] || return 0
   if command -v jq >/dev/null 2>&1 && jq -e . "${body}" >/dev/null 2>&1; then
     jq -r '.[]?.target?.sha256_cert_fingerprints[]? // empty' "${body}" 2>/dev/null | tr 'a-f' 'A-F'
   else
@@ -144,14 +144,14 @@ served_fingerprints() {
 
 cross_check_fingerprint() {
   local fp="${1-}" body="${2-}" diag="${3-}" served line
-  if [ -z "${fp}" ]; then
+  if [[ -z "${fp}" ]]; then
     bad "--apk was passed but NO signing certificate could be read from it, so the certificate cross-check — the entire reason to pass --apk — did NOT run. This is a failure, not a skip. ${diag}"
     return 1
   fi
   served="$(served_fingerprints "${body}")"
   while IFS= read -r line; do
-    [ -n "${line}" ] || continue
-    if [ "${line}" = "${fp}" ]; then
+    [[ -n "${line}" ]] || continue
+    if [[ "${line}" = "${fp}" ]]; then
       ok "the APK's signing certificate (${fp}) IS listed in the served statement"
       return 0
     fi
@@ -159,7 +159,7 @@ cross_check_fingerprint() {
 ${served}
 EOF_SERVED
   local served_flat="(none)"
-  if [ -n "${served}" ]; then
+  if [[ -n "${served}" ]]; then
     served_flat="$(printf '%s' "${served}" | tr '\n' ' ' | sed 's/ *$//')"
   fi
   bad "the APK's signing certificate is NOT listed in the served statement — this build cannot verify against this host regardless of how the file is served. APK signed by: ${fp}. Statement trusts: ${served_flat}"
@@ -222,17 +222,17 @@ host_matches() {
   local declared tested apex
   declared="${1-}"
   tested="$(printf '%s' "${2-}" | tr 'A-Z' 'a-z')"
-  [ -n "${declared}" ] && [ -n "${tested}" ] || return 1
+  [[ -n "${declared}" ]] && [[ -n "${tested}" ]] || return 1
   case "${declared}" in
     '*') return 0 ;;
     '*.'*)
       apex="${declared#\*.}"
-      [ -n "${apex}" ] || return 1
-      [ "${tested}" = "${apex}" ] && return 0
+      [[ -n "${apex}" ]] || return 1
+      [[ "${tested}" = "${apex}" ]] && return 0
       case "${tested}" in *".${apex}") return 0 ;; esac
       return 1
       ;;
-    *) [ "${declared}" = "${tested}" ] ;;
+    *) [[ "${declared}" = "${tested}" ]] ;;
   esac
 }
 
@@ -242,13 +242,13 @@ report_declared_host() {
   local matched_paths="-" matched_ports="-" matched_av=0
 
   while IFS="$(printf '\t')" read -r host paths ports av; do
-    [ -n "${host}" ] || continue
+    [[ -n "${host}" ]] || continue
     case "${host}" in
       '!unresolved:'*) unresolved=$((unresolved + 1)); continue ;;
     esac
     row_count=$((row_count + 1))
     declared_list="${declared_list}${declared_list:+, }${host}"
-    if [ "${matched}" -eq 0 ] && host_matches "${host}" "${tested}"; then
+    if [[ "${matched}" -eq 0 ]] && host_matches "${host}" "${tested}"; then
       matched=1
       matched_paths="${paths:--}"
       matched_ports="${ports:--}"
@@ -258,8 +258,8 @@ report_declared_host() {
 ${rows}
 EOF_ROWS
 
-  if [ "${row_count}" -eq 0 ]; then
-    if [ "${unresolved}" -gt 0 ]; then
+  if [[ "${row_count}" -eq 0 ]]; then
+    if [[ "${unresolved}" -gt 0 ]]; then
       warn "this build's App Links intent-filter declares its host through a string resource that ${src} could not resolve to a literal, so the declared host is UNKNOWN and was not compared against ${tested}. This is not a verdict either way — decode the APK's resources to read it"
       return 0
     fi
@@ -267,11 +267,11 @@ EOF_ROWS
     return 0
   fi
 
-  if [ "${matched}" -eq 1 ]; then
+  if [[ "${matched}" -eq 1 ]]; then
     ok "the APK declares App Links host(s) [${declared_list}], which cover the host under test (${tested})"
-    [ "${matched_paths}" != "-" ] && warn "that App Links filter is restricted to path(s) [${matched_paths}] — only URLs under it open in the app; the rest fall back to a browser even with a perfect statement"
-    [ "${matched_ports}" != "-" ] && warn "that App Links filter declares android:port [${matched_ports}] — Android fetches the statement from that port, not 443"
-    [ "${matched_av}" != "1" ] && warn "that App Links filter has no android:autoVerify=\"true\", so Android will NOT auto-verify it at install time; the link opens in a browser until the user assigns it by hand in Settings > Open by default"
+    [[ "${matched_paths}" != "-" ]] && warn "that App Links filter is restricted to path(s) [${matched_paths}] — only URLs under it open in the app; the rest fall back to a browser even with a perfect statement"
+    [[ "${matched_ports}" != "-" ]] && warn "that App Links filter declares android:port [${matched_ports}] — Android fetches the statement from that port, not 443"
+    [[ "${matched_av}" != "1" ]] && warn "that App Links filter has no android:autoVerify=\"true\", so Android will NOT auto-verify it at install time; the link opens in a browser until the user assigns it by hand in Settings > Open by default"
     return 0
   fi
 
@@ -281,11 +281,11 @@ EOF_ROWS
 
 check_declared_host() {
   local tool="${1-}" xmltree="${2-}" tested="${3-}"
-  if [ -z "${tool}" ]; then
+  if [[ -z "${tool}" ]]; then
     warn "neither aapt2 nor aapt was found (not on PATH, and no build-tools/*/aapt2 under \$ANDROID_HOME, \$ANDROID_SDK_ROOT, ~/Android/Sdk, ~/Library/Android/sdk, /usr/lib/android-sdk or /opt/android-sdk) — the declared-App-Links-host check did NOT run, so nothing above says anything about which host this build declares. Install Android SDK build-tools, or point \$ANDROID_HOME at an SDK, to get it"
     return 0
   fi
-  if [ -z "${xmltree}" ]; then
+  if [[ -z "${xmltree}" ]]; then
     bad "${tool} produced no manifest tree, so the declared-App-Links-host check could not run. This is a failure, not a skip: an empty capture must never be read as 'this build declares no host'"
     return 1
   fi
@@ -295,7 +295,7 @@ check_declared_host() {
 selftest() {
   local failures=0
   st_check() {
-    if [ "${2-}" = "${3-}" ]; then
+    if [[ "${2-}" = "${3-}" ]]; then
       printf '  OK    %s\n' "$1"
     else
       printf '  FAIL  %s\n        expected: %s\n        actual:   %s\n' "$1" "${3-}" "${2-}"
@@ -306,7 +306,7 @@ selftest() {
     local name="$1" input="$2" want="$3" out status
     out="$(fp_to_colon_hex "${input}")"
     status=$?
-    if [ "${status}" = "${want}" ] && [ -z "${out}" ]; then
+    if [[ "${status}" = "${want}" ]] && [[ -z "${out}" ]]; then
       printf '  OK    %s\n' "${name}"
     else
       printf '  FAIL  %s — expected refusal status %s with no output; got status %s and: %s\n' \
@@ -385,7 +385,7 @@ Signer #1 certificate MD5 digest: 0dcb65e0c4057793a0f975fe60ef40b1"
   mkdir -p "${st_zipdir}/META-INF"
   printf 'PRETEND-PKCS7-SIGNATURE-BLOCK' >"${st_zipdir}/META-INF/ANDROIDD.RSA"
   st_zip_tool="$(command -v zip 2>/dev/null || command -v jar 2>/dev/null)"
-  if [ -z "${st_zip_tool}" ]; then
+  if [[ -z "${st_zip_tool}" ]]; then
     printf '  FAIL  %s\n' "cannot build the unzip-status fixture: neither zip nor jar is on PATH (this check must not be skipped silently)"
     failures=$((failures + 1))
   else
@@ -397,7 +397,7 @@ Signer #1 certificate MD5 digest: 0dcb65e0c4057793a0f975fe60ef40b1"
       >"${st_zipdir}/sig.bin" 2>/dev/null
     st_unzip_status=$?
     st_check "the v1 fallback keeps a signature block that unzip wrote while exiting ${st_unzip_status} (status must not gate it)" \
-      "$([ -s "${st_zipdir}/sig.bin" ] && printf 'captured' || printf 'discarded')" "captured"
+      "$([[ -s "${st_zipdir}/sig.bin" ]] && printf 'captured' || printf 'discarded')" "captured"
   fi
   rm -rf "${st_zipdir}"
 
@@ -642,7 +642,7 @@ ${xt_applinks_ok}"
   rm -rf "${st_sdk}"
 
   echo
-  if [ "${failures}" -eq 0 ]; then
+  if [[ "${failures}" -eq 0 ]]; then
     echo "selftest: PASS"
     return 0
   fi
@@ -650,12 +650,12 @@ ${xt_applinks_ok}"
   return 1
 }
 
-if [ "${DO_SELFTEST}" = "1" ]; then
+if [[ "${DO_SELFTEST}" = "1" ]]; then
   selftest
   exit $?
 fi
 
-if [ -z "${BASE_URL}" ]; then
+if [[ -z "${BASE_URL}" ]]; then
   usage >&2
   exit 2
 fi
@@ -664,14 +664,14 @@ echo "== verify-assetlinks.sh: ${BASE_URL} =="
 echo
 
 PATH_PART="$(printf '%s' "${BASE_URL}" | sed -E 's#^[a-zA-Z]+://[^/]+##')"
-if [ -n "${PATH_PART}" ] && [ "${PATH_PART}" != "/" ]; then
+if [[ -n "${PATH_PART}" ]] && [[ "${PATH_PART}" != "/" ]]; then
   bad "base URL carries a path (${PATH_PART}) — pass the ORIGIN only, e.g. https://reeve.example.com, not a sub-path; Android verifies the origin's /.well-known/assetlinks.json and there is no subpath form"
 else
   ok "base URL is a bare origin"
 fi
 
 PORT="$(printf '%s' "${BASE_URL}" | sed -nE 's#^[a-zA-Z]+://[^/:]+:([0-9]+).*#\1#p')"
-if [ -n "${PORT}" ] && [ "${PORT}" != "443" ]; then
+if [[ -n "${PORT}" ]] && [[ "${PORT}" != "443" ]]; then
   warn "base URL carries an explicit non-443 port (:${PORT}). Android fetches port 443 unless the APK's manifest declares android:port — a green run against :${PORT} does not mean the app can verify"
 else
   ok "no non-443 port in the base URL"
@@ -693,7 +693,7 @@ if curl -sS -o /dev/null "${TARGET_URL}" 2>"${TLS_ERR_FILE}"; then
   ok "TLS chain validates against the system trust store (no -k needed)"
 else
   CURL_EXIT=$?
-  if [ "${CURL_EXIT}" -eq 60 ]; then
+  if [[ "${CURL_EXIT}" -eq 60 ]]; then
     bad "TLS certificate is not publicly trusted (curl exit 60). This machine's trust store may not be the one Android ships with — a private/internal CA silently 'validates' here and nowhere else"
   else
     bad "could not connect at all (curl exit ${CURL_EXIT}): $(cat "${TLS_ERR_FILE}")"
@@ -707,12 +707,12 @@ HEADERS_FILE="$(mktemp)"
 BODY_FILE="$(mktemp)"
 trap 'rm -f "${TLS_ERR_FILE}" "${HEADERS_FILE}" "${BODY_FILE}"' EXIT
 HTTP_CODE="$(curl -sS -D "${HEADERS_FILE}" -o "${BODY_FILE}" -w '%{http_code}' "${TARGET_URL}" 2>/dev/null)"
-if [ "${HTTP_CODE}" = "200" ]; then
+if [[ "${HTTP_CODE}" = "200" ]]; then
   ok "HTTP 200"
 else
   bad "HTTP ${HTTP_CODE} (expected 200)"
   LOCATION="$(grep -i '^location:' "${HEADERS_FILE}" | tr -d '\r' || true)"
-  if [ -n "${LOCATION}" ]; then
+  if [[ -n "${LOCATION}" ]]; then
     bad "redirected: ${LOCATION} — Android does NOT follow redirects here; whatever answers this URL directly must be the statement itself"
   fi
 fi
@@ -723,7 +723,7 @@ case "${CONTENT_TYPE}" in
     ok "Content-Type: ${CONTENT_TYPE}"
     ;;
   text/html*)
-    if [ "${HTTP_CODE}" = "200" ]; then
+    if [[ "${HTTP_CODE}" = "200" ]]; then
       bad "Content-Type: ${CONTENT_TYPE} with HTTP 200 — this is the SPA fallback (or a reverse-proxy rewrite swallowing the path). This is EXACTLY the failure Reeve's live deployment had: 200 OK, text/html, and every uptime monitor reads it as healthy"
     else
       bad "Content-Type: ${CONTENT_TYPE} (expected application/json)"
@@ -741,28 +741,28 @@ if command -v jq >/dev/null 2>&1; then
   if jq -e . "${BODY_FILE}" >/dev/null 2>&1; then
     ok "body is valid JSON"
     NAMESPACE_COUNT="$(jq '[.[] | select(.target.namespace != "android_app")] | length' "${BODY_FILE}" 2>/dev/null || echo "?")"
-    if [ "${NAMESPACE_COUNT}" = "0" ]; then
+    if [[ "${NAMESPACE_COUNT}" = "0" ]]; then
       ok "every statement's target.namespace is android_app"
     else
       bad "found a statement whose target.namespace is not android_app"
     fi
     PACKAGE_NAME="$(jq -r '.[0].target.package_name // empty' "${BODY_FILE}" 2>/dev/null)"
-    if [ -n "${PACKAGE_NAME}" ]; then
+    if [[ -n "${PACKAGE_NAME}" ]]; then
       ok "package_name: ${PACKAGE_NAME}"
     else
       bad "could not read target.package_name from the first statement"
     fi
     HANDLE_ALL="$(jq -e '.[0].relation | index("delegate_permission/common.handle_all_urls")' "${BODY_FILE}" >/dev/null 2>&1 && echo yes || echo no)"
     GET_CREDS="$(jq -e '.[0].relation | index("delegate_permission/common.get_login_creds")' "${BODY_FILE}" >/dev/null 2>&1 && echo yes || echo no)"
-    [ "${HANDLE_ALL}" = "yes" ] && ok "relation includes delegate_permission/common.handle_all_urls (App Links)" || warn "relation is missing delegate_permission/common.handle_all_urls — fine if App Links are intentionally not used"
-    [ "${GET_CREDS}" = "yes" ] && ok "relation includes delegate_permission/common.get_login_creds (passkeys)" || warn "relation is missing delegate_permission/common.get_login_creds — passkey credential sharing will not work"
+    [[ "${HANDLE_ALL}" = "yes" ]] && ok "relation includes delegate_permission/common.handle_all_urls (App Links)" || warn "relation is missing delegate_permission/common.handle_all_urls — fine if App Links are intentionally not used"
+    [[ "${GET_CREDS}" = "yes" ]] && ok "relation includes delegate_permission/common.get_login_creds (passkeys)" || warn "relation is missing delegate_permission/common.get_login_creds — passkey credential sharing will not work"
     FP_COUNT="$(jq '.[0].target.sha256_cert_fingerprints | length' "${BODY_FILE}" 2>/dev/null || echo 0)"
-    if [ "${FP_COUNT}" -gt 1 ] 2>/dev/null; then
+    if [[ "${FP_COUNT}" -gt 1 ]] 2>/dev/null; then
       warn "${FP_COUNT} signing certificates are trusted — every one of them can claim this domain's App Links AND request your users' passkeys. Confirm that is intentional (your own build, or a key-rotation window)"
     fi
     BAD_FP=0
     while IFS= read -r fp; do
-      [ -z "${fp}" ] && continue
+      [[ -z "${fp}" ]] && continue
       if printf '%s' "${fp}" | grep -Eq '^([0-9A-F]{2}:){31}[0-9A-F]{2}$'; then
         ok "fingerprint ${fp} is well-formed (32 UPPERCASE hex byte pairs, colon-separated)"
       else
@@ -772,7 +772,7 @@ if command -v jq >/dev/null 2>&1; then
     done <<EOF_FP
 $(jq -r '.[0].target.sha256_cert_fingerprints[]? // empty' "${BODY_FILE}" 2>/dev/null)
 EOF_FP
-    if [ "${FP_COUNT}" = "0" ] && [ "${BAD_FP}" = "0" ]; then
+    if [[ "${FP_COUNT}" = "0" ]] && [[ "${BAD_FP}" = "0" ]]; then
       bad "no sha256_cert_fingerprints at all"
     fi
   else
@@ -784,8 +784,8 @@ fi
 
 AGE="$(grep -i '^age:' "${HEADERS_FILE}" | tr -d '\r' || true)"
 CF_CACHE="$(grep -i '^cf-cache-status:' "${HEADERS_FILE}" | tr -d '\r' || true)"
-[ -n "${AGE}" ] && warn "response carries ${AGE} — it may be a cached answer; re-run after purging any CDN cache if you just changed the statement"
-[ -n "${CF_CACHE}" ] && warn "response carries ${CF_CACHE}"
+[[ -n "${AGE}" ]] && warn "response carries ${AGE} — it may be a cached answer; re-run after purging any CDN cache if you just changed the statement"
+[[ -n "${CF_CACHE}" ]] && warn "response carries ${CF_CACHE}"
 
 ROBOTS_URL="${BASE_URL%/}/robots.txt"
 ROBOTS_BODY="$(curl -sS "${ROBOTS_URL}" 2>/dev/null || true)"
@@ -797,30 +797,30 @@ fi
 
 echo
 echo "-- Google's digitalassetlinks.googleapis.com verifier --"
-if [ "${DO_GOOGLE}" = "1" ]; then
+if [[ "${DO_GOOGLE}" = "1" ]]; then
   HOST_ONLY="$(printf '%s' "${BASE_URL}" | sed -E 's#^[a-zA-Z]+://##; s#[:/].*##')"
   PACKAGE_FOR_GOOGLE="${PACKAGE_NAME:-dev.reeve_iot.mobile}"
   GOOGLE_RESPONSE="$(curl -sS -G "https://digitalassetlinks.googleapis.com/v1/statements:list" \
     --data-urlencode "source.web.site=https://${HOST_ONLY}" \
     --data-urlencode "relation=delegate_permission/common.handle_all_urls" \
     2>/dev/null || true)"
-  if [ -z "${GOOGLE_RESPONSE}" ]; then
+  if [[ -z "${GOOGLE_RESPONSE}" ]]; then
     bad "no response from digitalassetlinks.googleapis.com (network issue, or offline — pass --no-google to skip this check)"
   elif command -v jq >/dev/null 2>&1; then
     ERROR_CODE="$(printf '%s' "${GOOGLE_RESPONSE}" | jq -r '.errorCode[]? // empty' 2>/dev/null)"
     DEBUG_STRING="$(printf '%s' "${GOOGLE_RESPONSE}" | jq -r '.debugString // empty' 2>/dev/null)"
-    if [ -n "${ERROR_CODE}" ]; then
+    if [[ -n "${ERROR_CODE}" ]]; then
       bad "Google's verifier could not fetch/parse the statement — errorCode: ${ERROR_CODE}"
     else
       MATCHED="$(printf '%s' "${GOOGLE_RESPONSE}" | jq -r --arg pkg "${PACKAGE_FOR_GOOGLE}" \
         '[(.statements // [])[] | select(.target.androidApp.packageName == $pkg)] | length' 2>/dev/null)"
-      if [ "${MATCHED:-0}" -gt 0 ] 2>/dev/null; then
+      if [[ "${MATCHED:-0}" -gt 0 ]] 2>/dev/null; then
         ok "Google's verifier confirms the link (handle_all_urls, target ${PACKAGE_FOR_GOOGLE})"
       else
         bad "Google's verifier fetched the statement but found no handle_all_urls entry for target package ${PACKAGE_FOR_GOOGLE} (it may list a different/no package, or nothing at all)"
       fi
     fi
-    [ -n "${DEBUG_STRING}" ] && echo "         debugString: ${DEBUG_STRING}"
+    [[ -n "${DEBUG_STRING}" ]] && echo "         debugString: ${DEBUG_STRING}"
   else
     warn "jq not found — printing Google's raw response instead of parsing it:"
     echo "${GOOGLE_RESPONSE}"
@@ -830,28 +830,28 @@ else
   warn "skipped Google's verifier (--no-google)"
 fi
 
-if [ -n "${APK}" ]; then
+if [[ -n "${APK}" ]]; then
   echo
   echo "-- --apk ${APK}: signing certificate + declared App Links host --"
-  if [ ! -f "${APK}" ]; then
+  if [[ ! -f "${APK}" ]]; then
     bad "--apk ${APK}: file not found"
   else
     APK_FP=""
     APK_FP_DIAG=""
 
     APKSIGNER_BIN="$(find_apksigner || true)"
-    if [ -n "${APKSIGNER_BIN}" ]; then
+    if [[ -n "${APKSIGNER_BIN}" ]]; then
       APKSIGNER_OUT="$("${APKSIGNER_BIN}" verify --print-certs "${APK}" 2>&1)"
       APKSIGNER_STATUS=$?
-      if [ "${APKSIGNER_STATUS}" -ne 0 ]; then
+      if [[ "${APKSIGNER_STATUS}" -ne 0 ]]; then
         APK_FP_DIAG="${APKSIGNER_BIN} verify exited ${APKSIGNER_STATUS}: $(printf '%s' "${APKSIGNER_OUT}" | head -3 | tr '\n' ' ')"
       else
         APK_DIGESTS="$(printf '%s\n' "${APKSIGNER_OUT}" | apksigner_digests)"
-        if [ -z "${APK_DIGESTS}" ]; then
+        if [[ -z "${APK_DIGESTS}" ]]; then
           APK_FP_DIAG="${APKSIGNER_BIN} verified the APK but printed no 'certificate SHA-256 digest' line."
         else
           APK_DIGEST_COUNT="$(printf '%s\n' "${APK_DIGESTS}" | grep -c .)"
-          if [ "${APK_DIGEST_COUNT}" -gt 1 ]; then
+          if [[ "${APK_DIGEST_COUNT}" -gt 1 ]]; then
             warn "${APK_DIGEST_COUNT} signing certificates on this APK; checking the first. All: $(printf '%s' "${APK_DIGESTS}" | tr '\n' ' ')"
           fi
           APK_FP_RAW="$(printf '%s\n' "${APK_DIGESTS}" | head -1)"
@@ -864,11 +864,11 @@ if [ -n "${APK}" ]; then
       if command -v keytool >/dev/null 2>&1 && command -v unzip >/dev/null 2>&1; then
         APK_TMP="$(mktemp -d)"
         unzip -p "${APK}" 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/*.EC' >"${APK_TMP}/sig.bin" 2>/dev/null
-        if [ -s "${APK_TMP}/sig.bin" ]; then
+        if [[ -s "${APK_TMP}/sig.bin" ]]; then
           APK_FP_RAW="$(keytool -printcert -file "${APK_TMP}/sig.bin" 2>/dev/null | sed -n 's/.*SHA256: *//p' | head -1)"
           APK_FP="$(fp_to_colon_hex "${APK_FP_RAW}")" \
             || APK_FP_DIAG="${APK_FP_DIAG} The v1 JAR-signature fallback found a signature block but keytool yielded no usable SHA-256 from it."
-          [ -n "${APK_FP}" ] && warn "read the certificate from the v1 JAR signature block (apksigner absent). Install Android SDK build-tools to check v2/v3-signed APKs, which is every Release build."
+          [[ -n "${APK_FP}" ]] && warn "read the certificate from the v1 JAR signature block (apksigner absent). Install Android SDK build-tools to check v2/v3-signed APKs, which is every Release build."
         else
           APK_FP_DIAG="${APK_FP_DIAG} The v1 JAR-signature fallback found no META-INF/*.{RSA,DSA,EC} either — expected, because Release APKs are signed with APK Signature Scheme v2/v3 ONLY. Install Android SDK build-tools (apksigner), or point \$ANDROID_HOME at an SDK."
         fi
@@ -884,12 +884,12 @@ if [ -n "${APK}" ]; then
     XMLTREE=""
     XMLTREE_SRC=""
     AAPT2_BIN="$(find_build_tool aapt2 || true)"
-    if [ -n "${AAPT2_BIN}" ]; then
+    if [[ -n "${AAPT2_BIN}" ]]; then
       XMLTREE="$("${AAPT2_BIN}" dump xmltree --file AndroidManifest.xml "${APK}" 2>/dev/null)"
       XMLTREE_SRC="${AAPT2_BIN}"
     else
       AAPT_BIN="$(find_build_tool aapt || true)"
-      if [ -n "${AAPT_BIN}" ]; then
+      if [[ -n "${AAPT_BIN}" ]]; then
         XMLTREE="$("${AAPT_BIN}" dump xmltree "${APK}" AndroidManifest.xml 2>/dev/null)"
         XMLTREE_SRC="${AAPT_BIN}"
       fi
@@ -909,4 +909,4 @@ echo "   or a reinstall. This script's PASS is necessary but not sufficient — 
 
 echo
 echo "TOTAL: ${pass} passed, ${fail} failed"
-[ "${fail}" -eq 0 ]
+[[ "${fail}" -eq 0 ]]

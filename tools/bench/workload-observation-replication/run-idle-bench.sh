@@ -9,11 +9,11 @@ seconds="${SECONDS_PER_ROW:-90}"
 row_timeout="${ROW_TIMEOUT:-600}"
 results="${1:-$here/results/idle-$(date -u +%Y%m%dT%H%M%SZ).jsonl}"
 
-if [ "$port" = "6379" ]; then
+if [[ "$port" = "6379" ]]; then
   echo "Refusing PORT=6379: this bench FLUSHALLs, and 6379 is the standard Redis port." >&2
   exit 1
 fi
-if [ "$name" = "reeve-unit-redis" ]; then
+if [[ "$name" = "reeve-unit-redis" ]]; then
   echo "Refusing NAME=reeve-unit-redis: this bench FLUSHALLs and removes the container it starts." >&2
   exit 1
 fi

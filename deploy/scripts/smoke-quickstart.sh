@@ -52,7 +52,7 @@ for arg in "$@"; do
   esac
 done
 
-if [ ! -f "${ENV_FILE}" ]; then
+if [[ ! -f "${ENV_FILE}" ]]; then
   echo "[smoke] .env not found - copying ${EXAMPLE_ENV}"
   cp "${EXAMPLE_ENV}" "${ENV_FILE}"
 fi
@@ -64,7 +64,7 @@ compose() {
 }
 
 cleanup() {
-  if [ "${KEEP}" -eq 0 ]; then
+  if [[ "${KEEP}" -eq 0 ]]; then
     echo "[smoke] tearing down project ${PROJECT} and deleting its volumes (pass --keep to leave it)"
     compose down -v >/dev/null 2>&1 || true
   else
@@ -84,7 +84,7 @@ wait_for_healthy() {
   while true; do
     local container status
     container=$(compose ps -a -q "${service}" 2>/dev/null | head -n 1)
-    if [ -z "${container}" ]; then
+    if [[ -z "${container}" ]]; then
       status="missing"
     else
       status=$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "${container}" 2>/dev/null || echo "missing")
@@ -93,7 +93,7 @@ wait_for_healthy() {
       healthy|running) echo " - ${status}"; return 0 ;;
       missing|exited|dead) echo " - ${status}"; compose logs --tail 50 "${service}" || true; return 1 ;;
     esac
-    if [ "$(date +%s)" -ge "${deadline}" ]; then
+    if [[ "$(date +%s)" -ge "${deadline}" ]]; then
       echo " - timed out (status=${status})"
       compose logs --tail 50 "${service}" || true
       return 1
@@ -118,15 +118,15 @@ check() {
   local code
   code=$(curl -sS -o "${body_file}" -w "%{http_code}" "${url}" || true)
   local ok=1
-  if [ "${code}" != "${expected}" ]; then
+  if [[ "${code}" != "${expected}" ]]; then
     ok=0
   fi
-  if [ -n "${extra_grep}" ] && [ "${ok}" -eq 1 ]; then
+  if [[ -n "${extra_grep}" ]] && [[ "${ok}" -eq 1 ]]; then
     if ! grep -q "${extra_grep}" "${body_file}"; then
       ok=0
     fi
   fi
-  if [ "${ok}" -eq 1 ]; then
+  if [[ "${ok}" -eq 1 ]]; then
     echo "[smoke] PASS  ${name}: HTTP ${code}"
     rm -f "${body_file}"
     return 0
@@ -145,7 +145,7 @@ check "nginx /healthz"             "http://localhost:5173/healthz"        200 "o
 check "/api proxy reaches backend" "http://localhost:5173/api/devices" 401            || fail=1
 check "SPA deep-link fallback" "http://localhost:5173/settings/tokens" 200 "<div id=\"root\"" || fail=1
 
-if [ "${fail}" -eq 0 ]; then
+if [[ "${fail}" -eq 0 ]]; then
   echo "[smoke] all checks passed"
 else
   echo "[smoke] one or more checks failed" >&2

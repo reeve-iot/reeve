@@ -43,13 +43,13 @@ normalize_hex() {
     local raw="${1-}" hex
     hex="$(printf '%s' "$raw" | tr -d ' :\r\n' | tr 'A-F' 'a-f')"
 
-    if [ -z "$hex" ]; then
+    if [[ -z "$hex" ]]; then
         die "extracted NOTHING from the certificate. An empty capture is not a fingerprint — refusing to print one. Re-run the extraction command by hand and read its output."
     fi
     case "$hex" in
         *[!0-9a-f]*) die "extracted '$raw', which is not hexadecimal. That is almost always a tool's error message being captured instead of a digest." ;;
     esac
-    if [ "${#hex}" -ne 64 ]; then
+    if [[ "${#hex}" -ne 64 ]]; then
         die "extracted ${#hex} hex characters, expected 64 (a SHA-256 digest is 32 bytes). Got: $raw${nl}A 40-character value is the SHA-1 digest — Android's asset links and WebAuthn both want SHA-256."
     fi
 
@@ -66,10 +66,10 @@ emit() {
     colon="$(to_colon_hex "$hex")"
     b64url="$(to_b64url "$hex")"
 
-    [ "${#b64url}" -eq 43 ] || die "produced a ${#b64url}-character base64url hash, expected 43. Local base64/xxd behaved unexpectedly; do not use this output."
-    [ "${#colon}" -eq 95 ] || die "produced a ${#colon}-character colon-hex value, expected 95."
+    [[ "${#b64url}" -eq 43 ]] || die "produced a ${#b64url}-character base64url hash, expected 43. Local base64/xxd behaved unexpectedly; do not use this output."
+    [[ "${#colon}" -eq 95 ]] || die "produced a ${#colon}-character colon-hex value, expected 95."
 
-    if [ $# -ge 2 ]; then
+    if [[ $# -ge 2 ]]; then
         printf '%s\n\n' "$2"
     fi
     printf 'assetlinks.json  target.sha256_cert_fingerprints[] entry:\n  %s\n\n' "$colon"
@@ -82,31 +82,31 @@ from_keytool() {
     out="$(keytool -list -v "$@" 2>&1)"
     status=$?
     set -e
-    [ "$status" -eq 0 ] || die "keytool failed (exit $status):${nl}${out}"
+    [[ "$status" -eq 0 ]] || die "keytool failed (exit $status):${nl}${out}"
     printf '%s' "$out" | sed -n 's/.*SHA256: //p' | head -n1 | tr -d ' :\r\n'
 }
 
 from_apk() {
     local apk="$1" tool out status digests count
-    [ -f "$apk" ] || die "no such file: $apk"
+    [[ -f "$apk" ]] || die "no such file: $apk"
 
     tool="$(command -v apksigner || true)"
-    if [ -z "$tool" ]; then
+    if [[ -z "$tool" ]]; then
         tool="$(ls "$HOME"/Android/Sdk/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n1)"
     fi
-    [ -n "$tool" ] && [ -x "$tool" ] || die "apksigner not found (Android SDK build-tools, or \$ANDROID_HOME/build-tools/*/apksigner). Do NOT substitute 'keytool -printcert -jarfile': it reports 'Not a signed jar file' on every v2/v3-signed Release APK and exits 0."
+    [[ -n "$tool" ]] && [[ -x "$tool" ]] || die "apksigner not found (Android SDK build-tools, or \$ANDROID_HOME/build-tools/*/apksigner). Do NOT substitute 'keytool -printcert -jarfile': it reports 'Not a signed jar file' on every v2/v3-signed Release APK and exits 0."
 
     set +e
     out="$("$tool" verify --print-certs "$apk" 2>&1)"
     status=$?
     set -e
-    [ "$status" -eq 0 ] || die "apksigner could not verify $apk (exit $status):${nl}${out}"
+    [[ "$status" -eq 0 ]] || die "apksigner could not verify $apk (exit $status):${nl}${out}"
 
     digests="$(printf '%s' "$out" | sed -n 's/.*certificate SHA-256 digest: *//p' | tr -d ' \r' | sort -u)"
-    [ -n "$digests" ] || die "apksigner verified $apk but printed no 'certificate SHA-256 digest' line. Raw output:${nl}${out}"
+    [[ -n "$digests" ]] || die "apksigner verified $apk but printed no 'certificate SHA-256 digest' line. Raw output:${nl}${out}"
 
     count="$(printf '%s\n' "$digests" | grep -c .)"
-    if [ "$count" -gt 1 ]; then
+    if [[ "$count" -gt 1 ]]; then
         printf 'WARNING: %s signing certificates on this APK; printing the first. All of them:\n%s\n\n' \
             "$count" "$digests" >&2
     fi
@@ -116,7 +116,7 @@ from_apk() {
 selftest() {
     local failures=0
     check() {
-        if [ "$2" = "$3" ]; then
+        if [[ "$2" = "$3" ]]; then
             printf '  OK    %s\n' "$1"
         else
             printf '  FAIL  %s\n        expected: %s\n        actual:   %s\n' "$1" "$3" "$2"
@@ -129,7 +129,7 @@ selftest() {
         out="$(emit "$input" 2>&1)"
         status=$?
         set -e
-        if [ "$status" -ne 0 ]; then
+        if [[ "$status" -ne 0 ]]; then
             printf '  OK    %s (refused: %s)\n' "$name" "$(printf '%s' "$out" | head -n1 | cut -c1-72)"
         else
             printf '  FAIL  %s — emit() ACCEPTED it and printed:\n%s\n' "$name" "$out"
@@ -154,7 +154,7 @@ selftest() {
     expect_die 'a truncated digest is refused'            "${release_hex%??}"
 
     echo
-    if [ "$failures" -eq 0 ]; then
+    if [[ "$failures" -eq 0 ]]; then
         echo "selftest: PASS"
     else
         echo "selftest: $failures FAILED"
@@ -164,26 +164,26 @@ selftest() {
 
 case "${1-}" in
     apk)
-        [ $# -ge 2 ] || die "usage: apk-key-hash.sh apk <path-to-apk>"
+        [[ $# -ge 2 ]] || die "usage: apk-key-hash.sh apk <path-to-apk>"
         emit "$(from_apk "$2")" "APK: $2"
         ;;
     debug)
         store="$HOME/.local/share/Xamarin/Mono for Android/debug.keystore"
-        [ -f "$store" ] || die "no debug keystore at $store — build the Android head once first (it is created on first build). Note this is NOT ~/.android/debug.keystore."
+        [[ -f "$store" ]] || die "no debug keystore at $store — build the Android head once first (it is created on first build). Note this is NOT ~/.android/debug.keystore."
         emit "$(from_keytool -keystore "$store" -alias androiddebugkey -storepass android -keypass android)" \
             "Debug keystore (this machine only): $store"
         ;;
     keystore)
-        [ $# -ge 4 ] || die "usage: apk-key-hash.sh keystore <path> <alias> <storepass> [keypass]"
-        [ -f "$2" ] || die "no such keystore: $2"
+        [[ $# -ge 4 ]] || die "usage: apk-key-hash.sh keystore <path> <alias> <storepass> [keypass]"
+        [[ -f "$2" ]] || die "no such keystore: $2"
         keytool_args=(-keystore "$2" -storetype PKCS12 -alias "$3" -storepass "$4")
-        if [ $# -ge 5 ]; then
+        if [[ $# -ge 5 ]]; then
             keytool_args+=(-keypass "$5")
         fi
         emit "$(from_keytool "${keytool_args[@]}")" "Keystore: $2 (alias $3)"
         ;;
     hex)
-        [ $# -ge 2 ] || die "usage: apk-key-hash.sh hex <64-hex-chars|colon-hex>"
+        [[ $# -ge 2 ]] || die "usage: apk-key-hash.sh hex <64-hex-chars|colon-hex>"
         emit "$2" "Fingerprint supplied on the command line"
         ;;
     selftest)

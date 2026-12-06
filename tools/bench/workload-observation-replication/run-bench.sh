@@ -35,7 +35,7 @@ done
 docker exec "$name" redis-cli ping >/dev/null || { echo "The throwaway Redis never answered." >&2; exit 1; }
 
 dll="$(dotnet msbuild "$root/tools/bench/ObservationLoad/Reeve.ObservationLoad.csproj" -p:Configuration=Release -getProperty:TargetPath)"
-if [ "$engine" = "real" ]; then
+if [[ "$engine" = "real" ]]; then
   echo "Building the bench console once..." >&2
   dotnet build "$root/tools/bench/ObservationLoad/Reeve.ObservationLoad.csproj" -c Release -v q --nologo >&2
 fi
@@ -65,7 +65,7 @@ for i in "${!rows[@]}"; do
 done
 
 echo "Results: $results" >&2
-if [ "$engine" = "real" ]; then
+if [[ "$engine" = "real" ]]; then
   python3 - "$results" <<'PY' || exit 1
 import json, sys
 rows = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]

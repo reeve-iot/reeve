@@ -9,11 +9,11 @@ resolve_self_cid() {
 
   cid="$(grep -oE '[0-9a-f]{64}' /proc/self/cgroup 2>/dev/null | head -n1 || true)"
 
-  if [ -z "$cid" ]; then
+  if [[ -z "$cid" ]]; then
     cid="$(grep -oE '[0-9a-f]{64}' /proc/self/mountinfo 2>/dev/null | head -n1 || true)"
   fi
 
-  if [ -z "$cid" ]; then
+  if [[ -z "$cid" ]]; then
     cid="$(hostname)"
   fi
 
