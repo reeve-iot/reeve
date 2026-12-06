@@ -24,13 +24,13 @@ public sealed class PluginManifestValidatorHostsTests
     }
 
     [Fact] public void Valid_hosts_with_http_outbound_pass()
-        => PluginManifestValidator.Validate(Factory(new[] { PluginPermissions.HttpOutbound }, new[] { "*.spotify.com" })).Should().BeEmpty();
+        => FactoryValidation.Validate(Factory(new[] { PluginPermissions.HttpOutbound }, new[] { "*.spotify.com" })).Should().BeEmpty();
     [Fact] public void Hosts_without_http_outbound_fail()
-        => PluginManifestValidator.Validate(Factory(System.Array.Empty<string>(), new[] { "api.spotify.com" })).Should().Contain(e => e.Contains("http.outbound"));
+        => FactoryValidation.Validate(Factory(System.Array.Empty<string>(), new[] { "api.spotify.com" })).Should().Contain(e => e.Contains("http.outbound"));
     [Fact] public void Http_outbound_without_hosts_fails()
-        => PluginManifestValidator.Validate(Factory(new[] { PluginPermissions.HttpOutbound }, System.Array.Empty<string>())).Should().Contain(e => e.Contains("RequestedHosts"));
+        => FactoryValidation.Validate(Factory(new[] { PluginPermissions.HttpOutbound }, System.Array.Empty<string>())).Should().Contain(e => e.Contains("RequestedHosts"));
     [Fact] public void Any_host_mixed_with_specifics_fails()
-        => PluginManifestValidator.Validate(Factory(new[] { PluginPermissions.HttpOutbound }, new[] { "*", "api.spotify.com" })).Should().Contain(e => e.Contains("any-host"));
+        => FactoryValidation.Validate(Factory(new[] { PluginPermissions.HttpOutbound }, new[] { "*", "api.spotify.com" })).Should().Contain(e => e.Contains("any-host"));
     [Fact] public void Comma_in_token_fails()
-        => PluginManifestValidator.Validate(Factory(new[] { PluginPermissions.HttpOutbound }, new[] { "a.com,b.com" })).Should().Contain(e => e.Contains("comma"));
+        => FactoryValidation.Validate(Factory(new[] { PluginPermissions.HttpOutbound }, new[] { "a.com,b.com" })).Should().Contain(e => e.Contains("comma"));
 }

@@ -23,7 +23,6 @@ public sealed class PluginAutoUpdateParkingApiTests : IDisposable
     private readonly Guid defaultUserId = TestAuthHandler.UserId;
     private readonly string defaultUserName = TestAuthHandler.UserName;
 
-    private const string FixtureDllAssetName = "HelloWorldPlugin.dll";
     private const string RenamedDllAssetName = "Renamed.dll";
 
     private readonly string fixturePluginTypeId = $"parking-hello-world-{Guid.NewGuid():N}";
@@ -309,8 +308,8 @@ public sealed class PluginAutoUpdateParkingApiTests : IDisposable
 
             db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
                 Guid.NewGuid(), repoId, "1.0.0", clock.UtcNow,
-                BuildManifest("1.0.0", FixtureDllAssetName, sha),
-                $"https://github.com/octocat/parking-test/releases/download/v1.0.0/{FixtureDllAssetName}",
+                BuildManifest("1.0.0", HelloWorldManifest.DllAssetName, sha),
+                $"https://github.com/octocat/parking-test/releases/download/v1.0.0/{HelloWorldManifest.DllAssetName}",
                 sha, isYanked: false, clock.UtcNow));
 
             await db.SaveChangesAsync();
@@ -386,8 +385,8 @@ public sealed class PluginAutoUpdateParkingApiTests : IDisposable
                             new { name = "reeve-plugin.json",
                                   browserDownloadUrl = $"https://release-assets.githubusercontent.com/parking/1.0.0/reeve-plugin.json",
                                   size = 256L },
-                            new { name = FixtureDllAssetName,
-                                  browserDownloadUrl = $"https://release-assets.githubusercontent.com/parking/1.0.0/{FixtureDllAssetName}",
+                            new { name = HelloWorldManifest.DllAssetName,
+                                  browserDownloadUrl = $"https://release-assets.githubusercontent.com/parking/1.0.0/{HelloWorldManifest.DllAssetName}",
                                   size = (long)dllBytes.Length },
                         },
                     },
@@ -421,7 +420,7 @@ public sealed class PluginAutoUpdateParkingApiTests : IDisposable
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                 {
                     RequestMessage = req,
-                    Content = new StringContent(BuildManifest("1.0.0", FixtureDllAssetName, sha), Encoding.UTF8, "application/json"),
+                    Content = new StringContent(BuildManifest("1.0.0", HelloWorldManifest.DllAssetName, sha), Encoding.UTF8, "application/json"),
                 });
             }
 
@@ -462,7 +461,7 @@ public sealed class PluginAutoUpdateParkingApiTests : IDisposable
 
     private async Task<byte[]> LoadFixtureDllAsync()
     {
-        var dllPath = Path.Combine(AppContext.BaseDirectory, "Resources", "PluginRepository", FixtureDllAssetName);
+        var dllPath = HelloWorldManifest.DllPath;
         if (!File.Exists(dllPath))
             throw new FileNotFoundException($"Test fixture DLL not found at {dllPath}.");
         return await File.ReadAllBytesAsync(dllPath);
@@ -479,5 +478,6 @@ public sealed class PluginAutoUpdateParkingApiTests : IDisposable
             displayName = $"Hello World Plugin {version}",
             dllAssetName,
             sha256,
+            declared = HelloWorldManifest.Section(),
         });
 }

@@ -39,6 +39,7 @@ REPLICA_IDS = ["reeve-backend", "reeve-backend-2", "reeve-backend-3"]
 TRIGGER_ARM_SECONDS = 35
 LAST_RELEASE_WITHOUT_ASK_KEY = (1, 0, 1)
 SETTLE_SECONDS = 15
+REMOVED_UNIT_KINDS = {"system-plugin-bootstrap"}
 CHECKS = {1: "sign-in and config write", 2: "event fires once", 3: "one owner per unit kind",
           4: "plugin update refused, then accepted", 5: "parameter encryption", 6: "outsider refused with reason"}
 
@@ -62,6 +63,46 @@ def sh(args: list[str], check: bool = True, input_text: str | None = None, timeo
     if check and result.returncode != 0:
         raise Fault(f"{' '.join(args[:6])} failed ({result.returncode}): {result.stderr.strip()[-600:]}")
     return result
+
+
+REDIS_CLI_SCRIPT = 'REDISCLI_AUTH="$(cat /run/secrets/redis_password)" exec redis-cli -e "$@"'
+
+
+def old_image_reference(base: str, pair: dict[str, str]) -> str:
+    return f"{base}:{pair['old_version']}"
+
+
+def check_redis_script_runs(script: str, failures: list[str]) -> None:
+    sentinel = "sentinel-redis-password"
+    caller = ["--pattern", "k:*", "it's \"quoted\" and spaced", "0"]
+    work = tempfile.mkdtemp()
+    try:
+        record = os.path.join(work, "record")
+        stubs = {
+            "cat": f"#!/bin/sh\nprintf '%s' '{sentinel}'\n",
+            "redis-cli": f"#!/bin/sh\n{{ printf '%s\\n' \"$REDISCLI_AUTH\"; for a in \"$@\"; do printf '%s\\n' \"$a\"; done; }} > '{record}'\n",
+        }
+        for name, body in stubs.items():
+            path = os.path.join(work, name)
+            with open(path, "w") as handle:
+                handle.write(body)
+            os.chmod(path, 0o755)
+        result = subprocess.run(["sh", "-c", script, "redis-cli", *caller], capture_output=True, text=True,
+                                env={"PATH": f"{work}:/usr/bin:/bin"})
+        if result.returncode != 0 or not os.path.exists(record):
+            failures.append(f"the Redis script did not run its redis-cli: {result.returncode} {result.stderr.strip()}")
+            return
+        with open(record) as handle:
+            seen = handle.read().split("\n")[:-1]
+        auth, arguments = seen[0], seen[1:]
+        if arguments != ["-e", *caller]:
+            failures.append(f"redis-cli saw {arguments!r}, wanted -e first and the caller's arguments intact")
+        if auth != sentinel:
+            failures.append("redis-cli did not get the password in REDISCLI_AUTH")
+        if any(sentinel in argument for argument in arguments):
+            failures.append("the Redis password reached redis-cli's arguments")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def until(what: str, predicate, timeout: float, interval: float = 2.0):
@@ -112,7 +153,7 @@ class Stack:
         return self.compose("exec", "-T", "timescaledb", "psql", "-At", "-U", "reeve", "-d", self.db, "-c", sql).stdout.strip()
 
     def redis(self, *args: str) -> str:
-        return self.compose("exec", "-T", "redis", "redis-cli", *args).stdout.strip()
+        return self.compose("exec", "-T", "redis", "sh", "-c", REDIS_CLI_SCRIPT, "redis-cli", *args).stdout.strip()
 
     def report_switch(self, payload: str) -> None:
         status, body = self.call("backend", "POST", f"/api/plugins/{SWITCH_PLUGIN}/switch", payload)
@@ -403,9 +444,11 @@ class Run:
             rows = self.stack.psql("SELECT DISTINCT kind FROM reeve_cluster.owned")
             self.owned_baseline = {r for r in rows.splitlines() if r}
             return True, f"baseline: {len(self.old_caps)} unit capabilities, {len(self.owned_baseline)} owned kinds"
+        removed = {f"unit:{kind}" for kind in REMOVED_UNIT_KINDS}
+        expected = self.old_caps - removed
         for rid, c in caps.items():
-            if members[rid][1] == new_stamp and not self.old_caps <= c:
-                return False, f"{rid} lacks {sorted(self.old_caps - c)}"
+            if members[rid][1] == new_stamp and not expected <= c:
+                return False, f"{rid} lacks {sorted(expected - c)}"
         rows = self.stack.psql("SELECT kind, key, owner_replica FROM reeve_cluster.owned")
         seen = set()
         for row in filter(None, rows.splitlines()):
@@ -413,9 +456,13 @@ class Run:
             if (kind, key) in seen:
                 return False, f"two rows for {kind}/{key}"
             seen.add((kind, key))
+            if kind in REMOVED_UNIT_KINDS:
+                continue
             if kind in self.owned_baseline and owner and (owner not in caps or f"unit:{kind}" not in caps[owner]):
                 return False, f"{kind}/{key} is owned by {owner}, a member without that capability"
-        return True, "capabilities additive; every owned kind has an owner holding its capability"
+        held = sorted(REMOVED_UNIT_KINDS & {c.removeprefix("unit:") for c in self.old_caps} | REMOVED_UNIT_KINDS & self.owned_baseline)
+        suffix = f"; removed kinds the baseline held: {', '.join(held)}" if held else ""
+        return True, "capabilities additive; every owned kind has an owner holding its capability" + suffix
 
     def check4(self, mixed: bool, leg: str, replica_pair: tuple[str, str]) -> tuple[bool, str]:
         repo = "roll/p1" if leg == "forward" else "roll/p2"
@@ -566,7 +613,7 @@ def main(argv: list[str]) -> int:
         parser.error("BACKEND_IMAGE (the registry path of the backend image, no tag) must be set")
     workdir = tempfile.mkdtemp(prefix="roll-")
     candidate = f"reeve-roll-candidate:{args.project}"
-    old_image = f"{os.environ['BACKEND_IMAGE']}:{pair['old_tag']}"
+    old_image = old_image_reference(os.environ["BACKEND_IMAGE"], pair)
     stack = Stack(args.project, workdir, {r: old_image for r in REPLICAS})
     run = Run(stack, pair, workdir)
     run.out = args.out
@@ -631,6 +678,42 @@ def self_test() -> int:
         if "__" in text:
             failures.append(f"{plugin} keeps a placeholder")
         json.loads(text)
+    if old_image_reference("r/b", {"old_tag": "v1.1.0", "old_version": "1.1.0"}) != "r/b:1.1.0":
+        failures.append("the old image reference is not the version without the v")
+    probe = Stack("t", "/nonexistent", {r: "i" for r in REPLICAS})
+    probe.secret_env = {"ROLL_SECRET_REDIS_PASSWORD": "sentinel-redis-password"}
+    formed: list[list[str]] = []
+    real_run = subprocess.run
+
+    def fake_run(args, **kwargs):
+        formed.append(list(args))
+        code = 1 if FAKE_REPLY[0] == "error" else 0
+        return subprocess.CompletedProcess(args, code, "OK\n", "NOAUTH Authentication required.")
+
+    FAKE_REPLY = ["ok"]
+    subprocess.run = fake_run
+    try:
+        probe.redis("--scan", "--pattern", "k:*")
+        FAKE_REPLY[0] = "error"
+        try:
+            probe.redis("EVAL", "return 1", "0")
+            failures.append("an error reply of Redis did not fault the step")
+        except Fault as exc:
+            if "sentinel-redis-password" in str(exc):
+                failures.append("the fault text carries the Redis password")
+    finally:
+        subprocess.run = real_run
+    if not formed:
+        failures.append("Stack.redis ran no command")
+    for command in formed:
+        if "sentinel-redis-password" in " ".join(command):
+            failures.append("the Redis password is on the command line")
+    tails = [command[command.index("-c") + 2:] for command in formed if "-c" in command]
+    if tails != [["redis-cli", "--scan", "--pattern", "k:*"], ["redis-cli", "EVAL", "return 1", "0"]]:
+        failures.append(f"the arguments after the Redis script are not redis-cli and the caller's arguments: {tails!r}")
+    scripts = [command[command.index("-c") + 1] for command in formed if "-c" in command]
+    if scripts:
+        check_redis_script_runs(scripts[0], failures)
     refusing = Stack("t", "/nonexistent", {})
     refusing.call = lambda *args, **kwargs: (400, {"title": "refused"})
     try:

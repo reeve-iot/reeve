@@ -9,7 +9,7 @@ public interface IPluginOAuthEgress
 {
     bool AdmitsTokenEndpoint(IReadOnlyCollection<string> grantedHosts, Uri tokenEndpoint);
 
-    HttpClient CreateTokenClient(string pluginTypeId, Guid pluginInstanceId, IReadOnlyCollection<string> grantedHosts);
+    HttpClient CreateTokenClient(string pluginTypeId, Guid pendingInstanceId, IReadOnlyCollection<string> grantedHosts);
 }
 
 public sealed class PluginOAuthEgress(
@@ -25,19 +25,19 @@ public sealed class PluginOAuthEgress(
     public bool AdmitsTokenEndpoint(IReadOnlyCollection<string> grantedHosts, Uri tokenEndpoint) =>
         PluginEgressAllowlistHandler.Admits(ScopeOf(grantedHosts), tokenEndpoint);
 
-    public HttpClient CreateTokenClient(string pluginTypeId, Guid pluginInstanceId, IReadOnlyCollection<string> grantedHosts)
+    public HttpClient CreateTokenClient(string pluginTypeId, Guid pendingInstanceId, IReadOnlyCollection<string> grantedHosts)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(pluginTypeId);
         ArgumentNullException.ThrowIfNull(grantedHosts);
         var scope = ScopeOf(grantedHosts);
         var ssrf = ssrfOptions.Value;
-        var logger = loggerFactory.CreateLogger($"Plugin.{pluginTypeId}.{pluginInstanceId:N}");
+        var logger = loggerFactory.CreateLogger($"Plugin.{pluginTypeId}.{pendingInstanceId:N}");
         var guarded = guard.CreateGuardedHandler(
             ssrf.ConnectTimeout, ssrf.RequestTimeout,
             allowAutoRedirect: false,
             pluginEgress: new PluginConnectPolicy(scope, egressOptions.Value.LanOnlyThroughOwnerAddresses),
-            tlsSubsystem: $"plugin:{pluginTypeId}:{pluginInstanceId:N}");
-        var sink = new PluginHttpCallSink(logger, openAlerts, pluginTypeId, pluginInstanceId, blockedEgress);
+            tlsSubsystem: $"plugin:{pluginTypeId}:{pendingInstanceId:N}");
+        var sink = new PluginHttpCallSink(logger, openAlerts, pluginTypeId, instanceId: null, blockedEgress);
         return new HttpClient(PooledHttpEgress.Chain(scope, pluginTypeId, logger, sink, guarded), disposeHandler: true)
         {
             Timeout = RequestTimeout,

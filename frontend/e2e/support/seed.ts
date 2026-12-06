@@ -21,12 +21,12 @@ export interface SeededData {
 
 export async function resetDatabase(
   api: APIRequestContext,
-  options: { reauthenticate?: boolean; skipAdminOnboarding?: boolean; scope?: 'domain' | 'all' } = {},
+  options: { reauthenticate?: boolean; skipAdminOnboarding?: boolean; scope?: 'domain' | 'all'; awaitFreshSession?: boolean } = {},
 ) {
   const response = await apiResetDatabase(api, options)
 
   if ((options.reauthenticate ?? true) && options.scope !== 'all') {
-    await ensureVirtualDevicesPlugin(api)
+    await ensureVirtualDevicesPlugin(api, { awaitFreshSession: options.awaitFreshSession })
   }
 
   return response

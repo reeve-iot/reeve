@@ -736,6 +736,8 @@ app.MapGet("/version", (Reeve.Application.Versioning.IAppVersionProvider appVers
 try
 {
     _ = app.Services.GetRequiredService<PluginRegistry>();
+    await app.Services.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPartsBoot>()
+        .RegisterBootAsync(CancellationToken.None);
 }
 catch (Exception ex)
 {

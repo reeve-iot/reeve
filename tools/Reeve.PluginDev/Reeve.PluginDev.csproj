@@ -26,11 +26,13 @@
   <ItemGroup>
     <ProjectReference Include="..\..\backend\src\Reeve.Application\Reeve.Application.csproj" />
     <ProjectReference Include="..\..\backend\src\Reeve.Infrastructure\Reeve.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\backend\src\Reeve.PluginHost\Reeve.PluginHost.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Logging.Console" />
     <PackageReference Include="Corvus.Text.Json.Validator" />
+    <PackageReference Include="System.Reflection.MetadataLoadContext" />
   </ItemGroup>
 
   <ItemGroup>

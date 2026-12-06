@@ -30,7 +30,7 @@ public sealed class InstalledPluginTypeResolverTests
     private static readonly TimeSpan PollStep = TimeSpan.FromMilliseconds(100);
     private readonly TimerCountingTimeProvider clock = new();
 
-    private readonly PluginRegistry registry = new(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+    private readonly PluginRegistry registry = new(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
     private readonly IPluginInstallApplier applier = Substitute.For<IPluginInstallApplier>();
     private readonly IPluginTypeUpdateProbe updates = Substitute.For<IPluginTypeUpdateProbe>();
 
@@ -267,7 +267,7 @@ public sealed class InstalledPluginTypeResolverTests
     [Fact]
     public async Task A_boot_seeded_mark_for_an_older_version_does_not_hide_the_installed_version()
     {
-        var bootSeeded = new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), instancelessPluginTypeIds: new HashSet<string>([TypeId]), instancelessVersions: new Dictionary<string, string?> { [TypeId] = "1.0.0" }, timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        var bootSeeded = new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), instancelessPluginTypeIds: new HashSet<string>([TypeId]), instancelessVersions: new Dictionary<string, string?> { [TypeId] = "1.0.0" });
         applier.ApplyInstallAsync(Arg.Any<PluginInstallEvent>(), Arg.Any<CancellationToken>()).Returns(Applied);
         var records = new FakePluginInstallationRecords();
         records.Add(TypeId, "2.0.0");
@@ -287,7 +287,7 @@ public sealed class InstalledPluginTypeResolverTests
     [Fact]
     public async Task A_boot_seeded_native_registration_only_type_at_its_version_is_not_found_without_catch_up()
     {
-        var bootSeeded = new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), instancelessPluginTypeIds: new HashSet<string>([TypeId]), instancelessVersions: new Dictionary<string, string?> { [TypeId] = "1.0.0" }, timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        var bootSeeded = new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), instancelessPluginTypeIds: new HashSet<string>([TypeId]), instancelessVersions: new Dictionary<string, string?> { [TypeId] = "1.0.0" });
         var records = new FakePluginInstallationRecords();
         records.Add(TypeId, "1.0.0");
         var identity = Substitute.For<IReplicaIdentity>();

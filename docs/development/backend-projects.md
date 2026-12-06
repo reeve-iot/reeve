@@ -16,7 +16,7 @@ repositories. They are listed in `Directory.Packages.props` and are never refere
 | `Reeve.Contracts` | Every DTO on the wire: REST request and response shapes, realtime event payloads, validation attributes, serializer options. | no project (packages `ReeveWorkflow.Abstractions`, `Reeve.Workloads.Abstractions`) | `Devices/`, `Cameras/`, `Automations/`, `Workloads/`, `Serialization/`, `Validation/` |
 | `Reeve.Domain` | Entities, aggregate invariants, the permission catalog, the authorization policy evaluator. | Contracts | `Entities/`, `Authorization/`, `Permissions/`, `Alerts/`, `Workloads/` |
 | `Reeve.Application` | Use cases: service interfaces, command and query objects, validation, per-feature exceptions, the audit-writer abstraction. | Domain, Contracts, PluginAbstractions | one folder per feature area, for example `Devices/`, `Automations/`, `Plugins/`, `Workloads/`, `Security/` |
-| `Reeve.Infrastructure` | Every implementation: EF Core persistence and migrations, identity, the plugin host, the workflow engine integration, object storage, cluster locks, health checks, telemetry writes. | Application, Domain, Contracts, PluginAbstractions, PluginAuthoring, Discovery.Contracts, the two protocol libraries | `Persistence/`, `Migrations/`, `Plugins/`, `Automations/`, `Cluster/`, `Locks/`, `ObjectStorage/`, `HealthChecks/` |
+| `Reeve.Infrastructure` | Every implementation: EF Core persistence and migrations, identity, the plugin host (including the launcher that starts pool processes over two anonymous pipes with an allowlisted environment, the endpoints that answer a pool's host calls, the SOCKS5 proxy that carries a pooled plugin's HTTP egress, and the proxies that stand in for plugins running in a pool), the workflow engine integration, object storage, cluster locks, health checks, telemetry writes. | Application, Domain, Contracts, PluginAbstractions, PluginAuthoring, Discovery.Contracts, the two protocol libraries, PluginHost.Protocol, Egress | `Persistence/`, `Migrations/`, `Plugins/`, `Automations/`, `Cluster/`, `Locks/`, `ObjectStorage/`, `HealthChecks/` |
 | `Reeve.Api` | The HTTP and realtime entry point: controllers, hubs, authentication handlers, rate limiting, exception-to-ProblemDetails mapping, the cluster pipeline (`UseReeveCluster` runs first, after request logging, security headers and CORS) and its error writer in `ClusterHost/`, and the composition root. | Application, Infrastructure, Contracts, Discovery.Contracts | `Controllers/`, `Hubs/`, `Realtime/`, `RateLimiting/`, `ExceptionHandling/`, `Swagger/` |
 | `Reeve.Api.E2E` | The end-to-end test surface: the anonymous `api/test` controller, the settable clock, the plugin release-asset fixture, and the module that registers them. Only the E2E image contains it; the host loads it under the `E2E` environment. | Api | none |
 | `Reeve.PluginAbstractions` | The device plugin SDK: every interface, attribute and base type a plugin implements. The workflow block SDK is the `ReeveWorkflow.Abstractions` package. | Contracts, Adapters.Protocol | `Devices/`, `Discovery/`, `Configuration/`, `Cameras/`, `Actions/` |
@@ -27,6 +27,9 @@ repositories. They are listed in `Directory.Packages.props` and are never refere
 | `Reeve.Adapters.Protocol` | The wire protocol between the host and an out-of-process adapter. | nothing | `services/adapter-protocol/` |
 | `Reeve.MatterBridge.Protocol` | The wire protocol between the host and the Matter bridge sidecar. | Adapters.Protocol, Contracts | `services/adapter-protocol/` |
 | `Reeve.Adapters.Protocol.MockGateway` | Mock workload-gateway conformance fixtures for adapter and sidecar session clients, for plugin repositories' tests. | Adapters.Protocol | `services/adapter-protocol/` |
+| `Reeve.Egress` | The outbound-HTTP code both the backend and the pool process load: the redirect handler (including the rule that keeps a GitLab request inside its project), recorded-path redaction, certificate pinning, the listed-root certificate check, the record of a rejected certificate, the cap of a request's HTTP version at HTTP/2 and TLS options without session resumption. | PluginAbstractions | none |
+| `Reeve.PluginHost.Protocol` | The private wire protocol between the backend and a pool process: the frame codec, the messages, the handshake, the symmetric request session, and the records of the `plugin.*` and `host.*` targets, which carry plugin SDK types where those are plain data. | PluginAbstractions | `Frames/`, `Messages/`, `Handshake/`, `Session/`, `Plugins/` |
+| `Reeve.PluginHost` | The pool process, an executable assembly: it says hello over two inherited pipes, runs a session, answers `pool.ping` and `pool.shutdown`, and runs plugin instances and type scopes: it answers the `plugin.*` targets and gives each plugin a host-services facade whose members call the backend through the `host.*` targets, the ordered baseline calls (log, audit, device events, issues) on a lane per binding and every other call with `PoolOwners.Instance` or `PoolOwners.Type` as its owner and no lane (`Instances/`, `Types/`, `Facade/`), including the vended HTTP client that sends a pooled plugin's requests to the backend's proxy (`Egress/`), after loading the plugin assembly into a load context of its own (`Loading/`). Exit codes: 0 after a shutdown request or a signal, 1 after an unexpected failure, 2 for bad arguments or handles that are not open pipes, 3 when the host refuses the handshake, 4 when the handshake or the session is lost. | Reeve.PluginHost.Protocol, Egress, PluginAbstractions | `Instances/`, `Types/`, `Facade/`, `Egress/`, `Loading/` |
 
 The repository also holds projects outside the backend solution folders: `tools/Reeve.PluginDev` (the plugin
 development CLI), the benchmark and conformance generator tools under `tools/`, the HelloWorld plugin under
@@ -44,8 +47,8 @@ are Android workload projects and are not part of `Reeve.slnx`; see [mobile.md](
   change against the existing plugins.
 - Domain carries no persistence concerns. No EF Core attributes or annotations; mapping lives in
   Infrastructure's `Persistence/`.
-- Plugins never see Application or Domain. The plugin host loads native plugins into collectible assembly load
-  contexts and hands them only PluginAbstractions and Contracts types.
+- Plugins never see Application or Domain. The pool process, `Reeve.PluginHost`, loads native plugins into
+  collectible assembly load contexts and hands them only PluginAbstractions and Contracts types.
 - Vendor translation is a plugin concern. The host holds no vendor-protocol code; see
   [the constraints](../architecture/constraints.md).
 
@@ -74,7 +77,7 @@ are Android workload projects and are not part of `Reeve.slnx`; see [mobile.md](
 
 | Project | Tier | Needs |
 | --- | --- | --- |
-| `Reeve.Domain.Tests`, `Reeve.Application.Tests`, `Reeve.Api.Tests`, `Reeve.Api.E2E.Tests`, `Reeve.Infrastructure.Tests`, `Reeve.Ble.Decoding.Tests`, `ContractsCodegen.Tests`, `Reeve.PluginAuthoring.Tests`, `Reeve.Adapters.Protocol.Tests`, `Reeve.MatterBridge.Protocol.Tests`, `Reeve.PluginDev.Tests` | unit | nothing external; parts run on the in-memory persistence provider |
+| `Reeve.Domain.Tests`, `Reeve.Application.Tests`, `Reeve.Api.Tests`, `Reeve.Api.E2E.Tests`, `Reeve.Infrastructure.Tests`, `Reeve.Ble.Decoding.Tests`, `ContractsCodegen.Tests`, `Reeve.PluginAuthoring.Tests`, `Reeve.Adapters.Protocol.Tests`, `Reeve.MatterBridge.Protocol.Tests`, `Reeve.PluginDev.Tests`, `Reeve.PluginHost.Protocol.Tests`, `Reeve.PluginHost.Tests` | unit | nothing external; parts run on the in-memory persistence provider |
 | `Reeve.Adapters.Protocol.ReflectionFree.Tests` | unit | nothing external; runs with System.Text.Json reflection turned off, as a trimmed or NativeAOT adapter does |
 | `Reeve.Api.IntegrationTests` | integration | containerised PostgreSQL/TimescaleDB and Redis (Docker). The `ClusterAcceptance` collection runs three replicas against one database to exercise failover, rolling restarts and cross-replica requests |
 | `Reeve.Infrastructure.IntegrationTests` | integration | a throwaway database per test with the real migration applied (Docker) |
@@ -85,6 +88,20 @@ is the shared test harness.
 
 Run the cluster acceptance tests alone with `--filter FullyQualifiedName~Reeve.Api.IntegrationTests.ClusterAcceptance.`.
 Each acceptance scenario carries a `History` trait, for example `--filter History=Failover`.
+
+The unit-test job and each integration job pass `--blame-hang-timeout 300s --blame-hang-dump-type none`: a test that
+hangs fails the run after five minutes and aborts the rest of its assembly.
+
+The unit-test job arms the runtime's crash report for every process of its test step, and writes no dump file. When one
+of them crashes (a fault in native code, an abort, `Environment.FailFast` or an unhandled managed exception), the failed
+job uploads that process's `*.crashreport.json` as the artifact `unit-crash-reports-<arch>`, kept for 7 days. The
+process can be the test executable, a pool host or a build node, and the file name carries its pid. A process that is
+killed with SIGKILL (the out-of-memory killer, the hang timeout of `--blame-hang-timeout`) or that exits normally leaves
+no report, and the artifact is absent when none exists. The report lists every thread's managed and native frames and
+marks the crashed thread. The first frames of that thread belong to the runtime's own crash handling; read the frames
+below them for the fault site. Native frames carry a module and an offset: resolve those of the runtime's modules against
+the runtime build in the report's `configuration.version`, and those of another library against the runner image or package
+that library comes from.
 
 CI runs `Reeve.Api.IntegrationTests` as five parallel jobs, each with its own database and Redis, split by
 `--filter` on the start of the test's full name: two jobs share the `ClusterAcceptance` classes, two take the
@@ -122,8 +139,8 @@ one conflict on that line: drop yours and its Designer, take the other branch's 
 The workflow, workload and cluster libraries own their own migration histories. The boot order is the cluster
 runner, the workflow library's migrator, the host's chain, then workloads.
 
-The directory holds one migration, `InitialSchema`, applied at boot. A few of its operations are written by hand
-because EF Core cannot express them, and a regeneration must keep them: the unique `lower()` indexes on
+The directory holds the host's migration chain, applied at boot. A few operations of the first migration,
+`InitialSchema`, are written by hand because EF Core cannot express them, and a regeneration must keep them: the unique `lower()` indexes on
 `plugin_installations`, `plugin_auto_update_subscriptions` and `rooms`, the retention policy on the
 `device_telemetry_hourly` aggregate, the two foreign keys into `automation.workflows`, the two journal indexes on
 the workflow library's execution tables, and the `dashboards.view` grant to the Household Member role. Every column

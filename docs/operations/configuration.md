@@ -315,7 +315,7 @@ because a host started with another content root has no `appsettings.json`.
 | `Cluster:StatusReportInterval` | `RenewInterval` | How often a replica writes its status sections. 3 s to 22.5 s, or the host refuses to start: the replica roster and the plugin roll census count a `reeve` section only while it is at most 45 s old, and the section reads the plugins' health for up to 2 s |
 | `Cluster:CheckSynchronousReplication` | `true` | When the database has a standby and `synchronous_standby_names` is empty or `synchronous_commit` is `local` or `off`, every replica warns in its log and its `replication` status section that an acknowledged write may be lost on a failover. Readiness is never affected; `false` silences the warning |
 | `ClusterMutex:TimeToLive` | `00:00:30` | Lease of a cluster mutex, and so the bound on how long a crashed holder's key stays taken |
-| `ClusterMutex:RenewInterval` | `00:00:10` | Its renewal cadence. `TimeToLive` minus the cluster `SafetyMargin` must allow two renewals, or the host refuses to start |
+| `ClusterMutex:RenewInterval` | `00:00:10` | Its renewal cadence. `TimeToLive` minus the cluster `SafetyMargin` must allow two renewals, and `TimeToLive` minus `SafetyMargin` minus `RenewInterval` must be at least 12 s, or the host refuses to start ([why](#the-default-pool-process)) |
 
 ### Coordination and replica identity
 
@@ -589,7 +589,7 @@ entry the repository's host must be on it too.
 
 | Setting | Default | Effect |
 |---|---|---|
-| `SsrfGuard:ConnectTimeout` | `00:00:10` | Connect timeout |
+| `SsrfGuard:ConnectTimeout` | `00:00:10` | Connect timeout. It also bounds the egress proxy's dial for a pooled plugin and that plugin's connect to the proxy |
 | `SsrfGuard:RequestTimeout` | `00:00:15` | Request timeout |
 | `EgressLog:RetentionDays` | `90` | How long blocked-egress rows are kept |
 | `EgressLog:ChannelCapacity` | `10000` | Refusals buffered for the writer; beyond it a refusal is dropped and counted |
@@ -644,7 +644,7 @@ it; on the Manual provider, render the artifacts again and deploy them.
 | `Plugins:RequireSignature` | `false` | On, an unverified install is refused, the partial artifact removed and no instance row created. Off, the install proceeds and the status is recorded and badged. Plugins from the official index are signed with the official publisher key, which the host trusts by default, so they install verified |
 | `Plugins:RequireSignatureWasm` | `false` | The same rule for WebAssembly modules. On, with no verified signature, every wasm module is skipped. The module is verified against the installation's repository pin and the trusted, non-revoked keys, never a key its own manifest names |
 | `Plugins:VerifiedPublicKeys__<n>` | empty | Publisher keys you trust, globally. Read fresh per query, so rotation needs no restart. The badge also counts the built-in official publisher key, so a first-party plugin that verified against it earns the badge with nothing configured; once that key is revoked the plugin is no longer verified and the badge goes. See [plugin trust](../architecture/security/plugin-trust.md) |
-| `Plugins:CacheMaxEntries` | `10000` | Entries each plugin instance's private in-memory cache may hold. An entry past the limit is not stored and the cache compacts in the background; the plugin sees a miss, never an error. Refused at start-up below 1 |
+| `Plugins:CacheMaxEntries` | `10000` | Entries each in-memory cache of a plugin may hold: one cache per plugin instance and, for a plugin that runs in a pool, one per open scope of a type, each with the full limit. A pooled plugin receives the value with its grant. An entry past the limit is not stored and the cache compacts in the background; the plugin sees a miss, never an error. Refused at start-up below 1 |
 | `Plugins:SyncIntervalHours` | `6` | Background repository sync, run by the one replica that owns `plugin-repository-sync`, under a per-repository distributed lock shared with the manual sync. It starts 20 s into the tenure, and a replica in safe mode is not offered it |
 | `Plugins:MaxReleasesPerRepo` | `50` | Releases kept per repository from one sync |
 | `Plugins:MaxAssetSizeBytes` | `52428800` | Artifact size cap, enforced while streaming |
@@ -654,14 +654,14 @@ it; on the Manual provider, render the artifacts again and deploy them.
 | `Plugins:TypeCatchUpTimeout` | `00:00:20` | How long a request for an installed type this replica has not loaded yet waits for it to load before answering a retryable 503. It covers fetching the artifact, and must stay under the ingress read timeout. A config-flow submit may spend it on top of the step's own timeout. A replica that keeps answering 503 for a type needs a restart; a replica in safe mode loads no plugin types |
 | `Plugins:TypeCatchUpRetryDelay`, `Plugins:TypeCatchUpRetryMaxDelay` | `00:00:15`, `00:05:00` | Backoff of a plugin-type or instance generation whose work failed: the wait doubles from the first value up to the second, until a pass finds nothing left to fix |
 | `Plugins:RuntimePublishWindow` | `00:00:00.250` | How long the runtime coalesces instance state changes before publishing them |
-| `Plugins:InstanceSweepInterval` | `00:01:00` | How often each replica re-attempts the start of an enabled instance that is not running here. The sweep requests its starts from each instance's lane and does not wait for them, so a slow start delays neither the sweep nor another instance; each outcome is logged when it ends. It is the floor for a start that failed or was refused, and for an instance a failed restart or reload left stopped; it does not retry a reload that was refused before the instance stopped. 1 s to 1 h |
+| `Plugins:InstanceSweepInterval` | `00:01:00` | How often each replica re-attempts the start of an enabled instance that is not running here. The sweep requests its starts from each instance's lane and does not wait for them, so a slow start delays neither the sweep nor another instance; each outcome is logged when it ends. It is the floor for a start that failed or was refused, and for an instance a failed restart or reload left stopped; it does not retry a reload that was refused before the instance stopped. A start that met no pool (`pool_not_running`) is the exception: it is tried at every sweep until the pool is back, and logged at Error only for the first of a stretch of such starts. 1 s to 1 h |
 | `Plugins:InstallLockWaitSeconds` | `120` | How long an operator install waits for the cluster-wide identity lock before refusing. An unattended auto-update never waits |
 | `Plugins:RetentionLockWaitSeconds` | `120` | How long artifact retention waits for writers; when it cannot get the lock it deletes nothing |
 | `Plugins:AutoUpdateMaxAttempts` | `3` | Rollouts an auto-update stages for one candidate, a rolled-back one included, before parking it for the operator. Values below one read as one |
 | `Plugins:AssemblyWatch:IntervalSeconds` | `300` | Check interval of the assembly watcher, clamped to at least 10. A file is re-hashed only when its length or timestamp moved, with a full re-hash hourly. The watcher records a difference from the digest taken at load as pending, in memory only; it never reloads on its own, and reload is always operator-approved |
 | `Plugins:Diagnostics:CollectTimeoutSeconds` | `3` | Bound on a plugin's own diagnostics contribution; a plugin that runs past it contributes `{ "_error": "timeout" }` |
 | `Plugins:Egress:LanOnlyThroughOwnerAddresses` | `false` | Off, a plugin reaches a private LAN address (RFC 1918, `fc00::/7`) through any host it is granted. On, a LAN address is reached only through a grant of `"*"`, an address the owner typed into an instance's configuration, or a `PrivateHost` or `IpAddress` entry of the egress allowlist. A fixed manifest name that resolves to the LAN is refused. Loopback, link-local, cloud metadata, carrier-grade NAT, multicast and unspecified addresses are closed to plugins either way. Not a chart value: set `Plugins__Egress__LanOnlyThroughOwnerAddresses` through `backend.extraEnv`. See [network egress](../architecture/security/network-egress.md#plugin-egress-to-the-lan) |
-| `Plugins:Egress:MaxResponseContentBufferBytes` | `4194304` (4 MiB) | The most of a response body the HTTP client given to an in-process plugin buffers. A read the client buffers itself (`GetStringAsync`, `GetByteArrayAsync`, `GetAsync` or `SendAsync` with the default `ResponseContentRead`) fails past it. Content read after `ResponseHeadersRead` or through `GetStreamAsync` is not limited. 1 to 2147483647, or the backend refuses to start. Not a chart value: set `Plugins__Egress__MaxResponseContentBufferBytes` through `backend.extraEnv` |
+| `Plugins:Egress:MaxResponseContentBufferBytes` | `4194304` (4 MiB) | The most of a response body the HTTP client given to a plugin buffers. A read the client buffers itself (`GetStringAsync`, `GetByteArrayAsync`, `GetAsync` or `SendAsync` with the default `ResponseContentRead`) fails past it. Content read after `ResponseHeadersRead` or through `GetStreamAsync` is not limited. 1 to 2147483647, or the backend refuses to start. Not a chart value: set `Plugins__Egress__MaxResponseContentBufferBytes` through `backend.extraEnv` |
 | `PluginDiagnostics:IframeAllowlist__<n>` | empty | Plugin instance ids whose views are rendered in an iframe. Per instance, never per type, and never a grant of elevated sandbox flags |
 
 Manual repository sync is limited to ten calls per hour per user; manual discovery scans to five.
@@ -685,6 +685,66 @@ embedded inside a free-text value is not caught.
 - **Store reconciliation.** One replica stores missing artifacts in the
   background, not at boot, so readiness does not wait for downloads. An offline source is a normal condition of
   an old install.
+
+### The default pool process
+
+Each replica starts one `Reeve.PluginHost` child process and restarts it when it dies; see
+[the default pool process](../architecture/plugins.md#the-default-pool-process). A value outside its range, or a
+missing host file, stops the backend at start with a message that names the key. On Helm, set these through
+`backend.extraEnv` as `Plugins__Pools__Default__<Setting>`.
+
+The pool process receives only these environment variables of the backend: `PATH`, `HOME`, `USER`, `TMPDIR`, `TMP`,
+`TEMP`, `LANG`, `LC_ALL`, `TZ`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `XDG_CACHE_HOME` and `SystemRoot`, plus every variable
+whose name starts with `DOTNET_`. A setting supplied to the backend under a `DOTNET_`-prefixed name therefore reaches
+the pool process. A relative `HostPath` is resolved against the backend's working directory. The pool process shares the
+memory limit of the backend's container and cannot be bounded separately: every `DOTNET_GC*` setting reaches both
+processes, and a pooled plugin that leaks memory can end the container and with it the replica
+([sizing](requirements.md#sizing)). Every native plugin type shares that one process, and the process is the unit of
+isolation: the backend authenticates the pool, not the instance or the scope, so one pooled plugin can reach
+another's tokens, configuration, egress grant and leases, and set its OAuth refresh context
+([why](../architecture/plugins.md#the-pool-process-is-the-unit-of-isolation)).
+
+No health check reads the pool process: a replica whose pool does not start stays ready
+([what to alert on](observability.md#what-to-alert-on)).
+
+Each replica runs the egress proxy of the pool. It listens on `127.0.0.1` on a free port,
+and the pool process shares the backend's network namespace, so it reaches the proxy there. A failure to bind the
+proxy fails the start of the host. See [egress of a pooled plugin](../architecture/security/network-egress.md#egress-of-a-pooled-plugin).
+
+| Setting | Default | Effect |
+|---|---|---|
+| `Plugins:Pools:Default:HostPath` | unset; `Reeve.PluginHost.dll` beside the backend | The pool executable. The file must exist. The image ships it, so leave it unset unless the backend runs from a custom layout |
+| `Plugins:Pools:Default:StartTimeout` | `00:00:30` | How long a launched process may take to say hello before it is killed and counted as a failed start. 1 s to 5 min |
+| `Plugins:Pools:Default:RestartDelay` | `00:00:01` | The wait before the first restart. 100 ms up to `RestartDelayMax` |
+| `Plugins:Pools:Default:RestartDelayMax` | `00:00:30` | The ceiling the restart wait doubles up to after each consecutive failed start or early end. At most 5 min |
+| `Plugins:Pools:Default:StableAfter` | `00:01:00` | How long a pool must have been running before its end resets the restart wait to `RestartDelay`. At least `RestartDelayMax` |
+| `Plugins:Pools:Default:ShutdownTimeout` | `00:00:15` | At shutdown, both the deadline of the shutdown request and how long the backend then waits for the process to exit before it kills it. The pool ends its own work within 5 s of its session ending, and the session then drains for up to 5 s: a value of 10 s or less leaves no margin and can kill the pool in the middle of that teardown. 1 s to 60 s |
+| `Plugins:Pools:Default:HeartbeatSeconds` | `5` | The heartbeat interval of the session. The session ends after three silent intervals. 1 to 30 |
+
+**What a pooled plugin carries.** Every native plugin type runs in the pool. A pooled plugin has the baseline host
+services and the gated facades its grant holds, including object storage, the device state feeds, `IHostTlsTrust`
+whatever the grant and, when the grant holds `http.outbound`, the vended HTTP client, whose requests go through the
+backend's proxy ([egress of a pooled plugin](../architecture/security/network-egress.md#egress-of-a-pooled-plugin)). It
+also has `IOutputPluginLocator`, which the pool answers from its own instances, and `IPluginConnectionOwnership`, which
+needs no grant and whose lease the backend holds. The driver, output, notification, peer call, view, navigation,
+diagnostics, source removal, discovery, onboarding, HTTP endpoint, camera media origin, camera plane ingest, WebRTC
+source, adapter telemetry ingest, adapter data frame ingest, adapter observation, observation checkpoint and drain
+capabilities, its flows, and the workflow blocks, workflow triggers and alert subscribers of its manifest are carried. A
+native plugin needs a `reeve-plugin.json` with a `declared` section; the backend registers the type, its blocks, trigger
+types and alert subscribers from that section when it starts, whether or not the pool process is up.
+
+**Connection leases of pooled plugins.** A pooled plugin's connection lease is held by the backend and checked by the
+pool every 5 s and a check can wait its whole 5 s deadline, so the mutex must still be valid for at least 12 s after a
+renewal interval (the check interval, the check deadline and 2 s of margin). The host refuses to start, when
+`ClusterMutex:TimeToLive` minus the cluster `SafetyMargin` minus `ClusterMutex:RenewInterval` is below that, whether or
+not a plugin is installed, with `ClusterMutex leaves {seconds} s of validity after a renewal interval; pooled plugins
+check their connection leases every 5 s and need at least 12 s.` The defaults leave 17 s. A pool that does not
+acknowledge a lost lease within 2 s is killed and restarted, and every instance in it restarts. The backend logs at
+Warning `The pool did not acknowledge that a connection lease of the plugin instance <id> is lost; its replica is
+abandoned.` and at Error `Pool default replica <id> is abandoned: it did not acknowledge a lost connection lease`. The
+backend logs at Error `Pool default process <pid> did not exit within 00:00:05 after it was killed.` when a killed pool
+process has not exited after 5 s. The instances are restarted and the pool's leases are released after that anyway, the
+one case in which a release can come while the process could still run.
 
 ### Plugin configuration flows
 
@@ -1138,6 +1198,7 @@ on port 5433, Redis on 6380 and the test broker fixture on 1884. `deploy/demo.en
 | `docker-compose.multi.secret-providers.yml`, `docker-compose.multi.secret-providers-agent.yml` | The same two for every replica of the multi-replica overlay |
 | `docker-compose.test.yml` | Backing services for the integration tests |
 | `docker-compose.e2e.yml`, `docker-compose.roll.yml` | End-to-end and rolling-update test harnesses. They show working examples of a plain-HTTP registry (`host:port` in both `Repositories:AllowedHosts` and `Repositories:PlainHttpRegistries`); `docker-compose.roll.yml` also shows a `PrivateHost` entry under `Managed:Egress` |
+| `docker-compose.observation.yml` | The registry of the three-replica observation run on the project network, with `registry` and `registry:5000` in `Repositories:AllowedHosts` and `registry:5000` in `Repositories:PlainHttpRegistries` on the three replicas of the multi-replica overlay |
 
 The multi-replica overlay sets `Coordination__Clustered=true`, `Workloads__PluginRoll__FleetSize`
 (`WORKLOADS_PLUGINROLL_FLEETSIZE`, default 3) and observation replication on, and unwinds two forwarded hops. No
@@ -1293,7 +1354,7 @@ list item.
 
 | Key | Default | Effect |
 |---|---|---|
-| `resources.backend.limits.{cpu,memory}` | `1000m`, `1Gi` | Backend limits. Plugins load in-process, and an install or update adds its artefact on top of what is already resident, so leave headroom above steady-state use. |
+| `resources.backend.limits.{cpu,memory}` | `1000m`, `1Gi` | Backend limits, shared with the pool process. |
 | `resources.backend.requests.{cpu,memory}` | `250m`, `512Mi` | Backend requests. |
 | `resources.frontend.limits.{cpu,memory}` | `500m`, `256Mi` | Frontend limits. |
 | `resources.frontend.requests.{cpu,memory}` | `100m`, `128Mi` | Frontend requests. |

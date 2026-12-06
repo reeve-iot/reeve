@@ -12,7 +12,7 @@ namespace Reeve.Infrastructure.Tests.Plugins;
 public sealed class PluginRegistryVersionTests
 {
     private static PluginRegistry EmptyRegistry() =>
-        new(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        new(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
 
     private static WasmPluginFactoryProxy WasmProxy(string id) =>
         new(id, "/tmp/x.wasm",
@@ -113,24 +113,12 @@ public sealed class PluginRegistryVersionTests
     }
 
     [Fact]
-    public void A_same_version_reinstall_is_not_kept_when_its_factory_uses_a_different_load_context()
-    {
-        var bootContext = new AssemblyLoadContext("boot", isCollectible: true);
-        var bootContexts = new Dictionary<string, AssemblyLoadContext> { ["acme.sink"] = bootContext };
-
-        PluginRegistry.IsSameBootContext("acme.sink", typeof(NativeFactory).Assembly, bootContexts).Should().BeFalse();
-        PluginRegistry.IsSameBootContext("acme.sink", typeof(NativeFactory).Assembly,
-            new Dictionary<string, AssemblyLoadContext> { ["acme.sink"] = AssemblyLoadContext.Default }).Should().BeTrue();
-        bootContext.Unload();
-    }
-
-    [Fact]
     public void The_boot_constructor_takes_versions_from_the_load()
     {
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory> { ["acme.a"] = new NativeFactory("acme.a"), ["acme.b"] = new NativeFactory("acme.b") },
             new DiscoveryMatcherIndex([]),
-            versions: new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { ["ACME.A"] = "3.1.0" }, timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            versions: new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { ["ACME.A"] = "3.1.0" });
 
         registry.FindRegistered("acme.a")?.Version.Should().Be("3.1.0");
         registry.FindRegistered("acme.b")?.Version.Should().BeNull("no pin selected it");

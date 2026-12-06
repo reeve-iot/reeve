@@ -8,9 +8,12 @@ can install through the marketplace UI. The kit has three parts:
    reserves `--type` for `project | item | solution`.
 2. **A reload loop.** `reeve-plugindev watch` rebuilds on file change and drives the host's existing reload endpoint,
    so the development loop matches the production reload path.
-3. **Pre-flight validation.** The host runs it before it loads a candidate, and `reeve-plugindev validate` runs it
-   locally. It uses `MetadataLoadContext` and never executes plugin code, so it catches a missing factory, a manifest
-   mismatch or a version mismatch before the running instance is stopped.
+3. **Pre-flight validation.** `reeve-plugindev validate` runs it locally. Its pre-flight uses `MetadataLoadContext`,
+   and its default mode then loads the plugin in the tool's own process to compare the manifest's `declared` section
+   with the code; `--metadata-only` runs no plugin code. It catches a missing factory, a manifest mismatch, a version
+   mismatch or a stale declaration before the build is installed. The host's reload judges its target the same way
+   before it stops the running instance: a declaration that differs from the build, a manifest that is missing or a
+   floor above the host refuses the reload and the running instance keeps running.
 
 ## Prerequisites
 
@@ -51,9 +54,15 @@ whose `capabilities[]` is already populated.
 ```bash
 dotnet new reeve-plugin --kind=Input --name=MyWeatherInput --companyName=Acme
 cd MyWeatherInput
+dotnet tool restore
 dotnet build
 dotnet test tests/
 ```
+
+The generated project pins `Reeve.PluginDev` in `.config/dotnet-tools.json`, and every build runs
+`reeve-plugindev declare` on the copy of `reeve-plugin.json` in the build output. That copy gains the `declared`
+section the backend reads from your code; the manifest in the project is not written. A build without the restored
+tool fails and names `dotnet tool restore`.
 
 The project builds `Reeve.Plugins.MyWeatherInput.dll`. The smoke test under `tests/` uses the `PluginHarness`
 (from `Reeve.PluginAuthoring.TestKit`) to load your DLL in-process, in a load context of its own, and assert that
@@ -62,19 +71,21 @@ commands below run from the `MyWeatherInput` folder.
 
 ## Step 3 — Hot-reload against a running backend
 
-Install the dev tool, at the version of the SDK the plugin builds against (the `Reeve.PluginAbstractions` version in
-`MyWeatherInput.csproj`) or newer:
+The generated project pins the dev tool in `.config/dotnet-tools.json`, at a version no older than the SDK the plugin
+builds against, and the `dotnet tool restore` of Step 2 installed it. Run it through the project's tool manifest:
 
 ```bash
-dotnet tool install -g Reeve.PluginDev
+dotnet tool run reeve-plugindev --help
 ```
 
-To pin it per repository instead, see [the CLI reference](plugin-dev-cli.md#install).
+The commands below are written as `reeve-plugindev ...`; run each as `dotnet tool run reeve-plugindev ...` in the
+project. To install the tool globally instead, see [the CLI reference](plugin-dev-cli.md#install).
 
 `watch` rebuilds your project and asks the backend to reload the instance from the DLL the backend itself
-loaded, so the backend has to load your build output. Run it from source with its bundled plugin directory
-pointing there; a `Reeve.Plugins.*.dll` with no manifest beside it is loaded from that directory by naming
-convention (see [the plugin reference](../reference/plugins.md)):
+resolved, so the backend has to read your build output. Run it from source with its bundled plugin directory
+pointing there. The build writes `reeve-plugin.json` with its `declared` section beside the DLL, and the backend finds
+the plugin only through that manifest: a `Reeve.Plugins.*.dll` with no manifest beside it is not loaded (see
+[the plugin reference](../reference/plugins.md)):
 
 ```bash
 cd <reeve-checkout>
@@ -96,28 +107,52 @@ reeve-plugindev watch \
 
 On every `.cs` save the tool runs `dotnet build` and, on success, POSTs to
 `/api/plugins/instances/{id}/reload` — the same endpoint the admin UI's "Reload"
-button uses. The reload runs the pre-flight validator, drains any in-flight state
-(if your plugin implements `IPluginDrainable`), swaps the assembly, and replays
-state into the new instance.
+button uses. The reload first judges the target (the host's version floor, the manifest's
+selection and the pool's verification of the build against its declaration), drains
+any in-flight state (if your plugin implements `IPluginDrainable`), swaps the
+assembly, and replays state into the new instance. Drain state does not survive a
+pool restart.
 
-If pre-flight rejects the candidate (factory missing, type-id mismatch, capability
-not declared, min-version unmet) the backend returns HTTP 422 with a structured
-`PreflightValidationFailure { code, details[] }` body and the existing instance keeps
-running. The tool prints the failure verbatim.
+If the reload refuses the candidate (manifest missing, declaration that differs from
+the build, a build the pool cannot load, a floor above the host) the backend answers
+409 with the refusal's reason, the existing instance keeps running and its occurrence carries the refusal's code.
+The tool prints the answer verbatim.
 
 ## Step 4 — Validate locally without uploading
 
 ```bash
 reeve-plugindev validate \
-    --manifest ./reeve-plugin.json \
+    --manifest ./bin/Debug/net11.0/reeve-plugin.json \
     --dll ./bin/Debug/net11.0/Reeve.Plugins.MyWeatherInput.dll
 ```
 
-The validator runs the manifest through the parser the backend's install uses, then the same
-`MetadataLoadContext`-based pre-flight the host's reload runs, so "passes locally" implies that the install
-accepts the manifest and that the reload pre-flight passes. A source manifest's placeholder `sha256` (`REPLACED_BY_CI`) is replaced
-by the hash of `--dll` before the parse. A `Trigger` or `Block` plugin, which has no `IPluginFactory`, passes when
-it exports its registration.
+To learn how an install reads the manifest, validate the manifest `pack` wrote (the same `pack` Step 5 runs in CI),
+which names `builds` and carries the `declared` section. Pack unsigned into a scratch directory, then validate the
+manifest and the DLL of the build for your runtime (the project file is named after the plugin, the assembly is
+`Reeve.Plugins.<name>`):
+
+```bash
+reeve-plugindev pack --project ./MyWeatherInput.csproj --unsigned --out ./reeve-plugin-pack
+reeve-plugindev validate \
+    --manifest ./reeve-plugin-pack/reeve-plugin.json \
+    --dll ./reeve-plugin-pack/net11.0/Reeve.Plugins.MyWeatherInput.dll
+```
+
+The validator runs the manifest through the parser the backend's install uses, then the tool's
+`MetadataLoadContext`-based pre-flight, so "passes locally" for that manifest means that the install reads it and that
+the build matches it. The tool's reading of the section does not judge the parts as the install does: it passes a
+trigger type id or an alert subscriber name declared twice, and a block with a port that is both an input and an output
+or a shape the workflow library refuses, which the install refuses. A built manifest, one that names `builds` or whose
+`sha256` is not the placeholder `REPLACED_BY_CI`, without a `declared` section is refused as `declaration_missing`, as a
+host refuses it. A manifest that still carries the placeholder and no `builds` is a source manifest, wherever it lies,
+and that includes the copy the build writes beside the DLL, because `declare` leaves the placeholder as it is. For a
+source manifest `validate` checks the manifest against the code and passes without the section, and the tool says on
+standard error that the build or `pack` adds it: a pass for a source manifest does not imply that the release is
+accepted. A source manifest's placeholder `sha256` (`REPLACED_BY_CI`) is replaced by the hash of `--dll` before the
+parse. A `declared` section the install's reading of the manifest refuses is refused in both modes. By default the tool
+also loads the plugin in its own process, describes it and compares the result with the section (`declaration_mismatch`,
+`declaration_failed`); add `--metadata-only` to run no plugin code. A `Trigger` or `Block` plugin, which has no
+`IPluginFactory`, passes when it exports its registration.
 
 ## Step 5 — Publish to an OCI registry
 
@@ -156,8 +191,8 @@ workflow downloads a pinned `oras` release and checks it against its published S
 
 ## Trust model
 
-A **native** plugin is trusted in-process code. Its declared permissions are
-consent and an audit trail, not containment: an operator installing it is
+A **native** plugin is trusted code that shares a pool process with the other plugins of the pool. Its declared
+permissions are consent and an audit trail, not containment: an operator installing it is
 deciding to run your program on their server. A **WebAssembly** plugin runs in a
 real capability sandbox, which is the lane to prefer for community code. That
 lane is experimental: a release may change its ABI incompatibly or remove it.

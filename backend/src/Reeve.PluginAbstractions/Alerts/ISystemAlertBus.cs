@@ -1,6 +1,6 @@
 namespace Reeve.PluginAbstractions.Alerts;
 
-/// <summary>In-process event bus for system-level repair/alert events, called by the host whenever a repair
+/// <summary>Event bus of the backend for system-level repair/alert events, called by the host whenever a repair
 /// issue is raised or materially refreshed.</summary>
 public interface ISystemAlertBus
 {
@@ -10,7 +10,7 @@ public interface ISystemAlertBus
 }
 
 /// <summary>Observer interface for system-level repair/alert events. Implementations are discovered via DI or
-/// auto-discovered from plugin DLLs by the host loader.</summary>
+/// found in a plugin's assembly by the pool that loads it, and the host delivers each event to them.</summary>
 public interface ISystemAlertSubscriber
 {
     /// <summary>Called after a repair issue is raised or materially refreshed.</summary>

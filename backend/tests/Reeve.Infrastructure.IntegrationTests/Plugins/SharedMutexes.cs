@@ -34,12 +34,19 @@ internal sealed class SharedMutexes(string tableName) : IClusterMutexProvider, I
     private sealed class Held(ConcurrentDictionary<string, object> table, string key, object owner) : IClusterMutex
     {
         private readonly CancellationTokenSource lost = new();
+        private TimeSpan remaining = TimeSpan.FromSeconds(27);
 
         public string Key { get; } = key;
 
         public string Token => "shared";
 
         public CancellationToken Lost => lost.Token;
+
+        public TimeSpan RemainingValidity
+        {
+            get => lost.IsCancellationRequested ? TimeSpan.Zero : remaining;
+            set => remaining = value;
+        }
 
         public Task<bool> IsValidAsync(CancellationToken cancellationToken = default) => Task.FromResult(!lost.IsCancellationRequested);
 

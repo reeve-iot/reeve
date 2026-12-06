@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "factory": {
+    "displayName": "Observer Fixture",
+    "description": "Ingests sensorReading frames, observes them on every other replica, and checkpoints the result.",
+    "category": "Input",
+    "configurationSchema": [],
+    "discoveryMatchers": [],
+    "requestedPermissions": [
+      "workloads.deploy",
+      "workloads.command",
+      "http.endpoints"
+    ],
+    "requestedDeviceTypes": [],
+    "requestedHosts": [],
+    "supportsConfigFlow": false
+  },
+  "parts": {
+    "blocks": [],
+    "triggers": [],
+    "alertSubscribers": []
+  }
+}

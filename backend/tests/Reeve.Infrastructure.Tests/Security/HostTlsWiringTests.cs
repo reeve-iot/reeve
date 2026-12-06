@@ -109,7 +109,7 @@ public sealed class HostTlsWiringTests
 
     private static IReadOnlyDictionary<Type, object> PluginBag(IHostTlsTrust trust) => PluginWiring(trust).Wire(
         [PluginPermissions.HttpOutbound], PluginDeviceTypeScope.AllTypes, PluginEgressScope.FromGrant(PluginHostScope.FromTokens(["localhost"])),
-        new PluginHostServicesContext(PluginHostServicesFlow.SteadyState, Guid.NewGuid(), RepositoryId: Guid.NewGuid(), PluginTypeId: "p.type",
+        new PluginHostServicesContext(PluginHostServicesFlow.SteadyState, Guid.NewGuid(), true, RepositoryId: Guid.NewGuid(), PluginTypeId: "p.type",
             Requested: PluginManifestPermissions.Empty, SystemUserId: Guid.NewGuid(), Logger: NullLogger.Instance));
 
     [Fact]
@@ -155,7 +155,7 @@ public sealed class HostTlsWiringTests
         var trust = HostTlsTrust.None;
         var bag = PluginWiring(trust).Wire(
             [], PluginDeviceTypeScope.AllTypes, PluginEgressScope.DenyAll,
-            new PluginHostServicesContext(PluginHostServicesFlow.SteadyState, Guid.NewGuid(), RepositoryId: Guid.NewGuid(), PluginTypeId: "p.type",
+            new PluginHostServicesContext(PluginHostServicesFlow.SteadyState, Guid.NewGuid(), true, RepositoryId: Guid.NewGuid(), PluginTypeId: "p.type",
                 Requested: PluginManifestPermissions.Empty, SystemUserId: Guid.NewGuid(), Logger: NullLogger.Instance));
 
         bag.Should().ContainKey(typeof(IHostTlsTrust)).WhoseValue.Should().BeSameAs(trust);

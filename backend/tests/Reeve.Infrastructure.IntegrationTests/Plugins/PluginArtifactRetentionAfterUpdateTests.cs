@@ -133,6 +133,8 @@ public sealed class PluginArtifactRetentionAfterUpdateTests
 
                 public CancellationToken Lost => lost ? new CancellationToken(true) : CancellationToken.None;
 
+                public TimeSpan RemainingValidity { get; set; } = lost ? TimeSpan.Zero : TimeSpan.FromSeconds(27);
+
                 public Task<bool> IsValidAsync(CancellationToken cancellationToken = default) => Task.FromResult(true);
 
                 public ValueTask DisposeAsync() => ValueTask.CompletedTask;

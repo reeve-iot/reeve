@@ -16,7 +16,7 @@ if ! "${FETCH}" "${NOTIFICATIONS_PLUGIN_REPO:-reeve-iot/reeve-common-plugins/not
   mkdir -p "${SCRIPT_DIR}/notifications-source"
   echo
   echo "=================================================================="
-  echo "WARNING: could not fetch the notifications plugin ${NOTIFICATIONS_VERSION}."
+  echo "WARNING: could not fetch or declare the notifications plugin ${NOTIFICATIONS_VERSION}."
   echo
   echo "Check that the repository is public or set REEVE_REGISTRY_TOKEN."
   echo

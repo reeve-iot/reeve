@@ -274,7 +274,7 @@ public sealed class ChannelLabelSurvivalTests
 
     private static DeviceService CreateDeviceService(ReeveDbContext db, TestClock clock)
     {
-        var registry = new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        var registry = new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
         var manager = new PluginInstanceManager(
             registry,
             Microsoft.Extensions.Options.Options.Create(new PluginsOptions()),
@@ -289,11 +289,10 @@ public sealed class ChannelLabelSurvivalTests
             Substitute.For<ISystemClock>(),
             NullLogger<PluginInstanceManager>.Instance,
             TestDomainMetrics.Create(),
-            Substitute.For<Reeve.Application.Plugins.Validation.IPluginPreflightValidator>(),
             new NoOpCompatibilityEnforcer(),
             instanceRows: new TablePluginInstanceRowStore(Substitute.For<IServiceScopeFactory>()),
             TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), generationGuard: PermissivePluginGenerationGuard.Instance, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(registry),
-            hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current);
+            assemblyPaths: new InstalledAssemblyPaths(Microsoft.Extensions.Options.Options.Create(new PluginsOptions()), Substitute.For<IServiceScopeFactory>(), Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance), pooledTypes: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(), assemblyHashes: new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance));
 
 
         var deviceAuthz = new AuthorizationService(db, HomeConfigs.Over(db), clock);
@@ -315,7 +314,7 @@ public sealed class ChannelLabelSurvivalTests
     private static PluginManagementService CreatePluginManagementService(
         ReeveDbContext db, TestClock clock, IPluginInstanceManager pluginInstanceManager)
     {
-        var registry = new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        var registry = new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
         var settingsStore = Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(
             db, TestDbContextFactory.DataProtectionProvider, NullLogger<IntegrationSettingsStore>.Instance);
         return new PluginManagementService(
@@ -342,7 +341,8 @@ public sealed class ChannelLabelSurvivalTests
             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
             distributedLockProvider: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),
             pluginHealthView: TestPluginHealth.Local(pluginInstanceManager),
-            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
+            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
+            flows: TestPluginFlows.InProcess(pluginInstanceManager));
     }
 
     private static ServiceProvider CreateProvider(ReeveDbContext dbContext, TestClock clock, IDeviceRealtimeNotifier notifier)

@@ -28,7 +28,7 @@ public sealed class CameraWebRtcSessionOpener(
         string deviceSourceId,
         CancellationToken cancellationToken)
     {
-        if (pluginInstanceManager.GetPlugin(pluginInstanceId) is not ICameraWebRtcSource source)
+        if (PluginCapabilities.Of<ICameraWebRtcSource>(pluginInstanceManager.GetPlugin(pluginInstanceId)) is not { } source)
         {
             return false;
         }
@@ -57,7 +57,7 @@ public sealed class CameraWebRtcSessionOpener(
         ICameraSignalSink sink,
         CancellationToken cancellationToken)
     {
-        if (pluginInstanceManager.GetPlugin(pluginInstanceId) is not ICameraWebRtcSource source)
+        if (PluginCapabilities.Of<ICameraWebRtcSource>(pluginInstanceManager.GetPlugin(pluginInstanceId)) is not { } source)
         {
             return CameraWebRtcOpening.NotSupported;
         }

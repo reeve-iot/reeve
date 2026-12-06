@@ -6,7 +6,6 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Bootstrap;
-using Reeve.Application.Plugins.Validation;
 using Reeve.Application.Telemetry;
 using Reeve.Application.Versioning;
 using Reeve.Domain.Entities;
@@ -30,7 +29,6 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
     protected ICompatibilityEnforcer _enforcer = new FixedEnforcer(CompatibilityDecision.Allowed);
     protected int? _failingDbScope;
     protected PluginRuntimeRecords _records = null!;
-    protected readonly IPluginPreflightValidator _preflight = Substitute.For<IPluginPreflightValidator>();
     protected readonly Reeve.Application.Auditing.IAuditWriter _audit = Substitute.For<Reeve.Application.Auditing.IAuditWriter>();
     protected IPluginReloadGuard? _reloadGuard;
     protected readonly Reeve.Infrastructure.Cluster.ReplicaEligibility _eligibility = new();
@@ -71,21 +69,15 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
         new TablePluginInstanceRowStore(scopeFactory);
 
 
-    protected void Install(string version, string fixture)
+    protected void Install(string version, string fixture, string? pluginTypeId = null, string? describedAs = null)
     {
         var installDir = Path.Combine(_root, "repo", version);
         Directory.CreateDirectory(installDir);
         foreach (var dll in Directory.GetFiles(FixtureOut(fixture.Split('/')[0]), "*.dll"))
             File.Copy(dll, Path.Combine(installDir, Path.GetFileName(dll)), overwrite: true);
-        File.WriteAllText(Path.Combine(installDir, InstalledPluginManifest.FileName), $$"""
-            {
-              "pluginTypeId": "{{TypeId}}",
-              "version": "{{version}}",
-              "displayName": "Fixture",
-              "dllAssetName": "{{Path.GetFileName(FixtureDll(fixture))}}",
-              "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
-            }
-            """);
+        DeclaredManifests.Write(
+            installDir, Path.Combine(installDir, Path.GetFileName(FixtureDll(fixture))), pluginTypeId ?? TypeId, version,
+            describedAs: describedAs);
     }
 
     private protected InfrastructureDeviceStateFeed StateFeed { get; private set; } = null!;
@@ -94,7 +86,9 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
 
     protected PluginInstanceManager NewManager(
         IPluginFactory? registryFactory = null, string? registeredAt = Registered, IReadOnlySet<string>? instanceless = null,
-        ILogger<PluginInstanceManager>? logger = null, DomainMetrics? metrics = null)
+        ILogger<PluginInstanceManager>? logger = null, DomainMetrics? metrics = null,
+        Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes? pooledTypes = null, string? registryTypeId = null,
+        Reeve.Infrastructure.Plugins.Pools.Pooled.IPluginAssemblyHashes? assemblyHashes = null)
     {
         var services = new ServiceCollection();
         var ingestCacheClock = Substitute.For<ISystemClock>();
@@ -104,12 +98,12 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
         var versions = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         if (registryFactory is not null)
         {
-            factories[TypeId] = registryFactory;
-            versions[TypeId] = registeredAt;
+            factories[registryTypeId ?? TypeId] = registryFactory;
+            versions[registryTypeId ?? TypeId] = registeredAt;
         }
 
-        var registry = new PluginRegistry(factories, new DiscoveryMatcherIndex([]), ManagerTimeProvider,
-            new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>(), instancelessPluginTypeIds: instanceless,
+        var registry = new PluginRegistry(factories, new DiscoveryMatcherIndex([]),
+            instancelessPluginTypeIds: instanceless,
             versions: versions);
         Registry = registry;
         var identity = Substitute.For<IReplicaIdentity>();
@@ -122,6 +116,7 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
         StateFeed = new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance);
         TypedStateFeed = new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance);
         OwnershipIndex = new PluginDeviceOwnershipIndex();
+        var failingScopes = new FailingScopeFactory(scopeFactory, _failingDbScope);
         return new PluginInstanceManager(
             registry,
             Options.Create(new PluginsOptions { PluginsDirectory = _root }),
@@ -129,21 +124,22 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
             TypedStateFeed,
             new InfrastructureDeviceEventFeed(NullLogger<InfrastructureDeviceEventFeed>.Instance),
             OwnershipIndex,
-            new FailingScopeFactory(scopeFactory, _failingDbScope),
+            failingScopes,
             NullLoggerFactory.Instance,
             _hostServices,
             Substitute.For<IPluginSystemUserResolver>(),
             clock,
             logger ?? NullLogger<PluginInstanceManager>.Instance,
             metrics ?? CreateMetrics(),
-            _preflight,
             _enforcer,
             reloadGuard: _reloadGuard,
             runtimeRecords: _records,
             lifetime: _lifetime,
             instanceRows: CreateInstanceRowStore(scopeFactory),
-            timeProvider: ManagerTimeProvider, hostRuntime: ManagerRuntimeVersion, eligibility: _eligibility,
-            generationGuard: CreateGenerationGuard());
+            timeProvider: ManagerTimeProvider, assemblyPaths: new InstalledAssemblyPaths(Options.Create(new PluginsOptions { PluginsDirectory = _root }), failingScopes, ManagerRuntimeVersion, NullLogger<InstalledAssemblyPaths>.Instance), eligibility: _eligibility,
+            generationGuard: CreateGenerationGuard(),
+            pooledTypes: pooledTypes ?? new RefusingPooledTypes(),
+            assemblyHashes: assemblyHashes ?? new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance));
     }
 
     protected virtual Reeve.Infrastructure.Plugins.Cluster.IPluginGenerationGuard CreateGenerationGuard() => PermissivePluginGenerationGuard.Instance;
@@ -263,5 +259,26 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
         public void StopApplication() => Stop();
 
         public void Stop() => _stopping.Cancel();
+    }
+}
+
+internal sealed class RefusingPooledTypes : Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes
+{
+    public Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection FactoryAt(string pluginTypeId, string assemblyPath) =>
+        new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Refused(
+            "test_no_pooled_types", $"The rig of this test holds no pooled types; '{pluginTypeId}' cannot start from '{Path.GetFileName(assemblyPath)}'.",
+            RepeatsOnBoot: true);
+}
+
+internal sealed class ScriptedPooledTypes(
+    Func<string, string, Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection> factoryAt)
+    : Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes
+{
+    public List<(string PluginTypeId, string AssemblyPath)> Asked { get; } = [];
+
+    public Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection FactoryAt(string pluginTypeId, string assemblyPath)
+    {
+        Asked.Add((pluginTypeId, assemblyPath));
+        return factoryAt(pluginTypeId, assemblyPath);
     }
 }

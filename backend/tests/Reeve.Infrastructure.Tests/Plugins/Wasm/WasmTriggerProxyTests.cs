@@ -22,7 +22,8 @@ public sealed class WasmTriggerProxyTests
     private static WasmPluginDescriptor TriggerDescriptor() =>
         WasmDescriptorJson.Parse("{\"schemaVersion\":\"1.0.0\",\"kind\":\"trigger\",\"displayName\":\"T\"}");
 
-    private static IServiceScopeFactory BuildScopeFactory(IPluginHostServices host, bool registerDatabase = true)
+    private static IServiceScopeFactory BuildScopeFactory(
+        IPluginHostServices host, bool registerDatabase = true, Action<PluginHostServicesContext>? onContext = null)
     {
         var sc = new ServiceCollection();
         sc.AddLogging();
@@ -35,7 +36,11 @@ public sealed class WasmTriggerProxyTests
 
         var hostFactory = Substitute.For<IPluginHostServicesFactory>();
         hostFactory.CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>())
-            .Returns(_ => Task.FromResult(host));
+            .Returns(call =>
+            {
+                onContext?.Invoke(call.Arg<PluginHostServicesContext>());
+                return Task.FromResult(host);
+            });
         var resolver = Substitute.For<IPluginSystemUserResolver>();
         resolver.GetSystemUserIdAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(Guid.NewGuid()));
 
@@ -140,6 +145,28 @@ public sealed class WasmTriggerProxyTests
         captured.Should().NotBeNull();
         captured!.HostServices.Should().BeSameAs(grantScopedHost,
             "a WASM trigger must run under the grant-scoped facade (so granted host imports work), not DenyAllHostServices");
+    }
+
+    [Fact]
+    public async Task The_host_services_of_a_trigger_say_its_id_is_no_plugin_instance()
+    {
+        var runtime = Substitute.For<IWasmRuntime>();
+        var module = Substitute.For<IWasmModule>();
+        runtime.CallAsync(module, "describe", Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns("{}");
+        runtime.LoadModule(Arg.Any<string>(), Arg.Any<WasmModuleOptions>()).Returns(module);
+        PluginHostServicesContext? captured = null;
+        var triggerId = Guid.NewGuid();
+        var config = new Dictionary<string, string> { [Reeve.Infrastructure.Automations.TriggerSyncRunner.ReservedTriggerIdKey] = triggerId.ToString() };
+
+        await using var proxy = new WasmTriggerProxy(
+            runtime, "/x/plugin.wasm", TriggerDescriptor(), config, "acme.trigger", PluginManifestPermissions.Empty,
+            BuildScopeFactory(Substitute.For<IPluginHostServices>(), onContext: context => captured = context), NullLogger.Instance);
+        await proxy.StartAsync(new TriggerContext(Guid.NewGuid(), (_, _, _) => Task.CompletedTask), CancellationToken.None);
+
+        captured.Should().NotBeNull();
+        captured!.InstanceId.Should().Be(triggerId);
+        captured.PluginTypeId.Should().Be("acme.trigger");
+        captured.PluginInstanceId.Should().BeNull("a trigger id is no row of plugin_instances");
     }
 
     [Fact]

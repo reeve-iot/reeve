@@ -48,12 +48,13 @@ public sealed class PluginRepositoryServiceIndexDigestTests : IDisposable
     private readonly Guid repoId = Guid.NewGuid();
     private readonly Guid indexId = Guid.NewGuid();
 
-    private const string ValidManifest = """
+    private static readonly string ValidManifest = $$"""
     {
       "pluginTypeId": "matter",
       "version": "1.0.0",
       "displayName": "Matter",
       "dllAssetName": "Matter.dll",
+      "declared": {{PluginFixtureEntry.DeclaredSection}},
       "sha256": "abc123def456abc123def456abc123def456abc123def456abc123def456abc1"
     }
     """;
@@ -345,12 +346,7 @@ public sealed class PluginRepositoryServiceIndexDigestTests : IDisposable
             hostPolicy,
             Substitute.For<IWasmHotInstaller>(),
             Substitute.For<INativePluginTypeRegistrar>(),
-            new PluginLoader(
-                Microsoft.Extensions.Logging.Abstractions.NullLogger<PluginLoader>.Instance,
-                Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
-                Microsoft.Extensions.Options.Options.Create(new PluginsOptions()),
-                Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Plugins.OAuth.PluginOAuthOptions()), TestTypeRegistry.Create(),
-                hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>())),
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator>(),
             Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>(),

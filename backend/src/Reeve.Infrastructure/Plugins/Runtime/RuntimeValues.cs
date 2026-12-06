@@ -62,6 +62,9 @@ public abstract record CallResult
     public sealed record Failed(string Reason, string? Version) : CallResult
     {
         public bool RepeatsOnBoot { get; init; }
+
+        public static Failed Refusal(string reason, string? version, bool repeatsOnBoot) =>
+            new(reason, repeatsOnBoot ? version : null) { RepeatsOnBoot = repeatsOnBoot };
     }
 
     public sealed record Refused(RefusalKind Kind) : CallResult;

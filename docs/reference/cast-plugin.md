@@ -9,7 +9,7 @@ canonical commands back over the same socket.
 
 ## Discovery
 
-mDNS is browsed in-process for the Cast service type. Each resolved record supplies a stable device
+mDNS is browsed for the Cast service type. Each resolved record supplies a stable device
 identifier from its TXT record — the source id — and a friendly name, both falling back to the mDNS
 display name when absent. The port defaults to 8009 when the service record advertises zero.
 

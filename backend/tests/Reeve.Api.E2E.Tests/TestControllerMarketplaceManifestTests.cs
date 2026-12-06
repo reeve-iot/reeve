@@ -1,6 +1,8 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Reeve.Infrastructure.Plugins.Workloads;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
+using Reeve.PluginHost.Protocol.Plugins.Declarations;
 using Reeve.Workloads.Manifest;
 
 namespace Reeve.Api.E2E.Tests;
@@ -66,6 +68,13 @@ public class TestControllerMarketplaceManifestTests
         }
         """;
 
+    private static string WithoutDeclaration(string manifest)
+    {
+        var node = JsonNode.Parse(manifest)!.AsObject();
+        Assert.True(node.Remove(PluginDeclarationSchema.Member));
+        return node.ToJsonString();
+    }
+
     private static string BuildSeedManifest(JsonElement? deployment) =>
         TestController.BuildMarketplaceManifest(
             pluginTypeId: PluginTypeId,
@@ -97,16 +106,47 @@ public class TestControllerMarketplaceManifestTests
     }
 
     [Fact]
-    public void NoDeploymentArgument_ProducesTheByteIdenticalPreChangeManifest()
+    public void TheManifestDeclaresOneFactoryNamedAfterTheRequestAndNoParts()
+    {
+        using var emitted = JsonDocument.Parse(BuildSeedManifest(deployment: null));
+
+        var reading = PluginDeclarations.Read(emitted.RootElement.GetProperty(PluginDeclarationSchema.Member));
+
+        Assert.Null(reading.Problem);
+        var factory = Assert.IsType<Reeve.PluginHost.Protocol.Plugins.PluginFactoryDescriptor>(reading.Declaration!.Factory);
+        Assert.Equal(DisplayName, factory.DisplayName);
+        Assert.Equal(Description, factory.Description);
+        Assert.Empty(factory.ConfigurationSchema);
+        Assert.Empty(factory.RequestedPermissions);
+        Assert.Empty(factory.RequestedDeviceTypes);
+        Assert.Empty(factory.RequestedHosts);
+        Assert.Empty(reading.Declaration.Parts.Blocks);
+        Assert.Empty(reading.Declaration.Parts.Triggers);
+        Assert.Empty(reading.Declaration.Parts.AlertSubscribers);
+    }
+
+    [Fact]
+    public void TheGateAdmitsTheEmittedManifest()
+    {
+        var manifest = Reeve.Infrastructure.Plugins.PluginRepositoryService.ParseManifest(BuildSeedManifest(deployment: null));
+
+        Reeve.Infrastructure.Plugins.PluginRepositoryService.RefuseDeclarationProblem(manifest);
+
+        Assert.NotNull(manifest.Declared);
+        Assert.Null(manifest.DeclaredProblem);
+    }
+
+    [Fact]
+    public void NoDeploymentArgument_EmitsTheSameFieldsOutsideTheDeclaredSection()
     {
         var manifest = BuildSeedManifest(deployment: null);
 
-        Assert.Equal(PinnedNoDeploymentManifest, manifest);
+        Assert.Equal(PinnedNoDeploymentManifest, WithoutDeclaration(manifest));
         Assert.DoesNotContain("deployment", manifest, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void JsonBodyOmittingDeployment_ProducesTheByteIdenticalPreChangeManifest()
+    public void JsonBodyOmittingDeployment_EmitsTheSameFieldsOutsideTheDeclaredSection()
     {
         var manifest = SeedFromJsonBody(
             """
@@ -114,11 +154,11 @@ public class TestControllerMarketplaceManifestTests
               "displayName": "Acme Widget", "description": "Acme Widget description" }
             """);
 
-        Assert.Equal(PinnedNoDeploymentManifest, manifest);
+        Assert.Equal(PinnedNoDeploymentManifest, WithoutDeclaration(manifest));
     }
 
     [Fact]
-    public void JsonBodyWithExplicitNullDeployment_ProducesTheByteIdenticalPreChangeManifest()
+    public void JsonBodyWithExplicitNullDeployment_EmitsTheSameFieldsOutsideTheDeclaredSection()
     {
         var manifest = SeedFromJsonBody(
             """
@@ -127,17 +167,17 @@ public class TestControllerMarketplaceManifestTests
               "deployment": null }
             """);
 
-        Assert.Equal(PinnedNoDeploymentManifest, manifest);
+        Assert.Equal(PinnedNoDeploymentManifest, WithoutDeclaration(manifest));
     }
 
     [Fact]
-    public void ExplicitJsonNullElement_ProducesTheByteIdenticalPreChangeManifest()
+    public void ExplicitJsonNullElement_EmitsTheSameFieldsOutsideTheDeclaredSection()
     {
         using var doc = JsonDocument.Parse("null");
 
         var manifest = BuildSeedManifest(doc.RootElement);
 
-        Assert.Equal(PinnedNoDeploymentManifest, manifest);
+        Assert.Equal(PinnedNoDeploymentManifest, WithoutDeclaration(manifest));
     }
 
     [Fact]

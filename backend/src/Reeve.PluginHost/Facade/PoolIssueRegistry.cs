@@ -1,0 +1,57 @@
+using Reeve.PluginAbstractions.Repairs;
+using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+
+namespace Reeve.PluginHost.Facade;
+
+internal sealed class PoolIssueRegistry(Guid instanceId, HostCalls calls) : IPluginIssueRegistry
+{
+    public Task RaiseIssueAsync(
+        string code,
+        IssueSeverity severity,
+        string message,
+        string? fixHint = null,
+        string? repairFlowId = null,
+        IReadOnlyDictionary<string, object?>? metadata = null,
+        CancellationToken cancellationToken = default) =>
+        RaiseAsync(
+            () => new RaiseIssueRequest(instanceId, code, severity, message, fixHint, repairFlowId, PluginValues.ToElements(metadata), null, null),
+            cancellationToken);
+
+    public Task RaiseIssueAsync(IssueReport report, CancellationToken cancellationToken) =>
+        RaiseAsync(
+            () => new RaiseIssueRequest(
+                instanceId,
+                report.Code,
+                report.Severity,
+                report.Message,
+                report.FixHint,
+                report.RepairFlowId,
+                PluginValues.ToElements(report.Metadata),
+                report.Subject,
+                report.DocsUrl),
+            cancellationToken);
+
+    public Task ClearIssueAsync(string code, CancellationToken cancellationToken = default) =>
+        ClearAsync(code, null, cancellationToken);
+
+    public Task ClearIssueAsync(string code, string? subject, CancellationToken cancellationToken) =>
+        ClearAsync(code, subject, cancellationToken);
+
+    private Task RaiseAsync(Func<RaiseIssueRequest> build, CancellationToken cancellationToken) =>
+        calls.OrderedAsync(
+            BaselineTargets.RaiseIssue,
+            build,
+            PoolPluginJson.Default.RaiseIssueRequest,
+            PoolProtocolJson.Default.PoolEmpty,
+            cancellationToken);
+
+    private Task ClearAsync(string code, string? subject, CancellationToken cancellationToken) =>
+        calls.OrderedAsync(
+            BaselineTargets.ClearIssue,
+            new ClearIssueRequest(instanceId, code, subject),
+            PoolPluginJson.Default.ClearIssueRequest,
+            PoolProtocolJson.Default.PoolEmpty,
+            cancellationToken);
+}

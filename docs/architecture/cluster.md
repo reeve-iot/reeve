@@ -117,7 +117,7 @@ list is advisory, because a kind can show on two replicas for a moment while it 
 
 Singleton work placed this way includes the repository syncs, the trigger host, the OAuth token refresh, the Matter bridge
 link, the workflow journal reconcile, the helper time tick, the baby monitor evaluator, the workload presence, orphan and
-observation sweeps, the system-plugin bootstrap and the demo content runs.
+observation sweeps and the demo content runs.
 
 ### Each single-runner job is a unit kind of its own
 
@@ -272,7 +272,7 @@ administrator's identity link read it through `IOidcSettingsReader`.
 A client secret that cannot be decrypted is `null` in the record until the next write to the OIDC settings or a restart.
 Restoring the data-protection key ring alone does not bring it back on a serving replica.
 
-**Trusted signing keys.** They are not part of a generation. Every verification and the plugin loader's revoked-key rule
+**Trusted signing keys.** They are not part of a generation. Every verification and an instance start's revoked-key rule
 read `integration.trusted_signing_keys` on every call, so a trust or revoke reaches every replica on its next read, and a
 replica that has not started serving can still verify an artifact it restores at boot. When the deployment declares
 `Managed:TrustedKeys`, the list is answered from the validated configuration snapshot instead and writes to it are refused.
@@ -381,6 +381,15 @@ by the plugin through `IPluginConnectionOwnership`, and the host carries it:
    instance of that type and holds a valid lease on the key. The call is marked as forwarded, so a call that reaches the
    facility again on that flow is refused. Otherwise it answers `not-holder`. A plugin failure answers
    `failed:<reason code>` with no message text.
+
+A plugin that runs in a pool reaches step 1 through its pool. A pooled copy that itself owns the resource runs the
+call in its own pool, without a round trip, and the plugin's exception comes back unchanged. Otherwise the pool sends
+the call to its backend as `host.holder.command`, `host.holder.typed-command` or `host.holder.resync` with a 45 s
+deadline and no lane, and from there the call goes through the steps above. On the holder, a pooled instance runs
+the call in its pool with the forwarded mark in the request, so a holder call made inside it is refused in the pool
+without a host call and answers `forwarded-again`. A deadline that passes in the pool is an unconfirmed call. The
+backend of a pooled instance holds the lease for it, and releases it only when its pool cannot be acting on it
+([the pooled lease](plugins.md#a-pooled-plugin-holds-its-connection-lease-through-the-backend)).
 
 A call that did not run (no holder, a failed lookup, not taken, `not-holder`, `unreadable`) throws
 `PluginHolderUnavailableException`. An unanswered call, an answer this build cannot read or a relay failure throws
@@ -548,6 +557,7 @@ Changing them is a full-stop release
 | `PlacementInterval`, `StopBudget`, `FencedTransactionTimeout` | 2 s, 5 s, 5 s | With `LeaseTtl`, a unit's failover after a crash: 41 s |
 | `RenewInterval`, `RenewTimeout` | 3 s, 3 s | Lease renewal |
 | `ClusterMutex:TimeToLive`, `ClusterMutex:RenewInterval` | 30 s, 10 s | A crashed or draining holder's key; three renewals per time to live ride out a missed one |
+| Pooled connection lease: check, loss notice, exit wait, holder call | 5 s, 2 s, 5 s, 45 s | The pool asks the backend every 5 s whether its leases hold; a pool that does not acknowledge a loss notice within 2 s is killed; the backend waits at most 5 s for a killed pool process to exit before it releases anything for it; a holder call from a pool waits at most 45 s ([constraint](constraints.md#the-tenure-contract)) |
 | `Cluster:ReconcileTimeout` | 15 s | One reconciler attempt, a full load included |
 | `ApplyStallLimit`, `AckTimeout` (derived) | 30 s, 51 s | Fence after a stall (45 s with `ReconcileTimeout`); the longest a write waits |
 | `Cluster:ActionTimeBudget` | 55 s | The longest a writing handler is declared to take |

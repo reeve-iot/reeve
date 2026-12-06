@@ -98,7 +98,7 @@ const viewsPluginInstance: PluginInstanceResponse = buildPluginInstance({
   views: [{ viewId: 'status', label: 'Status' }],
 })
 
-const systemPluginType: PluginTypeResponse = {
+const secondPluginType: PluginTypeResponse = {
   pluginTypeId: 'discovery-host',
   displayName: 'Discovery Host',
   description: 'First-party device discovery service',
@@ -109,7 +109,7 @@ const systemPluginType: PluginTypeResponse = {
   configurationSchema: [],
 }
 
-const systemPluginInstance: PluginInstanceResponse = buildPluginInstance({
+const secondPluginInstance: PluginInstanceResponse = buildPluginInstance({
   id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
   pluginTypeId: 'discovery-host',
   pluginDisplayName: 'Discovery Host Integration',
@@ -120,7 +120,6 @@ const systemPluginInstance: PluginInstanceResponse = buildPluginInstance({
   healthMessage: null,
   createdAtUtc: '2026-02-01T00:00:00Z',
   config: {},
-  isSystem: true,
 })
 
 async function clickInstanceMenuItem(itemName: RegExp, instanceName = 'My Zigbee Bridge') {
@@ -222,34 +221,6 @@ describe('PluginsPage', () => {
     expect(screen.getAllByText('Enabled').length).toBeGreaterThan(0)
   })
 
-  it('badges a SYSTEM plugin AND keeps its disable toggle present and functional', async () => {
-    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([systemPluginType])
-    vi.spyOn(apiClient.plugins, 'getInstances').mockResolvedValue([systemPluginInstance])
-    const setEnabled = vi
-      .spyOn(apiClient.plugins, 'setEnabled')
-      .mockResolvedValue({ ...systemPluginInstance, isEnabled: false })
-
-    await renderApp({ path: '/app/admin/plugins' })
-
-    await screen.findByText('Discovery Host')
-    const group = screen.getByRole('group', { name: /Plugin instance Discovery Host/i })
-
-    expect(within(group).getByTestId('system-plugin-badge')).toBeInTheDocument()
-
-    const toggle = within(group).getByRole('switch', { name: /enabled|disabled/i })
-    expect(toggle).toBeEnabled()
-    expect(toggle).toBeChecked()
-
-    await userEvent.click(toggle)
-    const confirm = await within(group).findByTestId('plugin-disable-confirm')
-    expect(confirm).toHaveTextContent(/Disable Discovery Host\?/)
-    expect(setEnabled).not.toHaveBeenCalled()
-    await userEvent.click(within(confirm).getByRole('button', { name: 'Disable' }))
-    await waitFor(() =>
-      expect(setEnabled).toHaveBeenCalledWith(systemPluginInstance.id, { isEnabled: false }),
-    )
-  })
-
   it('leaves an instance enabled when its disable confirmation is cancelled', async () => {
     vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([pluginTypeFixture])
     vi.spyOn(apiClient.plugins, 'getInstances').mockResolvedValue([pluginInstanceFixture])
@@ -270,8 +241,8 @@ describe('PluginsPage', () => {
 
   it('keeps one instance\'s disable confirmation open while another instance is enabled', async () => {
     const disabledBridge = { ...pluginInstanceFixture, isEnabled: false }
-    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([pluginTypeFixture, systemPluginType])
-    vi.spyOn(apiClient.plugins, 'getInstances').mockResolvedValue([disabledBridge, systemPluginInstance])
+    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([pluginTypeFixture, secondPluginType])
+    vi.spyOn(apiClient.plugins, 'getInstances').mockResolvedValue([disabledBridge, secondPluginInstance])
     const setEnabled = vi
       .spyOn(apiClient.plugins, 'setEnabled')
       .mockResolvedValue({ ...disabledBridge, isEnabled: true })
@@ -287,18 +258,6 @@ describe('PluginsPage', () => {
 
     await waitFor(() => expect(setEnabled).toHaveBeenCalledWith(disabledBridge.id, { isEnabled: true }))
     expect(within(host).getByTestId('plugin-disable-confirm')).toBeInTheDocument()
-  })
-
-  it('does NOT badge a non-system plugin as System', async () => {
-    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([pluginTypeFixture])
-    vi.spyOn(apiClient.plugins, 'getInstances').mockResolvedValue([pluginInstanceFixture])
-
-    await renderApp({ path: '/app/admin/plugins' })
-
-    await screen.findByText('My Zigbee Bridge')
-    expect(screen.queryByTestId('system-plugin-badge')).toBeNull()
-    const group = screen.getByRole('group', { name: /Plugin instance My Zigbee Bridge/i })
-    expect(within(group).getByRole('switch', { name: /enabled|disabled/i })).toBeEnabled()
   })
 
   it('renders Add instance button', async () => {

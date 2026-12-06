@@ -19,5 +19,5 @@ internal static class EgressAlertFingerprint
     }
 
     public static AlertFingerprint? TryCreate(BlockedEgressSignal signal) =>
-        TryCreate(signal.Subsystem, signal.PluginInstanceId, signal.Host, signal.Port);
+        TryCreate(EgressAlertSubject.Of(signal), signal.PluginInstanceId, signal.Host, signal.Port);
 }

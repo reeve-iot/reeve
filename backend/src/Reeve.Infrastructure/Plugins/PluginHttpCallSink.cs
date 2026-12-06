@@ -12,7 +12,8 @@ public sealed class PluginHttpCallSink : IHttpCallSink
 
     private readonly ILogger _logger;
     private readonly string? _pluginTypeId;
-    private readonly Guid _instanceId;
+    private readonly Guid? _instanceId;
+    private readonly string _alertSubject;
     private readonly IBlockedEgressRecorder? _blockedEgress;
     private readonly OpenEgressAlerts _openAlerts;
 
@@ -20,13 +21,14 @@ public sealed class PluginHttpCallSink : IHttpCallSink
         ILogger logger,
         OpenEgressAlerts openAlerts,
         string? pluginTypeId = null,
-        Guid instanceId = default,
+        Guid? instanceId = null,
         IBlockedEgressRecorder? blockedEgress = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _openAlerts = openAlerts ?? throw new ArgumentNullException(nameof(openAlerts));
         _pluginTypeId = pluginTypeId;
         _instanceId = instanceId;
+        _alertSubject = EgressAlertSubject.Of(Subsystem, pluginTypeId, instanceId);
         _blockedEgress = blockedEgress;
     }
 
@@ -36,7 +38,7 @@ public sealed class PluginHttpCallSink : IHttpCallSink
         {
             _logger.LogInformation("Plugin HTTP {Method} {Host}{Path} -> {Status} in {DurationMs}ms",
                 call.Method, call.Host, call.Path, status, call.DurationMs);
-            _openAlerts.CallAllowed(Subsystem, _instanceId, call.Host, call.Port);
+            _openAlerts.CallAllowed(_alertSubject, _instanceId, call.Host, call.Port);
             return;
         }
 

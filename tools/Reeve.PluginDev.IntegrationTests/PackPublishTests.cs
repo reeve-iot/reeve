@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Text.Json;
 using AwesomeAssertions;
 using Reeve.PluginDev.TestSupport;
+using Reeve.PluginHost.Protocol.Plugins.Declarations;
 using Reeve.Tests.Shared;
 using static Reeve.PluginDev.TestSupport.PackHarness;
 
@@ -45,6 +46,23 @@ public sealed class PackPublishTests : IAsyncLifetime
         builds[0].TryGetProperty("signature", out _).Should().BeFalse();
         File.Exists(Path.Combine(output, FixtureFramework, "FixturePlugin.dll")).Should().BeTrue();
         File.Exists(Path.Combine(output, FixtureFramework, "Only.Via.Shared.dll")).Should().BeFalse("it is reachable only through the host-shared package");
+    }
+
+    [Fact]
+    public async Task A_published_build_is_declared_in_the_packed_manifest()
+    {
+        var fixture = await CreateFixtureAsync(FixtureOptions.Plain, FixtureFramework);
+        var output = Path.Combine(root, "declared-packed");
+
+        var result = await RunPackAsync(fixture.Project, fixture.Manifest, output, runner: null);
+
+        result.ExitCode.Should().Be(0, result.Error);
+        using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "reeve-plugin.json")));
+        manifest.RootElement.TryGetProperty("declared", out var section).Should().BeTrue();
+        var reading = PluginDeclarations.Read(section);
+        reading.Problem.Should().BeNull();
+        reading.Declaration.Should().NotBeNull();
+        reading.Declaration!.Factory.Should().BeNull();
     }
 
     [Fact]

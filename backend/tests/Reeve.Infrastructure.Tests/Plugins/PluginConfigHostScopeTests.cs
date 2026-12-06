@@ -254,7 +254,7 @@ public sealed class PluginConfigHostScopeTests
 
     private PluginHostServicesContext Ctx(Dictionary<string, string> config, Guid? instanceId = null,
         IPluginIssueRegistry? issues = null, ILogger? logger = null) =>
-        new(PluginHostServicesFlow.SteadyState, InstanceId: instanceId ?? Guid.NewGuid(), RepositoryId: Guid.NewGuid(),
+        new(PluginHostServicesFlow.SteadyState, InstanceId: instanceId ?? Guid.NewGuid(), IdIsPluginInstance: false, RepositoryId: Guid.NewGuid(),
             PluginTypeId: "acme.camera",
             Requested: new PluginManifestPermissions([PluginPermissions.HttpOutbound], [], [], requestedHosts),
             SystemUserId: Guid.NewGuid(), Logger: logger ?? NullLogger.Instance,

@@ -14,6 +14,8 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Cluster;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Diagnostics;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins;
 
@@ -61,7 +63,9 @@ public sealed class PluginDiagnosticsService(
         var schema = factory?.ConfigurationSchema ?? Array.Empty<PluginConfigField>();
         var snapshot = pluginInstanceManager.GetHealthSnapshot(instanceId);
 
-        var version = TryGetFactoryVersion(factory);
+        var version = factory is Pools.Pooled.PooledPluginFactory
+            ? pluginRegistry.FindRegistered(instance.PluginTypeId)?.Version
+            : TryGetFactoryVersion(factory);
 
         var read = await settingsStore.GetInstanceConfigForEditAsync(instanceId, cancellationToken).ConfigureAwait(false);
         var redactedConfig = RedactConfig(read.Config, schema, instance.SensitiveFieldNamesJson, read.ProtectedFields);
@@ -72,13 +76,13 @@ public sealed class PluginDiagnosticsService(
 
         IReadOnlyDictionary<string, object?>? pluginCustomData = null;
         var runningPlugin = pluginInstanceManager.GetLoadedPlugin(instanceId);
-        if (runningPlugin is IPluginDiagnostics diagnosticsPlugin)
+        if (PluginCapabilities.Of<IPluginDiagnostics>(runningPlugin) is { } diagnosticsPlugin)
         {
             pluginCustomData = await CollectPluginCustomDataAsync(diagnosticsPlugin, instanceId, cancellationToken);
         }
 
         DiagnosticsViewDescriptor? view = null;
-        if (runningPlugin is IPluginDiagnosticsView diagnosticsView)
+        if (PluginCapabilities.Of<IPluginDiagnosticsView>(runningPlugin) is { } diagnosticsView)
         {
             view = await BuildPluginViewAsync(diagnosticsView, instanceId, cancellationToken);
         }
@@ -180,6 +184,14 @@ public sealed class PluginDiagnosticsService(
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
+        }
+        catch (PooledPluginCallException ex) when (ex.Code == PoolCallCodes.ResponseTooLarge)
+        {
+            sw.Stop();
+            logger.LogWarning(
+                "Plugin instance {InstanceId}: the pool's pluginCustomData answer does not fit into a frame. Returning too_large envelope.",
+                instanceId);
+            return new Dictionary<string, object?> { ["_error"] = "too_large" };
         }
         catch (Exception ex)
         {

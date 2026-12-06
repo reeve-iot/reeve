@@ -14,7 +14,6 @@ using Reeve.Application.Configuration;
 using Reeve.Application.Devices;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Plugins;
-using Reeve.Application.Plugins.Validation;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
@@ -31,6 +30,7 @@ using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Application.Secrets;
 using Reeve.Application.Generations;
 using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 namespace Reeve.Infrastructure.Plugins;
 
@@ -64,6 +64,7 @@ public sealed class PluginManagementService(
     Reeve.Application.Workloads.IWorkloadProviderSwitchGate providerSwitchGate,
     Runtime.PluginRuntimeRecords runtimeRecords,
     IDeploymentCapabilities capabilities,
+    Reeve.Infrastructure.Plugins.Flows.IPluginFlows flows,
     Reeve.Infrastructure.Plugins.Wasm.IWasmRegistryReconciler? wasmRegistryReconciler = null,
     IPluginInstalledArtifactDeleter? artifactDeleter = null,
     ILogger<PluginManagementService>? logger = null,
@@ -75,7 +76,8 @@ public sealed class PluginManagementService(
     Repairs.IAlertSubscriberWithdrawal? alertSubscribers = null,
     NativeBlockRetirements? blockRetirements = null,
     PluginInstanceCacheJanitor? cacheJanitor = null,
-    IPluginInstanceLifecycleWriter? lifecycleWriter = null)
+    IPluginInstanceLifecycleWriter? lifecycleWriter = null,
+    Pools.Pooled.IPooledTypeRelease? pooledTypeRelease = null)
     : IPluginManagementService
 {
     private readonly ILogger<PluginManagementService> logger = logger ?? NullLogger<PluginManagementService>.Instance;
@@ -123,8 +125,9 @@ public sealed class PluginManagementService(
         var responses = new List<PluginTypeResponse>();
         foreach (var factory in factories)
         {
-            var configFlowFactory = factory as IConfigFlowFactory;
-            var supportsConfigFlow = configFlowFactory?.StartStep is not null;
+            var supportsConfigFlow = factory is PooledPluginFactory pooled
+                ? pooled.SupportsConfigFlow
+                : PluginCapabilities.Of<IConfigFlowFactory>(factory)?.StartStep is not null;
             instanceSummaries.TryGetValue(factory.PluginTypeId, out var summary);
             var verified = IsVerified(installations, factory.PluginTypeId, trustedKeys);
 
@@ -255,7 +258,7 @@ public sealed class PluginManagementService(
         foreach (var instance in enabledInstances)
         {
             var plugin = pluginInstanceManager.GetLoadedPlugin(instance.Id);
-            if (plugin is not Reeve.PluginAbstractions.Navigation.IPluginNavigationProvider navProvider)
+            if (PluginCapabilities.Of<Reeve.PluginAbstractions.Navigation.IPluginNavigationProvider>(plugin) is not { } navProvider)
             {
                 continue;
             }
@@ -273,7 +276,7 @@ public sealed class PluginManagementService(
             }
 
             IReadOnlyCollection<string>? declaredViewIds = null;
-            if (plugin is Reeve.PluginAbstractions.Views.IPluginViewProvider viewProvider)
+            if (PluginCapabilities.Of<Reeve.PluginAbstractions.Views.IPluginViewProvider>(plugin) is { } viewProvider)
             {
                 try
                 {
@@ -1129,6 +1132,7 @@ public sealed class PluginManagementService(
             {
                 pluginRegistry.Unregister(trimmedTypeId);
                 pluginRegistry.ClearInstanceless(trimmedTypeId);
+                pooledTypeRelease?.Release(trimmedTypeId);
                 retirement = blockRetirements?.Begin(trimmedTypeId);
             }
 
@@ -1412,12 +1416,10 @@ public sealed class PluginManagementService(
                 instanceId,
                 new { instanceId, reason = $"Plugin instance '{instanceId}' is not running." }), ct);
 
-            throw new InvalidOperationException($"Plugin instance '{instanceId}' is not running. Enable it before attempting reload.");
-        }
-        catch (PluginPreflightException)
-        {
-            stopwatch.Stop();
-            throw;
+            throw new InvalidOperationException(
+                instance.IsEnabled
+                    ? $"Plugin instance '{instanceId}' is not running on this replica. Check its health for the reason."
+                    : $"Plugin instance '{instanceId}' is not running. Enable it before attempting reload.");
         }
         catch (Exception ex)
         {
@@ -1536,7 +1538,6 @@ public sealed class PluginManagementService(
             RestartReason: restartReason,
             Views: BuildInstanceViews(instance.Id),
             ManifestJson: manifestJson,
-            IsSystem: factory?.IsSystem ?? false,
             InstalledVersion: installation?.InstalledVersion,
             HealthReplicaId: health.ReplicaId,
             HostUpgradeReason: hostUpgradeReason,
@@ -1584,7 +1585,7 @@ public sealed class PluginManagementService(
     private IReadOnlyCollection<PluginViewDescriptorDto>? BuildInstanceViews(Guid instanceId)
     {
         var plugin = pluginInstanceManager.GetLoadedPlugin(instanceId);
-        if (plugin is not Reeve.PluginAbstractions.Views.IPluginViewProvider provider)
+        if (PluginCapabilities.Of<Reeve.PluginAbstractions.Views.IPluginViewProvider>(plugin) is not { } provider)
         {
             return null;
         }
@@ -1612,30 +1613,27 @@ public sealed class PluginManagementService(
         }
 
         var actions = new List<PluginInstanceActionDescriptor>();
-        if (plugin is INotificationSink)
+        if (PluginCapabilities.Has<INotificationSink>(plugin))
         {
             actions.Add(new PluginInstanceActionDescriptor(
                 PluginInstanceActionKind.TestNotification, "Send test", []));
         }
 
-        if (plugin is Reeve.PluginAbstractions.Actions.IInstanceActionFlowProvider afp)
+        try
         {
-            try
+            foreach (var entry in flows.Actions(instanceId))
             {
-                foreach (var f in afp.InstanceActionFlows)
+                actions.Add(new PluginInstanceActionDescriptor(
+                    PluginInstanceActionKind.Flow, entry.Label, [], ActionId: entry.ActionId)
                 {
-                    actions.Add(new PluginInstanceActionDescriptor(
-                        PluginInstanceActionKind.Flow, f.Label, [], ActionId: f.ActionId)
-                    {
-                        RequiredClientCapability = f.RequiredClientCapability,
-                    });
-                }
+                    RequiredClientCapability = entry.RequiredClientCapability,
+                });
             }
-            catch (Exception ex)
-            {
-                logger.LogWarning("Plugin instance {InstanceId} InstanceActionFlows getter threw {ExceptionType}; omitting flow actions.",
-                    instanceId, ex.GetType().Name);
-            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning("Plugin instance {InstanceId} InstanceActionFlows getter threw {ExceptionType}; omitting flow actions.",
+                instanceId, ex.GetType().Name);
         }
         return actions;
     }

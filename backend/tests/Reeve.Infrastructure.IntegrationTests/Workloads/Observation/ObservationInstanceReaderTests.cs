@@ -1047,7 +1047,7 @@ public sealed class ObservationInstanceReaderTests(RedisContainerFixture redis) 
     private WorkloadObservationView View(ObservationInstanceReader reader)
     {
         var readers = Substitute.For<IObservationReaderViews>();
-        readers.Find(Instance).Returns(_ => new ObservationReaderView(reader.Status, reader.CurrentSession, reader.LastQ));
+        readers.Find(Instance).Returns(_ => new ObservationReaderView(reader.Status, reader.CurrentSession, reader.LastQ, reader.Applied));
         var repository = Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>();
         repository.ListByPluginInstanceAsync(Plugin, Arg.Any<CancellationToken>()).Returns(
             Task.FromResult<IReadOnlyList<WorkloadInstance>>(

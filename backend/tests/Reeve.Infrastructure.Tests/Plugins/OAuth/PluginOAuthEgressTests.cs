@@ -18,7 +18,7 @@ public sealed class PluginOAuthEgressTests
 {
     private const string PluginTypeId = "acme-cloud";
     private const string TokenHost = "idp.example";
-    private static readonly Guid InstanceId = Guid.NewGuid();
+    private static readonly Guid PendingInstanceId = Guid.NewGuid();
 
     internal sealed class RecordingRecorder : IBlockedEgressRecorder
     {
@@ -52,7 +52,7 @@ public sealed class PluginOAuthEgressTests
 
     private static Task<HttpResponseMessage> ExchangeAsync(PluginOAuthEgress egress, string url, params string[] grantedHosts)
     {
-        var client = egress.CreateTokenClient(PluginTypeId, InstanceId, grantedHosts);
+        var client = egress.CreateTokenClient(PluginTypeId, PendingInstanceId, grantedHosts);
         return client.PostAsync(url, new FormUrlEncodedContent([new("grant_type", "authorization_code")]))
             .ContinueWith(task => { client.Dispose(); return task; }).Unwrap();
     }
@@ -66,7 +66,7 @@ public sealed class PluginOAuthEgressTests
     [InlineData("100.64.0.1", false)]
     [InlineData("192.168.1.20", true)]
     [InlineData("fd12:3456::20", true)]
-    public async Task A_token_endpoint_resolving_to_a_closed_address_is_refused_at_connect_and_recorded_against_the_plugin(
+    public async Task A_token_endpoint_resolving_to_a_closed_address_is_refused_at_connect_and_recorded_against_the_plugin_type(
         string address, bool lanOnlyThroughOwnerAddresses)
     {
         var recorder = new RecordingRecorder();
@@ -78,7 +78,7 @@ public sealed class PluginOAuthEgressTests
         (await exchange.Should().ThrowAsync<HttpRequestException>()).WithInnerException<SsrfBlockedException>()
             .Which.Reason.Should().Be(SsrfBlockReason.BlockedPrivateIp);
         recorder.Signals.Should().ContainSingle().Which.Should().Match<BlockedEgressSignal>(signal =>
-            signal.PluginTypeId == PluginTypeId && signal.PluginInstanceId == InstanceId
+            signal.PluginTypeId == PluginTypeId && signal.PluginInstanceId == null
             && signal.Reason == nameof(SsrfBlockReason.BlockedPrivateIp)
             && signal.ResolvedIp == IPAddress.Parse(address).ToString());
     }

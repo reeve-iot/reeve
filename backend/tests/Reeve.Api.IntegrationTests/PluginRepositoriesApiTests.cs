@@ -16,6 +16,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Application.Abstractions;
 using Reeve.PluginAbstractions;
 
@@ -29,13 +30,13 @@ public sealed class PluginRepositoriesApiTests : IDisposable
     private readonly Guid defaultUserId = TestAuthHandler.UserId;
     private readonly string defaultUserName = TestAuthHandler.UserName;
 
-    private const string FixtureDllAssetName = "HelloWorldPlugin.dll";
-
     private const string FactoryDeclaredPluginTypeId = "hello-world";
 
     private readonly string fixturePluginTypeId = $"repositories-hello-world-{Guid.NewGuid():N}";
 
     private static readonly TimeSpan InstanceStart = TimeSpan.FromSeconds(10);
+
+    private static readonly TimeSpan PoolStart = TimeSpan.FromSeconds(60);
 
     public PluginRepositoriesApiTests(ReeveApiFactory factory)
     {
@@ -60,6 +61,17 @@ public sealed class PluginRepositoriesApiTests : IDisposable
             .Where(a => a.EventType == "plugin.load.identity_mismatch")
             .OrderByDescending(a => a.CreatedAtUtc)
             .FirstOrDefaultAsync();
+    }
+
+    private async Task<bool> RejectedAuditExistsAsync(string pluginTypeId)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var rejected = await db.AuditEntries
+            .Where(a => a.EventType == "plugin.load.rejected")
+            .Select(a => a.MetadataJson)
+            .ToListAsync();
+        return rejected.Any(metadata => metadata is not null && metadata.Contains(pluginTypeId, StringComparison.Ordinal));
     }
 
     private static async Task<bool> WaitUntilAsync(Func<Task<bool>> condition)
@@ -186,7 +198,7 @@ public sealed class PluginRepositoriesApiTests : IDisposable
                 "1.0.0",
                 clock.UtcNow,
                 manifest,
-                "https://github.com/octocat/Hello-World/releases/download/v1.0.0/HelloWorldPlugin.dll",
+                $"https://github.com/octocat/Hello-World/releases/download/v1.0.0/{HelloWorldManifest.DllAssetName}",
                 "00000000000000000000000000000000000000000000000000000000000000aa",
                 isYanked: false,
                 clock.UtcNow);
@@ -305,7 +317,7 @@ public sealed class PluginRepositoriesApiTests : IDisposable
         result.Should().NotBeNull();
         result!.PluginTypeId.Should().Be(fixturePluginTypeId);
         result.Version.Should().Be(version);
-        result.AssemblyPath.Should().EndWith(FixtureDllAssetName);
+        result.AssemblyPath.Should().EndWith(HelloWorldManifest.DllAssetName);
 
         File.Exists(result.AssemblyPath).Should().BeTrue();
         var written = await File.ReadAllBytesAsync(result.AssemblyPath);
@@ -375,7 +387,7 @@ public sealed class PluginRepositoriesApiTests : IDisposable
         doc.RootElement.GetProperty("reason").GetString().Should().Be("invalid_assembly");
 
         var expectedPath = Path.Combine(
-            AppContext.BaseDirectory, "plugins", repoId.ToString("D"), version, FixtureDllAssetName);
+            AppContext.BaseDirectory, "plugins", repoId.ToString("D"), version, HelloWorldManifest.DllAssetName);
         File.Exists(expectedPath).Should().BeFalse();
 
         using var scope = factory.Services.CreateScope();
@@ -389,22 +401,14 @@ public sealed class PluginRepositoriesApiTests : IDisposable
     }
 
     [Fact]
-    public async Task EnabledInstance_WithImpostorTypeId_RefusesStartAndAudits()
+    public async Task An_enabled_instance_of_a_type_the_assembly_does_not_export_faults_with_type_not_found()
     {
+        const string impostorTypeId = "impostor-type";
         await SeedAdministratorAsync();
 
-        var dllPath = Path.Combine(AppContext.BaseDirectory, "Resources", "PluginRepository", FixtureDllAssetName);
-        var dllBytes = await File.ReadAllBytesAsync(dllPath);
+        var dllBytes = await File.ReadAllBytesAsync(HelloWorldManifest.DllPath);
         var (repoId, version, _, _) = await SeedRepoWithCustomReleaseAsync(
-            dllBytes,
-            sha => JsonSerializer.Serialize(new
-            {
-                pluginTypeId = "impostor-type",
-                version = "1.0.0",
-                displayName = "Impostor Plugin",
-                dllAssetName = FixtureDllAssetName,
-                sha256 = sha,
-            }));
+            dllBytes, sha => HelloWorldManifest.Json(impostorTypeId, "1.0.0", sha));
         ConfigureGitHubResponderForAssetDownload(dllBytes);
 
         var response = await client.PostAsJsonAsync(
@@ -415,19 +419,36 @@ public sealed class PluginRepositoriesApiTests : IDisposable
         response.StatusCode.Should().Be(HttpStatusCode.Created,
             "the content checks pass; nothing has been asked to start yet");
 
-        var instanceId = await factory.CreatePluginInstanceAsync("impostor-type", "Impostor Instance", isEnabled: false);
-        var enable = await client.PutAsJsonAsync(
-            $"/api/plugins/instances/{instanceId}/enabled", new SetPluginInstanceEnabledRequest(IsEnabled: true));
+        var instanceId = await factory.CreatePluginInstanceAsync(impostorTypeId, "Impostor Instance", isEnabled: false);
+        var records = factory.Services.GetRequiredService<PluginRuntimeRecords>();
+        var faulted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Observe(string pluginTypeId)
+        {
+            var occurrences = records.Occurrences.ForType(impostorTypeId);
+            if (occurrences.Any(occurrence => occurrence.Key.Subject is FaultSubject.Registration && occurrence.LatestReason.StartsWith("type_not_found: ", StringComparison.Ordinal))
+                && occurrences.Any(occurrence => occurrence.Key.Subject is FaultSubject.Instance instance && instance.InstanceId == instanceId && occurrence.LatestReason.Contains("type_not_found", StringComparison.Ordinal)))
+            {
+                faulted.TrySetResult();
+            }
+        }
 
-        enable.StatusCode.Should().Be(HttpStatusCode.OK);
+        records.Changed += Observe;
+        try
+        {
+            var enable = await client.PutAsJsonAsync(
+                $"/api/plugins/instances/{instanceId}/enabled", new SetPluginInstanceEnabledRequest(IsEnabled: true));
+            enable.StatusCode.Should().Be(HttpStatusCode.OK);
+            Observe(impostorTypeId);
 
-        (await WaitUntilAsync(async () => await IdentityMismatchAuditAsync() is not null))
-            .Should().BeTrue("starting an instance whose factory declares a different PluginTypeId must be refused and audited");
-        var audit = await IdentityMismatchAuditAsync();
-        audit!.MetadataJson.Should().Contain("impostor-type");
-        audit.MetadataJson.Should().Contain(FactoryDeclaredPluginTypeId,
-            "the audit names the type the LOADED FACTORY declares, which is the fixture DLL's own — not this class's "
-            + "synthetic fixturePluginTypeId, which this test's manifest deliberately does not use either");
+            await faulted.Task.WaitAsync(PoolStart);
+        }
+        finally
+        {
+            records.Changed -= Observe;
+        }
+
+        (await WaitUntilAsync(() => RejectedAuditExistsAsync(impostorTypeId))).Should().BeTrue("the refusal of the type is audited as plugin.load.rejected");
+        (await IdentityMismatchAuditAsync()).Should().BeNull("a pooled factory is described by the pool, so no loaded factory can declare another type id");
     }
 
     [Fact]
@@ -509,7 +530,7 @@ public sealed class PluginRepositoriesApiTests : IDisposable
             var secondVersion = "1.1.0";
             db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(Guid.NewGuid(), repoId, secondVersion,
                 now, CreateManifestFor(FactoryDeclaredPluginTypeId, sha, secondVersion),
-                $"https://github.com/octocat/test/releases/download/v{secondVersion}/{FixtureDllAssetName}",
+                $"https://github.com/octocat/test/releases/download/v{secondVersion}/{HelloWorldManifest.DllAssetName}",
                 sha, isYanked: false, now));
             await db.SaveChangesAsync();
         }
@@ -558,7 +579,7 @@ public sealed class PluginRepositoriesApiTests : IDisposable
 
         using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(manifestPath));
         doc.RootElement.GetProperty("pluginTypeId").GetString().Should().Be(fixturePluginTypeId);
-        doc.RootElement.GetProperty("dllAssetName").GetString().Should().Be(FixtureDllAssetName);
+        doc.RootElement.GetProperty("dllAssetName").GetString().Should().Be(HelloWorldManifest.DllAssetName);
     }
 
     [Fact]
@@ -796,8 +817,8 @@ public sealed class PluginRepositoriesApiTests : IDisposable
         const string releasesPath = "/repos/octocat/Plugins/releases";
         const string manifest1Url = "https://release-assets.githubusercontent.com/fixture/1.0.0/reeve-plugin.json";
         const string manifest2Url = "https://release-assets.githubusercontent.com/fixture/2.0.0/reeve-plugin.json";
-        const string dll1Url = "https://release-assets.githubusercontent.com/fixture/1.0.0/HelloWorldPlugin.dll";
-        const string dll2Url = "https://release-assets.githubusercontent.com/fixture/2.0.0/HelloWorldPlugin.dll";
+        const string dll1Url = $"https://release-assets.githubusercontent.com/fixture/1.0.0/{HelloWorldManifest.DllAssetName}";
+        const string dll2Url = $"https://release-assets.githubusercontent.com/fixture/2.0.0/{HelloWorldManifest.DllAssetName}";
         const string sha1 = "1111111111111111111111111111111111111111111111111111111111111111";
         const string sha2 = "2222222222222222222222222222222222222222222222222222222222222222";
 
@@ -820,7 +841,7 @@ public sealed class PluginRepositoriesApiTests : IDisposable
                 assets = new object[]
                 {
                     new { name = "reeve-plugin.json", url = manifest1Url, size = 256L },
-                    new { name = FixtureDllAssetName, url = dll1Url, size = 1024L },
+                    new { name = HelloWorldManifest.DllAssetName, url = dll1Url, size = 1024L },
                 },
             },
             new
@@ -833,7 +854,7 @@ public sealed class PluginRepositoriesApiTests : IDisposable
                 assets = new object[]
                 {
                     new { name = "reeve-plugin.json", url = manifest2Url, size = 256L },
-                    new { name = FixtureDllAssetName, url = dll2Url, size = 1024L },
+                    new { name = HelloWorldManifest.DllAssetName, url = dll2Url, size = 1024L },
                 },
             },
         });
@@ -983,14 +1004,15 @@ public sealed class PluginRepositoriesApiTests : IDisposable
             pluginTypeId = fixturePluginTypeId,
             version = "1.0.0",
             displayName,
-            dllAssetName = FixtureDllAssetName,
+            dllAssetName = HelloWorldManifest.DllAssetName,
             sha256,
+            declared = HelloWorldManifest.Section(),
         });
 
     private async Task<(Guid RepoId, string Version, byte[] DllBytes, string ActualSha256)>
         SeedRepoWithReleaseAsync(bool useCorrectSha256, string? pluginTypeId = null)
     {
-        var dllPath = Path.Combine(AppContext.BaseDirectory, "Resources", "PluginRepository", FixtureDllAssetName);
+        var dllPath = HelloWorldManifest.DllPath;
         if (!File.Exists(dllPath))
             throw new FileNotFoundException($"Test fixture DLL not found at {dllPath}. Confirm the csproj copies it to output.");
 
@@ -1016,7 +1038,7 @@ public sealed class PluginRepositoriesApiTests : IDisposable
             version,
             clock.UtcNow,
             CreateManifestFor(pluginTypeId ?? fixturePluginTypeId, declaredSha),
-            $"https://github.com/octocat/test/releases/download/v{version}/{FixtureDllAssetName}",
+            $"https://github.com/octocat/test/releases/download/v{version}/{HelloWorldManifest.DllAssetName}",
             declaredSha,
             isYanked: false,
             clock.UtcNow));
@@ -1045,7 +1067,7 @@ public sealed class PluginRepositoriesApiTests : IDisposable
             version,
             clock.UtcNow,
             manifestForSha(sha),
-            $"https://github.com/octocat/test/releases/download/v{version}/{FixtureDllAssetName}",
+            $"https://github.com/octocat/test/releases/download/v{version}/{HelloWorldManifest.DllAssetName}",
             sha,
             isYanked: false,
             clock.UtcNow));
@@ -1072,14 +1094,7 @@ public sealed class PluginRepositoriesApiTests : IDisposable
     private string CreateValidManifest(string sha256) => CreateManifestFor(fixturePluginTypeId, sha256);
 
     private static string CreateManifestFor(string pluginTypeId, string sha256, string version = "1.0.0") =>
-        JsonSerializer.Serialize(new
-        {
-            pluginTypeId,
-            version,
-            displayName = "Hello World Plugin",
-            dllAssetName = FixtureDllAssetName,
-            sha256,
-        });
+        HelloWorldManifest.Json(pluginTypeId, version, sha256);
 
     [Fact]
     public async Task Install_FirstTimeUnsignedPlugin_Returns409RequiresConfirmation()
@@ -1155,7 +1170,7 @@ public sealed class PluginRepositoriesApiTests : IDisposable
 
     private async Task<(Guid RepoId, byte[] DllBytes)> SeedRepoWithTwoVersionsChangingDllNameAsync()
     {
-        var dllPath = Path.Combine(AppContext.BaseDirectory, "Resources", "PluginRepository", FixtureDllAssetName);
+        var dllPath = HelloWorldManifest.DllPath;
         if (!File.Exists(dllPath))
             throw new FileNotFoundException($"Test fixture DLL not found at {dllPath}.");
 
@@ -1176,8 +1191,9 @@ public sealed class PluginRepositoriesApiTests : IDisposable
             pluginTypeId = fixturePluginTypeId,
             version = "1.0.0",
             displayName = "Hello World Plugin v1",
-            dllAssetName = FixtureDllAssetName,
+            dllAssetName = HelloWorldManifest.DllAssetName,
             sha256 = sha,
+            declared = HelloWorldManifest.Section(),
         });
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
             Guid.NewGuid(),
@@ -1185,7 +1201,7 @@ public sealed class PluginRepositoriesApiTests : IDisposable
             "1.0.0",
             clock.UtcNow,
             manifestV1,
-            $"https://github.com/octocat/two-versions/releases/download/v1.0.0/{FixtureDllAssetName}",
+            $"https://github.com/octocat/two-versions/releases/download/v1.0.0/{HelloWorldManifest.DllAssetName}",
             sha,
             isYanked: false,
             clock.UtcNow));
@@ -1198,6 +1214,7 @@ public sealed class PluginRepositoriesApiTests : IDisposable
             displayName = "Hello World Plugin v2",
             dllAssetName = renamedDll,
             sha256 = sha,
+            declared = HelloWorldManifest.Section(),
         });
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
             Guid.NewGuid(),

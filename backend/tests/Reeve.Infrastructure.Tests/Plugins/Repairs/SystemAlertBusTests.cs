@@ -85,7 +85,7 @@ public sealed class SystemAlertBusTests
     }
 
     [Fact]
-    public async Task PublishAsync_activates_plugin_subscriber_with_facade_but_denies_privileged_ctor_deps()
+    public async Task A_subscriber_that_cannot_be_built_is_reported_failed_and_another_owners_subscriber_still_receives_the_alert()
     {
         FacadeSubscriber.Reset();
         PrivilegedSubscriber.Reset();
@@ -106,178 +106,20 @@ public sealed class SystemAlertBusTests
         sc.AddSingleton(sysResolver);
         using var provider = sc.BuildServiceProvider();
 
-        var loadResult = new PluginLoadResult(
-            PluginBootFactories.None,
-            new DiscoveryMatcherIndex([]),
-            [],
-            [
-                new PluginAlertSubscriberType(typeof(FacadeSubscriber), "good.plugin", PluginManifestPermissions.Empty),
-                new PluginAlertSubscriberType(typeof(PrivilegedSubscriber), "evil.plugin", PluginManifestPermissions.Empty),
-            ],
-            [],
-            new HashSet<string>());
-
-        var bus = new SystemAlertBus([], NullLogger<SystemAlertBus>.Instance, loadResult, provider);
+        var bus = new SystemAlertBus([], NullLogger<SystemAlertBus>.Instance, provider, null, new InProcessAlertSubscribers(provider));
+        var good = await bus.ReplaceOwnedAsync(
+            "good.plugin", [InProcessAlertSubscribers.Entry(typeof(FacadeSubscriber), "good.plugin")], RegistryCommits.Immediate, CancellationToken.None);
+        var evil = await bus.ReplaceOwnedAsync(
+            "evil.plugin", [InProcessAlertSubscribers.Entry(typeof(PrivilegedSubscriber), "evil.plugin")], RegistryCommits.Immediate, CancellationToken.None);
 
         await bus.PublishAsync(MakeAlert());
+
+        good.Result.Should().Be(AlertSubscriberReplacementResult.Replaced);
+        evil.Result.Should().Be(AlertSubscriberReplacementResult.Failed);
 
         FacadeSubscriber.Calls.Should().Be(1, "the facade-only subscriber activates and runs");
         FacadeSubscriber.ReceivedHost.Should().BeSameAs(sentinelFacade, "it receives the grant-scoped facade");
-        PrivilegedSubscriber.Calls.Should().Be(0, "a subscriber that ctor-injects ReeveDbContext must be refused (skipped), not run");
-    }
-
-    [Fact]
-    public async Task PublishAsync_retries_facade_build_failure_on_later_publish()
-    {
-        RetrySubscriber.Reset();
-        var factory = Substitute.For<IPluginHostServicesFactory>();
-        var attempts = 0;
-        var recovered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        factory.CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>())
-            .Returns(_ =>
-            {
-                if (++attempts == 1)
-                    return Task.FromException<IPluginHostServices>(new InvalidOperationException("temporary database failure"));
-                recovered.TrySetResult();
-                return Task.FromResult<IPluginHostServices>(CreateFacade(_.Arg<PluginHostServicesContext>()));
-            });
-        var time = new FakeTimeProvider();
-        var bus = CreatePluginBus(factory, time, (typeof(RetrySubscriber), "test.plugin"));
-
-        await bus.PublishAsync(MakeAlert());
-        await bus.PublishAsync(MakeAlert());
-        attempts.Should().Be(1, "the first retry is delayed to avoid repeated database work");
-        time.Advance(TimeSpan.FromSeconds(5));
-        await bus.PublishAsync(MakeAlert());
-        await recovered.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        await RetrySubscriber.Activated.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        await WaitUntilAsync(() => bus.SubscriberGrants().Count == 1);
-        await bus.PublishAsync(MakeAlert());
-
-        attempts.Should().Be(2);
-        RetrySubscriber.Calls.Should().Be(1);
-        bus.SubscriberGrants().Should().ContainSingle();
-    }
-
-    [Fact]
-    public async Task PublishAsync_delivers_healthy_subscribers_while_retry_build_is_blocked()
-    {
-        HealthySubscriber.Calls = 0;
-        var retryStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var releaseRetry = new TaskCompletionSource<IPluginHostServices>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var failedOwnerAttempts = 0;
-        var time = new FakeTimeProvider();
-        var factory = Substitute.For<IPluginHostServicesFactory>();
-        factory.CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>())
-            .Returns(call =>
-            {
-                var context = call.Arg<PluginHostServicesContext>();
-                if (context.PluginTypeId == "flaky.plugin" && ++failedOwnerAttempts == 1)
-                    return Task.FromException<IPluginHostServices>(new InvalidOperationException("temporary failure"));
-                if (context.PluginTypeId == "flaky.plugin")
-                {
-                    retryStarted.TrySetResult();
-                    return releaseRetry.Task;
-                }
-                return Task.FromResult(Substitute.For<IPluginHostServices>());
-            });
-        var bus = CreatePluginBus(factory, time,
-            (typeof(RetrySubscriber), "flaky.plugin"), (typeof(HealthySubscriber), "healthy.plugin"));
-
-        try
-        {
-            await bus.PublishAsync(MakeAlert());
-            time.Advance(TimeSpan.FromSeconds(5));
-            await bus.PublishAsync(MakeAlert());
-            await retryStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
-
-            await bus.PublishAsync(MakeAlert()).WaitAsync(TimeSpan.FromSeconds(2));
-
-            HealthySubscriber.Calls.Should().Be(3);
-        }
-        finally
-        {
-            releaseRetry.TrySetResult(Substitute.For<IPluginHostServices>());
-        }
-    }
-
-    [Fact]
-    public async Task PublishAsync_retries_a_repeated_failure_after_backoff()
-    {
-        var retryStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var releaseRetry = new TaskCompletionSource<IPluginHostServices>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var attempts = 0;
-        var factory = Substitute.For<IPluginHostServicesFactory>();
-        factory.CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>())
-            .Returns(_ => ++attempts == 1
-                ? Task.FromException<IPluginHostServices>(new InvalidOperationException("temporary failure"))
-                : StartBlockedRetry());
-        Task<IPluginHostServices> StartBlockedRetry()
-        {
-            retryStarted.TrySetResult();
-            return releaseRetry.Task;
-        }
-
-        var time = new FakeTimeProvider();
-        var bus = CreatePluginBus(factory, time, (typeof(RetrySubscriber), "test.plugin"));
-        try
-        {
-            await bus.PublishAsync(MakeAlert());
-            await bus.PublishAsync(MakeAlert());
-            attempts.Should().Be(1);
-            time.Advance(TimeSpan.FromSeconds(5));
-            await bus.PublishAsync(MakeAlert());
-            await retryStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
-            attempts.Should().Be(2);
-        }
-        finally
-        {
-            releaseRetry.TrySetResult(Substitute.For<IPluginHostServices>());
-        }
-    }
-
-    [Fact]
-    public async Task PublishAsync_does_not_retry_activation_refusal()
-    {
-        PrivilegedSubscriber.Reset();
-        var factory = Substitute.For<IPluginHostServicesFactory>();
-        factory.CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>())
-            .Returns(_ => Task.FromResult(Substitute.For<IPluginHostServices>()));
-        var bus = CreatePluginBus(factory, TimeProvider.System, (typeof(PrivilegedSubscriber), "test.plugin"));
-
-        await bus.PublishAsync(MakeAlert());
-        await bus.PublishAsync(MakeAlert());
-
-        await factory.Received(1).CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>());
-        PrivilegedSubscriber.Calls.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task A_grant_that_moves_during_the_first_build_is_built_again_and_the_triggering_alert_is_delivered()
-    {
-        RetrySubscriber.Reset();
-        var factory = Substitute.For<IPluginHostServicesFactory>();
-        factory.CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>())
-            .Returns(_ => Task.FromResult(Substitute.For<IPluginHostServices>()));
-        var guard = new RefusingArmGuard(refusals: 1);
-        var bus = CreatePluginBus(factory, TimeProvider.System, guard, (typeof(RetrySubscriber), "test.plugin"));
-
-        await bus.PublishAsync(MakeAlert());
-
-        await factory.Received(2).CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>());
-        RetrySubscriber.Calls.Should().Be(1);
-    }
-
-    private sealed class RefusingArmGuard(int refusals) : IPluginGenerationGuard
-    {
-        public Reeve.Cluster.IGeneration? BeginBuild() => null;
-
-        public bool TryArm(string pluginTypeId, Reeve.Cluster.IGeneration? builtOn, Func<bool> publish) =>
-            refusals-- > 0 ? false : publish();
-
-        public bool TryRegister(Guid instanceId, Reeve.Cluster.IGeneration? builtOn, Func<bool> publish) => publish();
-
-        public IPluginDispatchView OpenDispatch() => throw new NotSupportedException();
+        PrivilegedSubscriber.Calls.Should().Be(0, "a subscriber that could not be built is never delivered to");
     }
 
     [Fact]
@@ -287,7 +129,7 @@ public sealed class SystemAlertBusTests
         var factory = Substitute.For<IPluginHostServicesFactory>();
         factory.CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromResult(Substitute.For<IPluginHostServices>()));
-        var bus = CreatePluginBus(factory, TimeProvider.System, (typeof(RetrySubscriber), "test.plugin"));
+        var bus = await CreatePluginBusAsync(factory, TimeProvider.System, (typeof(RetrySubscriber), "test.plugin"));
 
         await bus.PublishAsync(MakeAlert());
         await bus.PublishAsync(MakeAlert());
@@ -311,7 +153,7 @@ public sealed class SystemAlertBusTests
                 var facade = CreateTrackedFacade(call.Arg<PluginHostServicesContext>(), resource);
                 return Task.FromResult<IPluginHostServices>(facade);
             });
-        var bus = CreatePluginBus(factory, TimeProvider.System, (typeof(BlockingSubscriber), "test.plugin"));
+        var bus = await CreatePluginBusAsync(factory, TimeProvider.System, (typeof(BlockingSubscriber), "test.plugin"));
         await bus.PublishAsync(MakeAlert());
         var grant = bus.SubscriberGrants().Single();
 
@@ -346,7 +188,7 @@ public sealed class SystemAlertBusTests
                 return Task.FromResult<IPluginHostServices>(CreateFacade(context, bag));
             });
         LocatingSubscriber.Located = null;
-        var bus = CreatePluginBus(factory, TimeProvider.System, (typeof(LocatingSubscriber), "owner.type"));
+        var bus = await CreatePluginBusAsync(factory, TimeProvider.System, (typeof(LocatingSubscriber), "owner.type"));
 
         await bus.PublishAsync(MakeAlert());
 
@@ -364,13 +206,13 @@ public sealed class SystemAlertBusTests
         }
     }
 
-    private static SystemAlertBus CreatePluginBus(
+    private static Task<SystemAlertBus> CreatePluginBusAsync(
         IPluginHostServicesFactory factory,
         TimeProvider timeProvider,
         params (Type SubscriberType, string OwnerPluginTypeId)[] entries) =>
-        CreatePluginBus(factory, timeProvider, null, entries);
+        CreatePluginBusAsync(factory, timeProvider, null, entries);
 
-    private static SystemAlertBus CreatePluginBus(
+    private static async Task<SystemAlertBus> CreatePluginBusAsync(
         IPluginHostServicesFactory factory,
         TimeProvider timeProvider,
         IPluginGenerationGuard? guard,
@@ -388,12 +230,10 @@ public sealed class SystemAlertBusTests
         if (guard is not null)
             services.AddSingleton(guard);
         var provider = services.BuildServiceProvider();
-        var loadResult = new PluginLoadResult(
-            PluginBootFactories.None, new DiscoveryMatcherIndex([]), [],
-            entries.Select(entry => new PluginAlertSubscriberType(
-                entry.SubscriberType, entry.OwnerPluginTypeId, PluginManifestPermissions.Empty)).ToArray(), [],
-            new HashSet<string>());
-        return new SystemAlertBus([], NullLogger<SystemAlertBus>.Instance, loadResult, provider, timeProvider);
+        var bus = new SystemAlertBus([], NullLogger<SystemAlertBus>.Instance, provider, timeProvider, new InProcessAlertSubscribers(provider));
+        await InProcessAlertSubscribers.SeedAsync(
+            bus, entries.Select(entry => InProcessAlertSubscribers.Entry(entry.SubscriberType, entry.OwnerPluginTypeId)));
+        return bus;
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition)
@@ -474,17 +314,6 @@ public sealed class SystemAlertBusTests
         public Task OnAlertRaisedAsync(RepairsIssueRaisedEvent alert, CancellationToken ct)
         {
             _ = _host;
-            Calls++;
-            return Task.CompletedTask;
-        }
-    }
-
-    private sealed class HealthySubscriber(IPluginHostServices host) : ISystemAlertSubscriber
-    {
-        public static int Calls;
-        public Task OnAlertRaisedAsync(RepairsIssueRaisedEvent alert, CancellationToken ct)
-        {
-            _ = host;
             Calls++;
             return Task.CompletedTask;
         }

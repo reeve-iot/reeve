@@ -3,6 +3,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
+using Reeve.Egress;
 
 namespace Reeve.Infrastructure.Security;
 

@@ -7,6 +7,8 @@ using Reeve.Adapters.Protocol;
 using Reeve.Adapters.Protocol.Session;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.PluginAbstractions;
 using Xunit;
@@ -243,9 +245,66 @@ public sealed class DevicePipelineWorkloadSessionSinkTests
         logger.Entries.Count(entry => entry.Message.Contains("suppressing further warnings", StringComparison.Ordinal)).Should().Be(1);
     }
 
+    private static (DevicePipelineWorkloadSessionSink Sink, RecordingLogger<DevicePipelineWorkloadSessionSink> Logger) BuildPooledSink(PooledRig.RigInstance instance)
+    {
+        var resolver = Substitute.For<IWorkloadDeviceIngestionResolver>();
+        resolver.ResolveAsync(WorkloadInstance, Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<IDeviceEventSink?>(Substitute.For<IDeviceEventSink>()));
+        var router = Substitute.For<IPluginDataFrameRouter>();
+        router.IsInstanceLoaded(Arg.Any<Guid>()).Returns(true);
+        router.ResolveIngestor(Arg.Any<Guid>()).Returns(instance.Plugin.TryGetCapability<IAdapterTelemetryIngestor>());
+        router.ResolveDataFrameIngestor(Arg.Any<Guid>()).Returns(instance.Plugin.TryGetCapability<IAdapterDataFrameIngestor>());
+        var logger = new RecordingLogger<DevicePipelineWorkloadSessionSink>();
+        var sink = new DevicePipelineWorkloadSessionSink(resolver, Substitute.For<IWorkloadDiscoveryCandidateSink>(), logger, router, TimeProvider.System);
+        return (sink, logger);
+    }
+
+    private static SessionEnvelope DataFrame(JsonElement payload) => new("m1", SessionFrameType.Data, payload, "vendor.frame");
+
+    [Fact]
+    public async Task Two_hundred_frames_of_one_session_reach_the_pool_in_order()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var probe = rig.NewProbe();
+        var instance = rig.NewInstance(("probe", probe.Path));
+        await instance.Plugin.StartAsync(CancellationToken.None).GuardedAsync("the instance to start");
+        var (sink, _) = BuildPooledSink(instance);
+
+        for (var number = 0; number < 200; number++)
+        {
+            await sink.OnDeviceStateAsync(WorkloadInstance, new DeviceStateMessage($"dev-{number}", new Dictionary<string, object>(), SequenceNumber: number)).AsTask().GuardedAsync($"frame {number} to be dispatched");
+        }
+
+        probe.Lines().Where(line => line.StartsWith("ingest:state:", StringComparison.Ordinal)).Should()
+            .Equal(Enumerable.Range(0, 200).Select(number => $"ingest:state:dev-{number}|||{number}|"));
+    }
+
+    [Fact]
+    public async Task A_frame_the_pool_refuses_is_dropped_and_logged_once_and_the_next_frame_is_dispatched()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var probe = rig.NewProbe();
+        var instance = rig.NewInstance(("probe", probe.Path));
+        await instance.Plugin.StartAsync(CancellationToken.None).GuardedAsync("the instance to start");
+        var (sink, logger) = BuildPooledSink(instance);
+        var tooLarge = JsonSerializer.SerializeToElement(new string('"', 200_000));
+        var fits = JsonSerializer.SerializeToElement("fits");
+
+        await sink.OnDataAsync(WorkloadInstance, DataFrame(tooLarge)).AsTask().GuardedAsync("the oversized frame to be dropped");
+        await sink.OnDataAsync(WorkloadInstance, DataFrame(fits)).AsTask().GuardedAsync("the next frame to be dispatched");
+        await sink.OnDataAsync(WorkloadInstance, DataFrame(tooLarge)).AsTask().GuardedAsync("the second oversized frame to be dropped");
+
+        probe.Lines().Where(line => line.StartsWith("ingest:data:", StringComparison.Ordinal)).Should().Equal("ingest:data:vendor.frame|\"fits\"");
+        logger.Entries.Count(entry => entry.Level == LogLevel.Error).Should().Be(1);
+        logger.Entries.Count(entry => entry.Level == LogLevel.Trace && entry.Message.Contains("suppressed", StringComparison.Ordinal)).Should().Be(1);
+        logger.Entries.Should().OnlyContain(entry =>
+            !entry.Message.Contains("\"\"\"\"", StringComparison.Ordinal)
+            && (entry.ExceptionMessage == null || !entry.ExceptionMessage.Contains("\"\"\"\"", StringComparison.Ordinal)));
+    }
+
     private sealed class RecordingLogger<T> : ILogger<T>
     {
-        public List<(LogLevel Level, string Message)> Entries { get; } = new();
+        public List<(LogLevel Level, string Message, string? ExceptionMessage)> Entries { get; } = new();
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel logLevel) => true;
@@ -254,7 +313,7 @@ public sealed class DevicePipelineWorkloadSessionSinkTests
         {
             lock (Entries)
             {
-                Entries.Add((logLevel, formatter(state, exception)));
+                Entries.Add((logLevel, formatter(state, exception), exception?.ToString()));
             }
         }
     }

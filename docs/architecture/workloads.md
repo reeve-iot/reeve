@@ -1,7 +1,7 @@
 # Workloads
 
 A **workload** is a container a plugin declares and Reeve deploys beside the backend: a protocol
-sidecar pinned to a radio, a camera restreamer, a per-node scanner. The plugin half stays in process;
+sidecar pinned to a radio, a camera restreamer, a per-node scanner. The plugin half runs in a pool;
 the workload half runs where the hardware or the heavy runtime is. Which integrations take this shape,
 and why it is topology rather than a trust boundary, is in
 [constraints](constraints.md#hardware-bound-integrations-run-beside-the-backend).
@@ -47,15 +47,15 @@ does. A single backend is unaffected.
 
 ## The manifest
 
-Workloads are declared under a `deployment` section of the plugin manifest. Its JSON schema is a closed
-contract: unknown keys are refused. The parser collects all errors, fails closed at install and is
-tolerant at load.
+Workloads are declared under the `deployment` section of a release manifest and by nothing else. Its JSON
+schema is a closed contract: unknown keys are refused. The parser collects all errors, fails closed at install
+and is tolerant at load.
 
 | Field | Purpose |
 |---|---|
 | `id`, `displayName`, `description` | identity, and the author's own prose, rendered quarantined at consent |
 | `image.ref` + `image.digest` | pinned by the digest of the multi-architecture index |
-| `image.component` | product-image reference, bundled workloads only; exclusive with ref and digest |
+| `image.component` | the format has the form; a release that uses it is refused at install and in the install preview |
 | `image.platforms` | hard node affinity |
 | `kind` | `service`, `single-node`, `per-node`, `scan-per-node` |
 | `resources`, `network`, `privileges`, `volumes[]` | author defaults and declared posture; `privileges` covers capabilities, privileged, root, host bus, tun, host and device paths, node-local state, backend-REST opt-in |
@@ -168,7 +168,7 @@ The operator lists extra trusted CAs once, in `Tls__TrustedCaCertificates` (char
 list that does not parse stops the start.
 
 The host trusts the list after the system roots for its own outbound TLS: its HTTP clients and secret
-providers, and so the in-process plugins that use them. A plugin that opens its own
+providers, and so the plugins that use them. A plugin that opens its own
 TLS asks for `IHostTlsTrust`. Database, Redis, Kubernetes and Docker clients keep their own settings.
 
 A workload that declares `trustedCaCertificates` receives the PEM in an env. The value is not part of
@@ -389,7 +389,7 @@ climb it only for that one reload.
 
 The fence is per process, not in Redis, so a replica that dies holding one wedges no install. It is
 raised before evacuation and lifted only after the swap, because a session registered in between would
-bind to the object about to be unloaded. A wedged socket does not stop the reload. After an instance
+bind to the instance about to be replaced. A wedged socket does not stop the reload. After an instance
 starts, session resync sends a CLOSE frame to each session this replica holds so each sidecar reconnects
 with a full snapshot. How the swap is placed across replicas is on [cluster](cluster.md).
 
@@ -441,7 +441,7 @@ Cluster messages use pinned wire names, because a mixed-version fleet drops a hi
 
 ### Adapter frames enter the device pipeline
 
-Authenticated, de-duplicated frames from an adapter feed the same device pipeline the in-process plugin
+Authenticated, de-duplicated frames from an adapter feed the same device pipeline the plugin
 path feeds, attributed to the owning plugin instance. A frame for an unresolvable workload is dropped,
 never mis-attributed.
 
@@ -595,10 +595,10 @@ earlier profile is put back, unless consent changed again meanwhile.
 
 ### The plugin roll is a one-way door
 
-The roll records the new version on the grant and the installation, then reloads the fleet one replica at a
-time, peers first and the leader last. Once entered it cannot be rolled back. A native plugin's workflow
-blocks and triggers load at boot, so a replica reports "loaded at V, needs a restart" and the roll counts
-it as done.
+The roll records the new version on the grant and the installation, then reloads the fleet one replica at a time, peers
+first and the leader last. Once entered it cannot be rolled back. A replica whose registered parts of the type are
+behind the version (alert subscribers that answered after restart, or blocks a swap left at the earlier version) reports
+"loaded at V, needs a restart" and the roll counts it as done.
 
 Replica placement is on [cluster](cluster.md), the operator's actions on a halted roll in
 [upgrading](../operations/upgrading.md). Until the roll finishes, every workload of the group carries the
@@ -646,8 +646,7 @@ the instance down".
 - Desired state comes from the plugin's installed grant version. When that version's directory is absent,
   hold. Never fall back to a newer parked or rolled-back manifest on disk.
 - A failure inside an authorization or gating path resolves to deny or hold. Secret masking fails closed.
-- A bundled workload takes the application's own image from the running backend's configuration.
-  Third-party images require an authored digest.
+- Every image requires an authored digest.
 
 ## Workload logs
 

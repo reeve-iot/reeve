@@ -1,0 +1,69 @@
+using Microsoft.Extensions.Logging;
+using Reeve.Infrastructure.Plugins.Pools.Egress;
+using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Discovery;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+
+namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
+
+internal sealed class PooledPluginFactory(
+    string pluginTypeId,
+    string? version,
+    string assemblyPath,
+    PluginDeclaration declared,
+    IPooledTypeVerification verification,
+    PluginAssemblyHashes hashes,
+    IPoolReplicas replicas,
+    PoolCalls calls,
+    PooledBindings bindings,
+    TimeProvider timeProvider,
+    PoolEgressAccess egress,
+    ILoggerFactory loggerFactory,
+    TimeSpan contractBound,
+    PooledCallBudgets budgets,
+    PooledHandles handles,
+    int cacheMaxEntries) : IPluginFactory, IPluginCapabilitySource
+{
+    private readonly PluginFactoryDescriptor factory = declared.Factory
+        ?? throw new ArgumentException("A pooled plugin factory needs a declared factory.", nameof(declared));
+
+    public string PluginTypeId => pluginTypeId;
+
+    public string AssemblyPath => assemblyPath;
+
+    public string? Version => version;
+
+    public PluginDeclaration Declared => declared;
+
+    public string DisplayName => factory.DisplayName;
+
+    public string Description => factory.Description;
+
+    public PluginCategory Category => factory.Category;
+
+    public IReadOnlyCollection<PluginConfigField> ConfigurationSchema => factory.ConfigurationSchema;
+
+    public IReadOnlyList<PluginDiscoveryMatcher> DiscoveryMatchers => factory.DiscoveryMatchers;
+
+    public IReadOnlyList<string> RequestedPermissions => factory.RequestedPermissions;
+
+    public IReadOnlyList<string> RequestedDeviceTypes => factory.RequestedDeviceTypes;
+
+    public IReadOnlyList<string> RequestedHosts => factory.RequestedHosts;
+
+    public bool SupportsConfigFlow => factory.SupportsConfigFlow;
+
+    internal PooledScopeRequest ScopeRequest(Guid subjectId, IPluginHostServices hostServices) =>
+        new(pluginTypeId, assemblyPath, subjectId, hostServices, declared, version);
+
+    public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host) =>
+        new PooledPlugin(instanceId, pluginTypeId, assemblyPath, version, declared, verification, hashes, config, host, replicas, calls, bindings, timeProvider, egress, loggerFactory, contractBound, budgets, handles, cacheMaxEntries);
+
+    internal async Task VerifyAsync(CancellationToken cancellationToken) =>
+        await PooledPlugin.VerifyTypeAsync(
+            replicas, timeProvider, verification, hashes, pluginTypeId, version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
+
+    public T? TryGetCapability<T>()
+        where T : class => null;
+}

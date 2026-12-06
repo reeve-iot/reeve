@@ -66,7 +66,7 @@ public sealed class PluginInstanceManagerAssemblyPathTests : IDisposable
         var expected = WriteManagedFixtureInstall(_custom, "duplicate-id", "AcmeFooAdapter.dll");
 
         var resolved = PluginInstanceManager.ResolveInstalledAssemblyPath(
-            new[] { _bundled, _custom }, "duplicate-id", null, NullLogger.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current, null);
+            new[] { _bundled, _custom }, "duplicate-id", null, NullLogger.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
         resolved.Should().BeOfType<PluginInstalledAssemblyResolution.Found>().Which.Path.Should().Be(expected,
             "the path resolution must scan the custom root, not only AppContext.BaseDirectory/plugins");
@@ -76,7 +76,7 @@ public sealed class PluginInstanceManagerAssemblyPathTests : IDisposable
     public void Returns_null_when_no_root_holds_the_plugin()
     {
         PluginInstanceManager.ResolveInstalledAssemblyPath(
-            new[] { _bundled, _custom }, "no-such-plugin", null, NullLogger.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current, null)
+            new[] { _bundled, _custom }, "no-such-plugin", null, NullLogger.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current)
             .Should().BeOfType<PluginInstalledAssemblyResolution.Missing>();
     }
 
@@ -93,13 +93,13 @@ public sealed class PluginInstanceManagerAssemblyPathTests : IDisposable
             """);
 
         PluginInstanceManager.ResolveInstalledAssemblyPath(
-                new[] { _custom }, "future", targetVersion: null, NullLogger.Instance, new Reeve.Application.Versioning.HostRuntimeVersion(runtimeMajor), null)
+                new[] { _custom }, "future", targetVersion: null, NullLogger.Instance, new Reeve.Application.Versioning.HostRuntimeVersion(runtimeMajor))
             .Should().BeOfType<PluginInstalledAssemblyResolution.Refused>().Which.Reason.Code
             .Should().Be(Reeve.Application.Versioning.PluginEntryRefusal.TargetFrameworkUnsupported);
     }
 
     [Fact]
-    public void Naming_convention_glob_does_not_resolve_a_dll_below_a_manifest_directory()
+    public void A_dll_below_a_manifest_directory_resolves_to_nothing()
     {
         var installDir = Path.Combine(_custom, Guid.NewGuid().ToString("D"), "1.0.0");
         var nested = Path.Combine(installDir, "dependencies");
@@ -111,7 +111,7 @@ public sealed class PluginInstanceManagerAssemblyPathTests : IDisposable
             """);
 
         PluginInstanceManager.ResolveInstalledAssemblyPath(
-                new[] { _custom }, "future", null, NullLogger.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current, null)
+                new[] { _custom }, "future", null, NullLogger.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current)
             .Should().BeOfType<PluginInstalledAssemblyResolution.Missing>();
     }
 
@@ -168,7 +168,7 @@ public sealed class PluginInstanceManagerAssemblyPathTests : IDisposable
         var expected = WriteVersionedFixtureInstall(repoId, "acme", "AcmeAdapter.dll", "2.10.0");
 
         var resolved = PluginInstanceManager.ResolveInstalledAssemblyPath(
-            new[] { _bundled, _custom }, "acme", null, NullLogger.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current, null);
+            new[] { _bundled, _custom }, "acme", null, NullLogger.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
         resolved.Should().BeOfType<PluginInstalledAssemblyResolution.Found>().Which.Path.Should().Be(expected,
             "the resolver must load the highest SEMANTIC version (2.10.0), not the lexicographically-greatest directory name (2.8.0)");

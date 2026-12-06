@@ -25,6 +25,26 @@ public sealed class OpenEgressAlertsTests
     }
 
     [Fact]
+    public void The_key_read_back_from_a_type_scopes_alert_is_the_key_its_allowed_call_clears()
+    {
+        var open = new OpenEgressAlerts();
+        var denial = EgressAlertFingerprint.TryCreate(new BlockedEgressSignal(
+            "a.example", 443, null, null, "PluginHostNotAllowlisted", "plugin", "acme.x", null, null, null))!;
+        open.Replace([OpenEgressAlerts.AlertKey.From(denial.Parameters)!.Value], OpenEgressAlerts.BeginRefresh());
+
+        open.CallAllowed(EgressAlertSubject.Of("plugin", "acme.y", null), null, "a.example", 443);
+        var instance = Guid.NewGuid();
+        open.CallAllowed(EgressAlertSubject.Of("plugin", "acme.x", instance), instance, "a.example", 443);
+        open.Contains(denial).Should().BeTrue("another type and an instance are other subjects");
+
+        open.CallAllowed(EgressAlertSubject.Of("plugin", "acme.x", null), null, "a.example", 443);
+
+        open.Contains(denial).Should().BeFalse();
+        open.Clears.TryRead(out var clear).Should().BeTrue();
+        clear.Fingerprint.Should().Be(denial.Hash);
+    }
+
+    [Fact]
     public void A_refresh_drops_an_alert_the_table_no_longer_holds_and_keeps_one_it_does()
     {
         var open = new OpenEgressAlerts();

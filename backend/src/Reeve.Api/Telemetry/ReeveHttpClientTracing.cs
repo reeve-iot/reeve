@@ -1,4 +1,5 @@
 using OpenTelemetry.Instrumentation.Http;
+using Reeve.Egress;
 using Reeve.Infrastructure.Plugins;
 
 namespace Reeve.Api.Telemetry;

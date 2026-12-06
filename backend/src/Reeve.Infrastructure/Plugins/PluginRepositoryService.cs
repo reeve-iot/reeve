@@ -54,26 +54,23 @@ internal readonly record struct NativeHotLoadResult(Runtime.ActivationRemedy Rem
 
 internal sealed record NativeActivationTail(
     Runtime.ActivationCall? Registration,
-    bool BootOnlyPartsPending,
-    Runtime.BootOnlyPartKinds PendingBootOnlyParts,
     Runtime.BlockSwapOutcome? Blocks = null,
     Runtime.AlertSubscriberSwapOutcome? AlertSubscribers = null)
 {
     public static async Task<NativeActivationTail> AfterAsync(
-        NativeRegisterOutcome prepared, Runtime.ActivationCall registration, IReadOnlyList<Runtime.ActivationCall> loads,
+        NativeRegisterOutcome prepared, IReadOnlyList<Runtime.ActivationCall> loads,
         CancellationToken cancellationToken)
     {
         var completed = await prepared.AfterInstanceCallsAsync(
-            [registration, .. loads], RegistryCommits.Immediate, cancellationToken: cancellationToken).ConfigureAwait(false);
+            [prepared.Call, .. loads], RegistryCommits.Immediate, cancellationToken: cancellationToken).ConfigureAwait(false);
         return new(
-            completed.BlocksOutcome is { Swapped: true } || completed.AlertSubscribersOutcome is { Swapped: true }
-                ? completed.Call
-                : registration,
-            completed.BootOnlyPartsPending,
-            completed.PendingBootOnlyPartKinds,
+            completed.Call,
             completed.BlocksOutcome,
             completed.AlertSubscribersOutcome);
     }
+
+    public string? PartsAfterRestart =>
+        AlertSubscribers is { Result: Runtime.PartSwapResult.AfterRestart } ? string.Join("; ", PartsLeftBehind()) : null;
 
     public IEnumerable<string> PartsLeftBehind()
     {
@@ -106,7 +103,7 @@ public sealed partial class PluginRepositoryService(
     Reeve.Infrastructure.Repositories.RepositoryHostPolicy hostPolicy,
     IWasmHotInstaller wasmHotInstaller,
     INativePluginTypeRegistrar nativePluginTypeRegistrar,
-    PluginLoader pluginLoader,
+    Pools.Pooled.PooledPartsDescriber partsDescriber,
     IClusterBus clusterBus,
     Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator workloadUpdateInitiator,
     Reeve.Workloads.Abstractions.IWorkloadInstanceRepository workloadInstanceRepository,
@@ -172,18 +169,18 @@ public sealed partial class PluginRepositoryService(
         var outcome = activation?.Outcome
             ?? Runtime.ActivationOutcome.Ran(
                 targetVersion, [], hostFailure ?? "the hot installer returned no outcome", stopping);
-        var (remedy, reason) = Runtime.ActivationRemedyFunction.Classify(outcome, Runtime.ActivationLane.Wasm, bootOnlyPartsPending: false);
+        var (remedy, reason, _) = Runtime.ActivationRemedyFunction.Classify(outcome, partsAfterRestart: null);
         if (remedy != Runtime.ActivationRemedy.None)
         {
             logger.LogWarning(
                 "Plugin install: WASM plugin at {Version} is not active on this replica ({Reason}); the remedy is {Remedy}.",
-                targetVersion, reason, remedy);
+                targetVersion, LogValue.Safe(reason), remedy);
         }
         else if (outcome.Verdict == Runtime.ActivationVerdict.Failed)
         {
             logger.LogInformation(
                 "Plugin install: WASM plugin at {Version} is registered; an instance failed to start in that version's own code ({Reason}). Its health shows the fault, and the replica retries the start.",
-                targetVersion, outcome.Reason);
+                targetVersion, LogValue.Safe(outcome.Reason));
         }
 
         if (instanceId is { } badged)
@@ -1225,13 +1222,13 @@ public sealed partial class PluginRepositoryService(
 
     internal const string WorkloadParameterValueInvalidReason = "workload_parameter_value_invalid";
 
-    internal const string MissingPluginRegistrationReason = "missing_plugin_registration";
+    internal const string BlockDeclarationRefusedReason = Catalogue.NativePluginRefusals.BlockDeclarationRefused;
 
-    internal const string BlockDeclarationRefusedReason = "block_declaration_refused";
+    internal const string ComponentImageRefusal = "image.component is not accepted; pin the image with image.ref and image.digest.";
 
-    internal static bool ShouldRejectReservedComponentImage(Guid repositoryId, Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest? deployment)
+    internal static bool DeclaresComponentImage(Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest? deployment)
     {
-        if (repositoryId == PluginGrant.BundledRepositoryId || deployment is null)
+        if (deployment is null)
         {
             return false;
         }
@@ -1638,15 +1635,13 @@ public sealed partial class PluginRepositoryService(
         ILogger logger,
         CancellationToken cancellationToken,
         bool inSafeMode = false,
-        bool stopping = false,
-        bool bootOnlyPartsPending = false,
-        Runtime.BootOnlyPartKinds pendingBootOnlyParts = Runtime.BootOnlyPartKinds.None)
+        bool stopping = false)
     {
         var load = await LoadNativeInstanceAsync(
             pluginInstanceManager, instanceId, isEnabled, targetVersion, registration, logger, cancellationToken, inSafeMode);
         return ClassifyNativeInstance(
             pluginInstanceManager, instanceId, targetVersion, load,
-            new NativeActivationTail(registration, bootOnlyPartsPending, pendingBootOnlyParts), logger, stopping);
+            new NativeActivationTail(registration), logger, stopping);
     }
 
     private static async Task<Runtime.ActivationCall?> LoadNativeInstanceAsync(
@@ -1691,36 +1686,38 @@ public sealed partial class PluginRepositoryService(
 
         Runtime.ActivationCall[] calls = [.. new[] { tail.Registration, load }.OfType<Runtime.ActivationCall>()];
         var outcome = Runtime.ActivationOutcome.Ran(targetVersion, calls, hostFailure: null, stopping);
-        var (remedy, reason) = Runtime.ActivationRemedyFunction.Classify(
-            outcome, Runtime.ActivationLane.Native, tail.BootOnlyPartsPending, tail.PendingBootOnlyParts);
-        if (remedy == Runtime.ActivationRemedy.Restart && outcome.Verdict == Runtime.ActivationVerdict.Succeeded
-            && string.Join("; ", tail.PartsLeftBehind()) is { Length: > 0 } leftBehind)
-            reason = $"{reason} ({leftBehind})";
+        var (remedy, reason, refusedCall) = Runtime.ActivationRemedyFunction.Classify(outcome, tail.PartsAfterRestart);
 
         var loggedInstance = instanceId?.ToString() ?? "(no instance)";
         if (remedy == Runtime.ActivationRemedy.UpgradeHost)
         {
             logger.LogError(
                 "Plugin install: native instance {InstanceId} was updated but cannot load on this backend — {Reason} A restart will not change this.",
-                loggedInstance, reason);
+                loggedInstance, LogValue.Safe(reason));
         }
-        else if (remedy == Runtime.ActivationRemedy.ReplaceArtifact)
+        else if (refusedCall is { } refused)
         {
             logger.LogWarning(
-                "Plugin install: native instance {InstanceId} had its registration refused ({Reason}); a restart repeats the refusal.",
-                loggedInstance, reason);
+                "Plugin install: native instance {InstanceId} had its {Step} refused ({Reason}); the replica repeats the refusal until the artifact changes or the backend restarts.",
+                loggedInstance, refused.Kind.ToString().ToLowerInvariant(), LogValue.Safe(reason));
+        }
+        else if (remedy == Runtime.ActivationRemedy.None && outcome.Verdict == Runtime.ActivationVerdict.Failed)
+        {
+            logger.LogInformation(
+                "Plugin install: native plugin at {Version} is registered; instance {InstanceId} failed in that version's own code ({Reason}). Its health shows the fault, and the replica retries the start.",
+                targetVersion, loggedInstance, LogValue.Safe(outcome.Reason));
         }
         else if (remedy == Runtime.ActivationRemedy.Restart && outcome.Verdict == Runtime.ActivationVerdict.Succeeded)
         {
             logger.LogWarning(
                 "Plugin install: native instance {InstanceId} is registered at {Version} but needs a restart: {Reason}",
-                loggedInstance, targetVersion, reason);
+                loggedInstance, targetVersion, LogValue.Safe(reason));
         }
         else if (remedy == Runtime.ActivationRemedy.Restart)
         {
             logger.LogWarning(
                 "Plugin install: native instance {InstanceId} is not running version {Version} ({Reason}); a restart is required.",
-                loggedInstance, targetVersion, reason);
+                loggedInstance, targetVersion, LogValue.Safe(reason));
         }
 
         if (instanceId is { } badged)
@@ -1761,8 +1758,6 @@ public sealed partial class PluginRepositoryService(
         CancellationToken cancellationToken,
         bool inSafeMode = false,
         bool stopping = false,
-        bool bootOnlyPartsPending = false,
-        Runtime.BootOnlyPartKinds pendingBootOnlyParts = Runtime.BootOnlyPartKinds.None,
         Func<IReadOnlyList<Runtime.ActivationCall>, Task<NativeActivationTail>>? afterLoads = null)
     {
         var running = pluginInstanceManager.GetRunningInstanceIds(pluginTypeId).ToHashSet();
@@ -1778,7 +1773,7 @@ public sealed partial class PluginRepositoryService(
         }
 
         var tail = afterLoads is null
-            ? new NativeActivationTail(registration, bootOnlyPartsPending, pendingBootOnlyParts)
+            ? new NativeActivationTail(registration)
             : await afterLoads([.. loads.Select(load => load.Load).OfType<Runtime.ActivationCall>()]);
         if (instances.Length == 0)
             return ClassifyNativeInstance(pluginInstanceManager, null, targetVersion, null, tail, logger, stopping);
@@ -2326,7 +2321,7 @@ public sealed partial class PluginRepositoryService(
             Reeve.Application.Versioning.PluginEntryResolver.ReadRelease(manifestJson).Compatibility, out var reason);
         return decision == Reeve.Application.Versioning.CompatibilityDecision.Blocked
             || (unattended && decision == Reeve.Application.Versioning.CompatibilityDecision.Warned)
-            ? ("incompatible_host_version", $"Plugin '{pluginTypeId}' v{version} {reason} Upgrade the backend before installing this version.")
+            ? (Reeve.Application.Versioning.PluginEntry.Refused.IncompatibleHostVersion, $"Plugin '{pluginTypeId}' v{version} {reason} Upgrade the backend before installing this version.")
             : null;
     }
 
@@ -2623,7 +2618,9 @@ public sealed partial class PluginRepositoryService(
         ManifestDocument manifest;
         try
         {
+            PluginManifestLimits.Refuse(release.ManifestJson);
             manifest = ParseManifest(release.ManifestJson, logger);
+            RefuseDeclarationProblem(manifest);
         }
         catch (PluginInstallFailedException ex)
         {
@@ -2650,7 +2647,7 @@ public sealed partial class PluginRepositoryService(
             await providerSwitchGate.EnsureNoneAsync(cancellationToken);
         }
 
-        if (ShouldRejectReservedComponentImage(repositoryId, manifest.Deployment))
+        if (DeclaresComponentImage(manifest.Deployment))
         {
             var reason = "invalid_manifest";
             await auditWriter.WriteAsync(
@@ -2659,7 +2656,7 @@ public sealed partial class PluginRepositoryService(
                 cancellationToken);
             throw new PluginInstallFailedException(
                 reason,
-                "image.component is reserved for bundled product workloads; an external plugin must pin its image via image.ref + image.digest.");
+                ComponentImageRefusal);
         }
 
         if (repo.Provider == PluginRepositoryProvider.Oci)
@@ -3182,40 +3179,7 @@ public sealed partial class PluginRepositoryService(
         IReadOnlyList<PluginConfigHostFault> hostFaults = [];
         if (!isWasm)
         {
-            var inspection = pluginLoader.InspectNativeRegistration(inspectedPath, manifest.PluginTypeId, manifest.Permissions.Hosts);
-            if (inspection is { Inspected: true, DeclaresFactoriesWithoutRegistration: true })
-            {
-                await auditWriter.WriteAsync(
-                    new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
-                        new
-                        {
-                            repo.Slug,
-                            release.Version,
-                            reason = MissingPluginRegistrationReason,
-                            detail = string.Join(", ", inspection.FactoryTypeNames),
-                        }),
-                    cancellationToken);
-
-                throw new PluginInstallFailedException(MissingPluginRegistrationReason,
-                    $"Asset '{entryAssetName}' declares plugin factory type(s) "
-                    + $"[{string.Join(", ", inspection.FactoryTypeNames)}] but no IPluginRegistration, so the host "
-                    + "cannot reach them and the plugin would contribute no type. The plugin needs a class "
-                    + "implementing IPluginRegistration whose GetPluginFactories() returns those factories; ask "
-                    + "its author for a build that has one.");
-            }
-
-            if (inspection.DeclinedReason is { } declined)
-            {
-                await auditWriter.WriteAsync(
-                    new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
-                        new { repo.Slug, release.Version, reason = BlockDeclarationRefusedReason, detail = declined }),
-                    cancellationToken);
-
-                throw new PluginInstallFailedException(BlockDeclarationRefusedReason,
-                    $"Asset '{entryAssetName}' is refused: {declined}. Ask its author for a build against this host's workflow library.");
-            }
-
-            hostFaults = inspection.HostFaults;
+            hostFaults = await JudgeNativeDeclarationAsync(actorUserId, repo, release, manifest, inspectedPath, manifest.Declared!, cancellationToken);
         }
         else if (PluginConfigHostToken.AnyIn(manifest.Permissions.Hosts))
         {
@@ -3546,7 +3510,8 @@ public sealed partial class PluginRepositoryService(
                     throw new PluginInstallFailedException(
                         UpdateAlreadyInProgressReason,
                         "An update of this plugin is already running with different deployment parameters. Wait for it to "
-                        + "finish (or abandon it) before submitting new parameter values.");
+                        + "finish, or abandon it before its roll starts, before submitting new parameter values. If its roll is "
+                        + "halted, the roll has to be retried or given up first, and the update has to end after that.");
                 }
 
                 if (initiation.Outcome is Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationOutcome.Refused
@@ -3684,16 +3649,12 @@ public sealed partial class PluginRepositoryService(
         {
             Runtime.ActivationCall? registration = null;
             NativeRegisterOutcome? preparedParts = null;
-            var bootOnlyPartsPending = false;
-            var pendingBootOnlyParts = Runtime.BootOnlyPartKinds.None;
             var registrationSubject = new Runtime.FaultSubject.Registration(manifest.PluginTypeId);
             try
             {
                 var nativeRegistration = await nativePluginTypeRegistrar.RegisterFromDirectoryAsync(targetDir, release.Version, cancellationToken);
                 registration = nativeRegistration?.Call;
                 preparedParts = nativeRegistration is { SwapsParts: true } ? nativeRegistration : null;
-                bootOnlyPartsPending = nativeRegistration?.BootOnlyPartsPending == true;
-                pendingBootOnlyParts = nativeRegistration?.PendingBootOnlyPartKinds ?? Runtime.BootOnlyPartKinds.None;
                 if (nativeRegistration is not ({ Registered: true } or { Instanceless: true, SwapsParts: true }))
                 {
                     logger.LogWarning(
@@ -3729,10 +3690,9 @@ public sealed partial class PluginRepositoryService(
                 pluginInstanceManager, typeInstances.Select(p => p.Id), typeInstances.Where(p => p.IsEnabled).Select(p => p.Id),
                 manifest.PluginTypeId, release.Version, registration, logger, cancellationToken,
                 inSafeMode: safeModeState.IsActive, stopping: runtimeRecords.IsStopping,
-                bootOnlyPartsPending: bootOnlyPartsPending, pendingBootOnlyParts: pendingBootOnlyParts,
                 afterLoads: preparedParts is null
                     ? null
-                    : loads => NativeActivationTail.AfterAsync(preparedParts, registration ?? preparedParts.Call, loads, cancellationToken));
+                    : loads => NativeActivationTail.AfterAsync(preparedParts, loads, cancellationToken));
         }
 
         await TryIncrementInstallCountAsync(repo.Id, release.Version, cancellationToken);
@@ -3787,7 +3747,7 @@ public sealed partial class PluginRepositoryService(
         {
             UpdateStagingAnswer.RunningUpdateTargetsOtherVersion => new PluginInstallFailedException(
                 InstallInProgressReason,
-                $"An update of '{pluginTypeId}' to {staging.RunningTarget} is running, so {version} was not staged. Try again once it finishes."),
+                $"An update of '{pluginTypeId}' to {staging.RunningTarget} is running, so {version} was not staged. Try again once it finishes; if its roll is halted, the roll has to be retried or given up first, and the update has to end after that."),
             UpdateStagingAnswer.InstalledButParametersNotApplied => new PluginInstallFailedException(
                 InstallInProgressReason,
                 $"'{pluginTypeId}' just finished updating to {version}, so the submitted deployment parameters were not applied. Submit them again."),
@@ -3969,7 +3929,8 @@ public sealed partial class PluginRepositoryService(
         {
             throw new PluginInstallFailedException(
                 UpdateAlreadyInProgressReason,
-                "An update of this plugin is already running, but it does not include the requested instance. Wait for it to finish before retrying.");
+                "An update of this plugin is already running, but it does not include the requested instance. Wait for it to "
+                + "finish before retrying; if its roll is halted, the roll has to be retried or given up first, and the update has to end after that.");
         }
 
         if (initiation.Outcome == Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationOutcome.Started)
@@ -4394,7 +4355,9 @@ public sealed partial class PluginRepositoryService(
                     {
                         var manifestToken = CredentialFor(repo, release.ManifestAssetUrl, token);
                         manifestJson = await provider.DownloadManifestAsync(release.ManifestAssetUrl, manifestToken, cancellationToken);
+                        PluginManifestLimits.Refuse(manifestJson);
                         manifest = ParseManifest(manifestJson, logger);
+                        RefuseDeclarationProblem(manifest);
                         RefuseBuildsOutsideOci(manifest, repo.Provider);
                     }
                     catch (PluginInstallFailedException ex)
@@ -4668,7 +4631,9 @@ public sealed partial class PluginRepositoryService(
                     continue;
                 }
                 manifestJson = System.Text.Encoding.UTF8.GetString(descriptor.ConfigBlob);
+                PluginManifestLimits.Refuse(manifestJson);
                 manifest = ParseManifest(manifestJson, logger);
+                RefuseDeclarationProblem(manifest);
                 rejectedOciTags.Forget(repo.Slug, tag);
 
                 var layerDigest = descriptor.LayerDigest;
@@ -4695,6 +4660,12 @@ public sealed partial class PluginRepositoryService(
                 invalidTags.Add((tag, ex.Reason, ex.Message));
                 if (!string.IsNullOrEmpty(descriptor?.ManifestDigest))
                     rejectedOciTags.Reject(repo.Slug, tag, descriptor.ManifestDigest);
+                continue;
+            }
+            catch (Reeve.Application.Repositories.OciBlobTooLargeException ex)
+            {
+                logger.LogDebug("Plugin OCI sync: repo {Slug} tag {Tag} manifest too large: {Detail} Skipping.", repo.Slug, tag, ex.Message);
+                invalidTags.Add((tag, "manifest_too_large", ex.Message));
                 continue;
             }
             catch (Reeve.Application.Repositories.OciPullException ex)
@@ -4964,7 +4935,11 @@ public sealed partial class PluginRepositoryService(
 
         bool PluginTypeIdWasPadded = false,
 
-        IReadOnlyList<Reeve.Application.Versioning.PluginBuildDeclaration>? Builds = null);
+        IReadOnlyList<Reeve.Application.Versioning.PluginBuildDeclaration>? Builds = null,
+
+        Reeve.PluginHost.Protocol.Plugins.PluginDeclaration? Declared = null,
+
+        string? DeclaredProblem = null);
 
     private static IReadOnlyList<string>? BuildEntries(ManifestDocument manifest) =>
         manifest.Builds?.Select(build => $"{build.TargetFramework}/{manifest.DllAssetName}").ToList();
@@ -4978,6 +4953,75 @@ public sealed partial class PluginRepositoryService(
     {
         if (manifest.Builds is not null && provider != PluginRepositoryProvider.Oci)
             throw new PluginInstallFailedException("invalid_build", $"A {provider} release downloads one DLL and cannot declare 'builds'.");
+    }
+
+    internal static void RefuseDeclarationProblem(ManifestDocument manifest)
+    {
+        if (manifest.DeclaredProblem is { } problem)
+            throw new PluginInstallFailedException(Catalogue.NativePluginRefusals.InvalidDeclaration, problem);
+        if (manifest.Loader == Reeve.PluginAbstractions.PluginLoaderKind.Native && manifest.Declared is null)
+            throw new PluginInstallFailedException(
+                Catalogue.NativePluginRefusals.DeclarationMissing,
+                Catalogue.NativePluginRefusals.DeclarationMissingProblem(manifest.PluginTypeId, manifest.Version));
+    }
+
+    internal static bool IsUndeclaredNative(string manifestJson)
+    {
+        try
+        {
+            var manifest = ParseManifest(manifestJson);
+            return manifest.Loader == Reeve.PluginAbstractions.PluginLoaderKind.Native && manifest.Declared is null;
+        }
+        catch (PluginInstallFailedException)
+        {
+            return false;
+        }
+    }
+
+    private async Task<IReadOnlyList<PluginConfigHostFault>> JudgeNativeDeclarationAsync(
+        Guid actorUserId, PluginRepository repo, PluginRepositoryRelease release, ManifestDocument manifest,
+        string stagedPath, Reeve.PluginHost.Protocol.Plugins.PluginDeclaration declared, CancellationToken cancellationToken)
+    {
+        var parts = declared.Parts;
+
+        async Task<PluginInstallFailedException> RefusalAsync(string reason, string problem, string detail)
+        {
+            await auditWriter.WriteAsync(
+                new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
+                    new { repo.Slug, release.Version, reason, detail }),
+                cancellationToken);
+            return new PluginInstallFailedException(reason, problem);
+        }
+
+        if (declared.Factory is null && parts.Blocks.Count == 0 && parts.Triggers.Count == 0 && parts.AlertSubscribers.Count == 0)
+        {
+            throw await RefusalAsync(
+                Catalogue.NativePluginRefusals.NothingDeclared,
+                Catalogue.NativePluginRefusals.NothingDeclaredProblem(manifest.PluginTypeId),
+                "no plugin type, block, trigger or alert subscriber");
+        }
+
+        var described = partsDescriber.Describe(
+            new Pools.Pooled.PooledPartsOwner(manifest.PluginTypeId, stagedPath, manifest.Version, manifest.Permissions, declared));
+        if (described.Refused.Count > 0)
+        {
+            throw await RefusalAsync(
+                Catalogue.NativePluginRefusals.BlockDeclarationRefused,
+                Catalogue.NativePluginRefusals.BlockDeclarationRefusedProblem(manifest.PluginTypeId, manifest.Version, described.RefusedBlocks.Select(block => (block.BlockTypeId, block.Reason))),
+                string.Join("; ", described.RefusedBlocks.Select(block => $"{block.BlockTypeId} ({block.Reason})")));
+        }
+
+        if (described.RefusedParts.Count > 0)
+        {
+            throw await RefusalAsync(
+                Catalogue.NativePluginRefusals.InvalidDeclaration,
+                Catalogue.NativePluginRefusals.PartsRefusedProblem(manifest.PluginTypeId, manifest.Version, described.RefusedParts),
+                string.Join("; ", described.RefusedParts));
+        }
+
+        return PluginConfigHostToken.AnyIn(manifest.Permissions.Hosts)
+            ? PluginConfigHostToken.DeclaredFaults(declared.Factory, manifest.PluginTypeId, manifest.Permissions.Hosts)
+            : [];
     }
 
     internal static ManifestDocument ParseManifest(string json, ILogger? logger = null)
@@ -5120,6 +5164,8 @@ public sealed partial class PluginRepositoryService(
                         + "would make the host resolve a secret of the publisher's choosing into the workload.");
             }
 
+            var declaration = PluginManifestDeclaration.Read(root, loader == Reeve.PluginAbstractions.PluginLoaderKind.Native, pluginTypeId);
+
             return new ManifestDocument(
                 pluginTypeId,
                 version,
@@ -5136,7 +5182,9 @@ public sealed partial class PluginRepositoryService(
                 abiVersion,
                 deployment,
                 pluginTypeIdWasPadded,
-                declaresBuilds ? buildsReading.Builds : null);
+                declaresBuilds ? buildsReading.Builds : null,
+                declaration.Declaration,
+                declaration.Problem);
         }
     }
 

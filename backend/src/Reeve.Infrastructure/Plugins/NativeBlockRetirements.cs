@@ -4,6 +4,7 @@ using Reeve.Application.Common;
 using Reeve.Application.Workflows;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Plugins.Runtime;
+using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins;
 
@@ -29,7 +30,9 @@ public sealed class NativeBlockRetirements
     }
 
     private readonly Lock _lock = new();
+    [SingleNodeState("The block retirements this process is carrying out for its own registry. A peer replica retires from its own registry, and a restarted process starts with none and registers the blocks of every installed type again at boot.")]
     private readonly Dictionary<string, Retirement> _active = new(StringComparer.OrdinalIgnoreCase);
+    [SingleNodeState("The owner of each block this process is retiring, read to refuse new runs of the block. A peer replica refuses from its own retirements, and a restarted process starts with none.")]
     private volatile IReadOnlyDictionary<string, string> _retiringOwners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     private readonly WorkflowBlockRegistry _registry;
     private readonly NativeBootLedger _ledger;
@@ -162,7 +165,7 @@ public sealed class NativeBlockRetirements
         {
             token.ThrowIfCancellationRequested();
             var removed = _registry.RemoveOwnedBlocks(retirement.PluginTypeId, retirement.BlockTypeIds);
-            _ledger.RecordPartsUnloaded(retirement.PluginTypeId, BootOnlyPartKinds.WorkflowBlocks);
+            _ledger.RecordPartsUnloaded(retirement.PluginTypeId, PluginPartKinds.WorkflowBlocks);
             lock (_lock)
             {
                 _active.Remove(retirement.PluginTypeId);

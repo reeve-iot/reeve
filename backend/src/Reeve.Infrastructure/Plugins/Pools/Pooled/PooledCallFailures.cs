@@ -1,0 +1,53 @@
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+
+namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
+
+internal static class PooledCallFailures
+{
+    public static bool CarriesNoVersion(Exception exception) =>
+        exception is PooledPluginCallException { Code: PoolCallCodes.SessionEnded or PluginCallCodes.PoolNotRunning }
+        || IsDescribeOverrun(exception);
+
+    private static bool IsDescribeOverrun(Exception exception) =>
+        exception is PooledPluginCallException { Code: PoolCallCodes.DeadlineExceeded, VerificationProblem: not null };
+
+    public static bool MetNoPool(Exception exception) =>
+        exception is PooledPluginCallException { Code: PluginCallCodes.PoolNotRunning };
+
+    public static Exception Map(PoolCallException exception) => exception.Code switch
+    {
+        PluginCallCodes.PluginNotSupported => new NotSupportedException(exception.Message),
+        PoolCallCodes.DeadlineExceeded => new TimeoutException(exception.Message),
+        PoolCallCodes.SessionEnded => PoolNotRunning(),
+        _ => new PooledPluginCallException(exception.Code, exception.Message, exception.Data),
+    };
+
+    public static PooledPluginCallException Malformed(string message) => new(PoolCallCodes.MalformedResponse, message);
+
+    public static PooledPluginCallException PoolNotRunningForStart(string pluginTypeId, TimeSpan waited) =>
+        new(
+            PluginCallCodes.PoolNotRunning,
+            $"The plugin type '{pluginTypeId}' cannot start while the default pool is not running ({PluginCallCodes.PoolNotRunning}): the pool did not come up within {waited.TotalSeconds:0} s.");
+
+    public static PooledPluginCallException PoolNotRunningForVerification(string pluginTypeId, string reason) =>
+        Verification(
+            PluginCallCodes.PoolNotRunning,
+            $"The plugin type '{pluginTypeId}' cannot be verified while the default pool is not running: {reason}.");
+
+    public static PooledPluginCallException DescribeOverran(string pluginTypeId, TimeSpan budget) =>
+        Verification(
+            PoolCallCodes.DeadlineExceeded,
+            $"The plugin type '{pluginTypeId}' could not be verified: the pool did not describe it within {budget.TotalSeconds:0} s.");
+
+    public static PooledPluginCallException PoolEndedDuringVerification(string pluginTypeId) =>
+        Verification(
+            PoolCallCodes.SessionEnded,
+            $"The plugin type '{pluginTypeId}' could not be verified: the pool process ended while the type was described.");
+
+    public static PooledPluginCallException Verification(string code, string problem) =>
+        PooledPluginCallException.OfVerification(code, problem);
+
+    public static PooledPluginCallException PoolNotRunning() =>
+        new(PoolCallCodes.SessionEnded, PooledPlugin.PoolNotRunningMessage);
+}

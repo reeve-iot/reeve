@@ -39,7 +39,7 @@ test.describe('Suite 14: Audit Log Readability and CSV Export', () => {
     const suffix = `${RUN_ID}-r${testInfo.retry}-audit`
 
     try {
-      const pluginId = await ensureVirtualDevicesPlugin(api)
+      const pluginId = await ensureVirtualDevicesPlugin(api, { awaitFreshSession: true })
       await resetVirtualDevices(virtual)
       const sourceId = `e2e-audit-light-${suffix}`
       const friendlyName = `Audit Light ${suffix}`

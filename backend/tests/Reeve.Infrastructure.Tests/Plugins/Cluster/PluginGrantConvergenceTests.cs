@@ -29,9 +29,7 @@ public sealed class PluginGrantConvergenceTests : IDisposable
     private readonly TimerLog _time = new();
     private readonly CancellationTokenSource _stopping = new();
     private readonly PluginRegistry _registry = new(
-        new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]),
-        timeProvider: TimeProvider.System,
-        bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
     private PluginRuntimeRecords _records;
 
     public PluginGrantConvergenceTests()

@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
+using Reeve.Egress;
 using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Integrations.MatterBridge;
@@ -78,7 +79,7 @@ internal sealed class DefaultSubFacadeWiring(
                 case PluginPermissions.HttpOutbound:
                 {
                     var ssrf = ssrfOptions.Value;
-                    var tlsSubsystem = $"plugin:{context.PluginTypeId}:{context.InstanceId:N}";
+                    var tlsSubsystem = PluginEgressGate.TlsSubsystemOf(context.PluginTypeId, context.InstanceId);
 
                     var guardedInner = ssrfGuard.CreateGuardedHandler(
                         ssrf.ConnectTimeout, ssrf.RequestTimeout,
@@ -93,11 +94,15 @@ internal sealed class DefaultSubFacadeWiring(
                             trustedCertificates: pins, tlsSubsystem: tlsSubsystem);
                     var egressLogger = loggerFactory.CreateLogger($"Plugin.{context.PluginTypeId}.{context.InstanceId:N}");
                     var sink = new PluginHttpCallSink(
-                        egressLogger, openEgressAlerts, context.PluginTypeId, context.InstanceId, _blockedEgress.Value);
+                        egressLogger, openEgressAlerts, context.PluginTypeId, context.PluginInstanceId,
+                        _blockedEgress.Value);
                     bag[typeof(IHttpEgress)] = new PooledHttpEgress(
                         egress, context.PluginTypeId, egressLogger, sink, guardedInner, PinnedHandler,
                         egressOptions.Value.MaxResponseContentBufferBytes);
                     bag.Own(guardedInner);
+                    bag[typeof(PluginEgressGate)] = new PluginEgressGate(
+                        connectPolicy, context.PluginTypeId, context.InstanceId, context.PluginInstanceId, egressLogger,
+                        openEgressAlerts, _blockedEgress.Value, egressOptions.Value.MaxResponseContentBufferBytes);
                     break;
                 }
                 case PluginPermissions.Cache:
@@ -208,19 +213,6 @@ internal sealed class PooledHttpEgress(
         var allowlist = new PluginEgressAllowlistHandler(egress, pluginTypeId, logger) { InnerHandler = versionCap };
         var logging = new LoggingHttpHandler(callSink, HttpCallPathPolicy.Redacted) { InnerHandler = allowlist };
         return new SafeRedirectHandler { InnerHandler = logging };
-    }
-}
-
-internal sealed class TcpHttpVersionHandler : DelegatingHandler
-{
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-    {
-        if (request.Version >= System.Net.HttpVersion.Version30 || request.VersionPolicy == HttpVersionPolicy.RequestVersionOrHigher)
-        {
-            request.Version = System.Net.HttpVersion.Version20;
-            request.VersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
-        }
-        return base.SendAsync(request, cancellationToken);
     }
 }
 

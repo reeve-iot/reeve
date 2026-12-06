@@ -655,12 +655,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
             hostPolicy,
             Substitute.For<IWasmHotInstaller>(),
             Substitute.For<INativePluginTypeRegistrar>(),
-            new PluginLoader(
-                NullLogger<PluginLoader>.Instance,
-                Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
-                Options.Create(new PluginsOptions()),
-                Options.Create(new Reeve.Infrastructure.Plugins.OAuth.PluginOAuthOptions()), TestTypeRegistry.Create(),
-                hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>())),
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             Substitute.For<IWorkloadUpdateInitiator>(),
             rows,

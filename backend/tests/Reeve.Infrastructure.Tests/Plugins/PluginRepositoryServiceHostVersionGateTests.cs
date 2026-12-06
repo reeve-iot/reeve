@@ -16,7 +16,6 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
 using Reeve.Application.Plugins;
-using Reeve.Application.Plugins.Validation;
 using Reeve.Application.Versioning;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
@@ -115,6 +114,7 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
       "version": "{{NewVersion}}",
       "displayName": "Zigbee2MQTT",
       "dllAssetName": "{{DllAssetName}}",
+      "declared": {{PluginFixtureEntry.DeclaredSection}},
       "sha256": "{{PluginFixtureEntry.Sha256}}"{{(minBackendVersion is null ? "" : $",\n      \"minBackendVersion\": \"{minBackendVersion}\"")}}
     }
     """;
@@ -181,12 +181,7 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
             hostPolicy,
             hotInstaller,
             nativeTypeRegistrar,
-            new PluginLoader(
-                NullLogger<PluginLoader>.Instance,
-                Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
-                Options.Create(new PluginsOptions()),
-                Options.Create(new Reeve.Infrastructure.Plugins.OAuth.PluginOAuthOptions()), TestTypeRegistry.Create(),
-                hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>())),
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator>(),
             Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>(),
@@ -275,7 +270,7 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
         SeedRunningInstanceAwaitingUpdate(FloorAboveHost);
         instanceManager.ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>())
             .Returns(new Reeve.Infrastructure.Plugins.Runtime.CallResult.Failed(
-                $"{PreflightValidationFailure.Codes.MinBackendVersionFail}: Manifest requires backend >= {FloorAboveHost}; running host is {HostVersion}.",
+                $"incompatible_host_version: requires host >= {FloorAboveHost}; running host is {HostVersion}.",
                 "2.0.0"));
 
         var response = await CreateService(CompatibilityEnforcementMode.Warn)

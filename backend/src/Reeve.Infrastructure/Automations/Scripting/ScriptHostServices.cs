@@ -9,6 +9,7 @@ using Reeve.Application.Helpers;
 using Reeve.Application.Household;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
+using Reeve.Egress;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Automations;
 using Reeve.PluginAbstractions.Devices;
@@ -91,7 +92,7 @@ internal sealed class ScriptHostServices : IScriptHostServices
                 blockedEgress: blockedEgress, subsystem: "core:script",
                 workflowExecutionId: ExecutionId, actorUserId: OwnerUserId);
             var logging = new Reeve.Infrastructure.Plugins.LoggingHttpHandler(
-                sink, Reeve.Infrastructure.Plugins.HttpCallPathPolicy.Verbatim)
+                sink, Reeve.Egress.HttpCallPathPolicy.Verbatim)
             { InnerHandler = new Reeve.Infrastructure.Plugins.ClientBridgeHandler(primary) };
             client = new HttpClient(logging);
         }

@@ -84,10 +84,10 @@ public sealed class PluginInstanceManagerStartOutcomeTests : PluginInstanceManag
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, default);
 
-        result.Should().Be(new CallResult.Failed("backend too old", null),
+        result.Should().Be(new CallResult.Failed("incompatible_host_version: backend too old", null),
             "no release manifest was judged, so no version was");
         _records.Get(_instanceId)!.Status.Should().Be(InstanceStatus.Faulted);
-        Occurrences().Should().ContainSingle().Which.LatestReason.Should().Be("backend too old");
+        Occurrences().Should().ContainSingle().Which.LatestReason.Should().Be("incompatible_host_version: backend too old");
         await manager.Invoking(m => m.StartInstanceAsync(_instanceId, default)).Should().NotThrowAsync();
     }
 
@@ -103,41 +103,22 @@ public sealed class PluginInstanceManagerStartOutcomeTests : PluginInstanceManag
     }
 
     [Fact]
-    public async Task A_registry_factory_reached_after_a_failed_load_is_judged_again_at_its_own_version()
+    public async Task A_pinned_assembly_whose_type_is_refused_faults_at_its_pin_and_the_registry_factory_does_not_run()
     {
         Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
         Install("2.7.4", WithoutFactory);
         Pin("2.7.4");
-        var evaluations = 0;
-        FixedEnforcer enforcer = null!;
-        enforcer = new FixedEnforcer(CompatibilityDecision.Allowed, "backend too old", onEvaluate: () =>
-        {
-            if (++evaluations == 2)
-                enforcer.Decision = CompatibilityDecision.Blocked;
-        });
-        _enforcer = enforcer;
-        var manager = NewManager(new StubFactory());
+        var registryPlugin = new StubPlugin();
+        var types = new Reeve.Tests.Shared.ScriptedPooledTypes((_, _) => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Refused(
+            "no_factory_declared", "The plugin declares no plugin type that runs instances.", RepeatsOnBoot: true));
+        var manager = NewManager(new StubFactory { Plugin = registryPlugin }, pooledTypes: types);
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, default);
 
-        evaluations.Should().Be(2);
-        result.Should().BeOfType<CallResult.Failed>();
-        _records.Get(_instanceId).Should().Be(new InstanceRecord(_instanceId, TypeId, Registered, InstanceStatus.Faulted));
-    }
-
-    [Fact]
-    public async Task An_artifact_that_exports_no_factory_is_an_occurrence_at_its_pin_and_the_registry_factory_runs()
-    {
-        Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
-        Install("2.7.4", WithoutFactory);
-        Pin("2.7.4");
-        var manager = NewManager(new StubFactory());
-
-        var result = await manager.StartInstanceWithResultAsync(_instanceId, default);
-
-        result.Should().Be(new CallResult.Ok(Registered));
-        _records.Get(_instanceId).Should().Be(new InstanceRecord(_instanceId, TypeId, Registered, InstanceStatus.Running));
+        result.Should().Be(new CallResult.Failed("The plugin declares no plugin type that runs instances.", "2.7.4") { RepeatsOnBoot = true });
+        _records.Get(_instanceId).Should().Be(new InstanceRecord(_instanceId, TypeId, "2.7.4", InstanceStatus.Faulted));
         Occurrences().Should().ContainSingle().Which.Key.Version.Should().Be("2.7.4");
+        manager.IsInstanceRunning(_instanceId).Should().BeFalse();
     }
 
     [Fact]
@@ -377,18 +358,20 @@ public sealed class PluginInstanceManagerStartOutcomeTests : PluginInstanceManag
     }
 
     [Fact]
-    public async Task A_start_from_the_pinned_assembly_is_ok_at_the_pin()
+    public async Task A_start_from_the_pinned_assembly_runs_the_factory_of_its_type_and_is_ok_at_the_pin()
     {
         Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
         Install("2.8.0", WithFactory);
         Install("2.7.4", WithFactory);
         Pin("2.7.4");
-        var manager = NewManager(new StubFactory());
+        var types = new Reeve.Tests.Shared.ScriptedPooledTypes((_, _) => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Selected(new StubFactory(), "2.7.4"));
+        var manager = NewManager(new StubFactory { Plugin = new StubPlugin { StartThrows = new InvalidOperationException("the registry factory ran") } }, pooledTypes: types);
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, default);
 
-        result.Should().Be(new CallResult.Ok("2.7.4"), "the assembly's factory runs, not the registry's");
+        result.Should().Be(new CallResult.Ok("2.7.4"), "the factory of the pinned assembly runs, not the registry's");
         _records.Get(_instanceId).Should().Be(new InstanceRecord(_instanceId, TypeId, "2.7.4", InstanceStatus.Running));
+        types.Asked.Should().ContainSingle().Which.AssemblyPath.Should().Contain("2.7.4");
     }
 
     [Fact]

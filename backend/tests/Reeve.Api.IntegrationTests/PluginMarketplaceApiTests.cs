@@ -23,8 +23,6 @@ public sealed class PluginMarketplaceApiTests : IDisposable
     private readonly Guid defaultUserId = TestAuthHandler.UserId;
     private readonly string defaultUserName = TestAuthHandler.UserName;
 
-    private const string FixtureDllAssetName = "HelloWorldPlugin.dll";
-
     private readonly string fixturePluginTypeId = $"marketplace-hello-world-{Guid.NewGuid():N}";
 
     public PluginMarketplaceApiTests(ReeveApiFactory factory)
@@ -592,8 +590,9 @@ public sealed class PluginMarketplaceApiTests : IDisposable
             description = description ?? $"{displayName} description.",
             author,
             capabilities = (capabilities ?? Array.Empty<string>()).ToArray(),
-            dllAssetName = FixtureDllAssetName,
+            dllAssetName = HelloWorldManifest.DllAssetName,
             sha256 = new string('a', 64),
+            declared = HelloWorldManifest.Section(),
         });
 
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
@@ -602,7 +601,7 @@ public sealed class PluginMarketplaceApiTests : IDisposable
             "1.0.0",
             clock.UtcNow,
             manifest,
-            $"https://github.com/{slug}/releases/download/v1.0.0/{FixtureDllAssetName}",
+            $"https://github.com/{slug}/releases/download/v1.0.0/{HelloWorldManifest.DllAssetName}",
             new string('a', 64),
             isYanked: isYanked,
             clock.UtcNow));
@@ -636,8 +635,9 @@ public sealed class PluginMarketplaceApiTests : IDisposable
             ["description"] = "Real release with valid SHA",
             ["author"] = "octocat",
             ["capabilities"] = new[] { "lighting" },
-            ["dllAssetName"] = FixtureDllAssetName,
+            ["dllAssetName"] = HelloWorldManifest.DllAssetName,
             ["sha256"] = actualSha,
+            ["declared"] = HelloWorldManifest.Section(),
         };
         var manifest = JsonSerializer.Serialize(manifestFields);
 
@@ -647,7 +647,7 @@ public sealed class PluginMarketplaceApiTests : IDisposable
             version,
             clock.UtcNow,
             manifest,
-            $"https://github.com/{slug}/releases/download/v{version}/{FixtureDllAssetName}",
+            $"https://github.com/{slug}/releases/download/v{version}/{HelloWorldManifest.DllAssetName}",
             actualSha,
             isYanked: false,
             clock.UtcNow));
@@ -672,8 +672,9 @@ public sealed class PluginMarketplaceApiTests : IDisposable
             description = "Real release with valid SHA",
             author = "octocat",
             capabilities = new[] { "lighting" },
-            dllAssetName = FixtureDllAssetName,
+            dllAssetName = HelloWorldManifest.DllAssetName,
             sha256 = actualSha,
+            declared = HelloWorldManifest.Section(),
         });
 
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
@@ -682,7 +683,7 @@ public sealed class PluginMarketplaceApiTests : IDisposable
             version,
             clock.UtcNow.AddSeconds(1),
             manifest,
-            $"https://github.com/{repo.Slug}/releases/download/v{version}/{FixtureDllAssetName}",
+            $"https://github.com/{repo.Slug}/releases/download/v{version}/{HelloWorldManifest.DllAssetName}",
             actualSha,
             isYanked: false,
             clock.UtcNow));
@@ -715,8 +716,9 @@ public sealed class PluginMarketplaceApiTests : IDisposable
                 description = $"{keyword} controller for room {i}",
                 author = $"author{i % 5}",
                 capabilities = new[] { keyword },
-                dllAssetName = FixtureDllAssetName,
+                dllAssetName = HelloWorldManifest.DllAssetName,
                 sha256 = new string('a', 64),
+                declared = HelloWorldManifest.Section(),
             });
 
             db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
@@ -725,7 +727,7 @@ public sealed class PluginMarketplaceApiTests : IDisposable
                 "1.0.0",
                 clock.UtcNow,
                 manifest,
-                $"https://github.com/{slug}/releases/download/v1.0.0/{FixtureDllAssetName}",
+                $"https://github.com/{slug}/releases/download/v1.0.0/{HelloWorldManifest.DllAssetName}",
                 new string('a', 64),
                 isYanked: false,
                 clock.UtcNow));
@@ -756,9 +758,9 @@ public sealed class PluginMarketplaceApiTests : IDisposable
 
     private static string GetFixtureDllPath()
     {
-        var dllPath = Path.Combine(AppContext.BaseDirectory, "Resources", "PluginRepository", FixtureDllAssetName);
+        var dllPath = HelloWorldManifest.DllPath;
         if (!File.Exists(dllPath))
-            throw new FileNotFoundException($"Test fixture DLL not found at {dllPath}. Confirm Reeve.Api.IntegrationTests.csproj copies it to output.");
+            throw new FileNotFoundException($"Test fixture DLL not found at {dllPath}. Build examples/HelloWorldPlugin.");
         return dllPath;
     }
 }

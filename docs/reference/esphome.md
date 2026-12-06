@@ -1,7 +1,7 @@
 # ESPHome
 
 The ESPHome plugin (`esphome`) drives ESPHome nodes over their native protobuf API on TCP 6053. It runs
-in-process, so it needs no sidecar. The source is in
+in a plugin pool with no sidecar. The source is in
 [reeve-iot/reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins).
 
 A node has to enable the `api:` component in its own configuration to be reachable. Lights, switches, climate,

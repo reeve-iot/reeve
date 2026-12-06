@@ -216,7 +216,7 @@ public sealed class ScopedSettingsStoreAccessTests
     {
         var ledger = new StubSettingsStore.Ledger();
         var sp = BuildProvider(ledger);
-        var context = new PluginHostServicesContext(PluginHostServicesFlow.SteadyState, OwnInstance, Guid.NewGuid(), "spotify",
+        var context = new PluginHostServicesContext(PluginHostServicesFlow.SteadyState, OwnInstance, true, Guid.NewGuid(), "spotify",
             new PluginManifestPermissions([PluginPermissions.Settings], [], [], requestedHosts), Guid.NewGuid(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
 

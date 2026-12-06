@@ -103,6 +103,7 @@ public sealed class DockerOperatorNetworkAttachmentTests
       "version": "{{OperatorNetworkInstallRig.Version}}",
       "displayName": "My Plugin",
       "dllAssetName": "MyPlugin.dll",
+      "declared": {{Reeve.Tests.Shared.PluginFixtureEntry.DeclaredSection}},
       "sha256": "abc123def456abc123def456abc123def456abc123def456abc123def456abc1",
       "deployment": {
         "schemaVersion": 1,

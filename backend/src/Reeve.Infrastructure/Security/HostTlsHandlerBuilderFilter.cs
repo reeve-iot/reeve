@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Http;
+using Reeve.Egress;
 using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Security;

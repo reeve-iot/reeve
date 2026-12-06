@@ -540,7 +540,6 @@ export const pluginInstanceResponseSchema = z.object({
   restartReason: z.string().nullable().optional(),
   views: z.array(pluginViewDescriptorSchema).nullable().optional().default([]),
   manifestJson: z.string().nullable().optional().default(null),
-  isSystem: z.boolean().default(false),
   installedVersion: z.string().nullable().default(null),
   healthReplicaId: z.string().nullable().default(null),
   hostUpgradeReason: z.string().nullable().default(null),

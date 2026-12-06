@@ -10,6 +10,9 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginDev;
 using Reeve.PluginDev.TestSupport;
+using Reeve.PluginHost.Loading;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Plugins.Declarations;
 using Reeve.Tests.Shared;
 using static Reeve.PluginDev.TestSupport.PackHarness;
 
@@ -503,7 +506,7 @@ public sealed class PackCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_build_that_cannot_be_loaded_is_refused_as_uninspectable()
+    public async Task A_build_that_cannot_be_loaded_is_refused_as_not_loadable()
     {
         var mock = new MockPack(root, FixtureFramework) { EntryAssembly = HostTokenPlugin("fixture", foreignPlatform: true) };
         var manifest = await WriteHostTokenManifestAsync("garbage", "fixture", "config:Address:host", "1.0.0");
@@ -512,7 +515,7 @@ public sealed class PackCommandTests : IAsyncLifetime
         var result = await RunPackAsync(mock.Project, manifest, output, runner: mock.Runner);
 
         result.ExitCode.Should().Be(1);
-        result.Error.Should().Contain(nameof(PluginConfigHostTokenFault.Uninspectable));
+        result.Error.Should().Contain("not_loadable").And.MatchRegex(@"\(FileLoadException\)\. \S");
         Directory.Exists(output).Should().BeFalse();
     }
 
@@ -526,8 +529,8 @@ public sealed class PackCommandTests : IAsyncLifetime
         var result = await RunPackAsync(mock.Project, manifest, output, runner: mock.Runner);
 
         result.ExitCode.Should().Be(1);
-        result.Error.Should().Contain(nameof(PluginConfigHostTokenFault.RegistrationFailed))
-            .And.NotContain(nameof(PluginConfigHostTokenFault.NoFactory));
+        result.Error.Should().Contain("factory_failed").And.Contain("registration fault")
+            .And.NotContain("type_not_found");
         Directory.Exists(output).Should().BeFalse();
     }
 
@@ -571,7 +574,7 @@ public sealed class PackCommandTests : IAsyncLifetime
         var result = await RunPackAsync(mock.Project, manifest, output, runner: mock.Runner);
 
         result.ExitCode.Should().Be(1);
-        result.Error.Should().Contain($"{NextFramework} build").And.Contain(nameof(PluginConfigHostTokenFault.NoFactory))
+        result.Error.Should().Contain($"{NextFramework} build").And.Contain("type_not_found")
             .And.NotContain($"{FixtureFramework} build");
         Directory.Exists(output).Should().BeFalse();
     }
@@ -581,8 +584,6 @@ public sealed class PackCommandTests : IAsyncLifetime
     [InlineData("fixture", "config:secret:url", null)]
     [InlineData("fixture", "config:Missing:host", "UndeclaredField")]
     [InlineData("fixture", "config:Port:host", "UnsupportedFieldType")]
-    [InlineData("fixture", "config:Twin:host", "AmbiguousField")]
-    [InlineData("other-type", "config:Address:host", "NoFactory")]
     [InlineData("fixture", "config:Address:ip", "invalid_manifest")]
     public async Task A_config_host_token_must_name_one_text_or_password_field_of_the_built_factory(
         string manifestTypeId, string token, string? refusal)
@@ -604,6 +605,160 @@ public sealed class PackCommandTests : IAsyncLifetime
             result.Error.Should().Contain(refusal);
             Directory.Exists(output).Should().BeFalse();
         }
+    }
+
+    [Fact]
+    public async Task A_config_host_token_of_a_type_the_build_does_not_export_is_refused_as_a_missing_type()
+    {
+        var mock = new MockPack(root, FixtureFramework) { EntryAssembly = HostTokenPlugin("fixture") };
+        var manifest = await WriteHostTokenManifestAsync("other", "other-type", "config:Address:host", "1.0.0");
+        var output = Path.Combine(root, "other-out");
+
+        var result = await RunPackAsync(mock.Project, manifest, output, runner: mock.Runner);
+
+        result.ExitCode.Should().Be(1);
+        result.Error.Should().Contain("type_not_found");
+        Directory.Exists(output).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Pack_writes_what_the_build_declares_into_the_packed_manifest()
+    {
+        var mock = new MockPack(root, FixtureFramework) { EntryAssembly = DeclaredPlugin("fixture", "Declared fixture", fields: 2, matcher: true) };
+        var output = Path.Combine(root, "declared-out");
+
+        var result = await RunPackAsync(mock.Project, mock.Manifest, output, runner: mock.Runner);
+
+        result.ExitCode.Should().Be(0, result.Error);
+        var packed = PluginRepositoryService.ParseManifest(await File.ReadAllTextAsync(Path.Combine(output, "reeve-plugin.json")));
+        packed.DeclaredProblem.Should().BeNull();
+        packed.Declared.Should().NotBeNull();
+        packed.Declared!.Factory!.ConfigurationSchema.Should().HaveCount(2);
+        packed.Declared.Factory.DiscoveryMatchers.Should().ContainSingle();
+        var described = new PluginTypeDescriber().Describe(new DescribeTypeRequest(
+            Path.Combine(output, FixtureFramework, "FixturePlugin.dll"), "fixture"));
+        PluginDeclarations.FirstDifference(PluginDeclarations.Of(described), packed.Declared).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Pack_leaves_the_source_manifest_as_it_was()
+    {
+        var mock = new MockPack(root, FixtureFramework) { EntryAssembly = DeclaredPlugin("fixture", "Declared fixture") };
+        var manifest = mock.Manifest;
+        var before = await File.ReadAllBytesAsync(manifest);
+
+        var result = await RunPackAsync(mock.Project, manifest, Path.Combine(root, "source-out"), runner: mock.Runner);
+
+        result.ExitCode.Should().Be(0, result.Error);
+        (await File.ReadAllBytesAsync(manifest)).Should().Equal(before);
+    }
+
+    [Fact]
+    public async Task Pack_refuses_frameworks_whose_builds_declare_differently()
+    {
+        var mock = new MockPack(root, $"{FixtureFramework};{NextFramework}")
+        {
+            EntryAssemblies = new Dictionary<string, byte[]>
+            {
+                [FixtureFramework] = DeclaredPlugin("fixture", "Declared fixture", description: "First description"),
+                [NextFramework] = DeclaredPlugin("fixture", "Declared fixture", description: "Second description"),
+            },
+        };
+        var output = Path.Combine(root, "variant-out");
+
+        var result = await RunPackAsync(mock.Project, mock.Manifest, output, runner: mock.Runner);
+
+        result.ExitCode.Should().Be(1);
+        result.Error.Should().Contain(FixtureFramework).And.Contain(NextFramework).And.Contain("factory.description")
+            .And.NotContain("First description").And.NotContain("Second description");
+        Directory.Exists(output).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Pack_refuses_a_factory_whose_type_id_is_not_the_manifest_s()
+    {
+        var mock = new MockPack(root, FixtureFramework) { EntryAssembly = DeclaredPlugin("another-type", "Declared fixture") };
+        var output = Path.Combine(root, "type-out");
+
+        var result = await RunPackAsync(mock.Project, mock.Manifest, output, runner: mock.Runner);
+
+        result.ExitCode.Should().Be(1);
+        result.Error.Should().Contain("pack:").And.Contain("type_not_found");
+        Directory.Exists(output).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Pack_refuses_a_manifest_without_a_plugin_type_id_before_publishing()
+    {
+        var mock = new MockPack(root, FixtureFramework);
+        var manifest = Path.Combine(root, "untyped-reeve-plugin.json");
+        await File.WriteAllTextAsync(manifest, """
+            { "displayName": "Fixture", "version": "1.0.0", "dllAssetName": "FixturePlugin.dll", "minBackendVersion": "1.0.0" }
+            """);
+
+        var result = await RunPackAsync(mock.Project, manifest, Path.Combine(root, "untyped-out"), runner: mock.Runner);
+
+        result.ExitCode.Should().Be(1);
+        result.Error.Should().Contain("pluginTypeId");
+        mock.Publishes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Pack_refuses_a_build_that_needs_an_assembly_only_the_tool_has()
+    {
+        var mock = new MockPack(root, FixtureFramework)
+        {
+            EntryAssembly = DeclaredPlugin("fixture", "Tool bound", members: "public object Probe => new Reeve.Infrastructure.Plugins.PluginsOptions();"),
+        };
+        var output = Path.Combine(root, "tool-bound-out");
+
+        var result = await RunPackAsync(mock.Project, mock.Manifest, output, runner: mock.Runner);
+
+        result.ExitCode.Should().Be(1);
+        result.Error.Should().Contain("Reeve.Infrastructure").And.Contain("neither among its files nor provided by the plugin host");
+        Directory.Exists(output).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Pack_refuses_a_declaration_the_backend_would_refuse()
+    {
+        var mock = new MockPack(root, FixtureFramework) { EntryAssembly = DeclaredPlugin("fixture", "Declared fixture", fields: 2, sameFieldName: true) };
+        var output = Path.Combine(root, "refused-declaration-out");
+
+        var result = await RunPackAsync(mock.Project, mock.Manifest, output, runner: mock.Runner);
+
+        result.ExitCode.Should().Be(1);
+        result.Error.Should().Contain("invalid_declaration:");
+        Directory.Exists(output).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Pack_publishes_with_the_build_step_that_declares_switched_off()
+    {
+        var mock = new MockPack(root, $"{FixtureFramework};{NextFramework}");
+
+        var result = await RunPackAsync(mock.Project, mock.Manifest, Path.Combine(root, "switched-off"), runner: mock.Runner);
+
+        result.ExitCode.Should().Be(0, result.Error);
+        mock.Publishes.Should().HaveCount(2).And.OnlyContain(call => call.Contains("-p:ReeveDeclareOnBuild=false"));
+    }
+
+    [Fact]
+    public async Task Pack_refuses_a_manifest_it_would_write_over_one_mebibyte()
+    {
+        var mock = new MockPack(root, FixtureFramework);
+        var manifest = Path.Combine(root, "large-reeve-plugin.json");
+        await File.WriteAllTextAsync(manifest, $$"""
+            { "pluginTypeId": "fixture", "displayName": "Fixture", "version": "1.0.0", "dllAssetName": "FixturePlugin.dll",
+              "minBackendVersion": "1.0.0", "notes": "{{new string('x', 1024 * 1024)}}" }
+            """);
+        var output = Path.Combine(root, "large-out");
+
+        var result = await RunPackAsync(mock.Project, manifest, output, runner: mock.Runner);
+
+        result.ExitCode.Should().Be(1);
+        result.Error.Should().Contain("pack: manifest_too_large:");
+        Directory.Exists(output).Should().BeFalse();
     }
 
     [Fact]
@@ -683,8 +838,6 @@ public sealed class PackCommandTests : IAsyncLifetime
                     new("Address", "Address", PluginConfigFieldType.Text, false, false, null, null),
                     new("Secret", "Secret", PluginConfigFieldType.Password, false, true, null, null),
                     new("Port", "Port", PluginConfigFieldType.Integer, false, false, null, null),
-                    new("Twin", "Twin", PluginConfigFieldType.Text, false, false, null, null),
-                    new("TWIN", "TWIN", PluginConfigFieldType.Text, false, false, null, null),
                 ];
                 public IReevePlugin Create(System.Guid instanceId, System.Collections.Generic.IReadOnlyDictionary<string, string> config, IPluginHostServices host)
                     => throw new System.NotSupportedException();
@@ -695,17 +848,39 @@ public sealed class PackCommandTests : IAsyncLifetime
                     {{(registrationThrows ? "throw new System.InvalidOperationException(\"registration fault\")" : "[new HostTokenFactory()]")}};
             }
             """;
-        var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator)
-            .Select(path => MetadataReference.CreateFromFile(path));
-        var compilation = CSharpCompilation.Create("FixturePlugin", [CSharpSyntaxTree.ParseText(source)], references,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, platform: foreignPlatform
-                ? System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.X86 ? Platform.X64 : Platform.X86
-                : Platform.AnyCpu));
-        using var stream = new MemoryStream();
-        var emitted = compilation.Emit(stream);
-        emitted.Success.Should().BeTrue(string.Join('\n', emitted.Diagnostics));
-        return stream.ToArray();
+        return CompiledAssemblies.Compile("FixturePlugin", source, foreignPlatform
+            ? System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.X86 ? Platform.X64 : Platform.X86
+            : Platform.AnyCpu);
+    }
+
+    private static byte[] DeclaredPlugin(string pluginTypeId, string displayName, string description = "Declared", int fields = 0,
+        bool matcher = false, bool sameFieldName = false, string members = "")
+    {
+        var schema = string.Join(",\n", Enumerable.Range(0, fields).Select(index =>
+            $"new PluginConfigField(\"{(sameFieldName ? "Field" : "Field" + index)}\", \"Field {index}\", PluginConfigFieldType.Text, false, false, null, null)"));
+        var matchers = matcher
+            ? "[new Reeve.PluginAbstractions.Discovery.PluginDiscoveryMatcher(\"mdns\", new System.Collections.Generic.Dictionary<string, string> { [\"service\"] = \"_declared._tcp\" })]"
+            : "[]";
+        var source = $$"""
+            using Reeve.PluginAbstractions;
+            public sealed class DeclaredFactory : IPluginFactory
+            {
+                public string PluginTypeId => "{{pluginTypeId}}";
+                public string DisplayName => "{{displayName}}";
+                public string Description => "{{description}}";
+                public PluginCategory Category => PluginCategory.Input;
+                public System.Collections.Generic.IReadOnlyCollection<PluginConfigField> ConfigurationSchema => [{{schema}}];
+                public System.Collections.Generic.IReadOnlyList<Reeve.PluginAbstractions.Discovery.PluginDiscoveryMatcher> DiscoveryMatchers => {{matchers}};
+                {{members}}
+                public IReevePlugin Create(System.Guid instanceId, System.Collections.Generic.IReadOnlyDictionary<string, string> config, IPluginHostServices host)
+                    => throw new System.NotSupportedException();
+            }
+            public sealed class DeclaredRegistration : IPluginRegistration
+            {
+                public System.Collections.Generic.IReadOnlyCollection<IPluginFactory> GetPluginFactories() => [new DeclaredFactory()];
+            }
+            """;
+        return CompiledAssemblies.Compile("FixturePlugin", source);
     }
 
     private sealed class MockPack

@@ -193,7 +193,7 @@
     "image": {
       "type": "object",
       "additionalProperties": false,
-      "description": "An image is EITHER an external marketplace reference (ref+digest) OR a bundled/system product-image reference (component) — the two forms are mutually exclusive.",
+      "description": "An image is a marketplace reference (ref+digest). The format also has the component form; Reeve refuses a release that uses it at install and in the install preview.",
       "oneOf": [
         {
           "$comment": "Marketplace form. ref/digest must be real strings (the parser's ReadRequiredString rejects a null one); 'component' may be absent OR explicitly null, which the parser reads as 'not supplied' before falling through to this form.",
@@ -265,7 +265,7 @@
             "null"
           ],
           "pattern": "^[a-z0-9-]{1,40}$",
-          "description": "Product-image reference for a BUNDLED/system (BundledRepositoryId) workload only — a component slug the backend resolves at render time to the app's own image coordinates (registry/repository:tag[@digest]) from its product-image configuration (Workloads:ProductImages). Mutually exclusive with ref/digest/tag. A component on an external manifest, or with no matching product-image config entry, is a render error (fail-closed). An explicit null selects the marketplace form, exactly as omitting the key does — the parser only treats a NON-NULL component as choosing this form."
+          "description": "Product-image reference, a component slug. The format has the form and Reeve refuses a release that uses it at install and in the install preview. Mutually exclusive with ref/digest/tag. An explicit null selects the marketplace form, exactly as omitting the key does — the parser only treats a NON-NULL component as choosing this form."
         },
         "platforms": {
           "type": "array",

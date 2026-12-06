@@ -40,9 +40,9 @@ public sealed class WorkflowBlockSeamRegistrationTests
     }
 
     [Fact]
-    public void Both_block_seams_read_the_one_registry_Reeve_filled()
+    public async Task Both_block_seams_read_the_one_registry_Reeve_filled()
     {
-        using var provider = Container();
+        await using var provider = Container();
         var blocks = provider.GetRequiredService<IWorkflowBlocks>();
 
         blocks.Should().BeOfType<Reeve.Infrastructure.Automations.WorkflowBlockRegistry>(
@@ -50,9 +50,9 @@ public sealed class WorkflowBlockSeamRegistrationTests
     }
 
     [Fact]
-    public void The_catalogue_enumerates_the_blocks_the_lookup_can_find()
+    public async Task The_catalogue_enumerates_the_blocks_the_lookup_can_find()
     {
-        using var provider = Container();
+        await using var provider = Container();
 
         var lookup = provider.GetRequiredService<IWorkflowBlocks>();
         var all = lookup.GetAll();
@@ -69,7 +69,7 @@ public sealed class WorkflowBlockSeamRegistrationTests
     [InlineData("https://user:pass@example.com/api")]
     public async Task The_HttpRequest_block_this_host_resolves_refuses_a_destination_the_guard_blocks(string url)
     {
-        using var provider = Container();
+        await using var provider = Container();
         var block = provider.GetRequiredService<IWorkflowBlocks>().Find("HttpRequest")!.Create();
 
         var result = await block.ExecuteAsync(
@@ -91,9 +91,9 @@ public sealed class WorkflowBlockSeamRegistrationTests
     [Fact]
     public async Task The_SubWorkflow_block_this_host_resolves_asks_who_owns_the_child_before_running_it()
     {
-        using var provider = Container();
+        await using var provider = Container();
         var block = provider.GetRequiredService<IWorkflowBlocks>().Find("SubWorkflow")!.Create();
-        using var scope = provider.CreateScope();
+        await using var scope = provider.CreateAsyncScope();
         var watched = new RecordingServices(scope.ServiceProvider, Substitute.For<IWorkflowEngine>());
 
         await Record.ExceptionAsync(() => block.ExecuteAsync(

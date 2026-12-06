@@ -18,6 +18,7 @@ Each variant generates:
 - `MyPlugin.csproj`, which produces `Reeve.Plugins.<Name>.dll`. It targets `net11.0` and is compiled with runtime async.
   Add a framework to `TargetFrameworks` to publish a second build with `reeve-plugindev pack`.
 - `MyPlugin.cs`, `MyPluginFactory.cs` and `MyPluginRegistration.cs`, with the primary interface for the variant.
+- `.config/dotnet-tools.json`, which pins the `Reeve.PluginDev` tool.
 - `reeve-plugin.json`, a manifest stub with `pluginTypeId` and the `capabilities[]` of the variant.
 - `tests/MyPlugin.Tests.csproj`, an xUnit v3 smoke test that uses `Reeve.PluginAuthoring.TestKit` to load the DLL in the test
   process and exercise the factory and lifecycle. It does not use the host's load context; use
@@ -33,20 +34,27 @@ The generated projects consume the Reeve SDK (`Reeve.PluginAbstractions` in ever
 `PackageReference`s from nuget.org. No repository checkout, private feed or `nuget.config` is needed:
 
 ```bash
+dotnet tool restore
 dotnet build -c Release
 dotnet test ./tests -c Release
 ```
+
+The project pins the `Reeve.PluginDev` tool in `.config/dotnet-tools.json`. Every build runs `reeve-plugindev declare` on
+the copy of `reeve-plugin.json` in the build output, which adds the `declared` section the backend reads from the plugin's
+code; the manifest in the project is never written. `EnableDynamicLoading` is on so that the build output holds the
+plugin's package assemblies, as the publish does. A build without the restored tool fails and says to run
+`dotnet tool restore`. Pass `-p:ReeveDeclareOnBuild=false` to skip the step.
 
 The pinned versions are the ones the host itself runs. The `Reeve.PluginAuthoring.TestKit` package is published to nuget.org from its own repository, [reeve-iot/reeve-testkit](https://github.com/reeve-iot/reeve-testkit).
 
 ## Packaging a release
 
-A release is packed with `reeve-plugindev pack`, the `Reeve.PluginDev` dotnet tool, which is published on nuget.org at
-the SDK's version. The generated workflow does this on a tag. By hand:
+A release is packed with `reeve-plugindev pack`, the `Reeve.PluginDev` dotnet tool, which is published on nuget.org and
+pinned in `.config/dotnet-tools.json`. The generated workflow restores it and packs on a tag. By hand:
 
 ```bash
-dotnet tool install Reeve.PluginDev --version 1.0.0 --tool-path .reeve-tools
-.reeve-tools/reeve-plugindev pack --project MyPlugin.csproj --out pack-out --version 1.0.0 \
+dotnet tool restore
+dotnet tool run reeve-plugindev pack --project MyPlugin.csproj --out pack-out --version 1.0.0 \
     --key <ed25519-private-key.pem> --signed-by <label-of-your-trusted-key>
 ```
 

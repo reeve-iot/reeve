@@ -12,7 +12,7 @@ What you get from it:
   `PublishAot`. Reflection-bound serialization does not work there at all.
 - **Cheaper first call and serialization.** Generated metadata skips the reflection warm-up for each type.
 - **Nothing to release when a native plugin unloads.** Generated metadata lives in your assembly. Reflection
-  metadata is cached in the host process and keeps your load context loaded until the host clears it
+  metadata is cached in the pool process and keeps your load context loaded until the pool clears it
   ([serializing your own types](plugin-authoring.md#serializing-your-own-types)).
 
 ## Declaring a context
@@ -50,7 +50,7 @@ from you.
 
 ## Making the analyzer enforce it
 
-**An in-process (native) plugin** always runs JIT-compiled inside the host. Turn on the analyzers only, so
+**A native plugin** always runs JIT-compiled inside a pool process. Turn on the analyzers only, so
 every call to a reflection overload becomes a build error:
 
 ```xml

@@ -39,7 +39,7 @@ public sealed class ReservedPluginTypeIdBootLaneTests : IDisposable
         var registry = EmptyPluginRegistry();
         var logger = new RecordingLogger<NativeRegistrar>();
 
-        var outcome = await new NativeRegistrar(NewLoader(), registry, logger, new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), bootLedger: new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger(), blockRegistry: new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []), alertSubscribers: new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots()).RegisterFromDirectoryAsync(dir, null, CancellationToken.None);
+        var outcome = await Registrar(registry, logger).RegisterFromDirectoryAsync(dir, null, CancellationToken.None);
 
         outcome.Registered.Should().BeFalse();
         outcome.DeclineReason.Should().Be(Reason);
@@ -53,27 +53,11 @@ public sealed class ReservedPluginTypeIdBootLaneTests : IDisposable
         WriteNativeManifest(dir, ReservedId);
         var logger = new RecordingLogger<NativeRegistrar>();
 
-        await new NativeRegistrar(NewLoader(), EmptyPluginRegistry(), logger, new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), bootLedger: new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger(), blockRegistry: new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []), alertSubscribers: new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots()).RegisterFromDirectoryAsync(dir, null, CancellationToken.None);
+        await Registrar(EmptyPluginRegistry(), logger).RegisterFromDirectoryAsync(dir, null, CancellationToken.None);
 
         logger.Errors.Should().Contain(e =>
             e.Contains(dir, StringComparison.Ordinal)
             && e.Contains(ReservedId, StringComparison.Ordinal)
-            && e.Contains("api/plugins", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void Native_boot_scan_refuses_a_dropped_factory_declaring_a_reserved_plugin_type_id()
-    {
-        var dir = StageReservedFixtureAssembly();
-        var logger = new RecordingLogger<PluginLoader>();
-
-        var (factories, _, _, _, _, _) = NewLoader(logger).Load(dir);
-
-        factories.Keys.Should().NotContain(ReservedId);
-        factories.Keys.Should().Contain("reserved-fixture.sibling",
-            "only the reserved id is refused; a lane that dropped everything would pass the assertion above");
-        logger.Errors.Should().Contain(e =>
-            e.Contains(ReservedId, StringComparison.Ordinal)
             && e.Contains("api/plugins", StringComparison.Ordinal));
     }
 
@@ -114,27 +98,18 @@ public sealed class ReservedPluginTypeIdBootLaneTests : IDisposable
         return dir;
     }
 
-    private static PluginLoader NewLoader(ILogger<PluginLoader>? logger = null) =>
-        new(logger ?? NullLogger<PluginLoader>.Instance,
-            EmptyInstallRecords.Scopes(),
-            Options.Create(new PluginsOptions()),
-            Options.Create(new PluginOAuthOptions()), TestTypeRegistry.Create(),
-            hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(EmptyInstallRecords.Scopes()));
-
     private static PluginRegistry EmptyPluginRegistry() =>
         new(new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase),
-            new DiscoveryMatcherIndex([]),
-            timeProvider: TimeProvider.System,
-            bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new DiscoveryMatcherIndex([]));
 
-    private static void WriteNativeManifest(string directory, string pluginTypeId) =>
+    private static void WriteNativeManifest(string directory, string pluginTypeId, string dllAssetName = "Reeve.Plugins.Dropped.dll") =>
         File.WriteAllText(Path.Combine(directory, InstalledPluginManifest.FileName), $$"""
             {
               "pluginTypeId": "{{pluginTypeId}}",
               "version": "1.0.0",
               "displayName": "{{pluginTypeId}}",
               "loader": "native",
-              "dllAssetName": "Reeve.Plugins.Dropped.dll"
+              "dllAssetName": "{{dllAssetName}}"
             }
             """);
 
@@ -183,26 +158,17 @@ public sealed class ReservedPluginTypeIdBootLaneTests : IDisposable
             Reeve.Infrastructure.Tests.Plugins.EmptyInstallRecords.Scopes(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
     }
 
-    private string StageReservedFixtureAssembly()
+    private static NativeRegistrar Registrar(PluginRegistry registry, ILogger<NativeRegistrar> logger)
     {
-#if DEBUG
-        const string config = "Debug";
-#else
-        const string config = "Release";
-#endif
-        var fixturePath = Path.GetFullPath(Path.Combine(
-            AppContext.BaseDirectory, "..", "..", "..", "..", "Fixtures", "PluginWithReservedTypeId", "bin", config, TestBuildOutput.FixtureTargetFramework));
-        Directory.Exists(fixturePath).Should().BeTrue($"the fixture must be built at {fixturePath}");
-
-        var dir = NewTempDir();
-        foreach (var dll in Directory.GetFiles(fixturePath, "*.dll"))
-            File.Copy(dll, Path.Combine(dir, Path.GetFileName(dll)), overwrite: true);
-
-        File.Move(
-            Path.Combine(dir, "PluginWithReservedTypeId.dll"),
-            Path.Combine(dir, "Reeve.Plugins.ReservedTypeId.dll"),
-            overwrite: true);
-        return dir;
+        var records = Reeve.Tests.Shared.TestPluginRuntimeRecords.Create();
+        var ledger = new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger();
+        var blocks = new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []);
+        var slots = new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots();
+        return new NativeRegistrar(
+            Pools.Pooled.NativeCatalogues.Over(new PluginsOptions()), Pools.Pooled.NativeCatalogues.InertFactories(), registry, logger,
+            new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), records, ledger, blocks, slots,
+            Pools.Pooled.PooledPartsRig.RegistrarOver(new Pools.Pooled.FakeAssemblyPaths(), blocks, ledger, records, slots),
+            Reeve.Tests.Shared.InertTypeVerification.Instance);
     }
 
     private sealed class RecordingLogger<T> : ILogger<T>

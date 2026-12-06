@@ -55,7 +55,7 @@ public static class ReeveMetricStreams
             .AddMeter(HelperMetrics.MeterName)
             .AddMeter(Reeve.Infrastructure.Observability.KnownSecretRegistry.MeterName)
             .AddMeter(ExtismWasmRuntime.MeterName)
-            .AddMeter(Reeve.Infrastructure.Plugins.AlcUnloadMetrics.MeterName)
+            .AddMeter(Reeve.Infrastructure.Plugins.Pools.PoolMeters.MeterName)
             .AddMeter(ClusterDiagnostics.Name)
             .AddMeter(PluginTelemetry.MeterNameWildcard);
     }

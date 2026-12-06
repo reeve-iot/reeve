@@ -9,7 +9,6 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
-using Reeve.Application.Plugins.Validation;
 using Reeve.Application.Telemetry;
 using Reeve.Application.Versioning;
 using Reeve.Domain.Entities;
@@ -97,7 +96,7 @@ internal sealed class WasmHotInstallHarness : IDisposable
         var pluginRegistry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase),
             new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex(
-                new List<Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcher>()), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+                new List<Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcher>()));
         var reloader = TestTriggerSync.Reloader();
         var runtimeRecords = Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(pluginRegistry);
 
@@ -146,11 +145,10 @@ internal sealed class WasmHotInstallHarness : IDisposable
             systemClock,
             NullLogger<PluginInstanceManager>.Instance,
             new DomainMetrics(new DummyMeterFactory()),
-            Substitute.For<IPluginPreflightValidator>(),
             Substitute.For<ICompatibilityEnforcer>(),
             instanceRows: new TablePluginInstanceRowStore(scopeFactory),
             TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), generationGuard: PermissivePluginGenerationGuard.Instance, runtimeRecords: runtimeRecords,
-            hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current);
+            assemblyPaths: new InstalledAssemblyPaths(pluginsOptions, scopeFactory, Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance), pooledTypes: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(), assemblyHashes: new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance));
 
 
         var registrar = new WasmRegistrar(
@@ -200,12 +198,7 @@ internal sealed class WasmHotInstallHarness : IDisposable
             hostPolicy,
             hotInstaller,
             Substitute.For<INativePluginTypeRegistrar>(),
-            new PluginLoader(
-                Microsoft.Extensions.Logging.Abstractions.NullLogger<PluginLoader>.Instance,
-                Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
-                Microsoft.Extensions.Options.Options.Create(new PluginsOptions()),
-                Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Plugins.OAuth.PluginOAuthOptions()), TestTypeRegistry.Create(),
-                hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>())),
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator>(),
             Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>(),

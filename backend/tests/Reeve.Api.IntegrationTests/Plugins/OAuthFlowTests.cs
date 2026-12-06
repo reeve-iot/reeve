@@ -65,7 +65,7 @@ public sealed class OAuthFlowTests : IAsyncLifetime
                         MockClientId,
                         MockClientSecret);
                     factories[MockPluginTypeId] = mockFactory;
-                    return new PluginRegistry(factories, new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+                    return new PluginRegistry(factories, new DiscoveryMatcherIndex([]));
                 });
 
                 builder.UseSetting("Plugins:OAuth:PublicBaseUrl", "http://localhost");

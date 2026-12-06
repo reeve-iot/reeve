@@ -92,4 +92,6 @@ internal sealed class PluginAbandonedCalls
     }
 
     internal bool IsPending(Guid instanceId) => pending.TryGetValue(instanceId, out var call) && !call.IsCompleted;
+
+    internal Task Settled(Guid instanceId) => pending.TryGetValue(instanceId, out var call) ? call : Task.CompletedTask;
 }

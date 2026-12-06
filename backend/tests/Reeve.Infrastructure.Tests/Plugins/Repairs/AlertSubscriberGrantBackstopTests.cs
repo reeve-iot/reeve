@@ -76,15 +76,7 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
             .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))
             .Options);
 
-        var loadResult = new PluginLoadResult(
-            PluginBootFactories.None,
-            new DiscoveryMatcherIndex([]),
-            [],
-            [new PluginAlertSubscriberType(typeof(RecordingSubscriber), TypeId, Requested)],
-            [],
-            new HashSet<string>());
-
-        _alertBus = new SystemAlertBus([], _logs, loadResult, _provider);
+        _alertBus = new SystemAlertBus([], _logs, _provider, null, new InProcessAlertSubscribers(_provider));
 
         _reconciler = new PluginGrantReconciler(
             NoRunningInstances.Instance, NoArmedTriggers.Instance, _alertBus, _logs);
@@ -145,7 +137,27 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
             knownSecretRegistry: new Reeve.Infrastructure.Observability.KnownSecretRegistry());
     }
 
-    private Task PublishAsync(string code) => _alertBus.PublishAsync(new RepairsIssueRaisedEvent(
+    private readonly SemaphoreSlim _seeding = new(1, 1);
+    private bool _seeded;
+
+    private async Task PublishAsync(string code)
+    {
+        await _seeding.WaitAsync();
+        try
+        {
+            if (!_seeded)
+            {
+                await _alertBus.ReplaceOwnedAsync(
+                    TypeId, [InProcessAlertSubscribers.Entry(typeof(RecordingSubscriber), TypeId, Requested)], RegistryCommits.Immediate, CancellationToken.None);
+                _seeded = true;
+            }
+        }
+        finally
+        {
+            _seeding.Release();
+        }
+
+        await _alertBus.PublishAsync(new RepairsIssueRaisedEvent(
         IssueId: Guid.NewGuid(),
         PluginInstanceId: Guid.NewGuid(),
         Code: code,
@@ -154,6 +166,7 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
         FixHint: null,
         RepairFlowId: null,
         RaisedAtUtc: DateTimeOffset.UtcNow));
+    }
 
     private Task<int> PassAsync() => _reconciler.ReconcileAsync(_store, CancellationToken.None);
 
@@ -505,7 +518,7 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
     private static PluginRuntimeRecords BootFinishedRecords()
     {
         var registry = new PluginRegistry(
-            new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
         var identity = Substitute.For<IReplicaIdentity>();
         identity.ReplicaId.Returns("replica-A");
         var membership = new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>());

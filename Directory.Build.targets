@@ -20,6 +20,7 @@
 
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.PluginAbstractions'">
     <ReevePackageInternalsVisibleTo Include="Reeve.Infrastructure" />
+    <ReevePackageInternalsVisibleTo Include="Reeve.PluginHost" />
   </ItemGroup>
 
   <Target Name="ReeveRefuseUndeclaredInternalsVisibleToInPackage"

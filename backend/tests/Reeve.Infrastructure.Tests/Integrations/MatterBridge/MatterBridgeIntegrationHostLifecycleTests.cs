@@ -101,6 +101,26 @@ public sealed class MatterBridgeIntegrationHostLifecycleTests
     }
 
     [Fact]
+    public async Task The_host_services_of_a_link_start_say_the_bridge_id_is_no_plugin_instance()
+    {
+        PluginHostServicesContext? captured = null;
+        var factory = Substitute.For<IPluginHostServicesFactory>();
+        factory.CreateAsync(Arg.Do<PluginHostServicesContext>(context => captured = context), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(Substitute.For<IPluginHostServices>()));
+        var gate = new CapturingLinkGate();
+        var host = NewHost(gate, EnabledScopeFactory(), hostServicesFactory: factory);
+        await host.StartAsync(CancellationToken.None);
+
+        await gate.OnEnter!(CancellationToken.None);
+
+        captured.Should().NotBeNull();
+        captured!.InstanceId.Should().Be(MatterBridgeWellKnownIds.MatterBridge);
+        captured.PluginTypeId.Should().Be(MatterBridgeWellKnownIds.AdapterType);
+        captured.PluginInstanceId.Should().BeNull("the bridge id is a workload id, no row of plugin_instances");
+        await host.DisposeAsync();
+    }
+
+    [Fact]
     public async Task A_link_start_that_fails_after_the_services_exist_disposes_them_once_and_reports_the_failure()
     {
         var services = Substitute.For<IPluginHostServices, IAsyncDisposable>();

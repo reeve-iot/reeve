@@ -127,7 +127,7 @@ test.describe('Basic dashboard (read-only in Basic)', () => {
     const sharedTwoMarker = `shared-two-marker-${suffix}`
 
     await resetVirtualDevices(virtual)
-    const pluginId = await ensureVirtualDevicesPlugin(api)
+    const pluginId = await ensureVirtualDevicesPlugin(api, { awaitFreshSession: true })
     await resyncVirtualDevices(api, pluginId)
     await createVirtualLight(virtual, sourceId, deviceName)
     const device = await waitForDeviceBySourceId(api, sourceId)

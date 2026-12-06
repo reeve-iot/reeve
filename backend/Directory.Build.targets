@@ -9,6 +9,30 @@
     <ReeveAllowedProjectReference Include="__none__" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.PluginHost.Protocol'">
+    <ReeveAllowedProjectReference Include="Reeve.PluginAbstractions" />
+    <ReeveAllowedCompileReference Include="Reeve.PluginAbstractions" />
+    <ReeveAllowedCompileReference Include="Reeve.Contracts" />
+    <ReeveAllowedCompileReference Include="Reeve.Adapters.Protocol" />
+    <ReeveAllowedCompileReference Include="Reeve.Workloads.Abstractions" />
+    <ReeveAllowedCompileReference Include="Reeve.Pipeline" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.PluginHost'">
+    <ReeveAllowedProjectReference Include="Reeve.PluginHost.Protocol" />
+    <ReeveAllowedProjectReference Include="Reeve.PluginAbstractions" />
+    <ReeveAllowedProjectReference Include="Reeve.Egress" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.Egress'">
+    <ReeveAllowedProjectReference Include="Reeve.PluginAbstractions" />
+    <ReeveAllowedCompileReference Include="Reeve.PluginAbstractions" />
+    <ReeveAllowedCompileReference Include="Reeve.Contracts" />
+    <ReeveAllowedCompileReference Include="Reeve.Adapters.Protocol" />
+    <ReeveAllowedCompileReference Include="Reeve.Workloads.Abstractions" />
+    <ReeveAllowedCompileReference Include="Reeve.Pipeline" />
+  </ItemGroup>
+
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.Application'">
     <ReeveAllowedProjectReference Include="Reeve.Domain" />
     <ReeveAllowedProjectReference Include="Reeve.Contracts" />

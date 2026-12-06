@@ -10,12 +10,24 @@ and [secrets and audit](secrets-and-audit.md).
 
 ### A native plugin is not contained
 
-A native plugin is a .NET assembly loaded into the backend process. It can reach the database
-connection, the cache and the data-protection key ring by reflection, whatever its declared permissions say.
-The permission prompt is consent and an audit trail, not containment, because in-process isolation cannot be
-built on the runtime. Mitigation: install native plugins only from publishers you would let run any program
-on the server, prefer the sandboxed WASM lane for community code, and pin or trust signing keys. See
+A native plugin is a .NET assembly that runs in the default pool process, a child of the backend in its container. The
+process shares the backend's operating-system user, files and network, so the plugin can reach whatever that user can
+read or connect to, whatever its declared permissions say. The permission prompt is consent and an audit trail, not
+containment. Mitigation: install native plugins only from publishers you would let run any program on the server,
+prefer the sandboxed WASM lane for community code, and pin or trust signing keys. See
 [plugin trust](plugin-trust.md#the-two-lanes).
+
+### A native plugin's manifest is not signed
+
+A native plugin's `reeve-plugin.json` carries the `declared` section that the backend builds the plugin's type, its
+workflow blocks, triggers and alert subscribers from, and the manifest is not covered by the artifact's signature: a
+signature covers the build's files, and the manifest is written by the host or the packer beside them. Whoever can
+write the plugin directory can change the section. Verification before the first use limits what that buys: the pool
+describes the assembly at the first use of a type on each pool process and the backend refuses the type when the
+description differs from the section, so a section cannot make an assembly do or declare something it does not
+contain. The section grants nothing by itself: every permission, host and device type a plugin holds is an operator's
+grant, clamped to what the manifest requests, and consent is recorded per grant, so a changed section can widen only
+what a plugin requests and never what it holds. Mitigation: keep the plugin volume writable only by the backend.
 
 ### The sandboxed lane is experimental
 
@@ -31,6 +43,50 @@ Only the HTTP client the host vends to a plugin is guarded. A native plugin that
 reaches any address, and the call appears in neither the block log nor the call log. The host does not
 try to intercept such calls in the application. Mitigation: a Kubernetes network policy or an egress firewall around the backend.
 
+### A plugin in the default pool reaches the network through the proxy only by its vended client
+
+A plugin that runs in the [default pool process](../plugins.md#the-default-pool-process) sends its vended HTTP
+client's requests through the backend's SOCKS5 proxy, where the grant and the address rule apply. Its own sockets do
+not pass the proxy: the pool process is a child of the backend with the backend's network, so a raw socket or a client
+the plugin builds itself reaches any address the container reaches, and the backend sees nothing of it.
+Mitigation: a network policy or an egress firewall around the backend container.
+
+The unit of isolation is the pool process, not the instance or the scope. The backend authenticates the pool, not the
+binding, so a binding can name any binding its pool hosts on every `host.*` call. Within the grant of the binding it
+names, that includes reading its tokens and configuration, using its egress grant, taking its leases and setting its
+OAuth refresh context; it can also read the proxy credentials of every binding in the process from memory, so one
+binding can borrow another's egress and file certificate reports for it. Proxy credentials isolate a binding only from
+other local processes. The backend runs one pool, the default, and every native type
+shares that process; no configuration separates two pooled types from each other. See
+[the pool process is the unit of isolation](../plugins.md#the-pool-process-is-the-unit-of-isolation).
+
+The proxy credentials are valid on the replica that supervises the binding only. They are drawn at each start or
+scope open and kept in memory, and no other replica can check them, so the proxy listens on loopback and a pool process
+has to share the backend's loopback.
+
+Further consequences an operator should know:
+
+- The 128 handshakes that may be pending are one pool for every binding and are counted before authentication. Any
+  local process that holds 128 silent connections to the proxy delays the new connections of every binding until
+  its connections time out (10 s each); established relays and dials in progress are unaffected. The backend warns once
+  per saturation and names the session when authenticated connections hold the places.
+- Nothing bounds the total number of relays across bindings: each binding has at most 256, and every relay holds two
+  sockets on the backend. An idle relay holds no buffer; a buffer is rented only while a chunk is being copied.
+- The host in a refused admission is whatever the pool names, checked for syntax only, so a pool process can create
+  blocked-egress rows and `egress.denied` alerts for hosts outside its grant. It cannot clear them: an alert is cleared
+  only by a connect through the proxy.
+- A denied admission and a refused connect are recorded for every attempt, so a plugin that loops on a host outside
+  its grant fills the bounded blocked-egress recorder.
+- A pool can report certificate rejections only for hosts its binding's grant admits, but under a wildcard grant it
+  can raise alerts for any number of distinct hosts; no cap on distinct alerts is applied.
+- A pooled binding reports the acceptance of at most 1024 distinct host and port pairs: a certificate alert the pool
+  raised for any further pair is not cleared by an acceptance. It also remembers the backend's yes for 1024 pairs, and a
+  request to any further pair asks the backend every time.
+- A host a pooled plugin uses over TLS on two or more ports produces no certificate reports, so a rejection for
+  that host raises no `tls.certificate_rejected` alert. The request is refused.
+
+See [egress of a pooled plugin](network-egress.md#egress-of-a-pooled-plugin).
+
 ### Workflow scripts run with full trust
 
 The C# scripting block compiles and runs user code in the backend process with the host's privileges. A
@@ -41,13 +97,13 @@ untrusted input into a script.
 
 ### The Docker socket gives the backend control of the host
 
-The Compose stack leaves the Docker socket out by default, and workloads then run on the Manual provider.
-An operator who wants the Docker workload provider adds the `docker-compose.docker-workloads.yml` overlay,
-which mounts the socket and the socket's group into the backend. From then on anyone who controls the
-backend process, including a native plugin or a workflow script, is root on the host: a read-only mount does
-not restrict the API, and a socket proxy cannot filter the container-create body the provider needs.
-Mitigation: keep the overlay off unless you run workloads on Docker, or use the Kubernetes provider, rootless
-Docker or Podman, or a dedicated virtual machine. See [the Docker socket](plugin-trust.md#the-docker-socket).
+The Compose stack leaves the Docker socket out by default, and workloads then run on the Manual provider. An operator
+who wants the Docker workload provider adds the `docker-compose.docker-workloads.yml` overlay, which mounts the socket
+and the socket's group into the backend. From then on anyone who controls the backend process or its pool process, so a
+native plugin or a workflow script, is root on the host: a read-only mount does not restrict the API, and a socket
+proxy cannot filter the container-create body the provider needs. Mitigation: keep the overlay off unless you run
+workloads on Docker, or use the Kubernetes provider, rootless Docker or Podman, or a dedicated virtual machine. See
+[the Docker socket](plugin-trust.md#the-docker-socket).
 
 ## Network reach
 
@@ -367,9 +423,25 @@ These are not security boundaries, but an operator reading the figures they affe
   detection, and only a log line says so.
 - **A camera motion stretch is announced once per hour.** A stretch longer than the one-hour edge claim is
   announced again.
-- **"Registration refused" disappears on restart.** The badge lives in memory; the refusal persists, but boot
-  does not raise the badge again.
+- **A *Rejected* badge disappears on restart.** The badge lives in memory, and boot does not raise it again; the
+  instance's health shows the refusal when its start meets it.
 - **A config-flow end hook can be skipped.** If Redis fails while the flow's end claim is taken, the flow ends
   without calling the plugin's end hook, and nobody is told.
 - **Matter exposure defaults to native device types.** Controllers that do not know the newer device types see
   those devices only when the optional fallback exposure is enabled.
+- **A pooled plugin's object reads hold whole objects in the backend's memory.** A read is served to the pool in
+  chunks of 256 KiB, but the backend loads the whole object first. A pooled
+  binding can hold up to 64 reads open and each stays until its plugin finishes it or 2 minutes pass without a use,
+  so the memory a pooled plugin can pin is up to 64 times the smaller of the storage's object size cap, which is 5 GiB
+  by default for the filesystem and S3 backends, and about 2 GiB, the most one in-memory buffer holds. An object above
+  that cannot be read at all. The loads in progress are not bounded per owner below the pool session's limit of
+  concurrent host calls. The pin is in the backend replica, not in the pool process.
+- **The last byte of a hinted S3 upload waits for the end of its source.** The S3 backend sends the last byte of a put that carries a size hint and is not sensitive only when the source has ended, so that an aborted upload stores nothing. A source that
+  pauses before its end for longer than the object store allows an open request to stay idle fails the put.
+- **A state handler of a pooled plugin has 30 seconds.** A handler of the device state feeds runs under that deadline
+  in a pool and its token is cancelled when it passes, after which that update is dropped. A handler that ignores its
+  token leaves one invocation running in the pool process for each update that passes its deadline. A handler that does
+  not return holds one of the 16 call places the instance has from the backend
+  until the deadline, and the next update of that subscription takes the place again. The 8 subscriptions an instance
+  may have cannot take all 16, but hung handlers of several instances can fill the 48 places of the pool replica's
+  direction and delay the other instances' commands until the deadlines pass.

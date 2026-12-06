@@ -22,7 +22,7 @@ public sealed class StoredEnvelopeSensitivityTests
     private const string Secret = "stored-envelope-secret-value";
 
     private static PluginRegistry EmptyRegistry() =>
-        new(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        new(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
 
     private static async Task<(ReeveDbContext Db, IntegrationSettingsStore Store, Guid InstanceId)> SeedAsync(string testName)
     {

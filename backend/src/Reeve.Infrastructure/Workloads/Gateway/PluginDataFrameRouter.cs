@@ -1,22 +1,22 @@
-using System.Reflection;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Workloads.Gateway;
 
 public sealed class PluginDataFrameRouter(IPluginInstanceManager pluginInstanceManager) : IPluginDataFrameRouter
 {
     public IAdapterTelemetryIngestor? ResolveIngestor(Guid pluginInstanceId)
-        => pluginInstanceManager.GetLoadedPlugin(pluginInstanceId) as IAdapterTelemetryIngestor;
+        => PluginCapabilities.Of<IAdapterTelemetryIngestor>(pluginInstanceManager.GetLoadedPlugin(pluginInstanceId));
 
     public bool IsInstanceLoaded(Guid pluginInstanceId)
         => pluginInstanceManager.GetLoadedPlugin(pluginInstanceId) is not null;
 
     public IAdapterDataFrameIngestor? ResolveDataFrameIngestor(Guid pluginInstanceId)
-        => pluginInstanceManager.GetLoadedPlugin(pluginInstanceId) as IAdapterDataFrameIngestor;
+        => PluginCapabilities.Of<IAdapterDataFrameIngestor>(pluginInstanceManager.GetLoadedPlugin(pluginInstanceId));
 
     public IAdapterObservationConsumer? ResolveObservationConsumer(Guid pluginInstanceId)
-        => pluginInstanceManager.GetLoadedPlugin(pluginInstanceId) as IAdapterObservationConsumer;
+        => PluginCapabilities.Of<IAdapterObservationConsumer>(pluginInstanceManager.GetLoadedPlugin(pluginInstanceId));
 
     public PluginIncarnation? ResolvePluginIncarnation(Guid pluginInstanceId) =>
         pluginInstanceManager.GetPluginIncarnation(pluginInstanceId);
@@ -24,8 +24,6 @@ public sealed class PluginDataFrameRouter(IPluginInstanceManager pluginInstanceM
     public string? GetPluginVersion(Guid pluginInstanceId)
     {
         if (pluginInstanceManager.GetLoadedPlugin(pluginInstanceId) is not { } plugin) return null;
-        var assembly = plugin.GetType().Assembly;
-        return assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-               ?? assembly.GetName().Version?.ToString();
+        return plugin is IPluginVersionFact fact ? fact.PluginVersion : PluginAssemblyVersion.Of(plugin.GetType().Assembly);
     }
 }

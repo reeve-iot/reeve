@@ -382,6 +382,112 @@ public sealed class RollTableTests
             .Lag.Hint.Should().Be(RollFixHint.Halted, "a late release finished its turn, so nothing holds the replica");
     }
 
+    public static TheoryData<string> RefusalCodes() =>
+        ["declaration_mismatch", "assembly_not_loadable", "type_not_found", "factory_failed", "preflight_host_type_missing", "plugin_failed", "response_too_large", "malformed_response"];
+
+    [Theory]
+    [MemberData(nameof(RefusalCodes))]
+    public void A_halt_whose_fault_is_a_refusal_of_the_build_hints_that_retry_cannot_help(string code)
+    {
+        var faults = new Dictionary<string, RollFaultEntry>
+        {
+            ["k0"] = new(4, 1, "boom", Self),
+            ["k1"] = new(9, 3, $"{code}: The plugin 'zwave' {V} does not match its manifest.", Peer),
+        };
+
+        Working(Decide(Walk with { Row = HaltedRow() with { HaltedFaults = faults } })).Lag.Hint
+            .Should().Be(RollFixHint.HaltedBuildRefused);
+    }
+
+    [Fact]
+    public void A_refused_build_wins_over_a_repeated_fault_and_over_a_turn_that_did_not_finish()
+    {
+        var faults = new Dictionary<string, RollFaultEntry> { ["k1"] = new(9, 3, "declaration_mismatch: differs", Peer) };
+        var acknowledged = new Dictionary<string, long> { ["k1"] = 4 };
+
+        Working(Decide(Walk with { Row = HaltedRow() with { HaltedFaults = faults, Acknowledged = acknowledged } })).Lag.Hint
+            .Should().Be(RollFixHint.HaltedBuildRefused);
+        Working(Decide(Walk with { Row = ExpiredUnreleasedRow with { HaltedFaults = faults } })).Lag.Hint
+            .Should().Be(RollFixHint.HaltedBuildRefused);
+    }
+
+    [Theory]
+    [InlineData("boom")]
+    [InlineData("pool_not_running: the pool is down")]
+    [InlineData("the declaration_mismatch: is quoted in the middle")]
+    public void A_halt_whose_faults_are_not_a_refusal_of_the_build_keeps_the_hint_it_had(string reason)
+    {
+        var faults = new Dictionary<string, RollFaultEntry> { ["k1"] = new(9, 3, reason, Peer) };
+
+        Working(Decide(Walk with { Row = HaltedRow() with { HaltedFaults = faults } })).Lag.Hint.Should().Be(RollFixHint.Halted);
+    }
+
+    private static RollFacts RefusedGivenUp(RollFacts facts, params (string Replica, string Reason)[] refusals) =>
+        facts with
+        {
+            Row = facts.Row! with
+            {
+                Halted = true,
+                HaltedReplicaId = refusals[0].Replica,
+                HaltedFaults = refusals
+                    .Select((r, i) => (Key: $"k{i}", Entry: new RollFaultEntry(9, 3, r.Reason, r.Replica)))
+                    .ToDictionary(r => r.Key, r => r.Entry),
+            },
+        };
+
+    [Fact]
+    public void Give_up_after_a_refused_build_names_the_replicas_and_codes_that_refused_it_and_to_install_the_version_before()
+    {
+        var facts = RefusedGivenUp(
+            GivenUp(AtTarget), (Peer, "declaration_mismatch: differs"), (Self, "factory_failed: threw"));
+
+        var detail = Failed(Decide(facts)).Detail;
+
+        detail.Should().Contain($"the pool refused the build of {V} on replicas {Peer} (declaration_mismatch), {Self} (factory_failed)")
+            .And.EndWith($"install the version the type had before {V}");
+        detail.Should().NotContain("within minutes").And.NotContain("no replica runs").And.NotContain("keep the code")
+            .And.NotContain("the others").And.NotContain("fleet is mixed");
+    }
+
+    [Fact]
+    public void Give_up_after_a_refused_build_says_the_same_whether_or_not_the_pin_is_committed()
+    {
+        var facts = RefusedGivenUp(GivenUp(AtTarget), (Peer, "factory_failed: threw"));
+
+        var committed = Failed(Decide(facts)).Detail;
+        var notCommitted = Failed(Decide(facts with { PinCommitError = "deadlock detected" })).Detail;
+
+        committed.Should().Contain($"committed at {V}").And.EndWith($"install the version the type had before {V}");
+        notCommitted.Should().Contain("not committed: deadlock detected").And.EndWith($"install the version the type had before {V}");
+        notCommitted.Should().NotContain("the others");
+    }
+
+    [Fact]
+    public void Give_up_names_each_replica_once_with_every_code_it_refused_with()
+    {
+        var facts = RefusedGivenUp(
+            GivenUp(AtTarget), (Peer, "factory_failed: threw"), (Peer, "declaration_mismatch: differs"));
+
+        Failed(Decide(facts)).Detail.Should().Contain($"on replicas {Peer} (declaration_mismatch, factory_failed);");
+    }
+
+    [Fact]
+    public void Give_up_after_a_retry_cleared_the_faults_promises_no_move_of_the_other_replicas()
+    {
+        var detail = Failed(Decide(GivenUp(AtTarget))).Detail;
+
+        detail.Should().Contain($"replicas {Peer}, {Self} report {V}");
+        detail.Should().NotContain("within minutes").And.NotContain("the others").And.NotContain("fleet is mixed");
+    }
+
+    [Fact]
+    public void Give_up_with_the_pin_not_committed_promises_nothing_of_the_other_replicas()
+    {
+        var detail = Failed(Decide(GivenUp(Walk) with { PinCommitError = "deadlock detected" })).Detail;
+
+        detail.Should().EndWith($"no replica reports {V}");
+    }
+
     [Fact]
     public void A_halt_on_a_fault_acknowledged_before_hints_the_three_ways_on()
     {

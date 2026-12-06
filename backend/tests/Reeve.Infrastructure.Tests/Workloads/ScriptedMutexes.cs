@@ -29,6 +29,7 @@ internal sealed class ScriptedMutex(string key) : IClusterMutex
 {
     private readonly CancellationTokenSource lost = new();
     private int disposals;
+    private TimeSpan? remaining;
 
     public string Key { get; } = key;
 
@@ -39,6 +40,12 @@ internal sealed class ScriptedMutex(string key) : IClusterMutex
     public int Disposals => Volatile.Read(ref disposals);
 
     public CancellationToken Lost => Disposals > 0 ? throw new ObjectDisposedException(nameof(ScriptedMutex)) : lost.Token;
+
+    public TimeSpan RemainingValidity
+    {
+        get => lost.IsCancellationRequested || !Valid ? TimeSpan.Zero : remaining ?? TimeSpan.FromSeconds(27);
+        set => remaining = value;
+    }
 
     public void Lose() => lost.Cancel();
 

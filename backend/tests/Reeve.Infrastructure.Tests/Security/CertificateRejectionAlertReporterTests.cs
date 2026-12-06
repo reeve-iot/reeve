@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
+using Reeve.Egress;
 using Reeve.Infrastructure.Security;
 using Xunit;
 

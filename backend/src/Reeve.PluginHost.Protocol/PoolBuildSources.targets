@@ -1,0 +1,12 @@
+<Project>
+
+  <Target Name="PoolBuildCollectSources" Returns="@(PoolBuildSourceFile)">
+    <MSBuild Projects="@(ProjectReference)" Targets="PoolBuildCollectSources">
+      <Output TaskParameter="TargetOutputs" ItemName="PoolBuildSourceFile" />
+    </MSBuild>
+    <ItemGroup>
+      <PoolBuildSourceFile Include="@(Compile->'%(FullPath)')" ProjectName="$(MSBuildProjectName)" ProjectDirectory="$(MSBuildProjectDirectory)" />
+    </ItemGroup>
+  </Target>
+
+</Project>

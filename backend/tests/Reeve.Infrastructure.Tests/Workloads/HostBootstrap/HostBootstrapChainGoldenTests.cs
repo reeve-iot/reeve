@@ -464,7 +464,6 @@ public sealed class HostBootstrapChainGoldenTests
                 services.GetRequiredService<IWorkloadResourceNamerRegistry>(),
                 Substitute.For<INetworkAttachmentEnumerationService>(),
                 Substitute.For<INetworkAttachmentEvaluator>(),
-                Options.Create(new ProductImageOptions()),
                 Options.Create(new Reeve.Infrastructure.Configuration.TlsOptions()),
                 GatewaySettingsDoubles.Answering(GatewaySettingsRow.Empty),
                 new Reeve.Infrastructure.Workloads.HostBootstrap.GatewayBaseUrlBuilder(Options.Create(new Reeve.Infrastructure.Workloads.HostBootstrap.GatewayEndpointOptions()), () => null),

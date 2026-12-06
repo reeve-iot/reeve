@@ -4,8 +4,10 @@ using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Plugins.Cluster.HolderCalls;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
+using Reeve.PluginHost.Protocol.Plugins;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Cluster.HolderCalls;
@@ -120,6 +122,36 @@ public sealed class PluginHolderCallHolderSideTests
         var reply = await rig.Calls.HandleAsync(Payload(Instance), CancellationToken.None);
 
         reply.Should().Be(PluginHolderCallWire.Failed(reasonCode));
+        reply.Should().NotContain("secret");
+    }
+
+    [Fact]
+    public async Task A_pooled_holder_that_forwards_again_answers_forwarded_again()
+    {
+        var rig = new HolderCallRig();
+        var plugin = rig.Run(PluginType, Instance);
+        rig.Hold(PluginType, Instance, Resource);
+        plugin.SendDeviceCommandAsync(Arg.Any<string>(), Arg.Any<DeviceCommand>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new PooledPluginCallException(PluginCallCodes.PluginForwardedAgain, "secret detail"));
+
+        var reply = await rig.Calls.HandleAsync(Payload(Instance), CancellationToken.None);
+
+        reply.Should().Be(PluginHolderCallWire.Failed(ForwardedPluginCall.ForwardedAgain));
+        reply.Should().NotContain("secret");
+    }
+
+    [Fact]
+    public async Task A_pooled_holder_that_refuses_an_argument_answers_invalid_argument()
+    {
+        var rig = new HolderCallRig();
+        var plugin = rig.Run(PluginType, Instance);
+        rig.Hold(PluginType, Instance, Resource);
+        plugin.SendDeviceCommandAsync(Arg.Any<string>(), Arg.Any<DeviceCommand>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new PooledPluginCallException(PluginCallCodes.PluginArgumentInvalid, "secret detail"));
+
+        var reply = await rig.Calls.HandleAsync(Payload(Instance), CancellationToken.None);
+
+        reply.Should().Be(PluginHolderCallWire.Failed(ForwardedPluginCall.InvalidArgument));
         reply.Should().NotContain("secret");
     }
 

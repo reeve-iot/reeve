@@ -72,4 +72,79 @@ public sealed class TriggerPluginRegistryTests
 
         registry.GetAll().Should().HaveCount(writers * perWriter);
     }
+
+    [Fact]
+    public void An_owner_registers_and_replaces_its_own_trigger_type()
+    {
+        var registry = Empty();
+        var first = new FakeTriggerFactory("acme.pooled");
+        var second = new FakeTriggerFactory("acme.pooled");
+
+        registry.TryRegisterOwned("acme", first, out var firstRefusal).Should().BeTrue();
+        registry.TryRegisterOwned("acme", second, out var secondRefusal).Should().BeTrue();
+
+        firstRefusal.Should().BeNull();
+        secondRefusal.Should().BeNull();
+        registry.Find("acme.pooled").Should().BeSameAs(second);
+    }
+
+    [Fact]
+    public void An_id_registered_without_an_owner_is_refused_to_an_owner_naming_the_id()
+    {
+        var registry = Empty();
+        var builtIn = new FakeTriggerFactory("acme.builtin");
+        registry.Register(builtIn);
+
+        registry.TryRegisterOwned("acme", new FakeTriggerFactory("acme.builtin"), out var refusal).Should().BeFalse();
+
+        refusal.Should().Contain("acme.builtin").And.Contain("without an owner");
+        registry.Find("acme.builtin").Should().BeSameAs(builtIn);
+    }
+
+    [Fact]
+    public void An_id_of_another_owner_is_refused()
+    {
+        var registry = Empty();
+        var theirs = new FakeTriggerFactory("acme.shared");
+        registry.TryRegisterOwned("other", theirs, out _).Should().BeTrue();
+
+        registry.TryRegisterOwned("acme", new FakeTriggerFactory("acme.shared"), out var refusal).Should().BeFalse();
+
+        refusal.Should().Contain("acme.shared").And.Contain("other");
+        registry.Find("acme.shared").Should().BeSameAs(theirs);
+    }
+
+    [Fact]
+    public void Unregistering_an_owner_removes_only_its_types_and_answers_their_ids()
+    {
+        var registry = Empty();
+        registry.TryRegisterOwned("acme", new FakeTriggerFactory("acme.one"), out _);
+        registry.TryRegisterOwned("acme", new FakeTriggerFactory("acme.two"), out _);
+        registry.TryRegisterOwned("other", new FakeTriggerFactory("other.one"), out _);
+        registry.Register(new FakeTriggerFactory("plain.one"));
+
+        var removed = registry.UnregisterOwned("acme");
+
+        removed.Should().BeEquivalentTo("acme.one", "acme.two");
+        registry.Find("acme.one").Should().BeNull();
+        registry.Find("acme.two").Should().BeNull();
+        registry.Find("other.one").Should().NotBeNull();
+        registry.Find("plain.one").Should().NotBeNull();
+        registry.UnregisterOwned("acme").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void An_unowned_registration_of_an_owned_trigger_id_is_refused_and_leaves_the_owner()
+    {
+        var registry = Empty();
+        var owned = new FakeTriggerFactory("acme.one");
+        registry.TryRegisterOwned("acme", owned, out _).Should().BeTrue();
+
+        var register = () => registry.Register(new FakeTriggerFactory("acme.one"));
+
+        register.Should().Throw<InvalidOperationException>().Which.Message.Should().Contain("acme.one").And.Contain("acme");
+        registry.Find("acme.one").Should().BeSameAs(owned);
+        registry.OwnedBy("acme").Should().Equal("acme.one");
+        registry.UnregisterOwned("acme").Should().Equal("acme.one");
+    }
 }

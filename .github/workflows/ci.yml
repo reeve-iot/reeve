@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, feature/plugin-pools]
   schedule:
     # Nightly run of the whole pipeline on the newest main, the end-to-end suite and every SDK included.
     - cron: "17 2 * * *"
@@ -37,6 +37,10 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
       - run: dotnet build Reeve.slnx
+      - name: Roll harness self-tests
+        run: |
+          python3 tools/roll-pair.py --self-test
+          python3 tools/roll-harness/roll.py --self-test
 
   backend-unit:
     name: Backend unit tests (${{ matrix.arch }})
@@ -54,12 +58,26 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
       - name: Test
+        env:
+          DOTNET_DbgEnableMiniDump: "1"
+          DOTNET_EnableCrashReportOnly: "1"
+          DOTNET_DbgMiniDumpName: ${{ runner.temp }}/unit-crash-reports/core.%p
         run: |
           set -euo pipefail
+          mkdir -p "${{ runner.temp }}/unit-crash-reports"
           mapfile -t projects < <(find backend/tests tools examples -name '*.Tests.csproj' ! -name '*IntegrationTests*' | sort)
           dotnet new sln -n unit-tests --format slnx
           dotnet sln unit-tests.slnx add --in-root --include-references false "${projects[@]}"
-          dotnet test unit-tests.slnx --verbosity=minimal
+          dotnet test unit-tests.slnx --verbosity=minimal \
+            --blame-hang-timeout 300s --blame-hang-dump-type none
+      - name: Upload crash reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unit-crash-reports-${{ matrix.arch }}
+          path: ${{ runner.temp }}/unit-crash-reports/*.crashreport.json
+          if-no-files-found: ignore
+          retention-days: 7
 
   mobile-unit:
     name: Mobile unit tests
@@ -335,6 +353,15 @@ jobs:
             echo "--- Packing $proj ---"
             dotnet pack "$proj" -c Release -o "$feed" -p:Version="$version" -p:ContinuousIntegrationBuild=true
           done
+          tool_version=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' \
+            templates/Reeve.PluginTemplate/content/Input/.config/dotnet-tools.json)
+          test -n "$tool_version"
+          for kind in Output Trigger Block Notification; do
+            test "$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' \
+              "templates/Reeve.PluginTemplate/content/$kind/.config/dotnet-tools.json")" = "$tool_version"
+          done
+          echo "--- Packing the tool at $tool_version ---"
+          dotnet pack tools/Reeve.PluginDev/Reeve.PluginDev.csproj -c Release -o "$feed" -p:Version="$tool_version" -p:ContinuousIntegrationBuild=true
           ls -l "$feed"
       - name: Write the NuGet configuration for the generated projects
         run: |
@@ -358,6 +385,7 @@ jobs:
                 <package pattern="Reeve.Adapters.Protocol" />
                 <package pattern="Reeve.Adapters.Protocol.MockGateway" />
                 <package pattern="Reeve.MatterBridge.Protocol" />
+                <package pattern="Reeve.PluginDev" />
               </packageSource>
               <packageSource key="nuget.org">
                 <package pattern="*" />
@@ -372,10 +400,19 @@ jobs:
           cd "$RUNNER_TEMP/plugin-test"
           for kind in Input Output Trigger Block Notification; do
             echo "--- Building and testing kind=$kind ---"
-            rm -rf "TestPlugin_$kind"
-            dotnet new reeve-plugin -n "TestPlugin_$kind" --kind="$kind"
-            dotnet build "TestPlugin_$kind/TestPlugin_$kind.csproj" -c Release
-            dotnet test "TestPlugin_$kind/tests" -c Release
+            dir="TestPlugin_$kind"
+            if [ "$kind" = "Block" ]; then dir="with space/TestPlugin_$kind"; fi
+            rm -rf "$dir"
+            dotnet new reeve-plugin -n "TestPlugin_$kind" --kind="$kind" -o "$dir"
+            test -f "$dir/.config/dotnet-tools.json"
+            (cd "$dir" && dotnet tool restore)
+            dotnet build "$dir/TestPlugin_$kind.csproj" -c Release
+            dotnet test "$dir/tests" -c Release
+            out="$PWD/$dir/bin/Release/net11.0"
+            (cd "$dir" && dotnet tool run reeve-plugindev validate \
+              --manifest "$out/reeve-plugin.json" --dll "$out/Reeve.Plugins.TestPlugin_$kind.dll")
+            jq -e '.declared.schemaVersion == 1' "$out/reeve-plugin.json"
+            jq -e 'has("declared") | not' "$dir/reeve-plugin.json"
           done
 
   contracts-codegen:
@@ -503,6 +540,7 @@ jobs:
               - 'services/adapter-protocol/**'
               - 'schemas/**'
               - 'mobile/Reeve.Mobile.Core/**'
+              - 'examples/HelloWorldPlugin/**'
               - 'tools/Directory.Build.targets'
               - 'tools/Reeve.PluginDev/**'
               - 'tools/Reeve.PluginDev.Tests/**'
@@ -537,10 +575,16 @@ jobs:
               - 'deploy/e2e/**'
               - 'deploy/docker-compose.e2e.yml'
               - 'deploy/test-broker/**'
+              - 'tools/Reeve.PluginDev/**'
+              - 'schemas/**'
+              - 'tools/Directory.Build.targets'
             plugin-template:
               - *workflows
               - *dotnet
               - 'templates/**'
+              - 'tools/Reeve.PluginDev/**'
+              - 'schemas/**'
+              - 'tools/Directory.Build.targets'
               - 'backend/Directory.Build.*'
               - 'backend/src/**'
               - 'services/adapter-protocol/**'
@@ -564,6 +608,7 @@ jobs:
             sdk-node:
               - *workflows
               - *dotnet
+              - 'backend/Directory.Build.*'
               - 'sdk/**'
               - 'wit/**'
               - 'services/adapter-protocol/**'

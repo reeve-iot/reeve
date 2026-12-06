@@ -57,7 +57,8 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         ("bootstrap", "boot_state"),
     ];
 
-    private const string SnapshotSchema = "reset_snapshot";
+    private readonly Dictionary<(string Schema, string Table), string> migrationSeededRows = [];
+
     private string? truncateStatement;
     private readonly string postgresContainerName = $"reeve-it-postgres-{Guid.NewGuid():N}";
     private readonly string redisContainerName = $"reeve-it-redis-{Guid.NewGuid():N}";
@@ -300,16 +301,15 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                     sp.GetRequiredService<IHttpClientFactory>());
                 factories[discordFactory.PluginTypeId] = discordFactory;
 
-                return new PluginRegistry(factories, new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+                return new PluginRegistry(factories, new DiscoveryMatcherIndex([]));
             });
 
-            services.AddSingleton<PluginLoadResult>(_ => new PluginLoadResult(
-                PluginBootFactories.None,
+            services.AddSingleton<NativePluginBoot>(_ => new NativePluginBoot(
+                new Dictionary<string, IPluginFactory>(),
                 new DiscoveryMatcherIndex([]),
+                new HashSet<string>(),
                 [],
-                [],
-                [],
-                new HashSet<string>()));
+                []));
 
             services.AddHttpClient("blueprints")
                 .ConfigurePrimaryHttpMessageHandler(() => new BlueprintTestHttpMessageHandler(this));
@@ -817,21 +817,12 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         await using var connection = new NpgsqlConnection(PostgresConnectionString);
         await connection.OpenAsync();
 
-        await using (var schema = new NpgsqlCommand($"CREATE SCHEMA IF NOT EXISTS {SnapshotSchema};", connection))
-        {
-            await schema.ExecuteNonQueryAsync();
-        }
-
         foreach (var (schemaName, table) in MigrationSeededTables)
         {
-            var target = $"{SnapshotSchema}.\"{schemaName}__{table}\"";
-            await using var copy = new NpgsqlCommand(
-                $"""
-                 DROP TABLE IF EXISTS {target};
-                 CREATE TABLE {target} AS TABLE "{schemaName}"."{table}";
-                 """,
+            await using var read = new NpgsqlCommand(
+                $"""SELECT COALESCE(json_agg(seeded), '[]'::json)::text FROM "{schemaName}"."{table}" seeded;""",
                 connection);
-            await copy.ExecuteNonQueryAsync();
+            migrationSeededRows[(schemaName, table)] = (string)(await read.ExecuteScalarAsync())!;
         }
     }
 
@@ -842,10 +833,14 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
         foreach (var (schemaName, table) in MigrationSeededTables)
         {
-            var source = $"{SnapshotSchema}.\"{schemaName}__{table}\"";
             await using var restore = new NpgsqlCommand(
-                $"""INSERT INTO "{schemaName}"."{table}" SELECT * FROM {source} ON CONFLICT DO NOTHING;""",
+                $"""
+                 INSERT INTO "{schemaName}"."{table}"
+                 SELECT * FROM json_populate_recordset(NULL::"{schemaName}"."{table}", CAST(@rows AS json))
+                 ON CONFLICT DO NOTHING;
+                 """,
                 connection);
+            restore.Parameters.AddWithValue("rows", migrationSeededRows[(schemaName, table)]);
             await restore.ExecuteNonQueryAsync();
         }
     }
@@ -872,9 +867,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                   -- EVERY context's history, matched by shape rather than by one spelling in one schema:
                   -- the workloads context keeps its own, and wiping it replays that chain on each reset.
                   AND tablename NOT LIKE '\_\_%MigrationsHistory'
-                  -- Our own saved copies of the migration-seeded baseline. Wiping these would destroy
-                  -- the very thing used to restore state after this truncate.
-                  AND schemaname <> 'reset_snapshot'
                   -- The host's data-protection ring is cached in memory and never follows a key made later, so wiping
                   -- the keys under it leaves ciphertext written with the old key unreadable after the next reload.
                   AND {{TestResetTablePolicy.ExclusionPredicate}};
@@ -1195,12 +1187,17 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     internal async Task<Guid> CreateRunningPluginInstanceAsync(string pluginTypeId, string displayName, IReevePlugin plugin)
     {
-        await AwaitAppliedAsync();
         var instanceId = Guid.NewGuid();
-        Services.GetRequiredService<PluginInstanceManager>().RegisterTestPlugin(instanceId, plugin, pluginTypeId);
+        await RegisterTestPluginAsync(Services, instanceId, plugin, pluginTypeId);
         runningTestPlugins.Add(instanceId);
         await CreatePluginInstanceAsync(pluginTypeId, displayName, isEnabled: true, instanceId);
         return instanceId;
+    }
+
+    internal async Task RegisterTestPluginAsync(IServiceProvider host, Guid instanceId, IReevePlugin plugin, string pluginTypeId)
+    {
+        await AwaitAppliedAsync();
+        host.GetRequiredService<PluginInstanceManager>().RegisterTestPlugin(instanceId, plugin, pluginTypeId);
     }
 
     public async Task<Guid> CreateStoppedPluginInstanceAsync(string pluginTypeId, string displayName)
@@ -1229,10 +1226,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     internal async Task<Guid> RegisterFakeOnboardingProviderAsync(
         Fixtures.FakeOnboardingPlugin plugin, string pluginTypeId = "fake-onboarding", string? displayName = null)
     {
-        var instanceId = await CreatePluginInstanceAsync(pluginTypeId, displayName ?? plugin.DisplayName, isEnabled: true);
-        var manager = Services.GetRequiredService<PluginInstanceManager>();
-        manager.RegisterTestPlugin(instanceId, plugin, pluginTypeId);
-        return instanceId;
+        return await CreateRunningPluginInstanceAsync(pluginTypeId, displayName ?? plugin.DisplayName, plugin);
     }
 
     public void UnregisterOnboardingProviderForTests(Guid instanceId)
