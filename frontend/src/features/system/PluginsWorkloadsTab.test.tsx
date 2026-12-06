@@ -317,7 +317,7 @@ describe('Plugins & workloads tab', () => {
       const dialog = await screen.findByRole('dialog')
       expect(gaveUp).toBe(0)
       expect(dialog).toHaveTextContent('The update ends as rollback-failed and nothing is undone.')
-      expect(dialog).toHaveTextContent('Its failure reason says which replicas report the new version and what to do next.')
+      expect(dialog).toHaveTextContent('Its failure reason says what the replicas reported.')
       expect(dialog).not.toHaveTextContent(/within minutes|move to it/)
       await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())

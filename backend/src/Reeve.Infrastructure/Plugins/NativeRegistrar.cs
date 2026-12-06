@@ -197,7 +197,7 @@ internal sealed class NativeRegistrar(
         }
 
         logger.LogInformation(
-            "Native plugin type '{PluginTypeId}' ({DisplayName}) version {Version} from '{Directory}' is registered from its declaration; the pool has not verified it yet.",
+            "Hot-registered native plugin type '{PluginTypeId}' ({DisplayName}) version {Version} from '{Directory}'; the pool has not verified it yet.",
             manifest.PluginTypeId, factory.DisplayName, manifest.Version ?? "?", manifest.DirectoryPath);
         var preparedParts = PrepareParts(entry, version);
         return new NativeRegisterOutcome(true, manifest.PluginTypeId, null)
