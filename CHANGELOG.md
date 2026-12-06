@@ -6,6 +6,11 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+### Fixed
+
+- A camera clip or stream URL opened directly in a browser tab, such as a clip link an automation sent, plays again.
+  The response's own Content-Security-Policy blocked the browser's video viewer.
+
 ## [1.3.0] - 2026-12-06
 
 Upgrading from 1.2.0:
