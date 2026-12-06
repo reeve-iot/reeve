@@ -154,8 +154,9 @@ endpoint has to be admitted by the hosts the plugin requests, the grant its conf
 `config:` host token does not count, because the owner's values are not part of that grant): an
 endpoint outside them is refused with `oauth_token_endpoint_not_granted` when the authorization URL is built, and
 the callback refuses it again before dialling. The connect follows the address rule above, the POST is not
-redirected, and a refusal is recorded in the blocked-egress log against the plugin and its pending instance. The
-token refresh that follows runs on the core guard (`core:oauth-refresh`), which closes every private address.
+redirected, and a refusal is recorded in the blocked-egress log against the plugin type, with no instance, because the
+pending instance is no plugin instance. The token refresh that follows runs on the core guard (`core:oauth-refresh`),
+which closes every private address.
 
 ## Egress of a pooled plugin
 
@@ -363,9 +364,9 @@ address check. A C# script block that sets `GuardEgress = false` on its client o
 
 ## The blocked-egress log
 
-Every refusal is recorded: host, port, reason, subsystem, resolved address, and the attributed plugin
-instance or workflow execution. A visible block log turns "the integration silently does nothing" into
-a diagnosable event.
+Every refusal is recorded: host, port, reason, subsystem, resolved address, and the attributed plugin type, plugin
+instance (only where the subject is one) or workflow execution. A visible block log turns "the integration silently does
+nothing" into a diagnosable event.
 
 Recording never blocks the request: observations go through a bounded channel that drops the oldest entry under
 sustained overflow. The writer coalesces identical signals into one row per flush window and caps rows per host,

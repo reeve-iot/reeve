@@ -291,6 +291,11 @@ wrote it. These records grow only by members a reader can do without, and the st
 member of schema version 1, exempts such a member from its required set when the member is added. A member a reader
 needs raises `PluginDeclarationSchema.Minimum`, so a reader refuses a section packed before the change instead of
 misreading it.
+`DeclaredSectionPinTests` in `tools/Reeve.PluginDev.Tests` is the check against drift. It reads a committed section
+per fixture with the strict reader, compares it with what this build describes, and compares the committed text member
+by member with what this build writes for the fixture. The fixture `PluginWithEveryDeclaredPart` declares every part a
+section can hold and sets every member of every record to a value other than its default in at least one instance, so
+a rename, removal or type change of a member fails the test until the change is made deliberately.
 
 ### A pool retires a load context, it never only unloads it
 

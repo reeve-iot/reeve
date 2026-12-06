@@ -7,6 +7,7 @@ using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
@@ -31,6 +32,7 @@ internal sealed partial class PooledScopes(
     IOptions<PluginsOptions> pluginsOptions,
     ILogger<PooledScopes> logger) : IPooledScopes
 {
+    [SingleNodeState("The scopes this process holds open in its own pool replica, with the assembly each one runs. A peer replica holds its own, and a restarted process starts with none because its pool ended with it.")]
     private readonly ConcurrentDictionary<Guid, (PooledBinding Binding, string AssemblyPath)> held = new();
 
     public IReadOnlyCollection<string> OpenAssemblyPaths() =>

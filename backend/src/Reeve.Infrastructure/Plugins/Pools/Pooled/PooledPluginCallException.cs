@@ -1,5 +1,4 @@
 using Reeve.Infrastructure.Plugins.Catalogue;
-using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
@@ -26,8 +25,7 @@ public sealed class PooledPluginCallException : Exception
 
     internal string? VerificationProblem { get; private init; }
 
-    internal bool IsVerificationVerdict =>
-        VerificationProblem is not null && !string.Equals(Code, PluginCallCodes.PoolNotRunning, StringComparison.Ordinal);
+    internal bool IsVerificationVerdict => VerificationProblem is not null && !PooledCallFailures.CarriesNoVersion(this);
 
     public new IReadOnlyDictionary<string, string> Data { get; }
 }

@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging;
 using NSec.Cryptography;
 using Reeve.Application.Versioning;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.PluginDev.Declare;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Plugins.Declarations;
@@ -174,7 +175,7 @@ internal static partial class PackCommand
                 throw new PackException($"The backend would refuse the written manifest ({ex.Reason}): {ex.Message}");
             }
             if (written.DeclaredProblem is { } declaredProblem)
-                throw new PackException($"invalid_declaration: {declaredProblem}");
+                throw new PackException($"{NativePluginRefusals.InvalidDeclaration}: {declaredProblem}");
             if (PluginConfigHostToken.AnyIn(written.Permissions.Hosts))
             {
                 var faults = PluginConfigHostToken.DeclaredFaults(declaration.Factory, written.PluginTypeId, written.Permissions.Hosts);

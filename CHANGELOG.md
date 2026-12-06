@@ -16,7 +16,10 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   [the declaration](docs/development/plugin-authoring.md#the-declaration).
 - `reeve-plugindev declare` writes what a build declares into its manifest's `declared` section, and
   `reeve-plugindev validate` compares the section with the code (`declaration_mismatch`, `declaration_failed`);
-  it refuses a section the install refuses as `declaration_invalid`.
+  it judges the section as the install does: a section the install refuses is refused as `invalid_declaration`, and a
+  built manifest (one that names `builds` or whose `sha256` is not the placeholder, as the manifest `pack` writes)
+  without it as `declaration_missing`. A source manifest (the placeholder and no `builds`, wherever it lies, the build
+  directory's copy included) without it passes with a note on standard error.
   See [the CLI reference](docs/development/plugin-dev-cli.md#declare-write-what-a-build-declares-into-its-manifest).
 - `reeve-plugindev pack` loads every build with the plugin host's describer and writes the result as the manifest's
   `declared` section. It refuses a build that needs an assembly it does not ship and the plugin host does not provide
@@ -205,6 +208,14 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   declaration.
 - The log category `Reeve.Infrastructure.Plugins.PluginLoader` is renamed
   `Reeve.Infrastructure.Plugins.InstalledPluginFiles`, with the class it names.
+- An update of a native plugin that the pool refuses (the build differs from its declaration, the assembly does not
+  load, the manifest names no build) reads *Rejected* with the refusal's text, instead of *Requires restart*. A reload
+  the judgement refuses before the stop leaves the old copy running; when the judgement could not reach a pool, the old
+  copy is stopped and the new copy's start meets the refusal, and no copy runs. A native start or reload that fails in
+  the new version's own code reads no install outcome and stays the instance's health, as a WASM start does; *Requires
+  restart* stays for a start or reload that finds the pool lost or whose verification describe overran its budget.
+  See [an install reports one blocked
+  outcome](docs/architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
 
 ### Removed
 
@@ -216,11 +227,30 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ### Fixed
 
+- `CatchUpAsync` on a replica that does not own the instance waits until the plugin has applied the observations the
+  owner had assigned. It compared the position the reader had read with the owner's high water, so with a plugin in a
+  pool, where each delivery is a round trip, it answered while a burst was still being delivered. A frame the plugin
+  threw on or that was skipped for a changed plugin load makes the answer incomplete, and so does a wait that ended
+  at its timeout, a poll that failed, or a restore that left the plugin at a checkpoint before the owner's position.
+  The answer is built from one published status that carries the position it was published with, so a position that
+  already includes a lost or failed frame is never paired with a status that does not know it. A handover whose plugin
+  threw on a frame of its drain is reported incomplete: the drain is judged on a status published after its last
+  delivery, and the end of a drain no longer discards a failure recorded before it.
+- A refused outbound connection of a subject that is no plugin instance raises its `egress.denied` alert. A workflow
+  block or alert subscriber of a plugin type, the config flow of a new instance, a WASM trigger, the Matter bridge's
+  host services and the OAuth token exchange of a config flow were recorded against an id that is no row of
+  `plugin_instances`, so the alert's insert violated its foreign key and the alert was lost. Their blocked-egress rows
+  and alerts now name the plugin type and no instance, with one alert per plugin type, host and port, which the type's
+  next allowed call to them clears.
 - An observation that completes just as an idle session writer starts waiting is appended to the stream at once. Before,
   the writer could miss the wake-up and hold the observation until its next heartbeat, up to one heartbeat interval
   (1 s by default) later.
 - A plugin type that runs in the default pool is listed with its config flow. Before, the
   listing showed no config flow for it.
+- A build without `-p:Version` stamps `Reeve.Adapters.Protocol` and the other adapter protocol libraries with the
+  platform's version. Before, they were 1.0.0, and the pool refused every plugin compiled against a newer protocol
+  package with `FileNotFoundException: Reeve.Adapters.Protocol`; the compose build, the end-to-end image and the plugin
+  tool built from the repository were affected, a release build was not.
 
 ## [1.3.0-alpha.1] - 2026-12-05
 

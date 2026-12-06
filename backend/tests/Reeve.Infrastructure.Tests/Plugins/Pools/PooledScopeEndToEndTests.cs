@@ -272,7 +272,7 @@ public sealed class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLife
     private static PluginEgressGate NewGate(Guid subjectId) =>
         new(
             new PluginConnectPolicy(PluginEgressScope.FromGrant(PluginHostScope.FromTokens(["*.example.test"])), LanOnlyThroughOwnerAddresses: false),
-            FixtureTypeId, subjectId, NullLogger.Instance, new OpenEgressAlerts(), null, 4096);
+            FixtureTypeId, subjectId, null, NullLogger.Instance, new OpenEgressAlerts(), null, 4096);
 
     private ProbeFile NewProbe()
     {

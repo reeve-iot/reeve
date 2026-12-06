@@ -14,7 +14,7 @@ public abstract record PooledTypeSelection
 
     public sealed record Selected(IPluginFactory Factory, string? Version) : PooledTypeSelection;
 
-    public sealed record Refused(string Code, string Problem) : PooledTypeSelection
+    public sealed record Refused(string Code, string Problem, bool RepeatsOnBoot) : PooledTypeSelection
     {
         public string Occurrence => NativePluginRefusals.Occurrence(Code, Problem);
     }

@@ -31,7 +31,7 @@ public sealed class PluginBaselineIsolationTests
     }
 
     private static PluginHostServicesContext Ctx()
-        => new(PluginHostServicesFlow.SteadyState, InstanceId: Guid.NewGuid(), RepositoryId: Guid.NewGuid(),
+        => new(PluginHostServicesFlow.SteadyState, InstanceId: Guid.NewGuid(), IdIsPluginInstance: true, RepositoryId: Guid.NewGuid(),
                PluginTypeId: "acme.thermostat",
                Requested: new PluginManifestPermissions(Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>()),
                SystemUserId: Guid.NewGuid(), Logger: NullLogger.Instance);

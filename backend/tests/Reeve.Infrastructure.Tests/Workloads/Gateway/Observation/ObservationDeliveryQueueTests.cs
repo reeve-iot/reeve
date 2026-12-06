@@ -222,6 +222,23 @@ public sealed class ObservationDeliveryQueueTests
     }
 
     [Fact]
+    public async Task A_clear_says_whether_it_dropped_work_and_which_generation_stands_after_it()
+    {
+        var queue = Queue();
+        queue.Clear().Stranded.Should().BeFalse("an idle queue drops nothing");
+        queue.TryEnqueue(Entry(1));
+        queue.TryEnqueue(Entry(2));
+        await queue.DequeueAsync(CancellationToken.None);
+
+        var (stranded, generation) = queue.Clear();
+
+        stranded.Should().BeTrue("one item was queued and one was being delivered");
+        generation.Should().Be(queue.Generation);
+        queue.Finished();
+        queue.Clear().Stranded.Should().BeFalse("nothing is left once the delivery ended");
+    }
+
+    [Fact]
     public void Clearing_releases_everything_and_ends_the_overflow_run()
     {
         var process = new ObservationProcessBudget(Large);
@@ -322,5 +339,80 @@ public sealed class ObservationDeliveryQueueTests
         (await queue.DequeueAsync(cts.Token)).Should().BeNull();
 
         queue.Count.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task The_applied_position_follows_the_deliveries_that_have_finished_and_never_passes_a_queued_one()
+    {
+        var queue = Queue();
+        queue.TryEnqueue(Entry(1), new ObservationPosition(Session, 1));
+        queue.TryEnqueue(Entry(2), new ObservationPosition(Session, 2));
+        queue.Cover(new ObservationPosition(Session, 2));
+        var first = (await queue.DequeueAsync(CancellationToken.None))!.Value;
+
+        queue.Applied.Should().Be(default(ObservationPosition), "nothing has finished");
+        queue.Finished(first);
+        queue.Applied.Should().Be(new ObservationPosition(Session, 1), "the second entry is still queued");
+        var second = (await queue.DequeueAsync(CancellationToken.None))!.Value;
+        queue.Finished(second);
+
+        queue.Applied.Should().Be(new ObservationPosition(Session, 2));
+    }
+
+    [Fact]
+    public async Task An_empty_queue_has_applied_whatever_the_reader_has_covered()
+    {
+        var queue = Queue();
+        queue.TryEnqueue(Entry(1), new ObservationPosition(Session, 1));
+        var taken = (await queue.DequeueAsync(CancellationToken.None))!.Value;
+        queue.Cover(new ObservationPosition(Session, 5));
+
+        queue.Applied.Should().Be(default(ObservationPosition), "an entry is still with the plugin");
+        queue.Finished(taken);
+
+        queue.Applied.Should().Be(new ObservationPosition(Session, 5), "the entries after it were read and never queued");
+    }
+
+    [Fact]
+    public async Task The_applied_position_does_not_fall_back_when_a_delivery_ends_before_the_read_is_covered()
+    {
+        var queue = Queue();
+        queue.Cover(new ObservationPosition(Session, 10));
+        queue.TryEnqueue(Entry(11), new ObservationPosition(Session, 11));
+        var taken = (await queue.DequeueAsync(CancellationToken.None))!.Value;
+
+        queue.Finished(taken);
+
+        queue.Applied.Should().Be(new ObservationPosition(Session, 11), "the entry was read and delivered; the cover is still behind");
+    }
+
+    [Fact]
+    public async Task The_applied_position_of_a_new_session_does_not_fall_back_to_the_old_sessions_cover()
+    {
+        var queue = Queue();
+        var next = Guid.NewGuid();
+        queue.Cover(new ObservationPosition(Session, 10));
+        queue.TryEnqueue(Entry(1), new ObservationPosition(next, 1));
+        var taken = (await queue.DequeueAsync(CancellationToken.None))!.Value;
+
+        queue.Finished(taken);
+
+        queue.Applied.Should().Be(new ObservationPosition(next, 1), "the old session's number says nothing about the new session");
+    }
+
+    [Fact]
+    public async Task A_delivery_of_a_cleared_generation_that_finishes_later_does_not_move_the_applied_position()
+    {
+        var queue = Queue();
+        queue.TryEnqueue(Entry(1), new ObservationPosition(Session, 1));
+        var stale = (await queue.DequeueAsync(CancellationToken.None))!.Value;
+        var checkpoint = new ObservationPosition(Guid.NewGuid(), 40);
+
+        queue.ClearTo(checkpoint);
+        queue.Applied.Should().Be(checkpoint);
+        queue.TryEnqueue(Entry(41), new ObservationPosition(checkpoint.Session, 41));
+        queue.Finished(stale);
+
+        queue.Applied.Should().Be(checkpoint, "the stale delivery is of a queue that is gone and a newer entry is queued");
     }
 }

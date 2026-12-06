@@ -1,3 +1,4 @@
+using System.Reflection;
 using AwesomeAssertions;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Loading;
@@ -30,6 +31,27 @@ public sealed class PluginSharedAssemblyClosureTests
         PoolPluginLoadContext.SharedAssemblies.Should().Contain(typeof(ReeveWorkflow.Abstractions.WorkflowBlockContext).Assembly.GetName().Name);
     }
 
+    [Fact]
+    public void Every_assembly_the_pool_shares_with_plugins_is_built_at_the_sdks_version()
+    {
+        var sdk = typeof(IPluginHostServices).Assembly;
+        var sdkVersion = sdk.GetName().Version;
+        var thisRepository = RepositoryUrl(sdk);
+
+        thisRepository.Should().NotBeNullOrEmpty("the build stamps the repository an assembly comes from, and the filter below depends on it");
+
+        var builtHere = PoolPluginLoadContext.SharedAssemblies
+            .Select(Assembly.Load)
+            .Where(a => RepositoryUrl(a) == thisRepository)
+            .Select(a => a.GetName())
+            .ToArray();
+
+        builtHere.Select(a => a.Name).Should().Contain("Reeve.Adapters.Protocol");
+        builtHere.Should().OnlyContain(
+            a => a.Version == sdkVersion,
+            "the runtime refuses a shared assembly whose version is below the plugin's reference, so a build that stamps one shared assembly lower than the SDK refuses plugins built against the published packages");
+    }
+
     [Theory]
     [InlineData("Reeve.PluginAbstractions", true)]
     [InlineData("Reeve.Contracts", true)]
@@ -42,6 +64,9 @@ public sealed class PluginSharedAssemblyClosureTests
     {
         PoolPluginLoadContext.IsShared(assemblyName).Should().Be(shared);
     }
+
+    private static string? RepositoryUrl(Assembly assembly) =>
+        assembly.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(m => m.Key == "RepositoryUrl")?.Value;
 
     private static bool IsFirstParty(string name) =>
         name.StartsWith("Reeve.", StringComparison.Ordinal) || name.StartsWith("ReeveWorkflow.", StringComparison.Ordinal);

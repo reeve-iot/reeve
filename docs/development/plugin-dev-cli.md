@@ -75,15 +75,21 @@ reeve-plugindev validate \
 - It runs the manifest through the parser the backend's install uses (`invalid_manifest` and the other install
   reasons), with a source manifest's placeholder `sha256` (`REPLACED_BY_CI`) replaced by the hash of `--dll`. It then
   runs the tool's own pre-flight against the DLL, through `MetadataLoadContext`, so no plugin code executes.
+- It then judges the `declared` section as the install does, in both modes and before the comparison below. A section
+  the backend refuses is rejected with `invalid_declaration` and the backend's reason. A built manifest, one that names
+  `builds` or whose `sha256` is not the placeholder `REPLACED_BY_CI`, without the section is rejected with
+  `declaration_missing`. A source manifest, one with no `builds` and the placeholder `sha256`, wherever it lies,
+  passes without the section and the tool writes one line to standard error: the manifest has no declared section,
+  `pack` or the build writes it, and a host refuses a release without it. The manifest in a build directory stays a
+  source manifest, because `declare` leaves the placeholder as it is. `pack` does not change it: it writes the built
+  manifest to `<out>/reeve-plugin.json`, and the install gate's judgement of the declaration is made for that file.
 - Unless `--metadata-only` is given, it then loads the plugin's code in this process with the pool host's describer, as
   `declare` does, and compares what the code declares with the manifest's `declared` section. A build `declare` would
   refuse, among them a plugin that uses a host type the tool's SDK does not have (`preflight_host_type_missing`), is
-  rejected with `declaration_failed`. A section the backend's install reader refuses is rejected with
-  `declaration_invalid` with the reader's reason, in both modes. A section that differs from the code is rejected with
+  rejected with `declaration_failed`. A section that differs from the code is rejected with
   `declaration_mismatch`, naming the member path of the first difference and no
   value ("The manifest's declaration differs from the code at `factory.displayName`. Pack the plugin again.").
-  A manifest without `declared` passes when the code describes successfully.
-  `--metadata-only` skips this step, so no plugin code runs.
+  `--metadata-only` skips the comparison, so no plugin code runs.
 - An assembly with no `IPluginFactory` passes when it exports a workflow block, trigger or alert subscriber
   registration, as a `Block` or `Trigger` plugin does. Its manifest's backend floor is still checked.
 - It refuses a `pluginTypeId` that contains `:` or is `.` or `..` (`preflight_reserved_storage_namespace`), as the

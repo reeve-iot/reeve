@@ -41,6 +41,7 @@ public sealed class RepairFlowHostServicesFactory(
             new PluginHostServicesContext(
                 PluginHostServicesFlow.Repair,
                 InstanceId: pluginInstanceId,
+                IdIsPluginInstance: true,
                 RepositoryId: repositoryId,
                 PluginTypeId: pluginTypeId,
                 Requested: requestedPermissions,

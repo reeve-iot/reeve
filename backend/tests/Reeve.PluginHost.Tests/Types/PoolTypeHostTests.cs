@@ -804,7 +804,7 @@ public sealed class PoolTypeHostTests
     }
 
     [Fact]
-    public async Task Session_end_stops_and_disposes_the_instances_although_a_trigger_s_stop_blocks()
+    public async Task Session_end_starts_the_stop_of_the_instances_although_a_trigger_s_stop_blocks()
     {
         using var triggerProbe = new ProbeFile();
         var gate = TriggerRig.GateIn(triggerProbe, "stop.gate");

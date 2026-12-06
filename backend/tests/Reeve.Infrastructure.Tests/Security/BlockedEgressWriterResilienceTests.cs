@@ -192,6 +192,52 @@ public sealed class BlockedEgressWriterResilienceTests
     }
 
     [Fact]
+    public async Task Denials_of_two_plugin_types_without_an_instance_raise_separate_alerts()
+    {
+        var (writer, recorder, alerts, open, db) = HarnessWithDb();
+        foreach (var type in new[] { "acme.x", "acme.y" })
+            recorder.Record(Signal("same.example") with { Subsystem = "plugin", PluginTypeId = type, PluginInstanceId = null });
+        recorder.Record(Signal("same.example") with { Subsystem = "plugin", PluginTypeId = "acme.x", PluginInstanceId = Guid.NewGuid() });
+
+        await writer.FlushOnceAsync(CancellationToken.None);
+
+        var raised = alerts.ReceivedCalls().Select(c => ((AlertRaiseRequest)c.GetArguments()[0]!).Fingerprint).ToList();
+        raised.Select(fingerprint => fingerprint.Hash).Distinct().Should().HaveCount(3);
+        raised.Should().OnlyContain(fingerprint => fingerprint.Parameters["subsystem"].StartsWith("plugin", StringComparison.Ordinal));
+        raised.Count(fingerprint => fingerprint.Parameters.ContainsKey("pluginInstanceId")).Should().Be(1);
+        raised.ForEach(fingerprint => open.Contains(fingerprint).Should().BeTrue());
+        await using var context = new ReeveDbContext(db);
+        var rows = await context.BlockedEgressEvents.AsNoTracking().ToListAsync();
+        rows.Should().HaveCount(3).And.OnlyContain(row => row.Subsystem == "plugin");
+        rows.Count(row => row.PluginInstanceId == null).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Repeated_denials_of_a_type_scope_raise_once_with_their_count()
+    {
+        var (writer, recorder, alerts, _) = Harness();
+        for (var i = 0; i < 3; i++)
+            recorder.Record(Signal("same.example") with { Subsystem = "plugin", PluginTypeId = "acme.x", PluginInstanceId = null });
+
+        await writer.FlushOnceAsync(CancellationToken.None);
+
+        await alerts.Received(1).RaiseAsync(Arg.Any<AlertRaiseRequest>(), 3, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task The_alert_of_an_instances_denial_keeps_its_fingerprint()
+    {
+        var (writer, recorder, alerts, _) = Harness();
+        var instance = Guid.NewGuid();
+        recorder.Record(Signal("same.example") with { Subsystem = "plugin", PluginTypeId = "acme.x", PluginInstanceId = instance });
+
+        await writer.FlushOnceAsync(CancellationToken.None);
+
+        var raised = alerts.ReceivedCalls().Select(c => (AlertRaiseRequest)c.GetArguments()[0]!).Should().ContainSingle().Subject;
+        raised.Fingerprint.Hash.Should().Be(EgressAlertFingerprint.TryCreate("plugin", instance, "same.example", 443)!.Hash);
+    }
+
+    [Fact]
     public async Task The_shutdown_drain_goes_on_past_a_window_whose_signals_could_not_be_recorded()
     {
         var (writer, recorder, alerts, _) = Harness(batchSize: 1);

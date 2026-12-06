@@ -585,8 +585,9 @@ selected build of an installed type that has no signing information is refused.
   back, is abandoned or never starts gives the old release back its grant.
 - Every install path moves the subscription baseline to the running version.
 - An install that the serving replica cannot activate reports one outcome: *Requires restart*, *Backend too old*
-  (the version's host floor is above this backend) or *Rejected* (the next boot would refuse it too). A WASM
-  instance that fails in its own code reports none of these. Its health shows the fault.
+  (the version's host floor is above this backend) or *Rejected* (the artifact is refused again until it changes or
+  the backend restarts). A WASM or native instance that fails in its own code reports none of these. Its health shows
+  the fault.
 - Workflow blocks and alert subscribers of a native plugin change without a restart on each replica once the new
   version's instances have reloaded. A block that is running finishes on the old code. A changed block shape or a
   dropped block takes effect with the swap; a subscriber that cannot be built waits for the replica's restart, and
@@ -1276,7 +1277,7 @@ trust](../operations/configuration.md#tls-trust).
 
 ### Egress and certificate alerts
 
-A blocked outbound call raises one `egress.denied` alert per subject (a core client, workflow, plugin instance or type scope), host and port. The subject's next allowed call to that host and port clears it. A server certificate the host refuses raises `tls.certificate_rejected`, naming the client or secret provider, host, issuer and reason, and the next accepted handshake clears it. It covers HTTP clients and Vault, not S3, MQTT or the inside of a workload. An allowed call never waits on either alert. See [alerts](alerts.md).
+A blocked outbound call raises one `egress.denied` alert per subject (a core client, a workflow, a plugin instance, or the plugin type for a subject that has no instance), host and port. The subject's next allowed call to that host and port clears it. A server certificate the host refuses raises `tls.certificate_rejected`, naming the client or secret provider, host, issuer and reason, and the next accepted handshake clears it. It covers HTTP clients and Vault, not S3, MQTT or the inside of a workload. An allowed call never waits on either alert. See [alerts](alerts.md).
 
 ### Object storage
 

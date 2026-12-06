@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Automations;
+using Reeve.Workloads.Abstractions;
 using ReeveWorkflow.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -23,6 +24,7 @@ internal sealed partial class PooledTriggerArms(
     IHostApplicationLifetime lifetime,
     ILogger<PooledTriggerArms> logger)
 {
+    [SingleNodeState("The trigger arm of each binding this process holds in its own pool replica. A peer replica arms the triggers of its own bindings, and a restarted process starts with none and arms them again when it binds them.")]
     private readonly ConditionalWeakTable<PooledBinding, PooledTriggerArm> arms = [];
     private int waiting;
 

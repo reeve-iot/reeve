@@ -1,7 +1,8 @@
 namespace Reeve.PluginAbstractions;
 
-/// <summary>Optional interface making a plugin instance PEER-CALLABLE by another plugin. MUST live in
-/// Reeve.PluginAbstractions so the is-cast resolves to ONE Type across plugin AssemblyLoadContexts; only <see cref="string"/> crosses the boundary, so a producer's collectible ALC still unloads cleanly.</summary>
+/// <summary>Optional interface making a plugin instance PEER-CALLABLE by another plugin. A native instance
+/// implements it in its pool process and the host calls it through the pool; a WASM instance is called through its
+/// proxy. Only <see cref="string"/> crosses the boundary between caller and producer.</summary>
 public interface IPeerCallHandler
 {
     /// <summary>True when this instance currently accepts peer calls. Native implementers default true; the

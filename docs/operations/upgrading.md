@@ -325,7 +325,7 @@ Auto-update is stricter: `Warn` is an override for an operator's own install. Au
 
 An instance whose version loaded only because of `Warn` and whose start then fails is faulted as `incompatible_host_version`, naming the floor and the start error, and carries `Backend too old`. The host does not fall back to an earlier version, because the installation record pins one version and loading another would run code the cluster did not install. Upgrade the backend, or install a release this host supports from the marketplace page.
 
-A version the replica refuses to register for a reason the next boot refuses again (the artifact is not the lane's kind, a module path escapes the install directory, a signature check fails) carries `Rejected` naming that refusal, not `Requires restart`.
+A version the replica refuses for a reason it repeats until the artifact changes or the backend restarts (the artifact is not the lane's kind, a module path escapes the install directory, a signature check fails, or the pool's verification of a native build against its declaration refuses it at the instance's start or reload) carries `Rejected` naming that refusal, not `Requires restart`. A reload the judgement refuses before it stops the instance leaves the running copy serving. When the judgement could not reach a pool, the old copy is stopped and the new copy's start meets the refusal: the answer is `Rejected` and no copy runs. A kept verification refusal is per process, and `plugin_failed` and `factory_failed` are among the judging codes, so a restart is not a promise either way.
 
 A WASM instance whose installed version requires a configuration field its saved configuration lacks, with no default, does not start. Its health reads `Faulted` and names the fields. A required field with a default is filled at start without saving it.
 
@@ -339,7 +339,7 @@ Removing a repository deletes the repository's cached release metadata and unins
 
 ### Hot installs and live swaps
 
-A hot native install whose activation succeeded reads `Requires restart` only when its alert subscribers could not be replaced and answered after restart.
+A hot native install whose activation succeeded reads `Requires restart` only when its alert subscribers could not be replaced and answered after restart. An instance whose start or reload fails in the new version's own code reads no install outcome; its health shows the fault and the recovery sweep retries. [The table of an install's outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help) lists every other case, in the order the classifier decides.
 
 The backend registers the blocks, triggers and alert subscribers of a native plugin from its declaration, so an install does not read `Requires restart` for them unless the alert subscribers could not be replaced.
 
@@ -347,7 +347,7 @@ The backend registers the blocks, triggers and alert subscribers of a native plu
 - `blocks swapped live`
 - `blocks not swapped: <reason>` (a failed reload or start, which a retried turn can still swap)
 
-The instance badge and a roll turn's reason show the first. After a failed reload or start they name that call, and `blocks not swapped` is only in the replica's log, as is every outcome of a plugin without instances. A changed or dropped block needs no restart.
+A roll turn's reason shows the first. What an install reads and what an instance's badge shows after an activation is stated once, in [the table of an install's outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help); the replica's log names the failed call. After a start or reload that failed in the new version's own code the plugin's replica outcomes and the log carry `blocks not swapped`, as they do for every outcome of a plugin without instances. A changed or dropped block needs no restart. After a failed reload or start the plugin's blocks, triggers and alert subscribers keep running the code of the version before from its directory while the type list shows the new version, until an activation of the new version succeeds or the backend starts again; the log line and the replica's outcome name the version that was not activated, not the one still running.
 
 **Alert subscribers.** Each replica swaps them in place after its instance reload succeeded. A replica logs `alert subscribers swapped live`, `alert subscribers after restart: <reason>` (a subscriber that could not be built or activated) or `alert subscribers not swapped: <reason>`. A plugin with blocks and an alert subscriber (Ntfy, Discord webhook) reads no `Requires restart` when both swap. An uninstall withdraws the plugin's subscribers on each replica without a restart.
 

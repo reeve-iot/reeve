@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Xunit;
 
@@ -29,9 +30,14 @@ public sealed class ActivationRemedyFunctionTests
     private static ActivationOutcome RanStopping(params ActivationCall[] calls) =>
         ActivationOutcome.Ran(V, calls, hostFailure: null, stopping: true);
 
+    private static ActivationCall Reload(CallResult result) => new(CallKind.Reload, Inst(), result);
+
     private static (ActivationRemedy Remedy, string? Reason) Classify(
-        ActivationOutcome outcome, ActivationLane lane = ActivationLane.Native, string? partsAfterRestart = null) =>
-        ActivationRemedyFunction.Classify(outcome, lane, partsAfterRestart);
+        ActivationOutcome outcome, string? partsAfterRestart = null)
+    {
+        var classified = ActivationRemedyFunction.Classify(outcome, partsAfterRestart);
+        return (classified.Remedy, classified.Reason);
+    }
 
     [Fact]
     public void A_succeeded_activation_needs_no_remedy()
@@ -45,7 +51,7 @@ public sealed class ActivationRemedyFunctionTests
     [Fact]
     public void A_failed_start_needs_a_restart_and_carries_the_verdict_reason()
     {
-        var outcome = Ran(RegOk(), Start(new CallResult.Failed("boom", V)));
+        var outcome = Ran(RegOk(), Start(new CallResult.Failed("boom", null)));
 
         var (remedy, reason) = Classify(outcome);
 
@@ -113,7 +119,7 @@ public sealed class ActivationRemedyFunctionTests
 
     [Fact]
     public void A_refusal_that_is_not_a_floor_needs_a_restart() =>
-        Classify(Ran(RegOk(), Start(new CallResult.Failed("The declaration of 'zwave' differs from its build.", V)))).Remedy
+        Classify(Ran(RegOk(), Start(new CallResult.Failed("The declaration of 'zwave' differs from its build.", null)))).Remedy
             .Should().Be(ActivationRemedy.Restart);
 
     [Fact]
@@ -132,9 +138,25 @@ public sealed class ActivationRemedyFunctionTests
             .Should().Be(ActivationRemedy.Restart);
 
     [Fact]
-    public void A_repeating_refusal_outside_a_registration_is_not_a_rejection() =>
-        Classify(Ran(RegOk(), Start(new CallResult.Failed("x", V) { RepeatsOnBoot = true })))
+    public void A_repeating_failure_of_a_stop_is_not_a_rejection() =>
+        Classify(Ran(
+                RegOk(),
+                new ActivationCall(CallKind.Stop, Inst(), new CallResult.Failed("x", V) { RepeatsOnBoot = true }),
+                Start(new CallResult.Failed("y", null))))
             .Remedy.Should().Be(ActivationRemedy.Restart);
+
+    [Fact]
+    public void A_rejection_hands_out_the_call_that_was_refused_and_no_other_remedy_does()
+    {
+        var refused = Reload(new CallResult.Failed("declaration_mismatch: differs at factory.displayName", V) { RepeatsOnBoot = true });
+
+        ActivationRemedyFunction.Classify(Ran(RegOk(), Start(new CallResult.Ok(V)), refused), partsAfterRestart: null)
+            .Refused.Should().BeSameAs(refused);
+        ActivationRemedyFunction.Classify(Ran(RegOk(), Start(new CallResult.Failed(Floor, V))), partsAfterRestart: null)
+            .Refused.Should().BeNull();
+        ActivationRemedyFunction.Classify(Ran(RegOk(), Start(new CallResult.Ok(V))), partsAfterRestart: null)
+            .Refused.Should().BeNull();
+    }
 
     [Fact]
     public void A_rejected_registration_on_a_stopping_replica_is_still_rejected() =>
@@ -207,31 +229,81 @@ public sealed class ActivationRemedyFunctionTests
     public void A_wasm_start_that_faults_in_the_versions_own_code_needs_no_remedy()
     {
         var (remedy, reason) = Classify(
-            Ran(RegOk(), Start(new CallResult.Failed("describe trapped", V))), lane: ActivationLane.Wasm);
+            Ran(RegOk(), Start(new CallResult.Failed("describe trapped", V))));
 
         remedy.Should().Be(ActivationRemedy.None);
         reason.Should().BeNull();
     }
 
     [Fact]
-    public void A_native_start_that_faults_in_the_versions_own_code_still_needs_a_restart() =>
-        Classify(Ran(RegOk(), Start(new CallResult.Failed("describe trapped", V))), lane: ActivationLane.Native)
+    public void A_native_start_that_faults_in_the_versions_own_code_needs_no_remedy() =>
+        Classify(Ran(RegOk(), Start(new CallResult.Failed("describe trapped", V))))
+            .Remedy.Should().Be(ActivationRemedy.None);
+
+    [Fact]
+    public void A_native_reload_that_faults_in_the_versions_own_code_needs_no_remedy() =>
+        Classify(Ran(RegOk(), Reload(new CallResult.Failed("describe trapped", V))))
+            .Remedy.Should().Be(ActivationRemedy.None);
+
+    [Fact]
+    public void A_reload_refused_by_the_pools_verification_is_rejected_and_never_asks_for_a_restart()
+    {
+        var (remedy, reason) = Classify(Ran(
+            RegOk(), Reload(new CallResult.Failed("declaration_mismatch: differs at factory.displayName", V) { RepeatsOnBoot = true })));
+
+        remedy.Should().Be(ActivationRemedy.ReplaceArtifact);
+        reason.Should().Be("declaration_mismatch: differs at factory.displayName");
+    }
+
+    [Fact]
+    public void A_start_refused_by_the_pools_verification_is_rejected()
+    {
+        var (remedy, reason) = Classify(Ran(
+            RegOk(), Start(new CallResult.Failed("assembly_not_loadable: no type loads", V) { RepeatsOnBoot = true })));
+
+        remedy.Should().Be(ActivationRemedy.ReplaceArtifact);
+        reason.Should().Be("assembly_not_loadable: no type loads");
+    }
+
+    [Fact]
+    public void A_verification_refusal_that_a_host_upgrade_cures_still_needs_a_host_upgrade()
+    {
+        var (remedy, reason) = Classify(Ran(RegOk(), Reload(new CallResult.Failed(Floor, V) { RepeatsOnBoot = true })));
+
+        remedy.Should().Be(ActivationRemedy.UpgradeHost);
+        reason.Should().Be(Floor);
+    }
+
+    [Fact]
+    public void A_native_start_that_met_no_pool_needs_a_restart() =>
+        Classify(Ran(RegOk(), Start(new CallResult.Failed("The pool process that ran this plugin is not running.", null))))
+            .Remedy.Should().Be(ActivationRemedy.Restart);
+
+    [Fact]
+    public void A_native_start_whose_describe_overran_its_budget_needs_a_restart() =>
+        Classify(Ran(RegOk(), Start(new CallResult.Failed(
+                PooledCallFailures.DescribeOverran("zwave", PooledTypeVerification.DescribeBudget).Message, null))))
+            .Remedy.Should().Be(ActivationRemedy.Restart);
+
+    [Fact]
+    public void A_native_reload_that_met_no_pool_needs_a_restart() =>
+        Classify(Ran(RegOk(), Reload(new CallResult.Failed("The pool process that ran this plugin is not running.", null))))
             .Remedy.Should().Be(ActivationRemedy.Restart);
 
     [Fact]
     public void A_wasm_start_that_faults_in_a_host_step_needs_a_restart() =>
-        Classify(Ran(RegOk(), Start(new CallResult.Failed("db down", null))), lane: ActivationLane.Wasm)
+        Classify(Ran(RegOk(), Start(new CallResult.Failed("db down", null))))
             .Remedy.Should().Be(ActivationRemedy.Restart);
 
     [Fact]
     public void A_wasm_start_that_faults_at_another_version_needs_a_restart() =>
-        Classify(Ran(RegOk(), Start(new CallResult.Failed("x", "1.9.0"))), lane: ActivationLane.Wasm)
+        Classify(Ran(RegOk(), Start(new CallResult.Failed("x", "1.9.0"))))
             .Remedy.Should().Be(ActivationRemedy.Restart);
 
     [Fact]
     public void A_wasm_start_cancelled_alone_needs_a_restart_and_is_not_the_instances_fault()
     {
-        var (remedy, reason) = Classify(Ran(RegOk(), Start(new CallResult.Cancelled())), lane: ActivationLane.Wasm);
+        var (remedy, reason) = Classify(Ran(RegOk(), Start(new CallResult.Cancelled())));
 
         remedy.Should().Be(ActivationRemedy.Restart);
         reason.Should().NotBeNull();
@@ -240,15 +312,13 @@ public sealed class ActivationRemedyFunctionTests
     [Fact]
     public void A_wasm_start_fault_beside_a_cancelled_start_needs_a_restart() =>
         Classify(
-                Ran(RegOk(), Start(new CallResult.Failed("x", V)), Start(new CallResult.Cancelled())),
-                lane: ActivationLane.Wasm)
+                Ran(RegOk(), Start(new CallResult.Failed("x", V)), Start(new CallResult.Cancelled())))
             .Remedy.Should().Be(ActivationRemedy.Restart);
 
     [Fact]
     public void A_wasm_start_fault_beside_a_gone_start_needs_no_remedy() =>
         Classify(
-                Ran(RegOk(), Start(new CallResult.Failed("x", V)), Start(new CallResult.Gone())),
-                lane: ActivationLane.Wasm)
+                Ran(RegOk(), Start(new CallResult.Failed("x", V)), Start(new CallResult.Gone())))
             .Remedy.Should().Be(ActivationRemedy.None);
 
     [Fact]
@@ -260,7 +330,7 @@ public sealed class ActivationRemedyFunctionTests
             "the swap bracket could not be lifted: boom",
             stopping: false);
 
-        var (remedy, reason) = Classify(outcome, lane: ActivationLane.Wasm);
+        var (remedy, reason) = Classify(outcome);
 
         remedy.Should().Be(ActivationRemedy.Restart);
         reason.Should().Contain("swap bracket");
@@ -268,36 +338,32 @@ public sealed class ActivationRemedyFunctionTests
 
     [Fact]
     public void A_wasm_start_fault_on_a_stopping_replica_needs_a_restart() =>
-        Classify(RanStopping(RegOk(), Start(new CallResult.Failed("x", V))), lane: ActivationLane.Wasm)
+        Classify(RanStopping(RegOk(), Start(new CallResult.Failed("x", V))))
             .Remedy.Should().Be(ActivationRemedy.Restart);
 
     [Fact]
     public void A_wasm_start_fault_after_a_registration_at_another_version_needs_a_restart() =>
-        Classify(Ran(RegOk("1.9.0"), Start(new CallResult.Failed("x", V))), lane: ActivationLane.Wasm)
+        Classify(Ran(RegOk("1.9.0"), Start(new CallResult.Failed("x", V))))
             .Remedy.Should().Be(ActivationRemedy.Restart);
 
     [Fact]
     public void A_wasm_registration_failure_at_the_version_needs_a_restart() =>
-        Classify(Ran(RegResult(new CallResult.Failed("module_unreadable", V))), lane: ActivationLane.Wasm)
+        Classify(Ran(RegResult(new CallResult.Failed("module_unreadable", V))))
             .Remedy.Should().Be(ActivationRemedy.Restart);
 
     [Fact]
     public void Several_wasm_start_faults_in_the_versions_own_code_need_no_remedy() =>
         Classify(
-                Ran(RegOk(), Start(new CallResult.Failed("x", V)), Start(new CallResult.Failed("y", V))),
-                lane: ActivationLane.Wasm)
+                Ran(RegOk(), Start(new CallResult.Failed("x", V)), Start(new CallResult.Failed("y", V))))
             .Remedy.Should().Be(ActivationRemedy.None);
 
     [Fact]
     public void A_version_floor_in_a_wasm_start_still_needs_a_host_upgrade() =>
-        Classify(Ran(RegOk(), Start(new CallResult.Failed(Floor, V))), lane: ActivationLane.Wasm)
+        Classify(Ran(RegOk(), Start(new CallResult.Failed(Floor, V))))
             .Remedy.Should().Be(ActivationRemedy.UpgradeHost);
 
     [Fact]
     public void A_wasm_start_fault_with_parts_after_restart_needs_no_remedy() =>
-        Classify(
-                Ran(RegOk(), Start(new CallResult.Failed("describe trapped", V))),
-                lane: ActivationLane.Wasm,
-                partsAfterRestart: AfterRestartText)
+        Classify(Ran(RegOk(), Start(new CallResult.Failed("describe trapped", V))), partsAfterRestart: AfterRestartText)
             .Remedy.Should().Be(ActivationRemedy.None);
 }

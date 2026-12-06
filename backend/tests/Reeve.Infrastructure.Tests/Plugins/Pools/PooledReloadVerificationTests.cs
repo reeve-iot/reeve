@@ -83,10 +83,9 @@ public sealed class PooledReloadVerificationTests : PooledManagerTestBase, IAsyn
         var result = await Reload();
 
         var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
-        var refusal = container.Services.GetRequiredService<IPooledTypeVerification>().RefusalOf(FixtureTypeId)!;
-        refusal.Code.Should().Be(PluginCallCodes.DeclarationMismatch);
-        failed.Reason.Should().Be(refusal.Problem);
+        failed.Reason.Should().Contain("factory.displayName");
         failed.Version.Should().Be(Target);
+        failed.RepeatsOnBoot.Should().BeTrue("the pool's refusal repeats until the artifact changes");
         TypeOccurrences().Should().ContainSingle().Which.LatestReason.Should().StartWith($"{PluginCallCodes.DeclarationMismatch}: ");
         await AssertOldInstanceStillRunsAsync(before);
     }
@@ -100,9 +99,9 @@ public sealed class PooledReloadVerificationTests : PooledManagerTestBase, IAsyn
 
         var result = await Reload();
 
-        result.Should().BeOfType<CallResult.Failed>().Which.Version.Should().Be(Target);
-        container.Services.GetRequiredService<IPooledTypeVerification>().RefusalOf(FixtureTypeId)!.Code
-            .Should().Be(PluginCallCodes.AssemblyNotLoadable);
+        var refused = result.Should().BeOfType<CallResult.Failed>().Subject;
+        refused.Version.Should().Be(Target);
+        refused.RepeatsOnBoot.Should().BeTrue();
         TypeOccurrences().Should().ContainSingle().Which.LatestReason.Should().StartWith($"{PluginCallCodes.AssemblyNotLoadable}: ");
         await AssertOldInstanceStillRunsAsync(before);
     }
@@ -112,7 +111,7 @@ public sealed class PooledReloadVerificationTests : PooledManagerTestBase, IAsyn
     {
         var types = container.Types;
         var refused = new ScriptedPooledTypes((typeId, path) => path.Contains(Target, StringComparison.Ordinal)
-            ? new PooledTypeSelection.Refused("manifest_missing", $"No manifest names '{Path.GetFileName(path)}'.")
+            ? new PooledTypeSelection.Refused("manifest_missing", $"No manifest names '{Path.GetFileName(path)}'.", RepeatsOnBoot: false)
             : types.FactoryAt(typeId, path));
         await StartRunningAsync(refused);
         var before = manager.GetPluginIncarnation(_instanceId);
@@ -122,10 +121,33 @@ public sealed class PooledReloadVerificationTests : PooledManagerTestBase, IAsyn
 
         var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
         failed.Reason.Should().StartWith("No manifest names");
-        failed.Version.Should().Be(Target);
+        failed.Version.Should().BeNull();
+        failed.RepeatsOnBoot.Should().BeFalse();
         Occurrences(FixtureTypeId).Should().ContainSingle(occurrence => occurrence.Key.Subject is FaultSubject.Instance)
             .Which.LatestReason.Should().StartWith("manifest_missing: ");
         verification.Asked.Should().NotContain(source => source.Version == Target);
+        await AssertOldInstanceStillRunsAsync(before);
+    }
+
+    [Fact]
+    public async Task A_reload_whose_target_type_is_refused_with_a_refusal_that_does_not_repeat_fails_without_a_version_and_keeps_the_old_instance_running()
+    {
+        var types = container.Types;
+        var refused = new ScriptedPooledTypes((typeId, path) => path.Contains(Target, StringComparison.Ordinal)
+            ? new PooledTypeSelection.Refused("signing_info_unavailable", "The installation record could not be read.", RepeatsOnBoot: false)
+            : types.FactoryAt(typeId, path));
+        await StartRunningAsync(refused);
+        var before = manager.GetPluginIncarnation(_instanceId);
+        InstallTarget();
+
+        var result = await Reload();
+
+        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
+        failed.RepeatsOnBoot.Should().BeFalse();
+        failed.Version.Should().BeNull("a refusal that does not repeat is not the target version's own fault");
+        Occurrences(FixtureTypeId).Should().ContainSingle(occurrence => occurrence.Key.Subject is FaultSubject.Instance)
+            .Which.Should().Match<FaultOccurrences>(
+                occurrence => occurrence.Key.Version == Target && occurrence.LatestReason.StartsWith("signing_info_unavailable", StringComparison.Ordinal));
         await AssertOldInstanceStillRunsAsync(before);
     }
 
@@ -156,7 +178,9 @@ public sealed class PooledReloadVerificationTests : PooledManagerTestBase, IAsyn
 
         var result = await Reload();
 
-        RequireFailed(result);
+        var failed = result.Should().BeOfType<CallResult.Failed>(result.ToString()).Subject;
+        failed.Version.Should().BeNull("a pool that could not be reached is not the version's own failure");
+        failed.RepeatsOnBoot.Should().BeFalse();
         verification.Asked.Count(source => source.Version == Target).Should().Be(2, "the reload asked once before the stop and the start asked again");
         manager.IsInstanceRunning(_instanceId).Should().BeFalse("the old instance was stopped and the start of the target failed");
     }
@@ -332,8 +356,6 @@ public sealed class PooledReloadVerificationTests : PooledManagerTestBase, IAsyn
 
                 return owner.Failure is { } failure ? Task.FromException(failure) : inner.EnsureAsync(replica, source, cancellationToken);
             }
-
-            public PooledTypeRefusal? RefusalOf(string pluginTypeId) => inner.RefusalOf(pluginTypeId);
 
             public void Forget(string pluginTypeId) => inner.Forget(pluginTypeId);
         }

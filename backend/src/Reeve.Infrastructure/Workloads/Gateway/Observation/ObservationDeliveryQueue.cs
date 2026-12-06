@@ -2,7 +2,10 @@ using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Workloads.Gateway.Observation;
 
-internal readonly record struct ObservationDelivery(ObservationStreamEntry? Entry, ObservationGapReason? Gap, long Generation);
+internal readonly record struct ObservationPosition(Guid Session, long Q);
+
+internal readonly record struct ObservationDelivery(ObservationStreamEntry? Entry, ObservationGapReason? Gap, long Generation,
+    ObservationPosition? At = null);
 
 internal enum ObservationEnqueueResult { Enqueued, EnqueuedWithLoss, Dropped }
 
@@ -17,6 +20,8 @@ internal sealed class ObservationDeliveryQueue(long capacityBytes, ObservationPr
     private int _gaps;
     private int _taken;
     private bool _overflowRun;
+    private ObservationPosition _covered;
+    private ObservationPosition _applied;
     private TaskCompletionSource? _waiter;
 
     public static long Cost(ObservationStreamEntry entry)
@@ -41,11 +46,37 @@ internal sealed class ObservationDeliveryQueue(long capacityBytes, ObservationPr
         get { lock (_lock) return _items.Count + _taken; }
     }
 
-    public void Finished()
+    public ObservationPosition Applied
+    {
+        get { lock (_lock) return _applied; }
+    }
+
+    public void Finished(ObservationDelivery delivery = default)
     {
         lock (_lock)
         {
             if (_taken > 0) _taken--;
+            if (delivery.Generation == _generation && delivery.At is { } at) _applied = at;
+            if (_items.Count + _taken == 0) _applied = _covered;
+        }
+    }
+
+    public void Cover(ObservationPosition position)
+    {
+        lock (_lock)
+        {
+            _covered = position;
+            if (_items.Count + _taken == 0) _applied = position;
+        }
+    }
+
+    public void ClearTo(ObservationPosition position)
+    {
+        lock (_lock)
+        {
+            ClearLocked();
+            _covered = position;
+            _applied = position;
         }
     }
 
@@ -54,14 +85,15 @@ internal sealed class ObservationDeliveryQueue(long capacityBytes, ObservationPr
         get { lock (_lock) return _generation; }
     }
 
-    public ObservationEnqueueResult TryEnqueue(ObservationStreamEntry entry)
+    public ObservationEnqueueResult TryEnqueue(ObservationStreamEntry entry, ObservationPosition at = default)
     {
         ArgumentNullException.ThrowIfNull(entry);
         TaskCompletionSource? ready;
         ObservationEnqueueResult queued;
         lock (_lock)
         {
-            queued = TryEnqueueLocked(entry);
+            queued = TryEnqueueLocked(entry, at);
+            if (at != default) _covered = at;
             ready = TakeWaiterLocked();
         }
 
@@ -95,7 +127,7 @@ internal sealed class ObservationDeliveryQueue(long capacityBytes, ObservationPr
                     if (head.Value.Gap is not null) _gaps--;
                     _taken++;
                     ReleaseLocked(head.Value.Bytes);
-                    return new ObservationDelivery(head.Value.Entry, head.Value.Gap, _generation);
+                    return new ObservationDelivery(head.Value.Entry, head.Value.Gap, _generation, head.Value.At);
                 }
 
                 _waiter ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -113,26 +145,33 @@ internal sealed class ObservationDeliveryQueue(long capacityBytes, ObservationPr
         }
     }
 
-    public void Clear()
+    public (bool Stranded, long Generation) Clear()
     {
         lock (_lock)
         {
-            foreach (var item in _items) processBudget.Release(item.Bytes);
-            _items.Clear();
-            _generation++;
-            _bytes = 0;
-            _gaps = 0;
-            _overflowRun = false;
+            var stranded = _items.Count + _taken > 0;
+            ClearLocked();
+            return (stranded, _generation);
         }
     }
 
-    private ObservationEnqueueResult TryEnqueueLocked(ObservationStreamEntry entry)
+    private void ClearLocked()
+    {
+        foreach (var item in _items) processBudget.Release(item.Bytes);
+        _items.Clear();
+        _generation++;
+        _bytes = 0;
+        _gaps = 0;
+        _overflowRun = false;
+    }
+
+    private ObservationEnqueueResult TryEnqueueLocked(ObservationStreamEntry entry, ObservationPosition at)
     {
         var cost = Cost(entry);
         var fits = cost <= capacityBytes;
         if (fits && TryReserveLocked(cost))
         {
-            _items.AddLast(new Item(entry, null, cost));
+            _items.AddLast(new Item(entry, null, cost, at));
             _overflowRun = false;
             return ObservationEnqueueResult.Enqueued;
         }
@@ -148,7 +187,7 @@ internal sealed class ObservationDeliveryQueue(long capacityBytes, ObservationPr
 
         if (room)
         {
-            _items.AddLast(new Item(entry, null, cost));
+            _items.AddLast(new Item(entry, null, cost, at));
             return ObservationEnqueueResult.EnqueuedWithLoss;
         }
 
@@ -161,7 +200,7 @@ internal sealed class ObservationDeliveryQueue(long capacityBytes, ObservationPr
         if (_items.Last is { } tail && tail.Value.Gap == reason) return false;
         var charged = TryReserveLocked(GapBytes);
         if (!charged && _gaps > 0) return false;
-        _items.AddLast(new Item(null, reason, charged ? GapBytes : 0));
+        _items.AddLast(new Item(null, reason, charged ? GapBytes : 0, null));
         _gaps++;
         return true;
     }
@@ -170,7 +209,7 @@ internal sealed class ObservationDeliveryQueue(long capacityBytes, ObservationPr
     {
         if (_overflowRun) return;
         _overflowRun = true;
-        var gap = new Item(null, ObservationGapReason.ReaderOverflow, 0);
+        var gap = new Item(null, ObservationGapReason.ReaderOverflow, 0, null);
         if (at is null) _items.AddLast(gap);
         else _items.AddBefore(at, gap);
         _gaps++;
@@ -207,5 +246,5 @@ internal sealed class ObservationDeliveryQueue(long capacityBytes, ObservationPr
 
     private static long StringBytes(string? value) => 2L * (value?.Length ?? 0);
 
-    private sealed record Item(ObservationStreamEntry? Entry, ObservationGapReason? Gap, long Bytes);
+    private sealed record Item(ObservationStreamEntry? Entry, ObservationGapReason? Gap, long Bytes, ObservationPosition? At);
 }

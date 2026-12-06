@@ -458,7 +458,7 @@ public sealed class EgressHostEndpointsTests
             var id = Guid.NewGuid();
             var gate = new PluginEgressGate(
                 new PluginConnectPolicy(PluginEgressScope.FromGrant(PluginHostScope.FromTokens([grant])), LanOnlyThroughOwnerAddresses: false),
-                PluginType, id, new CountingLogger<PluginEgressGate>(Logger), new OpenEgressAlerts(), Blocked, 1024);
+                PluginType, id, id, new CountingLogger<PluginEgressGate>(Logger), new OpenEgressAlerts(), Blocked, 1024);
             var services = Substitute.For<IPluginHostServices>();
             services.TryGet<PluginEgressGate>().Returns(gate);
             return Bind(new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", id, replica ?? replicaId, services));

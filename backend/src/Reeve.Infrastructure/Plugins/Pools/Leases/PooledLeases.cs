@@ -27,8 +27,10 @@ internal sealed partial class PooledLeases(
 
     private readonly Lock gate = new();
 
+    [SingleNodeState("The bindings of this process whose leases were released because the binding ended. A peer replica ends its own bindings, and a restarted process starts with none because it holds no binding.")]
     private readonly ConditionalWeakTable<PooledBinding, object> unbound = [];
 
+    [SingleNodeState("The leases of this process that its pool has not yet acknowledged as lost. A peer replica tracks its own, and a restarted process forgets them while the leases end at the time to live of their mutex.")]
     private readonly Dictionary<PooledBinding, List<Entry>> lostPending = [];
 
     [SingleNodeState("The connection leases this process holds on behalf of the instances bound to its own pool replica. A restarted process forgets them, and they end at the time to live of their mutex.")]

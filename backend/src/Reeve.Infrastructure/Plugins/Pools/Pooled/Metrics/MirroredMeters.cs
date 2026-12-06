@@ -3,6 +3,7 @@ using System.Text.Json;
 using Reeve.Application.Telemetry;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled.Metrics;
 
@@ -11,7 +12,9 @@ internal sealed class MirroredMeters : IDisposable
     private const double MaxExactInteger = MetricsWireLimits.MaxExactInteger;
 
     private readonly Lock gate = new();
+    [SingleNodeState("The meters this process mirrors for its own pool replica, keyed by the id the pool gave each meter. A peer replica mirrors the meters of its own pool, and a new pool session or a restarted process starts with none and receives its pool's declarations again.")]
     private readonly Dictionary<int, MirroredMeter> meters = [];
+    [SingleNodeState("The instruments of the mirrored meters of this process, keyed by the id the pool gave each instrument. A peer replica mirrors the instruments of its own pool, and a new pool session or a restarted process starts with none and receives its pool's declarations again.")]
     private readonly Dictionary<int, MirroredInstrument> instruments = [];
     private bool disposed;
 

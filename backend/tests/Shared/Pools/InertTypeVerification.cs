@@ -15,8 +15,6 @@ internal sealed class InertTypeVerification : IPooledTypeVerification
 
     public Task EnsureAsync(PoolReplica replica, PooledTypeSource source, CancellationToken cancellationToken) => Task.CompletedTask;
 
-    public PooledTypeRefusal? RefusalOf(string pluginTypeId) => null;
-
     public void Forget(string pluginTypeId)
     {
     }

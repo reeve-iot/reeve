@@ -6,7 +6,8 @@ namespace Reeve.Infrastructure.Plugins;
 internal sealed class PluginEgressGate(
     PluginConnectPolicy connectPolicy,
     string pluginTypeId,
-    Guid instanceId,
+    Guid subjectId,
+    Guid? pluginInstanceId,
     ILogger logger,
     OpenEgressAlerts openAlerts,
     IBlockedEgressRecorder? blockedEgress,
@@ -14,11 +15,13 @@ internal sealed class PluginEgressGate(
 {
     private const string Subsystem = "plugin";
 
+    private readonly string _alertSubject = EgressAlertSubject.Of(Subsystem, pluginTypeId, pluginInstanceId);
+
     internal static string TlsSubsystemOf(string pluginTypeId, Guid instanceId) => $"plugin:{pluginTypeId}:{instanceId:N}";
 
     public PluginConnectPolicy ConnectPolicy { get; } = connectPolicy;
 
-    public string PoolTlsSubsystem { get; } = $"{TlsSubsystemOf(pluginTypeId, instanceId)}:pool";
+    public string PoolTlsSubsystem { get; } = $"{TlsSubsystemOf(pluginTypeId, subjectId)}:pool";
 
     public long MaxResponseContentBufferBytes { get; } = maxResponseContentBufferBytes;
 
@@ -31,7 +34,7 @@ internal sealed class PluginEgressGate(
         Record(new BlockedEgressSignal(
             Host: normalized, Port: port, Scheme: null, ResolvedIp: null,
             Reason: PluginHttpCallSink.PluginHostNotAllowlistedReason, Subsystem: Subsystem,
-            PluginTypeId: pluginTypeId, PluginInstanceId: instanceId,
+            PluginTypeId: pluginTypeId, PluginInstanceId: pluginInstanceId,
             WorkflowExecutionId: null, ActorUserId: null));
     }
 
@@ -39,10 +42,10 @@ internal sealed class PluginEgressGate(
         Record(new BlockedEgressSignal(
             Host: blocked.Host.ToLowerInvariant(), Port: blocked.Port, Scheme: null, ResolvedIp: blocked.ResolvedIp?.ToString(),
             Reason: blocked.Reason.ToString(), Subsystem: Subsystem,
-            PluginTypeId: pluginTypeId, PluginInstanceId: instanceId,
+            PluginTypeId: pluginTypeId, PluginInstanceId: pluginInstanceId,
             WorkflowExecutionId: null, ActorUserId: null));
 
-    public void Connected(string host, int port) => openAlerts.CallAllowed(Subsystem, instanceId, host, port);
+    public void Connected(string host, int port) => openAlerts.CallAllowed(_alertSubject, pluginInstanceId, host, port);
 
     public void ConnectionClosed(string host, int port, TimeSpan duration, long bytesSent, long bytesReceived) =>
         logger.LogInformation(

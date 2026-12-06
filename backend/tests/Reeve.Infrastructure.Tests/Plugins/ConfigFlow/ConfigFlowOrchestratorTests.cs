@@ -2476,6 +2476,65 @@ public sealed partial class ConfigFlowOrchestratorTests
         return (factory, host);
     }
 
+    private static (IPluginHostServicesFactory Factory, List<PluginHostServicesContext> Contexts) CapturingHostServices()
+    {
+        var contexts = new List<PluginHostServicesContext>();
+        var factory = Substitute.For<IPluginHostServicesFactory>();
+        factory.CreateAsync(Arg.Do<PluginHostServicesContext>(contexts.Add), Arg.Any<CancellationToken>())
+            .Returns(Substitute.For<IPluginHostServices, IAsyncDisposable>());
+        return (factory, contexts);
+    }
+
+    [Fact]
+    public async Task The_host_services_of_a_config_flow_of_a_new_instance_say_its_pending_id_is_no_plugin_instance()
+    {
+        var (hostServicesFactory, contexts) = CapturingHostServices();
+        var plugin = new ScriptedFactory((_, _) =>
+            Task.FromResult<ConfigFlowResult>(new ConfigFlowResult.NextStep(ConfigFlowStep.InfoMessage("step2", "Next"))));
+        var orchestrator = BuildOrchestrator(new InMemoryConfigFlowStore(), BuildRegistry(plugin), hostServicesFactory: hostServicesFactory);
+        var (flowId, _) = await orchestrator.StartAsync(TestUserId, plugin.PluginTypeId, CancellationToken.None);
+
+        await orchestrator.SubmitAsync(TestUserId, flowId, "step1", new Dictionary<string, object?>(), CancellationToken.None);
+
+        var context = contexts.Should().ContainSingle().Subject;
+        context.Flow.Should().Be(PluginHostServicesFlow.ConfigFlow);
+        context.PluginTypeId.Should().Be(plugin.PluginTypeId);
+        context.PluginInstanceId.Should().BeNull("the pending id of a new instance is no row of plugin_instances");
+    }
+
+    [Fact]
+    public async Task The_host_services_of_an_action_flow_say_its_id_is_the_plugin_instance()
+    {
+        var (hostServicesFactory, contexts) = CapturingHostServices();
+        var plugin = new ScriptedActionPlugin(_ =>
+            Task.FromResult<ConfigFlowResult>(new ConfigFlowResult.NextStep(ConfigFlowStep.InfoMessage("a-step2", "Next"))));
+        var store = new InMemoryConfigFlowStore();
+        var (orchestrator, flowId) = await StartActionFlowWithAsync(plugin, hostServicesFactory, store: store);
+        var instanceId = (await store.GetAsync(flowId, CancellationToken.None))!.ActionFlowInstanceId;
+
+        await orchestrator.SubmitAsync(TestUserId, flowId, "a-step1", new Dictionary<string, object?>(), CancellationToken.None);
+
+        var context = contexts.Should().ContainSingle().Subject;
+        instanceId.Should().NotBeNull();
+        context.PluginInstanceId.Should().Be(instanceId);
+    }
+
+    [Fact]
+    public async Task The_host_services_of_an_action_flow_state_without_an_instance_say_no_instance()
+    {
+        var (hostServicesFactory, contexts) = CapturingHostServices();
+        var plugin = new ScriptedActionPlugin(_ =>
+            Task.FromResult<ConfigFlowResult>(new ConfigFlowResult.NextStep(ConfigFlowStep.InfoMessage("a-step2", "Next"))));
+        var store = new InMemoryConfigFlowStore();
+        var (orchestrator, flowId) = await StartActionFlowWithAsync(plugin, hostServicesFactory, store: store);
+        store.Replace((await store.GetAsync(flowId, CancellationToken.None))! with { ActionFlowInstanceId = null });
+
+        await orchestrator.SubmitAsync(TestUserId, flowId, "a-step1", new Dictionary<string, object?>(), CancellationToken.None);
+
+        var context = contexts.Should().ContainSingle().Subject;
+        context.PluginInstanceId.Should().BeNull("an empty id must never be attributed as an instance");
+    }
+
     private static int Disposals(IPluginHostServices host) =>
         host.ReceivedCalls().Count(call => call.GetMethodInfo().Name == nameof(IAsyncDisposable.DisposeAsync));
 
@@ -2527,7 +2586,8 @@ public sealed partial class ConfigFlowOrchestratorTests
     }
 
     private static async Task<(ConfigFlowOrchestrator Orchestrator, string FlowId)> StartActionFlowWithAsync(
-        ScriptedActionPlugin plugin, IPluginHostServicesFactory hostServicesFactory, int submitTimeoutMs = 30_000)
+        ScriptedActionPlugin plugin, IPluginHostServicesFactory hostServicesFactory, int submitTimeoutMs = 30_000,
+        InMemoryConfigFlowStore? store = null)
     {
         var factory = new ActionFlowFactory();
         var instanceId = Guid.NewGuid();
@@ -2536,7 +2596,7 @@ public sealed partial class ConfigFlowOrchestratorTests
         instanceManager.GetPluginTypeId(instanceId).Returns(factory.PluginTypeId);
         instanceManager.GetPluginTypeIdAsync(instanceId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<string?>(factory.PluginTypeId));
-        var orchestrator = BuildOrchestrator(new InMemoryConfigFlowStore(), BuildRegistry(factory),
+        var orchestrator = BuildOrchestrator(store ?? new InMemoryConfigFlowStore(), BuildRegistry(factory),
             pluginInstanceManager: instanceManager, hostServicesFactory: hostServicesFactory, submitTimeoutMs: submitTimeoutMs);
         var (flowId, _) = await orchestrator.StartActionFlowAsync(TestUserId, instanceId, "commission", CancellationToken.None);
         return (orchestrator, flowId);

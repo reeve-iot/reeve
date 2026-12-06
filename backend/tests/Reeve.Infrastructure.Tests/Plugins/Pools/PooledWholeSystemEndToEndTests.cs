@@ -190,7 +190,7 @@ public sealed class PooledWholeSystemEndToEndTests : IAsyncLifetime
         fakes.Host.TryGet<IDeviceReadAccess>().Returns(read);
         var egressGate = new PluginEgressGate(
             new PluginConnectPolicy(PluginEgressScope.FromGrant(PluginHostScope.FromTokens([GrantedHost])), LanOnlyThroughOwnerAddresses: false),
-            FixtureTypeId, instanceId, backend.Logs.CreateLogger("gate"), new OpenEgressAlerts(), blocked, 1024 * 1024);
+            FixtureTypeId, instanceId, instanceId, backend.Logs.CreateLogger("gate"), new OpenEgressAlerts(), blocked, 1024 * 1024);
         fakes.Host.TryGet<PluginEgressGate>().Returns(egressGate);
         fakes.Host.Has<IHttpEgress>().Returns(true);
         var config = new Dictionary<string, string>

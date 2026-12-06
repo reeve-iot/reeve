@@ -107,7 +107,8 @@ public sealed class PooledLeaseEndToEndTests
             cluster.Observed.Events.Should().NotContain(slot => slot.Kind == "release" && slot.Key == instance.LeaseKey);
 
             await cluster.AdvanceAsync(TimeSpan.FromMilliseconds(1));
-            await cluster.Observed.WhenReleasedAsync(instance.LeaseKey);
+            await backend.WhenLoggedAsync(LogLevel.Error, "is abandoned: it did not acknowledge a lost connection lease", "the backend to abandon the pool after its 2 s deadline passed without an acknowledgement");
+            await cluster.Observed.WhenReleasedAsync(instance.LeaseKey, backend, "the slot to be released after the backend abandoned the pool and the pool process had to exit");
 
             var release = cluster.Observed.Events.Single(slot => slot.Kind == "release" && slot.Key == instance.LeaseKey);
             release.ExitedProcessIds.Should().Contain(stopped.ProcessId);

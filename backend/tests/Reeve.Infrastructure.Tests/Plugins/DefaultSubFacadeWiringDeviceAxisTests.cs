@@ -19,7 +19,7 @@ public sealed class DefaultSubFacadeWiringDeviceAxisTests
     private static readonly Guid SystemUser = Guid.Parse("00000000-0000-0000-0000-0000000000ff");
 
     private static PluginHostServicesContext Ctx() =>
-        new(PluginHostServicesFlow.SteadyState, Instance, RepositoryId: Guid.NewGuid(), PluginTypeId: "p.type",
+        new(PluginHostServicesFlow.SteadyState, Instance, true, RepositoryId: Guid.NewGuid(), PluginTypeId: "p.type",
             Requested: PluginManifestPermissions.Empty, SystemUserId: SystemUser, Logger: NullLogger.Instance);
 
     private static (DefaultSubFacadeWiring Wiring, PluginDeviceOwnershipIndex Index) Build()
