@@ -1668,15 +1668,34 @@ pool makes before such a call, such as the refusal to register a refresh context
 mistakes and are not a boundary.
 
 The proxy credentials of a binding isolate it only from other local processes: the pool holds them in memory, so other
-plugin code in the same pool can read them. The backend runs one pool, the default, and every native type shares that
-process and its boundary; no configuration separates two pooled types from each other. See [known
-limitations][pool-egress-limits] for the consequences for egress.
+plugin code in the same pool can read them. A type runs in the pool it is assigned to ([pools and the assignment of a
+type][pool-assignment]), and every type of one pool shares that process and its boundary; no configuration separates
+two pooled types of one pool from each other. See [known limitations][pool-egress-limits] for the consequences for
+egress.
 
 [pool-egress-limits]: security/known-limitations.md#a-plugin-in-the-default-pool-reaches-the-network-through-the-proxy-only-by-its-vended-client
+[pool-assignment]: #pools-and-the-assignment-of-a-type
 [trigger-registration]: #the-workflow-trigger-types-of-a-pooled-type-are-registered-from-the-manifest
 [trigger-scope]: #a-workflow-trigger-runs-in-a-type-scope
 [trigger-backend]: #the-backend-arms-a-pooled-trigger-in-a-type-scope
 [alert-scope]: #an-alert-subscriber-runs-in-a-type-scope
+
+### Pools and the assignment of a type
+
+A pool is a pool process the backend talks to. The backend launches one, the default pool, whose id is `default` and
+which has no row. Every other pool has a row in `integration.plugin_pools`: its id (1 to 63 characters of lowercase
+letters, digits and hyphens; `default` is reserved), its name, the hash of its token and its creation time. The entity
+`PluginPool` is where the backend's rule on the shape of an id lives; the pool process checks its own `--pool` argument
+at its own edge.
+
+The assignment of a type to a pool is a row of `integration.plugin_pool_assignments`: the type id, folded to lower case,
+and the id of a pool that has a row, which a foreign key keeps (a pool with an assignment cannot be deleted). A type with
+no row runs in the default pool, and a row never names the default pool, so that "no row" is the one representation of
+it. `IPoolAssignments.PoolOf` answers the pool of a type: the row's pool, or `default` for a type with no row, and
+`default` for every type before the first generation exists. It reads the `plugin_pool_assignment` generation the way
+the generation guard reads the grants, so a replica answers from the assignments it has applied. The assignment is
+captured for the cluster by its type id; the pool rows are not captured, because the backend that owns them reads them
+from the database.
 
 ### A pooled type starts through the pool
 

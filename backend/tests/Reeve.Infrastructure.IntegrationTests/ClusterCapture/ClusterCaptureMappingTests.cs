@@ -59,6 +59,14 @@ public sealed class ClusterCaptureMappingTests(ClusterCaptureWorld world) : ICla
             _ => new PluginInstance(AddedInstanceId, "added-plugin", "Added", true, Later), "plugin_instance", _ => AddedInstanceId.ToString()),
         ["PluginGrant"] = Adds(
             _ => new PluginGrant(Guid.NewGuid(), "Added-Grant-Type", ["a"], [], [], Later), "plugin_grant", _ => "added-grant-type"),
+        ["PluginPoolAssignment"] = new(
+            (_, db) =>
+            {
+                db.Add(new PluginPool("added-pool", "Added pool", "hash", Later));
+                db.Add(new PluginPoolAssignment("Added-Assigned-Type", "added-pool", Later));
+                return Task.CompletedTask;
+            },
+            "plugin_pool_assignment", _ => "added-assigned-type"),
         ["LogicalDevice"] = Adds(
             w => new LogicalDevice(
                 AddedDeviceId, "Light", "Added lamp", null, new DeviceSource(w.PluginInstanceId, "added-device-source", "Light", null, Later), Later),
@@ -349,6 +357,18 @@ public sealed class ClusterCaptureMappingTests(ClusterCaptureWorld world) : ICla
         entries.Should().BeEquivalentTo(
             [("device", device.ToString()), ("device", "")],
             "the original values name the device the reconciler must reload; the current ones have no owner, and \"\" names none");
+    }
+
+    [Fact]
+    public async Task Saving_a_pool_row_captures_nothing_because_the_backend_that_owns_it_reads_it_from_the_database()
+    {
+        var entries = await world.CapturedAsync(async db =>
+        {
+            db.Add(new PluginPool($"captured-nothing-{Guid.NewGuid():N}"[..40], "Unmapped pool", "hash", Later));
+            await db.SaveChangesAsync();
+        });
+
+        entries.Should().BeEmpty("only the assignment of a type to a pool is captured");
     }
 
     [Fact]

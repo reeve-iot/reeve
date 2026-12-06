@@ -1,0 +1,111 @@
+using AwesomeAssertions;
+using Reeve.Domain.Entities;
+
+namespace Reeve.Domain.Tests;
+
+public sealed class PluginPoolEntitiesTests
+{
+    private static readonly DateTimeOffset T0 = new(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset T1 = T0.AddHours(1);
+
+    [Theory]
+    [InlineData("edge")]
+    [InlineData("pool-2")]
+    [InlineData("0")]
+    [InlineData("a-b-c")]
+    public void A_pool_is_created_under_an_id_of_lowercase_letters_digits_and_hyphens(string id)
+    {
+        var pool = new PluginPool(id, "Edge", "hash", T0);
+
+        pool.Id.Should().Be(id);
+        pool.Name.Should().Be("Edge");
+        pool.TokenHash.Should().Be("hash");
+        pool.CreatedAtUtc.Should().Be(T0);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData("Edge")]
+    [InlineData("edge pool")]
+    [InlineData("edge_pool")]
+    [InlineData("edge.pool")]
+    [InlineData("edge\n")]
+    public void A_pool_id_of_another_shape_is_refused(string id)
+    {
+        var create = () => new PluginPool(id, "Edge", "hash", T0);
+
+        create.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void A_pool_id_of_sixty_three_characters_is_accepted_and_one_of_sixty_four_is_refused()
+    {
+        new PluginPool(new string('a', 63), "Edge", "hash", T0).Id.Should().HaveLength(63);
+
+        var create = () => new PluginPool(new string('a', 64), "Edge", "hash", T0);
+
+        create.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void The_reserved_default_id_is_not_a_pool_row()
+    {
+        var create = () => new PluginPool("default", "Default", "hash", T0);
+
+        create.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void An_assignment_folds_the_type_id_and_keeps_its_pool()
+    {
+        var assignment = new PluginPoolAssignment("  Acme.Driver ", "edge", T0);
+
+        assignment.PluginTypeId.Should().Be("acme.driver");
+        assignment.PoolId.Should().Be("edge");
+        assignment.AssignedAtUtc.Should().Be(T0);
+    }
+
+    [Fact]
+    public void An_assignment_to_the_default_pool_is_refused_because_no_row_means_the_default_pool()
+    {
+        var create = () => new PluginPoolAssignment("acme.driver", "default", T0);
+
+        create.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void Moving_an_assignment_changes_its_pool_and_its_time()
+    {
+        var assignment = new PluginPoolAssignment("acme.driver", "edge", T0);
+
+        assignment.MoveTo("other", T1);
+
+        assignment.PoolId.Should().Be("other");
+        assignment.AssignedAtUtc.Should().Be(T1);
+    }
+
+    [Fact]
+    public void Moving_an_assignment_to_the_default_pool_is_refused_and_leaves_it_as_it_was()
+    {
+        var assignment = new PluginPoolAssignment("acme.driver", "edge", T0);
+
+        var move = () => assignment.MoveTo("default", T1);
+
+        move.Should().Throw<ArgumentException>();
+        assignment.PoolId.Should().Be("edge");
+        assignment.AssignedAtUtc.Should().Be(T0);
+    }
+
+    [Fact]
+    public void An_assignment_refuses_a_blank_type_id_and_a_malformed_pool_id()
+    {
+        var blankType = () => new PluginPoolAssignment(" ", "edge", T0);
+        var malformedPool = () => new PluginPoolAssignment("acme.driver", "Edge Pool", T0);
+        var move = () => new PluginPoolAssignment("acme.driver", "edge", T0).MoveTo("Edge Pool", T1);
+
+        blankType.Should().Throw<ArgumentException>();
+        malformedPool.Should().Throw<ArgumentException>();
+        move.Should().Throw<ArgumentException>();
+    }
+}

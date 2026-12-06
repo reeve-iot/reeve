@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Infrastructure.Plugins.Pools;
 
 namespace Reeve.Tests.Shared;
 
@@ -40,6 +41,8 @@ internal static class PermissivePluginGenerationGuardServices
     public static IServiceCollection AddPermissivePluginGenerationGuard(this IServiceCollection services)
     {
         services.RemoveAll<IPluginGenerationGuard>();
+        services.RemoveAll<IPoolAssignments>();
+        services.AddSingleton<IPoolAssignments>(new FixedPoolAssignments());
         return services.AddSingleton<IPluginGenerationGuard>(PermissivePluginGenerationGuard.Instance);
     }
 }

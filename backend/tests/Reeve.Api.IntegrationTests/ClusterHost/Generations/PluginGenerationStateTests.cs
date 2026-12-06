@@ -9,6 +9,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Cluster.Generations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Infrastructure.Plugins.Pools;
 
 namespace Reeve.Api.IntegrationTests.ClusterHost.Generations;
 
@@ -147,6 +148,47 @@ public sealed class PluginGenerationStateTests(ReeveApiFactory factory)
 
         ReferenceEquals(second.Types["state.grant.moved"], first.Types["state.grant.moved"]).Should().BeFalse();
         ReferenceEquals(second.Types["state.grant.kept"], first.Types["state.grant.kept"]).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_stored_pool_assignment_is_in_the_state_under_its_folded_type_id()
+    {
+        await factory.ResetDatabaseAsync();
+        await SeedPoolAssignmentAsync("State.Pool.Type", "state-pool");
+
+        var state = (PluginPoolAssignmentState)await ReconcileAsync(
+            new PluginPoolAssignmentStateReconciler(Db()), PluginPoolAssignmentState.AggregateType, previous: null);
+
+        state.TryPoolOf("state.pool.type").Should().Be("state-pool");
+        state.TryPoolOf("state.pool.other").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_assignment_saved_through_the_context_with_its_pool_reaches_the_pool_of_the_type_on_the_running_host()
+    {
+        await factory.ResetDatabaseAsync();
+        var typeId = $"state.reach.{Guid.NewGuid():N}";
+        var assignments = factory.Services.GetRequiredService<IPoolAssignments>();
+        assignments.PoolOf(typeId).Should().Be(PoolIds.Default);
+
+        await SeedPoolAssignmentAsync(typeId, "reached-pool");
+
+        using var bound = new CancellationTokenSource(GenerationProbe.Wait);
+        while (assignments.PoolOf(typeId) != "reached-pool")
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(25), bound.Token);
+        }
+
+        assignments.PoolOf($"state.reach.other.{Guid.NewGuid():N}").Should().Be(PoolIds.Default);
+    }
+
+    private async Task SeedPoolAssignmentAsync(string typeId, string poolId)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        db.Add(new PluginPool(poolId, "State pool", "hash", DateTimeOffset.UtcNow));
+        db.Add(new PluginPoolAssignment(typeId, poolId, DateTimeOffset.UtcNow));
+        await db.SaveChangesAsync();
     }
 
     private ReconcileDbContextFactory Db() => factory.Services.GetRequiredService<ReconcileDbContextFactory>();

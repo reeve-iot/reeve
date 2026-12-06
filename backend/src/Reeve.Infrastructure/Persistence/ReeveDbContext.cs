@@ -72,6 +72,10 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<PluginUninstallTombstone> PluginUninstallTombstones => Set<PluginUninstallTombstone>();
 
+    public DbSet<PluginPool> PluginPools => Set<PluginPool>();
+
+    public DbSet<PluginPoolAssignment> PluginPoolAssignments => Set<PluginPoolAssignment>();
+
 
     public DbSet<AlertRow> AlertRows => Set<AlertRow>();
     public DbSet<AlertDeliveryOutboxRow> AlertDeliveryOutbox => Set<AlertDeliveryOutboxRow>();
@@ -1150,6 +1154,29 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
     private static void ConfigureIntegrationSchema(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<PluginPool>(builder =>
+        {
+            builder.ToTable("plugin_pools", "integration");
+            builder.HasKey(entity => entity.Id);
+            builder.Property(entity => entity.Id).HasColumnName("id").HasColumnType("text");
+            builder.Property(entity => entity.Name).HasColumnName("name").HasColumnType("text").IsRequired();
+            builder.Property(entity => entity.TokenHash).HasColumnName("token_hash").HasColumnType("text").IsRequired();
+            builder.Property(entity => entity.CreatedAtUtc).HasColumnName("created_at_utc").HasColumnType("timestamp with time zone");
+        });
+
+        modelBuilder.Entity<PluginPoolAssignment>(builder =>
+        {
+            builder.ToTable("plugin_pool_assignments", "integration");
+            builder.HasKey(entity => entity.PluginTypeId);
+            builder.Property(entity => entity.PluginTypeId).HasColumnName("plugin_type_id").HasColumnType("text");
+            builder.Property(entity => entity.PoolId).HasColumnName("pool_id").HasColumnType("text").IsRequired();
+            builder.Property(entity => entity.AssignedAtUtc).HasColumnName("assigned_at_utc").HasColumnType("timestamp with time zone");
+            builder.HasOne<PluginPool>()
+                .WithMany()
+                .HasForeignKey(entity => entity.PoolId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
         modelBuilder.Entity<PluginInstance>(builder =>
         {
             builder.ToTable("plugin_instances", "integration");
