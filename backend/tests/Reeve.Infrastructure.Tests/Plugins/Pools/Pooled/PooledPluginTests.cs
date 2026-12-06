@@ -17,6 +17,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Auditing;
 using Reeve.Application.Telemetry;
 using Reeve.Application.Versioning;
 using Reeve.Infrastructure.Cluster;
@@ -74,7 +75,7 @@ public sealed class PooledPluginTests
         rig.Assignments.Assign(PooledRig.FixtureTypeId, SecondPool);
         var instance = rig.NewInstance();
 
-        await instance.Plugin.StartAsync(CancellationToken.None);
+        await instance.Plugin.StartAsync(CancellationToken.None).WaitAsync(HangGuard);
 
         instance.Plugin.PoolId.Should().Be(SecondPool);
         rig.Bindings.InstancesBoundTo(second.ReplicaId).Should().Equal(instance.InstanceId);
@@ -90,7 +91,7 @@ public sealed class PooledPluginTests
         var second = await rig.AddPoolAsync(SecondPool);
         var instance = rig.NewInstance();
 
-        await instance.Plugin.StartAsync(CancellationToken.None);
+        await instance.Plugin.StartAsync(CancellationToken.None).WaitAsync(HangGuard);
 
         instance.Plugin.PoolId.Should().Be(PoolIds.Default);
         rig.Bindings.InstancesBoundTo(rig.ReplicaId).Should().Equal(instance.InstanceId);
@@ -121,23 +122,33 @@ public sealed class PooledPluginTests
     public async Task The_judgement_of_a_reload_describes_the_type_in_the_assigned_pool()
     {
         await using var rig = await PooledRig.StartAsync();
-        await rig.AddPoolAsync(SecondPool);
+        var second = await rig.AddPoolAsync(SecondPool);
         rig.Assignments.Assign(PooledRig.FixtureTypeId, SecondPool);
+        var factory = rig.FactoryOf(rig.Descriptor, RealVerification());
 
-        await rig.Factory.VerifyAsync(CancellationToken.None);
+        await factory.VerifyAsync(CancellationToken.None).WaitAsync(HangGuard);
 
-        rig.Verifications.VerifiedPools.Should().Equal(SecondPool);
+        second.Calls.Targets.Should().Contain(LifecycleTargets.Describe);
+        rig.Calls.Targets.Should().NotContain(LifecycleTargets.Describe);
     }
 
     [Fact]
     public async Task The_judgement_of_a_reload_describes_a_type_with_no_assignment_in_the_default_pool()
     {
         await using var rig = await PooledRig.StartAsync();
-        await rig.AddPoolAsync(SecondPool);
+        var second = await rig.AddPoolAsync(SecondPool);
+        var factory = rig.FactoryOf(rig.Descriptor, RealVerification());
 
-        await rig.Factory.VerifyAsync(CancellationToken.None);
+        await factory.VerifyAsync(CancellationToken.None).WaitAsync(HangGuard);
 
-        rig.Verifications.VerifiedPools.Should().Equal(PoolIds.Default);
+        rig.Calls.Targets.Should().Contain(LifecycleTargets.Describe);
+        second.Calls.Targets.Should().NotContain(LifecycleTargets.Describe);
+    }
+
+    private static PooledTypeVerification RealVerification()
+    {
+        var provider = new ServiceCollection().AddSingleton(Substitute.For<IAuditWriter>()).BuildServiceProvider();
+        return new PooledTypeVerification(TimeProvider.System, () => TestPluginRuntimeRecords.Create(), provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<PooledTypeVerification>.Instance);
     }
 
     [Fact]
@@ -148,7 +159,7 @@ public sealed class PooledPluginTests
         var instance = rig.NewInstance();
         instance.Plugin.AssignedElsewhere().Should().BeNull("a plugin that has not bound has no pool to differ from");
 
-        await instance.Plugin.StartAsync(CancellationToken.None);
+        await instance.Plugin.StartAsync(CancellationToken.None).WaitAsync(HangGuard);
         instance.Plugin.AssignedElsewhere().Should().BeNull("the plugin is bound in the pool its type is assigned to");
         rig.Assignments.Assign(PooledRig.FixtureTypeId, SecondPool);
 

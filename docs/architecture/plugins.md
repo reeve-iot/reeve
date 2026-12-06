@@ -476,7 +476,7 @@ its status, is not marked faulted and keeps answering, and the refusal is record
 version. Under `Warn` a floor above the host does not refuse the reload, as it does not refuse a start; under `Enforce`
 the reason starts with `incompatible_host_version`, so the activation answers that the host needs an upgrade.
 
-The verification asks the pool the type is assigned to describe the build and creates nothing in it. It refuses a declaration that
+The verification asks the pool that the type is assigned to, to describe the build, and creates nothing in it. It refuses a declaration that
 differs from the build and the builds the pool judges unloadable, and it records each refusal once, on the type and in
 the `plugin.load.rejected` audit entry. A verification that cannot reach the pool (the pool is not running, a deadline
 passes, the pool is busy) is not a verdict: the reload goes on, stops the running instance and lets the start verify
