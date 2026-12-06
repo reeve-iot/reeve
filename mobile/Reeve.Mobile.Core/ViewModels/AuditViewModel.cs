@@ -12,11 +12,10 @@ namespace Reeve.Mobile.Core.ViewModels;
 public partial class AuditViewModel(IReeveApiClient apiClient) : ObservableObject
 {
     [ObservableProperty]
-    private bool isBusy;
+    public partial bool IsBusy { get; set; }
 
     [ObservableProperty]
-    private string statusMessage = string.Empty;
-
+    public partial string StatusMessage { get; set; } = string.Empty;
     public ObservableCollection<AuditEntryResponse> AuditEntries { get; } = [];
 
     [RelayCommand]

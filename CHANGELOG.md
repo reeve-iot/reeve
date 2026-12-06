@@ -6,6 +6,11 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+### Changed
+
+- The Python plugin toolchain image (`sdk/python/tools/Dockerfile.extism-py`) runs as uid 65532 and installs pytest
+  from hash-pinned wheels. Run it with `--user "$(id -u):$(id -g)"` so it can write into a mounted directory.
+
 ### Fixed
 
 - A camera clip URL opened directly in a browser tab, such as a clip link an automation sent, plays again.

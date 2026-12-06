@@ -13,14 +13,14 @@ public partial class LocationViewModel(
     IInstallationIdProvider? installationIdProvider = null) : ObservableObject
 {
     [ObservableProperty]
-    private bool isBusy;
+    public partial bool IsBusy { get; set; }
 
     [ObservableProperty]
-    private string statusMessage = string.Empty;
+    public partial string StatusMessage { get; set; } = string.Empty;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(LastUpdatedDisplay))]
-    private UserLocationResponse? myLatestLocation;
+    public partial UserLocationResponse? MyLatestLocation { get; set; }
 
     public string LastUpdatedDisplay =>
         MyLatestLocation is null

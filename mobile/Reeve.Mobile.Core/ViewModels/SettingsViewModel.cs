@@ -44,28 +44,26 @@ public partial class SettingsViewModel : ObservableObject
     private bool loadingPreferences;
 
     [ObservableProperty]
-    private double? latitude;
+    public partial double? Latitude { get; set; }
 
     [ObservableProperty]
-    private double? longitude;
+    public partial double? Longitude { get; set; }
 
     [ObservableProperty]
-    private double radiusMeters = 100;
+    public partial double RadiusMeters { get; set; } = 100;
 
     [ObservableProperty]
-    private bool isBusy;
+    public partial bool IsBusy { get; set; }
 
     [ObservableProperty]
-    private bool biometricUnlockEnabled;
+    public partial bool BiometricUnlockEnabled { get; set; }
 
     [ObservableProperty]
-    private bool isBiometricAvailable;
-
+    public partial bool IsBiometricAvailable { get; set; }
     public ObservableCollection<OnboardingDefaultViewModel> OnboardingDefaults { get; } = [];
 
     [ObservableProperty]
-    private bool hasOnboardingDefaults;
-
+    public partial bool HasOnboardingDefaults { get; set; }
     public string AppVersion { get; }
 
     public const string ServerVersionPending = "Checking";
@@ -76,58 +74,58 @@ public partial class SettingsViewModel : ObservableObject
     public const string ServerNotReachable = "Not reachable";
 
     [ObservableProperty]
-    private string serverStatus = ServerVersionPending;
+    public partial string ServerStatus { get; set; } = ServerVersionPending;
 
     [ObservableProperty]
-    private ReadinessLight serverStatusLight = ReadinessLight.Info;
+    public partial ReadinessLight ServerStatusLight { get; set; } = ReadinessLight.Info;
 
     [ObservableProperty]
-    private string serverVersion = ServerVersionPending;
+    public partial string ServerVersion { get; set; } = ServerVersionPending;
 
     [ObservableProperty]
-    private bool hasUser;
+    public partial bool HasUser { get; set; }
 
     [ObservableProperty]
-    private string displayName = string.Empty;
+    public partial string DisplayName { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string email = string.Empty;
+    public partial string Email { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string roleSummary = string.Empty;
+    public partial string RoleSummary { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string accountInitial = "?";
+    public partial string AccountInitial { get; set; } = "?";
 
     [ObservableProperty]
-    private bool showsEcosystemsRow;
+    public partial bool ShowsEcosystemsRow { get; set; }
 
     [ObservableProperty]
-    private bool showsIntegrationActionsRow;
+    public partial bool ShowsIntegrationActionsRow { get; set; }
 
     [ObservableProperty]
-    private bool shareLocation = true;
+    public partial bool ShareLocation { get; set; } = true;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasLocationReportProblem))]
-    private string locationReportProblem = string.Empty;
+    public partial string LocationReportProblem { get; set; } = string.Empty;
 
     public bool HasLocationReportProblem => LocationReportProblem.Length > 0;
 
     [ObservableProperty]
-    private bool showInQuickSettings = true;
+    public partial bool ShowInQuickSettings { get; set; } = true;
 
     [ObservableProperty]
-    private bool autoPreviewCameras;
+    public partial bool AutoPreviewCameras { get; set; }
 
     [ObservableProperty]
-    private bool notifyWhenClosed;
+    public partial bool NotifyWhenClosed { get; set; }
 
     [ObservableProperty]
-    private AppThemePreference themePreference = AppThemePreference.Dark;
+    public partial AppThemePreference ThemePreference { get; set; } = AppThemePreference.Dark;
 
     [ObservableProperty]
-    private string serverAddress = string.Empty;
+    public partial string ServerAddress { get; set; } = string.Empty;
 
     public const string UnmappedSceneSlotLabel = "Choose a scene";
 
@@ -142,12 +140,11 @@ public partial class SettingsViewModel : ObservableObject
     public const string SceneLoadFailedTitle = "Couldn't load your scenes";
 
     [ObservableProperty]
-    private string sceneSlotsSummary = QuickSettingsSceneSummary.Describe([], QuickSettingsSceneSlots.SlotNumbers.Count);
-
+    public partial string SceneSlotsSummary { get; set; } = QuickSettingsSceneSummary.Describe([], QuickSettingsSceneSlots.SlotNumbers.Count);
     public ObservableCollection<SceneSlotRowViewModel> SceneSlots { get; } = [];
 
     [ObservableProperty]
-    private bool canUseScenes = true;
+    public partial bool CanUseScenes { get; set; } = true;
 
     public event Action<SceneSlotPickerViewModel>? SceneSlotPickerRequested;
 
@@ -776,7 +773,7 @@ public partial class OnboardingDefaultViewModel : ObservableObject
     public ObservableCollection<OnboardingDefaultChoice> Choices { get; } = [];
 
     [ObservableProperty]
-    private OnboardingDefaultChoice? selectedChoice;
+    public partial OnboardingDefaultChoice? SelectedChoice { get; set; }
 
     public OnboardingDefaultViewModel(string kind, IEnumerable<OnboardingDefaultChoice> choices, ISettingsService settingsService)
     {
@@ -835,10 +832,10 @@ public sealed partial class SceneSlotRowViewModel : ObservableObject
     public string Title { get; }
 
     [ObservableProperty]
-    private Guid? sceneId;
+    public partial Guid? SceneId { get; set; }
 
     [ObservableProperty]
-    private string valueLabel = SettingsViewModel.UnmappedSceneSlotLabel;
+    public partial string ValueLabel { get; set; } = SettingsViewModel.UnmappedSceneSlotLabel;
 
     public void Apply(Guid? sceneId, string valueLabel)
     {
@@ -863,7 +860,7 @@ public sealed partial class SceneSlotOption : ObservableObject
     public string Name { get; }
 
     [ObservableProperty]
-    private bool isSelected;
+    public partial bool IsSelected { get; set; }
 }
 
 public sealed partial class SceneSlotPickerViewModel : ObservableObject

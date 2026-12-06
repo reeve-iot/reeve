@@ -103,17 +103,17 @@ public partial class OnboardingViewModel(
     private ITimer? elapsedTicker;
 
     [ObservableProperty]
-    private bool isBusy;
+    public partial bool IsBusy { get; set; }
 
     [ObservableProperty]
-    private bool isPreparing;
+    public partial bool IsPreparing { get; set; }
 
     [ObservableProperty]
-    private string preparingDetail = GettingReadyText;
+    public partial string PreparingDetail { get; set; } = GettingReadyText;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanStart))]
-    private bool isCommissioning;
+    public partial bool IsCommissioning { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StepLabel))]
@@ -125,35 +125,35 @@ public partial class OnboardingViewModel(
     [NotifyPropertyChangedFor(nameof(WaitingReassurance))]
     [NotifyPropertyChangedFor(nameof(CanStop))]
     [NotifyCanExecuteChangedFor(nameof(StopCommand))]
-    private OnboardingWizardStep step = OnboardingWizardStep.Choosing;
+    public partial OnboardingWizardStep Step { get; set; } = OnboardingWizardStep.Choosing;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasOutcome))]
     [NotifyPropertyChangedFor(nameof(CanStop))]
     [NotifyCanExecuteChangedFor(nameof(StopCommand))]
-    private OnboardingOutcome? outcome;
+    public partial OnboardingOutcome? Outcome { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ElapsedText))]
     [NotifyPropertyChangedFor(nameof(IsTakingLonger))]
-    private TimeSpan elapsed;
+    public partial TimeSpan Elapsed { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DisclosureDetail))]
     [NotifyPropertyChangedFor(nameof(CanStop))]
     [NotifyCanExecuteChangedFor(nameof(StopCommand))]
-    private DeviceOnboardingSessionState? sessionStatus;
+    public partial DeviceOnboardingSessionState? SessionStatus { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanStop))]
     [NotifyCanExecuteChangedFor(nameof(StopCommand))]
-    private bool isCommitting;
+    public partial bool IsCommitting { get; set; }
 
     [ObservableProperty]
-    private string? currentSessionId;
+    public partial string? CurrentSessionId { get; set; }
 
     [ObservableProperty]
-    private Guid? correlatedDeviceId;
+    public partial Guid? CorrelatedDeviceId { get; set; }
 
     public bool CanStart => !IsCommissioning;
 

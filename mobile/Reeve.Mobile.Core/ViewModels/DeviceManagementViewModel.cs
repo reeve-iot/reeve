@@ -15,8 +15,7 @@ public partial class DeviceManagementViewModel(
     IOnboardingHandlerRegistry onboardingRegistry) : ObservableObject
 {
     [ObservableProperty]
-    private bool isBusy;
-
+    public partial bool IsBusy { get; set; }
     public ObservableCollection<TypedDeviceSummaryResponse> Devices { get; } = [];
 
     [RelayCommand]
