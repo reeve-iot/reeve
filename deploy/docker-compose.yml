@@ -156,9 +156,9 @@ services:
         limits:
           memory: 64M
     ports:
-      - "${FRONTEND_BIND:-127.0.0.1}:${FRONTEND_PORT:-5173}:80"
+      - "${FRONTEND_BIND:-127.0.0.1}:${FRONTEND_PORT:-5173}:8080"
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/healthz"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
       interval: 10s
       timeout: 3s
       retries: 5

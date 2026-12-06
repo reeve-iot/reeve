@@ -6,6 +6,19 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+Upgrading:
+
+- The frontend container runs as the unprivileged `nginx` user (uid 101) and listens on port 8080 instead of 80. The
+  chart and `deploy/docker-compose.yml` follow; the chart's frontend Service port is unchanged. Move anything that
+  reaches the container's port 80 directly to 8080: a Compose override that publishes or probes it, a proxy that
+  targets the container rather than the published port, and a mounted `default.conf` or `default.conf.template` that
+  listens on 80. The chart needs a frontend image of this release or later; an older image behind it is unreachable.
+
+### Changed
+
+- The frontend image no longer runs as root. nginx keeps its PID file in `/tmp`, so the chart drops the `/var/run`
+  volume of the frontend pod, and redirects carry a relative `Location`.
+
 ## [1.3.0] - 2026-12-06
 
 Upgrading from 1.2.0:

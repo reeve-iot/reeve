@@ -1279,7 +1279,9 @@ writable in every deployment shape, and substitutes only two variables:
 Reeve's template and keep its `resolver` line and its `upstream` block with `resolve`. A backend name known only
 from `/etc/hosts` is not resolved by the resolver; give it as an address. The rendered configuration:
 
-- Serves `/healthz` for the health check; the image exposes port 80.
+- Listens on port 8080 and runs as the unprivileged `nginx` user (uid 101) with its PID file in `/tmp`, so a
+  template you mount must `listen 8080`. Redirects carry a relative `Location`, so the published port never leaks.
+- Serves `/healthz` for the health check.
 - Sends `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, a `Referrer-Policy`, `Permissions-Policy:
   geolocation=(self), microphone=(), camera=()` and the application's Content-Security-Policy on what it serves
   itself. The policy allows connections to the page's own origin and to any `https:` or `wss:` origin. Proxied `/api/` and `/hubs/` responses keep the backend's own

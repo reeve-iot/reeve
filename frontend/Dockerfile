@@ -38,11 +38,17 @@ ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 \
     NGINX_ENVSUBST_OUTPUT_DIR=/var/cache/nginx \
     NGINX_ENVSUBST_FILTER="^(NGINX_LOCAL_RESOLVERS|REEVE_BACKEND_UPSTREAM)$" \
     REEVE_BACKEND_UPSTREAM=backend:8080
-RUN printf 'include /var/cache/nginx/default.conf;\n' > /etc/nginx/conf.d/default.conf
+RUN printf 'include /var/cache/nginx/default.conf;\n' > /etc/nginx/conf.d/default.conf \
+    && sed -i -e '/^user /d' -e 's|^pid .*|pid /tmp/nginx.pid;|' /etc/nginx/nginx.conf \
+    && grep -qx 'pid /tmp/nginx.pid;' /etc/nginx/nginx.conf \
+    && ! grep -q '^user ' /etc/nginx/nginx.conf \
+    && chown -R 101:0 /var/cache/nginx \
+    && chmod -R g+w /var/cache/nginx
 
-EXPOSE 80
+USER 101
+EXPOSE 8080
 
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
-    CMD wget -qO- http://127.0.0.1/healthz >/dev/null 2>&1 || exit 1
+    CMD wget -qO- http://127.0.0.1:8080/healthz >/dev/null 2>&1 || exit 1
 
 CMD ["nginx", "-g", "daemon off;"]
