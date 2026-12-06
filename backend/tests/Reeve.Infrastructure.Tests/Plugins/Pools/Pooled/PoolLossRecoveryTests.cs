@@ -184,22 +184,34 @@ public sealed class PoolLossRecoveryTests : IAsyncDisposable
         entry!.Value.Level.Should().Be(LogLevel.Warning);
     }
 
-    [Fact]
-    public async Task A_reason_that_ends_with_a_full_stop_is_logged_with_that_one_stop()
+    public static TheoryData<CallResult, string> ResultsWithTheirText() => new()
+    {
+        { new CallResult.Failed("the pool refused the start", null), "Failed: the pool refused the start." },
+        { new CallResult.Failed("the pool refused the start.", null), "Failed: the pool refused the start." },
+        { new CallResult.Failed("the pool refused the start...", null), "Failed: the pool refused the start." },
+        { new CallResult.FailedToStop("the stop timed out.", null), "FailedToStop: the stop timed out." },
+        { new CallResult.Refused(RefusalKind.LeaseLost), "Refused: LeaseLost." },
+        { new CallResult.NotStarted(NotStartedReason.RowGone), "NotStarted: RowGone." },
+        { new CallResult.Cancelled(), "Cancelled." },
+    };
+
+    [Theory]
+    [MemberData(nameof(ResultsWithTheirText))]
+    public async Task A_result_that_does_not_succeed_is_logged_ending_with_exactly_one_full_stop(CallResult result, string text)
     {
         var replica = replicas.Publish();
         Bind(replica, 1);
         manager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<CallResult>(new CallResult.Failed("the pool refused the start.", null)));
+            .Returns(Task.FromResult(result));
         var logger = new RecordingLogger<PoolLossRecovery>();
         await StartedAsync(logger);
         await replicas.ServedAsync(replica).WaitAsync(HangGuard);
 
         await replicas.LoseAsync(replica);
 
-        var entry = await logger.WaitForAsync("the pool refused the start", HangGuard);
+        var entry = await logger.WaitForAsync("did not succeed", HangGuard);
         entry.Should().NotBeNull();
-        entry!.Value.Message.Should().EndWith("the pool refused the start.").And.NotEndWith("..");
+        entry!.Value.Message.Should().EndWith($"did not succeed: {text}").And.NotEndWith("..");
     }
 
     [Fact]
