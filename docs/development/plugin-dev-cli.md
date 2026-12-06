@@ -267,12 +267,13 @@ DLL's lowercase-hex SHA-256, which is the value of a flat manifest's `signature`
 
 Standard output carries what a caller reads as the result of a command: the JSON verdict of `validate`, whether it is
 `{"status":"ok"}` or a rejection; the report of `deploy validate`, `PASS` or `FAIL` with its problems; the rendered
-artifacts of `deploy render`; the report of `observe replay`, a failing verdict included; and the usage that a help request prints. `watch` and
-`test` pass the standard output of the `dotnet` processes they start through to standard output.
+artifacts of `deploy render`; the report of `observe replay`, a failing verdict included; and the usage that a help
+request prints. `watch` and `test` pass the standard output of the `dotnet` processes they start through to standard
+output.
 
 Standard error carries the tool's own messages: every log line (information, warning, failure), a refusal or failure
-text such as a missing file or argument, an unknown subcommand, and the unexpected error with its stack trace. `watch` and
-`test` pass the standard error of those `dotnet` processes through to standard error. The tool's own messages are
+text such as a missing file or argument, an unknown subcommand, and the unexpected error with its stack trace. `watch`
+and `test` pass the standard error of those `dotnet` processes through to standard error. The tool's own messages are
 written synchronously, so they are complete when the process exits.
 
 A help request is `--help`, `-h` or `help` as the only argument after a known command, or after the first argument of
@@ -284,8 +285,8 @@ prints that, any other prints the tool's. An unknown command is refused with exi
 | Code | Meaning |
 | --- | --- |
 | 0 | Success |
-| 1 | Unexpected error (written with its stack trace), a missing required flag (one line and the usage, no stack trace), a `pack` or `declare` refusal, or `deploy validate` found the manifest invalid |
-| 2 | No subcommand or an unknown one, a project, manifest or DLL path that does not exist (a `declare` manifest included), a missing `deploy` argument, or an `observe replay` run that could not certify anything |
+| 1 | An unexpected error (written with its stack trace); a missing required flag (one line and the usage, no stack trace); a `pack` or `declare` refusal, a `pack` project, manifest or key file that does not exist included; a `validate` manifest that cannot be parsed; or a `deploy validate` or `deploy render` manifest that does not exist, cannot be read or is invalid |
+| 2 | No subcommand or an unknown one; a `watch` project directory, a `test` project's `tests` folder, a `validate` manifest or DLL, or a `declare` manifest that does not exist; a missing `deploy` manifest argument or `deploy render` provider, or an unknown provider; or an `observe replay` that was refused its usage or could not certify anything |
 | 3 | Pre-flight validation rejected the candidate (`validate`), or an `observe replay` verdict of failure |
 
 ## Auth header for protected backends
