@@ -1,5 +1,6 @@
 using System.Globalization;
 using Reeve.Application.Abstractions;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
 
 namespace Reeve.Infrastructure.Workloads.PluginRoll;
@@ -94,6 +95,7 @@ public enum RollFixHint
     Halted,
     HaltedDidNotFinish,
     HaltedRepeatingFault,
+    HaltedBuildRefused,
 }
 
 public static class RollTable
@@ -254,12 +256,23 @@ public static class RollTable
             1 => $"; and 1 more fault at {facts.TargetVersion}",
             _ => $"; and {more} more faults at {facts.TargetVersion}",
         };
-        var hint = !row.Released && !row.Live ? RollFixHint.HaltedDidNotFinish
+        var hint = RefusedReplicas(row).Count > 0 ? RollFixHint.HaltedBuildRefused
+            : !row.Released && !row.Live ? RollFixHint.HaltedDidNotFinish
             : row.HaltedFaults.Keys.Any(row.Acknowledged.ContainsKey) ? RollFixHint.HaltedRepeatingFault
             : RollFixHint.Halted;
         return new RollStep.Working(
             $"halted: {replica} {reason}{extra}; halt {row.ShownHaltId}", new RollLag(replica, row.ShownHaltId, hint));
     }
+
+    private static List<string> RefusedReplicas(PluginRollRow row) =>
+        row.HaltedFaults.Values
+            .Where(f => PooledTypeVerification.RefusesTheBuild(CodeOf(f.Reason)))
+            .Select(f => f.ReplicaId)
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+    private static string CodeOf(string reason) => reason.Split(':', 2)[0];
 
     private static RollStep Ask(
         RollFacts facts, PluginRollRow row, RollMemory.Entry memory, DateTimeOffset now, PluginRollOptions options)
@@ -327,7 +340,20 @@ public static class RollTable
         var pin = facts.PinCommitError is null
             ? $"pin: committed at {facts.TargetVersion}"
             : $"pin: not committed: {facts.PinCommitError}";
-        return $"given up by {row.GivenUpBy} at {at}: {where}; {pin}; the fleet is mixed — {Reporting(facts)}";
+        var refused = RefusedReplicas(row);
+        return refused.Count > 0
+            ? $"given up by {row.GivenUpBy} at {at}: {where}; {pin}; {RefusedBuild(facts, refused)}"
+            : $"given up by {row.GivenUpBy} at {at}: {where}; {pin}; the fleet is mixed — {Reporting(facts)}";
+    }
+
+    private static string RefusedBuild(RollFacts facts, List<string> refused)
+    {
+        var target = facts.TargetVersion;
+        var others = facts.PinCommitError is null
+            ? "every other replica refuses it as soon as its catch-up reaches it"
+            : "the others still run the version before it";
+        return $"the pool refuses the build of {target}, so no replica runs {target}: replicas {string.Join(", ", refused)} "
+               + $"refused it and keep the code they had loaded, and {others}; install the version the type had before {target}";
     }
 
     private static string Reporting(RollFacts facts)

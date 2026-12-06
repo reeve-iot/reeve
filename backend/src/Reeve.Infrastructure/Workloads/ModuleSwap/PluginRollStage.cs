@@ -453,15 +453,19 @@ public sealed class PluginRollStage(
                     Code = LagCode(workload.WorkloadId),
                     Severity = WorkloadDiagnosticSeverity.Warning,
                     Message = $"The plugin roll of '{workload.WorkloadId}' to {context.ToVersion} has not finished: {detail}.",
-                    FixHint = FixHint(lag),
+                    FixHint = FixHint(lag, context.FromVersion),
                     Metadata = metadata,
                 },
                 cancellationToken).ConfigureAwait(false);
         }
     }
 
-    private static string FixHint(RollLag lag) => lag.Hint switch
+    private static string FixHint(RollLag lag, string fromVersion) => lag.Hint switch
     {
+        RollFixHint.HaltedBuildRefused =>
+            "Retry cannot help: the release itself is refused. Give up to end the update, then install "
+            + $"{fromVersion}, the version the type had before. Until then this instance runs the old code, and a restart or "
+            + "a disable and enable faults it.",
         RollFixHint.Halted =>
             $"The walk is halted. Fix the cause, then Retry the update's roll with halt {lag.HaltId}; or Give up to end "
             + "the update where it stands and fix forward with another version.",

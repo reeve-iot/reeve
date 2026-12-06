@@ -395,6 +395,7 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
 
         var refusal = await act.Should().ThrowAsync<PluginInstallFailedException>();
         refusal.Which.Reason.Should().Be(PluginRepositoryService.UpdateAlreadyInProgressReason);
+        refusal.Which.Message.Should().Contain("retried or given up first");
         await ((IWorkloadUpdateCohortInitiator)initiator).Received(1).InitiateCohortAsync(
             Arg.Is<WorkloadUpdateCohortInitiationRequest>(request =>
                 request.Members[0].GroupInstanceId == clickedInstanceId

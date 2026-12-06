@@ -707,6 +707,31 @@ public sealed class PluginRollStageTests : IDisposable
     }
 
     [Fact]
+    public async Task A_halt_on_a_refused_build_says_retry_cannot_help_and_names_the_version_before()
+    {
+        var stage = NewStage();
+        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, SafeModeCause.Off,
+            Fault(Peer, PeerInc, 7, "declaration_mismatch: The plugin does not match its manifest at factory.displayName."));
+
+        await UpAsync(stage);
+
+        var hint = _diagnostics.Diagnostics.Last().FixHint!;
+        hint.Should().Contain("Retry cannot help").And.Contain("Give up").And.Contain($"install {Old}");
+    }
+
+    [Fact]
+    public async Task A_halt_on_another_fault_keeps_the_hint_that_offers_retry()
+    {
+        var stage = NewStage();
+        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, SafeModeCause.Off, Fault(Peer, PeerInc, 7, "restore threw"));
+
+        await UpAsync(stage);
+
+        var hint = _diagnostics.Diagnostics.Last().FixHint!;
+        hint.Should().Contain("Retry the update's roll").And.NotContain("Retry cannot help");
+    }
+
+    [Fact]
     public async Task Each_waiting_state_that_needs_a_hand_names_the_way_out()
     {
         _options = new PluginRollOptions { FleetSize = 2, NudgeRetrySeconds = 20, TurnBudgetSeconds = 60 };

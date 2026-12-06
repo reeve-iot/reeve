@@ -379,6 +379,12 @@ row that matches is the answer.
 | It succeeded otherwise | None | None; the badge is cleared | Nothing to name |
 | Anything else: a call failed for another reason (a lost pool, `pool_not_running` or `session_ended`; a verification describe that overran its budget, `deadline_exceeded`; a refusal that does not repeat on boot, such as `manifest_missing`; a WASM host step), a call left an instance at another version, or the activation was cancelled or interrupted | *Requires restart* | Native: "Native plugin updated but could not be loaded without a service restart." when the instance's own start or reload fell short, otherwise "Native plugin updated, but its type could not be registered without a service restart." WASM: the activation's reason, which is the text of its first failure, or the registration's decline reason | The replica's log, and a WASM instance's badge; the response carries only `requiresRestart` |
 
+The table is the road without a workload. An update of a type with a workload is answered 201 with an intent and no
+outcome, and the pool judges the release when the roll's first turn reloads an instance; a refusal of the build there
+shows as the faults of the halted roll (`plugin.roll_incomplete`, the roll's `faults`) and as the instance's health
+after a restart, not as *Rejected* on a response, and the instance's badge is not written, because only the serving
+install writes the markers. See [a halt on a build the pool refuses](../operations/upgrading.md#a-halt-on-a-build-the-pool-refuses).
+
 A refusal that repeats on boot is a registration the next boot would repeat, the pool's verification of the build
 against its declaration, or the manifest's selection of the build, at a start or at a reload; a kept verification
 refusal is per process, and `plugin_failed` and `factory_failed` are among the judging codes, so a restart is not a

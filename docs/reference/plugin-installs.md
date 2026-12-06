@@ -130,7 +130,10 @@ deployment section cannot escalate host privileges and needs only `integrations.
 ### What an install request answers while an update of that type may be running
 
 An install of a deployment-bearing update stages a durable intent, and the version commits mid-roll while
-the intent stays active. Under the type's update-start lock the answer is decided from the recorded
+the intent stays active. The 201 carries no outcome and the install does not judge the code in the pool: a release
+the pool refuses halts the roll at its first turn, after the workload has moved and the version is committed. The
+operator gives that update up and installs the previous version (see
+[a halt on a build the pool refuses](../operations/upgrading.md#a-halt-on-a-build-the-pool-refuses)). Under the type's update-start lock the answer is decided from the recorded
 version of the requested repository, the active intent and its target, and whether the request carries
 deployment parameters or adopted resources:
 
@@ -139,7 +142,7 @@ deployment parameters or adopted resources:
 | not the requested one | none | any | a new intent is staged |
 | any | one, rolling to the requested version | parameters equal | the request joins it and returns its id |
 | any | one, rolling to the requested version | parameters differ | refused, `update_already_in_progress` (422) |
-| any | one, rolling to another version | any | refused as an install in progress (409): retry once it finishes |
+| any | one, rolling to another version | any | refused as an install in progress (409): retry once it finishes; when its roll is halted, the roll is retried or given up first |
 | the requested one | none | the version alone, or parameters the workloads already hold | 201 with no intent id; nothing is staged |
 | the requested one | none | other parameters, or adopted resources | refused as an install in progress (409): the retry applies them in place |
 | the requested one, but from another repository | none | any | a new intent is staged (a source switch, which the operator acknowledges as `source_repository_changed` first) |
@@ -209,6 +212,9 @@ and the shared plugin version commits only after every member passes. The host r
 type while the cohort is open, and refuses to start a cohort while any replica is on a build that cannot walk
 cohorts safely. Abandoning before the version commit rolls back all cohort members. The update view shows a
 waiting member's `stage.params` Working detail, and its confirmation says the whole cohort will be rolled back.
+
+A halted roll never finishes, and an update at its roll cannot be abandoned, so while a roll is halted every refusal
+above that says to wait or retry once the update finishes holds until the roll is retried or given up.
 
 ### How the signature verdict survives an orchestrated update
 
