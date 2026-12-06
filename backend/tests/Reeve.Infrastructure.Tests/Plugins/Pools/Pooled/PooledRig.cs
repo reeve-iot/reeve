@@ -96,6 +96,8 @@ internal sealed class PooledRig : IAsyncDisposable
 
     public IPoolReplicas Replicas { get; }
 
+    public IPoolPublications Publications => (IPoolPublications)Replicas;
+
     public PluginTypeDescriptor Descriptor { get; }
 
     public PooledPluginFactory Factory { get; }
@@ -224,8 +226,16 @@ internal sealed class PooledRig : IAsyncDisposable
             Bindings.Bind(new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", InstanceId, replicaId ?? ReplicaId, Host));
     }
 
-    private sealed class FixedReplicas(PoolReplica replica) : IPoolReplicas
+    private sealed class FixedReplicas(PoolReplica replica) : IPoolReplicas, IPoolPublications
     {
+        public IReadOnlyList<PoolReplica> Published => [replica];
+
+        public IDisposable Observe(Action<PoolReplica> published)
+        {
+            published(replica);
+            return new NoObservation();
+        }
+
         public List<(PoolReplicaId ReplicaId, string Reason)> Abandoned { get; } = [];
 
         public void Abandon(PoolReplicaId replicaId, string reason)
@@ -252,5 +262,12 @@ internal sealed class PooledRig : IAsyncDisposable
         }
 
         public Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken) => Task.FromResult(replica);
+    }
+
+    private sealed class NoObservation : IDisposable
+    {
+        public void Dispose()
+        {
+        }
     }
 }

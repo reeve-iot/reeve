@@ -3040,24 +3040,27 @@ and `invalid-argument`.
 
 When the session with the pool process ends, whether it was lost or the replica was abandoned, every call into the
 replica fails at once. The instances bound to the replica report `Faulted` with "The pool process that ran this plugin
-is not running." and are restarted once the replica's `Lost` token is signalled, which on a lost session or an abandoned
-replica is after the process has exited or the 5 s exit wait has passed. Stopping or disposing such an instance
-completes without a call. A recovery service waits for the local replica and for its loss, then restarts each instance
-that was bound to it, four at a time. The recovery service removes the bindings of the lost replica when it observes the
-loss, before any restart, and everything bound to a binding is released then: each binding of either kind is removed
-once, its `Ended` token is cancelled before its cleanups run, and the cleanups registered for an unbound binding run
-once for it, outside any lock and in registration order, with a cleanup that throws logged and not stopping the others.
-Only the subjects of the Instance bindings are restarted: a Type binding ends with its replica and nothing restarts its
-scope, so the code that opened it opens another when it needs one. The lease and OAuth refresh context cleanups do
-nothing for a Type binding. A start that fails, a dispose and the loss of the pool each end in that removal; a binding
-that a restart's new copy replaces is cleaned up when the new copy binds, and the dispose of the old copy afterwards
-removes nothing. Bindings still held when the host shuts down are released when each instance is disposed. A restart
-waits for the next replica of the pool, so the instances come back when the supervisor has relaunched it. The wait is
-bounded by `PooledPlugin.PoolComesUp` (20 s): when the relaunch outlasts it, the restart fails with `pool_not_running`,
-and the manager's recovery sweep starts the instance again at every sweep, without backing off, until the pool is back.
-The service stops before the instances do and requests no restart once the host is stopping. Pool loss recovery starts
-before any instance binds: hosted services start in order, and the boot of instances waits for a serving replica. A
-replica that ends before the recovery starts is not recovered. Tests start the recovery before they bind instances.
+is not running." and are restarted once the replica's `Lost` token is signalled, which on a lost session or an
+abandoned replica is after the process has exited or the 5 s exit wait has passed. Stopping or disposing such an
+instance completes without a call. A recovery service observes every published pool replica, also one published before
+it started, and waits for the loss of each; it then restarts each instance that was bound to the lost replica, four at
+a time. The loss of one pool leaves the instances of another pool alone. The `Lost` callback only schedules the
+restart, because the supervisor awaits the callbacks before it relaunches the process. The recovery service removes the
+bindings of the lost replica when it observes the loss, before any restart, and everything bound to a binding is
+released then: each binding of either kind is removed once, its `Ended` token is cancelled before its cleanups run, and
+the cleanups registered for an unbound binding run once for it, outside any lock and in registration order, with a
+cleanup that throws logged and not stopping the others. Only the subjects of the Instance bindings are restarted: a
+Type binding ends with its replica and nothing restarts its scope, so the code that opened it opens another when it
+needs one. The lease and OAuth refresh context cleanups do nothing for a Type binding. A start that fails, a dispose
+and the loss of the pool each end in that removal; a binding that a restart's new copy replaces is cleaned up when the
+new copy binds, and the dispose of the old copy afterwards removes nothing. Bindings still held when the host shuts
+down are released when each instance is disposed. A restart waits for the next replica of the pool, so the instances
+come back when the supervisor has relaunched it. The wait is bounded by `PooledPlugin.PoolComesUp` (20 s): when the
+relaunch outlasts it, the restart fails with `pool_not_running`, and the manager's recovery sweep starts the instance
+again at every sweep, without backing off, until the pool is back. The service stops before the instances do and
+requests no restart once the host is stopping. Pool loss recovery starts before any instance binds: hosted services
+start in order, and the boot of instances waits for a serving replica. A replica that was published and lost before the
+service started is not recovered. Tests start the recovery before they bind instances.
 
 ### The pool process reports why it ended in its exit code
 

@@ -150,10 +150,10 @@ internal sealed class PoolHostContainer : IAsyncDisposable
     public Task<PoolReplica> ReplicaAsync() =>
         PoolDirectory.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(Guard);
 
-    public PoolLossRecovery NewLossRecovery(IPluginInstanceManager manager, IPoolReplicas? replicas = null)
+    public PoolLossRecovery NewLossRecovery(IPluginInstanceManager manager, IPoolPublications? publications = null)
     {
         var recovery = new PoolLossRecovery(
-            replicas ?? Replicas, Bindings, manager, provider.GetRequiredService<ILogger<PoolLossRecovery>>());
+            publications ?? PoolDirectory, Bindings, manager, provider.GetRequiredService<ILogger<PoolLossRecovery>>());
         recoveries.Add(recovery);
         return recovery;
     }
