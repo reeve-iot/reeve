@@ -142,7 +142,7 @@ deployment parameters or adopted resources:
 | not the requested one | none | any | a new intent is staged |
 | any | one, rolling to the requested version | parameters equal | the request joins it and returns its id |
 | any | one, rolling to the requested version | parameters differ | refused, `update_already_in_progress` (422) |
-| any | one, rolling to another version | any | refused as an install in progress (409): retry once it finishes; when its roll is halted, the roll is retried or given up first |
+| any | one, rolling to another version | any | refused as an install in progress (409): retry once it finishes; when its roll is halted, the roll is retried or given up first, and the update has to end after that |
 | the requested one | none | the version alone, or parameters the workloads already hold | 201 with no intent id; nothing is staged |
 | the requested one | none | other parameters, or adopted resources | refused as an install in progress (409): the retry applies them in place |
 | the requested one, but from another repository | none | any | a new intent is staged (a source switch, which the operator acknowledges as `source_repository_changed` first) |
@@ -214,7 +214,8 @@ cohorts safely. Abandoning before the version commit rolls back all cohort membe
 waiting member's `stage.params` Working detail, and its confirmation says the whole cohort will be rolled back.
 
 A halted roll never finishes, and an update at its roll cannot be abandoned, so while a roll is halted every refusal
-above that says to wait or retry once the update finishes holds until the roll is retried or given up.
+above that says to wait or retry once the update finishes holds until the roll is retried or given up, and after
+that until the update ends: a Retry lets the walk go on, and a give-up ends the update at the walk's next call.
 
 ### How the signature verdict survives an orchestrated update
 

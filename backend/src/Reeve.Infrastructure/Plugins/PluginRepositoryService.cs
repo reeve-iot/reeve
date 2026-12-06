@@ -3473,7 +3473,7 @@ public sealed partial class PluginRepositoryService(
                         UpdateAlreadyInProgressReason,
                         "An update of this plugin is already running with different deployment parameters. Wait for it to "
                         + "finish, or abandon it before its roll starts, before submitting new parameter values. If its roll is "
-                        + "halted, the roll has to be retried or given up first.");
+                        + "halted, the roll has to be retried or given up first, and the update has to end after that.");
                 }
 
                 if (initiation.Outcome is Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationOutcome.Refused
@@ -3709,7 +3709,7 @@ public sealed partial class PluginRepositoryService(
         {
             UpdateStagingAnswer.RunningUpdateTargetsOtherVersion => new PluginInstallFailedException(
                 InstallInProgressReason,
-                $"An update of '{pluginTypeId}' to {staging.RunningTarget} is running, so {version} was not staged. Try again once it finishes; if its roll is halted, the roll has to be retried or given up first."),
+                $"An update of '{pluginTypeId}' to {staging.RunningTarget} is running, so {version} was not staged. Try again once it finishes; if its roll is halted, the roll has to be retried or given up first, and the update has to end after that."),
             UpdateStagingAnswer.InstalledButParametersNotApplied => new PluginInstallFailedException(
                 InstallInProgressReason,
                 $"'{pluginTypeId}' just finished updating to {version}, so the submitted deployment parameters were not applied. Submit them again."),
@@ -3892,7 +3892,7 @@ public sealed partial class PluginRepositoryService(
             throw new PluginInstallFailedException(
                 UpdateAlreadyInProgressReason,
                 "An update of this plugin is already running, but it does not include the requested instance. Wait for it to "
-                + "finish before retrying; if its roll is halted, the roll has to be retried or given up first.");
+                + "finish before retrying; if its roll is halted, the roll has to be retried or given up first, and the update has to end after that.");
         }
 
         if (initiation.Outcome == Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationOutcome.Started)

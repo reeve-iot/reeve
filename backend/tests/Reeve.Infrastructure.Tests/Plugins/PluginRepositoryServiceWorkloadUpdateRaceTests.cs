@@ -245,7 +245,8 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
 
         var message = PluginRepositoryService.RefusalFor(staging, PluginTypeId, Candidate)!.Message;
 
-        message.Should().Contain("once it finishes").And.Contain("halted").And.Contain("retried or given up first");
+        message.Should().Contain("once it finishes").And.Contain("halted").And.Contain("retried or given up first")
+            .And.EndWith("and the update has to end after that.");
     }
 
     [Fact]

@@ -274,10 +274,11 @@ Upgrading from 1.2.0:
 
 ### Fixed
 
-- A plugin roll halted on a build the pool refuses says that Retry cannot help and names Give up and then an install of
-  the version the type had before. Its give-up text no longer counts a replica whose turn failed as running the new
-  version, and the three refusals that told an operator to wait for a running update to finish say what to do when its
-  roll is halted.
+- A plugin roll halted on a build the pool refuses says what Retry does (it acknowledges the refusal, and the roll can
+  then end with the refused version pinned) and names Give up and then an install of the version the type had before.
+  Its give-up text names the replicas and the codes that refused the build, and the give-up text of any other halt says
+  which replicas report the new version and promises no move of the others. The three refusals that told an operator to
+  wait for a running update to finish say what to do when its roll is halted, and that the update has to end after that.
 - `CatchUpAsync` on a replica that does not own the instance waits until the plugin has applied the observations the
   owner had assigned. It compared the position the reader had read with the owner's high water, so it could answer
   while read frames were still queued for delivery, most likely when each delivery is slow, as a round trip to a plugin
