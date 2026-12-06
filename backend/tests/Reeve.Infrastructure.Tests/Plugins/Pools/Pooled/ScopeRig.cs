@@ -386,6 +386,7 @@ internal sealed class ScopeRig : IAsyncDisposable
     {
         private int waits;
 
+        private readonly ConcurrentDictionary<string, TaskCompletionSource> holds = new(StringComparer.Ordinal);
         private readonly object gate = new();
         private readonly List<(int Count, TaskCompletionSource Signal)> waiters = [];
         private readonly ConcurrentQueue<Task<PoolReplica>> returned = new();
@@ -397,6 +398,13 @@ internal sealed class ScopeRig : IAsyncDisposable
             [.. returnedByPool.Where(entry => entry.PoolId == poolId).Select(entry => entry.Wait)];
 
         public int Waits => Volatile.Read(ref waits);
+
+        public Action HoldWaitsFor(string poolId)
+        {
+            var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            holds[poolId] = hold;
+            return () => hold.TrySetResult();
+        }
 
         public Task WaitedAsync(int count)
         {
@@ -419,7 +427,9 @@ internal sealed class ScopeRig : IAsyncDisposable
 
         public Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken)
         {
-            var wait = inner.WaitForLocalAsync(poolId, cancellationToken);
+            var wait = holds.TryGetValue(poolId, out var hold)
+                ? WaitAfterAsync(hold.Task, poolId, cancellationToken)
+                : inner.WaitForLocalAsync(poolId, cancellationToken);
             returned.Enqueue(wait);
             returnedByPool.Enqueue((poolId, wait));
             lock (gate)
@@ -436,6 +446,12 @@ internal sealed class ScopeRig : IAsyncDisposable
         }
 
         public void Abandon(PoolReplicaId replicaId, string reason) => inner.Abandon(replicaId, reason);
+
+        private async Task<PoolReplica> WaitAfterAsync(Task release, string poolId, CancellationToken cancellationToken)
+        {
+            await release.WaitAsync(HangGuard, cancellationToken).ConfigureAwait(false);
+            return await inner.WaitForLocalAsync(poolId, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private sealed class ObservedReplicas(Func<PoolReplicaDirectory> inner, Func<string, Exception?> fault) : IPoolReplicas, IPoolPublications

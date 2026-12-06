@@ -1109,13 +1109,13 @@ A caller builds the scope's host services for the scope's subject id, so the pro
 category and the pool TLS subsystem name one id. The subject id is no plugin instance, so the blocked-egress rows and
 the `egress.denied` alerts of a scope name the plugin type and no instance (the context's `IdIsPluginInstance` is
 false). `OpenAsync` takes the plugin type id, the assembly path, the subject id and the host services. It waits for the
-local replica of the default pool as an instance's start does, and asks `PluginAssemblyHashes` for the assembly's
-SHA-256, which keeps one hash per full path while the file's length and last write time are unchanged, so a file that
-changed gets another SHA-256 and another shared context. It then requests an egress grant for the binding as an instance
-does (host services without an egress gate get no proxy settings; the user name is the subject id, and the settings
-travel in the `ScopeGrant` of `plugin.scope.open`), builds the grant from the host services, and binds a Type binding on
-that replica before the open call, so that a host call the plugin makes while it opens finds its binding. The grant
-names the facades the host services hold except connection ownership, which a type scope never receives, so every
+local replica of the pool the type is assigned to, as an instance's start does, and asks `PluginAssemblyHashes` for the
+assembly's SHA-256, which keeps one hash per full path while the file's length and last write time are unchanged, so a
+file that changed gets another SHA-256 and another shared context. It then requests an egress grant for the binding as
+an instance does (host services without an egress gate get no proxy settings; the user name is the subject id, and the
+settings travel in the `ScopeGrant` of `plugin.scope.open`), builds the grant from the host services, and binds a Type
+binding on that replica before the open call, so that a host call the plugin makes while it opens finds its binding. The
+grant names the facades the host services hold except connection ownership, which a type scope never receives, so every
 `host.lease.*` target refuses its binding `facade_not_granted`. When the grant cannot be built, the egress grant is
 closed, nothing is bound and nothing is sent.
 
@@ -3236,12 +3236,12 @@ A call made through a scope carries the owner `PoolOwners.TypeWork(<type>, "flow
 at most 32 of the pool's 48 places. The calls on an instance carry the instance's owner. The deadlines are
 `PoolDeadlines.Call` (30 s) for the starts and the ended calls, and `PooledDeadlines.Over` of the orchestrator's bound
 for a submit: the larger of `PoolDeadlines.Call` and the bound plus `PooledDeadlines.Slack` (10 s), so that the
-orchestrator's own timeout answers first. `IPooledScopes.OpenAsync` waits for a replica of the pool the type is
-assigned to under the caller's token only, so the flows run the open under a token that is also cancelled at the
-member's deadline, and the call that follows carries the same deadline. When that token fires during the open and the caller's own has not, a start or an ended call
-fails with the pool-not-running failure and a submit answers `Retry`, because nothing ran. The caller's token cancels
-the open and the call, and a cancelled call closes its scope in the background. A call that reaches its deadline fails
-with a `TimeoutException`, never with a cancellation the caller did not make.
+orchestrator's own timeout answers first. `IPooledScopes.OpenAsync` waits for a replica of the pool the type is assigned
+to under the caller's token only, so the flows run the open under a token that is also cancelled at the member's
+deadline, and the call that follows carries the same deadline. When that token fires during the open and the caller's
+own has not, a start or an ended call fails with the pool-not-running failure and a submit answers `Retry`, because
+nothing ran. The caller's token cancels the open and the call, and a cancelled call closes its scope in the background.
+A call that reaches its deadline fails with a `TimeoutException`, never with a cancellation the caller did not make.
 
 When the replica is lost during the open of a submit or between the open and the answer (a `session_ended` failure, or
 the scope's `Ended` token), the submit answers `Found` with the result `Retry("The plugin's process restarted. Submit

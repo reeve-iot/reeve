@@ -514,25 +514,31 @@ public sealed class PooledTriggerPluginTests
     }
 
     [Fact]
-    public async Task Two_failed_starts_for_two_pools_against_the_publish_of_one_leave_one_sync_and_the_other_pool_waiting()
+    public async Task Failed_starts_of_two_pools_whose_second_waiter_registers_with_the_directory_while_the_second_pool_publishes_leave_one_sync_and_the_default_waiter_pending()
     {
         await using var rig = await PooledTriggerRig.StartAsync();
         var second = rig.Scopes.AddPool(SecondPool);
         rig.Scopes.Assignments.Assign(SecondType, SecondPool);
         using var requests = rig.Scopes.Reloader.SubscribeSyncRequests();
         await rig.Scopes.LoseReplicaAsync();
-        await FailStartAsync(rig, ScopeRig.TypeId);
-        await FailStartAsync(rig, SecondType);
+        var releaseSecond = rig.Scopes.ReplicaWaits.HoldWaitsFor(SecondPool);
+
+        await Task.WhenAll(
+            FailStartAsync(rig, ScopeRig.TypeId),
+            FailStartAsync(rig, SecondType),
+            FailStartAsync(rig, ScopeRig.TypeId));
         await rig.Scopes.ReplicaWaits.WaitedAsync(2);
 
-        await Task.WhenAll(second.PublishAsync(), FailStartAsync(rig, ScopeRig.TypeId));
+        var publish = second.PublishAsync();
+        releaseSecond();
+        await publish;
 
+        var secondWaiter = rig.Scopes.ReplicaWaits.ReturnedFor(SecondPool).Should().ContainSingle().Subject;
+        (await secondWaiter.WaitAsync(Guard)).PoolId.Should().Be(SecondPool);
         (await requests.WaitAsync(Guard, CancellationToken.None)).Should().BeTrue();
         requests.TryTake().Should().BeFalse("only the second pool's waiter completed");
         rig.Scopes.ReplicaWaits.Waits.Should().Be(2, "the second start of the default pool joined its waiter");
         var defaultWaiter = rig.Scopes.ReplicaWaits.ReturnedFor(PoolIds.Default).Should().ContainSingle().Subject;
         defaultWaiter.IsCompleted.Should().BeFalse();
-        var secondWaiter = rig.Scopes.ReplicaWaits.ReturnedFor(SecondPool).Should().ContainSingle().Subject;
-        (await secondWaiter.WaitAsync(Guard)).PoolId.Should().Be(SecondPool);
     }
 }

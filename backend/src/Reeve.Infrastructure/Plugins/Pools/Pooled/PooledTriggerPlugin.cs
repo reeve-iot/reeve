@@ -34,9 +34,10 @@ internal sealed class PooledTriggerPlugin(
             throw new InvalidOperationException("The trigger was started already.");
         }
 
-        if (services.Replicas.TryGetLocal(PoolOf()) is null)
+        var poolId = PoolOf();
+        if (services.Replicas.TryGetLocal(poolId) is null)
         {
-            AwaitReplica();
+            services.Arms.AwaitReplica(poolId);
             throw PooledCallFailures.PoolNotRunning();
         }
 

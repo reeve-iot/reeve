@@ -27,6 +27,7 @@ internal sealed partial class PooledTriggerArms(
     [SingleNodeState("The trigger arm of each binding this process holds in the pool replica of its binding. A peer replica arms the triggers of its own bindings, and a restarted process starts with none and arms them again when it binds them.")]
     private readonly ConditionalWeakTable<PooledBinding, PooledTriggerArm> arms = [];
     private readonly Lock waitingGate = new();
+    [SingleNodeState("The pool ids this process waits for a replica of, each with one waiter that asks for a trigger sync once a replica is published. A peer replica waits for its own pools, and a restarted process starts with none and waits again when a start or an ended scope meets no replica.")]
     private readonly HashSet<string> waiting = new(StringComparer.Ordinal);
 
     public PooledTriggerArm Add(PooledBinding binding, TriggerContext context)
