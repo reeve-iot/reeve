@@ -52,12 +52,9 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     private readonly string databaseName = $"reeve_tests_{Guid.NewGuid():N}";
     private bool schemaReady;
 
-    private static readonly IReadOnlyList<(string Schema, string Table)> MigrationSeededTables =
-    [
-        ("bootstrap", "boot_state"),
-    ];
+    private const string BootStateSeedSql =
+        """INSERT INTO bootstrap.boot_state ("Singleton") VALUES (true) ON CONFLICT DO NOTHING;""";
 
-    private const string SnapshotSchema = "reset_snapshot";
     private string? truncateStatement;
     private readonly string postgresContainerName = $"reeve-it-postgres-{Guid.NewGuid():N}";
     private readonly string redisContainerName = $"reeve-it-redis-{Guid.NewGuid():N}";
@@ -699,7 +696,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
                 if (!firstTime)
                 {
-                    await RestoreMigrationSeededRowsAsync();
+                    await SeedBootStateRowAsync();
                 }
 
                 var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
@@ -714,11 +711,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                     .GetRequiredService<Reeve.Workloads.Abstractions.IWorkloadOrchestratorSettingsChanges>().ChangedAsync();
                 ((Reeve.Infrastructure.BabyMonitor.BabyMonitorCameraIndex)scope.ServiceProvider
                     .GetRequiredService<Reeve.Infrastructure.BabyMonitor.IBabyMonitorCameraIndex>()).Invalidate();
-
-                if (firstTime)
-                {
-                    await CaptureMigrationSeededRowsAsync();
-                }
             });
 
             if (devicesMayBeStale)
@@ -811,42 +803,12 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         await create.ExecuteNonQueryAsync();
     }
 
-    private async Task CaptureMigrationSeededRowsAsync()
+    private async Task SeedBootStateRowAsync()
     {
         await using var connection = new NpgsqlConnection(PostgresConnectionString);
         await connection.OpenAsync();
-
-        await using (var schema = new NpgsqlCommand($"CREATE SCHEMA IF NOT EXISTS {SnapshotSchema};", connection))
-        {
-            await schema.ExecuteNonQueryAsync();
-        }
-
-        foreach (var (schemaName, table) in MigrationSeededTables)
-        {
-            var target = $"{SnapshotSchema}.\"{schemaName}__{table}\"";
-            await using var copy = new NpgsqlCommand(
-                $"""
-                 DROP TABLE IF EXISTS {target};
-                 CREATE TABLE {target} AS TABLE "{schemaName}"."{table}";
-                 """,
-                connection);
-            await copy.ExecuteNonQueryAsync();
-        }
-    }
-
-    private async Task RestoreMigrationSeededRowsAsync()
-    {
-        await using var connection = new NpgsqlConnection(PostgresConnectionString);
-        await connection.OpenAsync();
-
-        foreach (var (schemaName, table) in MigrationSeededTables)
-        {
-            var source = $"{SnapshotSchema}.\"{schemaName}__{table}\"";
-            await using var restore = new NpgsqlCommand(
-                $"""INSERT INTO "{schemaName}"."{table}" SELECT * FROM {source} ON CONFLICT DO NOTHING;""",
-                connection);
-            await restore.ExecuteNonQueryAsync();
-        }
+        await using var seed = new NpgsqlCommand(BootStateSeedSql, connection);
+        await seed.ExecuteNonQueryAsync();
     }
 
     private async Task TruncateAllApplicationTablesAsync()
@@ -871,9 +833,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                   -- EVERY context's history, matched by shape rather than by one spelling in one schema:
                   -- the workloads context keeps its own, and wiping it replays that chain on each reset.
                   AND tablename NOT LIKE '\_\_%MigrationsHistory'
-                  -- Our own saved copies of the migration-seeded baseline. Wiping these would destroy
-                  -- the very thing used to restore state after this truncate.
-                  AND schemaname <> 'reset_snapshot'
                   -- The host's data-protection ring is cached in memory and never follows a key made later, so wiping
                   -- the keys under it leaves ciphertext written with the old key unreadable after the next reload.
                   AND {{TestResetTablePolicy.ExclusionPredicate}};

@@ -119,6 +119,36 @@ public sealed class TestResetApiTests
     }
 
     [Fact]
+    public async Task A_factory_reset_after_an_e2e_reset_still_gives_the_test_its_boot_state_row()
+    {
+        using var e2eFactory = factory.WithWebHostBuilder(builder => builder.UseEnvironment("E2E"));
+        using var e2eClient = e2eFactory.CreateClient();
+        (await e2eClient.PostAsync("/api/test/reset", null)).EnsureSuccessStatusCode();
+
+        await factory.ResetDatabaseAsync();
+
+        var adminId = await factory.CreateUserAsync("reset-boot-state-admin", SeedIds.AdministratorRoleId, isBuiltInAdministrator: true);
+        TestAuthHandler.UserId = adminId;
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            var rows = await db.BootStates.ToListAsync();
+            rows.Should().ContainSingle("a factory reset hands every test the singleton row, whatever ran before");
+            rows[0].ConsecutiveFailures = 1;
+            await db.SaveChangesAsync();
+        }
+
+        using var client = factory.CreateClient();
+        var response = await client.GetAsync("/api/admin/recovery/status");
+
+        response.EnsureSuccessStatusCode();
+        var status = await response.Content.ReadFromJsonAsync<RecoveryStatusResponse>(
+            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        status!.ConsecutiveFailures.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Reset_preserves_the_workload_instance_row_and_truncates_the_workload_tables_around_it()
     {
         var instanceId = Guid.NewGuid();
