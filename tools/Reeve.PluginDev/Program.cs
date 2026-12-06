@@ -10,44 +10,59 @@ public static class Program
 {
     public static async Task<int> Main(string[] args)
     {
-        var loggerFactory = LoggerFactory.Create(b => b.AddSimpleConsole(o =>
-        {
-            o.SingleLine = true;
-            o.TimestampFormat = "HH:mm:ss ";
-        }));
+        using var loggerFactory = LoggerFactory.Create(b => b.AddProvider(new StandardErrorLoggerProvider()));
         var log = loggerFactory.CreateLogger("reeve-plugindev");
 
         if (args.Length == 0)
         {
-            PrintUsage();
+            Console.WriteLine(UsageText);
             return 2;
         }
 
         try
         {
+            var rest = args[1..];
             return args[0] switch
             {
-                "watch" => await WatchCommand.RunAsync(args[1..], log, loggerFactory),
-                "test" => await TestCommand.RunAsync(args[1..], log),
-                "validate" => await ValidateCommand.RunAsync(args[1..], log, loggerFactory),
-                "deploy" => await DeployCommand.RunAsync(args[1..], log),
-                "pack" => await PackCommand.RunAsync(args[1..], log),
-                "declare" => await DeclareCommand.RunAsync(args[1..], log),
-                "observe" => await ObserveCommand.RunAsync(args[1..], log),
-                "--help" or "-h" or "help" => PrintUsage(),
+                "watch" => Help(rest, UsageText) ?? await WatchCommand.RunAsync(rest, log, loggerFactory),
+                "test" => Help(rest, UsageText) ?? await TestCommand.RunAsync(rest, log),
+                "validate" => Help(rest, UsageText) ?? await ValidateCommand.RunAsync(rest, log, loggerFactory),
+                "deploy" => Help(rest, UsageText, hasVerb: true) ?? await DeployCommand.RunAsync(rest, log),
+                "pack" => Help(rest, PackCommand.Usage) ?? await PackCommand.RunAsync(rest, log),
+                "declare" => Help(rest, DeclareCommand.Usage) ?? await DeclareCommand.RunAsync(rest, log),
+                "observe" => Help(rest, ObserveCommand.Usage, hasVerb: true) ?? await ObserveCommand.RunAsync(rest, log),
+                "--help" or "-h" or "help" => PrintToolUsage(),
                 _ => UnknownCommand(args[0]),
             };
         }
+        catch (MissingArgumentException ex)
+        {
+            Console.Error.WriteLine(ex.Message);
+            Console.Error.WriteLine(UsageText);
+            return 1;
+        }
         catch (Exception ex)
         {
-            log.LogError(ex, "reeve-plugindev failed: {Message}", ex.Message);
+            Console.Error.WriteLine($"reeve-plugindev failed: {ex}");
             return 1;
         }
     }
 
-    private static int PrintUsage()
+    private static int PrintToolUsage()
     {
-        Console.WriteLine(@"reeve-plugindev — plugin author workflow helper.
+        Console.WriteLine(UsageText);
+        return 0;
+    }
+
+    private static int? Help(string[] args, string usage, bool hasVerb = false)
+    {
+        var tail = hasVerb && args is [var verb, ..] && !verb.StartsWith('-') ? args[1..] : args;
+        if (!CommandLineArgs.IsHelp(args) && !CommandLineArgs.IsHelp(tail)) return null;
+        Console.WriteLine(usage);
+        return 0;
+    }
+
+    private const string UsageText = @"reeve-plugindev — plugin author workflow helper.
 
 Usage:
   reeve-plugindev watch    --project <path> --backend <url> --instance <id> [--debounce-ms 250]
@@ -86,9 +101,7 @@ Usage:
                                that never moved, or a Redis that is not the replay's to write into and wipe
                                (--allow-shared-redis overrides that last one). It compares a replica with the
                                owner; it cannot tell whether the owner itself is whole.
-");
-        return 0;
-    }
+";
 
     private static int UnknownCommand(string command)
     {

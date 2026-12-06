@@ -238,6 +238,18 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
     }
 
     [Fact]
+    public void A_running_update_refusal_says_what_to_do_when_the_roll_is_halted_and_not_that_a_halted_roll_finishes()
+    {
+        var staging = new PluginRepositoryService.UpdateStaging(
+            PluginRepositoryService.UpdateStagingAnswer.RunningUpdateTargetsOtherVersion, RunningTarget: "4.2.0");
+
+        var message = PluginRepositoryService.RefusalFor(staging, PluginTypeId, Candidate)!.Message;
+
+        message.Should().Contain("once it finishes").And.Contain("halted").And.Contain("retried or given up first")
+            .And.EndWith("and the update has to end after that.");
+    }
+
+    [Fact]
     public void An_answer_that_installs_or_joins_is_not_a_refusal()
     {
         foreach (var answer in new[] { PluginRepositoryService.UpdateStagingAnswer.Initiated, PluginRepositoryService.UpdateStagingAnswer.AlreadyInstalled })

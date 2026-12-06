@@ -90,7 +90,9 @@ internal sealed partial class PoolLossRecovery(
         }
     }
 
-    private static string Describe(CallResult result) => result switch
+    private static string Describe(CallResult result) => ReasonOf(result).TrimEnd('.');
+
+    private static string ReasonOf(CallResult result) => result switch
     {
         CallResult.Failed failed => $"{nameof(CallResult.Failed)}: {failed.Reason}",
         CallResult.FailedToStop failed => $"{nameof(CallResult.FailedToStop)}: {failed.Reason}",

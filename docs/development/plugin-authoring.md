@@ -215,8 +215,14 @@ beside the built assembly, or generate a project from the template.
 
 The pool checks the section against the assembly before the first use of the type on each pool process, and refuses the
 type with `declaration_mismatch` when they differ (the text names the member path). A declared text that depends on the
-runtime environment can differ between the machine that packed the release and the host that runs it, and such a
-plugin is refused at its first use on the hosts where it differs. Build every declared text from constants.
+runtime environment can differ between the machine that packed the release and the host that runs it, and such a plugin
+is refused at its first use on the hosts where it differs. Build every declared text from constants. On a plain install
+the refusal is the install's outcome (*Rejected*). An update of a plugin that has a workload is answered 201 and the
+refusal comes at the roll's first turn, after the workload has moved: the roll halts, Retry does not change the refusal
+(it acknowledges it, and the roll can end with the refused version pinned), and the operator gives the update up and
+installs the previous version. `reeve-plugindev pack` refuses builds that declare different things, and
+`reeve-plugindev validate` compares the declaration with the code and runs the host-type check; run both before a
+release is published.
 
 An install, an update and a sync refuse a native release without the section (`declaration_missing`) and one whose
 section cannot be read or fails the checks the backend runs on a factory (`invalid_declaration`); an install also

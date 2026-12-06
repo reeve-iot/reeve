@@ -412,6 +412,15 @@ For a native plugin with workflow blocks, the `outcomeReason` of a turn whose ac
 
 A pod stopped during its turn lets the turn finish for up to `TurnDrainSeconds` (10 s). A turn that releases in that time records its outcome, `interrupted` if the stop cut it short, and the walk carries on. A second interrupted turn in one update halts with `two turns ended with their replica stopping`, so two host rollouts inside one update's walk need one Retry.
 
+### A halt on a build the pool refuses
+
+A halt whose faults carry a refusal of the build itself (`declaration_mismatch`, `assembly_not_loadable`, `type_not_found`, `factory_failed`, `preflight_host_type_missing`, `plugin_failed`, `response_too_large` or `malformed_response` as the start of the fault's reason) is a release the pool refuses. Retry does not change that: it acknowledges the refusal, and when every replica then reports the type registered at the target version, the roll ends with the refused version pinned. A release is refused when its declaration does not describe its code, when its factory fails in the pool, or when its assembly does not load. A package made by hand or broken reaches this, and so does a release whose declaration or factory depends on the host's environment, on the hosts where it differs ([declarations](../development/plugin-authoring.md)). An update of a deployment-bearing plugin does not judge the code at the install, so the refusal shows when the roll's first turn reloads an instance. The alert's fix hint says what Retry does and names the way out.
+
+The way out is Give up, then an install of the version the type had before. The give-up reason names the replicas that refused the build and the code each refused it with, and carries the clause `install the version the type had before {version}`, after which the stored error has a further clause, the stage's irreversibility note. Until the update has ended:
+- Read the instance's health and the roll's faults rather than assume which code runs. A refused reload drops the adapter session of its workload, so the instance can read Unhealthy. A reload whose judgement could not reach the pool, or overran, has stopped the old copy, and the instance then reads Faulted with the refusal.
+- A restart of the replica, or a disable and enable of the instance, starts it at the registered version, which the pool refuses: the instance faults with the refusal and its devices go Offline.
+- An install of the previous version answers 409, because the update has not ended. Give up first, and wait for the update to end.
+
 ### Retry, once the cause is fixed
 
 ```http
@@ -439,12 +448,12 @@ POST /api/workloads/updates/{intentId}/roll/give-up
 
 Give up ends the update where it stands. It answers `given up, unless the update completes first — see its status`, because an update that completes before the walk's next call is not given up. It answers 409 while a turn is live or its fence may still stand (with `notBeforeUtc`), when the roll was already given up, after the update has ended, and when it is not at its plugin roll.
 
-On its next call the roll clears its alert and fails with a reason of the form `given up by {user id} at {time}: {where the walk stood}; pin: committed at {version} | pin: not committed: {error}; the fleet is mixed — …`. The update ends `RollbackFailed` with nothing undone, and the Alerts tab shows `workload.{id}.rollback_failed` with that reason.
+On its next call the roll clears its alert and fails with a reason of one of two forms. After a halt on a build the pool refuses: `given up by {user id} at {time}: {where the walk stood}; pin: committed at {version} | pin: not committed: {error}; the pool refused the build of {version} on replicas {replica} ({code}, …), …; install the version the type had before {version}`. Otherwise, and also after a Retry has cleared the halt's faults: `given up by {user id} at {time}: {where the walk stood}; pin: committed at {version} | pin: not committed: {error}; replicas {replicas} report {version} | no replica reports {version}`, or `which replicas run {version} could not be read` when the reports could not be read. The update ends `RollbackFailed` with nothing undone, and the Alerts tab shows `workload.{id}.rollback_failed` with that reason.
 
-- **Pin committed.** The replicas the walk reached run the new version, and the others move to it within minutes. Each replica's plugin catch-up applies the pinned version once the update is no longer open, retrying at `Plugins:TypeCatchUpRetryDelay` and doubling up to `Plugins:TypeCatchUpRetryMaxDelay` (15 s to 5 min), with no restart.
-- **Pin not committed.** The others keep the previous version.
+- **Pin committed.** The replicas the walk reached report the new version. Each replica's plugin catch-up applies the pinned version once the update is no longer open, retrying at `Plugins:TypeCatchUpRetryDelay` and doubling up to `Plugins:TypeCatchUpRetryMaxDelay` (15 s to 5 min), with no restart. A replica whose pool refuses the build registers the version and refuses its reload; after a [halt on a build the pool refuses](#a-halt-on-a-build-the-pool-refuses), install the version the type had before, as the reason says.
+- **Pin not committed.** The version is not pinned, so no replica's catch-up applies it. The reason carries the error.
 
-To fix forward, start an update to another version. The given-up update is terminal, so a new one can start, and it walks the fleet from the start.
+To fix forward, start an update to another version; after a halt on a refused build, that version is the one the type had before. The given-up update is terminal, so a new one can start, and it walks the fleet from the start.
 
 ### What Give up cannot reach
 

@@ -235,7 +235,8 @@ Upgrading from 1.2.0:
 - A plugin build that uses a type of a host-shared assembly the host does not provide is refused with
   `preflight_host_type_missing` naming each type, as in 1.2.0, where the backend's pre-flight of a reload ran the check.
   The pool now runs it when it describes an assembly, which is the first use of a type on each pool process, and the
-  install does not run it, so such a build installs and its instances fault when they start. `reeve-plugindev validate`
+  install does not run it on any road, so such a build installs and its instances fault when they start; an update of a
+  plugin with a workload halts its roll at the first turn instead. `reeve-plugindev validate`
   runs the same check before a build is installed. The check reads the build's type references, so a nested type of a
   host type that exists is not seen, nor is a member the host removed from a type that still exists, or a host type
   that only a second assembly of the artifact names; the runtime names each at first use. The pool names a file that
@@ -273,6 +274,11 @@ Upgrading from 1.2.0:
 
 ### Fixed
 
+- A plugin roll halted on a build the pool refuses says what Retry does (it acknowledges the refusal, and the roll can
+  then end with the refused version pinned) and names Give up and then an install of the version the type had before.
+  Its give-up text names the replicas and the codes that refused the build, and the give-up text of any other halt says
+  which replicas report the new version and promises no move of the others. The three refusals that told an operator to
+  wait for a running update to finish say what to do when its roll is halted, and that the update has to end after that.
 - `CatchUpAsync` on a replica that does not own the instance waits until the plugin has applied the observations the
   owner had assigned. It compared the position the reader had read with the owner's high water, so it could answer
   while read frames were still queued for delivery, most likely when each delivery is slow, as a round trip to a plugin
@@ -293,6 +299,12 @@ Upgrading from 1.2.0:
   platform's version. Before, they were 1.0.0, and a plugin compiled against a newer protocol package could not bind its
   protocol assembly in such a build; the compose build, the end-to-end image and the plugin tool built from the
   repository were affected, a release build was not.
+- `reeve-plugindev` writes the text of a failure to standard error before it exits, for every command. Before, it went
+  through an asynchronous logger on standard output and was lost in about half of the runs on a loaded machine, so the
+  tool exited 1 and said nothing. Log lines of every level are now on standard error too; the verdicts and reports a
+  caller reads stay on standard output. A help request (`--help`, `-h` or `help` alone after a known command or after
+  the first argument of `deploy` or `observe`) prints the usage and exits 0, where `validate --help` exited 1, and a
+  missing required argument prints one line and the usage with no stack trace and exits 1.
 
 ## [1.3.0-alpha.1] - 2026-12-05
 

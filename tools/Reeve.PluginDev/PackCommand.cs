@@ -35,11 +35,6 @@ internal static partial class PackCommand
 
     public static async Task<int> RunAsync(string[] args, Microsoft.Extensions.Logging.ILogger log, ProcessRunner? processRunner = null)
     {
-        if (args is ["--help"] or ["-h"] or ["help"])
-        {
-            Console.WriteLine(Usage);
-            return 0;
-        }
         var parsed = CommandLineArgs.Parse(args);
         string? staging = null;
         var createdOutput = false;
