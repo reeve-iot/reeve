@@ -263,12 +263,28 @@ inside `pack`. Plugins without a sidecar skip step 1 and pass `--manifest reeve-
 `tools/sign-plugin.sh <plugin.dll> <private-key.pem>` in the repository prints the base64 Ed25519 signature of a
 DLL's lowercase-hex SHA-256, which is the value of a flat manifest's `signature`. `pack` does the same for every build.
 
+## Output streams
+
+Standard output carries what a caller reads as the result of a command: the JSON verdict of `validate`, whether it is
+`{"status":"ok"}` or a rejection; the report of `deploy validate`, `PASS` or `FAIL` with its problems; the rendered
+artifacts of `deploy render`; the report of `observe replay`, a failing verdict included; and the usage that a help request prints. `watch` and
+`test` pass the standard output of the `dotnet` processes they start through to standard output.
+
+Standard error carries the tool's own messages: every log line (information, warning, failure), a refusal or failure
+text such as a missing file or argument, an unknown subcommand, and the unexpected error with its stack trace. `watch` and
+`test` pass the standard error of those `dotnet` processes through to standard error. The tool's own messages are
+written synchronously, so they are complete when the process exits.
+
+A help request is `--help`, `-h` or `help` as the only argument after a known command, or after the first argument of
+`deploy` and `observe`. It prints the command's usage to standard output and exits 0: a command with a usage of its own
+prints that, any other prints the tool's. An unknown command is refused with exit 2 whatever follows it.
+
 ## Exit codes
 
 | Code | Meaning |
 | --- | --- |
 | 0 | Success |
-| 1 | Unexpected error (logged with stack trace), including a missing required flag; a `pack` or `declare` refusal; or `deploy validate` found the manifest invalid |
+| 1 | Unexpected error (written with its stack trace), a missing required flag (one line and the usage, no stack trace), a `pack` or `declare` refusal, or `deploy validate` found the manifest invalid |
 | 2 | No subcommand or an unknown one, a project, manifest or DLL path that does not exist (a `declare` manifest included), a missing `deploy` argument, or an `observe replay` run that could not certify anything |
 | 3 | Pre-flight validation rejected the candidate (`validate`), or an `observe replay` verdict of failure |
 
