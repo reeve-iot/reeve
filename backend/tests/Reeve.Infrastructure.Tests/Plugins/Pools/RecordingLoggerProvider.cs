@@ -7,6 +7,7 @@ internal sealed class RecordingLoggerProvider : ILoggerProvider
     private readonly object gate = new();
     private readonly List<(LogLevel Level, string Message)> entries = [];
     private readonly List<(string Category, LogLevel Level, string Message)> categorized = [];
+    private readonly List<(Func<LogLevel, string, bool> Match, TaskCompletionSource Signal)> waiters = [];
 
     public IReadOnlyList<(LogLevel Level, string Message)> Entries
     {
@@ -32,6 +33,21 @@ internal sealed class RecordingLoggerProvider : ILoggerProvider
 
     public Func<string, bool>? ThrowWhen { get; set; }
 
+    public Task WhenLoggedAsync(Func<LogLevel, string, bool> match)
+    {
+        lock (gate)
+        {
+            if (entries.Any(entry => match(entry.Level, entry.Message)))
+            {
+                return Task.CompletedTask;
+            }
+
+            var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            waiters.Add((match, signal));
+            return signal.Task;
+        }
+    }
+
     public ILogger CreateLogger(string categoryName) => new RecordingLogger(this, categoryName);
 
     public void Dispose()
@@ -52,6 +68,11 @@ internal sealed class RecordingLoggerProvider : ILoggerProvider
             {
                 owner.entries.Add((logLevel, message));
                 owner.categorized.Add((category, logLevel, message));
+                foreach (var waiter in owner.waiters.Where(waiter => waiter.Match(logLevel, message)).ToList())
+                {
+                    owner.waiters.Remove(waiter);
+                    waiter.Signal.TrySetResult();
+                }
             }
 
             if (owner.ThrowWhen?.Invoke(message) == true)

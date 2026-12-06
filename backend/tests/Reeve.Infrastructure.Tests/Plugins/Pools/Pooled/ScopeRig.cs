@@ -312,6 +312,8 @@ internal sealed class ScopeRig : IAsyncDisposable
 
         public Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken)
         {
+            var wait = inner.WaitForLocalAsync(poolId, cancellationToken);
+            returned.Enqueue(wait);
             lock (gate)
             {
                 var reached = Interlocked.Increment(ref waits);
@@ -322,8 +324,6 @@ internal sealed class ScopeRig : IAsyncDisposable
                 }
             }
 
-            var wait = inner.WaitForLocalAsync(poolId, cancellationToken);
-            returned.Enqueue(wait);
             return wait;
         }
 
