@@ -108,14 +108,24 @@ public sealed class PluginInstanceOutage(
             await transaction.CommitAsync(cancellationToken);
         }
 
-        logger.LogInformation(
-            change switch
-            {
-                Change.Down => "Plugin instance {InstanceId} is down: the sources of {DeviceCount} devices are recorded Offline.",
-                Change.SessionAbsent => "The adapter session of plugin instance {InstanceId} is absent: the sources of {DeviceCount} devices are recorded Offline.",
-                _ => "Plugin instance {InstanceId} is running: the sources of {DeviceCount} devices it held Offline are Online again.",
-            },
-            instanceId, deviceIds.Count);
+        switch (change)
+        {
+            case Change.Down:
+                logger.LogInformation(
+                    "Plugin instance {InstanceId} is down: the sources of {DeviceCount} devices are recorded Offline.",
+                    instanceId, deviceIds.Count);
+                break;
+            case Change.SessionAbsent:
+                logger.LogInformation(
+                    "The adapter session of plugin instance {InstanceId} is absent: the sources of {DeviceCount} devices are recorded Offline.",
+                    instanceId, deviceIds.Count);
+                break;
+            default:
+                logger.LogInformation(
+                    "Plugin instance {InstanceId} is running: the sources of {DeviceCount} devices it held Offline are Online again.",
+                    instanceId, deviceIds.Count);
+                break;
+        }
         await NotifyAsync(deviceIds, now, cancellationToken);
         return changedSourceIds;
     }

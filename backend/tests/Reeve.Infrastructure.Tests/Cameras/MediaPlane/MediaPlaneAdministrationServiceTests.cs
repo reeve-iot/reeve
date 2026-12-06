@@ -23,7 +23,7 @@ using Reeve.Infrastructure.Tests.Cluster;
 
 namespace Reeve.Infrastructure.Tests.Cameras.MediaPlane;
 
-public class MediaPlaneAdministrationServiceTests : IDisposable
+public sealed class MediaPlaneAdministrationServiceTests : IDisposable
 {
     private static readonly Guid Actor = Guid.Parse("aaaaaaaa-0000-4000-8000-000000000001");
 

@@ -7,4 +7,7 @@ public sealed class PluginPermissionDeniedException(string code, string? detail 
 {
     /// <summary>The permission code (PluginPermissions.*) or scope axis that was denied.</summary>
     public string Code { get; } = code;
+
+    /// <summary>Optional human-readable explanation of why the call was denied.</summary>
+    public string? Detail { get; } = detail;
 }

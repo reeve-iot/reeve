@@ -15,7 +15,7 @@ public sealed class InProcessWorkloadCommandAwaiterTests
         new(correlationId, success, PayloadJson: "{\"ok\":true}");
 
     [Fact]
-    public void Waiter_resolves_on_a_matching_instance_and_correlation()
+    public async Task Waiter_resolves_on_a_matching_instance_and_correlation()
     {
         var correlation = Guid.NewGuid();
         using var waiter = awaiter.RegisterWaiter(InstanceA, correlation);
@@ -24,7 +24,7 @@ public sealed class InProcessWorkloadCommandAwaiterTests
         awaiter.TryComplete(InstanceA, response).Should().BeTrue();
 
         waiter.Completion.IsCompletedSuccessfully.Should().BeTrue();
-        waiter.Completion.Result.Should().BeSameAs(response);
+        (await waiter.Completion).Should().BeSameAs(response);
     }
 
     [Fact]

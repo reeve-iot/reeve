@@ -2153,7 +2153,7 @@ public sealed partial class ConfigFlowOrchestratorTests
         await incomplete.Should().ThrowAsync<Exception>();
         foreach (var call in db.ReceivedCalls().Where(c => c.GetMethodInfo().Name == nameof(IDatabase.StringSetAsync)))
         {
-            if ((string)(RedisKey)call.GetArguments()[0]! == pendingKey)
+            if ((string?)(RedisKey)call.GetArguments()[0]! == pendingKey)
                 parked[pendingKey] = (RedisValue)call.GetArguments()[1]!;
         }
         factory.Hang = false;

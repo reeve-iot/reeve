@@ -104,8 +104,8 @@ public sealed class KnownSecretMaskingSink(Serilog.ILogger sinks, IKnownSecretRe
 
     private sealed class MaskedSecretException(string originalType, string maskedText) : Exception(maskedText)
     {
-        public override string ToString() => maskedText.StartsWith(originalType + ":", StringComparison.Ordinal)
-            ? maskedText
-            : $"{originalType}: {maskedText}";
+        public override string ToString() => Message.StartsWith(originalType + ":", StringComparison.Ordinal)
+            ? Message
+            : $"{originalType}: {Message}";
     }
 }

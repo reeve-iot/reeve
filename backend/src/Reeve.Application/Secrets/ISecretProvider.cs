@@ -84,6 +84,9 @@ public static class SecretReferenceMerge
             : new SecretReferenceMergeResult(incoming, false);
     }
 
+    public static IReadOnlyDictionary<string, string?> WithNullableValues(IReadOnlyDictionary<string, string> source) =>
+        (IReadOnlyDictionary<string, string?>)source;
+
     public static bool HasBindingChanges(
         IReadOnlyDictionary<string, string?> prior,
         IReadOnlyDictionary<string, string?> incoming) => BindingChanges(prior, incoming).Count > 0;

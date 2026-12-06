@@ -235,7 +235,7 @@ public sealed class WorkloadSettingsChangeTests
     }
 
     [Fact]
-    public void Entering_the_missing_kubeconfig_keeps_the_placement_of_the_entry_and_is_not_a_relocation()
+    public async Task Entering_the_missing_kubeconfig_keeps_the_placement_of_the_entry_and_is_not_a_relocation()
     {
         var stored = InstallationWithKubeconfigNotSet();
 
@@ -247,7 +247,7 @@ public sealed class WorkloadSettingsChangeTests
             }.ToJsonString()));
 
         Entry(saved, KubernetesProvider.Id)["kubeconfig"]!.GetValue<string>().Should().Be(RemoteKubeconfig);
-        var verdict = Judge(stored, [InstanceOn(KubernetesProvider.Id)]).JudgeAsync(saved, Reeve.Infrastructure.Workloads.HostSettings.WorkloadHostFactsFactory.For(false), CancellationToken.None).GetAwaiter().GetResult();
+        var verdict = await Judge(stored, [InstanceOn(KubernetesProvider.Id)]).JudgeAsync(saved, Reeve.Infrastructure.Workloads.HostSettings.WorkloadHostFactsFactory.For(false), CancellationToken.None);
         verdict.Blocks.Should().NotContain(block => block.Code == WorkloadSettingsBlockCodes.ProviderInUse);
     }
 

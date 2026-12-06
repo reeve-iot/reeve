@@ -6,7 +6,7 @@ using Reeve.Mobile.Core.Devices;
 
 namespace Reeve.Mobile.Core.ViewModels;
 
-public partial class FavoritesViewModel : ObservableObject, IDisposable
+public sealed partial class FavoritesViewModel : ObservableObject, IDisposable
 {
     private readonly IReeveApiClient apiClient;
     private readonly IAppNavigator navigator;

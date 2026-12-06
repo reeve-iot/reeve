@@ -254,7 +254,7 @@ public sealed class ReplicaIdConflictAlertReconcilerTests
         fixture.Time.Advance(TimeSpan.FromSeconds(136));
         await reporter.CheckAsync(CancellationToken.None);
 
-        await fixture.Transaction.Received(1).HashDeleteAsync(Arg.Any<RedisKey>(),
+        await fixture.Transaction!.Received(1).HashDeleteAsync(Arg.Any<RedisKey>(),
             Arg.Is<RedisValue[]>(fields => fields.Length == 1 && fields[0] == "twin"), Arg.Any<CommandFlags>());
     }
 
@@ -305,7 +305,7 @@ public sealed class ReplicaIdConflictAlertReconcilerTests
         fixture.Time.Advance(TimeSpan.FromSeconds(1));
         await reporter.CheckAsync(CancellationToken.None);
 
-        await fixture.Transaction.Received(1).HashDeleteAsync(Arg.Any<RedisKey>(),
+        await fixture.Transaction!.Received(1).HashDeleteAsync(Arg.Any<RedisKey>(),
             Arg.Is<RedisValue[]>(fields => fields.Length == 1 && fields[0] == "twin"), Arg.Any<CommandFlags>());
     }
 

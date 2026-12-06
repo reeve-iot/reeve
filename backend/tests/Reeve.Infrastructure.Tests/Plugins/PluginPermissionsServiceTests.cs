@@ -208,7 +208,7 @@ public sealed class PluginPermissionsServiceTests : IDisposable
         var act = () => Sut().UpdatePermissionsAsync(actor, TypeId,
             new UpdatePluginPermissionsRequest(
                 GrantedCodes: new[] { PluginPermissions.DevicesRead, PluginPermissions.ScenesControl },
-                GrantedDeviceTypes: null, GrantedHosts: null));
+                GrantedDeviceTypes: null!, GrantedHosts: null!));
 
         await act.Should().ThrowAsync<ArgumentException>().WithMessage("*scenes.control*");
     }
@@ -220,7 +220,7 @@ public sealed class PluginPermissionsServiceTests : IDisposable
 
         var result = await Sut().UpdatePermissionsAsync(actor, TypeId,
             new UpdatePluginPermissionsRequest(
-                GrantedCodes: new[] { PluginPermissions.DevicesRead }, GrantedDeviceTypes: null, GrantedHosts: null));
+                GrantedCodes: new[] { PluginPermissions.DevicesRead }, GrantedDeviceTypes: null!, GrantedHosts: null!));
 
         result.Permissions.Single(p => p.Code == PluginPermissions.DevicesRead).Granted.Should().BeTrue();
         result.Permissions.Single(p => p.Code == PluginPermissions.ScenesControl).Granted.Should().BeFalse();
@@ -270,7 +270,7 @@ public sealed class PluginPermissionsServiceTests : IDisposable
         resp.Permissions.Should().NotBeEmpty().And.OnlyContain(p => p.Requested);
 
         var narrowed = await Sut().UpdatePermissionsAsync(actor, "reeve.example",
-            new UpdatePluginPermissionsRequest(GrantedCodes: new[] { PluginPermissions.DevicesRead }, GrantedDeviceTypes: null, GrantedHosts: null));
+            new UpdatePluginPermissionsRequest(GrantedCodes: new[] { PluginPermissions.DevicesRead }, GrantedDeviceTypes: null!, GrantedHosts: null!));
         narrowed.Permissions.Single(p => p.Code == PluginPermissions.DevicesControl).Granted.Should().BeFalse();
         narrowed.Permissions.Single(p => p.Code == PluginPermissions.DevicesRead).Granted.Should().BeTrue();
         var grant = await db.PluginGrants.FirstAsync(g => g.RepositoryId == PluginGrant.BundledRepositoryId && g.PluginTypeId == "reeve.example");
@@ -351,7 +351,7 @@ public sealed class PluginPermissionsServiceTests : IDisposable
         var act = () => Sut().UpdatePermissionsAsync(actor, TypeId,
             new UpdatePluginPermissionsRequest(
                 GrantedCodes: new[] { PluginPermissions.DevicesRead },
-                GrantedDeviceTypes: new[] { "Climate", "Lock" }, GrantedHosts: null));
+                GrantedDeviceTypes: new[] { "Climate", "Lock" }, GrantedHosts: null!));
 
         await act.Should().ThrowAsync<ArgumentException>().WithMessage("*Lock*");
     }

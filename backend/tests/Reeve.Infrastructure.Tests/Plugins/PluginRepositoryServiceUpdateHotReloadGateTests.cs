@@ -167,7 +167,6 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
             authz,
             audit,
             instanceManager,
-            pluginFacingStore ?? settingsStore,
             settingsStore,
             settingsStore,
             secretRegistry ?? Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(),

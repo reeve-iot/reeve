@@ -282,7 +282,7 @@ public sealed class DependencyTrackingApiTests : IAsyncLifetime, IDisposable
             foreach (var d in devices)
             {
                 sb.Append(" [device ").Append(d.Id.ToString("N")[..8])
-                  .Append(" state=").Append(d.CurrentState?.RawPayloadJson.RootElement.GetRawText() ?? "<null>")
+                  .Append(" state=").Append(d.CurrentState?.RawPayloadJson?.RootElement.GetRawText() ?? "<null>")
                   .Append(']');
             }
         }

@@ -143,15 +143,15 @@ public static class MatterBridgeSessionFrames
     public static SessionEnvelope CreateMediaTicketResponseCommand(MatterBridgeMediaTicketResponse response, Guid correlationId) =>
         Command(MatterBridgeCommandKinds.MediaTicketResponse, response, Json.MatterBridgeMediaTicketResponse, correlationId);
 
-    /// <inheritdoc cref="SessionProtocol.TryReadData{T}"/>
+    /// <inheritdoc cref="SessionProtocol.TryReadData{T}(SessionEnvelope, string, System.Text.Json.Serialization.Metadata.JsonTypeInfo{T})"/>
     public static PayloadReadResult<MatterBridgeCanonicalCommand> TryReadCanonicalCommand(SessionEnvelope env) =>
         SessionProtocol.TryReadData(env, MatterBridgeDataKinds.CanonicalCommand, Json.MatterBridgeCanonicalCommand);
 
-    /// <inheritdoc cref="SessionProtocol.TryReadData{T}"/>
+    /// <inheritdoc cref="SessionProtocol.TryReadData{T}(SessionEnvelope, string, System.Text.Json.Serialization.Metadata.JsonTypeInfo{T})"/>
     public static PayloadReadResult<MatterBridgeSceneActivate> TryReadSceneActivate(SessionEnvelope env) =>
         SessionProtocol.TryReadData(env, MatterBridgeDataKinds.SceneActivate, Json.MatterBridgeSceneActivate);
 
-    /// <inheritdoc cref="SessionProtocol.TryReadData{T}"/>
+    /// <inheritdoc cref="SessionProtocol.TryReadData{T}(SessionEnvelope, string, System.Text.Json.Serialization.Metadata.JsonTypeInfo{T})"/>
     public static PayloadReadResult<MatterBridgeSnapshotRequest> TryReadSnapshotRequest(SessionEnvelope env) =>
         SessionProtocol.TryReadData(env, MatterBridgeDataKinds.SnapshotRequest, Json.MatterBridgeSnapshotRequest);
 
@@ -159,15 +159,15 @@ public static class MatterBridgeSessionFrames
     public static PayloadReadResult<MatterBridgeMediaTicketRequest> TryReadMediaTicketRequest(SessionEnvelope env) =>
         SessionProtocol.TryReadData(env, MatterBridgeDataKinds.MediaTicketRequest, Json.MatterBridgeMediaTicketRequest);
 
-    /// <inheritdoc cref="SessionProtocol.TryReadData{T}"/>
+    /// <inheritdoc cref="SessionProtocol.TryReadData{T}(SessionEnvelope, string, System.Text.Json.Serialization.Metadata.JsonTypeInfo{T})"/>
     public static PayloadReadResult<MatterBridgeCommissioningState> TryReadCommissioningState(SessionEnvelope env) =>
         SessionProtocol.TryReadData(env, MatterBridgeDataKinds.Commissioning, Json.MatterBridgeCommissioningState);
 
-    /// <inheritdoc cref="SessionProtocol.TryReadData{T}"/>
+    /// <inheritdoc cref="SessionProtocol.TryReadData{T}(SessionEnvelope, string, System.Text.Json.Serialization.Metadata.JsonTypeInfo{T})"/>
     public static PayloadReadResult<MatterBridgeFabricList> TryReadFabricList(SessionEnvelope env) =>
         SessionProtocol.TryReadData(env, MatterBridgeDataKinds.FabricList, Json.MatterBridgeFabricList);
 
-    /// <inheritdoc cref="SessionProtocol.TryReadData{T}"/>
+    /// <inheritdoc cref="SessionProtocol.TryReadData{T}(SessionEnvelope, string, System.Text.Json.Serialization.Metadata.JsonTypeInfo{T})"/>
     public static PayloadReadResult<MatterBridgeFabricEvent> TryReadFabricEvent(SessionEnvelope env) =>
         SessionProtocol.TryReadData(env, MatterBridgeDataKinds.FabricEvent, Json.MatterBridgeFabricEvent);
 

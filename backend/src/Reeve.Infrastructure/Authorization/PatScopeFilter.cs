@@ -55,8 +55,8 @@ public sealed class PatScopeFilter(
         if (!allowed)
         {
             var tokenIdString = principal.FindFirst(PatScopeClaims.TokenIdClaim)?.Value;
-            Guid.TryParse(tokenIdString, out var tokenId);
-            await EmitScopeMismatchAuditAsync(tokenId, deviceId, cancellationToken);
+            if (Guid.TryParse(tokenIdString, out var tokenId))
+                await EmitScopeMismatchAuditAsync(tokenId, deviceId, cancellationToken);
         }
 
         return allowed;

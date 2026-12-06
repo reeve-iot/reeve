@@ -337,8 +337,7 @@ public class CameraProxyClientTests
             using var client = await listener.AcceptTcpClientAsync();
             await using var stream = client.GetStream();
 
-            var request = new byte[4096];
-            await stream.ReadAsync(request);
+            await HttpRequestHead.ReadAsync(stream);
 
             await stream.WriteAsync(Encoding.ASCII.GetBytes(
                 "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nTransfer-Encoding: chunked\r\n\r\n"));

@@ -64,7 +64,7 @@ public sealed class OidcReconcilerSecretResolutionTests
     {
         SecretOf(Resolver(), Guid.NewGuid(), "  plain-secret  ").Should().Be("plain-secret");
 
-        secrets.DidNotReceiveWithAnyArgs().Register(default, default);
+        secrets.DidNotReceiveWithAnyArgs().Register(default!, default!);
     }
 
     [Theory]
@@ -75,7 +75,7 @@ public sealed class OidcReconcilerSecretResolutionTests
     {
         SecretOf(Resolver(), Guid.NewGuid(), stored).Should().BeNull();
 
-        secrets.DidNotReceiveWithAnyArgs().Register(default, default);
+        secrets.DidNotReceiveWithAnyArgs().Register(default!, default!);
     }
 
     [Fact]
@@ -84,7 +84,7 @@ public sealed class OidcReconcilerSecretResolutionTests
         SecretOf(Resolver(), Guid.NewGuid(), "enc:").Should().BeNull();
 
         log.Warnings.Should().BeEmpty();
-        secrets.DidNotReceiveWithAnyArgs().Register(default, default);
+        secrets.DidNotReceiveWithAnyArgs().Register(default!, default!);
     }
 
     [Fact]
@@ -97,7 +97,7 @@ public sealed class OidcReconcilerSecretResolutionTests
         SecretOf(Resolver(), id, foreign).Should().BeNull();
 
         log.Warnings.Should().ContainSingle().Which.Should().Contain("idp-name").And.Contain(id.ToString());
-        secrets.DidNotReceiveWithAnyArgs().Register(default, default);
+        secrets.DidNotReceiveWithAnyArgs().Register(default!, default!);
     }
 
     [Fact]

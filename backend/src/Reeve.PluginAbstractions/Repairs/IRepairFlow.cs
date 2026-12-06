@@ -6,7 +6,7 @@ namespace Reeve.PluginAbstractions.Repairs;
 /// machinery; the difference is who initiates it and that <see cref="SubmitAsync"/> typically clears the issue.</summary>
 public interface IRepairFlow
 {
-    /// <summary>The stable identifier supplied when calling <see cref="IPluginIssueRegistry.RaiseIssueAsync"/>;
+    /// <summary>The stable identifier supplied when calling <see cref="IPluginIssueRegistry.RaiseIssueAsync(IssueReport, CancellationToken)"/>;
     /// the host matches it to a registered flow at run time.</summary>
     string RepairFlowId { get; }
 

@@ -413,8 +413,8 @@ public sealed class DomainExceptionHandlerTests
 
     public static TheoryData<Exception> RedisOutages() => new()
     {
-        new StackExchange.Redis.RedisConnectionException(StackExchange.Redis.ConnectionFailureType.UnableToConnect, $"No connection is active to {InternalHost}"),
-        new StackExchange.Redis.RedisTimeoutException($"Timeout awaiting response from {InternalHost}", StackExchange.Redis.CommandStatus.Sent),
+        new StackExchange.Redis.RedisConnectionException(StackExchange.Redis.ConnectionFailureType.UnableToConnect, StackExchange.Redis.CommandFlags.None, $"No connection is active to {InternalHost}", null, StackExchange.Redis.CommandStatus.Unknown),
+        new StackExchange.Redis.RedisTimeoutException(StackExchange.Redis.CommandFlags.None, $"Timeout awaiting response from {InternalHost}", StackExchange.Redis.CommandStatus.Sent),
     };
 
     [Theory]
@@ -431,7 +431,7 @@ public sealed class DomainExceptionHandlerTests
     [Fact]
     public async Task A_Redis_server_error_is_not_an_outage_and_stays_500()
     {
-        var (context, _) = await HandleRawAsync(new StackExchange.Redis.RedisServerException("WRONGTYPE Operation against a key"));
+        var (context, _) = await HandleRawAsync(new StackExchange.Redis.RedisServerException(StackExchange.Redis.RedisErrorKind.WrongType, StackExchange.Redis.CommandFlags.None, "WRONGTYPE Operation against a key"));
 
         context.Response.StatusCode.Should().Be(StatusCodes.Status500InternalServerError);
     }

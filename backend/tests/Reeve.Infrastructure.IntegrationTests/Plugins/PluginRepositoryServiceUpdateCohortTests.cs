@@ -445,7 +445,6 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
         return new PluginRepositoryService(
             db, new DbTrustedKeysSource(db), new TrustedKeysFeature(), consent, authz, Substitute.For<IAuditWriter>(),
             Substitute.For<IPluginInstanceManager>(),
-            Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(db, new EphemeralDataProtectionProvider(), NullLogger<IntegrationSettingsStore>.Instance),
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigReader>(),
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriter>(),
             Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(),

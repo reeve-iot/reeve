@@ -274,7 +274,7 @@ public sealed class TestController : ControllerBase
             return BadRequest($"Unknown severity '{request.Severity}'.");
         }
 
-        if (Reeve.Domain.Alerts.PluginIssueAlerts.IsRollIncompleteCode(request.Code?.Trim() ?? string.Empty))
+        if (Reeve.Domain.Alerts.PluginIssueAlerts.IsRollIncompleteCode(request.Code.Trim()))
         {
             return BadRequest("A plugin roll alert is keyed by an update intent; seed a different code.");
         }

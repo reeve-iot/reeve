@@ -121,7 +121,7 @@ public sealed class StateChangeTriggerBatchOrderingTests
         public Task Observe(Guid deviceId, bool isOn) =>
             _feed.PublishAsync(new DeviceStateSnapshot(deviceId, $"ext-{deviceId:N}", null, Now)
             {
-                CanonicalState = new Dictionary<string, string> { ["light.isOn"] = isOn ? "true" : "false" },
+                CanonicalState = new Dictionary<string, string?> { ["light.isOn"] = isOn ? "true" : "false" },
             });
 
         private static JsonDocument TypedState(Guid deviceId, bool isOn)

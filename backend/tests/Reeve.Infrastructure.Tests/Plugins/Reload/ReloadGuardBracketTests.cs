@@ -80,7 +80,7 @@ public sealed class ReloadGuardBracketTests
 
             result.Should().BeOfType<CallResult.Failed>()
                 .Which.Reason.Should().Be("target_framework_unsupported: requires .NET " + (runtimeMajor + 1));
-            audit.Received(1).WriteAsync(Arg.Is<AuditEntry>(entry => entry.Action == "plugin.load.rejected"), Arg.Any<CancellationToken>());
+            await audit.Received(1).WriteAsync(Arg.Is<AuditEntry>(entry => entry.Action == "plugin.load.rejected"), Arg.Any<CancellationToken>());
             manager.GetHostUpgradeRequired(instanceId).Should().Contain("requires .NET " + (runtimeMajor + 1));
             runtimeRecords.Occurrences.ForType(PluginTypeId).Should().ContainSingle()
                 .Which.LatestReason.Should().Be("target_framework_unsupported");

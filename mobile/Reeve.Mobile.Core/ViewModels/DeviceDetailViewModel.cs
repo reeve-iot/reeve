@@ -19,7 +19,7 @@ using Reeve.Mobile.Core.ViewModels.Controls;
 
 namespace Reeve.Mobile.Core.ViewModels;
 
-public partial class DeviceDetailViewModel : ObservableObject, IDisposable
+public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposable
 {
     private readonly IReeveApiClient apiClient;
     private readonly IOfflineCacheStore offlineCacheStore;

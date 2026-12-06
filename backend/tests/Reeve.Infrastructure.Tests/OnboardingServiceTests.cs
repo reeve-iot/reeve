@@ -16,7 +16,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests;
 
-public class OnboardingServiceTests : IDisposable
+public sealed class OnboardingServiceTests : IDisposable
 {
     private readonly ReeveDbContext _dbContext;
     private readonly IDemoContentSeedRuns _demoRuns = Substitute.For<IDemoContentSeedRuns>();

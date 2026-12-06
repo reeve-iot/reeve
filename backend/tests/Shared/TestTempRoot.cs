@@ -94,11 +94,17 @@ internal static class TestTempRoot
         }
     }
 
-    [DllImport("libc.so.6", EntryPoint = "setenv", CharSet = CharSet.Ansi)]
-    private static extern int NativeSetEnv(string name, string value, int overwrite);
+    [DllImport("libc.so.6", EntryPoint = "setenv")]
+    private static extern int NativeSetEnv(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string name,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string value,
+        int overwrite);
 
-    [DllImport("libc", EntryPoint = "setenv", CharSet = CharSet.Ansi)]
-    private static extern int MuslSetEnv(string name, string value, int overwrite);
+    [DllImport("libc", EntryPoint = "setenv")]
+    private static extern int MuslSetEnv(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string name,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string value,
+        int overwrite);
 
     private static void Teardown()
     {

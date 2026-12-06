@@ -274,7 +274,7 @@ public sealed class OciArtifactClient(
                 query.Add("service=" + Uri.EscapeDataString(service));
             query.Add("scope=" + Uri.EscapeDataString($"repository:{oci.Repository}:pull"));
 
-            var tokenUrl = query.Count > 0 ? $"{realm}?{string.Join('&', query)}" : realm;
+            var tokenUrl = $"{realm}?{string.Join('&', query)}";
             using var request = new HttpRequestMessage(HttpMethod.Get, tokenUrl);
             if (!string.IsNullOrWhiteSpace(credential))
             {

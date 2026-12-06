@@ -47,7 +47,7 @@ internal static class RehomeCarry
         CancellationToken cancellationToken)
     {
         string[] carriedKeys = [ExposedKey, NameKey];
-        var stripped = await db.DeviceCloudExposures.Where(row => row.LogicalDeviceId == deviceId && EF.Functions.JsonExistAny(row.MetadataJson, carriedKeys))
+        var stripped = await db.DeviceCloudExposures.Where(row => row.LogicalDeviceId == deviceId && EF.Functions.JsonExistAny(row.MetadataJson!, carriedKeys))
             .ExecuteUpdateAsync(set => set
                 .SetProperty(row => row.MetadataJson, row => PostgresJsonFunctions.JsonbDelete(PostgresJsonFunctions.JsonbDelete(row.MetadataJson, ExposedKey), NameKey))
                 .SetProperty(row => row.UpdatedAtUtc, now), cancellationToken).ConfigureAwait(false);

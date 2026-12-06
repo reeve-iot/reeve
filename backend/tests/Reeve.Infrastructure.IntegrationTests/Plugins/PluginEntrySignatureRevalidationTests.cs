@@ -175,8 +175,6 @@ public sealed class PluginEntrySignatureRevalidationTests
             Substitute.For<IAuthorizationService>(),
             Substitute.For<IAuditWriter>(),
             Substitute.For<IPluginInstanceManager>(),
-            IntegrationSettingsStoreTestFactory.Create(
-                db, new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider(), NullLogger<IntegrationSettingsStore>.Instance),
             Substitute.For<IInstanceConfigReader>(),
             Substitute.For<IInstanceConfigWriter>(),
             Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(),

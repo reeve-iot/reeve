@@ -40,7 +40,7 @@ public sealed class RedisTelemetryLastValueStoreTests : IDisposable
 
         _ = await claiming.ClaimAsync([copy], TimeSpan.FromSeconds(3), CancellationToken.None);
 
-        database.Received(1).StringSetAndGetAsync(key,
+        await database.Received(1).StringSetAndGetAsync(key,
             Arg.Any<RedisValue>(), Arg.Any<TimeSpan?>(), Arg.Any<bool>(), Arg.Any<When>(), Arg.Any<CommandFlags>());
 
         var (settling, settleDatabase) = ClaimingStore(_ => RedisValue.Null, renewed: true);

@@ -48,7 +48,7 @@ public sealed record FavouriteRow(DeviceTileState Tile)
     public bool ToggleEnabled => Tile.ToggleEnabled;
 }
 
-public partial class HomeDashboardViewModel : ObservableObject, IDisposable, IHostTabActivation
+public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposable, IHostTabActivation
 {
     private readonly IReeveApiClient apiClient;
     private readonly IOfflineCacheStore offlineCacheStore;

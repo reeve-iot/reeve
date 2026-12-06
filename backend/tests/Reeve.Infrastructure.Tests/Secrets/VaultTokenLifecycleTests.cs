@@ -940,8 +940,8 @@ public sealed class VaultTokenLifecycleTests
         var roots = VaultCertificateValidation.LoadBundle($"{root.ExportCertificatePem()}\n{secondRoot.ExportCertificatePem()}");
         roots.Count.Should().Be(2);
         var callback = VaultCertificateValidation.CreateCallback(roots);
-        callback(null, leaf, new X509Chain(), System.Net.Security.SslPolicyErrors.RemoteCertificateChainErrors).Should().BeTrue();
-        callback(null, leaf, new X509Chain(), System.Net.Security.SslPolicyErrors.RemoteCertificateChainErrors | System.Net.Security.SslPolicyErrors.RemoteCertificateNameMismatch).Should().BeFalse();
+        callback(null!, leaf, new X509Chain(), System.Net.Security.SslPolicyErrors.RemoteCertificateChainErrors).Should().BeTrue();
+        callback(null!, leaf, new X509Chain(), System.Net.Security.SslPolicyErrors.RemoteCertificateChainErrors | System.Net.Security.SslPolicyErrors.RemoteCertificateNameMismatch).Should().BeFalse();
     }
 
     private static VaultAuthenticationOptions AppRole() => new()

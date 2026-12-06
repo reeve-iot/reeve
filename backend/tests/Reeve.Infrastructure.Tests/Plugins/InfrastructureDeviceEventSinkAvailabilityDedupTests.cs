@@ -995,7 +995,7 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
                 OnStateUpsert?.Invoke();
                 var logicalDeviceId = command.Parameters.Cast<DbParameter>()
                     .Single(parameter => parameter.ParameterName == "logical_device_id").Value;
-                StateWriteLogicalDeviceIds.Add((Guid)logicalDeviceId);
+                StateWriteLogicalDeviceIds.Add((Guid)logicalDeviceId!);
                 var versions = new DataTable();
                 versions.Columns.Add("StateVersion", typeof(long));
                 versions.Columns.Add("OldTypedStateJson", typeof(string));

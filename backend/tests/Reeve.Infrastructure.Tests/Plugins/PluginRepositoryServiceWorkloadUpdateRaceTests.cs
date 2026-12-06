@@ -261,7 +261,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
     private void HoldParameters(IReadOnlyDictionary<string, string> values)
     {
         var row = WorkloadInstance.Create(Guid.NewGuid(), instanceId, PluginTypeId, "agent", At);
-        row.SetResolvedParameters(values, At);
+        row.SetResolvedParameters(values.ToDictionary(pair => pair.Key, pair => (string?)pair.Value), At);
         rows.ListByPluginInstanceAsync(instanceId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<WorkloadInstance>>([row]));
     }
@@ -303,7 +303,6 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
             Substitute.For<IAuthorizationService>(),
             audit,
             Substitute.For<IPluginInstanceManager>(),
-            Reeve.Infrastructure.Tests.IntegrationSettingsStoreTestFactory.Create(db, new EphemeralDataProtectionProvider(), NullLogger<IntegrationSettingsStore>.Instance),
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigReader>(),
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriter>(),
             Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(),

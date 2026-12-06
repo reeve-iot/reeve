@@ -188,7 +188,6 @@ public sealed class PluginArtifactBootReconcilerTests
             Substitute.For<IAuthorizationService>(),
             Substitute.For<IAuditWriter>(),
             Substitute.For<IPluginInstanceManager>(),
-            Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(db, TestDbContextFactory.DataProtectionProvider, NullLogger<IntegrationSettingsStore>.Instance),
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigReader>(),
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriter>(),
             Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(),

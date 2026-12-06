@@ -38,7 +38,7 @@ public interface IE2ESurfaceModule
 
 [AttributeUsage(AttributeTargets.Assembly)]
 public sealed class E2ESurfaceModuleAttribute(
-    [property: System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(
+    [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(
         System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)]
     Type moduleType) : Attribute
 {

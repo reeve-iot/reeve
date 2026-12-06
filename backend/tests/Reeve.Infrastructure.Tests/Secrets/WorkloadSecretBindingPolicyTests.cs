@@ -116,7 +116,7 @@ public sealed class WorkloadSecretBindingPolicyTests
     {
         var workload = PasswordWorkload();
         var protectedPrior = Codec.ProtectNamedParameters(
-            new Dictionary<string, string> { ["apiPassword"] = "literal-password" }, ["apiPassword"]);
+            new Dictionary<string, string?> { ["apiPassword"] = "literal-password" }, ["apiPassword"]);
         IReadOnlyDictionary<string, string?> submitted = new Dictionary<string, string?>
         {
             ["apiPassword"] = "literal-password",
@@ -166,7 +166,7 @@ public sealed class WorkloadSecretBindingPolicyTests
         var codec = new Reeve.Workloads.Core.WorkloadParameterSecretCodec(
             Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("binding-policy-tests"));
         var protectedPrior = codec.ProtectNamedParameters(
-            new Dictionary<string, string> { ["apiPassword"] = "old-password" },
+            new Dictionary<string, string?> { ["apiPassword"] = "old-password" },
             ["apiPassword"]);
 
         var candidate = WorkloadSecretBindingPolicy.BuildCandidate(workload,
@@ -185,7 +185,7 @@ public sealed class WorkloadSecretBindingPolicyTests
         var codec = new Reeve.Workloads.Core.WorkloadParameterSecretCodec(
             Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("stored-match-tests"));
         var protectedValues = codec.ProtectNamedParameters(
-            new Dictionary<string, string> { ["apiPassword"] = "old-password" },
+            new Dictionary<string, string?> { ["apiPassword"] = "old-password" },
             ["apiPassword"]);
 
         WorkloadSecretBindingPolicy.MatchesStored(
@@ -200,7 +200,7 @@ public sealed class WorkloadSecretBindingPolicyTests
         var codec = new Reeve.Workloads.Core.WorkloadParameterSecretCodec(
             Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("first-install-tests"));
         var protectedValues = codec.ProtectNamedParameters(
-            new Dictionary<string, string> { ["apiPassword"] = "literal-password" },
+            new Dictionary<string, string?> { ["apiPassword"] = "literal-password" },
             ["apiPassword"]);
 
         var candidate = WorkloadSecretBindingPolicy.BuildCandidate(workload,

@@ -41,6 +41,7 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
 
     public virtual void Dispose()
     {
+        GC.SuppressFinalize(this);
         try { Directory.Delete(_root, true); } catch { }
     }
 

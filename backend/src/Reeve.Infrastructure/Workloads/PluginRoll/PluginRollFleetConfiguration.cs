@@ -16,7 +16,7 @@ public sealed class PluginRollFleetConfiguration(
         ? $"{PluginRollOptions.SectionName}:FleetSize is required when Coordination:Clustered is true."
         : null;
 
-    public bool TryRefuse(out string? refusal)
+    public bool TryRefuse([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out string? refusal)
     {
         refusal = Problem is { } problem
             ? $"{problem} Set it to the number of replicas on every replica and restart them, then try again. Nothing was changed."

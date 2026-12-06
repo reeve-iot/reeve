@@ -115,7 +115,7 @@ public sealed class LiveRunsUsingBlocksTests
         var plain = await SeedAsync(db, userId, "Plain", Holding("other.plugin.block"));
         var retirements = Create(RegistryOwning(Plugin, Block), TestPluginRuntimeRecords.Create(),
             new ScriptedLiveRuns([]) { Gate = new TaskCompletionSource() });
-        retirements.Begin(Plugin);
+        _ = retirements.Begin(Plugin);
         var gate = new RetiringBlocksStartGate(ScopesOver(db), retirements);
 
         (await gate.RetiringPluginReachedAsync(parent.VersionId, CancellationToken.None)).Should().Be(Plugin);

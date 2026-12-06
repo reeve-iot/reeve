@@ -147,7 +147,7 @@ public sealed class SeededWorkflowsStructureTests
         await using var ctx = NewInMemoryContext();
         var builder = new DemoContentBuilder(ctx, ctx.WorkflowStore(), WorkflowContextForTests.TransactionFor(ctx), new FixedClock(), draftPublisher: null!, new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(DemoBlocks(), null), NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), NSubstitute.Substitute.For<Reeve.Application.Automations.IAutomationService>(), NullLogger<DemoContentBuilder>.Instance, NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All);
         await builder.SeedWorkflowLibraryForStructureTestAsync(TestTarget(), CancellationToken.None, inventory);
-        var drafts = await ctx.WorkflowStore().Workflows.Include(w => w.DraftVersion).ToDictionaryAsync(w => w.Id, w => w.DraftVersion!.InputParametersJson);
+        var drafts = await ctx.WorkflowStore().Workflows.Include(w => w.DraftVersion).ToDictionaryAsync(w => w.Id, w => w.DraftVersion!.InputParametersJson!);
         var automations = await ctx.Automations.ToListAsync();
 
         var refusals = new List<string>();

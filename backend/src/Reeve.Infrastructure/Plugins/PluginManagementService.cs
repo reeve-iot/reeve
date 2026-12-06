@@ -1648,7 +1648,8 @@ public sealed class PluginManagementService(
         RequireSecretReferencesPolicy.ValidateSubmittedValues(submitted,
             SecretBearingFields.Of(schema, flowSensitiveFields).Names, RequiresReferences, secretProviderRegistry,
             prior, priorReadable);
-        var changedBindings = SecretReferenceMerge.HasBindingChanges(prior, incoming);
+        var changedBindings = SecretReferenceMerge.HasBindingChanges(
+            SecretReferenceMerge.WithNullableValues(prior), SecretReferenceMerge.WithNullableValues(incoming));
         if (changedBindings)
             await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.SecretsBind, ct);
 

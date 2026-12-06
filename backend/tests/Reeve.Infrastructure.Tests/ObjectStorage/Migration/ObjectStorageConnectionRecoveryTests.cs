@@ -50,7 +50,7 @@ public sealed class ObjectStorageConnectionRecoveryTests
 
         await gate.RecoverSuspectConnectionAsync(context, failure);
 
-        recovery.Received(1).UnlockAdvisoryLocksAsync(context);
+        await recovery.Received(1).UnlockAdvisoryLocksAsync(context);
         recovery.Received(1).ClearPool(context);
     }
 

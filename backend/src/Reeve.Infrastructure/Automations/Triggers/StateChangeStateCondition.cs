@@ -52,7 +52,9 @@ public sealed class StateChangeStateCondition(IServiceScopeFactory scopeFactory)
                     @operator, helperValue, StateChangeValue.Of(target, StateChangeValueForm.HelperJson));
         }
 
-        Guid.TryParse(config.GetValueOrDefault("deviceId"), out var deviceId);
+        if (!Guid.TryParse(config.GetValueOrDefault("deviceId"), out var deviceId))
+            return null;
+
         var capabilityKey = config.GetValueOrDefault("canonicalCapabilityKey");
 
         var read = await CanonicalCapabilityValueReader

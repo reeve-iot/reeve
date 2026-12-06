@@ -273,6 +273,10 @@ Upgrading from 1.2.0:
 - `OAuthRefreshContext` and `OAuthClientTokenSet` print `***` for `ClientSecret`, `AccessToken` and a set
   `RefreshToken` in `ToString()`.
 
+### Changed
+
+- `PluginPermissionDeniedException` exposes the optional `detail` it was constructed with as `Detail`.
+
 ### Removed
 
 - The `reeve_plugin_alc_unloading` and `reeve_plugin_alc_retained_total` instruments of the

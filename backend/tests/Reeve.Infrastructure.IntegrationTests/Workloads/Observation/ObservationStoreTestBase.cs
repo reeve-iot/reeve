@@ -28,6 +28,7 @@ public abstract class ObservationStoreTestBase : IAsyncLifetime
 
     public async ValueTask DisposeAsync()
     {
+        GC.SuppressFinalize(this);
         await Db.KeyDeleteAsync(ObservationKeys.All(Instance));
         await Db.SetRemoveAsync(ObservationKeys.Instances, Instance.ToString("N"));
         await EmptyOwnDatabaseAsync();

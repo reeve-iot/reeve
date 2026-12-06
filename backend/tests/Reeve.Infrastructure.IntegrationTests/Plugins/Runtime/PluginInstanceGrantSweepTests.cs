@@ -222,7 +222,7 @@ public sealed class PluginInstanceGrantSweepTests : PluginInstanceManagerExitTes
 
     private sealed class ResolverFailureScopeFactory(IServiceScopeFactory inner, Func<bool> fail) : IServiceScopeFactory
     {
-        public IServiceScope CreateScope() => new ResolverFailureScope(inner.CreateScope(), this, fail());
+        public IServiceScope CreateScope() => new ResolverFailureScope(inner.CreateScope(), fail());
 
         private static bool InsideResolver() =>
             new System.Diagnostics.StackTrace().GetFrames().Any(frame =>
@@ -237,14 +237,14 @@ public sealed class PluginInstanceGrantSweepTests : PluginInstanceManagerExitTes
             return scope.ServiceProvider.GetService(serviceType);
         }
 
-        private sealed class ResolverFailureScope(IServiceScope innerScope, ResolverFailureScopeFactory owner, bool shouldFail)
+        private sealed class ResolverFailureScope(IServiceScope innerScope, bool shouldFail)
             : IServiceScope
         {
-            public IServiceProvider ServiceProvider { get; } = new ResolverFailureProvider(innerScope, owner, shouldFail);
+            public IServiceProvider ServiceProvider { get; } = new ResolverFailureProvider(innerScope, shouldFail);
             public void Dispose() => innerScope.Dispose();
         }
 
-        private sealed class ResolverFailureProvider(IServiceScope innerScope, ResolverFailureScopeFactory owner, bool shouldFail)
+        private sealed class ResolverFailureProvider(IServiceScope innerScope, bool shouldFail)
             : IServiceProvider
         {
             public object? GetService(Type serviceType) => ResolverFailureScopeFactory.GetService(innerScope, serviceType, shouldFail);

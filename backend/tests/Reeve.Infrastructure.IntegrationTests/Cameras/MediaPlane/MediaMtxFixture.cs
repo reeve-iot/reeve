@@ -24,7 +24,7 @@ public sealed class MediaMtxFixture : IAsyncLifetime
         "    runOnInitRestart: yes\n";
 
     private readonly IContainer container = new ContainerBuilder(Image)
-        .WithResourceMapping(Encoding.UTF8.GetBytes(Config), "/mediamtx.yml")
+        .WithResourceMapping(Encoding.UTF8.GetBytes(Config), FilePath.Of("/mediamtx.yml"))
         .WithPortBinding(WebRtcHttpPort, assignRandomHostPort: true)
         .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged(@"\[WebRTC\] started with listeners"))
         .Build();

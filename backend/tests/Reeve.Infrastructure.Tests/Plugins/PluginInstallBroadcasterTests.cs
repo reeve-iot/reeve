@@ -891,7 +891,7 @@ public sealed class PluginInstallBroadcasterTests
             .Returns(async _ =>
             {
                 installMarker ??= await gate.EnterAsync("orphan-driver", CancellationToken.None);
-                return Substitute.For<IClusterMutex>();
+                return (IClusterMutex?)Substitute.For<IClusterMutex>();
             });
         var wasm = LoadedWasm("orphan-driver", root.TypeDirectory);
         var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();

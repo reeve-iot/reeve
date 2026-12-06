@@ -244,7 +244,7 @@ public sealed class StoredSecretsApiTests : IDisposable
         var mismatchInstance = WorkloadInstance.Create(mismatchWorkloadId, groupId, "test.module", mismatchWorkloadKey, DateTimeOffset.UtcNow);
         var manifest = new WorkloadManifest
         {
-            Id = "worker", DisplayName = "Worker", Image = default, Kind = default, Health = default,
+            Id = "worker", DisplayName = "Worker", Image = default!, Kind = default!, Health = default!,
             Parameters = [new WorkloadParameter { Name = "password", Type = WorkloadParameterType.Password }],
         };
         instance.TransitionTo(WorkloadInstanceState.Deploying, WorkloadStateReason.Provisioning, null, DateTimeOffset.UtcNow);
@@ -470,7 +470,7 @@ public sealed class StoredSecretsApiTests : IDisposable
         var instance = WorkloadInstance.Create(workloadId, groupId, "test.module", "worker", DateTimeOffset.UtcNow);
         var manifest = new WorkloadManifest
         {
-            Id = "worker", DisplayName = "Worker", Image = default, Kind = default, Health = default,
+            Id = "worker", DisplayName = "Worker", Image = default!, Kind = default!, Health = default!,
             Parameters =
             [
                 new WorkloadParameter { Name = "password", Type = WorkloadParameterType.Password },
@@ -578,7 +578,7 @@ public sealed class StoredSecretsApiTests : IDisposable
         var instance = WorkloadInstance.Create(workloadId, pluginInstanceId, "test.module", "worker", DateTimeOffset.UtcNow);
         var manifest = new WorkloadManifest
         {
-            Id = "worker", DisplayName = "Worker", Image = default, Kind = default, Health = default,
+            Id = "worker", DisplayName = "Worker", Image = default!, Kind = default!, Health = default!,
             Parameters = [new WorkloadParameter { Name = "password", Type = WorkloadParameterType.Password }],
         };
         var rows = Substitute.For<IWorkloadInstanceRepository>();

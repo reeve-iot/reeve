@@ -89,8 +89,8 @@ public sealed class RepositoryCredentialScopeRefusalTests
             : new ResourceIndexMaterializationService(db, hostPolicy, new FixedClock(),
                 Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(), NullLogger<ResourceIndexMaterializationService>.Instance, Reeve.Infrastructure.Tests.ObjectStorage.TestObjectStorageHelpers.CreateProvider(new Reeve.Infrastructure.Tests.ObjectStorage.InMemoryObjectStorageBackend()));
         return new ResourceIndexService(db!, hostPolicy, syncService: null!, materialization, Substitute.For<IAuditWriter>(),
-            GuardRejectingEveryHost(), new NullRecorder(), new FixedClock(), indexesConfig: new IndexesConfigFromRows(db),
-            managedRows: new ManagedIndexRows(db!, new IndexesConfigFromRows(db), materialization, new FixedClock()));
+            GuardRejectingEveryHost(), new NullRecorder(), new FixedClock(), indexesConfig: new IndexesConfigFromRows(db!),
+            managedRows: new ManagedIndexRows(db!, new IndexesConfigFromRows(db!), materialization, new FixedClock()));
     }
 
     [Theory]

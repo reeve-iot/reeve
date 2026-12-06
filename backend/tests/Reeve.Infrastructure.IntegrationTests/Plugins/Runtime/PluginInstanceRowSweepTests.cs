@@ -24,12 +24,11 @@ public sealed class PluginInstanceRowSweepTests : PluginInstanceManagerExitTestB
     private RowStore store = null!;
     private readonly List<CountingPlugin> created = [];
     private volatile bool failStarts;
-    private volatile TaskCompletionSource? startGate;
     private volatile TaskCompletionSource? stopGate;
 
     private PluginInstanceManager Manager(bool bootFinished = true)
     {
-        var manager = NewManager(new CountingFactory(() => failStarts, created, () => startGate, () => stopGate));
+        var manager = NewManager(new CountingFactory(() => failStarts, created, () => null, () => stopGate));
         if (bootFinished)
         {
             _records.MarkBootFinished();

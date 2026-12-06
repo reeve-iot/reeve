@@ -190,7 +190,7 @@ public sealed class PropertyTargetsTests
 
     public static TheoryData<CanonicalCapabilityStateValue?> NoValues() => new()
     {
-        null,
+        null!,
         new CanonicalCapabilityStateValue(CapabilityKind.Toggle),
         new CanonicalCapabilityStateValue(CapabilityKind.Enum),
         new CanonicalCapabilityStateValue(CapabilityKind.TokenSet),

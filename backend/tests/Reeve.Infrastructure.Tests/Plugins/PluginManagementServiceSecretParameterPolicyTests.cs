@@ -379,7 +379,7 @@ public sealed class PluginManagementServiceSecretParameterPolicyTests
             Reeve.Infrastructure.Workloads.Extension.ReeveManifestExtensionValidator.Registered, out var errors);
         errors.Should().BeEmpty();
         source.GetForGroupAsync(TypeId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<WorkloadDeploymentContext?>(new() { GroupId = TypeId, Deployment = deployment }));
+            .Returns(Task.FromResult<WorkloadDeploymentContext?>(new() { GroupId = TypeId, Deployment = deployment! }));
         var provider = Substitute.For<ISecretProvider>();
         provider.Id.Returns("home-vault");
         provider.AllowedPrefixes.Returns(["app/adapter"]);

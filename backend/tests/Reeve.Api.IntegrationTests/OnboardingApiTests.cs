@@ -211,7 +211,7 @@ public sealed class OnboardingApiTests : IDisposable
             "/api/users/me/onboarding/complete",
             new CompleteOnboardingRequest("Demo Home", "Europe/Warsaw", "en-US", "EUR", FirstRoomName: null, ChoseDemo: true));
         completed.EnsureSuccessStatusCode();
-        var onboardingRunId = (await completed.Content.ReadFromJsonAsync<CompleteOnboardingResponse>())!.DemoSeed!.RunId;
+        var onboardingRunId = (await completed.Content.ReadFromJsonAsync<CompleteOnboardingResponse>())!.DemoSeed!.RunId!;
 
         TestAuthHandler.UserId = otherAdmin;
         var afterOnboarding = await client.GetFromJsonAsync<DemoContentSeedStatusResponse>("/api/home/demo-content/latest");
@@ -220,7 +220,7 @@ public sealed class OnboardingApiTests : IDisposable
         factory.Clock.UtcNow = factory.Clock.UtcNow.AddMinutes(1);
         var reseed = await client.PostAsync("/api/home/demo-content", null);
         reseed.EnsureSuccessStatusCode();
-        var reseedRunId = (await reseed.Content.ReadFromJsonAsync<DemoContentSeedStatusResponse>())!.RunId;
+        var reseedRunId = (await reseed.Content.ReadFromJsonAsync<DemoContentSeedStatusResponse>())!.RunId!;
 
         TestAuthHandler.UserId = owner;
         var afterReseed = await client.GetFromJsonAsync<DemoContentSeedStatusResponse>("/api/home/demo-content/latest");
@@ -239,7 +239,7 @@ public sealed class OnboardingApiTests : IDisposable
             "/api/users/me/onboarding/complete",
             new CompleteOnboardingRequest("Demo Home", "Europe/Warsaw", "en-US", "EUR", FirstRoomName: null, ChoseDemo: true));
         completed.EnsureSuccessStatusCode();
-        var runId = (await completed.Content.ReadFromJsonAsync<CompleteOnboardingResponse>())!.DemoSeed!.RunId;
+        var runId = (await completed.Content.ReadFromJsonAsync<CompleteOnboardingResponse>())!.DemoSeed!.RunId!;
         var fresh = await client.GetFromJsonAsync<DemoContentSeedStatusResponse>("/api/home/demo-content/latest");
         fresh!.RunId.Should().Be(runId);
 

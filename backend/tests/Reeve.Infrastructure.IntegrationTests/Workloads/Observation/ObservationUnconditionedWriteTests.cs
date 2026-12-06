@@ -195,7 +195,7 @@ public sealed class ObservationUnconditionedWriteTests(RedisContainerFixture red
         await Store.OpenAsync(Instance, B, null, "opt", force: false);
 
         var first = await Store.AppendOnceAsync(snapshot, Instance, A, [Data(1)], assignedQ: 1, open.Nonce!);
-        var next = await Store.AppendAsync(Instance, A, [Data(2)], assignedQ: 2, shareBytes: 8 * MiB, nonce: open.Nonce);
+        var next = await Store.AppendAsync(Instance, A, [Data(2)], assignedQ: 2, shareBytes: 8 * MiB, nonce: open.Nonce!);
 
         first.Pending.Should().BeFalse();
         next.Pending.Should().BeTrue();
@@ -227,7 +227,7 @@ public sealed class ObservationUnconditionedWriteTests(RedisContainerFixture red
         var stale = await Store.ReadSnapshotAsync(Instance);
         var successor = await Store.OpenAsync(Instance, B, null, "opt", force: true);
 
-        await Store.AppendOnceAsync(stale, Instance, A, [Data(2), Data(3)], assignedQ: 3, open.Nonce);
+        await Store.AppendOnceAsync(stale, Instance, A, [Data(2), Data(3)], assignedQ: 3, open.Nonce!);
 
         successor.OpenId.Should().Be(new StreamId(future.Milliseconds + 1, 0));
         (await EntriesAsync()).Where(e => StreamId.Parse((string)e.Id!) > successor.OpenId).Should().BeEmpty();
@@ -245,7 +245,7 @@ public sealed class ObservationUnconditionedWriteTests(RedisContainerFixture red
         snapshotA.NowMs.Should().BeGreaterThan(snapshotB.NowMs);
 
         var (committed, successor) = await Store.OpenOnceAsync(snapshotB, Instance, B, null, "opt", force: true, nonce: "b");
-        await Store.AppendOnceAsync(snapshotA, Instance, A, [Data(2), Data(3)], assignedQ: 3, open.Nonce);
+        await Store.AppendOnceAsync(snapshotA, Instance, A, [Data(2), Data(3)], assignedQ: 3, open.Nonce!);
 
         committed.Should().BeTrue();
         (await EntriesAsync()).Where(e => StreamId.Parse((string)e.Id!) > successor.OpenId).Should().BeEmpty();
@@ -266,7 +266,7 @@ public sealed class ObservationUnconditionedWriteTests(RedisContainerFixture red
         var curBefore = await CurAsync();
         var streamBefore = (await EntriesAsync()).Select(e => e.Id.ToString()).ToArray();
 
-        var result = await Store.AppendOnceAsync(late, Instance, A, [Data(2), Data(3)], assignedQ: 3, open.Nonce);
+        var result = await Store.AppendOnceAsync(late, Instance, A, [Data(2), Data(3)], assignedQ: 3, open.Nonce!);
 
         result.Status.Should().NotBe(ObservationWriteStatus.Ok);
         (await CurAsync()).Should().Equal(curBefore);

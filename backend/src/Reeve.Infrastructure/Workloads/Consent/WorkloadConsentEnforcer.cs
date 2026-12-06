@@ -114,7 +114,7 @@ public sealed class WorkloadConsentEnforcer(
                 Version = source.Version,
                 Parameters = parameters,
                 AttachmentPins = pins,
-                RequirementsFingerprint = read.Read.Fingerprint,
+                RequirementsFingerprint = facts.Fingerprint,
                 SuppressReconcileNudge = suppressReconcileNudge || !found.IsEnabled,
             },
             cancellationToken).ConfigureAwait(false);

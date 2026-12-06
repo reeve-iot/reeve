@@ -29,7 +29,7 @@ public sealed class FederatedSecondFactorSessionTests
         sessionStore.CreateSessionAsync(default, default!, default, default, default, default).ReturnsForAnyArgs("session-id");
     }
 
-    public static TheoryData<FederatedSessionLink?> Links => [Link, null];
+    public static TheoryData<FederatedSessionLink?> Links => [Link, null!];
 
     [Theory]
     [MemberData(nameof(Links))]

@@ -38,7 +38,7 @@ public sealed class WorkloadCommandResponseSinkAwaiterTests
         await sink.OnCommandResponseAsync(InstanceA, response);
 
         waiter.Completion.IsCompletedSuccessfully.Should().BeTrue();
-        waiter.Completion.Result.Should().BeSameAs(response);
+        (await waiter.Completion).Should().BeSameAs(response);
     }
 
     [Fact]

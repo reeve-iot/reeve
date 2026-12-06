@@ -265,7 +265,6 @@ public sealed class PluginRepositoryServiceDeleteRepositoryTests : IDisposable
             authz,
             audit,
             Substitute.For<IPluginInstanceManager>(),
-            Reeve.Infrastructure.Tests.IntegrationSettingsStoreTestFactory.Create(db, new EphemeralDataProtectionProvider(), NullLogger<IntegrationSettingsStore>.Instance),
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigReader>(),
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriter>(),
             Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(),

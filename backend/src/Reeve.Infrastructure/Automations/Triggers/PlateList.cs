@@ -53,12 +53,6 @@ public static partial class PlateList
         return plates;
     }
 
-    public static PlateMatchMode ParseMode(string? configured)
-    {
-        TryParseMode(configured, out var mode);
-        return mode;
-    }
-
     public static bool TryParseMode(string? configured, out PlateMatchMode mode)
     {
         switch (configured?.Trim().ToLowerInvariant())

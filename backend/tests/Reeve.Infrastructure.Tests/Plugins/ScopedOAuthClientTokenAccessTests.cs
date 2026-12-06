@@ -19,7 +19,7 @@ public sealed class ScopedOAuthClientTokenAccessTests
     {
         public Task SaveAsync(Guid pluginInstanceId, OAuthClientTokenSet tokens, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task DeleteAsync(Guid pluginInstanceId, CancellationToken cancellationToken) => Task.CompletedTask;
-        public async IAsyncEnumerable<(Guid PluginInstanceId, OAuthClientTokenSet Tokens)> ListAsync(CancellationToken cancellationToken)
+        public async IAsyncEnumerable<(Guid PluginInstanceId, OAuthClientTokenSet Tokens)> ListAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
         {
             await Task.CompletedTask;
             yield break;

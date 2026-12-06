@@ -14,11 +14,6 @@ public static partial class BlueprintPlaceholderResolver
         IReadOnlyList<BlueprintInputDefinition> inputDefinitions)
     {
         using var doc = JsonDocument.Parse(workflowJson);
-        var writer = new System.IO.StringWriter();
-        var jsonWriter = new Utf8JsonWriter(System.Text.Encoding.UTF8.GetPreamble().Length == 0
-            ? System.IO.Stream.Null
-            : System.IO.Stream.Null);
-
         using var ms = new System.IO.MemoryStream();
         using var utf8Writer = new Utf8JsonWriter(ms, new JsonWriterOptions { Indented = false });
         WriteElement(utf8Writer, doc.RootElement, bindings, inputDefinitions);

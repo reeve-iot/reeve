@@ -68,7 +68,7 @@ public sealed class OAuthStepHandlerTests
 
         var serializedState = database!.ReceivedCalls()
             .Where(call => call.GetMethodInfo().Name == nameof(IDatabase.StringSetAsync))
-            .Select(call => call.GetArguments()[1].ToString())
+            .Select(call => call.GetArguments()[1]?.ToString())
             .First(value => value?.Contains("flowId", StringComparison.Ordinal) == true);
         serializedState.Should().Contain("resolved-client-secret-value");
     }
@@ -91,7 +91,7 @@ public sealed class OAuthStepHandlerTests
             .Where(call => call.GetMethodInfo().Name == nameof(IDatabase.StringSetAsync))
             .Select(call => call.GetArguments()[1])
             .First()!;
-        database.StringGetDeleteAsync(Arg.Any<RedisKey>(), Arg.Any<CommandFlags>()).Returns(stored);
+        database!.StringGetDeleteAsync(Arg.Any<RedisKey>(), Arg.Any<CommandFlags>()).Returns(stored);
 
         var record = await handler.ConsumeStateAsync("state", CancellationToken.None);
 

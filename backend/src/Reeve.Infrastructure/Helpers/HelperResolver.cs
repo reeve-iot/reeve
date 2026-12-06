@@ -196,7 +196,7 @@ public sealed class HelperResolver : IHelperResolver
                           select new { Helper = h, DeviceName = d == null ? null : d.FriendlyName })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        var byKey = rows.ToLookup(row => (row.DeviceName, row.Helper.Name));
+        var byKey = rows.ToLookup(row => ((string?)row.DeviceName, row.Helper.Name));
         foreach (var path in paths)
         {
             var key = path.Segments.Count switch

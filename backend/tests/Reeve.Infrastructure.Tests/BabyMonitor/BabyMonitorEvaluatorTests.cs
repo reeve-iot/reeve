@@ -48,7 +48,7 @@ public sealed class BabyMonitorEvaluatorTests
         var services = new ServiceCollection(); services.AddScoped(_ => access); await using var provider = services.BuildServiceProvider();
         var sender = Substitute.For<Reeve.Application.BabyMonitor.IBabyMonitorMessageSender>();
         var deliveryExpiredAtSend = true;
-        sender.SendAsync(user, Arg.Any<BabyMonitorMessage>(), Arg.Do<CancellationToken>(token => deliveryExpiredAtSend = token.IsCancellationRequested));
+        _ = sender.SendAsync(user, Arg.Any<BabyMonitorMessage>(), Arg.Do<CancellationToken>(token => deliveryExpiredAtSend = token.IsCancellationRequested));
         var time = new FakeTimeProvider(Now);
         var dispatcher = new BabyMonitorDispatcher(provider.GetRequiredService<IServiceScopeFactory>(), sender, Substitute.For<IBabyMonitorSessionStore>(), time, NullLogger<BabyMonitorDispatcher>.Instance);
         var sessions = new BabyMonitorSessionList([new(Guid.NewGuid(), user, "device")], []);
@@ -391,7 +391,7 @@ public sealed class BabyMonitorEvaluatorTests
         await f.Evaluator().EvaluateProfileAsync(f.Profile, f.Sessions, new(null, null), f.Readings, Now, CancellationToken.None, NoVerdicts);
         await f.Dispatch.Received(1).DispatchAsync(f.Profile, f.Sessions, Arg.Is<IReadOnlyList<BabyMonitorOutgoing>>(o => o.Any(m => m.Message.Kind == BabyMonitorMessageKinds.Test)), Arg.Any<CancellationToken>());
         await f.Evaluator().EvaluateProfileAsync(f.Profile, f.Sessions, new(null, null), f.Readings, Now, CancellationToken.None, NoVerdicts);
-        f.Stream.Received(2).ReadAfterAsync(f.Profile.Id, Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+        await f.Stream.Received(2).ReadAfterAsync(f.Profile.Id, Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

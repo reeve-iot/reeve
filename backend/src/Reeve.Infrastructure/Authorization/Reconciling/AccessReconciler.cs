@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
 using Reeve.Cluster;
 using Reeve.Domain.Authorization;
@@ -9,8 +8,7 @@ namespace Reeve.Infrastructure.Authorization.Reconciling;
 public sealed class AccessReconciler(
     ReconcileDbContextFactory contexts,
     IAdminPermissionRecheckNotifier recheck,
-    DeviceAccessChangeSource changes,
-    ILogger<AccessReconciler> logger) : IReconciler
+    DeviceAccessChangeSource changes) : IReconciler
 {
     public const string Type = "access";
 
