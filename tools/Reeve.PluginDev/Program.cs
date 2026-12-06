@@ -10,17 +10,18 @@ public static class Program
 {
     public static async Task<int> Main(string[] args)
     {
-        var loggerFactory = LoggerFactory.Create(b => b.AddSimpleConsole(o =>
-        {
-            o.SingleLine = true;
-            o.TimestampFormat = "HH:mm:ss ";
-        }));
+        using var loggerFactory = LoggerFactory.Create(b => b.AddProvider(new StandardErrorLoggerProvider()));
         var log = loggerFactory.CreateLogger("reeve-plugindev");
 
         if (args.Length == 0)
         {
-            PrintUsage();
+            PrintUsage(Console.Out);
             return 2;
+        }
+
+        if (args[0] is not ("declare" or "pack") && args[1..] is ["--help"] or ["-h"] or ["help"])
+        {
+            return PrintUsage(Console.Out);
         }
 
         try
@@ -34,20 +35,30 @@ public static class Program
                 "pack" => await PackCommand.RunAsync(args[1..], log),
                 "declare" => await DeclareCommand.RunAsync(args[1..], log),
                 "observe" => await ObserveCommand.RunAsync(args[1..], log),
-                "--help" or "-h" or "help" => PrintUsage(),
+                "--help" or "-h" or "help" => PrintUsage(Console.Out),
                 _ => UnknownCommand(args[0]),
             };
         }
+        catch (MissingArgumentException ex)
+        {
+            Console.Error.WriteLine(ex.Message);
+            Console.Error.WriteLine(UsageText);
+            return 1;
+        }
         catch (Exception ex)
         {
-            log.LogError(ex, "reeve-plugindev failed: {Message}", ex.Message);
+            Console.Error.WriteLine($"reeve-plugindev failed: {ex}");
             return 1;
         }
     }
 
-    private static int PrintUsage()
+    private static int PrintUsage(TextWriter writer)
     {
-        Console.WriteLine(@"reeve-plugindev — plugin author workflow helper.
+        writer.WriteLine(UsageText);
+        return 0;
+    }
+
+    private const string UsageText = @"reeve-plugindev — plugin author workflow helper.
 
 Usage:
   reeve-plugindev watch    --project <path> --backend <url> --instance <id> [--debounce-ms 250]
@@ -86,9 +97,7 @@ Usage:
                                that never moved, or a Redis that is not the replay's to write into and wipe
                                (--allow-shared-redis overrides that last one). It compares a replica with the
                                owner; it cannot tell whether the owner itself is whole.
-");
-        return 0;
-    }
+";
 
     private static int UnknownCommand(string command)
     {

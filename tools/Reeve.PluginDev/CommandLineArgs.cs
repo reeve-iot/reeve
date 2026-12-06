@@ -32,8 +32,10 @@ internal static class CommandLineArgs
     {
         if (!args.TryGetValue(key, out var value) || string.IsNullOrEmpty(value))
         {
-            throw new ArgumentException($"Missing required --{key} argument.");
+            throw new MissingArgumentException(key);
         }
         return value;
     }
 }
+
+internal sealed class MissingArgumentException(string argument) : ArgumentException($"Missing required --{argument} argument.");

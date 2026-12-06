@@ -263,12 +263,18 @@ inside `pack`. Plugins without a sidecar skip step 1 and pass `--manifest reeve-
 `tools/sign-plugin.sh <plugin.dll> <private-key.pem>` in the repository prints the base64 Ed25519 signature of a
 DLL's lowercase-hex SHA-256, which is the value of a flat manifest's `signature`. `pack` does the same for every build.
 
+## Output streams
+
+Every failure, warning and log line is written synchronously to standard error before the process exits; a command's
+results stay on standard output: the JSON of `validate`, the rendered artifacts of `deploy render`, and the usage that
+`--help` prints. `--help` (also `-h` or `help`) after any command prints the usage and exits 0.
+
 ## Exit codes
 
 | Code | Meaning |
 | --- | --- |
 | 0 | Success |
-| 1 | Unexpected error (logged with stack trace), including a missing required flag; a `pack` or `declare` refusal; or `deploy validate` found the manifest invalid |
+| 1 | Unexpected error (written with its stack trace), a missing required flag (one line and the usage, no stack trace), a `pack` or `declare` refusal, or `deploy validate` found the manifest invalid |
 | 2 | No subcommand or an unknown one, a project, manifest or DLL path that does not exist (a `declare` manifest included), a missing `deploy` argument, or an `observe replay` run that could not certify anything |
 | 3 | Pre-flight validation rejected the candidate (`validate`), or an `observe replay` verdict of failure |
 
