@@ -354,7 +354,7 @@ public sealed class TestResetApiTests
     }
 
     private static Task WaitUntilRunningAsync(IPluginInstanceManager plugins, Guid instanceId) =>
-        Waits.UntilAsync(() => plugins.IsInstanceRunning(instanceId), "convergence starts the created instance");
+        Waits.UntilAsync(() => plugins.GetInputPlugin(instanceId) is not null, "the created instance is dispatchable as an input plugin");
 
     private static async Task TriggerResyncAsync(HttpClient client, Guid instanceId)
     {

@@ -52,8 +52,12 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     private readonly string databaseName = $"reeve_tests_{Guid.NewGuid():N}";
     private bool schemaReady;
 
-    private const string BootStateSeedSql =
-        """INSERT INTO bootstrap.boot_state ("Singleton") VALUES (true) ON CONFLICT DO NOTHING;""";
+    private static readonly IReadOnlyList<(string Schema, string Table)> MigrationSeededTables =
+    [
+        ("bootstrap", "boot_state"),
+    ];
+
+    private readonly Dictionary<(string Schema, string Table), string> migrationSeededRows = [];
 
     private string? truncateStatement;
     private readonly string postgresContainerName = $"reeve-it-postgres-{Guid.NewGuid():N}";
@@ -696,7 +700,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
                 if (!firstTime)
                 {
-                    await SeedBootStateRowAsync();
+                    await RestoreMigrationSeededRowsAsync();
                 }
 
                 var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
@@ -711,6 +715,11 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                     .GetRequiredService<Reeve.Workloads.Abstractions.IWorkloadOrchestratorSettingsChanges>().ChangedAsync();
                 ((Reeve.Infrastructure.BabyMonitor.BabyMonitorCameraIndex)scope.ServiceProvider
                     .GetRequiredService<Reeve.Infrastructure.BabyMonitor.IBabyMonitorCameraIndex>()).Invalidate();
+
+                if (firstTime)
+                {
+                    await CaptureMigrationSeededRowsAsync();
+                }
             });
 
             if (devicesMayBeStale)
@@ -803,12 +812,37 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         await create.ExecuteNonQueryAsync();
     }
 
-    private async Task SeedBootStateRowAsync()
+    private async Task CaptureMigrationSeededRowsAsync()
     {
         await using var connection = new NpgsqlConnection(PostgresConnectionString);
         await connection.OpenAsync();
-        await using var seed = new NpgsqlCommand(BootStateSeedSql, connection);
-        await seed.ExecuteNonQueryAsync();
+
+        foreach (var (schemaName, table) in MigrationSeededTables)
+        {
+            await using var read = new NpgsqlCommand(
+                $"""SELECT COALESCE(json_agg(seeded), '[]'::json)::text FROM "{schemaName}"."{table}" seeded;""",
+                connection);
+            migrationSeededRows[(schemaName, table)] = (string)(await read.ExecuteScalarAsync())!;
+        }
+    }
+
+    private async Task RestoreMigrationSeededRowsAsync()
+    {
+        await using var connection = new NpgsqlConnection(PostgresConnectionString);
+        await connection.OpenAsync();
+
+        foreach (var (schemaName, table) in MigrationSeededTables)
+        {
+            await using var restore = new NpgsqlCommand(
+                $"""
+                 INSERT INTO "{schemaName}"."{table}"
+                 SELECT * FROM json_populate_recordset(NULL::"{schemaName}"."{table}", CAST(@rows AS json))
+                 ON CONFLICT DO NOTHING;
+                 """,
+                connection);
+            restore.Parameters.AddWithValue("rows", migrationSeededRows[(schemaName, table)]);
+            await restore.ExecuteNonQueryAsync();
+        }
     }
 
     private async Task TruncateAllApplicationTablesAsync()
