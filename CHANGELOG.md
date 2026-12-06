@@ -6,8 +6,20 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+Upgrading:
+
+- The frontend container runs as the unprivileged `nginx` user (uid 101) and listens on port 8080 instead of 80. The
+  chart and `deploy/docker-compose.yml` follow; the chart's frontend Service port is unchanged. Move anything that
+  reaches the container's port 80 directly to 8080: a Compose override that publishes or probes it, a proxy that
+  targets the container rather than the published port, a NetworkPolicy of your own that admits port 80 into the
+  frontend pods, and a mounted `default.conf` or `default.conf.template` that listens on 80. A file you mount into the
+  container (a template, `assetlinks.json`) must be readable by uid 101, not only by its owner. The chart needs a
+  frontend image of this release or later; an older image behind it is unreachable.
+
 ### Changed
 
+- The frontend image no longer runs as root. nginx keeps its PID file in `/tmp`, so the chart drops the `/var/run`
+  volume of the frontend pod, and redirects carry a relative `Location`.
 - The Python plugin toolchain image (`sdk/python/tools/Dockerfile.extism-py`) runs as uid 65532 and installs pytest
   from hash-pinned wheels. Run it with `--user "$(id -u):$(id -g)"` so it can write into a mounted directory.
 

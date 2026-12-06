@@ -116,7 +116,7 @@ internal sealed partial class PooledAlertSubscriber(
                 return;
             }
 
-            pump = Task.Run(() => PumpAsync(stopping.Token));
+            pump = Task.Run(() => PumpAsync(stopping.Token), CancellationToken.None);
         }
     }
 
@@ -241,7 +241,7 @@ internal sealed partial class PooledAlertSubscriber(
             {
                 LogRetireFailed(logger, owner.PluginTypeId, subscriberType, exception.GetType().Name);
             }
-        });
+        }, CancellationToken.None);
         lock (gate)
         {
             retiredScopes.RemoveAll(task => task.IsCompleted);

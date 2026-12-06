@@ -75,7 +75,7 @@ internal sealed class CameraWebRtcRelay(
             fromCamera.Writer.TryComplete();
             await SwallowAsync(() => renewing, "renewal").ConfigureAwait(false);
             await SwallowAsync(
-                    () => session.DisposeAsync().AsTask().WaitAsync(SessionCloseDeadline), "session close")
+                    () => session.DisposeAsync().AsTask().WaitAsync(SessionCloseDeadline, CancellationToken.None), "session close")
                 .ConfigureAwait(false);
             await SwallowAsync(slot.ReleaseAsync, "slot release").ConfigureAwait(false);
         }

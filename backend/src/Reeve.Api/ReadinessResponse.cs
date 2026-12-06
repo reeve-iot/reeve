@@ -16,7 +16,7 @@ internal static class ReadinessResponse
     {
         context.Items[ExpectedUnreadyItem] = PhaseAlone(report);
         context.Response.ContentType = "text/plain";
-        return context.Response.WriteAsync(report.Status.ToString());
+        return context.Response.WriteAsync(report.Status.ToString(), context.RequestAborted);
     }
 
     internal static void MarkDetails(HttpContext context, HealthReport report) => context.Items[SafeModeOnlyItem] = SafeModeAlone(report);

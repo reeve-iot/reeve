@@ -115,7 +115,7 @@ internal sealed partial class WorkflowBlockFacadeScope : IDisposable, IAsyncDisp
         var token = lifetime.Token;
         return Task.Run(() => runtime.Scopes.OpenAsync(
             owner.ScopeRequest(PluginExtensionGrantScope.DeriveInstanceId(owner.PluginTypeId), facade),
-            token));
+            token), token);
     }
 
     private void Forget(string pluginTypeId, Lazy<Task<PooledScope>> open)

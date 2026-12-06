@@ -1279,7 +1279,10 @@ writable in every deployment shape, and substitutes only two variables:
 Reeve's template and keep its `resolver` line and its `upstream` block with `resolve`. A backend name known only
 from `/etc/hosts` is not resolved by the resolver; give it as an address. The rendered configuration:
 
-- Serves `/healthz` for the health check; the image exposes port 80.
+- Listens on port 8080 and runs without root, as the image's `nginx` user (uid 101) or the chart's
+  `securityContext.runAsUser`, with its PID file in `/tmp`. A template you mount must `listen 8080`, and every file
+  you mount must be readable by that user. Redirects carry a relative `Location`, so the published port never leaks.
+- Serves `/healthz` for the health check.
 - Sends `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, a `Referrer-Policy`, `Permissions-Policy:
   geolocation=(self), microphone=(), camera=()` and the application's Content-Security-Policy on what it serves
   itself. The policy allows connections to the page's own origin and to any `https:` or `wss:` origin. Proxied `/api/` and `/hubs/` responses keep the backend's own
@@ -1340,7 +1343,7 @@ list item.
 | `securityContext.runAsNonRoot` | `true` | Container-level non-root guard. |
 | `securityContext.runAsUser` | `65532` | Container UID. |
 | `securityContext.allowPrivilegeEscalation` | `false` | Forbids privilege escalation. |
-| `securityContext.readOnlyRootFilesystem` | `true` | Read-only root. The chart mounts `emptyDir` volumes at the writable paths: `/tmp` on the backend (also the WASM plugin compile cache, `XDG_CACHE_HOME=/tmp/.cache`, overridable through `backend.extraEnv`); `/tmp`, `/var/cache/nginx` (which also holds the server config the frontend image renders at start) and `/var/run` on the frontend. |
+| `securityContext.readOnlyRootFilesystem` | `true` | Read-only root. The chart mounts `emptyDir` volumes at the writable paths: `/tmp` on the backend (also the WASM plugin compile cache, `XDG_CACHE_HOME=/tmp/.cache`, overridable through `backend.extraEnv`); `/tmp` (the PID file) and `/var/cache/nginx` (which also holds the server config the frontend image renders at start) on the frontend. |
 | `securityContext.seccompProfile.type` | `RuntimeDefault` | Seccomp profile. |
 | `securityContext.capabilities.drop` | `[ALL]` | Drops every Linux capability. |
 | `nodeSelector` | `{}` | Node selector for backend and frontend pods. |

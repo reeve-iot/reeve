@@ -233,7 +233,7 @@ public sealed class EgressSecurityService(
 
         var outputStream = onAuthorized();
         await using var writer = new StreamWriter(outputStream, leaveOpen: true);
-        await writer.WriteLineAsync("Id,Host,Port,Scheme,ResolvedIp,Reason,Subsystem,PluginTypeId,PluginInstanceId,WorkflowExecutionId,ActorUserId,FirstSeenUtc,LastSeenUtc,OccurrenceCount");
+        await writer.WriteLineAsync("Id,Host,Port,Scheme,ResolvedIp,Reason,Subsystem,PluginTypeId,PluginInstanceId,WorkflowExecutionId,ActorUserId,FirstSeenUtc,LastSeenUtc,OccurrenceCount".AsMemory(), cancellationToken);
 
         var rows = await ApplyBlockedFilter(dbContext.BlockedEgressEvents.AsQueryable(), filter)
             .OrderByDescending(e => e.LastSeenUtc)
@@ -247,7 +247,7 @@ public sealed class EgressSecurityService(
                 e.Id.ToString(), e.Host, e.Port?.ToString(), e.Scheme, e.ResolvedIp, e.Reason, e.Subsystem,
                 e.PluginTypeId, e.PluginInstanceId?.ToString(), e.WorkflowExecutionId?.ToString(),
                 e.ActorUserId?.ToString(), e.FirstSeenUtc.ToString("O"), e.LastSeenUtc.ToString("O"),
-                e.OccurrenceCount.ToString()));
+                e.OccurrenceCount.ToString()).AsMemory(), cancellationToken);
         }
         await writer.FlushAsync(cancellationToken);
     }

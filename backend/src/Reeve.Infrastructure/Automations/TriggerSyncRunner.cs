@@ -190,7 +190,7 @@ public sealed class TriggerSyncRunner(
 
     private async Task StopPartitionAsync(bool feedDriven)
     {
-        await _syncLock.WaitAsync();
+        await _syncLock.WaitAsync(CancellationToken.None);
         try
         {
             foreach (var triggerId in _armFailureOwners
@@ -431,7 +431,7 @@ public sealed class TriggerSyncRunner(
                 return;
             });
 
-            startTask = Task.Run(() => plugin.StartAsync(context, startCancellation.Token));
+            startTask = Task.Run(() => plugin.StartAsync(context, startCancellation.Token), CancellationToken.None);
             try
             {
                 await startTask.WaitAsync(TriggerStartTimeout, _timeProvider, cancellationToken);
@@ -446,7 +446,7 @@ public sealed class TriggerSyncRunner(
                     "Starting trigger {TriggerId} ({TriggerTypeId}) exceeded {Timeout} and was abandoned.",
                     trigger.Id, trigger.TriggerTypeId, TriggerStartTimeout);
                 ownedStartCancellation = null;
-                _ = Task.Run(() => ObserveAbandonedStartAsync(trigger.Id, plugin, startTask, attempt, startCancellation));
+                _ = Task.Run(() => ObserveAbandonedStartAsync(trigger.Id, plugin, startTask, attempt, startCancellation), CancellationToken.None);
                 return;
             }
             var grant = (plugin as IGrantScopedPlugin)?.GrantSnapshot;
@@ -488,7 +488,7 @@ public sealed class TriggerSyncRunner(
                 && (!startTask.IsCompleted || startTask.IsCompletedSuccessfully))
             {
                 ownedStartCancellation = null;
-                _ = Task.Run(() => ObserveAbandonedStartAsync(trigger.Id, plugin, startTask, attempt, startCancellation));
+                _ = Task.Run(() => ObserveAbandonedStartAsync(trigger.Id, plugin, startTask, attempt, startCancellation), CancellationToken.None);
                 delegated = true;
                 started = true;
             }

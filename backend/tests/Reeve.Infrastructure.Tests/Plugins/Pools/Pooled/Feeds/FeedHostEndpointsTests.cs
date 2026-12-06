@@ -118,7 +118,7 @@ public sealed class FeedHostEndpointsTests
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.OnState = async (_, _) =>
         {
-            await release.Task.WaitAsync(Guard);
+            await release.Task.WaitAsync(Guard, TestContext.Current.CancellationToken);
             return new FeedDeliveryResponse(true);
         };
         await rig.SubscribeAsync(bound);
@@ -281,7 +281,7 @@ public sealed class FeedHostEndpointsTests
         {
             if (request.SubscriptionId == stuckId)
             {
-                await stuck.Task.WaitAsync(Guard);
+                await stuck.Task.WaitAsync(Guard, TestContext.Current.CancellationToken);
             }
 
             return new FeedDeliveryResponse(true);
@@ -482,7 +482,7 @@ public sealed class FeedHostEndpointsTests
         var stuck = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.OnState = async (_, _) =>
         {
-            await stuck.Task.WaitAsync(Guard);
+            await stuck.Task.WaitAsync(Guard, TestContext.Current.CancellationToken);
             return new FeedDeliveryResponse(true);
         };
         for (var index = 0; index < PooledFeedLimits.MaxSubscriptionsPerInstance; index++)

@@ -50,7 +50,7 @@ public sealed class MdnsDiscoveryProvider : IDiscoveryProvider
         }
         finally
         {
-            budgetCts.Cancel();
+            await budgetCts.CancelAsync().ConfigureAwait(false);
         }
 
         return discovered.Values

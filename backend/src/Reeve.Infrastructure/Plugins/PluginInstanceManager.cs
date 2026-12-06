@@ -224,7 +224,7 @@ public sealed partial class PluginInstanceManager(
 
     internal bool TryRequestStart(Guid instanceId, out Task<LaneAnswer> completion)
     {
-        var (how, requested) = RequestStart(instanceId);
+        var (how, requested) = RequestStart(instanceId, CancellationToken.None);
         completion = ObserveAnswerAsync(requested);
         return how == StartRequest.Enqueued;
     }
@@ -1989,7 +1989,7 @@ public sealed partial class PluginInstanceManager(
         return scheduled;
     }
 
-    void IRunningPluginInstances.RequestForget(Guid instanceId) => _ = RequestForget(instanceId);
+    void IRunningPluginInstances.RequestForget(Guid instanceId) => _ = RequestForget(instanceId, CancellationToken.None);
 
     public async Task<string?> GetPluginTypeIdAsync(Guid instanceId, CancellationToken ct = default)
     {

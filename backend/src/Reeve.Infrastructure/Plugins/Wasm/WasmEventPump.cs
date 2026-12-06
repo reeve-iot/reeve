@@ -43,7 +43,7 @@ public sealed class WasmEventPump : IAsyncDisposable
             SingleReader = true,
             FullMode = BoundedChannelFullMode.Wait,
         });
-        _consumer = Task.Run(ConsumeAsync);
+        _consumer = Task.Run(ConsumeAsync, CancellationToken.None);
     }
 
     public long DroppedCount => Interlocked.Read(ref _dropped);
@@ -113,10 +113,10 @@ public sealed class WasmEventPump : IAsyncDisposable
         }
 
         _channel.Writer.TryComplete();
-        _shutdown.Cancel();
+        await _shutdown.CancelAsync().ConfigureAwait(false);
         try
         {
-            await _consumer.WaitAsync(_options.DisposeTimeout).ConfigureAwait(false);
+            await _consumer.WaitAsync(_options.DisposeTimeout, CancellationToken.None).ConfigureAwait(false);
         }
         catch (TimeoutException ex)
         {

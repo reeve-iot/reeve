@@ -94,7 +94,7 @@ public sealed class HelperCoalescer : IAsyncDisposable
         var armedCts = Interlocked.Exchange(ref slot.ArmedFlushCts, null);
         if (armedCts is not null)
         {
-            try { armedCts.Cancel(); }
+            try { await armedCts.CancelAsync().ConfigureAwait(false); }
             catch (ObjectDisposedException) { }
         }
 
@@ -176,7 +176,7 @@ public sealed class HelperCoalescer : IAsyncDisposable
         }
         catch { }
 
-        try { await FlushAllAsync(); }
+        try { await FlushAllAsync(CancellationToken.None); }
         catch { }
         foreach (var (_, slot) in _slots.ToArray())
         {

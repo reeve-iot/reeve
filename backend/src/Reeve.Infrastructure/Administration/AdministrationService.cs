@@ -1062,8 +1062,8 @@ public sealed class AdministrationService(
 
         await using var writer = new StreamWriter(outputStream, leaveOpen: true);
 
-        await writer.WriteLineAsync("Id,UserId,EventType,Scope,Description,Metadata,CreatedAtUtc,UserDisplayName");
-        await writer.FlushAsync();
+        await writer.WriteLineAsync("Id,UserId,EventType,Scope,Description,Metadata,CreatedAtUtc,UserDisplayName".AsMemory(), cancellationToken);
+        await writer.FlushAsync(cancellationToken);
 
         var query = dbContext.AuditEntries.AsNoTracking();
         query = ApplyAuditFilter(query, filter);
@@ -1100,11 +1100,11 @@ public sealed class AdministrationService(
             {
                 var userName = entry.UserId is { } id && names.TryGetValue(id, out var name) ? name : null;
                 var line = FormatCsvLine(entry.Id.ToString(), entry.UserId?.ToString(), entry.EventType, entry.Scope, entry.Description, entry.MetadataJson, entry.CreatedAtUtc.ToString("O"), userName);
-                await writer.WriteLineAsync(line);
+                await writer.WriteLineAsync(line.AsMemory(), cancellationToken);
                 totalWritten++;
             }
 
-            await writer.FlushAsync();
+            await writer.FlushAsync(cancellationToken);
 
             if (entries.Count <= pageSize)
             {
@@ -1116,7 +1116,7 @@ public sealed class AdministrationService(
             lastId = lastEntry.Id;
         }
 
-        await writer.FlushAsync();
+        await writer.FlushAsync(cancellationToken);
     }
 
     private static IQueryable<AuditEntry> ApplyAuditFilter(IQueryable<AuditEntry> query, AuditLogFilter filter)

@@ -262,7 +262,7 @@ public sealed class ClusterWorkflowRunLockProviderTests
         {
             sweeps++;
             rig.Phase.Set(ReplicaPhase.Fencing);
-            await rig.Slots.ReleaseAsync("WorkflowVersionRetention_Leader", rig.Slots.Acquires.Single().Id, null);
+            await rig.Slots.ReleaseAsync("WorkflowVersionRetention_Leader", rig.Slots.Acquires.Single().Id, null, TestContext.Current.CancellationToken);
             rig.Phase.Set(ReplicaPhase.Fenced);
             rig.Phase.Set(ReplicaPhase.Serving);
         }, CancellationToken.None).WaitAsync(MutexRig.Bound);

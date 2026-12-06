@@ -106,7 +106,7 @@ public sealed class InfrastructureDeviceEventSinkMirrorTests
         feed.Subscribe(async (s, _) =>
         {
             if (s.LogicalDeviceId != deviceId) return;
-            await Task.Delay(5);
+            await Task.Delay(5, TestContext.Current.CancellationToken);
             seen.Enqueue(s.CanonicalState!["light.brightness"]!);
         });
 
