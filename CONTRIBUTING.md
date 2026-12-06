@@ -146,6 +146,9 @@ only when a path it depends on changed: a change to the docs alone runs none of 
 alone skips the backend build and the integration tests. The `changes` job in `ci.yml` lists the paths behind each job;
 when a job starts reading files from a new place, add that place to its list. A change to `ci.yml` or `e2e.yml` runs
 every job, and so do the nightly run and a run started by hand. A pull request needs a green pipeline to merge.
+The `sonar` job runs only on a push to `main` or a run started by hand, independent of the `changes` job: it builds, runs
+the backend and frontend unit tests with coverage and uploads the analysis to SonarQube Cloud. It is skipped when the
+`SONAR_TOKEN` secret is absent and never waits for the quality gate.
 
 No credential, token or private address may appear in the diff.
 

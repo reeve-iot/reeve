@@ -659,3 +659,61 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: npm pack --dry-run
+
+  sonar:
+    name: SonarQube Cloud analysis
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+    steps:
+      - if: ${{ env.SONAR_TOKEN != '' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - if: ${{ env.SONAR_TOKEN != '' }}
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - if: ${{ env.SONAR_TOKEN != '' }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - if: ${{ env.SONAR_TOKEN != '' }}
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - if: ${{ env.SONAR_TOKEN != '' }}
+        run: dotnet tool restore
+      - if: ${{ env.SONAR_TOKEN != '' }}
+        run: >
+          dotnet sonarscanner begin
+          /k:"reeve-iot_reeve"
+          /o:"reeve-iot"
+          /d:sonar.host.url="https://sonarcloud.io"
+          /d:sonar.token="$SONAR_TOKEN"
+          /d:sonar.exclusions="frontend/src/contracts/generated/**,**/Migrations/**,**/Generated/**,**/node_modules/**"
+          /d:sonar.coverage.exclusions="backend/tests/**,**/*.Tests/**,**/*.IntegrationTests/**,frontend/src/test/**,frontend/e2e/**,frontend/**/*.test.ts,frontend/**/*.test.tsx"
+          /d:sonar.cs.opencover.reportsPaths="**/TestResults/**/coverage.opencover.xml"
+          /d:sonar.javascript.lcov.reportsPaths="frontend/coverage/lcov.info"
+      - if: ${{ env.SONAR_TOKEN != '' }}
+        run: dotnet build Reeve.slnx -c Release
+      - if: ${{ env.SONAR_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          mapfile -t projects < <(find backend/tests tools examples -name '*.Tests.csproj' ! -name '*IntegrationTests*' | sort)
+          dotnet new sln -n unit-tests --format slnx
+          dotnet sln unit-tests.slnx add --in-root --include-references false "${projects[@]}"
+          dotnet test unit-tests.slnx -c Release --verbosity=minimal --collect "XPlat Code Coverage;Format=opencover"
+      - if: ${{ env.SONAR_TOKEN != '' }}
+        working-directory: frontend
+        run: npm ci
+      - if: ${{ env.SONAR_TOKEN != '' }}
+        working-directory: frontend
+        run: npx vitest run --coverage
+      - if: ${{ success() && env.SONAR_TOKEN != '' }}
+        run: dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"

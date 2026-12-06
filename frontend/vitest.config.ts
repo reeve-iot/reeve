@@ -20,6 +20,7 @@ export default defineConfig({
     clearMocks: true,
     restoreMocks: true,
     coverage: {
+      reporter: ['text', 'html', 'clover', 'json', 'lcov'],
       exclude: ['src/test/**'],
     },
   },
