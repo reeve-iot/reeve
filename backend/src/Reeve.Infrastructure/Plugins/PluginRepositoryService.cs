@@ -1,5 +1,4 @@
 using Reeve.Application.Common;
-using Reeve.Application.Configuration;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -92,7 +91,6 @@ public sealed partial class PluginRepositoryService(
     IAuthorizationService authorizationService,
     IAuditWriter auditWriter,
     IPluginInstanceManager pluginInstanceManager,
-    IIntegrationSettingsStore settingsStore,
     Reeve.Infrastructure.Integrations.IInstanceConfigReader rawSettingsReader,
     Reeve.Infrastructure.Integrations.IInstanceConfigWriter rawSettingsWriter,
     Reeve.Application.Secrets.ISecretProviderRegistry secretProviderRegistry,
@@ -3284,7 +3282,8 @@ public sealed partial class PluginRepositoryService(
                     if (result.StoredValue is not null) merged[key] = result.StoredValue;
                 }
                 configToStore = merged;
-                if (SecretReferenceMerge.HasBindingChanges(priorConfig, merged))
+                if (SecretReferenceMerge.HasBindingChanges(
+                        SecretReferenceMerge.WithNullableValues(priorConfig), SecretReferenceMerge.WithNullableValues(merged)))
                     await authorizationService.EnsurePermissionAsync(actorUserId, Reeve.Domain.Permissions.PermissionCodes.SecretsBind, ct);
                 var fields = SecretBearingFields.Of(targetSchema, persistedNames);
                 RequireSecretReferencesPolicy.ValidateSubmittedValues(merged, fields.Names,
@@ -4655,7 +4654,7 @@ public sealed partial class PluginRepositoryService(
             if (rejectedOciTags.TryGetWalkedDigest(repo.Slug, tag, out var walkedDigest))
             {
                 var headDigest = await ociClient.ResolveManifestDigestAsync(reference, token, cancellationToken);
-                if (string.Equals(headDigest, walkedDigest, StringComparison.Ordinal)
+                if (headDigest is not null && string.Equals(headDigest, walkedDigest, StringComparison.Ordinal)
                     && indexDigests.Refusal(version, headDigest) is null
                     && await db.PluginRepositoryReleases.AnyAsync(r => r.RepositoryId == repo.Id && r.Version == version, cancellationToken))
                 {
@@ -5126,7 +5125,7 @@ public sealed partial class PluginRepositoryService(
                     throw new PluginInstallFailedException(
                         "invalid_manifest",
                         $"Manifest 'deployment' section is invalid: {string.Join("; ", deployErrors.Select(e => e.ToString()))}");
-                if (SecretBearingParameterDefaults(deployment) is { Count: > 0 } secretDefaults)
+                if (deployment is not null && SecretBearingParameterDefaults(deployment) is { Count: > 0 } secretDefaults)
                     throw new PluginInstallFailedException(
                         "invalid_manifest",
                         "Manifest 'deployment' section declares a parameter default that is a secret reference or ciphertext "
@@ -5419,10 +5418,10 @@ public sealed partial class PluginRepositoryService(
             try { prevManifest = ParseManifest(await File.ReadAllTextAsync(manifestPath, cancellationToken), logger); }
             catch (PluginInstallFailedException) { continue; }
 
-            if (!string.Equals(prevManifest.PluginTypeId?.Trim(), pluginTypeId.Trim(), StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(prevManifest.PluginTypeId.Trim(), pluginTypeId.Trim(), StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            var priorRecord = PluginInstallationPrecedence.Pick(installations, prevManifest.PluginTypeId);
+            var priorRecord = PluginInstallationPrecedence.Pick(installations, pluginTypeId);
             if (priorRecord is null)
                 continue;
             var isCandidate = string.Equals(version, candidateVersion, StringComparison.Ordinal);

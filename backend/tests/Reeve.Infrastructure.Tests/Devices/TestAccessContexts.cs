@@ -36,8 +36,6 @@ internal static class TestAccessContexts
             new AuthorizationCacheClock(time), authorizationService, currentUserAccessor,
             HomeConfigs.Over(dbContext), NullLogger<DeviceAccessContextProvider>.Instance);
 
-    private static long versionSeed;
-
     private sealed class DbAccessView(ReeveDbContext db) : IConfigView<AccessState>
     {
         private static long versionSeed;

@@ -100,7 +100,7 @@ public sealed class AutomationService(
             ?? AutomationTriggerMatchMode.Any;
         EnsureTriggerSetIsSatisfiable(
             matchMode,
-            (request.Triggers ?? []).Select(t => (t.TriggerTypeId, t.ConfigurationJson)),
+            (request.Triggers ?? []).Select(t => (t.TriggerTypeId, (string?)t.ConfigurationJson)),
             nameof(request.Triggers));
 
         var now = clock.UtcNow;

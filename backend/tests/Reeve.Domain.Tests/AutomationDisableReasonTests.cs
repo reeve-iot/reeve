@@ -92,7 +92,8 @@ public sealed class AutomationDisableReasonTests
         automation.DisabledDetail.Should().Contain("Porch");
 
         automation.ClearModelDisable();
-        (automation.DisabledReason, automation.DisabledDetail).Should().Be((null, null));
+        automation.DisabledReason.Should().BeNull();
+        automation.DisabledDetail.Should().BeNull();
     }
 
     [Fact]

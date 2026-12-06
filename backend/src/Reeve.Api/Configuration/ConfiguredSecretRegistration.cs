@@ -25,8 +25,8 @@ internal static class ConfiguredSecretRegistration
                 || name.Contains("signingkey", StringComparison.OrdinalIgnoreCase)
                 || name.Equals("kek", StringComparison.OrdinalIgnoreCase)))
                 registry.RegisterPermanent(setting.Value);
-            if (name.Equals("ConnectionString", StringComparison.OrdinalIgnoreCase)
-                || setting.Key.StartsWith("ConnectionStrings:", StringComparison.OrdinalIgnoreCase) && setting.Key.Count(c => c == ':') == 1)
+            if (setting.Value is not null && (name.Equals("ConnectionString", StringComparison.OrdinalIgnoreCase)
+                || setting.Key.StartsWith("ConnectionStrings:", StringComparison.OrdinalIgnoreCase) && setting.Key.Count(c => c == ':') == 1))
             {
                 try
                 {

@@ -8,7 +8,7 @@ namespace Reeve.Infrastructure.Tests.Authentication;
 public sealed class WebAuthnFederatedSignInTests
 {
     public static TheoryData<FederatedSessionLink?> Links =>
-        [new FederatedSessionLink(Guid.NewGuid(), "idp-refresh-token", DateTimeOffset.UtcNow.AddMinutes(5)), null];
+        [new FederatedSessionLink(Guid.NewGuid(), "idp-refresh-token", DateTimeOffset.UtcNow.AddMinutes(5)), null!];
 
     [Theory]
     [MemberData(nameof(Links))]

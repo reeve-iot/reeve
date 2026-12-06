@@ -133,7 +133,7 @@ public sealed class ConfigFlowReconciliationJob(
         }
 
         var userIds = new HashSet<Guid>();
-        await foreach (var key in server.KeysAsync(pattern: pattern, pageSize: 200))
+        await foreach (var key in server.KeysAsync(pattern: pattern, pageSize: 200).WithCancellation(ct))
         {
             var parts = key.ToString().Split(':');
             if (parts.Length >= 4 && Guid.TryParseExact(parts[2], "N", out var userId)) userIds.Add(userId);

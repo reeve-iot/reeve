@@ -96,7 +96,7 @@ public class CameraProxyClientRegistrationTests
                 {
                     using var client = await listener.AcceptTcpClientAsync();
                     await using var stream = client.GetStream();
-                    await stream.ReadAsync(new byte[4096]);
+                    await HttpRequestHead.ReadAsync(stream);
                     onRequest?.Invoke();
                     await stream.WriteAsync(Encoding.ASCII.GetBytes(response));
                     await stream.FlushAsync();

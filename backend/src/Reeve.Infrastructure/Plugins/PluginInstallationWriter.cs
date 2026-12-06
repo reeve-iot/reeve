@@ -33,7 +33,7 @@ public static class PluginInstallationWriter
         if (existing is not null)
         {
             var versionMoved = !string.Equals(
-                existing.InstalledVersion, version?.Trim(), StringComparison.Ordinal);
+                existing.InstalledVersion, version.Trim(), StringComparison.Ordinal);
             if (versionMoved)
             {
                 existing.SetInstalledVersion(version, nowUtc);

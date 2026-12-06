@@ -12,7 +12,7 @@ using Reeve.Mobile.Core.Services.Onboarding;
 
 namespace Reeve.Mobile.Core.ViewModels;
 
-public partial class HomeViewModel : ObservableObject, IDisposable, IHostTabActivation
+public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHostTabActivation
 {
     private readonly IReeveApiClient apiClient;
     private readonly IOfflineCacheStore offlineCacheStore;

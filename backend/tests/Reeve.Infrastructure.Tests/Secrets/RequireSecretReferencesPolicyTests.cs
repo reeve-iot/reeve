@@ -87,9 +87,9 @@ public sealed class RequireSecretReferencesPolicyTests
         {
             Id = "worker",
             DisplayName = "Worker",
-            Image = default,
+            Image = default!,
             Kind = default,
-            Health = default,
+            Health = default!,
             Parameters = [new() { Name = "accessKey", Type = Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadParameterType.Password }],
         };
         var literal = () => RequireSecretReferencesPolicy.ValidateWorkloadParameters([workload],

@@ -96,7 +96,7 @@ public sealed class StartBuildsFromTheGenerationTests : PluginInstanceManagerExi
 
         result.Should().BeOfType<CallResult.Failed>()
             .Which.Reason.Should().Contain($"requires .NET {runtimeMajor + 1}");
-        _auditWriter.Received(1).WriteAsync(
+        await _auditWriter.Received(1).WriteAsync(
             Arg.Is<Reeve.Application.Auditing.AuditEntry>(entry => entry.Action == "plugin.load.rejected"), Arg.Any<CancellationToken>());
         manager.GetHostUpgradeRequired(id).Should().Contain($"requires .NET {runtimeMajor + 1}");
         manager.IsInstanceRunning(id).Should().BeFalse();

@@ -224,10 +224,10 @@ public sealed partial class HelperService : IHelperService, IAsyncDisposable
                     "A result type is declared against an expression body, and this helper has none; send the body with it.");
             EnsureExpressionParses(body);
             newDeps = _dependencyWalker.DependenciesFromSource(body);
-            PortTerm declared;
-            if (declaring || retyping)
-                HelperResultTypes.TryParse(input.ResultType, out declared);
-            else if (!HelperResultTypes.TryParse(entity.ResultType, out declared))
+            PortTerm? declared;
+            if (!(declaring || retyping
+                    ? HelperResultTypes.TryParse(input.ResultType, out declared)
+                    : HelperResultTypes.TryParse(entity.ResultType, out declared)))
                 throw new HelperInvalidValueDomainException(
                     "The helper has no result type, so its expression cannot be checked; declare one with the new expression.");
             try

@@ -997,9 +997,9 @@ public sealed class WorkflowServiceTests
 
         result.Name.Should().Be("Export Me");
         result.Description.Should().Be("Desc");
-        JsonNode.DeepEquals(JsonNode.Parse(result.DefinitionJson), JsonNode.Parse(definition)).Should().BeTrue();
-        JsonNode.DeepEquals(JsonNode.Parse(result.InputParametersJson), JsonNode.Parse(InParameter)).Should().BeTrue();
-        JsonNode.DeepEquals(JsonNode.Parse(result.OutputParametersJson), JsonNode.Parse(OutParameter)).Should().BeTrue();
+        JsonNode.DeepEquals(JsonNode.Parse(result.DefinitionJson!), JsonNode.Parse(definition)).Should().BeTrue();
+        JsonNode.DeepEquals(JsonNode.Parse(result.InputParametersJson!), JsonNode.Parse(InParameter)).Should().BeTrue();
+        JsonNode.DeepEquals(JsonNode.Parse(result.OutputParametersJson!), JsonNode.Parse(OutParameter)).Should().BeTrue();
         result.SchemaVersion.Should().Be("1.0");
         result.ExportedAtUtc.Should().Be(_now);
     }

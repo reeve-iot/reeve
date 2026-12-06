@@ -51,9 +51,9 @@ public sealed class VacuumServiceAreaDescriptorTests
         var discovered = new DiscoveredVacuumDevice(SourceId, FriendlyName, SourceTopic: null)
         {
             SelectedAreas = new DiscoveredTokenSetFeature(
-                "selected_areas", "Rooms", IsControllable: true, AllowedValues: null),
+                "selected_areas", "Rooms", IsControllable: true, AllowedValues: null!),
             CurrentArea = new DiscoveredEnumFeature(
-                "current_area", "Current area", IsControllable: false, AllowedValues: null),
+                "current_area", "Current area", IsControllable: false, AllowedValues: null!),
         };
 
         var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(discovered);

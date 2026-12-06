@@ -320,7 +320,6 @@ public sealed class PluginRepositoryServiceAutoUpdateHostConsentTests : IDisposa
             authz,
             audit,
             Substitute.For<IPluginInstanceManager>(),
-            settingsStore,
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigReader>(),
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriter>(),
             Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(),

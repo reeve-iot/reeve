@@ -433,7 +433,7 @@ public sealed class WorkloadParameterEditNetworkGateApiTests : IAsyncLifetime
         var row = await db.Workloads().WorkloadInstances.SingleAsync(instance => instance.Id == instanceId);
         var codec = scope.ServiceProvider.GetRequiredService<Reeve.Workloads.Core.WorkloadParameterSecretCodec>();
         var protectedValues = codec.ProtectNamedParameters(
-            new Dictionary<string, string> { ["apiPassword"] = reference }, ["apiPassword"]);
+            new Dictionary<string, string?> { ["apiPassword"] = reference }, ["apiPassword"]);
         row.SetResolvedParameters(new Dictionary<string, string?> { ["apiPassword"] = protectedValues["apiPassword"] },
             scope.ServiceProvider.GetRequiredService<ISystemClock>().UtcNow);
         await db.SaveAllAsync();

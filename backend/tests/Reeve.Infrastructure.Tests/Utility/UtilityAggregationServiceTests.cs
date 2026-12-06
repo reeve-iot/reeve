@@ -810,7 +810,7 @@ public sealed class UtilityAggregationServiceTests : IDisposable
                 preFetchedSamples: Arg.Is<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(d => ReferenceEquals(d[meter.Id], samples)), countedMeterIds: Arg.Any<IReadOnlySet<Guid>>())
             .Returns(new TariffEvaluationResult(30, 0, 30, []));
 
-        var request = new UtilityAggregationRequest(["Electricity"], null, null, null, planId, from, to, null, UtilityGroupBy.Meter, false);
+        var request = new UtilityAggregationRequest(["Electricity"], null, null, null, planId, from, to, null!, UtilityGroupBy.Meter, false);
         var result = await _service.GetAggregationAsync(Guid.NewGuid(), request);
 
         result.Rows.Single().Usage.Should().Be(15);

@@ -31,5 +31,9 @@ internal sealed class ObserveEffects(bool refuse)
 
     public ValueTask EffectValueTask(string member) => Effect(member, ValueTask.CompletedTask);
 
-    public ValueTask<T> EffectValueTask<T>(string member, T answer) => Effect(member, ValueTask.FromResult(answer));
+    public ValueTask<T> EffectValueTask<T>(string member, T answer)
+    {
+        Effect(member, 0);
+        return ValueTask.FromResult(answer);
+    }
 }

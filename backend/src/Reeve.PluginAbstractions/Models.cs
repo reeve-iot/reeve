@@ -22,6 +22,10 @@ public sealed record PluginConfigFieldOption(string Value, string Label);
 public sealed record PluginHealthReport(
     PluginHealthStatus Status, string? Message, DateTimeOffset CheckedAtUtc);
 
+/// <param name="LogicalDeviceId">The logical device the snapshot belongs to.</param>
+/// <param name="SourceId">The identifier of the source that reported the state.</param>
+/// <param name="StateJson">The reported state as JSON, or null when none was reported.</param>
+/// <param name="CapturedAtUtc">When the host ingested the state.</param>
 /// <param name="SourceTimestampUtc">Device-reported observed-at time, null when unreported. Anything gating on
 /// real device-state age must prefer this over <paramref name="CapturedAtUtc"/>, which is ingestion time.</param>
 public sealed record DeviceStateSnapshot(

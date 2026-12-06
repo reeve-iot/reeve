@@ -101,8 +101,7 @@ public sealed class SsrfGuardFirstPartyHostTests
             {
                 using var client = await listener.AcceptTcpClientAsync();
                 await using var stream = client.GetStream();
-                var buf = new byte[2048];
-                await stream.ReadAsync(buf);
+                await HttpRequestHead.ReadAsync(stream);
                 await stream.WriteAsync("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"u8.ToArray());
                 await stream.FlushAsync();
             }

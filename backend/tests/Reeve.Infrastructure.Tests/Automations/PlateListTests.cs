@@ -52,15 +52,21 @@ public class PlateListTests
     [InlineData("NOTINLIST", PlateMatchMode.NotInList)]
     [InlineData("  any  ", PlateMatchMode.Any)]
     public void Reads_the_three_match_modes(string configured, PlateMatchMode expected)
-        => PlateList.ParseMode(configured).Should().Be(expected);
+    {
+        PlateList.TryParseMode(configured, out var mode).Should().BeTrue();
+        mode.Should().Be(expected);
+    }
 
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("whatever-the-frontend-sent")]
     public void An_unrecognised_match_mode_reads_as_the_narrowest_one(string? configured)
-        => PlateList.ParseMode(configured).Should().Be(PlateMatchMode.InList,
+    {
+        PlateList.TryParseMode(configured, out var mode).Should().BeFalse();
+        mode.Should().Be(PlateMatchMode.InList,
             because: "a typo must not silently widen a gate automation from 'these plates' to 'any plate'");
+    }
 
     [Theory]
     [InlineData("inList")]

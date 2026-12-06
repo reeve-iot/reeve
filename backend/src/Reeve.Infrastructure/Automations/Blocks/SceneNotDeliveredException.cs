@@ -14,10 +14,10 @@ public sealed class SceneNotDeliveredException(Guid sceneId, IReadOnlyCollection
 
     public IReadOnlyCollection<SkippedSceneAction> Skipped { get; } = skipped;
 
-    public bool EveryTargetOffline => skipped.All(skip =>
+    public bool EveryTargetOffline => Skipped.All(skip =>
         skip.Reason is SkippedSceneActionReason.DeviceOffline or SkippedSceneActionReason.DeviceTimeout);
 
-    public bool EveryTargetRemoved => skipped.All(skip => skip.Reason is SkippedSceneActionReason.DeviceNotFound);
+    public bool EveryTargetRemoved => Skipped.All(skip => skip.Reason is SkippedSceneActionReason.DeviceNotFound);
 
     public static string Describe(Guid sceneId, IReadOnlyCollection<SkippedSceneAction> skipped) =>
         $"Scene '{sceneId}' reached no device: all {skipped.Count} of its action(s) were skipped ({SkipSummary(skipped)}).";

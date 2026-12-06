@@ -15,7 +15,7 @@ using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 
 namespace Reeve.Infrastructure.Tests.Repositories;
 
-public class RepositoryCredentialStoreTests : IDisposable
+public sealed class RepositoryCredentialStoreTests : IDisposable
 {
     private sealed class FixedClock(DateTimeOffset now) : ISystemClock
     {

@@ -66,9 +66,9 @@ public sealed class DeviceCommandDeliveryResultTests
         var id = Guid.NewGuid();
         return endpoint switch
         {
-            "device canonical" => await logical.SendCanonicalCommand(id, Request, CancellationToken.None),
-            "device by-value" => await logical.SendCanonicalCommandByValue(id, new CanonicalCommandByValueRequest(Values), CancellationToken.None),
-            "device raw" => await logical.SetRawProperties(id, new RawPropertyWriteRequest(Values), CancellationToken.None),
+            "device canonical" => await logical.SendCanonicalCommand(id, Request, null, CancellationToken.None),
+            "device by-value" => await logical.SendCanonicalCommandByValue(id, new CanonicalCommandByValueRequest(Values), null, CancellationToken.None),
+            "device raw" => await logical.SetRawProperties(id, new RawPropertyWriteRequest(Values), null, CancellationToken.None),
             "source canonical" => await physical.SendCanonicalCommand(id, Request, CancellationToken.None),
             "source by-value" => await physical.SendCanonicalCommandByValue(id, new CanonicalCommandByValueRequest(Values), CancellationToken.None),
             "source raw" => await physical.SetRawProperties(id, new RawPropertyWriteRequest(Values), CancellationToken.None),

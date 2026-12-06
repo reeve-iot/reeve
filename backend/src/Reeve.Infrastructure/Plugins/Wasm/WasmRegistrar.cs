@@ -369,7 +369,7 @@ internal sealed class WasmRegistrar(
             prepared.Displaced.Add(strandedModule);
         _blockSlotByPlugin[manifest.PluginTypeId] = prepared.Slot!;
 
-        var replacedModule = prepared.Slot!.Swap(prepared.Module);
+        var replacedModule = prepared.Slot!.Swap(prepared.Module!);
         var replaced = workflowBlockRegistry.ReplaceOwnedBlocks(manifest.PluginTypeId, blockFactories);
 
         if (replacedModule is not null)

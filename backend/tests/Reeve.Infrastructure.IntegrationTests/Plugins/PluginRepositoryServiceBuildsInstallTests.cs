@@ -505,7 +505,6 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
             _authz,
             _audit,
             Substitute.For<IPluginInstanceManager>(),
-            settingsStore,
             Substitute.For<IInstanceConfigReader>(),
             Substitute.For<IInstanceConfigWriter>(),
             Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(),

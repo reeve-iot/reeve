@@ -17,7 +17,7 @@ public class CameraMotionTriggerPluginTests
         Substitute.For<ILogger<InfrastructureDeviceEventFeed>>();
     private readonly InfrastructureDeviceEventFeed _feed;
     private readonly Guid _deviceId = Guid.NewGuid();
-    private readonly List<(string DedupKey, IReadOnlyDictionary<string, object?>? Payload)> _fires = [];
+    private readonly List<(string? DedupKey, IReadOnlyDictionary<string, object?>? Payload)> _fires = [];
 
     public CameraMotionTriggerPluginTests()
     {

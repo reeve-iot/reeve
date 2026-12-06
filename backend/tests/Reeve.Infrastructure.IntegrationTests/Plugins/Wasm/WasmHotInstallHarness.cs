@@ -188,7 +188,6 @@ internal sealed class WasmHotInstallHarness : IDisposable
             manager,
             settingsStore,
             settingsStore,
-            settingsStore,
             Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(),
             options.LockProvider ?? Substitute.For<IClusterMutexProvider>(),
             pluginsOptions,

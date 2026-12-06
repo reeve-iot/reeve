@@ -36,7 +36,7 @@ internal static class CurrentWorkflowVersions
         var versionIds = await workflowDb.Database.SqlQueryRaw<Guid>(sql, $"%{id:D}%").ToListAsync(cancellationToken);
         var found = await workflowDb.WorkflowVersions.AsNoTracking().Where(version => versionIds.Contains(version.Id))
             .Select(version => new { version.WorkflowId, version.DefinitionJson }).ToListAsync(cancellationToken);
-        return found.Select(version => (version.WorkflowId, version.DefinitionJson)).ToList();
+        return found.Select(version => (version.WorkflowId, (string?)version.DefinitionJson)).ToList();
     }
 
     private static string Table(IEntityType type) =>

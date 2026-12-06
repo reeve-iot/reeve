@@ -424,7 +424,6 @@ public sealed class PluginRepositoryServiceOperationLockTests : IAsyncDisposable
             authz,
             audit ?? Substitute.For<IAuditWriter>(),
             Substitute.For<IPluginInstanceManager>(),
-            Reeve.Infrastructure.Tests.IntegrationSettingsStoreTestFactory.Create(db, new EphemeralDataProtectionProvider(), NullLogger<IntegrationSettingsStore>.Instance),
             Substitute.For<IInstanceConfigReader>(),
             Substitute.For<IInstanceConfigWriter>(),
             Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(),

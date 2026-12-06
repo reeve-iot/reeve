@@ -3399,11 +3399,6 @@ public sealed class SecurityViewModelTests
             [nameof(SecurityViewModel.CancelRegenerateActionLabel)] = SecurityViewModel.CancelRegenerateActionLabel,
             [nameof(SecurityViewModel.RegenerateWarning)] = SecurityViewModel.RegenerateWarning,
 
-            [nameof(SecurityViewModel.ChooseMethodTitle)] = SecurityViewModel.ChooseMethodTitle,
-            [nameof(SecurityViewModel.ChoosePasskeyHint)] = SecurityViewModel.ChoosePasskeyHint,
-            [nameof(SecurityViewModel.ChooseTotpHint)] = SecurityViewModel.ChooseTotpHint,
-            [nameof(SecurityViewModel.PasskeyAlreadyRegisteredHint)] = SecurityViewModel.PasskeyAlreadyRegisteredHint,
-
             [nameof(SecurityViewModel.StepUpAnnouncement)] = SecurityViewModel.StepUpAnnouncement,
             [nameof(SecurityViewModel.ReplacementCodesTitle)] = SecurityViewModel.ReplacementCodesTitle,
             [nameof(SecurityViewModel.ReplacementCodesExplanation)] = SecurityViewModel.ReplacementCodesExplanation,

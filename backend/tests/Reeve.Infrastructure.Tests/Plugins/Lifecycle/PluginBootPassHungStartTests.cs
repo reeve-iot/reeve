@@ -285,7 +285,7 @@ public sealed class PluginBootPassHungStartTests : PluginInstanceManagerExitTest
         {
             Factory.Dispose();
             await announcer.StopAsync(CancellationToken.None);
-            await service.StopAsync(CancellationToken.None).WaitAsync(Bound);
+            await Service.StopAsync(CancellationToken.None).WaitAsync(Bound);
         }
     }
 

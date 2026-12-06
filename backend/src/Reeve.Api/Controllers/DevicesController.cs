@@ -160,7 +160,11 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status504GatewayTimeout)]
-    public async Task<ActionResult<DeviceCommandResponse>> SendCanonicalCommand(Guid id, [FromBody] CanonicalDeviceCommandRequest request, CancellationToken cancellationToken)
+    public async Task<ActionResult<DeviceCommandResponse>> SendCanonicalCommand(
+        Guid id,
+        [FromBody] CanonicalDeviceCommandRequest request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
         {
@@ -169,7 +173,6 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
 
         try
         {
-            var idempotencyKey = Request.Headers.TryGetValue("Idempotency-Key", out var ik) ? ik.FirstOrDefault() : null;
             return DeviceCommandResult(await deviceService.SendCanonicalCommandAsync(userId, id, request, cancellationToken, idempotencyKey));
         }
         catch (TypedCommandsNotSupportedException exception)
@@ -203,7 +206,11 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status504GatewayTimeout)]
-    public async Task<ActionResult<DeviceCommandResponse>> SendCanonicalCommandByValue(Guid id, [FromBody] CanonicalCommandByValueRequest request, CancellationToken cancellationToken)
+    public async Task<ActionResult<DeviceCommandResponse>> SendCanonicalCommandByValue(
+        Guid id,
+        [FromBody] CanonicalCommandByValueRequest request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
         {
@@ -212,7 +219,6 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
 
         try
         {
-            var idempotencyKey = Request.Headers.TryGetValue("Idempotency-Key", out var ik) ? ik.FirstOrDefault() : null;
             return DeviceCommandResult(await deviceService.SendCanonicalCommandFromValuesAsync(userId, id, request.Values, cancellationToken, idempotencyKey));
         }
         catch (TypedCommandsNotSupportedException exception)
@@ -244,7 +250,11 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<DeviceCommandResponse>> SetRawProperties(Guid id, [FromBody] RawPropertyWriteRequest request, CancellationToken cancellationToken)
+    public async Task<ActionResult<DeviceCommandResponse>> SetRawProperties(
+        Guid id,
+        [FromBody] RawPropertyWriteRequest request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
         {
@@ -253,7 +263,6 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
 
         try
         {
-            var idempotencyKey = Request.Headers.TryGetValue("Idempotency-Key", out var ik) ? ik.FirstOrDefault() : null;
             return DeviceCommandResult(await deviceService.SetRawPropertiesAsync(userId, id, request.Properties, cancellationToken, idempotencyKey));
         }
         catch (InvalidDeviceCommandException exception)

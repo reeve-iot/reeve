@@ -26,7 +26,7 @@ public sealed class PluginAssemblyWatcher(
         if (configuredInterval < MinIntervalSeconds)
         {
             logger.LogWarning(
-                "Plugins:AssemblyWatch:IntervalSeconds is configured to {ConfiguredSeconds}s, which is below the minimum of {MinSeconds}s. Clamping to {MinSeconds}s.",
+                "Plugins:AssemblyWatch:IntervalSeconds is configured to {ConfiguredSeconds}s, which is below the minimum of {MinSeconds}s. Clamping to {ClampedSeconds}s.",
                 configuredInterval, MinIntervalSeconds, MinIntervalSeconds);
             EffectiveIntervalSeconds = MinIntervalSeconds;
         }

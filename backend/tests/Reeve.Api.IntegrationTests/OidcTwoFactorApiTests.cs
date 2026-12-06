@@ -366,7 +366,7 @@ public sealed class OidcTwoFactorApiTests
         callbackResponse.StatusCode.Should().Be(HttpStatusCode.Found,
             "a browser navigation must be redirected to the SPA, not answered with JSON");
 
-        var location = callbackResponse.Headers.Location.Should().NotBeNull().And.Subject!.ToString();
+        var location = callbackResponse.Headers.Location.Should().NotBeNull().And.Subject!.ToString()!;
 
         var redirect = new Uri(location, UriKind.Absolute);
         redirect.AbsolutePath.Should().Be("/login", "the SPA login screen is where the handoff is redeemed");

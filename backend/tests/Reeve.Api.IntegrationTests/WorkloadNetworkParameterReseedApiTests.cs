@@ -335,7 +335,7 @@ public sealed class WorkloadNetworkParameterReseedApiTests : IAsyncLifetime
         var intent = await db.Workloads().Set<Reeve.Workloads.Abstractions.Domain.Entities.WorkloadUpdateIntent>()
             .AsNoTracking().SingleAsync(i => i.Id == result.WorkloadUpdateIntentId);
         intent.GroupInstanceId.Should().Be(b);
-        var submitted = intent.ReadOperatorParameters();
+        var submitted = intent.ReadOperatorParameters()!;
         submitted[DeclaredParameter].Should().Be("b-next");
         submitted[WorkloadNetworkAttachmentGrammar.NetworkAttachmentsParameter].Should().Be(SecondAttachmentName);
         submitted[UserNamespaceParameter].Should().Be("true");

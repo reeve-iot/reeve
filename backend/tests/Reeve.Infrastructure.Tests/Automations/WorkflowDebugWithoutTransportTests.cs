@@ -21,11 +21,11 @@ namespace Reeve.Infrastructure.Tests.Automations;
 
 public sealed class WorkflowDebugWithoutTransportTests
 {
-    private static readonly IReadOnlyDictionary<string, object> EmptyInputs =
-        new Dictionary<string, object>();
+    private static readonly IReadOnlyDictionary<string, object?> EmptyInputs =
+        new Dictionary<string, object?>();
 
-    private static readonly IReadOnlyDictionary<string, IReadOnlyDictionary<string, object>> EmptyOutputs =
-        new Dictionary<string, IReadOnlyDictionary<string, object>>();
+    private static readonly IReadOnlyDictionary<string, IReadOnlyDictionary<string, object?>> EmptyOutputs =
+        new Dictionary<string, IReadOnlyDictionary<string, object?>>();
 
     private sealed class DictionaryBlobStore : IWorkflowDebugBlobStore
     {

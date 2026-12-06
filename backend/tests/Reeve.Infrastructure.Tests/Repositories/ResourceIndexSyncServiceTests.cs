@@ -14,7 +14,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Repositories;
 
-public class ResourceIndexSyncServiceTests : IDisposable
+public sealed class ResourceIndexSyncServiceTests : IDisposable
 {
     private sealed class FixedClock(DateTimeOffset now) : ISystemClock { public DateTimeOffset UtcNow => now; }
 

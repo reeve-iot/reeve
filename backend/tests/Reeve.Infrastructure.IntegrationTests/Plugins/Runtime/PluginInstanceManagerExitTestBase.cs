@@ -26,6 +26,7 @@ public abstract class PluginInstanceManagerExitTestBase : PluginInstanceManagerE
 
     public override void Dispose()
     {
+        GC.SuppressFinalize(this);
         _db.Dispose();
         base.Dispose();
     }

@@ -16,7 +16,7 @@ internal static class WorkloadSettingsChangePublisher
         }
         catch (Exception exception)
         {
-            logger.LogWarning(exception, warning);
+            logger.LogWarning(exception, "{Warning}", warning);
         }
     }
 }

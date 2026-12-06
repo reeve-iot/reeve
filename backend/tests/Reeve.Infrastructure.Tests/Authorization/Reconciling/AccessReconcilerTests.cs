@@ -17,8 +17,7 @@ namespace Reeve.Infrastructure.Tests.Authorization.Reconciling;
 public sealed class AccessReconcilerTests
 {
     private static AccessReconciler Reconciler(IAdminPermissionRecheckNotifier recheck, DeviceAccessChangeSource changes) =>
-        new(new ReconcileDbContextFactory(Options.Create(new ClusterOptions()), Substitute.For<IServiceProvider>()), recheck, changes,
-            NullLogger<AccessReconciler>.Instance);
+        new(new ReconcileDbContextFactory(Options.Create(new ClusterOptions()), Substitute.For<IServiceProvider>()), recheck, changes);
 
     private static AccessRows NoRows() => new([], [], [], [], []);
 

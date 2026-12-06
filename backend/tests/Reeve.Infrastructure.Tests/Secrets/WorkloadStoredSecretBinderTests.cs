@@ -34,7 +34,7 @@ public sealed class WorkloadStoredSecretBinderTests
         instance.TransitionTo(WorkloadInstanceState.Healthy, WorkloadStateReason.HealthObserved, null, DateTimeOffset.UtcNow);
         var manifest = new WorkloadManifest
         {
-            Id = "worker", DisplayName = "Worker", Image = default, Kind = default, Health = default,
+            Id = "worker", DisplayName = "Worker", Image = default!, Kind = default!, Health = default!,
             Parameters = [new WorkloadParameter { Name = "password", Type = WorkloadParameterType.Password }],
         };
         var protection = new EphemeralDataProtectionProvider();
@@ -138,13 +138,13 @@ public sealed class WorkloadStoredSecretBinderTests
         {
             Id = "worker",
             DisplayName = "Worker",
-            Image = default,
+            Image = default!,
             Kind = default,
-            Health = default,
+            Health = default!,
             Parameters = [new WorkloadParameter { Name = "password", Type = WorkloadParameterType.Password }],
         };
         var codec = new Reeve.Workloads.Core.WorkloadParameterSecretCodec(new EphemeralDataProtectionProvider());
-        var protectedValues = codec.Protect(manifest, new Dictionary<string, string> { ["password"] = value });
+        var protectedValues = codec.Protect(manifest, new Dictionary<string, string?> { ["password"] = value });
         instance.SetResolvedParameters(protectedValues.ToDictionary(pair => pair.Key, pair => (string?)pair.Value), DateTimeOffset.UtcNow);
 
         var rows = Substitute.For<IWorkloadInstanceRepository>();
@@ -216,15 +216,15 @@ public sealed class WorkloadStoredSecretBinderTests
         var instance = WorkloadInstance.Create(instanceId, Guid.NewGuid(), "test.module", "worker", DateTimeOffset.UtcNow);
         var manifest = new WorkloadManifest
         {
-            Id = "worker", DisplayName = "Worker", Image = default, Kind = default, Health = default,
+            Id = "worker", DisplayName = "Worker", Image = default!, Kind = default!, Health = default!,
             Parameters = [new WorkloadParameter { Name = "password", Type = WorkloadParameterType.Password }],
         };
         var codec = new Reeve.Workloads.Core.WorkloadParameterSecretCodec(new EphemeralDataProtectionProvider());
-        var original = codec.Protect(manifest, new Dictionary<string, string> { ["password"] = value });
+        var original = codec.Protect(manifest, new Dictionary<string, string?> { ["password"] = value });
         instance.SetResolvedParameters(original.ToDictionary(pair => pair.Key, pair => (string?)pair.Value), DateTimeOffset.UtcNow);
         var persisted = WorkloadInstance.Create(instanceId, instance.GroupInstanceId, "test.module", "worker", DateTimeOffset.UtcNow);
         var persistedValue = confirmed ? reference : value;
-        persisted.SetResolvedParameters(codec.Protect(manifest, new Dictionary<string, string> { ["password"] = persistedValue })
+        persisted.SetResolvedParameters(codec.Protect(manifest, new Dictionary<string, string?> { ["password"] = persistedValue })
             .ToDictionary(pair => pair.Key, pair => (string?)pair.Value), DateTimeOffset.UtcNow);
         var rows = Substitute.For<IWorkloadInstanceRepository>();
         rows.GetByIdAsync(instanceId, Arg.Any<CancellationToken>()).Returns(instance);
@@ -260,11 +260,11 @@ public sealed class WorkloadStoredSecretBinderTests
         var instance = WorkloadInstance.Create(instanceId, Guid.NewGuid(), "test.module", "worker", DateTimeOffset.UtcNow);
         var manifest = new WorkloadManifest
         {
-            Id = "worker", DisplayName = "Worker", Image = default, Kind = default, Health = default,
+            Id = "worker", DisplayName = "Worker", Image = default!, Kind = default!, Health = default!,
             Parameters = [new WorkloadParameter { Name = "password", Type = WorkloadParameterType.Password }],
         };
         var codec = new Reeve.Workloads.Core.WorkloadParameterSecretCodec(new EphemeralDataProtectionProvider());
-        instance.SetResolvedParameters(codec.Protect(manifest, new Dictionary<string, string> { ["password"] = "stored-literal-password" })
+        instance.SetResolvedParameters(codec.Protect(manifest, new Dictionary<string, string?> { ["password"] = "stored-literal-password" })
             .ToDictionary(pair => pair.Key, pair => (string?)pair.Value), DateTimeOffset.UtcNow);
         var rows = Substitute.For<IWorkloadInstanceRepository>();
         rows.GetByIdAsync(instanceId, Arg.Any<CancellationToken>()).Returns(instance);
@@ -303,11 +303,11 @@ public sealed class WorkloadStoredSecretBinderTests
         var instance = WorkloadInstance.Create(instanceId, Guid.NewGuid(), "test.module", "worker", DateTimeOffset.UtcNow);
         var manifest = new WorkloadManifest
         {
-            Id = "worker", DisplayName = "Worker", Image = default, Kind = default, Health = default,
+            Id = "worker", DisplayName = "Worker", Image = default!, Kind = default!, Health = default!,
             Parameters = [new WorkloadParameter { Name = "password", Type = WorkloadParameterType.Password }],
         };
         var codec = new Reeve.Workloads.Core.WorkloadParameterSecretCodec(new EphemeralDataProtectionProvider());
-        instance.SetResolvedParameters(codec.Protect(manifest, new Dictionary<string, string> { ["password"] = priorCached })
+        instance.SetResolvedParameters(codec.Protect(manifest, new Dictionary<string, string?> { ["password"] = priorCached })
             .ToDictionary(pair => pair.Key, pair => (string?)pair.Value), DateTimeOffset.UtcNow);
         var rows = Substitute.For<IWorkloadInstanceRepository>();
         rows.GetByIdAsync(instanceId, Arg.Any<CancellationToken>()).Returns(instance);
@@ -347,7 +347,7 @@ public sealed class WorkloadStoredSecretBinderTests
         var instance = WorkloadInstance.Create(instanceId, Guid.NewGuid(), "test.module", "worker", DateTimeOffset.UtcNow);
         var manifest = new WorkloadManifest
         {
-            Id = "worker", DisplayName = "Worker", Image = default, Kind = default, Health = default,
+            Id = "worker", DisplayName = "Worker", Image = default!, Kind = default!, Health = default!,
             Parameters =
             [
                 new WorkloadParameter { Name = "first", Type = WorkloadParameterType.Password },
@@ -355,10 +355,10 @@ public sealed class WorkloadStoredSecretBinderTests
             ],
         };
         var codec = new Reeve.Workloads.Core.WorkloadParameterSecretCodec(new EphemeralDataProtectionProvider());
-        var protectedValues = new Dictionary<string, string>(codec.Protect(manifest, new Dictionary<string, string>
+        var protectedValues = new Dictionary<string, string?>(codec.Protect(manifest, new Dictionary<string, string?>
             { ["first"] = "first-password", ["second"] = secondValue }));
         var invalidCodec = new Reeve.Workloads.Core.WorkloadParameterSecretCodec(new EphemeralDataProtectionProvider());
-        protectedValues["first"] = invalidCodec.Protect(manifest, new Dictionary<string, string>
+        protectedValues["first"] = invalidCodec.Protect(manifest, new Dictionary<string, string?>
             { ["first"] = "first-password" })["first"];
         instance.SetResolvedParameters(protectedValues.ToDictionary(pair => pair.Key, pair => (string?)pair.Value), DateTimeOffset.UtcNow);
         var rows = Substitute.For<IWorkloadInstanceRepository>();

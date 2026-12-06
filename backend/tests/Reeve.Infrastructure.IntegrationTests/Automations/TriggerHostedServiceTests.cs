@@ -22,7 +22,7 @@ using Reeve.Tests.Shared;
 namespace Reeve.Infrastructure.IntegrationTests.Automations;
 
 [Collection("InfrastructureIntegration")]
-public class TriggerSyncRunnerTests : IAsyncLifetime
+public sealed class TriggerSyncRunnerTests : IAsyncLifetime
 {
     private readonly IServiceScopeFactory _scopeFactory = Substitute.For<IServiceScopeFactory>();
     private readonly TriggerPluginRegistry _triggerRegistry = new([], []);

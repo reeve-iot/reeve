@@ -369,6 +369,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     public new async ValueTask DisposeAsync()
     {
+        GC.SuppressFinalize(this);
         if (mediaPlane is not null)
         {
             await mediaPlane.DisposeAsync();

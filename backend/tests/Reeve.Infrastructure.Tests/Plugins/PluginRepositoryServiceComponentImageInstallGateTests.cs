@@ -129,7 +129,6 @@ public sealed class PluginRepositoryServiceComponentImageInstallGateTests : IDis
             authz,
             auditWriter,
             Substitute.For<IPluginInstanceManager>(),
-            settingsStore,
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigReader>(),
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriter>(),
             Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(),

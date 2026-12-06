@@ -17,6 +17,10 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   workloads stored, and the update wizard prefills it. The consent screen names the profile, and the
   `PrivilegedInstall` switch covers it as the widening code `appArmorProfile`.
 
+### Changed
+
+- `PluginPermissionDeniedException` exposes the optional `detail` it was constructed with as `Detail`.
+
 ### Removed
 
 - The `mqtt.outbound` plugin permission code. `PluginPermissions.MqttOutbound` is gone from the plugin SDK, and an

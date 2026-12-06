@@ -52,8 +52,8 @@ public static class WorkloadSecretBindingPolicy
             workload, submitted, workloadKeysToDrop);
         var decoded = scoped;
         var retained = Reeve.Workloads.Core.WorkloadParameterMaskPolicy.RetainMaskedValues(
-            prior.ToDictionary(pair => pair.Key, pair => pair.Value ?? string.Empty, StringComparer.Ordinal),
-            decoded.ToDictionary(pair => pair.Key, pair => pair.Value ?? string.Empty, StringComparer.Ordinal));
+            prior.ToDictionary(pair => pair.Key, pair => (string?)(pair.Value ?? string.Empty), StringComparer.Ordinal),
+            decoded.ToDictionary(pair => pair.Key, pair => (string?)(pair.Value ?? string.Empty), StringComparer.Ordinal));
         var candidate = new Dictionary<string, string?>(prior, StringComparer.Ordinal);
         foreach (var (key, value) in retained)
             candidate[key] = value;

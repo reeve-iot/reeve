@@ -313,7 +313,6 @@ public sealed class PluginInstallArtifactPutTests : IDisposable
             authz,
             auditWriter,
             instanceManager,
-            settingsStore,
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigReader>(),
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriter>(),
             Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(),

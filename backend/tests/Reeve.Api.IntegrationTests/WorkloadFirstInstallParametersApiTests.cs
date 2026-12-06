@@ -222,7 +222,7 @@ public sealed class WorkloadFirstInstallParametersApiTests : IAsyncLifetime
         var codec = scope.ServiceProvider.GetRequiredService<Reeve.Workloads.Core.WorkloadParameterSecretCodec>();
         var decrypted = codec.Unprotect(SecretWorkloadManifest,
             row.GetResolvedParameters().Where(pair => pair.Value is not null)
-                .ToDictionary(pair => pair.Key, pair => pair.Value!, StringComparer.Ordinal));
+                .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal));
         decrypted["apiPassword"]
             .Should().Be("ref:vault:apps/bridge#private-key");
         var audit = await db.AuditEntries.SingleAsync(entry => entry.EventType == "secrets.bind"
@@ -270,7 +270,7 @@ public sealed class WorkloadFirstInstallParametersApiTests : IAsyncLifetime
         var codec = scope.ServiceProvider.GetRequiredService<Reeve.Workloads.Core.WorkloadParameterSecretCodec>();
         codec.Unprotect(SecretWorkloadManifest,
             row.GetResolvedParameters().Where(pair => pair.Value is not null)
-                .ToDictionary(pair => pair.Key, pair => pair.Value!, StringComparer.Ordinal))
+                .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal))
             ["apiPassword"].Should().Be(reference);
 
         var audit = await db.AuditEntries.SingleAsync(entry => entry.EventType == "secrets.bind"

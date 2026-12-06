@@ -62,8 +62,8 @@ public sealed class DevicesCommandRefusalTests
 
         return endpoint switch
         {
-            "device canonical" => (await Controller().SendCanonicalCommand(Guid.NewGuid(), Request, CancellationToken.None)).Result!,
-            "device by-value" => (await Controller().SendCanonicalCommandByValue(Guid.NewGuid(), ByValue, CancellationToken.None)).Result!,
+            "device canonical" => (await Controller().SendCanonicalCommand(Guid.NewGuid(), Request, null, CancellationToken.None)).Result!,
+            "device by-value" => (await Controller().SendCanonicalCommandByValue(Guid.NewGuid(), ByValue, null, CancellationToken.None)).Result!,
             "source canonical" => (await physical.SendCanonicalCommand(Guid.NewGuid(), Request, CancellationToken.None)).Result!,
             "source by-value" => (await physical.SendCanonicalCommandByValue(Guid.NewGuid(), ByValue, CancellationToken.None)).Result!,
             _ => throw new ArgumentOutOfRangeException(nameof(endpoint)),

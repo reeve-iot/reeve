@@ -28,7 +28,7 @@ public sealed class WorkloadParameterEditEncryptionTests
         var instance = WorkloadInstance.Create(Guid.NewGuid(), Guid.NewGuid(), "test.module", "worker", DateTimeOffset.UtcNow);
         var manifest = new WorkloadManifest
         {
-            Id = "worker", DisplayName = "Worker", Image = default, Kind = default, Health = default,
+            Id = "worker", DisplayName = "Worker", Image = default!, Kind = default!, Health = default!,
             Parameters = [new WorkloadParameter { Name = "password", Type = WorkloadParameterType.Password }],
         };
         instance.SetResolvedParameters(new Dictionary<string, string?> { ["password"] = "old-secret" }, DateTimeOffset.UtcNow);
