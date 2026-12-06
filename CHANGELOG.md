@@ -20,6 +20,8 @@ Upgrading:
 
 - The frontend image no longer runs as root. nginx keeps its PID file in `/tmp`, so the chart drops the `/var/run`
   volume of the frontend pod, and redirects carry a relative `Location`.
+- The Python plugin toolchain image (`sdk/python/tools/Dockerfile.extism-py`) runs as uid 65532 and installs pytest
+  from hash-pinned wheels. Run it with `--user "$(id -u):$(id -g)"` so it can write into a mounted directory.
 
 ## [1.3.0] - 2026-12-06
 

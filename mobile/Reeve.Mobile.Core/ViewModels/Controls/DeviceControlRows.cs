@@ -38,15 +38,14 @@ public partial class ToggleControlRow : DeviceControlRow
         : base(key, label, CapabilityKind.Toggle, isControllable)
     {
         this.send = send;
-        this.isOn = isOn ?? false;
-        hasReport = isOn is not null;
+        SetStateSilently(isOn);
     }
 
     [ObservableProperty]
-    private bool isOn;
+    public partial bool IsOn { get; set; }
 
     [ObservableProperty]
-    private bool hasReport;
+    public partial bool HasReport { get; set; }
 
     partial void OnIsOnChanged(bool value)
     {
@@ -100,11 +99,11 @@ public partial class NumberControlRow : DeviceControlRow
             Maximum = Math.Max(Minimum + 100, value);
         }
 
-        this.value = HasRange ? Math.Clamp(value, Minimum, Maximum) : value;
-        hasReport = reported;
-        valueDisplay = reported ? CanonicalValueFormatter.Number(this.value, Unit) : CanonicalValueFormatter.Missing;
-        draft = reported ? this.value.ToString(CultureInfo.CurrentCulture) : string.Empty;
-        ownDraft = draft;
+        Value = HasRange ? Math.Clamp(value, Minimum, Maximum) : value;
+        HasReport = reported;
+        ValueDisplay = reported ? CanonicalValueFormatter.Number(Value, Unit) : CanonicalValueFormatter.Missing;
+        Draft = reported ? Value.ToString(CultureInfo.CurrentCulture) : string.Empty;
+        ownDraft = Draft;
     }
 
     partial void OnDraftChanged(string value)
@@ -175,19 +174,19 @@ public partial class NumberControlRow : DeviceControlRow
     public string? Unit { get; }
 
     [ObservableProperty]
-    private double value;
+    public partial double Value { get; set; }
 
     [ObservableProperty]
-    private string valueDisplay;
+    public partial string ValueDisplay { get; set; }
 
     [ObservableProperty]
-    private bool hasReport;
+    public partial bool HasReport { get; set; }
 
     [ObservableProperty]
-    private string draft = string.Empty;
+    public partial string Draft { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private bool draftRejected;
+    public partial bool DraftRejected { get; set; }
 
     partial void OnValueChanged(double value)
     {
@@ -276,13 +275,13 @@ public partial class EnumControlRow : DeviceControlRow
         this.send = send;
         this.isOpenEnum = isOpenEnum;
         Options = tokens.Select(token => new EnumOption(token, CanonicalValueFormatter.Token(token, token))).ToArray();
-        selectedOption = Options.FirstOrDefault(option => option.Token.Equals(currentToken, StringComparison.OrdinalIgnoreCase));
+        SetStateSilently(currentToken);
     }
 
     public IReadOnlyList<EnumOption> Options { get; }
 
     [ObservableProperty]
-    private EnumOption? selectedOption;
+    public partial EnumOption? SelectedOption { get; set; }
 
     partial void OnSelectedOptionChanged(EnumOption? value)
     {
@@ -315,13 +314,13 @@ public partial class TextControlRow : DeviceControlRow
         : base(key, label, kind, isControllable)
     {
         this.send = send;
-        value = current ?? string.Empty;
+        Value = current ?? string.Empty;
     }
 
     private bool suppress;
 
     [ObservableProperty]
-    private string value;
+    public partial string Value { get; set; }
 
     partial void OnValueChanged(string value)
     {
@@ -374,20 +373,22 @@ public partial class ColorControlRow : DeviceControlRow
     {
         this.send = send;
         SupportsHueSaturation = supportsHueSaturation;
-        (hue, saturation) = HueSaturationOf(current);
-        hex = ToHex();
+        suppress = true;
+        (Hue, Saturation) = HueSaturationOf(current);
+        suppress = false;
+        Hex = ToHex();
     }
 
     public bool SupportsHueSaturation { get; }
 
     [ObservableProperty]
-    private double hue;
+    public partial double Hue { get; set; }
 
     [ObservableProperty]
-    private double saturation;
+    public partial double Saturation { get; set; }
 
     [ObservableProperty]
-    private string hex;
+    public partial string Hex { get; set; }
 
     private bool suppress;
     private bool hasPendingEdit;
@@ -503,14 +504,14 @@ public partial class ReadingControlRow : DeviceControlRow
     public ReadingControlRow(string key, string label, CapabilityKind kind, string valueDisplay, string? unit = null)
         : base(key, label, kind, isControllable: false)
     {
-        this.valueDisplay = valueDisplay;
+        ValueDisplay = valueDisplay;
         Unit = unit;
     }
 
     public string? Unit { get; }
 
     [ObservableProperty]
-    private string valueDisplay;
+    public partial string ValueDisplay { get; set; }
 
     public void SetStateSilently(string display) => ValueDisplay = display;
 }

@@ -11,7 +11,7 @@ RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
 FROM toolchain AS workload-client
 WORKDIR /src/sdk/node-workload-client
 COPY sdk/node-workload-client/package.json sdk/node-workload-client/package-lock.json ./
-RUN npm ci --no-audit --no-fund
+RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY sdk/node-workload-client/tsconfig.json sdk/node-workload-client/tsconfig.build.json ./
 COPY sdk/node-workload-client/src ./src
 RUN npm run build
@@ -23,7 +23,7 @@ COPY --from=workload-client /src/sdk/node-workload-client/dist /src/sdk/node-wor
 WORKDIR /src/services/matter-bridge
 
 COPY services/matter-bridge/package.json services/matter-bridge/package-lock.json ./
-RUN npm ci --no-audit --no-fund
+RUN npm ci --ignore-scripts --no-audit --no-fund
 
 COPY services/matter-bridge/scripts ./scripts
 RUN --mount=type=secret,id=github_token,env=GITHUB_TOKEN sh scripts/build-native.sh

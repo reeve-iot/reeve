@@ -39,16 +39,16 @@ public sealed partial class BabyMonitorReadinessViewModel(
     public ObservableCollection<ReadinessItemRow> Items { get; } = [];
 
     [ObservableProperty]
-    private ReadinessLight summary = ReadinessLight.Info;
+    public partial ReadinessLight Summary { get; set; } = ReadinessLight.Info;
 
     [ObservableProperty]
-    private string summaryText = "Checking…";
+    public partial string SummaryText { get; set; } = "Checking…";
 
     [ObservableProperty]
-    private bool isFirstStart;
+    public partial bool IsFirstStart { get; set; }
 
     [ObservableProperty]
-    private bool isLoaded;
+    public partial bool IsLoaded { get; set; }
 
     [RelayCommand]
     public async Task AppearingAsync()
