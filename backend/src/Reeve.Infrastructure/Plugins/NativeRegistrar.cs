@@ -197,7 +197,7 @@ internal sealed class NativeRegistrar(
         }
 
         logger.LogInformation(
-            "Hot-registered native plugin type '{PluginTypeId}' ({DisplayName}) version {Version} from '{Directory}'; it is usable without a restart.",
+            "Hot-registered native plugin type '{PluginTypeId}' ({DisplayName}) version {Version} from '{Directory}'; it is registered from its declaration and not yet verified.",
             manifest.PluginTypeId, factory.DisplayName, manifest.Version ?? "?", manifest.DirectoryPath);
         var preparedParts = PrepareParts(entry, version);
         return new NativeRegisterOutcome(true, manifest.PluginTypeId, null)

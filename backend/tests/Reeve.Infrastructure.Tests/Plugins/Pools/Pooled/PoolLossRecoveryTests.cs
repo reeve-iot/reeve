@@ -185,6 +185,24 @@ public sealed class PoolLossRecoveryTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_reason_that_ends_with_a_full_stop_is_logged_with_that_one_stop()
+    {
+        var replica = replicas.Publish();
+        Bind(replica, 1);
+        manager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<CallResult>(new CallResult.Failed("the pool refused the start.", null)));
+        var logger = new RecordingLogger<PoolLossRecovery>();
+        await StartedAsync(logger);
+        await replicas.ServedAsync(replica).WaitAsync(HangGuard);
+
+        await replicas.LoseAsync(replica);
+
+        var entry = await logger.WaitForAsync("the pool refused the start", HangGuard);
+        entry.Should().NotBeNull();
+        entry!.Value.Message.Should().EndWith("the pool refused the start.").And.NotEndWith("..");
+    }
+
+    [Fact]
     public async Task At_most_the_restart_parallelism_instances_restart_at_once()
     {
         var replica = replicas.Publish();
