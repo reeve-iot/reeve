@@ -10,7 +10,6 @@ using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
-using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 
 namespace Reeve.Api.IntegrationTests;
@@ -307,10 +306,8 @@ public sealed class PhysicalDevicesApiTests : IDisposable
 
     private async Task<(RecordingTypedInputPlugin Plugin, Guid InstanceId)> RegisterRecordingPluginAsync(string pluginTypeId)
     {
-        var instanceId = await factory.CreatePluginInstanceAsync(pluginTypeId, pluginTypeId);
         var plugin = new RecordingTypedInputPlugin();
-        factory.Services.GetRequiredService<PluginInstanceManager>()
-            .RegisterTestPlugin(instanceId, plugin, pluginTypeId);
+        var instanceId = await factory.CreateRunningPluginInstanceAsync(pluginTypeId, pluginTypeId, plugin);
         registeredPluginInstances.Add(instanceId);
         return (plugin, instanceId);
     }

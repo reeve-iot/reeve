@@ -108,11 +108,9 @@ public sealed class RecoveryApiTests : IDisposable
         {
             var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
             var row = await db.BootStates.SingleOrDefaultAsync();
-            if (row is not null)
-            {
-                row.ConsecutiveFailures = 1;
-                await db.SaveChangesAsync();
-            }
+            row.Should().NotBeNull("the factory reset gives every test the singleton boot state row to arrange on");
+            row!.ConsecutiveFailures = 1;
+            await db.SaveChangesAsync();
         }
 
         var response = await client.GetAsync("/api/admin/recovery/status");
@@ -287,11 +285,9 @@ public sealed class RecoveryApiTests : IDisposable
         {
             var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
             var row = await db.BootStates.SingleOrDefaultAsync();
-            if (row is not null)
-            {
-                row.ConsecutiveFailures = 1;
-                await db.SaveChangesAsync();
-            }
+            row.Should().NotBeNull("the factory reset gives every test the singleton boot state row to arrange on");
+            row!.ConsecutiveFailures = 1;
+            await db.SaveChangesAsync();
         }
 
         var selfId = isolatedFactory.Services.GetRequiredService<IRecoveryReplicaIdentity>().ReplicaId;

@@ -607,7 +607,7 @@ public sealed class SlotsAcceptanceTests(ClusterAcceptanceFactory factory) : IDi
             foreach (var host in hosts)
             {
                 var plugin = new FakeCameraPlugin { Origin = new CameraMediaOrigin(workload.BaseUri, "/api/frame.jpeg", "/api/stream.mp4") };
-                host.GetRequiredService<PluginInstanceManager>().RegisterTestPlugin(instanceId.Value, plugin, FakeCameraType);
+                await factory.RegisterTestPluginAsync(host, instanceId.Value, plugin, FakeCameraType);
             }
 
             camera = new CameraFleet(

@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Reeve.Api.IntegrationTests.ClusterAcceptance;
 using Reeve.Contracts;
 using Reeve.Contracts.Workloads;
 using Reeve.Domain.Entities;
@@ -66,6 +67,7 @@ public sealed class TestResetApiTests
         var plugins = e2eFactory.Services.GetRequiredService<IPluginInstanceManager>();
 
         var firstInstanceId = await CreateVirtualDevicesPluginAsync(client, "E2E Virtual Devices Before Reset");
+        await WaitUntilRunningAsync(plugins, firstInstanceId);
         await TriggerResyncAsync(client, firstInstanceId);
 
         plugins.IsInstanceRunning(firstInstanceId).Should().BeTrue("the reset must have a RUNNING plugin to stop");
@@ -81,6 +83,7 @@ public sealed class TestResetApiTests
         TestAuthHandler.UserId = secondAdminId;
 
         var secondInstanceId = await CreateVirtualDevicesPluginAsync(client, "E2E Virtual Devices After Reset");
+        await WaitUntilRunningAsync(plugins, secondInstanceId);
         await TriggerResyncAsync(client, secondInstanceId);
         plugins.IsInstanceRunning(secondInstanceId).Should().BeTrue("a post-reset instance must still be able to start and resync");
 
@@ -116,6 +119,36 @@ public sealed class TestResetApiTests
             afterWipe.Should().BeEmpty("scope=all truncates the integration substrate, instance rows included");
         }
 
+    }
+
+    [Fact]
+    public async Task A_factory_reset_after_an_e2e_reset_still_gives_the_test_its_boot_state_row()
+    {
+        using var e2eFactory = factory.WithWebHostBuilder(builder => builder.UseEnvironment("E2E"));
+        using var e2eClient = e2eFactory.CreateClient();
+        (await e2eClient.PostAsync("/api/test/reset", null)).EnsureSuccessStatusCode();
+
+        await factory.ResetDatabaseAsync();
+
+        var adminId = await factory.CreateUserAsync("reset-boot-state-admin", SeedIds.AdministratorRoleId, isBuiltInAdministrator: true);
+        TestAuthHandler.UserId = adminId;
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            var rows = await db.BootStates.ToListAsync();
+            rows.Should().ContainSingle("a factory reset hands every test the singleton row, whatever ran before");
+            rows[0].ConsecutiveFailures = 1;
+            await db.SaveChangesAsync();
+        }
+
+        using var client = factory.CreateClient();
+        var response = await client.GetAsync("/api/admin/recovery/status");
+
+        response.EnsureSuccessStatusCode();
+        var status = await response.Content.ReadFromJsonAsync<RecoveryStatusResponse>(
+            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        status!.ConsecutiveFailures.Should().Be(1);
     }
 
     [Fact]
@@ -319,6 +352,9 @@ public sealed class TestResetApiTests
         created.Should().NotBeNull();
         return created!.Id;
     }
+
+    private static Task WaitUntilRunningAsync(IPluginInstanceManager plugins, Guid instanceId) =>
+        Waits.UntilAsync(() => plugins.GetInputPlugin(instanceId) is not null, "the created instance is dispatchable as an input plugin");
 
     private static async Task TriggerResyncAsync(HttpClient client, Guid instanceId)
     {

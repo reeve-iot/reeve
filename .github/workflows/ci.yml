@@ -58,13 +58,26 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
       - name: Test
+        env:
+          DOTNET_DbgEnableMiniDump: "1"
+          DOTNET_EnableCrashReportOnly: "1"
+          DOTNET_DbgMiniDumpName: ${{ runner.temp }}/unit-crash-reports/core.%p
         run: |
           set -euo pipefail
+          mkdir -p "${{ runner.temp }}/unit-crash-reports"
           mapfile -t projects < <(find backend/tests tools examples -name '*.Tests.csproj' ! -name '*IntegrationTests*' | sort)
           dotnet new sln -n unit-tests --format slnx
           dotnet sln unit-tests.slnx add --in-root --include-references false "${projects[@]}"
           dotnet test unit-tests.slnx --verbosity=minimal \
             --blame-hang-timeout 300s --blame-hang-dump-type none
+      - name: Upload crash reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unit-crash-reports-${{ matrix.arch }}
+          path: ${{ runner.temp }}/unit-crash-reports/*.crashreport.json
+          if-no-files-found: ignore
+          retention-days: 7
 
   mobile-unit:
     name: Mobile unit tests
