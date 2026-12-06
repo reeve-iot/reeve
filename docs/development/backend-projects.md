@@ -98,9 +98,10 @@ job uploads that process's `*.crashreport.json` as the artifact `unit-crash-repo
 process can be the test executable, a pool host or a build node, and the file name carries its pid. A process that is
 killed with SIGKILL (the out-of-memory killer, the hang timeout of `--blame-hang-timeout`) or that exits normally leaves
 no report, and the artifact is absent when none exists. The report lists every thread's managed and native frames and
-marks the crashed thread. The first frames of that thread belong to the runtime's own signal handler; read the frames
-below them for the fault site. Native frames carry a module and an offset, to be resolved against the runtime build in
-the report's `configuration.version`.
+marks the crashed thread. The first frames of that thread belong to the runtime's own crash handling; read the frames
+below them for the fault site. Native frames carry a module and an offset: resolve those of the runtime's modules against
+the runtime build in the report's `configuration.version`, and those of another library against the runner image or package
+that library comes from.
 
 CI runs `Reeve.Api.IntegrationTests` as five parallel jobs, each with its own database and Redis, split by
 `--filter` on the start of the test's full name: two jobs share the `ClusterAcceptance` classes, two take the
