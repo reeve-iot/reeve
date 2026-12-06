@@ -1,6 +1,4 @@
 using System.Net;
-using System.Security.Cryptography;
-using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
@@ -278,9 +276,8 @@ public sealed class EgressSecurityService(
     private static EgressAllowlistEntryResponse DbResponse(EgressAllowlistEntry e)
         => new(e.Id, e.Kind.ToString(), e.Pattern, e.Enabled, e.Note, "db", e.CreatedByUserId, e.CreatedAtUtc);
 
-    private static Guid ConfigEntryId(EgressAllowlistEntryKind kind, string pattern)
-    {
-        var bytes = MD5.HashData(Encoding.UTF8.GetBytes($"config|{kind}|{pattern}"));
-        return new Guid(bytes);
-    }
+    private static readonly Guid ConfigEntryNamespace = Guid.Parse("3b7e5a14-62c9-4d08-9f3a-8e1d0c4b7a26");
+
+    private static Guid ConfigEntryId(EgressAllowlistEntryKind kind, string pattern) =>
+        ManagedIndexIdentity.NameBasedV8(ConfigEntryNamespace, $"config|{kind}|{pattern}");
 }

@@ -25,4 +25,15 @@ public static class ManagedIndexIdentity
         hash[8] = (byte)((hash[8] & 0x3F) | 0x80);
         return new Guid(hash.AsSpan(0, 16), bigEndian: true);
     }
+
+    public static Guid NameBasedV8(Guid namespaceId, string name)
+    {
+        var data = new byte[16 + Encoding.UTF8.GetByteCount(name)];
+        namespaceId.TryWriteBytes(data, bigEndian: true, out _);
+        Encoding.UTF8.GetBytes(name, data.AsSpan(16));
+        var hash = SHA256.HashData(data);
+        hash[6] = (byte)((hash[6] & 0x0F) | 0x80);
+        hash[8] = (byte)((hash[8] & 0x3F) | 0x80);
+        return new Guid(hash.AsSpan(0, 16), bigEndian: true);
+    }
 }

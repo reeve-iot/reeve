@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Reeve.PluginAbstractions.Discovery;
 
 namespace Reeve.Infrastructure.Discovery.Matchers;
@@ -9,7 +8,11 @@ public sealed class DhcpMatcher
     private const string CriteriaHostnamePattern = "hostnamePattern";
     private const string CriteriaParameterRequestListContains = "parameterRequestListContains";
 
-    public static bool Matches(DiscoveredCandidate candidate, IReadOnlyDictionary<string, string> criteria)
+    public static bool Matches(
+        DiscoveredCandidate candidate,
+        IReadOnlyDictionary<string, string> criteria,
+        DiscoveryPatternMatcher? patterns = null,
+        string? pluginTypeId = null)
     {
         if (!string.Equals(candidate.Type, "dhcp", StringComparison.OrdinalIgnoreCase))
         {
@@ -32,7 +35,7 @@ public sealed class DhcpMatcher
                 return false;
             }
 
-            if (!Regex.IsMatch(hostname.ToString()!, hostnamePattern, RegexOptions.IgnoreCase))
+            if (!(patterns ?? DiscoveryPatternMatcher.Default).IsMatch(pluginTypeId, CriteriaHostnamePattern, hostname.ToString()!, hostnamePattern))
             {
                 return false;
             }
