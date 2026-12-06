@@ -6,7 +6,7 @@ using Reeve.PluginAbstractions.Cameras;
 
 namespace Reeve.Infrastructure.Cameras.MediaPlane;
 
-public sealed class MediaPlaneCameraPaths(
+public sealed partial class MediaPlaneCameraPaths(
     IPluginInstanceManager pluginInstanceManager,
     MediaMtxControlClient control,
     IOptions<CameraMediaPlaneOptions> options,
@@ -75,7 +75,7 @@ public sealed class MediaPlaneCameraPaths(
         if (source is null
             || !await control.EnsurePathAsync(path, source, cancellationToken).ConfigureAwait(false))
         {
-            logger.LogDebug("The media plane would not take {SourceId}; falling through to the plugin.", deviceSourceId);
+            LogPluginFallthrough(logger, deviceSourceId);
             return null;
         }
 
@@ -134,4 +134,7 @@ public sealed class MediaPlaneCameraPaths(
         || (declared.Address is { Scheme: "rtsp" or "rtsps" } address && !string.IsNullOrEmpty(address.Host));
 
     public static bool IsPullScheme(string? sourceScheme) => sourceScheme is "rtsp" or "rtsps";
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The media plane would not take {SourceId}; falling through to the plugin.")]
+    private static partial void LogPluginFallthrough(ILogger logger, string sourceId);
 }

@@ -93,7 +93,7 @@ internal sealed class NoWorkloadObservationView : IWorkloadObservationView
     public ValueTask RequestCheckpointAsync(Guid instanceId, CancellationToken ct = default) => ValueTask.CompletedTask;
 }
 
-internal sealed class WorkloadObservationView(
+internal sealed partial class WorkloadObservationView(
     Guid pluginInstanceId,
     IWorkloadInstanceRepository instanceRepository,
     ObservationViewServices services) : IWorkloadObservationView
@@ -274,6 +274,8 @@ internal sealed class WorkloadObservationView(
     private TimeSpan Age(long? polledAt) => polledAt is { } at ? services.Time.GetElapsedTime(at) : TimeSpan.Zero;
 
     private void Degraded(Exception ex, Guid instanceId, string what) =>
-        services.Logger.LogDebug(ex, "The observation {What} of workload instance {InstanceId} could not be answered for plugin " +
-                                     "instance {PluginInstanceId}; it reports what it has", what, instanceId, pluginInstanceId);
+        LogAnswerFailed(services.Logger, ex, what, instanceId, pluginInstanceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The observation {What} of workload instance {InstanceId} could not be answered for plugin instance {PluginInstanceId}; it reports what it has")]
+    private static partial void LogAnswerFailed(ILogger logger, Exception exception, string what, Guid instanceId, Guid pluginInstanceId);
 }

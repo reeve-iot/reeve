@@ -9,7 +9,7 @@ using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Workloads.Gateway.Cluster;
 
-public sealed class WorkloadSessionReconcileService(
+public sealed partial class WorkloadSessionReconcileService(
     RedisWorkloadSessionRegistry registry,
     IServiceScopeFactory scopeFactory,
     IWorkloadClock clock,
@@ -20,7 +20,7 @@ public sealed class WorkloadSessionReconcileService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        logger.LogInformation("Workload session reconcile loop started (interval {Interval}).", _options.PresenceSweepInterval);
+        LogReconcileLoopStarted(logger, _options.PresenceSweepInterval);
 
         using var timer = new PeriodicTimer(_options.PresenceSweepInterval);
         do
@@ -49,7 +49,7 @@ public sealed class WorkloadSessionReconcileService(
         var removed = await store.DeleteStaleAsync(cutoff, cancellationToken).ConfigureAwait(false);
         if (removed > 0)
         {
-            logger.LogDebug("Workload command retention sweep removed {Count} rows older than {Cutoff:o}.", removed, cutoff);
+            LogCommandRetentionSwept(logger, removed, cutoff);
         }
     }
 
@@ -64,4 +64,10 @@ public sealed class WorkloadSessionReconcileService(
             return false;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Workload session reconcile loop started (interval {Interval}).")]
+    private static partial void LogReconcileLoopStarted(ILogger logger, TimeSpan interval);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Workload command retention sweep removed {Count} rows older than {Cutoff:o}.")]
+    private static partial void LogCommandRetentionSwept(ILogger logger, int count, DateTimeOffset cutoff);
 }

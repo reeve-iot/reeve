@@ -13,7 +13,7 @@ public interface IMediaPlanePathSweep
     Task<MediaPlaneSweepOutcome> SweepAsync(CancellationToken cancellationToken);
 }
 
-public sealed class MediaPlanePathReconciler(
+public sealed partial class MediaPlanePathReconciler(
     MediaMtxControlClient control,
     ReeveDbContext dbContext,
     MediaPlaneSwitches switches,
@@ -54,7 +54,7 @@ public sealed class MediaPlanePathReconciler(
 
         if (removed > 0)
         {
-            logger.LogInformation("Dropped {Count} media-plane paths whose cameras no longer exist.", removed);
+            LogOrphanPathsDropped(logger, removed);
         }
 
         return new MediaPlaneSweepOutcome(
@@ -86,15 +86,12 @@ public sealed class MediaPlanePathReconciler(
 
         if (patched > 0)
         {
-            logger.LogInformation(
-                "{Count} media-plane paths were {State}; the rung's switches asked for it.",
-                patched, hold ? "held open" : "released to their cameras");
+            LogHoldSwitchApplied(logger, patched, hold ? "held open" : "released to their cameras");
         }
 
         if (waiting > 0)
         {
-            logger.LogInformation(
-                "{Count} media-plane paths still have readers; their hold is left until those leave.", waiting);
+            LogHoldWaitingForReaders(logger, waiting);
         }
 
         return waiting > 0;
@@ -113,4 +110,13 @@ public sealed class MediaPlanePathReconciler(
             .Select(source => MediaPlanePathNames.For(source.PluginInstanceId, source.ExternalId))
             .ToHashSet(StringComparer.Ordinal);
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Dropped {Count} media-plane paths whose cameras no longer exist.")]
+    private static partial void LogOrphanPathsDropped(ILogger logger, int count);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Count} media-plane paths were {State}; the rung's switches asked for it.")]
+    private static partial void LogHoldSwitchApplied(ILogger logger, int count, string state);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Count} media-plane paths still have readers; their hold is left until those leave.")]
+    private static partial void LogHoldWaitingForReaders(ILogger logger, int count);
 }

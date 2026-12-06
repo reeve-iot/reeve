@@ -4,7 +4,7 @@ using Reeve.Application.Abstractions;
 
 namespace Reeve.Infrastructure.Workloads.Gateway.Cluster;
 
-public sealed class WorkloadPresenceSweepOwnedUnit(
+public sealed partial class WorkloadPresenceSweepOwnedUnit(
     WorkloadPresenceSweeper sweeper,
     ISessionOutagePass sessionOutage,
     IOptions<WorkloadGatewayOptions> options,
@@ -41,7 +41,7 @@ public sealed class WorkloadPresenceSweepOwnedUnit(
             } while (await timer.WaitForNextTickAsync(token));
         }, token);
 
-        logger.LogInformation("Workload presence sweep started (interval {Interval}).", _interval);
+        LogSweepStarted(logger, _interval);
         return Task.CompletedTask;
     }
 
@@ -80,4 +80,7 @@ public sealed class WorkloadPresenceSweepOwnedUnit(
         _cts = null;
         _loop = null;
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Workload presence sweep started (interval {Interval}).")]
+    private static partial void LogSweepStarted(ILogger logger, TimeSpan interval);
 }

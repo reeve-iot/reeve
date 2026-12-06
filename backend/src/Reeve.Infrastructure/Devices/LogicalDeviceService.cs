@@ -26,7 +26,7 @@ using DomainFailoverPolicy = Reeve.Domain.Entities.FailoverPolicy;
 
 namespace Reeve.Infrastructure.Devices;
 
-public sealed class LogicalDeviceService : ILogicalDeviceService
+public sealed partial class LogicalDeviceService : ILogicalDeviceService
 {
     public LogicalDeviceService(
         ReeveDbContext dbContext,
@@ -354,11 +354,13 @@ public sealed class LogicalDeviceService : ILogicalDeviceService
         foreach (var skipped in outcome.SkippedDrafts)
             logger.LogWarning("Merge of {SourceDeviceId} into {TargetDeviceId}: {Skipped}", sourceLogicalDeviceId, targetId, skipped);
         foreach (var action in outcome.DroppedSceneActions)
-            logger.LogInformation("Merge of {SourceDeviceId} into {TargetDeviceId} dropped action {ActionId} for '{CapabilityKey}' in scene {SceneId}: the target already has one.",
-                sourceLogicalDeviceId, targetId, action.ActionId, action.CapabilityKey, action.SceneId);
+            LogMergeDroppedAction(logger, sourceLogicalDeviceId, targetId, action.ActionId, action.CapabilityKey, action.SceneId);
         if (outcome.StayingHelpers.Count > 0)
-            logger.LogInformation("Merge of {SourceDeviceId} into {TargetDeviceId} deleted helpers {HelperNames} with the merged-away device: the target already has helpers of those names.",
-                sourceLogicalDeviceId, targetId, string.Join(", ", outcome.StayingHelpers.Select(helper => $"'{helper.Name}' ({helper.Id})")));
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                var loggedHelperNames = string.Join(", ", outcome.StayingHelpers.Select(helper => $"'{helper.Name}' ({helper.Id})"));
+                LogMergeDeletedHelpers(logger, sourceLogicalDeviceId, targetId, loggedHelperNames);
+            }
     }
 
     private async Task<(Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction Transaction, IReadOnlyList<Guid> LockedWorkflowIds)> BeginMergeTransactionAsync(
@@ -1087,4 +1089,16 @@ public sealed class LogicalDeviceService : ILogicalDeviceService
         }
         return result;
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Merge of {SourceDeviceId} into {TargetDeviceId} dropped action {ActionId} for '{CapabilityKey}' in scene {SceneId}: the target already has one.")]
+    private static partial void LogMergeDroppedAction(
+        ILogger logger,
+        Guid sourceDeviceId,
+        Guid targetDeviceId,
+        Guid actionId,
+        string capabilityKey,
+        Guid sceneId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Merge of {SourceDeviceId} into {TargetDeviceId} deleted helpers {HelperNames} with the merged-away device: the target already has helpers of those names.")]
+    private static partial void LogMergeDeletedHelpers(ILogger logger, Guid sourceDeviceId, Guid targetDeviceId, string helperNames);
 }

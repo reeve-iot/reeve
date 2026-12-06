@@ -55,7 +55,7 @@ public interface IWorkloadConsentEnforcer
     Task RetryHeldAsync(CancellationToken cancellationToken);
 }
 
-public sealed class WorkloadConsentEnforcer(
+public sealed partial class WorkloadConsentEnforcer(
     ReeveDbContext db,
     IDeploymentConsentStore consentStore,
     IWorkloadRequirementsService requirements,
@@ -94,9 +94,7 @@ public sealed class WorkloadConsentEnforcer(
         {
             if (refusal.Outcome == WorkloadConsentMaterializeOutcome.NotAccepted)
             {
-                logger.LogInformation(
-                    "Workloads of plugin instance {InstanceId} ('{ModuleId}') are not materialized: the recorded consent does not cover them ({Violations}).",
-                    moduleInstanceId, moduleId, refusal.Message);
+                LogConsentDoesNotCover(logger, moduleInstanceId, moduleId, refusal.Message);
             }
 
             return refusal;
@@ -427,7 +425,7 @@ public sealed class WorkloadConsentEnforcer(
         switch (verdict)
         {
             case WorkloadRunVerdict.HoldDisabled:
-                logger.LogInformation("Holding the workloads of disabled plugin instance {InstanceId}.", instanceId);
+                LogHoldingDisabledInstance(logger, instanceId);
                 await lifecycle.SuspendAsync(instanceId, cancellationToken).ConfigureAwait(false);
                 return true;
             case WorkloadRunVerdict.HoldConsent:
@@ -476,7 +474,7 @@ public sealed class WorkloadConsentEnforcer(
             .ConfigureAwait(false);
         if (materialized.Outcome == WorkloadConsentMaterializeOutcome.Materialized)
         {
-            logger.LogInformation("Materialized the workloads of plugin instance {InstanceId}: consent now covers them.", instanceId);
+            LogMaterialized(logger, instanceId);
         }
     }
 
@@ -565,6 +563,15 @@ public sealed class WorkloadConsentEnforcer(
             .Where(entry => entry.Value.NetworkMode == WorkloadNetworkMode.OperatorNetwork
                             && profile.AttachmentNames.GetValueOrDefault(entry.Key) is { Count: > 0 })
             .ToDictionary(entry => entry.Key, entry => profile.AttachmentNames[entry.Key], StringComparer.Ordinal);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Workloads of plugin instance {InstanceId} ('{ModuleId}') are not materialized: the recorded consent does not cover them ({Violations}).")]
+    private static partial void LogConsentDoesNotCover(ILogger logger, Guid instanceId, string moduleId, string? violations);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Holding the workloads of disabled plugin instance {InstanceId}.")]
+    private static partial void LogHoldingDisabledInstance(ILogger logger, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Materialized the workloads of plugin instance {InstanceId}: consent now covers them.")]
+    private static partial void LogMaterialized(ILogger logger, Guid instanceId);
 }
 
 public static class WorkloadInstallSource

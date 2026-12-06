@@ -28,7 +28,7 @@ using Reeve.Infrastructure.Workloads.Consent;
 using Reeve.Infrastructure.Workloads.HostBootstrap;
 namespace Reeve.Infrastructure.Workloads.Preview;
 
-public sealed class WorkloadInstallPreviewService : IWorkloadInstallPreviewService
+public sealed partial class WorkloadInstallPreviewService : IWorkloadInstallPreviewService
 {
     private const string ProspectiveGatewayUrl = "wss://gateway.invalid/hubs/workloads";
 
@@ -185,9 +185,11 @@ public sealed class WorkloadInstallPreviewService : IWorkloadInstallPreviewServi
             var settings = await _settingsService.GetAsync(cancellationToken).ConfigureAwait(false);
             if (settings.EffectiveProvider != provider)
             {
-                _logger.LogInformation(
-                    "Preflight preview provider pinned to the effective provider {Effective} (client requested {Requested}) for {RepositoryId}@{Version}.",
-                    settings.EffectiveProvider, provider, repositoryId, LogValue.Safe(version));
+                if (_logger.IsEnabled(LogLevel.Information))
+                {
+                    var loggedVersion = LogValue.Safe(version);
+                    LogPreviewProviderPinned(_logger, settings.EffectiveProvider, provider, repositoryId, loggedVersion);
+                }
                 provider = settings.EffectiveProvider;
             }
         }
@@ -572,4 +574,7 @@ public sealed class WorkloadInstallPreviewService : IWorkloadInstallPreviewServi
             Workloads = workloads,
         };
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Preflight preview provider pinned to the effective provider {Effective} (client requested {Requested}) for {RepositoryId}@{Version}.")]
+    private static partial void LogPreviewProviderPinned(ILogger logger, WorkloadProviderId effective, WorkloadProviderId requested, Guid repositoryId, string? version);
 }

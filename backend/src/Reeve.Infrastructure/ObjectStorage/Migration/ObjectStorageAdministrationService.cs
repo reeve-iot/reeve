@@ -16,7 +16,7 @@ using Reeve.PluginAbstractions.ObjectStorage;
 
 namespace Reeve.Infrastructure.ObjectStorage.Migration;
 
-internal sealed class ObjectStorageAdministrationService : IObjectStorageAdministrationService
+internal sealed partial class ObjectStorageAdministrationService : IObjectStorageAdministrationService
 {
     private const string ProbeSubsystem = "admin-probe";
     private const string ProbeKey = "probe";
@@ -115,7 +115,11 @@ internal sealed class ObjectStorageAdministrationService : IObjectStorageAdminis
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
 
-        _logger.LogInformation("Object storage provider '{Provider}' ({Kind}) added.", LogValue.Safe(name), kind);
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            var loggedProvider = LogValue.Safe(name);
+            LogProviderAdded(_logger, loggedProvider, kind);
+        }
         return ToDto(provider with { Origin = ObjectStorageProviderOrigin.Database });
     }
 
@@ -159,7 +163,11 @@ internal sealed class ObjectStorageAdministrationService : IObjectStorageAdminis
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
 
-        _logger.LogInformation("Object storage provider '{Provider}' updated.", LogValue.Safe(name));
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            var loggedProvider = LogValue.Safe(name);
+            LogProviderUpdated(_logger, loggedProvider);
+        }
         return ToDto(updated with { Origin = ObjectStorageProviderOrigin.Database });
     }
 
@@ -180,7 +188,11 @@ internal sealed class ObjectStorageAdministrationService : IObjectStorageAdminis
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
 
-        _logger.LogInformation("Object storage provider '{Provider}' removed.", LogValue.Safe(name));
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            var loggedProvider = LogValue.Safe(name);
+            LogProviderRemoved(_logger, loggedProvider);
+        }
     }
 
     public async Task<SwitchBackendResult> StartSwitchAsync(SwitchBackendRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken ct = default)
@@ -251,9 +263,7 @@ internal sealed class ObjectStorageAdministrationService : IObjectStorageAdminis
             .FirstOrDefault();
         hostedService?.Trigger();
 
-        _logger.LogInformation(
-            "Backend switch initiated: {Source} -> {Target}, migration {MigrationId}.",
-            source, target.Name, id);
+        LogBackendSwitchInitiated(_logger, source, target.Name, id);
 
         return new SwitchBackendResult(id, ObjectStorageMigrationStatus.Pending);
     }
@@ -468,9 +478,7 @@ internal sealed class ObjectStorageAdministrationService : IObjectStorageAdminis
             .ConfigureAwait(false);
         await lockTx.CommitAsync(ct).ConfigureAwait(false);
 
-        _logger.LogInformation(
-            "Purged {Count} objects from backend '{Backend}' after migration {MigrationId}.",
-            deleted, sourceName, latestId);
+        LogBackendPurged(_logger, deleted, sourceName, latestId);
 
         return deleted;
     }
@@ -561,4 +569,19 @@ internal sealed class ObjectStorageAdministrationService : IObjectStorageAdminis
             return new BackendHealthProbeResult(false, ex.Message, sw.ElapsedMilliseconds);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Object storage provider '{Provider}' ({Kind}) added.")]
+    private static partial void LogProviderAdded(ILogger logger, string? provider, ObjectStorageProviderKind kind);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Object storage provider '{Provider}' updated.")]
+    private static partial void LogProviderUpdated(ILogger logger, string? provider);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Object storage provider '{Provider}' removed.")]
+    private static partial void LogProviderRemoved(ILogger logger, string? provider);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Backend switch initiated: {Source} -> {Target}, migration {MigrationId}.")]
+    private static partial void LogBackendSwitchInitiated(ILogger logger, string source, string target, Guid migrationId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Purged {Count} objects from backend '{Backend}' after migration {MigrationId}.")]
+    private static partial void LogBackendPurged(ILogger logger, long count, string backend, Guid migrationId);
 }

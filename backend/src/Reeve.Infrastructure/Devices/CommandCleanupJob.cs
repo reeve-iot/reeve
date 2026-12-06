@@ -8,7 +8,7 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Devices;
 
-public sealed class CommandCleanupJob(
+public sealed partial class CommandCleanupJob(
     IServiceScopeFactory scopeFactory,
     TimeProvider time,
     ILogger<CommandCleanupJob> logger) : IOwnedJob
@@ -53,7 +53,7 @@ public sealed class CommandCleanupJob(
 
             if (timedOutCount > 0)
             {
-                logger.LogInformation("Timing out {Count} pending device commands.", timedOutCount);
+                LogPendingCommandsTimedOut(logger, timedOutCount);
             }
 
             var retentionCutoff = DateTimeOffset.UtcNow.Subtract(RetentionCutoff);
@@ -63,7 +63,7 @@ public sealed class CommandCleanupJob(
 
             if (deletedCount > 0)
             {
-                logger.LogInformation("Deleted {Count} device command log entries older than {CutoffDate}.", deletedCount, retentionCutoff);
+                LogCommandLogPurged(logger, deletedCount, retentionCutoff);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -72,4 +72,10 @@ public sealed class CommandCleanupJob(
         }
     }
 
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Timing out {Count} pending device commands.")]
+    private static partial void LogPendingCommandsTimedOut(ILogger logger, int count);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Deleted {Count} device command log entries older than {CutoffDate}.")]
+    private static partial void LogCommandLogPurged(ILogger logger, int count, DateTimeOffset cutoffDate);
 }

@@ -13,7 +13,7 @@ using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Workloads.Gateway.Cluster;
 
-public sealed class RedisWorkloadSessionRegistry : IWorkloadSessionRegistry, IWorkloadSessionTerminator,
+public sealed partial class RedisWorkloadSessionRegistry : IWorkloadSessionRegistry, IWorkloadSessionTerminator,
     IWorkloadLocalSessionEvacuator, IWorkloadCommandResponseHandler
 {
     private readonly IWorkloadPresenceStore _presence;
@@ -103,9 +103,7 @@ public sealed class RedisWorkloadSessionRegistry : IWorkloadSessionRegistry, IWo
 
         if (superseded is not null)
         {
-            _logger.LogInformation(
-                "Superseding local workload session {OldSessionId} with {NewSessionId} for instance {InstanceId} (single-session rule).",
-                superseded.SessionId, handle.SessionId, handle.InstanceId);
+            LogSupersedingLocalSession(_logger, superseded.SessionId, handle.SessionId, handle.InstanceId);
             await SafeCloseAsync(superseded, "superseded by a newer session", WorkloadSessionDisconnectCause.Superseded, cancellationToken).ConfigureAwait(false);
         }
 
@@ -124,9 +122,7 @@ public sealed class RedisWorkloadSessionRegistry : IWorkloadSessionRegistry, IWo
             && prior.SessionId != handle.SessionId
             && !string.Equals(prior.ReplicaId, _replica.ReplicaId, StringComparison.Ordinal))
         {
-            _logger.LogInformation(
-                "Workload instance {InstanceId} reconnected on replica {NewReplica}; nudging prior owner {OldReplica} to close session {OldSessionId} (single-session rule).",
-                handle.InstanceId, _replica.ReplicaId, prior.ReplicaId, prior.SessionId);
+            LogNudgingPriorOwner(_logger, handle.InstanceId, _replica.ReplicaId, prior.ReplicaId, prior.SessionId);
             await _bus.PublishAsync(
                 ClusterChannels.GatewaySessionTerminate,
                 new WorkloadSessionTerminateNudge(handle.InstanceId, "superseded by a newer session on another replica", Superseded: true),
@@ -207,12 +203,12 @@ public sealed class RedisWorkloadSessionRegistry : IWorkloadSessionRegistry, IWo
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            _logger.LogDebug(ex, "Presence write for workload session {SessionId} of instance {InstanceId} faulted again; retrying at the next heartbeat.", sessionId, instanceId);
+            LogPresenceWriteRetry(_logger, ex, sessionId, instanceId);
             return false;
         }
 
         ForgetUnwrittenPresence(instanceId, sessionId);
-        _logger.LogInformation("Wrote the presence of workload session {SessionId} for instance {InstanceId} that its registration could not write.", sessionId, instanceId);
+        LogPresenceWrittenLate(_logger, sessionId, instanceId);
         return true;
     }
 
@@ -677,9 +673,7 @@ public sealed class RedisWorkloadSessionRegistry : IWorkloadSessionRegistry, IWo
 
         ForgetUnwrittenPresence(instanceId, handle.SessionId);
 
-        _logger.LogInformation(
-            "Force-closing local workload session {SessionId} for instance {InstanceId}: {Reason}.",
-            handle.SessionId, instanceId, reason);
+        LogForceClosing(_logger, handle.SessionId, instanceId, reason);
         if (askToReconnect)
         {
             await SafeSendReconnectAsync(handle, reason, cancellationToken).ConfigureAwait(false);
@@ -712,16 +706,12 @@ public sealed class RedisWorkloadSessionRegistry : IWorkloadSessionRegistry, IWo
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Could not ask workload session {SessionId} for instance {InstanceId} to reconnect before closing it.",
-                handle.SessionId, handle.InstanceId);
+            LogReconnectAskFailed(_logger, ex, handle.SessionId, handle.InstanceId);
         }
 
         if (!sent && timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
-            _logger.LogInformation(
-                "Workload session {SessionId} for instance {InstanceId} did not take its CLOSE frame within {Timeout}; "
-                + "closing it without one, so its sidecar backs off as after a drop.",
-                handle.SessionId, handle.InstanceId, ReconnectFrameTimeout);
+            LogCloseFrameNotTaken(_logger, handle.SessionId, handle.InstanceId, ReconnectFrameTimeout);
         }
     }
 
@@ -848,9 +838,7 @@ public sealed class RedisWorkloadSessionRegistry : IWorkloadSessionRegistry, IWo
             var strikes = _orphanStrikes.AddOrUpdate(instanceId, 1, (_, s) => s + 1);
             if (strikes < OrphanStrikesToClose)
             {
-                _logger.LogDebug(
-                    "Local workload session for instance {InstanceId} looks orphaned (strike {Strike}/{Threshold}); deferring close until confirmed.",
-                    instanceId, strikes, OrphanStrikesToClose);
+                LogOrphanDeferred(_logger, instanceId, strikes, OrphanStrikesToClose);
                 continue;
             }
 
@@ -875,7 +863,7 @@ public sealed class RedisWorkloadSessionRegistry : IWorkloadSessionRegistry, IWo
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Presence read faulted resolving session locality for instance {InstanceId}; reporting Unknown.", instanceId);
+            LogLocalityReadFaulted(_logger, ex, instanceId);
             return WorkloadSessionLocality.Unknown;
         }
 
@@ -931,4 +919,31 @@ public sealed class RedisWorkloadSessionRegistry : IWorkloadSessionRegistry, IWo
             _logger.LogWarning(ex, "Failed to close workload session {SessionId} for instance {InstanceId}.", handle.SessionId, handle.InstanceId);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Superseding local workload session {OldSessionId} with {NewSessionId} for instance {InstanceId} (single-session rule).")]
+    private static partial void LogSupersedingLocalSession(ILogger logger, Guid oldSessionId, Guid newSessionId, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Workload instance {InstanceId} reconnected on replica {NewReplica}; nudging prior owner {OldReplica} to close session {OldSessionId} (single-session rule).")]
+    private static partial void LogNudgingPriorOwner(ILogger logger, Guid instanceId, string newReplica, string oldReplica, Guid oldSessionId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Presence write for workload session {SessionId} of instance {InstanceId} faulted again; retrying at the next heartbeat.")]
+    private static partial void LogPresenceWriteRetry(ILogger logger, Exception exception, Guid sessionId, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Wrote the presence of workload session {SessionId} for instance {InstanceId} that its registration could not write.")]
+    private static partial void LogPresenceWrittenLate(ILogger logger, Guid sessionId, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Force-closing local workload session {SessionId} for instance {InstanceId}: {Reason}.")]
+    private static partial void LogForceClosing(ILogger logger, Guid sessionId, Guid instanceId, string reason);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Could not ask workload session {SessionId} for instance {InstanceId} to reconnect before closing it.")]
+    private static partial void LogReconnectAskFailed(ILogger logger, Exception exception, Guid sessionId, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Workload session {SessionId} for instance {InstanceId} did not take its CLOSE frame within {Timeout}; closing it without one, so its sidecar backs off as after a drop.")]
+    private static partial void LogCloseFrameNotTaken(ILogger logger, Guid sessionId, Guid instanceId, TimeSpan timeout);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Local workload session for instance {InstanceId} looks orphaned (strike {Strike}/{Threshold}); deferring close until confirmed.")]
+    private static partial void LogOrphanDeferred(ILogger logger, Guid instanceId, int strike, int threshold);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Presence read faulted resolving session locality for instance {InstanceId}; reporting Unknown.")]
+    private static partial void LogLocalityReadFaulted(ILogger logger, Exception exception, Guid instanceId);
 }

@@ -28,7 +28,7 @@ using Reeve.Cluster;
 
 namespace Reeve.Infrastructure.Automations;
 
-public sealed class TriggerSyncRunner(
+public sealed partial class TriggerSyncRunner(
     IServiceScopeFactory scopeFactory,
     TriggerPluginRegistry triggerRegistry,
     IWorkflowEngine workflowEngine,
@@ -375,7 +375,7 @@ public sealed class TriggerSyncRunner(
         var attempt = new TriggerStartAttempt();
         if (!_pendingStarts.TryAdd(trigger.Id, attempt))
         {
-            logger.LogDebug("Skipping trigger {TriggerId}; its previous start is still pending.", trigger.Id);
+            LogStartStillPending(logger, trigger.Id);
             return;
         }
 
@@ -464,15 +464,12 @@ public sealed class TriggerSyncRunner(
             {
                 ClearArmFailure(trigger.Id);
 
-                logger.LogInformation("Started trigger {TriggerId} ({TriggerTypeId}) for automation {AutomationId}.",
-                    trigger.Id, trigger.TriggerTypeId, trigger.AutomationId);
+                LogTriggerStarted(logger, trigger.Id, trigger.TriggerTypeId, trigger.AutomationId);
                 started = true;
             }
             else
             {
-                logger.LogInformation(
-                    "Trigger {TriggerId} ({TriggerTypeId}) was built on a permission grant that changed while it started; arming it again.",
-                    trigger.Id, trigger.TriggerTypeId);
+                LogTriggerRearmedAfterGrantChange(logger, trigger.Id, trigger.TriggerTypeId);
                 var dropped = plugin;
                 plugin = null;
                 await StopAndDisposeTriggerAsync(trigger.Id, dropped).ConfigureAwait(false);
@@ -567,7 +564,7 @@ public sealed class TriggerSyncRunner(
         }
         catch (Exception ex)
         {
-            logger.LogDebug(ex, "Abandoned trigger {TriggerId} start finished with an exception.", triggerId);
+            LogAbandonedStartFailed(logger, ex, triggerId);
         }
 
         try
@@ -730,10 +727,7 @@ public sealed class TriggerSyncRunner(
 
         if (answer == OwnerDeviceAnswer.MayNotView && _hiddenFiringDevices.TryAdd(hidden, 0))
         {
-            logger.LogInformation(
-                "Automation {AutomationId} did not run: its workflow's owner may not view device {DeviceId}, so trigger {TriggerId} "
-                + "on it does not fire. Logged once until the owner can view the device again.",
-                fire.AutomationId, hidden.Value, fire.TriggerId);
+            LogHiddenDeviceBlocksFire(logger, fire.AutomationId, hidden.Value, fire.TriggerId);
         }
         return false;
     }
@@ -870,7 +864,7 @@ public sealed class TriggerSyncRunner(
         if (_activeTriggers.Remove(triggerId, out var state))
         {
             if (await StopAndDisposeTriggerAsync(triggerId, state.Plugin).ConfigureAwait(false))
-                logger.LogInformation("Stopped trigger {TriggerId}.", triggerId);
+                LogTriggerStopped(logger, triggerId);
             state.StartCancellation.Dispose();
         }
     }
@@ -916,4 +910,22 @@ public sealed class TriggerSyncRunner(
     }
 
     private sealed record ArmFailureOwner(string TriggerTypeId, Guid AutomationId, DateTimeOffset FirstFailedAtUtc);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Skipping trigger {TriggerId}; its previous start is still pending.")]
+    private static partial void LogStartStillPending(ILogger logger, Guid triggerId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Started trigger {TriggerId} ({TriggerTypeId}) for automation {AutomationId}.")]
+    private static partial void LogTriggerStarted(ILogger logger, Guid triggerId, string triggerTypeId, Guid automationId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Trigger {TriggerId} ({TriggerTypeId}) was built on a permission grant that changed while it started; arming it again.")]
+    private static partial void LogTriggerRearmedAfterGrantChange(ILogger logger, Guid triggerId, string triggerTypeId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Abandoned trigger {TriggerId} start finished with an exception.")]
+    private static partial void LogAbandonedStartFailed(ILogger logger, Exception exception, Guid triggerId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Automation {AutomationId} did not run: its workflow's owner may not view device {DeviceId}, so trigger {TriggerId} on it does not fire. Logged once until the owner can view the device again.")]
+    private static partial void LogHiddenDeviceBlocksFire(ILogger logger, Guid automationId, Guid deviceId, Guid triggerId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Stopped trigger {TriggerId}.")]
+    private static partial void LogTriggerStopped(ILogger logger, Guid triggerId);
 }

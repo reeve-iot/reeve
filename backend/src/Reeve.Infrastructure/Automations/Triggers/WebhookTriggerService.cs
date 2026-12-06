@@ -14,7 +14,7 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Automations.Triggers;
 
-public sealed class WebhookTriggerService(
+public sealed partial class WebhookTriggerService(
     ILogger<WebhookTriggerService> logger,
     IServiceScopeFactory scopeFactory,
     IHostApplicationLifetime appLifetime) : IWebhookTriggerService
@@ -82,7 +82,11 @@ public sealed class WebhookTriggerService(
             return null;
         }
 
-        logger.LogInformation("Webhook {WebhookId} accepted; dispatching workflow in the background.", LogValue.Safe(webhookId));
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            var loggedWebhookId = LogValue.Safe(webhookId);
+            LogWebhookAccepted(logger, loggedWebhookId);
+        }
         var invocationId = await LogInvocationAsync(webhookId, headers, body, sourceIp, 202, null, cancellationToken);
 
         var backgroundToken = appLifetime.ApplicationStopping;
@@ -271,4 +275,7 @@ public sealed class WebhookTriggerService(
 
         return CryptographicOperations.FixedTimeEquals(expectedHash, actualHash);
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Webhook {WebhookId} accepted; dispatching workflow in the background.")]
+    private static partial void LogWebhookAccepted(ILogger logger, string? webhookId);
 }

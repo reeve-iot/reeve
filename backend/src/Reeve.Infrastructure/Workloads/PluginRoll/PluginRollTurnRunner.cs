@@ -6,7 +6,7 @@ using Reeve.Infrastructure.Plugins.Runtime;
 
 namespace Reeve.Infrastructure.Workloads.PluginRoll;
 
-internal sealed class PluginRollTurnRunner(
+internal sealed partial class PluginRollTurnRunner(
     IReplicaIdentity replicaIdentity,
     PluginRuntimeRecords runtimeRecords,
     PluginInstallBroadcaster broadcaster,
@@ -36,9 +36,7 @@ internal sealed class PluginRollTurnRunner(
 
         if (runtimeRecords.IsStopping || !await runtimeRecords.WaitForBootAsync(CancellationToken.None).ConfigureAwait(false))
         {
-            logger.LogInformation(
-                "Plugin roll: this replica is stopping; declining its turn of '{PluginTypeId}' {Version}.",
-                turn.PluginTypeId, turn.Version);
+            LogTurnDeclinedStopping(logger, turn.PluginTypeId, turn.Version);
             return;
         }
 
@@ -60,9 +58,7 @@ internal sealed class PluginRollTurnRunner(
 
         if (!started)
         {
-            logger.LogInformation(
-                "Plugin roll: the turn of '{PluginTypeId}' {Version} did not start here: {Reason}.",
-                turn.PluginTypeId, turn.Version, outcome.Reason);
+            LogTurnNotStarted(logger, turn.PluginTypeId, turn.Version, outcome.Reason);
         }
     }
 
@@ -161,10 +157,7 @@ internal sealed class PluginRollTurnRunner(
                 return true;
             }
 
-            logger.LogInformation(
-                "Plugin roll: the turn of '{PluginTypeId}' {Version} for update {IntentId} was not claimed: a turn is running, "
-                + "the walk is halted or given up, or the row belongs to another update.",
-                type, target, intentId);
+            LogTurnNotClaimed(logger, type, target, intentId);
             return false;
         }
         catch (Exception ex)
@@ -259,4 +252,13 @@ internal sealed class PluginRollTurnRunner(
             logger.LogWarning(ex, "Plugin roll: publishing the state of '{PluginTypeId}' threw.", type);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin roll: this replica is stopping; declining its turn of '{PluginTypeId}' {Version}.")]
+    private static partial void LogTurnDeclinedStopping(ILogger logger, string pluginTypeId, string version);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin roll: the turn of '{PluginTypeId}' {Version} did not start here: {Reason}.")]
+    private static partial void LogTurnNotStarted(ILogger logger, string pluginTypeId, string version, string? reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin roll: the turn of '{PluginTypeId}' {Version} for update {IntentId} was not claimed: a turn is running, the walk is halted or given up, or the row belongs to another update.")]
+    private static partial void LogTurnNotClaimed(ILogger logger, string pluginTypeId, string version, Guid intentId);
 }

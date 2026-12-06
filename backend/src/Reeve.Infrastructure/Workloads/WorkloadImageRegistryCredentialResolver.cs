@@ -10,7 +10,7 @@ using Reeve.Workloads.Abstractions.Providers;
 
 namespace Reeve.Infrastructure.Workloads;
 
-internal sealed class WorkloadImageRegistryCredentialResolver : IWorkloadImageRegistryCredentialResolver
+internal sealed partial class WorkloadImageRegistryCredentialResolver : IWorkloadImageRegistryCredentialResolver
 {
     private const string DefaultRegistryUser = "oauth2";
 
@@ -60,9 +60,7 @@ internal sealed class WorkloadImageRegistryCredentialResolver : IWorkloadImageRe
             }
 
             var (username, secret) = SplitCredential(token);
-            logger.LogDebug(
-                "Resolved a fallback pull credential for registry host {RegistryHost} from a configured OCI plugin repository.",
-                wanted);
+            LogFallbackCredentialResolved(logger, wanted);
 
             return new RegistryCredential
             {
@@ -83,4 +81,7 @@ internal sealed class WorkloadImageRegistryCredentialResolver : IWorkloadImageRe
             ? (credential[..idx], credential[(idx + 1)..])
             : (DefaultRegistryUser, credential);
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Resolved a fallback pull credential for registry host {RegistryHost} from a configured OCI plugin repository.")]
+    private static partial void LogFallbackCredentialResolved(ILogger logger, string registryHost);
 }

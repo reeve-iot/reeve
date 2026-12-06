@@ -8,7 +8,7 @@ using Reeve.Infrastructure.Cluster.Units;
 
 namespace Reeve.Infrastructure.Devices.ModelChanges;
 
-public sealed class DeviceModelRetentionJob(
+public sealed partial class DeviceModelRetentionJob(
     IServiceScopeFactory scopeFactory,
     IOptions<DeviceModelOptions> options,
     TimeProvider time,
@@ -107,7 +107,7 @@ public sealed class DeviceModelRetentionJob(
             var retired = await scope.ServiceProvider.GetRequiredService<RetiredDevicePurger>()
                 .PurgeAsync(options.Value.EventRetention, time.GetUtcNow(), cancellationToken, cursor: purgeCursor).ConfigureAwait(false);
             if (removed > 0 || retired > 0)
-                logger.LogInformation("Purged {HistoryCount} device model history rows and {DeviceCount} retired devices.", removed, retired);
+                LogModelHistoryPurged(logger, removed, retired);
         }
         finally
         {
@@ -115,4 +115,7 @@ public sealed class DeviceModelRetentionJob(
                 await ReconcileAlertsAsync(scope.ServiceProvider, cancellationToken).ConfigureAwait(false);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Purged {HistoryCount} device model history rows and {DeviceCount} retired devices.")]
+    private static partial void LogModelHistoryPurged(ILogger logger, int historyCount, int deviceCount);
 }

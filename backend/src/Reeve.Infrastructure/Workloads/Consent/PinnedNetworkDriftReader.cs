@@ -23,7 +23,7 @@ public interface IPinnedNetworkDriftReader
         CancellationToken cancellationToken);
 }
 
-public sealed class PinnedNetworkDriftReader(
+public sealed partial class PinnedNetworkDriftReader(
     IWorkloadProviderRegistry providers,
     ILogger<PinnedNetworkDriftReader> logger) : IPinnedNetworkDriftReader
 {
@@ -48,9 +48,11 @@ public sealed class PinnedNetworkDriftReader(
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogInformation(exception,
-                "Workload {InstanceId}: whether {Attachments} exist could not be read.",
-                instance.Id, string.Join(", ", pin.AttachmentNames));
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                var loggedAttachments = string.Join(", ", pin.AttachmentNames);
+                LogAttachmentReadFailed(logger, exception, instance.Id, loggedAttachments);
+            }
             return null;
         }
 
@@ -59,9 +61,17 @@ public sealed class PinnedNetworkDriftReader(
             return null;
         }
 
-        logger.LogInformation(
-            "Workload {InstanceId}: pinned {Attachments} no longer exist.",
-            instance.Id, string.Join(", ", missing));
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            var loggedAttachments = string.Join(", ", missing);
+            LogPinnedAttachmentsMissing(logger, instance.Id, loggedAttachments);
+        }
         return new PinnedNetworkDrift(missing);
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Workload {InstanceId}: whether {Attachments} exist could not be read.")]
+    private static partial void LogAttachmentReadFailed(ILogger logger, Exception exception, Guid instanceId, string attachments);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Workload {InstanceId}: pinned {Attachments} no longer exist.")]
+    private static partial void LogPinnedAttachmentsMissing(ILogger logger, Guid instanceId, string attachments);
 }

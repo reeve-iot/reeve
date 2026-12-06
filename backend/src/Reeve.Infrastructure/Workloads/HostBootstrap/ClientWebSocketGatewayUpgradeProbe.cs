@@ -26,7 +26,7 @@ public interface IGatewayUpgradeProbe
     Task<GatewayUpgradeOutcome> TryUpgradeAsync(Uri gatewayUrl, CancellationToken cancellationToken);
 }
 
-public sealed class ClientWebSocketGatewayUpgradeProbe : IGatewayUpgradeProbe
+public sealed partial class ClientWebSocketGatewayUpgradeProbe : IGatewayUpgradeProbe
 {
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(5);
 
@@ -92,7 +92,7 @@ public sealed class ClientWebSocketGatewayUpgradeProbe : IGatewayUpgradeProbe
         }
         catch (Exception ex)
         {
-            logger.LogDebug(ex, "Manual gateway WS-upgrade probe failed to reach {GatewayUrl}.", gatewayUrl);
+            LogUpgradeProbeFailed(logger, ex, gatewayUrl);
             return GatewayUpgradeOutcome.Unreachable(ex.Message);
         }
     }
@@ -139,4 +139,7 @@ public sealed class ClientWebSocketGatewayUpgradeProbe : IGatewayUpgradeProbe
         {
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Manual gateway WS-upgrade probe failed to reach {GatewayUrl}.")]
+    private static partial void LogUpgradeProbeFailed(ILogger logger, Exception exception, Uri gatewayUrl);
 }

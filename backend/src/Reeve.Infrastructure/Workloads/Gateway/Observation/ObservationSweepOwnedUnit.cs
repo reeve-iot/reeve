@@ -4,7 +4,7 @@ using Reeve.Application.Abstractions;
 
 namespace Reeve.Infrastructure.Workloads.Gateway.Observation;
 
-internal sealed class ObservationSweepOwnedUnit(
+internal sealed partial class ObservationSweepOwnedUnit(
     ObservationSweeper sweeper,
     IOptions<WorkloadObservationReplicationOptions> options,
     TimeProvider time,
@@ -47,7 +47,7 @@ internal sealed class ObservationSweepOwnedUnit(
             } while (await timer.WaitForNextTickAsync(token));
         }, token);
 
-        logger.LogInformation("Observation sweep started (interval {Interval}).", _interval);
+        LogSweepStarted(logger, _interval);
         return Task.CompletedTask;
     }
 
@@ -65,4 +65,7 @@ internal sealed class ObservationSweepOwnedUnit(
         _cts = null;
         _loop = null;
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Observation sweep started (interval {Interval}).")]
+    private static partial void LogSweepStarted(ILogger logger, TimeSpan interval);
 }
