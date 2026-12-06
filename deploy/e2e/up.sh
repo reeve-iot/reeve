@@ -30,7 +30,7 @@ echo
 echo "==> waiting for the backend to answer on 127.0.0.1:${BACKEND_PORT:-5000}"
 deadline=$((SECONDS + ${E2E_UP_TIMEOUT_S:-600}))
 until curl -sf -o /dev/null -m 5 "http://127.0.0.1:${BACKEND_PORT:-5000}/api/auth/login-options"; do
-  if [ -z "$(docker compose -f "${COMPOSE_FILE}" ps -q --status running backend)" ]; then
+  if [[ -z "$(docker compose -f "${COMPOSE_FILE}" ps -q --status running backend)" ]]; then
     echo 'backend container is not running' >&2
     docker compose -f "${COMPOSE_FILE}" logs --no-color --tail 60 backend >&2 || true
     exit 1

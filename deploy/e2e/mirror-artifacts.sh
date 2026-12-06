@@ -23,7 +23,7 @@ FROM_AUTH=()
 REGISTRY_CONFIG=""
 trap 'if [ -n "${REGISTRY_CONFIG}" ]; then rm -f "${REGISTRY_CONFIG}"; fi' EXIT
 REGISTRY_TOKEN="${REEVE_REGISTRY_TOKEN:-${GITHUB_TOKEN:-}}"
-if [ -z "${USE_DOCKER_CREDS}" ] && [ -n "${REGISTRY_TOKEN}" ]; then
+if [[ -z "${USE_DOCKER_CREDS}" ]] && [[ -n "${REGISTRY_TOKEN}" ]]; then
   REGISTRY_CONFIG="$(mktemp)"
   chmod 600 "${REGISTRY_CONFIG}"
   printf '{"auths":{"%s":{"auth":"%s"}}}' "${SRC_REGISTRY}" \

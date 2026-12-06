@@ -9,7 +9,7 @@ umask 077
 
 write_secret() {
   local file="$1" bytes="$2"
-  if [ -f "${SECRET_DIR}/${file}" ]; then
+  if [[ -f "${SECRET_DIR}/${file}" ]]; then
     chmod 644 "${SECRET_DIR}/${file}"
     return 0
   fi

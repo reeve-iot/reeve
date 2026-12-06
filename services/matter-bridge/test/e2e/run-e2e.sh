@@ -37,14 +37,14 @@ skip_with() {
 }
 
 export MATTER_E2E_PRIMARY_INTERFACE="${MATTER_E2E_PRIMARY_INTERFACE:-$(ip route show default 2>/dev/null | awk '/default/{print $5; exit}')}"
-if [ -z "$MATTER_E2E_PRIMARY_INTERFACE" ]; then
+if [[ -z "$MATTER_E2E_PRIMARY_INTERFACE" ]]; then
   echo "[run-e2e] Could not derive a primary network interface from the default route."
   echo "[run-e2e] Set MATTER_E2E_PRIMARY_INTERFACE to the interface the controller and bridge share."
   skip_with "MATTER_E2E_NO_PRIMARY_INTERFACE"
 fi
 echo "[run-e2e] primary interface: ${MATTER_E2E_PRIMARY_INTERFACE}"
 
-if ! have_ipv6 && [ "${MATTER_E2E_FORCE:-0}" != "1" ]; then
+if ! have_ipv6 && [[ "${MATTER_E2E_FORCE:-0}" != "1" ]]; then
   echo "[run-e2e] No usable non-loopback IPv6 address on the host."
   echo "[run-e2e] Matter commissioning REQUIRES IPv6 + mDNS."
   skip_with "MATTER_E2E_NO_IPV6"
@@ -52,7 +52,7 @@ fi
 echo "[run-e2e] IPv6 pre-flight OK."
 
 cleanup() {
-  if [ "${KEEP_STACK:-0}" = "1" ]; then
+  if [[ "${KEEP_STACK:-0}" = "1" ]]; then
     echo "[run-e2e] KEEP_STACK=1 — leaving the compose stack up."
     return
   fi
@@ -62,7 +62,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-if [ ! -x "$SIDECAR_DIR/node_modules/.bin/vitest" ] || [ ! -d "$SIDECAR_DIR/node_modules/ws" ]; then
+if [[ ! -x "$SIDECAR_DIR/node_modules/.bin/vitest" ]] || [[ ! -d "$SIDECAR_DIR/node_modules/ws" ]]; then
   echo "[run-e2e] host dependencies are not installed in $SIDECAR_DIR."
   echo "[run-e2e] The vitest orchestrator and the controller readiness probe run on the HOST."
   echo "[run-e2e] Run: (cd services/matter-bridge && npm ci)"
@@ -70,7 +70,7 @@ if [ ! -x "$SIDECAR_DIR/node_modules/.bin/vitest" ] || [ ! -d "$SIDECAR_DIR/node
 fi
 
 BASE_IMAGE_ARG=()
-if [ -n "${MATTER_BRIDGE_BASE_IMAGE:-}" ]; then
+if [[ -n "${MATTER_BRIDGE_BASE_IMAGE:-}" ]]; then
   echo "[run-e2e] dependency base image: $MATTER_BRIDGE_BASE_IMAGE"
   BASE_IMAGE_ARG=(--build-arg "MATTER_BRIDGE_BASE_IMAGE=${MATTER_BRIDGE_BASE_IMAGE}")
 fi
@@ -90,14 +90,14 @@ SESSION_UP=0
 for _ in $(seq 1 60); do
   SESSIONS="$(curl -fsS --max-time 2 "${MATTER_E2E_CONTROL_URL}/ready" 2>/dev/null \
     | node -e 'let b="";process.stdin.on("data",c=>b+=c).on("end",()=>{try{process.stdout.write(String(JSON.parse(b).sessions??0))}catch{process.stdout.write("0")}})' 2>/dev/null)"
-  if [ "${SESSIONS:-0}" -ge 1 ]; then
+  if [[ "${SESSIONS:-0}" -ge 1 ]]; then
     SESSION_UP=1
     echo "[run-e2e] the sidecar session is established."
     break
   fi
   sleep 2
 done
-if [ "$SESSION_UP" != "1" ]; then
+if [[ "$SESSION_UP" != "1" ]]; then
   echo "[run-e2e] the sidecar never established a session with the fake backend."
   "${COMPOSE[@]}" logs --no-color --tail 60 fake-backend matter-bridge || true
   skip_with "MATTER_E2E_NO_SESSION"
@@ -119,7 +119,7 @@ for _ in $(seq 1 60); do
   fi
   sleep 2
 done
-if [ "$CONTROLLER_UP" != "1" ]; then
+if [[ "$CONTROLLER_UP" != "1" ]]; then
   echo "[run-e2e] controller did NOT come up in time."
   "${COMPOSE[@]}" logs --no-color matter-server | tail -40 || true
   skip_with "MATTER_E2E_NO_CONTROLLER"

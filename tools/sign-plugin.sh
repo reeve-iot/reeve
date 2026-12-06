@@ -14,7 +14,7 @@ set -euo pipefail
 target="${1:?Usage: sign-plugin.sh <build-directory | plugin.dll | module.wasm> <private-key.pem>}"
 key="${2:?Usage: sign-plugin.sh <build-directory | plugin.dll | module.wasm> <private-key.pem>}"
 
-if [ ! -f "$key" ]; then
+if [[ ! -f "$key" ]]; then
     echo "Error: Private key file not found: $key" >&2
     exit 1
 fi
@@ -22,14 +22,14 @@ fi
 tmpfile="$(mktemp)"
 trap 'rm -f "$tmpfile"' EXIT
 
-if [ -d "$target" ]; then
-    if [ -n "$(cd "$target" && find . -type l -print -quit)" ]; then
+if [[ -d "$target" ]]; then
+    if [[ -n "$(cd "$target" && find . -type l -print -quit)" ]]; then
         echo "Error: $target holds a symbolic link; a build is regular files only." >&2
         exit 1
     fi
     nl=$'\n'
     cr=$'\r'
-    if [ -n "$(cd "$target" && find . -type f \( -name '*\\*' -o -name "*${nl}*" -o -name "*${cr}*" \) -print -quit)" ]; then
+    if [[ -n "$(cd "$target" && find . -type f \( -name '*\\*' -o -name "*${nl}*" -o -name "*${cr}*" \) -print -quit)" ]]; then
         echo "Error: $target holds a file name with a backslash or a line break." >&2
         exit 1
     fi
@@ -39,7 +39,7 @@ if [ -d "$target" ]; then
         | xargs -0 -r sha256sum -- \
         | sha256sum | awk '{print $1}')"
     printf 'reeve-build-v1:%s' "$digest" > "$tmpfile"
-elif [ -f "$target" ]; then
+elif [[ -f "$target" ]]; then
     hash="$(sha256sum "$target" | awk '{print $1}')"
     printf '%s' "$hash" > "$tmpfile"
 else

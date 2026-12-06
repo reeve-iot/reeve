@@ -14,10 +14,10 @@ fail() { echo "ERROR: $*" >&2; exit 1; }
 
 CURL_AUTH=()
 CRED_SOURCE="anonymous"
-if [ -n "${REEVE_REGISTRY_TOKEN:-}" ]; then
+if [[ -n "${REEVE_REGISTRY_TOKEN:-}" ]]; then
   CURL_AUTH=(-u "${REEVE_REGISTRY_USER:-reeve}:${REEVE_REGISTRY_TOKEN}")
   CRED_SOURCE="REEVE_REGISTRY_TOKEN"
-elif [ -n "${GITHUB_TOKEN:-}" ]; then
+elif [[ -n "${GITHUB_TOKEN:-}" ]]; then
   CURL_AUTH=(-u "${GITHUB_ACTOR:-reeve}:${GITHUB_TOKEN}")
   CRED_SOURCE="GITHUB_TOKEN"
 fi
@@ -27,7 +27,7 @@ echo "==> plugin artifact: ${PLUGIN_REPO}:${PLUGIN_VERSION} -> ${TARGET_DIR} (au
 BEARER="$(curl -sf ${CURL_AUTH[@]+"${CURL_AUTH[@]}"} \
   "https://${REGISTRY}/token?service=${REGISTRY}&scope=repository:${PLUGIN_REPO}:pull" \
   | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')"
-[ -n "${BEARER}" ] || fail "the registry issued no token for ${PLUGIN_REPO} — is the repository public, or are the credentials valid for ${REGISTRY}?"
+[[ -n "${BEARER}" ]] || fail "the registry issued no token for ${PLUGIN_REPO} — is the repository public, or are the credentials valid for ${REGISTRY}?"
 
 MANIFEST="$(curl -sf -H "Authorization: Bearer ${BEARER}" \
   -H "Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
@@ -40,7 +40,7 @@ case "${LAYER_DIGEST}" in
   *) fail "could not read a layer digest out of the ${PLUGIN_VERSION} manifest (got '${LAYER_DIGEST}') — has the manifest shape changed?" ;;
 esac
 
-if [ -z "${FORCE:-}" ] && [ -f "${STAMP}" ] && [ "$(cat "${STAMP}")" = "${LAYER_DIGEST}" ]; then
+if [[ -z "${FORCE:-}" ]] && [[ -f "${STAMP}" ]] && [[ "$(cat "${STAMP}")" = "${LAYER_DIGEST}" ]]; then
   echo "    already present (${LAYER_DIGEST}) — skipping download"
   exit 0
 fi
@@ -56,7 +56,7 @@ tar -xf "${TMP}/layer.tar" -C "${TMP}/unpacked"
 
 # reeve-plugindev pack puts the assemblies under the target framework folder (net11.0/); the backend searches the
 # plugin folder recursively, so the layer is copied as it is.
-[ -n "$(find "${TMP}/unpacked" -type f -name "${EXPECTED_FILE}" -print -quit)" ] \
+[[ -n "$(find "${TMP}/unpacked" -type f -name "${EXPECTED_FILE}" -print -quit)" ]] \
   || fail "the ${PLUGIN_REPO}:${PLUGIN_VERSION} layer contains no ${EXPECTED_FILE} — wrong artifact?"
 
 rm -rf "${TARGET_DIR}"
