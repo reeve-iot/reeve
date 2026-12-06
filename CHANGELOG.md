@@ -295,9 +295,10 @@ Upgrading from 1.2.0:
   repository were affected, a release build was not.
 - `reeve-plugindev` writes the text of a failure to standard error before it exits, for every command. Before, it went
   through an asynchronous logger on standard output and was lost in about half of the runs on a loaded machine, so the
-  tool exited 1 and said nothing. Log lines of every level are now on standard error too; the JSON verdicts of
-  `validate` stay on standard output. `--help` after any command prints the usage and exits 0, where `validate --help`
-  exited 1, and a missing required argument prints one line and the usage with no stack trace and exits 1.
+  tool exited 1 and said nothing. Log lines of every level are now on standard error too; the verdicts and reports a
+  caller reads stay on standard output. A help request (`--help`, `-h` or `help` alone after a known command or the verb
+  of `deploy` or `observe`) prints the usage and exits 0, where `validate --help` exited 1, and a missing required
+  argument prints one line and the usage with no stack trace and exits 1.
 
 ## [1.3.0-alpha.1] - 2026-12-05
 

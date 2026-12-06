@@ -15,13 +15,14 @@ public static class Program
 
         if (args.Length == 0)
         {
-            PrintUsage(Console.Out);
+            Console.WriteLine(UsageText);
             return 2;
         }
 
-        if (args[0] is not ("declare" or "pack") && args[1..] is ["--help"] or ["-h"] or ["help"])
+        if (UsageForHelpRequest(args) is { } usage)
         {
-            return PrintUsage(Console.Out);
+            Console.WriteLine(usage);
+            return 0;
         }
 
         try
@@ -35,7 +36,7 @@ public static class Program
                 "pack" => await PackCommand.RunAsync(args[1..], log),
                 "declare" => await DeclareCommand.RunAsync(args[1..], log),
                 "observe" => await ObserveCommand.RunAsync(args[1..], log),
-                "--help" or "-h" or "help" => PrintUsage(Console.Out),
+                "--help" or "-h" or "help" => PrintToolUsage(),
                 _ => UnknownCommand(args[0]),
             };
         }
@@ -52,10 +53,26 @@ public static class Program
         }
     }
 
-    private static int PrintUsage(TextWriter writer)
+    private static int PrintToolUsage()
     {
-        writer.WriteLine(UsageText);
+        Console.WriteLine(UsageText);
         return 0;
+    }
+
+    private static string? UsageForHelpRequest(string[] args)
+    {
+        var tail = args[1..];
+        if (args[0] == "deploy" && tail is ["validate" or "render", ..]) tail = tail[1..];
+        else if (args[0] == "observe" && tail is ["replay", ..]) tail = tail[1..];
+        if (!CommandLineArgs.IsHelp(tail)) return null;
+        return args[0] switch
+        {
+            "declare" => DeclareCommand.Usage,
+            "pack" => PackCommand.Usage,
+            "observe" => ObserveCommand.Usage,
+            "watch" or "test" or "validate" or "deploy" => UsageText,
+            _ => null,
+        };
     }
 
     private const string UsageText = @"reeve-plugindev — plugin author workflow helper.

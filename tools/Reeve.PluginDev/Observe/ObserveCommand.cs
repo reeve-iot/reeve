@@ -14,7 +14,7 @@ internal static class ObserveCommand
 {
     public const int DefaultTimeoutSeconds = ObserveReplayOptions.DefaultTimeoutSeconds;
 
-    private const string Usage = "Usage: reeve-plugindev observe replay --plugin <dll> --frames <frames.jsonl> "
+    internal const string Usage = "Usage: reeve-plugindev observe replay --plugin <dll> --frames <frames.jsonl> "
         + "--redis <host:port> [--instance <guid>] [--timeout-seconds 30] [--batch-interval-ms 5] [--poll-ms 20] "
         + "[--allow-shared-redis].";
 

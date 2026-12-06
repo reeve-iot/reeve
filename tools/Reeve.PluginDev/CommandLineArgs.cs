@@ -28,6 +28,8 @@ internal static class CommandLineArgs
         return result;
     }
 
+    public static bool IsHelp(string[] args) => args is ["--help"] or ["-h"] or ["help"];
+
     public static string Require(this IReadOnlyDictionary<string, string> args, string key)
     {
         if (!args.TryGetValue(key, out var value) || string.IsNullOrEmpty(value))

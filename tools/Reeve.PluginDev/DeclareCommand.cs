@@ -21,12 +21,6 @@ internal static class DeclareCommand
 
     public static async Task<int> RunAsync(string[] args, ILogger log)
     {
-        if (args is ["--help"] or ["-h"] or ["help"])
-        {
-            Console.WriteLine(Usage);
-            return 0;
-        }
-
         var parsed = CommandLineArgs.Parse(args);
         if (!parsed.TryGetValue("manifest", out var manifestArgument) || string.IsNullOrEmpty(manifestArgument) || manifestArgument == "true")
         {
