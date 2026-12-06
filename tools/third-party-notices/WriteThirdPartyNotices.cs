@@ -10,22 +10,20 @@ using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Microsoft.Build.Framework;
 
-public sealed partial class ReeveWriteThirdPartyNotices : Microsoft.Build.Utilities.Task
+public sealed class ReeveWriteThirdPartyNotices : Microsoft.Build.Utilities.Task
 {
-    [GeneratedRegex(@"^(licen[cs]e|copying|notice|third-?party-?notices?|thirdpartynotices)([.-][a-z0-9.-]*)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex NoticeFileName { get; }
+    private static readonly Regex NoticeFileName = new(
+        @"^(licen[cs]e|copying|notice|third-?party-?notices?|thirdpartynotices)([.-][a-z0-9.-]*)?$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    [GeneratedRegex(@"^(licen[cs]e|copying)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex LicenceFileName { get; }
+    private static readonly Regex LicenceFileName = new(@"^(licen[cs]e|copying)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static readonly char[] ListSeparators = new[] { ';' };
     private static readonly char[] SpdxExpressionSeparators = new[] { ' ', '(', ')' };
 
-    [GeneratedRegex(@"[ \t\u00A0]+\n")]
-    private static partial Regex TrailingLineWhitespace { get; }
+    private static readonly Regex TrailingLineWhitespace = new(@"[ \t\u00A0]+\n");
 
-    [GeneratedRegex(@"\s+")]
-    private static partial Regex Whitespace { get; }
+    private static readonly Regex Whitespace = new(@"\s+");
 
     private static readonly HashSet<string> SpdxOperators = new(StringComparer.OrdinalIgnoreCase) { "AND", "OR", "WITH" };
 
@@ -513,7 +511,10 @@ public sealed partial class ReeveWriteThirdPartyNotices : Microsoft.Build.Utilit
     {
         var normalised = content.Replace("\r\n", "\n").Replace('\r', '\n').Trim('\n', ' ', '\t', '\uFEFF');
         string key;
-        key = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(normalised)));
+        using (var sha = SHA256.Create())
+        {
+            key = Convert.ToBase64String(sha.ComputeHash(Encoding.UTF8.GetBytes(normalised)));
+        }
 
         if (!texts.TryGetValue(key, out var text))
         {
