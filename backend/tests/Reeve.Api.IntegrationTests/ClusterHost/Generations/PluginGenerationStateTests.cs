@@ -173,12 +173,9 @@ public sealed class PluginGenerationStateTests(ReeveApiFactory factory)
 
         await SeedPoolAssignmentAsync(typeId, "reached-pool");
 
-        using var bound = new CancellationTokenSource(GenerationProbe.Wait);
-        while (assignments.PoolOf(typeId) != "reached-pool")
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(25), bound.Token);
-        }
+        await factory.AwaitAppliedAsync();
 
+        assignments.PoolOf(typeId).Should().Be("reached-pool");
         assignments.PoolOf($"state.reach.other.{Guid.NewGuid():N}").Should().Be(PoolIds.Default);
     }
 

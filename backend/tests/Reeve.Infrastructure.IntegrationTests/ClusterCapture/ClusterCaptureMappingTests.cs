@@ -157,6 +157,8 @@ public sealed class ClusterCaptureMappingTests(ClusterCaptureWorld world) : ICla
             Load((w, db) => db.PluginInstances.SingleAsync(p => p.Id == w.PluginInstanceId)), "IsEnabled", "plugin_instance", w => w.PluginInstanceId.ToString()),
         ["PluginGrant.GrantedHostsCsv"] = new(
             Load((w, db) => db.PluginGrants.SingleAsync(g => g.PluginTypeId == w.GrantTypeId)), "GrantedHostsCsv", "plugin_grant", w => w.GrantTypeId),
+        ["PluginPoolAssignment.PoolId"] = new(
+            Load((w, db) => db.PluginPoolAssignments.SingleAsync(a => a.PluginTypeId == w.AssignmentTypeId)), "PoolId", "plugin_pool_assignment", w => w.AssignmentTypeId),
         ["PluginInstallation.InstalledVersion"] = new(
             Load((w, db) => db.PluginInstallations.SingleAsync(i => i.PluginTypeId == w.InstallationTypeId)), "InstalledVersion", "plugin_type", w => w.InstallationTypeId),
         ["PersonalAccessToken.RevokedAtUtc"] = new(
@@ -219,6 +221,8 @@ public sealed class ClusterCaptureMappingTests(ClusterCaptureWorld world) : ICla
             Load((w, db) => db.PluginGrants.SingleAsync(g => g.PluginTypeId == w.GrantTypeId)), "UpdatedAtUtc", null, _ => null),
         ["PluginGrant.UpdateRestorePointJson"] = new(
             Load((w, db) => db.PluginGrants.SingleAsync(g => g.PluginTypeId == w.GrantTypeId)), "UpdateRestorePointJson", null, _ => null),
+        ["PluginPoolAssignment.AssignedAtUtc"] = new(
+            Load((w, db) => db.PluginPoolAssignments.SingleAsync(a => a.PluginTypeId == w.AssignmentTypeId)), "AssignedAtUtc", null, _ => null),
         ["PersonalAccessToken.LastUsedAtUtc"] = new(
             Load((w, db) => db.PersonalAccessTokens.SingleAsync(t => t.Id == w.TokenId)), "LastUsedAtUtc", null, _ => null),
         ["User.DisplayName"] = new(
