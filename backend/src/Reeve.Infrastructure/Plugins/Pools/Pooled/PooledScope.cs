@@ -15,9 +15,10 @@ internal sealed partial class PooledScope : IAsyncDisposable
     private readonly ILogger logger;
     private int disposed;
 
-    internal PooledScope(PooledBinding binding, string assemblySha256, PoolCalls calls, PooledBindings bindings, ILogger logger)
+    internal PooledScope(PooledBinding binding, string poolId, string assemblySha256, PoolCalls calls, PooledBindings bindings, ILogger logger)
     {
         this.binding = binding;
+        PoolId = poolId;
         AssemblySha256 = assemblySha256;
         this.calls = calls;
         this.bindings = bindings;
@@ -29,6 +30,8 @@ internal sealed partial class PooledScope : IAsyncDisposable
     public string PluginTypeId => binding.PluginTypeId;
 
     public PoolReplicaId ReplicaId => binding.ReplicaId;
+
+    internal string PoolId { get; }
 
     public CancellationToken Ended => binding.Ended;
 

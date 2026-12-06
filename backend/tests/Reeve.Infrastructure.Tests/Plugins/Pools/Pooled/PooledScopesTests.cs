@@ -521,4 +521,42 @@ public sealed class PooledScopesTests
         await release.Should().NotThrowAsync();
         rig.Logs.Entries.Should().Contain(entry => entry.Level == LogLevel.Warning && entry.Message.Contains(ScopeRig.TypeId));
     }
+
+    private const string SecondPool = "second";
+
+    [Fact]
+    public async Task A_scope_of_a_type_assigned_to_the_second_pool_is_opened_on_its_replica_and_its_calls_reach_that_session_only()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        var second = rig.AddPool(SecondPool);
+        await second.PublishAsync();
+        rig.Assignments.Assign(ScopeRig.TypeId, SecondPool);
+
+        var scope = await rig.OpenAsync();
+        await EchoAsync(scope);
+
+        scope.PoolId.Should().Be(SecondPool);
+        scope.ReplicaId.Should().Be(second.Replica.ReplicaId);
+        rig.OpenedIn.Should().ContainSingle().Which.PoolId.Should().Be(SecondPool);
+        rig.Reached.Should().ContainSingle().Which.Pool.Should().Be(ScopeRig.ExtraPoolNumber);
+        second.Calls.CountOf(ScopeRig.EchoTarget).Should().Be(1);
+        rig.Calls.CountOf(ScopeRig.EchoTarget).Should().Be(0);
+        rig.Calls.CountOf(ScopeTargets.Open).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_scope_of_a_type_without_an_assignment_is_opened_in_the_default_pool_while_another_pool_is_published()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        var second = rig.AddPool(SecondPool);
+        await second.PublishAsync();
+
+        var scope = await rig.OpenAsync();
+        await EchoAsync(scope);
+
+        scope.PoolId.Should().Be(PoolIds.Default);
+        scope.ReplicaId.Should().Be(rig.Replica.ReplicaId);
+        rig.Calls.CountOf(ScopeRig.EchoTarget).Should().Be(1);
+        second.Calls.CountOf(ScopeTargets.Open).Should().Be(0);
+    }
 }

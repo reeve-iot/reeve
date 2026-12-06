@@ -15,6 +15,7 @@ internal sealed partial class PooledAlertSubscriber(
     IPluginHostServices hostServices,
     IPooledScopes scopes,
     Func<IPoolReplicas> replicas,
+    IPoolAssignments assignments,
     TimeProvider time,
     ILogger logger) : ISystemAlertSubscriber, IAsyncDisposable
 {
@@ -184,7 +185,8 @@ internal sealed partial class PooledAlertSubscriber(
             Retire(ended);
         }
 
-        if (replicas().TryGetLocal(PoolIds.Default) is null && !await WaitForReplicaAsync(token).ConfigureAwait(false))
+        var poolId = assignments.PoolOf(owner.PluginTypeId);
+        if (replicas().TryGetLocal(poolId) is null && !await WaitForReplicaAsync(poolId, token).ConfigureAwait(false))
         {
             LogNoReplica(logger, owner.PluginTypeId, subscriberType, alert.Code);
             return null;
@@ -195,13 +197,13 @@ internal sealed partial class PooledAlertSubscriber(
             token).ConfigureAwait(false);
     }
 
-    private async Task<bool> WaitForReplicaAsync(CancellationToken token)
+    private async Task<bool> WaitForReplicaAsync(string poolId, CancellationToken token)
     {
         using var bound = new CancellationTokenSource(DeliveryBound, time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, bound.Token);
         try
         {
-            await replicas().WaitForLocalAsync(PoolIds.Default, linked.Token).ConfigureAwait(false);
+            await replicas().WaitForLocalAsync(poolId, linked.Token).ConfigureAwait(false);
             return true;
         }
         catch (OperationCanceledException) when (bound.IsCancellationRequested && !token.IsCancellationRequested)

@@ -1145,8 +1145,9 @@ one.
 `DisposeAsync` runs once. It sends `plugin.scope.close` while the replica is published, and waits up to
 `PoolDeadlines.Call` for the answer, which contains the pool's 25 s teardown clock; it then unbinds whatever the close
 answered. Any failure of the close is logged at Warning and never thrown. `ReleaseTypeAsync` sends `plugin.type.release`
-to the published local replica and does nothing when there is none, because a pool that is not running holds no context;
-a failed release is logged and not thrown. The pool takes the contexts of the type out of its table, so that the next
+to the replica of every published pool and does nothing for a pool without one, because a pool that is not running holds
+no context, and a pool answers the release of a type it does not hold with success; a failed release is logged and not
+thrown. The pool takes the contexts of the type out of its table, so that the next
 open of the type loads its assembly again; an open of another hash retires a context without claims in the same way, so
 a release matters for an assembly whose file did not change.
 
@@ -2544,7 +2545,7 @@ Alerts of one slot are delivered in the order they were published.
 The first alert starts the slot's pump, which takes one alert at a time. With no scope, or with one that is no longer
 running, it opens a type scope for the owner with the slot's facade and activates the class (`plugin.alert.activate`),
 once for the scope, and then delivers (`plugin.alert.deliver`); each of the three calls is bound by 30 s and the pump's
-calls share one token. When no replica of the default pool is published, for example between a pool's loss and its
+calls share one token. When no replica of the type's pool is published, for example between a pool's loss and its
 relaunch, the pump waits for one for at most `PooledAlertSubscriber.DeliveryBound` (30 s, measured with the
 subscriber's `TimeProvider`) for that alert, while the alerts behind it stay queued; the bound covers the wait until a
 replica is published, and the wait ends when the subscriber is retired. When the bound passes with no replica the alert
@@ -2570,10 +2571,11 @@ trigger first opens the scope, which hashes the assembly in the backend and, for
 verifies the type there ([the pool verifies a type before its first
 use](#the-pool-verifies-a-type-before-its-first-use)) and loads the assembly in the fresh process. That first arm can
 therefore outlast the bound, once for each new pool process; the lane cancels it, closes its scope and arms the trigger
-again at the next pass. When the default pool has no published replica, `StartAsync` fails at once with `session_ended`
-and the text "The pool process that ran this plugin is not running." and never waits for one; a start that fails because
-the pool ended while it ran fails the same way. One waiter per pool asks the lane for a sync when a replica is
-published; it outlives the arm that started it and ends when the host stops, so a relaunch re-arms the triggers without
+again at the next pass. When the trigger type's pool has no published replica, `StartAsync` fails at once with
+`session_ended` and the text "The pool process that ran this plugin is not running." and never waits for one; a start
+that fails because the pool ended while it ran fails the same way. One waiter per pool asks the lane for a sync when a
+replica of that pool is published, so the failed starts of one pool share its waiter and a start for another pool has
+its own; it outlives the arm that started it and ends when the host stops, so a relaunch re-arms the triggers without
 an alert.
 
 A pooled trigger whose `StartAsync` never returns does not stay unarmed. At the lane's 5 s
@@ -3234,9 +3236,9 @@ A call made through a scope carries the owner `PoolOwners.TypeWork(<type>, "flow
 at most 32 of the pool's 48 places. The calls on an instance carry the instance's owner. The deadlines are
 `PoolDeadlines.Call` (30 s) for the starts and the ended calls, and `PooledDeadlines.Over` of the orchestrator's bound
 for a submit: the larger of `PoolDeadlines.Call` and the bound plus `PooledDeadlines.Slack` (10 s), so that the
-orchestrator's own timeout answers first. `IPooledScopes.OpenAsync` waits for a replica under the caller's token only,
-so the flows run the open under a token that is also cancelled at the member's deadline, and the call that follows
-carries the same deadline. When that token fires during the open and the caller's own has not, a start or an ended call
+orchestrator's own timeout answers first. `IPooledScopes.OpenAsync` waits for a replica of the pool the type is
+assigned to under the caller's token only, so the flows run the open under a token that is also cancelled at the
+member's deadline, and the call that follows carries the same deadline. When that token fires during the open and the caller's own has not, a start or an ended call
 fails with the pool-not-running failure and a submit answers `Retry`, because nothing ran. The caller's token cancels
 the open and the call, and a cancelled call closes its scope in the background. A call that reaches its deadline fails
 with a `TimeoutException`, never with a cancellation the caller did not make.

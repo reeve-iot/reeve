@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol;
@@ -459,4 +460,79 @@ public sealed class PooledTriggerPluginTests
         rig.Scopes.Logs.Categorized
             .Where(entry => entry.Category.Contains("Pooled", StringComparison.Ordinal) || entry.Category.StartsWith("WorkflowTrigger.", StringComparison.Ordinal))
             .ToList();
+
+    private const string SecondPool = "second";
+
+    private const string SecondType = "scope.fixture.second";
+
+    private static async Task FailStartAsync(PooledTriggerRig rig, string pluginTypeId)
+    {
+        var plugin = rig.NewPlugin(Guid.NewGuid(), pluginTypeId);
+        var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => StartAsync(plugin, rig));
+        failure.Code.Should().Be(PoolCallCodes.SessionEnded);
+    }
+
+    [Fact]
+    public async Task A_start_of_a_type_in_the_second_pool_fails_at_once_while_only_default_is_published_and_one_sync_follows_that_pools_publish_only()
+    {
+        await using var rig = await PooledTriggerRig.StartAsync();
+        var second = rig.Scopes.AddPool(SecondPool);
+        rig.Scopes.Assignments.Assign(SecondType, SecondPool);
+        using var requests = rig.Scopes.Reloader.SubscribeSyncRequests();
+
+        await FailStartAsync(rig, SecondType);
+        rig.Scopes.Opened.Should().BeEmpty();
+        await rig.Scopes.ReplicaWaits.WaitedAsync(1);
+        await rig.Scopes.LoseReplicaAsync();
+        await ReplaceReplicaAsync(rig, 2);
+        requests.TryTake().Should().BeFalse("the default pool is not the pool the start waits for");
+        await second.PublishAsync();
+
+        (await requests.WaitAsync(Guard, CancellationToken.None)).Should().BeTrue();
+        requests.TryTake().Should().BeFalse("one waiter asks for one sync");
+        rig.Scopes.ReplicaWaits.ReturnedFor(SecondPool).Should().ContainSingle();
+        rig.Scopes.ReplicaWaits.ReturnedFor(PoolIds.Default).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Three_failed_starts_for_two_pools_leave_two_waiters()
+    {
+        await using var rig = await PooledTriggerRig.StartAsync();
+        var second = rig.Scopes.AddPool(SecondPool);
+        rig.Scopes.Assignments.Assign(SecondType, SecondPool);
+        await rig.Scopes.LoseReplicaAsync();
+
+        await FailStartAsync(rig, ScopeRig.TypeId);
+        await FailStartAsync(rig, SecondType);
+        await FailStartAsync(rig, ScopeRig.TypeId);
+
+        await rig.Scopes.ReplicaWaits.WaitedAsync(2);
+        rig.Scopes.ReplicaWaits.Waits.Should().Be(2);
+        rig.Scopes.ReplicaWaits.ReturnedFor(PoolIds.Default).Should().ContainSingle();
+        rig.Scopes.ReplicaWaits.ReturnedFor(SecondPool).Should().ContainSingle();
+        await second.PublishAsync();
+    }
+
+    [Fact]
+    public async Task Two_failed_starts_for_two_pools_against_the_publish_of_one_leave_one_sync_and_the_other_pool_waiting()
+    {
+        await using var rig = await PooledTriggerRig.StartAsync();
+        var second = rig.Scopes.AddPool(SecondPool);
+        rig.Scopes.Assignments.Assign(SecondType, SecondPool);
+        using var requests = rig.Scopes.Reloader.SubscribeSyncRequests();
+        await rig.Scopes.LoseReplicaAsync();
+        await FailStartAsync(rig, ScopeRig.TypeId);
+        await FailStartAsync(rig, SecondType);
+        await rig.Scopes.ReplicaWaits.WaitedAsync(2);
+
+        await Task.WhenAll(second.PublishAsync(), FailStartAsync(rig, ScopeRig.TypeId));
+
+        (await requests.WaitAsync(Guard, CancellationToken.None)).Should().BeTrue();
+        requests.TryTake().Should().BeFalse("only the second pool's waiter completed");
+        rig.Scopes.ReplicaWaits.Waits.Should().Be(2, "the second start of the default pool joined its waiter");
+        var defaultWaiter = rig.Scopes.ReplicaWaits.ReturnedFor(PoolIds.Default).Should().ContainSingle().Subject;
+        defaultWaiter.IsCompleted.Should().BeFalse();
+        var secondWaiter = rig.Scopes.ReplicaWaits.ReturnedFor(SecondPool).Should().ContainSingle().Subject;
+        (await secondWaiter.WaitAsync(Guard)).PoolId.Should().Be(SecondPool);
+    }
 }

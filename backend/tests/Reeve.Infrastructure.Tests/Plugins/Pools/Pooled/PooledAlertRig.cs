@@ -41,7 +41,7 @@ internal sealed class PooledAlertRig : IAsyncDisposable
 
     public Func<AlertDeliveryRequest, Guid, CancellationToken, Task>? OnDeliver { get; set; }
 
-    public PooledAlertSubscribers Factory => new(Scopes.Scopes, () => Scopes.Replicas, Scopes.Time, Scopes.Loggers);
+    public PooledAlertSubscribers Factory => new(Scopes.Scopes, () => Scopes.Replicas, Scopes.Assignments, Scopes.Time, Scopes.Loggers);
 
     public static async Task<PooledAlertRig> StartAsync()
     {
@@ -67,7 +67,7 @@ internal sealed class PooledAlertRig : IAsyncDisposable
     public PooledAlertSubscriber NewSubscriber(IPluginHostServices? host = null, string name = SubscriberName, ILogger<PooledAlertSubscriber>? log = null)
     {
         var subscriber = new PooledAlertSubscriber(
-            Owner, name, host ?? PoolHostFakes.Create().Host, Scopes.Scopes, () => Scopes.Replicas, Scopes.Time, log ?? Log);
+            Owner, name, host ?? PoolHostFakes.Create().Host, Scopes.Scopes, () => Scopes.Replicas, Scopes.Assignments, Scopes.Time, log ?? Log);
         lock (gate)
         {
             subscribers.Add(subscriber);

@@ -26,13 +26,15 @@ internal sealed partial class PooledScopes(
     IPooledTypeVerification verification,
     PluginAssemblyHashes hashes,
     IPoolReplicas replicas,
+    IPoolPublications publications,
+    IPoolAssignments assignments,
     PoolCalls calls,
     PooledBindings bindings,
     PoolEgressAccess egress,
     IOptions<PluginsOptions> pluginsOptions,
     ILogger<PooledScopes> logger) : IPooledScopes
 {
-    [SingleNodeState("The scopes this process holds open in its own pool replica, with the assembly each one runs. A peer replica holds its own, and a restarted process starts with none because its pool ended with it.")]
+    [SingleNodeState("The scopes this process holds open in the pool replicas it opened them on, with the assembly each one runs. A peer replica holds its own, and a restarted process starts with none because its pools ended with it.")]
     private readonly ConcurrentDictionary<Guid, (PooledBinding Binding, string AssemblyPath)> held = new();
 
     public IReadOnlyCollection<string> OpenAssemblyPaths() =>
@@ -103,12 +105,15 @@ internal sealed partial class PooledScopes(
             throw;
         }
 
-        return new PooledScope(bound, hash, calls, bindings, logger);
+        return new PooledScope(bound, replica.PoolId, hash, calls, bindings, logger);
     }
 
-    public async Task ReleaseTypeAsync(string pluginTypeId, CancellationToken cancellationToken)
+    public Task ReleaseTypeAsync(string pluginTypeId, CancellationToken cancellationToken) =>
+        Task.WhenAll(publications.Published.Select(replica => ReleaseInAsync(replica, pluginTypeId, cancellationToken)));
+
+    private async Task ReleaseInAsync(PoolReplica replica, string pluginTypeId, CancellationToken cancellationToken)
     {
-        if (replicas.TryGetLocal(PoolIds.Default) is not { } replica || !calls.IsPublished(replica.ReplicaId))
+        if (!calls.IsPublished(replica.ReplicaId))
         {
             return;
         }
@@ -131,7 +136,7 @@ internal sealed partial class PooledScopes(
     }
 
     private async Task<PoolReplica> ReplicaFor(string pluginTypeId, CancellationToken cancellationToken) =>
-        await replicas.WaitForLocalAsync(PoolIds.Default, cancellationToken).ConfigureAwait(false);
+        await replicas.WaitForLocalAsync(assignments.PoolOf(pluginTypeId), cancellationToken).ConfigureAwait(false);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The pool did not release the plugin type {PluginTypeId}: {Code}: {Message}")]
     private static partial void LogReleaseFailed(ILogger logger, string pluginTypeId, string code, string? message);

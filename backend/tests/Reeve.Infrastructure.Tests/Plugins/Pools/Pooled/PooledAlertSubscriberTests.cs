@@ -365,4 +365,22 @@ public sealed class PooledAlertSubscriberTests
         warning.Should().Contain(ScopeRig.TypeId).And.Contain(PooledAlertRig.SubscriberName);
         rig.Log.Everything().Should().NotContain(line => line.Contains("9921") || line.Contains("fixture refuses"));
     }
+
+    [Fact]
+    public async Task An_alert_for_a_type_in_the_second_pool_is_dropped_after_the_delivery_bound_while_only_default_is_published()
+    {
+        await using var rig = await PooledAlertRig.StartAsync();
+        rig.Scopes.Assignments.Assign(ScopeRig.TypeId, "second");
+        var subscriber = rig.NewSubscriber();
+        var armed = rig.Scopes.Time.CreatedCount(PooledAlertSubscriber.DeliveryBound);
+
+        await PublishAsync(subscriber, "elsewhere");
+        await rig.Scopes.Time.WaitForTimerAsync(PooledAlertSubscriber.DeliveryBound, armed + 1);
+        rig.Scopes.Time.Advance(PooledAlertSubscriber.DeliveryBound);
+        await rig.Log.WhenLoggedAsync(LogLevel.Warning).WaitAsync(Guard);
+
+        rig.Scopes.Opened.Should().BeEmpty();
+        rig.Log.At(LogLevel.Warning).Should().ContainSingle().Which
+            .Should().Contain("elsewhere").And.Contain(ScopeRig.TypeId).And.Contain(PooledAlertRig.SubscriberName);
+    }
 }
