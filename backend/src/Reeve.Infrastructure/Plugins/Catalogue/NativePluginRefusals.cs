@@ -63,12 +63,22 @@ internal static class NativePluginRefusals
     public static string PinnedVersionMissingProblem(string pluginTypeId, string pinnedVersion) =>
         $"The install record of the plugin '{pluginTypeId}' pins version {pinnedVersion}, which this node's plugin volume does not hold. Reinstall the pinned version.";
 
+    public static string? CodeOf(string occurrence)
+    {
+        var separator = SeparatorOf(occurrence);
+        return separator > 0 ? occurrence[..separator] : null;
+    }
+
     public static string ProblemOf(string occurrence)
     {
+        var separator = SeparatorOf(occurrence);
+        return separator > 0 ? occurrence[(separator + 2)..] : occurrence;
+    }
+
+    private static int SeparatorOf(string occurrence)
+    {
         var separator = occurrence.IndexOf(": ", StringComparison.Ordinal);
-        return separator > 0 && occurrence.AsSpan(0, separator).IndexOfAnyExcept(CodeCharacters) < 0
-            ? occurrence[(separator + 2)..]
-            : occurrence;
+        return separator > 0 && occurrence.AsSpan(0, separator).IndexOfAnyExcept(CodeCharacters) < 0 ? separator : -1;
     }
 
     private static readonly System.Buffers.SearchValues<char> CodeCharacters =

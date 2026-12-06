@@ -463,9 +463,9 @@ public sealed class PluginRollStage(
     private static string FixHint(RollLag lag, string fromVersion) => lag.Hint switch
     {
         RollFixHint.HaltedBuildRefused =>
-            "Retry cannot help: the release itself is refused. Give up to end the update, then install "
-            + $"{fromVersion}, the version the type had before. Until then this instance runs the old code, and a restart or "
-            + "a disable and enable faults it.",
+            "The pool refused the release's build, and Retry does not change that: it acknowledges the refusal, and "
+            + "the roll can then end with the refused version pinned. Give up to end the update, then install "
+            + $"{fromVersion}, the version the type had before.",
         RollFixHint.Halted =>
             $"The walk is halted. Fix the cause, then Retry the update's roll with halt {lag.HaltId}; or Give up to end "
             + "the update where it stands and fix forward with another version.",

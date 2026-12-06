@@ -90,7 +90,9 @@ internal sealed partial class PoolLossRecovery(
         }
     }
 
-    private static string Describe(CallResult result) => result switch
+    private static string Describe(CallResult result) => ReasonOf(result).TrimEnd('.');
+
+    private static string ReasonOf(CallResult result) => result switch
     {
         CallResult.Failed failed => $"{nameof(CallResult.Failed)}: {failed.Reason}",
         CallResult.FailedToStop failed => $"{nameof(CallResult.FailedToStop)}: {failed.Reason}",
@@ -99,7 +101,7 @@ internal sealed partial class PoolLossRecovery(
         _ => result.GetType().Name,
     };
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Restarting plugin instance {InstanceId} after the pool was lost did not succeed: {Result}")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Restarting plugin instance {InstanceId} after the pool was lost did not succeed: {Result}.")]
     private static partial void LogRestartNotOk(ILogger logger, Guid instanceId, string result);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Pool {PoolId} was lost; restarting its {Count} plugin instances.")]

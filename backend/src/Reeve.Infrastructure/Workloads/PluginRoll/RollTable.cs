@@ -1,5 +1,6 @@
 using System.Globalization;
 using Reeve.Application.Abstractions;
+using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
 
@@ -256,7 +257,7 @@ public static class RollTable
             1 => $"; and 1 more fault at {facts.TargetVersion}",
             _ => $"; and {more} more faults at {facts.TargetVersion}",
         };
-        var hint = RefusedReplicas(row).Count > 0 ? RollFixHint.HaltedBuildRefused
+        var hint = RefusalsOf(row).Count > 0 ? RollFixHint.HaltedBuildRefused
             : !row.Released && !row.Live ? RollFixHint.HaltedDidNotFinish
             : row.HaltedFaults.Keys.Any(row.Acknowledged.ContainsKey) ? RollFixHint.HaltedRepeatingFault
             : RollFixHint.Halted;
@@ -264,15 +265,14 @@ public static class RollTable
             $"halted: {replica} {reason}{extra}; halt {row.ShownHaltId}", new RollLag(replica, row.ShownHaltId, hint));
     }
 
-    private static List<string> RefusedReplicas(PluginRollRow row) =>
+    private static List<string> RefusalsOf(PluginRollRow row) =>
         row.HaltedFaults.Values
-            .Where(f => PooledTypeVerification.RefusesTheBuild(CodeOf(f.Reason)))
-            .Select(f => f.ReplicaId)
-            .Distinct(StringComparer.Ordinal)
-            .Order(StringComparer.Ordinal)
+            .Select(f => (f.ReplicaId, Code: NativePluginRefusals.CodeOf(f.Reason)))
+            .Where(f => f.Code is not null && PooledTypeVerification.RefusesTheBuild(f.Code))
+            .GroupBy(f => f.ReplicaId, StringComparer.Ordinal)
+            .OrderBy(group => group.Key, StringComparer.Ordinal)
+            .Select(group => $"{group.Key} ({string.Join(", ", group.Select(f => f.Code!).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))})")
             .ToList();
-
-    private static string CodeOf(string reason) => reason.Split(':', 2)[0];
 
     private static RollStep Ask(
         RollFacts facts, PluginRollRow row, RollMemory.Entry memory, DateTimeOffset now, PluginRollOptions options)
@@ -340,21 +340,15 @@ public static class RollTable
         var pin = facts.PinCommitError is null
             ? $"pin: committed at {facts.TargetVersion}"
             : $"pin: not committed: {facts.PinCommitError}";
-        var refused = RefusedReplicas(row);
+        var refused = RefusalsOf(row);
         return refused.Count > 0
             ? $"given up by {row.GivenUpBy} at {at}: {where}; {pin}; {RefusedBuild(facts, refused)}"
-            : $"given up by {row.GivenUpBy} at {at}: {where}; {pin}; the fleet is mixed — {Reporting(facts)}";
+            : $"given up by {row.GivenUpBy} at {at}: {where}; {pin}; {Reporting(facts)}";
     }
 
-    private static string RefusedBuild(RollFacts facts, List<string> refused)
-    {
-        var target = facts.TargetVersion;
-        var others = facts.PinCommitError is null
-            ? "every other replica refuses it as soon as its catch-up reaches it"
-            : "the others still run the version before it";
-        return $"the pool refuses the build of {target}, so no replica runs {target}: replicas {string.Join(", ", refused)} "
-               + $"refused it and keep the code they had loaded, and {others}; install the version the type had before {target}";
-    }
+    private static string RefusedBuild(RollFacts facts, List<string> refused) =>
+        $"the pool refused the build of {facts.TargetVersion} on replicas {string.Join(", ", refused)}; "
+        + $"install the version the type had before {facts.TargetVersion}";
 
     private static string Reporting(RollFacts facts)
     {
@@ -373,10 +367,7 @@ public static class RollTable
             atTarget.Add(facts.SelfId);
         }
 
-        var who = atTarget.Count == 0 ? $"no replica reports {target}" : $"replicas {string.Join(", ", atTarget)} report {target}";
-        return facts.PinCommitError is null
-            ? $"{who}, the others move to {target} within minutes"
-            : $"{who}, the others still run the version before it";
+        return atTarget.Count == 0 ? $"no replica reports {target}" : $"replicas {string.Join(", ", atTarget)} report {target}";
     }
 
     private static bool RunsTarget(ReplicaTypeState state, string? version, SafeModeCause safeMode, string target) =>

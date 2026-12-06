@@ -422,48 +422,70 @@ public sealed class RollTableTests
         Working(Decide(Walk with { Row = HaltedRow() with { HaltedFaults = faults } })).Lag.Hint.Should().Be(RollFixHint.Halted);
     }
 
-    [Fact]
-    public void Give_up_after_a_refused_build_says_no_replica_runs_it_and_to_install_the_version_before()
-    {
-        var facts = GivenUp(AtTarget);
-        facts = facts with
+    private static RollFacts RefusedGivenUp(RollFacts facts, params (string Replica, string Reason)[] refusals) =>
+        facts with
         {
             Row = facts.Row! with
             {
                 Halted = true,
-                HaltedReplicaId = Peer,
-                HaltedFaults = new Dictionary<string, RollFaultEntry>
-                {
-                    ["k1"] = new(9, 3, "declaration_mismatch: differs", Peer),
-                },
+                HaltedReplicaId = refusals[0].Replica,
+                HaltedFaults = refusals
+                    .Select((r, i) => (Key: $"k{i}", Entry: new RollFaultEntry(9, 3, r.Reason, r.Replica)))
+                    .ToDictionary(r => r.Key, r => r.Entry),
             },
         };
 
+    [Fact]
+    public void Give_up_after_a_refused_build_names_the_replicas_and_codes_that_refused_it_and_to_install_the_version_before()
+    {
+        var facts = RefusedGivenUp(
+            GivenUp(AtTarget), (Peer, "declaration_mismatch: differs"), (Self, "factory_failed: threw"));
+
         var detail = Failed(Decide(facts)).Detail;
 
-        detail.Should().Contain("no replica runs " + V).And.Contain($"replicas {Peer}")
-            .And.Contain("install the version the type had before " + V);
-        detail.Should().NotContain("the fleet is mixed").And.NotContain("within minutes").And.NotContain($"report {V}");
+        detail.Should().Contain($"the pool refused the build of {V} on replicas {Peer} (declaration_mismatch), {Self} (factory_failed)")
+            .And.EndWith($"install the version the type had before {V}");
+        detail.Should().NotContain("within minutes").And.NotContain("no replica runs").And.NotContain("keep the code")
+            .And.NotContain("the others").And.NotContain("fleet is mixed");
     }
 
     [Fact]
-    public void Give_up_after_a_refused_build_with_the_pin_not_committed_says_the_others_still_run_the_version_before()
+    public void Give_up_after_a_refused_build_says_the_same_whether_or_not_the_pin_is_committed()
     {
-        var facts = GivenUp(AtTarget) with { PinCommitError = "deadlock detected" };
-        facts = facts with
-        {
-            Row = facts.Row! with
-            {
-                Halted = true,
-                HaltedReplicaId = Peer,
-                HaltedFaults = new Dictionary<string, RollFaultEntry> { ["k1"] = new(9, 3, "factory_failed: threw", Peer) },
-            },
-        };
+        var facts = RefusedGivenUp(GivenUp(AtTarget), (Peer, "factory_failed: threw"));
 
-        var detail = Failed(Decide(facts)).Detail;
+        var committed = Failed(Decide(facts)).Detail;
+        var notCommitted = Failed(Decide(facts with { PinCommitError = "deadlock detected" })).Detail;
 
-        detail.Should().Contain("no replica runs " + V).And.Contain("the others still run the version before it");
-        detail.Should().NotContain("refuse it when");
+        committed.Should().Contain($"committed at {V}").And.EndWith($"install the version the type had before {V}");
+        notCommitted.Should().Contain("not committed: deadlock detected").And.EndWith($"install the version the type had before {V}");
+        notCommitted.Should().NotContain("the others");
+    }
+
+    [Fact]
+    public void Give_up_names_each_replica_once_with_every_code_it_refused_with()
+    {
+        var facts = RefusedGivenUp(
+            GivenUp(AtTarget), (Peer, "factory_failed: threw"), (Peer, "declaration_mismatch: differs"));
+
+        Failed(Decide(facts)).Detail.Should().Contain($"on replicas {Peer} (declaration_mismatch, factory_failed);");
+    }
+
+    [Fact]
+    public void Give_up_after_a_retry_cleared_the_faults_promises_no_move_of_the_other_replicas()
+    {
+        var detail = Failed(Decide(GivenUp(AtTarget))).Detail;
+
+        detail.Should().Contain($"replicas {Peer}, {Self} report {V}");
+        detail.Should().NotContain("within minutes").And.NotContain("the others").And.NotContain("fleet is mixed");
+    }
+
+    [Fact]
+    public void Give_up_with_the_pin_not_committed_promises_nothing_of_the_other_replicas()
+    {
+        var detail = Failed(Decide(GivenUp(Walk) with { PinCommitError = "deadlock detected" })).Detail;
+
+        detail.Should().EndWith($"no replica reports {V}");
     }
 
     [Fact]
