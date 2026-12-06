@@ -20,7 +20,7 @@ internal sealed class PooledPluginTypes(
             return new PooledTypeSelection.Refused(
                 NativePluginRefusals.ManifestMissing,
                 NativePluginRefusals.ManifestNotFoundProblem(Path.GetFileName(assemblyPath)),
-                RepeatsOnBoot: true);
+                RepeatsOnBoot: false);
         }
 
         return catalogue.Read(manifest) switch

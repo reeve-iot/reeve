@@ -111,7 +111,7 @@ public sealed class PooledReloadVerificationTests : PooledManagerTestBase, IAsyn
     {
         var types = container.Types;
         var refused = new ScriptedPooledTypes((typeId, path) => path.Contains(Target, StringComparison.Ordinal)
-            ? new PooledTypeSelection.Refused("manifest_missing", $"No manifest names '{Path.GetFileName(path)}'.", RepeatsOnBoot: true)
+            ? new PooledTypeSelection.Refused("manifest_missing", $"No manifest names '{Path.GetFileName(path)}'.", RepeatsOnBoot: false)
             : types.FactoryAt(typeId, path));
         await StartRunningAsync(refused);
         var before = manager.GetPluginIncarnation(_instanceId);
@@ -121,8 +121,8 @@ public sealed class PooledReloadVerificationTests : PooledManagerTestBase, IAsyn
 
         var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
         failed.Reason.Should().StartWith("No manifest names");
-        failed.Version.Should().Be(Target);
-        failed.RepeatsOnBoot.Should().BeTrue();
+        failed.Version.Should().BeNull();
+        failed.RepeatsOnBoot.Should().BeFalse();
         Occurrences(FixtureTypeId).Should().ContainSingle(occurrence => occurrence.Key.Subject is FaultSubject.Instance)
             .Which.LatestReason.Should().StartWith("manifest_missing: ");
         verification.Asked.Should().NotContain(source => source.Version == Target);

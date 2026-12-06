@@ -67,25 +67,35 @@ public sealed class PooledPluginTypesFactoryAtTests : IDisposable
     }
 
     [Fact]
-    public void A_refusal_for_a_missing_manifest_and_one_for_no_declared_factory_repeat_on_boot()
+    public void A_refusal_for_a_missing_manifest_does_not_repeat_on_boot()
     {
-        var orphan = Types(PooledFactories.EmptyRegistry(TimeProvider.System)).FactoryAt("pool-fixture", Path.Combine(NewDirectory(), "Orphan.dll"));
-        var directory = Stage("PluginWithTrigger", "PluginWithTrigger.dll", "trigger-only");
-        var partsOnly = Types(PooledFactories.EmptyRegistry(TimeProvider.System)).FactoryAt("trigger-only", Path.Combine(directory, "PluginWithTrigger.dll"));
+        var selection = Types(PooledFactories.EmptyRegistry(TimeProvider.System)).FactoryAt("pool-fixture", Path.Combine(NewDirectory(), "Orphan.dll"));
 
-        orphan.Should().BeOfType<PooledTypeSelection.Refused>().Which.RepeatsOnBoot.Should().BeTrue();
-        partsOnly.Should().BeOfType<PooledTypeSelection.Refused>().Which.RepeatsOnBoot.Should().BeTrue();
+        selection.Should().BeOfType<PooledTypeSelection.Refused>().Which.RepeatsOnBoot.Should().BeFalse();
     }
 
     [Fact]
-    public void A_refused_reading_of_the_manifest_repeats_on_boot()
+    public void A_refusal_for_no_declared_factory_repeats_on_boot()
     {
-        var directory = Stage("PluginForPool", "PluginForPool.dll", "pool-fixture");
-        File.WriteAllText(Path.Combine(directory, InstalledPluginManifest.FileName), "{ not json");
+        var directory = Stage("PluginWithTrigger", "PluginWithTrigger.dll", "trigger-only");
 
-        var selection = Types(PooledFactories.EmptyRegistry(TimeProvider.System)).FactoryAt("pool-fixture", Path.Combine(directory, "PluginForPool.dll"));
+        var selection = Types(PooledFactories.EmptyRegistry(TimeProvider.System)).FactoryAt("trigger-only", Path.Combine(directory, "PluginWithTrigger.dll"));
 
         selection.Should().BeOfType<PooledTypeSelection.Refused>().Which.RepeatsOnBoot.Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_refused_reading_of_the_catalogue_repeats_on_boot()
+    {
+        var directory = Stage("PluginForPool", "PluginForPool.dll", "pool-fixture");
+        var assemblyPath = Path.Combine(directory, "PluginForPool.dll");
+        File.Delete(assemblyPath);
+
+        var selection = Types(PooledFactories.EmptyRegistry(TimeProvider.System)).FactoryAt("pool-fixture", assemblyPath);
+
+        var refused = selection.Should().BeOfType<PooledTypeSelection.Refused>().Subject;
+        refused.Code.Should().Be("entry_dll_missing");
+        refused.RepeatsOnBoot.Should().BeTrue();
     }
 
     [Fact]
