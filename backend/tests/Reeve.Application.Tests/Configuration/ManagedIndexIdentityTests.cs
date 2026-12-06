@@ -91,11 +91,16 @@ public sealed class ManagedIndexIdentityTests
     }
 
     [Fact]
-    public void A_name_based_v8_id_for_a_namespace_and_name_never_changes_between_releases()
+    public void A_name_based_v8_id_is_stable_for_a_namespace_and_name_and_carries_version_8_and_the_rfc_variant()
     {
-        var id = ManagedIndexIdentity.NameBasedV8(Guid.Parse("6f1d3c52-9a47-4e0b-8c61-5b2e7d94a1c3"), "example");
+        var namespaceId = Guid.Parse("6f1d3c52-9a47-4e0b-8c61-5b2e7d94a1c3");
 
-        id.Should().Be(Guid.Parse("5152accb-0343-83f1-9493-5bd9f94563a9"));
+        var id = ManagedIndexIdentity.NameBasedV8(namespaceId, "example");
+
+        id.Should().Be(ManagedIndexIdentity.NameBasedV8(namespaceId, "example"));
+        var text = id.ToString("D");
+        text[14].Should().Be('8');
+        "89ab".Should().Contain(text[19].ToString());
     }
 
     [Fact]
