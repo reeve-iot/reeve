@@ -18,7 +18,7 @@ RUN --mount=type=cache,target=/root/.npm \
 COPY . .
 RUN npm run build
 
-RUN npx sentry-cli sourcemaps inject dist \
+RUN npx sentry sourcemaps inject dist \
     && cp -r dist sourcemaps \
     && find dist -name '*.map' -delete
 

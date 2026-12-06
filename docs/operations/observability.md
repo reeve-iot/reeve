@@ -218,11 +218,11 @@ path to the service's envelope endpoint (`/api/<project>/envelope/`) in the ingr
 the public internet and out of reach of content blockers. Empty posts straight to the DSN host.
 
 **Source maps.** The bundle is built with hidden source maps and debug IDs; the image serves no maps. The `sourcemaps`
-target of `frontend/Dockerfile` holds the bundle with its maps, for upload by `sentry-cli`:
+target of `frontend/Dockerfile` holds the bundle with its maps, for upload by the Sentry CLI (`sentry`, from `@sentry/cli` 4):
 
 ```bash
 docker buildx build --target sourcemaps --output type=local,dest=./sourcemaps frontend
-sentry-cli --url https://errors.example.com sourcemaps upload ./sourcemaps
+SENTRY_HOST=https://errors.example.com sentry sourcemaps upload ./sourcemaps
 ```
 
 Debug IDs come from the files' content, so upload from the same build that produced the served image.
