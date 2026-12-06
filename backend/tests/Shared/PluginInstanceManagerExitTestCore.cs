@@ -266,7 +266,8 @@ internal sealed class RefusingPooledTypes : Reeve.Infrastructure.Plugins.Pools.P
 {
     public Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection FactoryAt(string pluginTypeId, string assemblyPath) =>
         new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Refused(
-            "test_no_pooled_types", $"The rig of this test holds no pooled types; '{pluginTypeId}' cannot start from '{Path.GetFileName(assemblyPath)}'.");
+            "test_no_pooled_types", $"The rig of this test holds no pooled types; '{pluginTypeId}' cannot start from '{Path.GetFileName(assemblyPath)}'.",
+            RepeatsOnBoot: true);
 }
 
 internal sealed class ScriptedPooledTypes(

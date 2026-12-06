@@ -141,9 +141,7 @@ internal sealed class NativeRegistrar(
         var entry = ((NativeEntryReading.Found)reading).Entry;
         if (catalogue.VerifyForRegistration(manifest, entry) is { } rejection)
         {
-            return Declined(
-                manifest.PluginTypeId, rejection.Code, rejection.RepeatsOnBoot ? version : null, rejection.RepeatsOnBoot,
-                occurrence: NativePluginRefusals.Occurrence(rejection.Code, rejection.Problem));
+            return DeclinedByCatalogue(manifest.PluginTypeId, rejection, version);
         }
 
         if (entry.Declared.Factory is not { } descriptor)
@@ -234,6 +232,15 @@ internal sealed class NativeRegistrar(
 
     private static NativeRegisterOutcome Superseded(string pluginTypeId) =>
         new(false, pluginTypeId, "superseded") { Result = new CallResult.Cancelled() };
+
+    private NativeRegisterOutcome DeclinedByCatalogue(string pluginTypeId, NativePluginRefusal rejection, string? version)
+    {
+        var result = CallResult.Failed.Refusal(rejection.Code, version, rejection.RepeatsOnBoot);
+        runtimeRecords.RecordOccurrence(
+            pluginTypeId, new FaultSubject.Registration(pluginTypeId), result.Version,
+            NativePluginRefusals.Occurrence(rejection.Code, rejection.Problem));
+        return new NativeRegisterOutcome(false, pluginTypeId, rejection.Code) { Result = result };
+    }
 
     private NativeRegisterOutcome Declined(string pluginTypeId, string reason, string? version, bool repeatsOnBoot, string? occurrence = null)
     {
