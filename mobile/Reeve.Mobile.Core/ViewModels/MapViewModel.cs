@@ -60,28 +60,28 @@ public partial class MapViewModel : ObservableObject, IHostTabActivation
     public BatchObservableCollection<MapPersonRow> People { get; } = [];
 
     [ObservableProperty]
-    private bool isBusy;
+    public partial bool IsBusy { get; set; }
 
     [ObservableProperty]
-    private bool hasHome = true;
+    public partial bool HasHome { get; set; } = true;
 
     [ObservableProperty]
-    private bool isSelfOnly;
+    public partial bool IsSelfOnly { get; set; }
 
     [ObservableProperty]
-    private bool isUsingOfflineData;
+    public partial bool IsUsingOfflineData { get; set; }
 
     [ObservableProperty]
-    private string statusMessage = string.Empty;
+    public partial string StatusMessage { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string noteLine = string.Empty;
+    public partial string NoteLine { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private MapFrame? frame;
+    public partial MapFrame? Frame { get; set; }
 
     [ObservableProperty]
-    private string? selectedDeviceId;
+    public partial string? SelectedDeviceId { get; set; }
 
     public event EventHandler? Activated;
 

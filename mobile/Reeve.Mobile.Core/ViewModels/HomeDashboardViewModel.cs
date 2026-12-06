@@ -164,20 +164,19 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
     }
 
     [ObservableProperty]
-    private string greeting = string.Empty;
+    public partial string Greeting { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string dateLine = string.Empty;
+    public partial string DateLine { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private bool isRefreshing;
+    public partial bool IsRefreshing { get; set; }
 
     [ObservableProperty]
-    private bool isOffline;
+    public partial bool IsOffline { get; set; }
 
     [ObservableProperty]
-    private string asOfTime = string.Empty;
-
+    public partial string AsOfTime { get; set; } = string.Empty;
     public ObservableCollection<HomeStat> Summary { get; } = [];
 
     public ObservableCollection<RoomBandRow> Rooms { get; } = [];
@@ -185,11 +184,10 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
     public BatchObservableCollection<FavouriteRow> Favourites { get; } = [];
 
     [ObservableProperty]
-    private bool hasFavourites;
+    public partial bool HasFavourites { get; set; }
 
     [ObservableProperty]
-    private bool hasSummary;
-
+    public partial bool HasSummary { get; set; }
     public BatchObservableCollection<DeviceTileState> UnsortedDevices { get; } = [];
 
     public ObservableCollection<SceneChip> Scenes { get; } = [];
@@ -197,21 +195,21 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
     public ObservableCollection<ScenePill> ScenePills { get; } = [];
 
     [ObservableProperty]
-    private bool hasScenes;
+    public partial bool HasScenes { get; set; }
 
     public event Action<SceneListSheetViewModel>? AllScenesRequested;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasNoRooms))]
-    private bool hasRooms;
+    public partial bool HasRooms { get; set; }
 
     public bool HasNoRooms => !HasRooms;
 
     [ObservableProperty]
-    private string unsortedHead = "Everything, unsorted · 0";
+    public partial string UnsortedHead { get; set; } = "Everything, unsorted · 0";
 
     [ObservableProperty]
-    private string webAppUrl = string.Empty;
+    public partial string WebAppUrl { get; set; } = string.Empty;
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
@@ -330,13 +328,13 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
     }
 
     [ObservableProperty]
-    private bool showBabyMonitorEntry;
+    public partial bool ShowBabyMonitorEntry { get; set; }
 
     [ObservableProperty]
-    private string babyMonitorStatus = string.Empty;
+    public partial string BabyMonitorStatus { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private TileTone babyMonitorTone = TileTone.Ok;
+    public partial TileTone BabyMonitorTone { get; set; } = TileTone.Ok;
 
     [RelayCommand]
     private Task OpenBabyMonitorAsync() => navigator.GoToBabyMonitorAsync();

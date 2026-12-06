@@ -46,21 +46,21 @@ public sealed partial class BabyMonitorProfileRow(
     [NotifyPropertyChangedFor(nameof(ShowStill))]
     [NotifyPropertyChangedFor(nameof(ShowStillPlaceholder))]
     [NotifyPropertyChangedFor(nameof(CanShowPicture))]
-    private RoomState state = RoomState.Idle;
+    public partial RoomState State { get; set; } = RoomState.Idle;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ActionLabel))]
-    private bool isOnlyRoom;
+    public partial bool IsOnlyRoom { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasStill))]
     [NotifyPropertyChangedFor(nameof(ShowStill))]
     [NotifyPropertyChangedFor(nameof(ShowStillPlaceholder))]
-    private byte[]? stillBytes;
+    public partial byte[]? StillBytes { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StillCaption))]
-    private DateTimeOffset? stillFetchedAt;
+    public partial DateTimeOffset? StillFetchedAt { get; set; }
 
     public bool IsRunning => BabyMonitorRoomStates.IsLive(State);
 
@@ -189,60 +189,59 @@ public sealed partial class BabyMonitorViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsAvailable))]
     [NotifyPropertyChangedFor(nameof(ShowStart))]
-    private bool isDisabled;
+    public partial bool IsDisabled { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowMessage))]
-    private string? message;
+    public partial string? Message { get; set; }
 
     private ReadinessLight? collapsedStripSeverity;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowStopAll))]
-    private bool anyRunning;
+    public partial bool AnyRunning { get; set; }
 
     [ObservableProperty]
-    private RoomState worstRoom = RoomState.Idle;
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(StripProblem))]
-    [NotifyPropertyChangedFor(nameof(StripProblemShown))]
-    [NotifyPropertyChangedFor(nameof(ShowFullScreenAttention))]
-    [NotifyPropertyChangedFor(nameof(FullScreenSeverity))]
-    private ReadinessLight serverLight = ReadinessLight.Green;
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(StripProblem))]
-    [NotifyPropertyChangedFor(nameof(StripProblemShown))]
-    [NotifyPropertyChangedFor(nameof(ShowFullScreenAttention))]
-    private string serverText = "Server: connected";
+    public partial RoomState WorstRoom { get; set; } = RoomState.Idle;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StripProblem))]
     [NotifyPropertyChangedFor(nameof(StripProblemShown))]
     [NotifyPropertyChangedFor(nameof(ShowFullScreenAttention))]
     [NotifyPropertyChangedFor(nameof(FullScreenSeverity))]
-    private ReadinessLight evaluatorLight = ReadinessLight.Green;
+    public partial ReadinessLight ServerLight { get; set; } = ReadinessLight.Green;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StripProblem))]
     [NotifyPropertyChangedFor(nameof(StripProblemShown))]
     [NotifyPropertyChangedFor(nameof(ShowFullScreenAttention))]
-    private string evaluatorText = "Watching: ok";
+    public partial string ServerText { get; set; } = "Server: connected";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StripProblem))]
     [NotifyPropertyChangedFor(nameof(StripProblemShown))]
     [NotifyPropertyChangedFor(nameof(ShowFullScreenAttention))]
     [NotifyPropertyChangedFor(nameof(FullScreenSeverity))]
-    private ReadinessLight readinessLight = ReadinessLight.Info;
+    public partial ReadinessLight EvaluatorLight { get; set; } = ReadinessLight.Green;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StripProblem))]
     [NotifyPropertyChangedFor(nameof(StripProblemShown))]
     [NotifyPropertyChangedFor(nameof(ShowFullScreenAttention))]
-    private string readinessText = "Alarm readiness: checking";
+    public partial string EvaluatorText { get; set; } = "Watching: ok";
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StripProblem))]
+    [NotifyPropertyChangedFor(nameof(StripProblemShown))]
+    [NotifyPropertyChangedFor(nameof(ShowFullScreenAttention))]
+    [NotifyPropertyChangedFor(nameof(FullScreenSeverity))]
+    public partial ReadinessLight ReadinessLight { get; set; } = ReadinessLight.Info;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StripProblem))]
+    [NotifyPropertyChangedFor(nameof(StripProblemShown))]
+    [NotifyPropertyChangedFor(nameof(ShowFullScreenAttention))]
+    public partial string ReadinessText { get; set; } = "Alarm readiness: checking";
     public ObservableCollection<BabyMonitorTileViewModel> Attention { get; } = [];
 
     [ObservableProperty]
@@ -250,7 +249,7 @@ public sealed partial class BabyMonitorViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsNotFullScreen))]
     [NotifyPropertyChangedFor(nameof(ShowFullScreenAttention))]
     [NotifyPropertyChangedFor(nameof(ShowMessage))]
-    private BabyMonitorTileViewModel? fullScreenTile;
+    public partial BabyMonitorTileViewModel? FullScreenTile { get; set; }
 
     public bool IsAvailable => !IsDisabled;
 
