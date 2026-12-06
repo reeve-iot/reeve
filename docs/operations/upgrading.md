@@ -412,6 +412,15 @@ For a native plugin with workflow blocks, the `outcomeReason` of a turn whose ac
 
 A pod stopped during its turn lets the turn finish for up to `TurnDrainSeconds` (10 s). A turn that releases in that time records its outcome, `interrupted` if the stop cut it short, and the walk carries on. A second interrupted turn in one update halts with `two turns ended with their replica stopping`, so two host rollouts inside one update's walk need one Retry.
 
+### A halt on a build the pool refuses
+
+A halt whose faults carry a refusal of the build itself (`declaration_mismatch`, `assembly_not_loadable`, `type_not_found`, `factory_failed`, `preflight_host_type_missing`, `plugin_failed`, `response_too_large` or `malformed_response` as the start of the fault's reason) cannot be cured by Retry, because the release is what the pool refuses: a release whose declaration does not describe its code, or whose factory fails in the pool. Only a hand-made or broken package reaches it; an update of a deployment-bearing plugin does not judge the code at the install, so the refusal shows when the roll's first turn reloads an instance. The alert's fix hint says so.
+
+The way out is Give up, then an install of the version the type had before. Until then:
+- The instance keeps running the code it had loaded. Every refused reload drops the adapter session of its workload, so the instance can read Unhealthy.
+- A restart of the replica, or a disable and enable of the instance, faults the instance with the refusal and takes its devices Offline; they come back with the previous version.
+- An install of the previous version answers 409 while the roll is halted, because the update has not ended. Give up first.
+
 ### Retry, once the cause is fixed
 
 ```http
@@ -441,10 +450,10 @@ Give up ends the update where it stands. It answers `given up, unless the update
 
 On its next call the roll clears its alert and fails with a reason of the form `given up by {user id} at {time}: {where the walk stood}; pin: committed at {version} | pin: not committed: {error}; the fleet is mixed — …`. The update ends `RollbackFailed` with nothing undone, and the Alerts tab shows `workload.{id}.rollback_failed` with that reason.
 
-- **Pin committed.** The replicas the walk reached run the new version, and the others move to it within minutes. Each replica's plugin catch-up applies the pinned version once the update is no longer open, retrying at `Plugins:TypeCatchUpRetryDelay` and doubling up to `Plugins:TypeCatchUpRetryMaxDelay` (15 s to 5 min), with no restart.
+- **Pin committed.** The replicas the walk reached run the new version, and the others move to it within minutes. Each replica's plugin catch-up applies the pinned version once the update is no longer open, retrying at `Plugins:TypeCatchUpRetryDelay` and doubling up to `Plugins:TypeCatchUpRetryMaxDelay` (15 s to 5 min), with no restart. This holds for a halt on any other cause. After a [halt on a build the pool refuses](#a-halt-on-a-build-the-pool-refuses), no replica runs the new version: the replicas whose turn failed keep the code they had loaded, and each other replica's catch-up registers the version and refuses its reload. The reason then ends with the replicas that refused it and `install the version the type had before {version}`; install that version.
 - **Pin not committed.** The others keep the previous version.
 
-To fix forward, start an update to another version. The given-up update is terminal, so a new one can start, and it walks the fleet from the start.
+To fix forward, start an update to another version; after a halt on a refused build, that version is the one the type had before. The given-up update is terminal, so a new one can start, and it walks the fleet from the start.
 
 ### What Give up cannot reach
 

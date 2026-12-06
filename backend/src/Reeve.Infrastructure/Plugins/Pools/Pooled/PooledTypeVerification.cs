@@ -44,6 +44,9 @@ internal sealed class PooledTypeVerification(
         PoolCallCodes.MalformedResponse,
     ];
 
+    internal static bool RefusesTheBuild(string code) =>
+        code == PluginCallCodes.DeclarationMismatch || JudgingCodes.Contains(code);
+
     private readonly Lock sync = new();
     [SingleNodeState("The verification verdicts this process holds for the types of its own pool replicas, keyed by replica and declaration. A peer replica verifies against its own pools, and a restarted process starts with none and verifies each type again when it next uses it.")]
     private readonly Dictionary<PoolReplicaId, Dictionary<string, Task>> verdicts = [];

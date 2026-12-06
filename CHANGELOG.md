@@ -235,7 +235,8 @@ Upgrading from 1.2.0:
 - A plugin build that uses a type of a host-shared assembly the host does not provide is refused with
   `preflight_host_type_missing` naming each type, as in 1.2.0, where the backend's pre-flight of a reload ran the check.
   The pool now runs it when it describes an assembly, which is the first use of a type on each pool process, and the
-  install does not run it, so such a build installs and its instances fault when they start. `reeve-plugindev validate`
+  install does not run it on any road, so such a build installs and its instances fault when they start; an update of a
+  plugin with a workload halts its roll at the first turn instead. `reeve-plugindev validate`
   runs the same check before a build is installed. The check reads the build's type references, so a nested type of a
   host type that exists is not seen, nor is a member the host removed from a type that still exists, or a host type
   that only a second assembly of the artifact names; the runtime names each at first use. The pool names a file that
@@ -273,6 +274,10 @@ Upgrading from 1.2.0:
 
 ### Fixed
 
+- A plugin roll halted on a build the pool refuses says that Retry cannot help and names Give up and then an install of
+  the version the type had before. Its give-up text no longer counts a replica whose turn failed as running the new
+  version, and the three refusals that told an operator to wait for a running update to finish say what to do when its
+  roll is halted.
 - `CatchUpAsync` on a replica that does not own the instance waits until the plugin has applied the observations the
   owner had assigned. It compared the position the reader had read with the owner's high water, so it could answer
   while read frames were still queued for delivery, most likely when each delivery is slow, as a round trip to a plugin
