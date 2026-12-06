@@ -110,7 +110,7 @@ public sealed class PluginInstanceManagerStartOutcomeTests : PluginInstanceManag
         Pin("2.7.4");
         var registryPlugin = new StubPlugin();
         var types = new Reeve.Tests.Shared.ScriptedPooledTypes((_, _) => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Refused(
-            "no_factory_declared", "The plugin declares no plugin type that runs instances."));
+            "no_factory_declared", "The plugin declares no plugin type that runs instances.", RepeatsOnBoot: true));
         var manager = NewManager(new StubFactory { Plugin = registryPlugin }, pooledTypes: types);
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, default);

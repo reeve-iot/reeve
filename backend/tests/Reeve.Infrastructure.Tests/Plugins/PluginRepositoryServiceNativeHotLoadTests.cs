@@ -190,6 +190,23 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     }
 
     [Fact]
+    public async Task A_start_refused_by_a_type_selection_that_does_not_repeat_needs_a_restart_not_a_replacement()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager
+        {
+            StartResult = new Rt.CallResult.Failed("The installation record could not be read.", null) { RepeatsOnBoot = false },
+        };
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
+
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
+        manager.MarkedRequiresRestartIds.Should().ContainSingle().Which.Should().Be(instanceId);
+        manager.MarkedArtifactRejectedIds.Should().BeEmpty("a refusal that does not repeat does not judge the artifact");
+    }
+
+    [Fact]
     public async Task A_registration_refusal_that_repeats_on_boot_is_rejected_not_a_restart()
     {
         var instanceId = Guid.NewGuid();

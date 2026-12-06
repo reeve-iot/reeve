@@ -62,7 +62,59 @@ public sealed class PooledPluginTypesFactoryAtTests : IDisposable
 
         selection.Should().Be(new PooledTypeSelection.Refused(
             "no_factory_declared",
-            Reeve.Infrastructure.Plugins.Catalogue.NativePluginRefusals.NoFactoryDeclaredProblem("trigger-only", "2.0.0")));
+            Reeve.Infrastructure.Plugins.Catalogue.NativePluginRefusals.NoFactoryDeclaredProblem("trigger-only", "2.0.0"),
+            RepeatsOnBoot: true));
+    }
+
+    [Fact]
+    public void A_refusal_for_a_missing_manifest_and_one_for_no_declared_factory_repeat_on_boot()
+    {
+        var orphan = Types(PooledFactories.EmptyRegistry(TimeProvider.System)).FactoryAt("pool-fixture", Path.Combine(NewDirectory(), "Orphan.dll"));
+        var directory = Stage("PluginWithTrigger", "PluginWithTrigger.dll", "trigger-only");
+        var partsOnly = Types(PooledFactories.EmptyRegistry(TimeProvider.System)).FactoryAt("trigger-only", Path.Combine(directory, "PluginWithTrigger.dll"));
+
+        orphan.Should().BeOfType<PooledTypeSelection.Refused>().Which.RepeatsOnBoot.Should().BeTrue();
+        partsOnly.Should().BeOfType<PooledTypeSelection.Refused>().Which.RepeatsOnBoot.Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_refused_reading_of_the_manifest_repeats_on_boot()
+    {
+        var directory = Stage("PluginForPool", "PluginForPool.dll", "pool-fixture");
+        File.WriteAllText(Path.Combine(directory, InstalledPluginManifest.FileName), "{ not json");
+
+        var selection = Types(PooledFactories.EmptyRegistry(TimeProvider.System)).FactoryAt("pool-fixture", Path.Combine(directory, "PluginForPool.dll"));
+
+        selection.Should().BeOfType<PooledTypeSelection.Refused>().Which.RepeatsOnBoot.Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_rejection_of_an_assembly_that_is_not_managed_repeats_on_boot()
+    {
+        var directory = Stage("PluginForPool", "PluginForPool.dll", "pool-fixture");
+        var assemblyPath = Path.Combine(directory, "PluginForPool.dll");
+        Replace(assemblyPath, "not an assembly"u8.ToArray(), new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        var selection = TypesOver(NativeCatalogues.Over(new PluginsOptions { PluginsDirectory = root })).FactoryAt("pool-fixture", assemblyPath);
+
+        var refused = selection.Should().BeOfType<PooledTypeSelection.Refused>().Subject;
+        refused.Code.Should().Be("not_a_managed_assembly");
+        refused.RepeatsOnBoot.Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_rejection_because_the_installation_record_cannot_be_read_does_not_repeat_on_boot()
+    {
+        var assemblyPath = Path.Combine(Stage("PluginForPool", "PluginForPool.dll", "pool-fixture"), "PluginForPool.dll");
+        var scopes = Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>();
+        scopes.CreateScope().Returns(_ => throw new InvalidOperationException("the database is down"));
+        var catalogue = NativeCatalogues.Over(new PluginsOptions { PluginsDirectory = root, RequireSignature = true }, scopes);
+
+        var selection = TypesOver(catalogue).FactoryAt("pool-fixture", assemblyPath);
+
+        var refused = selection.Should().BeOfType<PooledTypeSelection.Refused>().Subject;
+        refused.Code.Should().Be("signing_info_unavailable");
+        refused.RepeatsOnBoot.Should().BeFalse();
     }
 
     [Fact]

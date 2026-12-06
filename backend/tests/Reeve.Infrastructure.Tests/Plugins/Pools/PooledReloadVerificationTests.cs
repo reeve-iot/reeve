@@ -111,7 +111,7 @@ public sealed class PooledReloadVerificationTests : PooledManagerTestBase, IAsyn
     {
         var types = container.Types;
         var refused = new ScriptedPooledTypes((typeId, path) => path.Contains(Target, StringComparison.Ordinal)
-            ? new PooledTypeSelection.Refused("manifest_missing", $"No manifest names '{Path.GetFileName(path)}'.")
+            ? new PooledTypeSelection.Refused("manifest_missing", $"No manifest names '{Path.GetFileName(path)}'.", RepeatsOnBoot: true)
             : types.FactoryAt(typeId, path));
         await StartRunningAsync(refused);
         var before = manager.GetPluginIncarnation(_instanceId);
@@ -126,6 +126,28 @@ public sealed class PooledReloadVerificationTests : PooledManagerTestBase, IAsyn
         Occurrences(FixtureTypeId).Should().ContainSingle(occurrence => occurrence.Key.Subject is FaultSubject.Instance)
             .Which.LatestReason.Should().StartWith("manifest_missing: ");
         verification.Asked.Should().NotContain(source => source.Version == Target);
+        await AssertOldInstanceStillRunsAsync(before);
+    }
+
+    [Fact]
+    public async Task A_reload_whose_target_type_is_refused_with_a_refusal_that_does_not_repeat_fails_without_a_version_and_keeps_the_old_instance_running()
+    {
+        var types = container.Types;
+        var refused = new ScriptedPooledTypes((typeId, path) => path.Contains(Target, StringComparison.Ordinal)
+            ? new PooledTypeSelection.Refused("signing_info_unavailable", "The installation record could not be read.", RepeatsOnBoot: false)
+            : types.FactoryAt(typeId, path));
+        await StartRunningAsync(refused);
+        var before = manager.GetPluginIncarnation(_instanceId);
+        InstallTarget();
+
+        var result = await Reload();
+
+        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
+        failed.RepeatsOnBoot.Should().BeFalse();
+        failed.Version.Should().BeNull("a refusal that does not repeat is not the target version's own fault");
+        Occurrences(FixtureTypeId).Should().ContainSingle(occurrence => occurrence.Key.Subject is FaultSubject.Instance)
+            .Which.Should().Match<FaultOccurrences>(
+                occurrence => occurrence.Key.Version == Target && occurrence.LatestReason.StartsWith("signing_info_unavailable", StringComparison.Ordinal));
         await AssertOldInstanceStillRunsAsync(before);
     }
 
