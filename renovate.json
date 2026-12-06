@@ -19,7 +19,8 @@
     "custom.regex",
     "cargo",
     "gomod",
-    "pep621"
+    "pep621",
+    "pip_requirements"
   ],
   "helm-values": {
     "managerFilePatterns": [

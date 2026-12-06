@@ -33,7 +33,7 @@ install -m 644 "$work/go-out/switch-endpoint.wasm" "$fixtures/go-switch-endpoint
 
 docker build -t reeve-python-wasm -f "$root/sdk/python/tools/Dockerfile.extism-py" "$root/sdk/python/tools"
 mkdir -p "$work/py-out"
-docker run --rm --user root -e PYTHONDONTWRITEBYTECODE=1 \
+docker run --rm --user "$(id -u):$(id -g)" -e PYTHONDONTWRITEBYTECODE=1 \
   -v "$root:/work:ro" -v "$work/py-out:/out" -w /work reeve-python-wasm \
   bash -euc 'PYTHONPATH=sdk/python/src extism-py sdk/python/tools/probe/plugin.py -o /out/python-cache-probe.wasm'
 perl "$root/tools/wasm-export-check.pl" "$root/sdk/python/tools/probe" "$work/py-out/python-cache-probe.wasm"

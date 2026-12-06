@@ -123,8 +123,8 @@ OpenSSL 1.x string is in the shipped modules, or when the binary does not declar
 
 ## Dependency installs
 
-CI jobs and image builds install npm packages with `npm ci --ignore-scripts`, so no dependency's lifecycle script
-runs. No locked package needs one. A dependency that does gets its own step after the install (`npm rebuild
+CI jobs and the released images install npm packages with `npm ci --ignore-scripts`, so no dependency's lifecycle
+script runs. No locked package needs one. A dependency that does gets its own step after the install (`npm rebuild
 <package>`), and a tool that fetches its own payload runs it by name, as the e2e job runs `playwright install`. Rust
 builds pass `--locked`, so `sdk/rust` commits its `Cargo.lock` as the examples do. The Python toolchain image
 installs pytest from `sdk/python/tools/requirements.txt` with `--require-hashes --only-binary :all:`.
