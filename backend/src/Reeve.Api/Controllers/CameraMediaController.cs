@@ -39,7 +39,7 @@ public sealed class CameraMediaController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     public Task<IActionResult> GetStreamInfo(Guid id, CancellationToken cancellationToken)
-        => WithRouteAsync(id, cancellationToken, async route =>
+        => WithRouteAsync(id, async route =>
         {
             var origin = await origins.ResolveAsync(
                 route.PluginInstanceId, route.ExternalId, cancellationToken);
@@ -57,7 +57,7 @@ public sealed class CameraMediaController(
                 MaxViewers: options.Value.MaxViewers,
                 Socket: proxied ? $"/api/devices/{id}/camera/stream.ws" : null,
                 WebRtc: negotiates ? $"/api/devices/{id}/camera/webrtc.ws" : null));
-        });
+        }, cancellationToken);
 
     /// <summary>The signalling socket: SDP and ICE between the viewer and its peer, relayed. No media
     /// crosses it, and it takes a viewer slot, because one viewer is one viewer on any transport.</summary>
@@ -68,7 +68,7 @@ public sealed class CameraMediaController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
     public Task<IActionResult> GetWebRtcSocket(Guid id, CancellationToken cancellationToken)
-        => WithRouteAsync(id, cancellationToken, async route =>
+        => WithRouteAsync(id, async route =>
         {
             if (!TryGetCurrentUserId(out var viewerUserId))
             {
@@ -105,7 +105,7 @@ public sealed class CameraMediaController(
                 viewerIceServers,
                 viewerUserId,
                 id));
-        });
+        }, cancellationToken);
 
     private RevocableCameraStreamResult Revocable(CameraMediaRoute route, IActionResult stream)
         => Revocable(route, TryGetCurrentUserId(out var viewerUserId) ? viewerUserId : Guid.Empty, stream);
@@ -122,16 +122,16 @@ public sealed class CameraMediaController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     public Task<IActionResult> GetSnapshot(Guid id, CancellationToken cancellationToken)
-        => WithRouteAsync(id, cancellationToken, route => route.StillWithheldBy is { } withheld
+        => WithRouteAsync(id, route => route.StillWithheldBy is { } withheld
             ? Task.FromResult<IActionResult>(Withheld(withheld))
-            : WithOriginAsync(route, cancellationToken, async origin =>
+            : WithOriginAsync(route, async origin =>
             {
                 var uri = origin.ResolveSnapshotUri();
                 return uri is null
                     ? NotFound(CreateProblem(StatusCodes.Status404NotFound, "This camera has no snapshot"))
                     : new CameraStreamResult(await proxy.OpenAsync(
                         uri, origin.Headers, cancellationToken, options.Value.SnapshotTimeout), CameraMediaKind.Image);
-            }));
+            }, cancellationToken), cancellationToken);
 
     /// <summary>The still frame kept for ONE detection, addressed by the event id from the camera
     /// trigger's workflow envelope. Reeve stores no copy — the picture lives on the plugin's own retention.</summary>
@@ -143,11 +143,11 @@ public sealed class CameraMediaController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     public Task<IActionResult> GetEventSnapshot(Guid id, string eventId, CancellationToken cancellationToken)
         => WithEventMediaAsync(
-            id, eventId, cancellationToken,
-            (origin, validated) => origin.ResolveEventSnapshotUri(validated),
+            id, eventId, (origin, validated) => origin.ResolveEventSnapshotUri(validated),
             "This camera keeps no snapshot for a detection",
             options.Value.SnapshotTimeout,
-            CameraMediaKind.Image);
+            CameraMediaKind.Image,
+            cancellationToken);
 
     /// <summary>The recorded clip for the same detection, on the same terms.</summary>
     [HttpGet("events/{eventId}/clip.mp4")]
@@ -159,11 +159,11 @@ public sealed class CameraMediaController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     public Task<IActionResult> GetEventClip(Guid id, string eventId, CancellationToken cancellationToken)
         => WithEventMediaAsync(
-            id, eventId, cancellationToken,
-            (origin, validated) => origin.ResolveEventClipUri(validated),
+            id, eventId, (origin, validated) => origin.ResolveEventClipUri(validated),
             "This camera keeps no clip for a detection",
             options.Value.EventClipTimeout,
-            CameraMediaKind.Video);
+            CameraMediaKind.Video,
+            cancellationToken);
 
     /// <summary>The only long-lived transport, and the only one that takes a viewer slot. No HLS sibling —
     /// see docs/architecture/camera-media.md.</summary>
@@ -172,7 +172,7 @@ public sealed class CameraMediaController(
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
     public Task<IActionResult> GetMseStream(Guid id, CancellationToken cancellationToken)
-        => WithRouteAsync(id, cancellationToken, route => WithOriginAsync(route, cancellationToken, async origin =>
+        => WithRouteAsync(id, route => WithOriginAsync(route, async origin =>
         {
             var uri = origin.ResolveMseUri();
             if (uri is null)
@@ -199,7 +199,7 @@ public sealed class CameraMediaController(
                 await slots.ReleaseAsync(id, slotToken);
                 throw;
             }
-        }));
+        }, cancellationToken), cancellationToken);
 
     /// <summary>Answers the one question a failed transport needs answered — is there a viewer slot? —
     /// without opening a stream. MVC routes no HEAD to a GET action, so this route has to exist.</summary>
@@ -208,7 +208,7 @@ public sealed class CameraMediaController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
     public Task<IActionResult> HeadMseStream(Guid id, CancellationToken cancellationToken)
-        => WithOriginAsync(id, cancellationToken, async origin =>
+        => WithOriginAsync(id, async origin =>
         {
             Response.Headers.CacheControl = "no-store";
             Response.Headers.Pragma = "no-cache";
@@ -226,7 +226,7 @@ public sealed class CameraMediaController(
 
             await slots.ReleaseAsync(id, slotToken);
             return Ok();
-        });
+        }, cancellationToken);
 
     /// <summary>The same fMP4 the stream route serves, over a socket the client can steer. One viewer
     /// is one viewer whichever transport carries the picture, so it takes a slot on the same budget.</summary>
@@ -236,7 +236,7 @@ public sealed class CameraMediaController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
     public Task<IActionResult> GetSocketStream(Guid id, CancellationToken cancellationToken)
-        => WithRouteAsync(id, cancellationToken, route => WithOriginAsync(route, cancellationToken, async origin =>
+        => WithRouteAsync(id, route => WithOriginAsync(route, async origin =>
         {
             if (!HttpContext.WebSockets.IsWebSocketRequest)
             {
@@ -283,16 +283,16 @@ public sealed class CameraMediaController(
                 await slots.ReleaseAsync(id, slotToken);
                 throw;
             }
-        }));
+        }, cancellationToken), cancellationToken);
 
     private Task<IActionResult> WithEventMediaAsync(
         Guid id,
         string eventId,
-        CancellationToken cancellationToken,
         Func<CameraMediaOrigin, string, Uri?> resolve,
         string missingDetail,
         TimeSpan deadline,
-        CameraMediaKind kind)
+        CameraMediaKind kind,
+        CancellationToken cancellationToken)
     {
         if (!CameraEventId.IsValid(eventId))
         {
@@ -300,7 +300,7 @@ public sealed class CameraMediaController(
                 StatusCodes.Status400BadRequest, "That is not a valid event id.")));
         }
 
-        return WithOriginAsync(id, cancellationToken, async origin =>
+        return WithOriginAsync(id, async origin =>
         {
             var uri = resolve(origin, eventId);
             if (uri is null)
@@ -328,15 +328,15 @@ public sealed class CameraMediaController(
                 await slots.ReleaseAsync(id, slotToken, CameraSlotBudget.EventMedia);
                 throw;
             }
-        });
+        }, cancellationToken);
     }
 
     private Task<IActionResult> WithOriginAsync(
-        Guid id, CancellationToken cancellationToken, Func<CameraMediaOrigin, Task<IActionResult>> use)
-        => WithRouteAsync(id, cancellationToken, route => WithOriginAsync(route, cancellationToken, use));
+        Guid id, Func<CameraMediaOrigin, Task<IActionResult>> use, CancellationToken cancellationToken)
+        => WithRouteAsync(id, route => WithOriginAsync(route, use, cancellationToken), cancellationToken);
 
     private async Task<IActionResult> WithOriginAsync(
-        CameraMediaRoute route, CancellationToken cancellationToken, Func<CameraMediaOrigin, Task<IActionResult>> use)
+        CameraMediaRoute route, Func<CameraMediaOrigin, Task<IActionResult>> use, CancellationToken cancellationToken)
     {
         var origin = await origins.ResolveAsync(
             route.PluginInstanceId, route.ExternalId, cancellationToken);
@@ -345,7 +345,7 @@ public sealed class CameraMediaController(
     }
 
     private async Task<IActionResult> WithRouteAsync(
-        Guid id, CancellationToken cancellationToken, Func<CameraMediaRoute, Task<IActionResult>> use)
+        Guid id, Func<CameraMediaRoute, Task<IActionResult>> use, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
         {

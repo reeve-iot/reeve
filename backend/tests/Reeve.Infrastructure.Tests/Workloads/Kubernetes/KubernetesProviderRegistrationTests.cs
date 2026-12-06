@@ -131,13 +131,13 @@ public sealed class KubernetesProviderRegistrationTests
         public Task<WorkloadTokenInfo?> ResolveStrictAsync(string? rawToken, CancellationToken cancellationToken = default)
             => Task.FromResult<WorkloadTokenInfo?>(null);
 
-        public Task<WorkloadTokenMintResult> RotateAsync(Guid instanceId, Guid? actorUserId = null, DateTimeOffset? expiresAtUtc = null, CancellationToken cancellationToken = default, Reeve.Application.Configuration.CapabilityCaller caller = Reeve.Application.Configuration.CapabilityCaller.Actor)
+        public Task<WorkloadTokenMintResult> RotateAsync(Guid instanceId, Guid? actorUserId = null, DateTimeOffset? expiresAtUtc = null, Reeve.Application.Configuration.CapabilityCaller caller = Reeve.Application.Configuration.CapabilityCaller.Actor, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
 
-        public Task<WorkloadTokenRevocationResult> RevokeAllForInstanceAsync(Guid instanceId, Guid? actorUserId = null, CancellationToken cancellationToken = default, Reeve.Application.Configuration.CapabilityCaller caller = Reeve.Application.Configuration.CapabilityCaller.Actor)
+        public Task<WorkloadTokenRevocationResult> RevokeAllForInstanceAsync(Guid instanceId, Guid? actorUserId = null, Reeve.Application.Configuration.CapabilityCaller caller = Reeve.Application.Configuration.CapabilityCaller.Actor, CancellationToken cancellationToken = default)
             => Task.FromResult(WorkloadTokenRevocationResult.Empty(instanceId));
 
-        public Task<WorkloadTokenRevocationResult> RevokeAsync(Guid instanceId, Guid tokenId, Guid? actorUserId = null, CancellationToken cancellationToken = default, Reeve.Application.Configuration.CapabilityCaller caller = Reeve.Application.Configuration.CapabilityCaller.Actor)
+        public Task<WorkloadTokenRevocationResult> RevokeAsync(Guid instanceId, Guid tokenId, Guid? actorUserId = null, Reeve.Application.Configuration.CapabilityCaller caller = Reeve.Application.Configuration.CapabilityCaller.Actor, CancellationToken cancellationToken = default)
             => Task.FromResult(WorkloadTokenRevocationResult.Empty(instanceId));
 
         public Task<IReadOnlyList<WorkloadTokenInfo>> ListForInstanceAsync(Guid instanceId, CancellationToken cancellationToken = default)

@@ -279,7 +279,7 @@ internal sealed partial class DefaultPoolSupervisor(
         TimeSpan publishedFor;
         try
         {
-            Publish(replica, session.Ended, abandonment);
+            Publish(replica, abandonment, session.Ended);
             LogPublished(logger, PoolIds.Default, replicaId.Value, process.ProcessId);
             var stopRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             await using var registration = stoppingToken.Register(() => stopRequested.TrySetResult());
@@ -464,7 +464,7 @@ internal sealed partial class DefaultPoolSupervisor(
 
     private PoolReplica? Live() => currentSessionEnded.IsCancellationRequested ? null : current;
 
-    private void Publish(PoolReplica replica, CancellationToken sessionEnded, TaskCompletionSource abandonment)
+    private void Publish(PoolReplica replica, TaskCompletionSource abandonment, CancellationToken sessionEnded)
     {
         TaskCompletionSource<PoolReplica> waiters;
         lock (gate)

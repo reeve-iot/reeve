@@ -7,14 +7,14 @@ public interface IWebAuthnService
     Task<WebAuthnBeginEnrollmentResult> BeginEnrollmentAsync(
         Guid userId,
         string friendlyName,
-        CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor);
+        CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
 
     Task<WebAuthnEnrollmentResult> FinishEnrollmentAsync(
         Guid userId,
         string enrollmentChallengeToken,
         string attestationResponseJson,
         Func<bool>? commitGate = null,
-        CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor);
+        CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
 
     Task<WebAuthnBeginAssertionResult> BeginAssertionAsync(
         string parentChallengeToken,
@@ -37,21 +37,21 @@ public interface IWebAuthnService
         Guid userId,
         Guid credentialId,
         string newFriendlyName,
-        CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor);
+        CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
 
     Task RevokeCredentialAsync(
         Guid userId,
         Guid credentialId,
         string? currentPassword,
         Func<bool>? commitGate = null,
-        CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor);
+        CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
 
     Task<bool> HasActiveCredentialsAsync(Guid userId, CancellationToken cancellationToken = default);
 
     Task<int> AdminClearAllAsync(
         Guid targetUserId,
         Guid adminUserId,
-        CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor);
+        CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
 }
 
 public sealed record WebAuthnBeginEnrollmentResult(string EnrollmentChallengeToken, string OptionsJson);

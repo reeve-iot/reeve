@@ -63,7 +63,7 @@ internal sealed class AppliedSnapshotPendingAlerts(IAlertRegistry alerts, IOpenA
         {
             try
             {
-                await alerts.ClearAsync(stale.Fingerprint, now, cancellationToken).ConfigureAwait(false);
+                await alerts.ClearAsync(stale.Fingerprint, now, cancellationToken: cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {

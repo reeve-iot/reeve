@@ -62,7 +62,7 @@ public sealed class AdminUserCredentialsController(
             return NotFound(CreateProblem(StatusCodes.Status404NotFound, "User not found."));
         }
 
-        var revokedIds = await tokenService.RevokeAllForUserAsync(userId, new PatAudit(actorUserId, "auth.pat.admin-revoked-all"), cancellationToken);
+        var revokedIds = await tokenService.RevokeAllForUserAsync(userId, new PatAudit(actorUserId, "auth.pat.admin-revoked-all"), cancellationToken: cancellationToken);
 
         return Ok(new AdminRevokeAllTokensResponse(revokedIds.Count));
     }
@@ -109,7 +109,7 @@ public sealed class AdminUserCredentialsController(
             return NotFound(CreateProblem(StatusCodes.Status404NotFound, "User not found."));
         }
 
-        var revokedCount = await webAuthnService.AdminClearAllAsync(userId, actorUserId, cancellationToken);
+        var revokedCount = await webAuthnService.AdminClearAllAsync(userId, actorUserId, cancellationToken: cancellationToken);
         return Ok(new AdminClearWebAuthnResponse(revokedCount));
     }
 
@@ -172,7 +172,7 @@ public sealed class AdminUserCredentialsController(
                 }
             case "webauthn":
                 {
-                    await webAuthnService.AdminClearAllAsync(userId, actorUserId, cancellationToken);
+                    await webAuthnService.AdminClearAllAsync(userId, actorUserId, cancellationToken: cancellationToken);
                     return NoContent();
                 }
             default:

@@ -208,7 +208,7 @@ public sealed class TwoFactorChallengeBindingApiTests(ReeveApiFactory factory)
         using var scope = factory.Services.CreateScope();
         var totpService = scope.ServiceProvider.GetRequiredService<Reeve.Application.Authentication.ITotpService>();
 
-        var enrollment = await totpService.BeginEnrollmentAsync(userId, CancellationToken.None);
+        var enrollment = await totpService.BeginEnrollmentAsync(userId, cancellationToken: CancellationToken.None);
         var secretBytes = Base32Encoding.ToBytes(enrollment.Secret);
         var code = new Totp(secretBytes, step: 30, OtpHashMode.Sha1, totpSize: 6)
             .ComputeTotp(factory.Clock.UtcNow.UtcDateTime);

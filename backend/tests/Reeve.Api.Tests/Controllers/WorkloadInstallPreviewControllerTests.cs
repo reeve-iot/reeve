@@ -62,7 +62,7 @@ public sealed class WorkloadInstallPreviewControllerTests
     public async Task Consent_delegates_to_the_service_and_returns_200_with_the_projection()
     {
         var parameters = new Dictionary<string, string?> { ["serialPath"] = "/dev/ttyUSB0" };
-        previewService.GetConsentPreviewAsync(RepoId, Version, Arg.Any<IReadOnlyDictionary<string, string?>?>(), Arg.Any<CancellationToken>(), Arg.Any<WorkloadProviderId?>())
+        previewService.GetConsentPreviewAsync(RepoId, Version, Arg.Any<IReadOnlyDictionary<string, string?>?>(), Arg.Any<WorkloadProviderId?>(), Arg.Any<CancellationToken>())
             .Returns(new WorkloadConsentPreviewResponse
             {
                 Ok = true,
@@ -91,13 +91,13 @@ public sealed class WorkloadInstallPreviewControllerTests
         body.Ok.Should().BeTrue();
         body.RequiresApprove.Should().BeTrue();
         body.Workloads.Should().ContainSingle().Which.WorkloadId.Should().Be("radio");
-        await previewService.Received(1).GetConsentPreviewAsync(RepoId, Version, Arg.Any<IReadOnlyDictionary<string, string?>?>(), Arg.Any<CancellationToken>(), Arg.Any<WorkloadProviderId?>());
+        await previewService.Received(1).GetConsentPreviewAsync(RepoId, Version, Arg.Any<IReadOnlyDictionary<string, string?>?>(), Arg.Any<WorkloadProviderId?>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task Consent_blocked_result_is_still_200_with_ok_false()
     {
-        previewService.GetConsentPreviewAsync(RepoId, Version, Arg.Any<IReadOnlyDictionary<string, string?>?>(), Arg.Any<CancellationToken>(), Arg.Any<WorkloadProviderId?>())
+        previewService.GetConsentPreviewAsync(RepoId, Version, Arg.Any<IReadOnlyDictionary<string, string?>?>(), Arg.Any<WorkloadProviderId?>(), Arg.Any<CancellationToken>())
             .Returns(WorkloadConsentPreviewResponse.Blocked("nope", RepoId, Version));
 
         var result = await CreateController().Consent(
@@ -116,16 +116,16 @@ public sealed class WorkloadInstallPreviewControllerTests
 
         result.Result.Should().BeOfType<BadRequestObjectResult>();
         await previewService.DidNotReceive().GetConsentPreviewAsync(
-            Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<IReadOnlyDictionary<string, string?>?>(), Arg.Any<CancellationToken>(),
-            Arg.Any<WorkloadProviderId?>());
+            Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<IReadOnlyDictionary<string, string?>?>(), Arg.Any<WorkloadProviderId?>(),
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task Consent_forwards_the_requested_provider_to_the_service()
     {
         previewService.GetConsentPreviewAsync(
-                RepoId, Version, Arg.Any<IReadOnlyDictionary<string, string?>?>(), Arg.Any<CancellationToken>(),
-                Arg.Any<WorkloadProviderId?>())
+                RepoId, Version, Arg.Any<IReadOnlyDictionary<string, string?>?>(), Arg.Any<WorkloadProviderId?>(),
+                Arg.Any<CancellationToken>())
             .Returns(new WorkloadConsentPreviewResponse
             {
                 Ok = true,
@@ -146,16 +146,16 @@ public sealed class WorkloadInstallPreviewControllerTests
 
         result.Result.Should().BeOfType<OkObjectResult>();
         await previewService.Received(1).GetConsentPreviewAsync(
-            RepoId, Version, Arg.Any<IReadOnlyDictionary<string, string?>?>(), Arg.Any<CancellationToken>(),
-            DockerProvider.Id);
+            RepoId, Version, Arg.Any<IReadOnlyDictionary<string, string?>?>(), DockerProvider.Id,
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task Consent_forwards_an_ABSENT_provider_as_absent_rather_than_defaulting_it()
     {
         previewService.GetConsentPreviewAsync(
-                RepoId, Version, Arg.Any<IReadOnlyDictionary<string, string?>?>(), Arg.Any<CancellationToken>(),
-                Arg.Any<WorkloadProviderId?>())
+                RepoId, Version, Arg.Any<IReadOnlyDictionary<string, string?>?>(), Arg.Any<WorkloadProviderId?>(),
+                Arg.Any<CancellationToken>())
             .Returns(new WorkloadConsentPreviewResponse
             {
                 Ok = true, RepositoryId = RepoId, Version = Version, RequiresApprove = false,
@@ -166,8 +166,8 @@ public sealed class WorkloadInstallPreviewControllerTests
             CancellationToken.None);
 
         await previewService.Received(1).GetConsentPreviewAsync(
-            RepoId, Version, Arg.Any<IReadOnlyDictionary<string, string?>?>(), Arg.Any<CancellationToken>(),
-            (WorkloadProviderId?)null);
+            RepoId, Version, Arg.Any<IReadOnlyDictionary<string, string?>?>(), (WorkloadProviderId?)null,
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]

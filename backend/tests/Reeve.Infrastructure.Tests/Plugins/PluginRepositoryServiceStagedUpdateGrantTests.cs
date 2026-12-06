@@ -222,7 +222,7 @@ public sealed class PluginRepositoryServiceStagedUpdateGrantTests : IDisposable
         new InstallPluginFromRepositoryRequest(NewVersion, "Acme agent",
             AcknowledgedAnomalies: ["unsigned_install"], GrantedPermissions: ["http.outbound"],
             GrantedDeviceTypes: [], GrantedHosts: ["api.example.com"], InstanceId: instanceId),
-        CancellationToken.None));
+        cancellationToken: CancellationToken.None));
 
     private async Task GrantWasWrittenForTheUpdate()
         => await audit.Received(1).WriteAsync(Arg.Is<AuditEntry>(e => e.Action == "plugin.permissions.granted"),

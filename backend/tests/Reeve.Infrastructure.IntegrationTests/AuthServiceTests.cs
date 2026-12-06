@@ -578,9 +578,9 @@ public sealed class AuthServiceTests
         await authService.HandleOidcCallbackAsync(new OidcCallbackQuery(challenge.State, "code-2fa", null, null), challenge.SignedPkcePayload);
 
         await totp.Received(1).CreateChallengeAsync(
-            context.User.Id, "oidc", Arg.Any<string?>(), Arg.Any<CancellationToken>(),
-            Arg.Is<FederatedSessionLink?>(link => link != null && link.ProviderId == providerId
-                && link.RefreshToken == "fake-refresh-token" && link.AccessTokenExpiresAt != null));
+            context.User.Id, "oidc", Arg.Any<string?>(), Arg.Is<FederatedSessionLink?>(link => link != null && link.ProviderId == providerId
+                && link.RefreshToken == "fake-refresh-token" && link.AccessTokenExpiresAt != null),
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]

@@ -5,11 +5,11 @@ namespace Reeve.Application.Blueprints;
 
 public interface IBlueprintRepositoryService
 {
-    Task<BlueprintRepositoryDto> AddRepositoryAsync(Guid userId, AddBlueprintRepositoryRequest request, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor);
+    Task<BlueprintRepositoryDto> AddRepositoryAsync(Guid userId, AddBlueprintRepositoryRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
     Task<IReadOnlyCollection<BlueprintRepositoryDto>> GetRepositoriesAsync(CancellationToken cancellationToken = default);
-    Task DeleteRepositoryAsync(Guid userId, Guid repoId, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor);
-    Task<BlueprintRepositoryDto> UpdateRepositoryAsync(Guid userId, Guid repoId, UpdateBlueprintRepositoryRequest request, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor);
-    Task SyncRepositoryAsync(Guid? userId, Guid repoId, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor);
+    Task DeleteRepositoryAsync(Guid userId, Guid repoId, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
+    Task<BlueprintRepositoryDto> UpdateRepositoryAsync(Guid userId, Guid repoId, UpdateBlueprintRepositoryRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
+    Task SyncRepositoryAsync(Guid? userId, Guid repoId, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
     Task<IReadOnlyCollection<BlueprintSummaryDto>> ListBlueprintsAsync(string? tag, Guid? repoId, string? trust, string? search, Guid? currentUserId, CancellationToken cancellationToken = default);
     Task<BlueprintDetailsDto> GetBlueprintDetailsAsync(Guid repoId, string blueprintId, Guid? currentUserId, CancellationToken cancellationToken = default);
     Task<InstallBlueprintResponse> InstallBlueprintAsync(Guid userId, Guid homeId, Guid repoId, string blueprintId, InstallBlueprintWithInputsRequest request, bool approveScripts, CancellationToken cancellationToken = default);

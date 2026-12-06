@@ -79,13 +79,13 @@ public sealed class PluginMarketplaceServiceApproveGrantTests : IDisposable
     {
         InstallPluginFromRepositoryRequest? approved = null;
         repositoryService.InstallAsync(actorId, repoId, Arg.Do<InstallPluginFromRepositoryRequest>(r => approved = r),
-                Arg.Any<CancellationToken>())
+                cancellationToken: Arg.Any<CancellationToken>())
             .Returns(new InstallPluginFromRepositoryResponse(PluginTypeId, CandidateVersion, "/p"));
         var marketplace = new PluginMarketplaceService(db, Substitute.For<IAuthorizationService>(), Substitute.For<IAuditWriter>(),
             new FixedClock(DateTimeOffset.UnixEpoch), repositoryService, NullLogger<PluginMarketplaceService>.Instance,
             activeUpdates, null, trustedKeysSource: new DbTrustedKeysSource(db), indexes: new IndexesConfigFromRows(db), deploymentCapabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
 
-        await marketplace.ApproveAutoUpdateAsync(actorId, PluginTypeId, CandidateVersion, CancellationToken.None);
+        await marketplace.ApproveAutoUpdateAsync(actorId, PluginTypeId, CandidateVersion, cancellationToken: CancellationToken.None);
 
         return approved!;
     }

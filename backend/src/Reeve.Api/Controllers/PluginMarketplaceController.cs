@@ -162,7 +162,7 @@ public sealed class PluginAutoUpdateController(
 
         try
         {
-            var dto = await marketplaceService.ApproveAutoUpdateAsync(userId, pluginTypeId, request.Version, cancellationToken);
+            var dto = await marketplaceService.ApproveAutoUpdateAsync(userId, pluginTypeId, request.Version, cancellationToken: cancellationToken);
             return Ok(dto);
         }
         catch (PluginInstallFailedException ex)
@@ -208,7 +208,7 @@ public sealed class PluginAutoUpdateController(
 
         try
         {
-            var dto = await marketplaceService.RejectAutoUpdateAsync(userId, pluginTypeId, request.Version, cancellationToken);
+            var dto = await marketplaceService.RejectAutoUpdateAsync(userId, pluginTypeId, request.Version, cancellationToken: cancellationToken);
             return Ok(dto);
         }
         catch (PluginInstallFailedException ex)

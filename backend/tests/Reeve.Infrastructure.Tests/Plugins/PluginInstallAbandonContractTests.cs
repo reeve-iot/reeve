@@ -124,7 +124,7 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
                 return Task.CompletedTask;
             });
 
-        var response = await Service(rig.Provider, NewDb(), audit).InstallAsync(actorId, repoId, Request(OldVersion), request.Token);
+        var response = await Service(rig.Provider, NewDb(), audit).InstallAsync(actorId, repoId, Request(OldVersion), cancellationToken: request.Token);
 
         response.PluginTypeId.Should().Be(PluginTypeId, "a client that went away after the commit does not undo the install");
         await audit.Received(1).WriteAsync(

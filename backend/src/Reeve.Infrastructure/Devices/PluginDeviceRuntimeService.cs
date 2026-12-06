@@ -44,8 +44,8 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         PluginDeviceRuntimeDiscoveryRequest request,
         IReadOnlyCollection<ContractDeviceCapabilityDto> capabilities,
         ContractSourceHealth health,
-        CancellationToken cancellationToken = default,
-        Action<Func<CancellationToken, Task>>? deferPush = null)
+        Action<Func<CancellationToken, Task>>? deferPush = null,
+        CancellationToken cancellationToken = default)
     {
         var now = clock.UtcNow;
         var pluginInstanceExists = await dbContext.PluginInstances
@@ -152,7 +152,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
             await GenerateMergeSuggestionsAsync(aggregate, now, cancellationToken);
         }
 
-        await NotifyChangedAsync(aggregate, cancellationToken, deferPush);
+        await NotifyChangedAsync(aggregate, deferPush, cancellationToken);
 
         if (!string.Equals(previousFriendlyName, aggregate.FriendlyName, StringComparison.Ordinal))
         {
@@ -328,8 +328,8 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         Guid sourceId,
         ContractSourceHealth health,
         DateTimeOffset? timestamp = null,
-        CancellationToken cancellationToken = default,
-        Action<Func<CancellationToken, Task>>? deferPush = null)
+        Action<Func<CancellationToken, Task>>? deferPush = null,
+        CancellationToken cancellationToken = default)
     {
         var aggregate = await dbContext.LogicalDevices
             .Include(d => d.Sources)
@@ -347,7 +347,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         {
             RecordHealth(aggregate, sourceId, (DomainSourceHealth)health, now);
             await dbContext.SaveChangesAsync(cancellationToken);
-            await NotifyChangedAsync(aggregate, cancellationToken, deferPush);
+            await NotifyChangedAsync(aggregate, deferPush, cancellationToken);
         }
         catch (InvalidLogicalDeviceOperationDomainException ex)
         {
@@ -393,19 +393,19 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
     public async Task NotifyRehomedAsync(
         Guid oldDeviceId,
         Guid targetDeviceId,
-        CancellationToken cancellationToken = default,
-        Action<Func<CancellationToken, Task>>? deferPush = null)
+        Action<Func<CancellationToken, Task>>? deferPush = null,
+        CancellationToken cancellationToken = default)
     {
         foreach (var id in new[] { oldDeviceId, targetDeviceId }.Distinct())
         {
             var aggregate = await dbContext.LogicalDevices.Include(device => device.Sources)
                 .ThenInclude(source => source.CurrentState).SingleOrDefaultAsync(device => device.Id == id, cancellationToken);
-            if (aggregate is not null) await NotifyChangedAsync(aggregate, cancellationToken, deferPush);
+            if (aggregate is not null) await NotifyChangedAsync(aggregate, deferPush, cancellationToken);
         }
     }
 
     private async Task NotifyChangedAsync(
-        LogicalDevice aggregate, CancellationToken cancellationToken, Action<Func<CancellationToken, Task>>? deferPush)
+        LogicalDevice aggregate, Action<Func<CancellationToken, Task>>? deferPush, CancellationToken cancellationToken)
     {
         try
         {

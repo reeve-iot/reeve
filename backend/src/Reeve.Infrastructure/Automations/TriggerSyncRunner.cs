@@ -549,8 +549,8 @@ public sealed class TriggerSyncRunner(
     }
 
     private Task RunTriggerCallAsync(Guid triggerId, string member, Func<CancellationToken, Task> call) =>
-        PluginLifecycleCall.RunAsync(call, member, PluginLifecycleCall.Budget, CancellationToken.None, _timeProvider, logger,
-            $"trigger {triggerId}");
+        PluginLifecycleCall.RunAsync(call, member, PluginLifecycleCall.Budget, _timeProvider, logger, $"trigger {triggerId}",
+            cancellationToken: CancellationToken.None);
 
     private async Task ObserveAbandonedStartAsync(
         Guid triggerId,

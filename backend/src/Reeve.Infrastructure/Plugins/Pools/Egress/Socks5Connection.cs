@@ -11,8 +11,8 @@ internal sealed partial class Socks5Connection(
     Action releasePending,
     TimeProvider timeProvider,
     ILogger logger,
-    CancellationToken stopToken,
-    Socks5WrongCredentialsLog wrongCredentials)
+    Socks5WrongCredentialsLog wrongCredentials,
+    CancellationToken stopToken)
 {
     private readonly TaskCompletionSource completed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 

@@ -87,7 +87,7 @@ public sealed class DockerOperatorNetworkAttachmentTests
                     [WorkloadNetworkAttachmentGrammar.NetworkModeParameter] = WorkloadNetworkAttachmentGrammar.OperatorNetworkMode,
                     [WorkloadNetworkAttachmentGrammar.NetworkAttachmentsParameter] = NetworkName,
                 }),
-            CancellationToken.None));
+            cancellationToken: CancellationToken.None));
 
         await rig.Evaluator.Received(1).EvaluateAsync(
             Arg.Is<NetworkAttachmentEvaluationRequest>(request => request.Attachments.Single().Name == NetworkName),

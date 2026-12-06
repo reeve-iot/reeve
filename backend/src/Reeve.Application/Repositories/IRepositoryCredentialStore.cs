@@ -4,11 +4,11 @@ namespace Reeve.Application.Repositories;
 
 public interface IRepositoryCredentialStore
 {
-    Task<RepositoryCredentialDto> CreateAsync(Guid userId, string host, string label, string plaintextToken, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor);
+    Task<RepositoryCredentialDto> CreateAsync(Guid userId, string host, string label, string plaintextToken, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<RepositoryCredentialDto>> ListAsync(CancellationToken cancellationToken = default);
 
-    Task DeleteAsync(Guid userId, Guid credentialId, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor);
+    Task DeleteAsync(Guid userId, Guid credentialId, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
 
     Task<string?> GetTokenAsync(Guid credentialId, CancellationToken cancellationToken = default);
 }

@@ -36,7 +36,7 @@ public sealed class EgressAlertClearServiceTests
         open.CallAllowed("core:webhook", null, "a.example", 443);
 
         (await WaitAsync(() => alerts.ReceivedCalls().Any())).Should().BeTrue();
-        await alerts.Received(1).ClearAsync(denial.Hash, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>());
+        await alerts.Received(1).ClearAsync(denial.Hash, Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>());
         await stop.CancelAsync();
         await loop;
     }
@@ -56,7 +56,7 @@ public sealed class EgressAlertClearServiceTests
 
         (await WaitAsync(() => alerts.ReceivedCalls().Any())).Should().BeTrue();
 
-        await alerts.Received(1).ClearAsync(Arg.Any<string>(), callTime, Arg.Any<CancellationToken>(), callTime);
+        await alerts.Received(1).ClearAsync(Arg.Any<string>(), callTime, callTime, Arg.Any<CancellationToken>());
         await stop.CancelAsync();
         await loop;
     }
@@ -66,7 +66,7 @@ public sealed class EgressAlertClearServiceTests
     {
         var open = new OpenEgressAlerts();
         var alerts = Substitute.For<IAlertRegistry>();
-        alerts.ClearAsync(Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>())
+        alerts.ClearAsync(Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromException<bool>(new InvalidOperationException("store down")), _ => Task.FromResult(true));
         var denial = EgressAlertFingerprint.TryCreate("core:webhook", null, "a.example", 443)!;
         open.MarkOpen(denial);
@@ -88,7 +88,7 @@ public sealed class EgressAlertClearServiceTests
     {
         var open = new OpenEgressAlerts();
         var alerts = Substitute.For<IAlertRegistry>();
-        alerts.ClearAsync(Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>())
+        alerts.ClearAsync(Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(false);
         var denial = EgressAlertFingerprint.TryCreate("core:webhook", null, "a.example", 443)!;
         open.MarkOpen(denial);

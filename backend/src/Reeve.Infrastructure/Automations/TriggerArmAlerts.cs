@@ -96,7 +96,7 @@ public sealed class TriggerArmAlerts(
 
         foreach (var stale in open.Values.Where(item => !stillFailing.Contains(item.Fingerprint)))
         {
-            try { await alerts.ClearAsync(stale.Fingerprint, now, cancellationToken).ConfigureAwait(false); }
+            try { await alerts.ClearAsync(stale.Fingerprint, now, cancellationToken: cancellationToken).ConfigureAwait(false); }
             catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 logger.LogWarning(exception, "The {Kind} alert {Fingerprint} was not cleared; the next sync retries.", Kind, stale.Fingerprint);

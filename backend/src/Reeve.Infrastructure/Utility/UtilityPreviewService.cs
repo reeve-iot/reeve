@@ -127,7 +127,7 @@ internal sealed class UtilityPreviewService(
         }
 
         var result = await tariffEvaluationService.EvaluateAsync(
-            plan, request.FromUtc, request.ToUtc, selectedMeters, ct, countedMeterIds: countedMeters.Select(m => m.Id).ToHashSet());
+            plan, request.FromUtc, request.ToUtc, selectedMeters, countedMeterIds: countedMeters.Select(m => m.Id).ToHashSet(), ct: ct);
         warnings.AddRange(result.QualityWarnings);
 
         if (!double.IsFinite(totalUsage))

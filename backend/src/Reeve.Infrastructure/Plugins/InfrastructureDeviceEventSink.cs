@@ -563,8 +563,8 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
             },
             capabilities.Select(c => new ContractDeviceCapabilityDto(c.Key, c.DisplayName, c.IsControllable)).ToList(),
             ContractSourceHealth.Online,
-            cancellationToken,
-            DeferLogicalDevicePush);
+            DeferLogicalDevicePush,
+            cancellationToken);
 
         DeviceModelGateResult? redescribeResult = null;
         if (registration != null)
@@ -598,7 +598,7 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
                         effectiveRegistration = registration with { LogicalDeviceId = rehome.TargetDeviceId };
                         correlatedDeviceId = rehome.TargetDeviceId;
                         CacheLogicalSource(device.SourceId, effectiveRegistration, sourceTopic);
-                        await runtimeService.NotifyRehomedAsync(rehome.OldDeviceId, rehome.TargetDeviceId, cancellationToken, DeferLogicalDevicePush);
+                        await runtimeService.NotifyRehomedAsync(rehome.OldDeviceId, rehome.TargetDeviceId, DeferLogicalDevicePush, cancellationToken);
                     }
                 }
                 else if (CollapseRequestOf(device, replacedSourceIds) is not null && _collapseWithoutDescriptorWarned.TryAdd(device.SourceId, 0))
@@ -672,7 +672,7 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
         _streamPredecessors.Forget(collapsed.RemovedSources.Select(removed => removed.SourceId).ToList());
         foreach (var oldDeviceId in collapsed.OldDeviceIds)
         {
-            try { await runtimeService.NotifyRehomedAsync(oldDeviceId, collapsed.NewDeviceId, cancellationToken, DeferLogicalDevicePush).ConfigureAwait(false); }
+            try { await runtimeService.NotifyRehomedAsync(oldDeviceId, collapsed.NewDeviceId, DeferLogicalDevicePush, cancellationToken).ConfigureAwait(false); }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 logger.LogWarning(ex, "Plugin instance {InstanceId}: viewers of device {DeviceId} were not told about the collapse; they catch up on their next refresh.", instanceId, oldDeviceId);
@@ -832,7 +832,7 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
                 effectiveResolution = logicalResolution with { LogicalDeviceId = rehome.TargetDeviceId };
                 CacheRehomedSource(effectiveResolution);
                 ownershipIndex.Upsert(logicalResolution.ExternalId.Trim(), new OwnedDevice(instanceId, rehome.TargetDeviceId, descriptor.DeviceType.ToString()));
-                await runtimeService.NotifyRehomedAsync(rehome.OldDeviceId, rehome.TargetDeviceId, cancellationToken, DeferLogicalDevicePush);
+                await runtimeService.NotifyRehomedAsync(rehome.OldDeviceId, rehome.TargetDeviceId, DeferLogicalDevicePush, cancellationToken);
             }
             await PublishCapabilityDescriptorAsync(dbContext, realtimeNotifier, effectiveResolution, applied.Descriptor, now, cancellationToken);
         }
@@ -1933,8 +1933,8 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
                     resolution.DeviceSourceId,
                     health,
                     now,
-                    cancellationToken,
-                    deferPush);
+                    deferPush,
+                    cancellationToken);
             }
 
             return (rowsAffected > 0, persistedHealthDiffers);
@@ -1945,8 +1945,8 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
             resolution.DeviceSourceId,
             health,
             now,
-            cancellationToken,
-            deferPush);
+            deferPush,
+            cancellationToken);
 
         _lastKnownHealth[deviceSourceId] = (health, now);
         return (true, persistedHealthDiffers);

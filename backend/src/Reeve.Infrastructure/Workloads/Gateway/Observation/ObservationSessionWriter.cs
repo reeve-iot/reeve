@@ -270,7 +270,7 @@ internal sealed class ObservationSessionWriter : IAsyncDisposable
             try
             {
                 _pendingRecorded = true;
-                var reply = await _store.OpenAsync(_instanceId, _sessionId, _generation, _optIn.Opt, forced, ct, nonce)
+                var reply = await _store.OpenAsync(_instanceId, _sessionId, _generation, _optIn.Opt, forced, nonce, ct)
                     .ConfigureAwait(false);
                 if (reply.Status == ObservationOpenStatus.Opened)
                 {

@@ -65,7 +65,7 @@ public sealed class DeviceKeptForMetersAlerts(
         var cleared = 0;
         foreach (var deviceId in open.Where(id => !kept.Contains(id)))
         {
-            await alerts.ClearAsync(FingerprintOf(deviceId).Hash, clock.UtcNow, cancellationToken).ConfigureAwait(false);
+            await alerts.ClearAsync(FingerprintOf(deviceId).Hash, clock.UtcNow, cancellationToken: cancellationToken).ConfigureAwait(false);
             cleared++;
         }
         return cleared;

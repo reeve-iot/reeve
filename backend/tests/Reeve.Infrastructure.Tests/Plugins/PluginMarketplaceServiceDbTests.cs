@@ -59,8 +59,8 @@ public sealed class PluginMarketplaceServiceDbTests : IDisposable
     private static Task Decide(PluginMarketplaceService service, Guid actorId, string decision, Reeve.Application.Configuration.CapabilityCaller caller) => decision switch
     {
         "set-mode" => service.SetAutoUpdateModeAsync(actorId, "acme", "FollowLatestPatch", default, caller),
-        "approve" => service.ApproveAutoUpdateAsync(actorId, "acme", "1.0.0", default, caller),
-        "reject" => service.RejectAutoUpdateAsync(actorId, "acme", "1.0.0", default, caller),
+        "approve" => service.ApproveAutoUpdateAsync(actorId, "acme", "1.0.0", caller, default),
+        "reject" => service.RejectAutoUpdateAsync(actorId, "acme", "1.0.0", caller, default),
         _ => throw new ArgumentOutOfRangeException(nameof(decision)),
     };
 

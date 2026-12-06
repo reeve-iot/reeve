@@ -229,7 +229,7 @@ public sealed class PluginRepositoryServiceInterceptedFreshGrantVersionTests : I
         var request = UpdateRequest() with { InstanceId = null };
 
         var thrown = await Record.ExceptionAsync(
-            () => CreateService().InstallAsync(actorId, repoBId, request, CancellationToken.None));
+            () => CreateService().InstallAsync(actorId, repoBId, request, cancellationToken: CancellationToken.None));
 
         thrown.Should().BeOfType<PluginInstallFailedException>()
             .Which.Reason.Should().Be(PluginInstallFailedException.InstanceNotNamedReason);
@@ -242,7 +242,7 @@ public sealed class PluginRepositoryServiceInterceptedFreshGrantVersionTests : I
         SeedInstalledFromRepoAWithNoGrantYetForRepoB();
 
         var thrown = await Record.ExceptionAsync(
-            () => CreateService().InstallAsync(actorId, repoBId, UpdateRequest(), CancellationToken.None));
+            () => CreateService().InstallAsync(actorId, repoBId, UpdateRequest(), cancellationToken: CancellationToken.None));
 
         thrown.Should().BeOfType<InvalidOperationException>(
                 "the ONLY way to reach a relational-only EF call in this harness is from inside the workload-update " +
