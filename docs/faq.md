@@ -59,7 +59,7 @@ in each replica's log.
 
 Fix: retry after the `Retry-After` interval, or restart the replica the badge names. The badge tells a plain
 restart-needed apart from a refusal of the artifact (install another version) and from a backend that is too old
-(run a backend inside the version's range, or install a version whose range holds this backend). See
+(run a backend the version supports, or install a version this backend supports). See
 [Running several replicas](operations/troubleshooting.md#running-several-replicas).
 
 ## Installing and container images
@@ -203,11 +203,11 @@ Fix: upgrade the backend; the next sync releases the hold and installs the relea
 
 ### A plugin installed under `Warn` is faulted with `incompatible_host_version` after a restart
 
-Cause: the version needs a newer backend and was loaded only because of `CompatibilityEnforcement=Warn`, and its
-start failed (typically a missing type or method from a newer plugin API). The host does not fall back to an earlier
-version on its own.
+Cause: this backend is outside the host range the version declares, and the version was loaded only because of
+`CompatibilityEnforcement=Warn`, and its start failed (for example a missing type or method). The host does not fall
+back to an earlier version on its own.
 
-Fix: upgrade the backend, or install a release this host supports from the plugin's marketplace page.
+Fix: run a backend the version supports, or install a release this host supports from the plugin's marketplace page.
 
 ### Devices are missing after a plugin version moved
 

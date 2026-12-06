@@ -563,8 +563,7 @@ copy keeps running. The refusals are named `target_framework_unsupported` (the f
 `incompatible_host_version` (the floor) and `invalid_manifest` (a manifest the resolver cannot take an entry from), and
 what an install reads for each is in
 [the table of an install's outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
-The install gate judges the
-declaration of the manifest of that selected build and loads no assembly.
+The install gate judges the declaration of the manifest of that selected build and loads no assembly.
 
 Signing information is per installation and per framework. The boot and hot-registration check takes the hash and
 signature of the selected build, keyed by that entry's full path (`<version>/<framework>/<dll>`), so a dual-build plugin

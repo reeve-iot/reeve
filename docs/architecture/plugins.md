@@ -374,23 +374,26 @@ row that matches is the answer.
 |---|---|---|---|
 | A call failed with a reason that begins `incompatible_host_version` (the backend is outside the version's declared host range or below the build's floor) or `target_framework_unsupported` (the build targets a .NET major the backend does not support) | *Backend too old* | That reason | The response (`hostUpgradeReason`), the badge and the replica's log |
 | A registration, start or reload was refused and the refusal repeats on boot | *Rejected* | The refusal's text | The response (`artifactRejectedReason`), the badge and the replica's log |
-| The activation failed with no host failure, and every call that did not succeed is a start or reload that failed at the target version, in the version's own code | No outcome | None; the badge is cleared | The instance's health and the replica's log |
+| The activation failed with no host failure, and every call that did not succeed is a start or reload that failed at the target version: the plugin's own code, a saved secret that cannot be decrypted, a required field that a WASM configuration lacks, or a native assembly that is missing | No outcome | None; the badge is cleared | The instance's health and the replica's log |
 | It succeeded, and a part answered after restart (alert subscribers; a native type only) | *Requires restart* | `Version <v> is registered, but some of its parts load only after a restart. (<parts>)` | The badge and the replica's log |
 | It succeeded otherwise | None | None; the badge is cleared | Nothing to name |
-| Anything else: a call failed for another reason (a lost pool, `pool_not_running` or `session_ended`; a verification describe that overran its budget, `deadline_exceeded`; a WASM host step), a call left an instance at another version, or the activation was cancelled or interrupted | *Requires restart* | Native: "Native plugin updated but could not be loaded without a service restart." when the instance's own start or reload fell short, otherwise "Native plugin updated, but its type could not be registered without a service restart." WASM: the activation's reason, which is the text of its first failure, or the registration's decline reason | The replica's log, and a WASM instance's badge; the response carries only `requiresRestart` |
+| Anything else: a call failed for another reason (a lost pool, `pool_not_running` or `session_ended`; a verification describe that overran its budget, `deadline_exceeded`; a refusal that does not repeat on boot, such as `manifest_missing`; a WASM host step), a call left an instance at another version, or the activation was cancelled or interrupted | *Requires restart* | Native: "Native plugin updated but could not be loaded without a service restart." when the instance's own start or reload fell short, otherwise "Native plugin updated, but its type could not be registered without a service restart." WASM: the activation's reason, which is the text of its first failure, or the registration's decline reason | The replica's log, and a WASM instance's badge; the response carries only `requiresRestart` |
 
 A refusal that repeats on boot is a registration the next boot would repeat, the pool's verification of the build
 against its declaration, or the manifest's selection of the build, at a start or at a reload; a kept verification
 refusal is per process, and `plugin_failed` and `factory_failed` are among the judging codes, so a restart is not a
-promise. A reload that the judgement refuses before it stops the instance leaves the old copy running until that copy
-stops for any reason; its next start is at the new version and meets the kept refusal. When the judgement could not
-reach a pool or was not answered within its budget, the old copy is stopped and the new copy's start verifies the type
-again: the answer depends on that verification, and it is *Rejected* with no copy running when the start meets the
-verdict. A failure that carries no version, such as a lost pool, is not the version's own. A WASM call its caller
-cancels is a cancellation, decided from the call's token, because the runtime reports a cancel with the text its own
-timeout uses. The classifier reads the call results, not the activation verdict: once the replica is stopping the
-verdict turns every non-ok result into an interruption, so a floor or a repeating refusal would read as a restart that
-could help.
+promise. The selection of the build does not repeat on boot when it finds no manifest that owns the assembly
+(`manifest_missing`), cannot read the entry file, has no signing information available, or meets a signature rejection
+that names no rejected version, as a key that is not configured does; the table's last row reads such a refusal as
+*Requires restart*. A reload that the judgement refuses before it stops the instance leaves the old copy running until
+that copy stops for any reason; its next start is at the new version and meets the kept refusal. When the judgement
+could not reach a pool or was not answered within its budget, the old copy is stopped and the new copy's start verifies
+the type again: the answer depends on that verification, and it is *Rejected* with no copy running when the start meets
+the verdict. A failure that carries no version, such as a lost pool, is not a failure at the target version. A WASM call
+its caller cancels is a cancellation, decided from the call's token, because the runtime reports a cancel with the text
+its own timeout uses. The classifier reads the call results, not the activation verdict: once the replica is stopping
+the verdict turns every non-ok result into an interruption, so a floor or a repeating refusal would read as a restart
+that could help.
 
 The pool describes the workflow blocks, workflow triggers and alert subscribers of a native type and the backend
 registers them from the declaration, so of the parts only the alert subscribers' replacement can answer after restart.
@@ -418,8 +421,8 @@ and no host failure cut it short, one registry write after them replaces the plu
 the blocks at the new version, so the swap leaves no part kind behind. Otherwise the blocks stay until an activation of
 the version that succeeds or the next boot (`blocks not swapped: <reason>`). A host failure or a call that did not
 succeed fails the activation; the table above says what the install and the badge read then. The plugin's replica
-outcome (`blocks not swapped: <reason>`) and the log name a failure in the version's own code. Until an activation of
-the version succeeds or the backend starts, the type's blocks, triggers and alert subscribers keep running the code of
+outcome (`blocks not swapped: <reason>`) and the log name the failed call. Until an activation of the version
+succeeds or the backend starts, the type's blocks, triggers and alert subscribers keep running the code of
 the version before from its directory while the type list shows the new version, and the log line and the replica's
 outcome name the version that was not activated, not the one still running. A swap that the registry refused some ids
 for names them (`blocks swapped live, except …, which the block registry refused`), for an id another owner holds or a

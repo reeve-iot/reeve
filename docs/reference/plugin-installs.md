@@ -543,11 +543,11 @@ replaced facade is disposed once the deliveries in progress end, waited for at m
 
 Of the parts a hot native install swaps, this build writes one that answers after restart for alert subscribers alone.
 Workflow blocks reach the installed version without a restart when the replica swaps them live: it builds them from the
-declaration of the installed manifest, and when every call of the
-activation answered at that version with no host failure it writes the new block set after those calls and records the
-blocks at the installed version. A changed or dropped block needs no restart. A call that did not succeed or left an
-instance at another version fails the activation, and the replica's log carries `blocks not swapped: <reason>`. What the
-install reads and what an instance's badge shows after an activation is stated once, in [the table of an install's
+declaration of the installed manifest, and when every call of the activation answered at that version with no host
+failure it writes the new block set after those calls and records the blocks at the installed version. A changed or
+dropped block needs no restart. A call that did not succeed or left an instance at another version fails the activation,
+and the replica's log carries `blocks not swapped: <reason>`. What the install reads and what an instance's badge shows
+after an activation is stated once, in [the table of an install's
 outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
 Alert subscribers reach the installed version the same way, after the same calls: the alert bus swaps each of the
 plugin's slots in place, adds a slot for a new type and withdraws a dropped type's slot, and records the kind at the
@@ -557,18 +557,16 @@ dependency of it the pool cannot load is registered from its manifest like any o
 assembly in the pool, which answers with a judging code such as `assembly_not_loadable`, and the type is refused with
 that code and text and recorded as the type's registration occurrence ([first-use
 verification](../architecture/plugins.md#the-pool-verifies-a-type-before-its-first-use)). An update that meets that
-refusal at the instance's reload or start is refused with the refusal's text, and the running copy keeps serving
-when the judgement refused the reload before it stopped the instance. What the install reads is in
-[the table of an install's
+refusal at the instance's reload or start is refused with the refusal's text, and the running copy keeps serving when
+the judgement refused the reload before it stopped the instance. What the install reads is in [the table of an install's
 outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
-A native or WASM start or reload that faults in the installed version's own code — or that the saved
-configuration blocks, lacking a field that version requires and gives no default for — can leave no install marker
-(see [the table of an install's
+A native or WASM start or reload that fails at the installed version can leave no install marker (see
+[the table of an install's
 outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help)).
-The instance's health reads *Faulted* with that reason, and the replica's recovery sweep re-attempts the start every
-`Plugins:InstanceSweepInterval`. A peer applying an install applied from the generation writes no *Requires restart* and
-no *Rejected* marker, and points at the instance's health on that replica with a
-warning when an activation that ran did not succeed; one that never ran only logs.
+The instance's health reads *Faulted* with the failure's reason, and the replica's recovery sweep re-attempts the start
+every `Plugins:InstanceSweepInterval`. A peer applying an install applied from the generation writes no *Requires
+restart* and no *Rejected* marker, and points at the instance's health on that replica with a warning when an activation
+that ran did not succeed; one that never ran only logs.
 
 A type with no installation record is refused and its files are removed. When `Plugins:CustomPluginsDirectory`
 separates the install root from the image's own directory, the boot scan loads nothing for a type that has directories

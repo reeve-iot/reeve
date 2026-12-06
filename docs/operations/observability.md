@@ -334,7 +334,7 @@ advises.
 | Login attempts | Result | Authentication health |
 | Analytics routing | Source (`raw` or `hourly`) | Which store analytics queries land on; a ratio near zero or one means the routing threshold is mistuned for the workload |
 | Database activity and query timing | — | Connection pressure and slow queries |
-| Pool restarts | `pool_id` | Pool processes launched again after one ended or failed to start. The backend counts each relaunch it schedules, so a rate above zero for a pool that nobody stopped is a crash loop; the Error entry `Pool default replica … ended`, or `Pool default could not be run.` when the launch throws, names the cause |
+| Pool restarts | `pool_id` | Pool processes launched again after one ended or failed to start. The backend counts each relaunch it schedules, so a rate that stays above zero for a pool that nobody stopped is a crash loop; the Error entry `Pool default replica … ended`, or `Pool default could not be run.` when the launch throws, names the cause |
 | Observation replication | Workload id, plus kind, reason, outcome, side or path | Traffic replicated per workload, stream bytes against their share, gaps by reason, how far replicas trail the owner, handovers by outcome, paused writers and the budget report |
 
 To compare the query plan and timing of a changed statement against the current one on a scaled copy of production

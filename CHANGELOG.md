@@ -78,13 +78,13 @@ Upgrading from 1.2.0:
   whose manifest requests `mqtt.outbound` is refused with `invalid_manifest` as an unknown code. A release installed
   earlier still loads, and the code in its manifest and stored grant wires nothing, as it already did since 1.2.0. The
   official Zigbee2MQTT, Home Assistant MQTT discovery and Frigate detections releases from 1.2.0 request no MQTT code.
-- The pool refuses a plugin build that uses a type of a host-shared assembly the host does not provide, when it
-  describes an assembly, which is the first use of a type on each pool process, with `preflight_host_type_missing`
-  naming each type; `reeve-plugindev validate` runs the same check before a build is installed. The check reads the
-  build's type references, so a nested type of a host type that exists is not seen, nor is a member the host removed
-  from a type that still exists, or a host type that only a second assembly of the artifact names; the runtime names
-  each at first use. The pool names a file that cannot be loaded by its file name and an assembly by its simple name,
-  never by a directory of the server.
+- **Breaking:** an install or update of a native release whose declaration holds a trigger type or an alert subscriber
+  that this host refuses (a null entry, a missing text or one over 2048 characters, an id or a name declared twice) is
+  refused whole as `invalid_declaration`, and the installed version, if any, stays; release 1.2.0 did not judge those
+  parts at install. A workflow block that this host's workflow library refuses is refused as
+  `block_declaration_refused`, as in 1.2.0, now judged from the manifest's declaration. `reeve-plugindev pack` refuses
+  none of these parts, so a release packed with it can be refused here where 1.2.0 installed it. See
+  [troubleshooting](docs/operations/troubleshooting.md#a-native-plugin-type-the-backend-refuses).
 - **Breaking:** a native plugin's host services cross the process boundary to the pool, with these limits:
   - The host facades its grant holds: device read, control and event contribution, scenes, settings, OAuth tokens and
     refresh context, the distributed cache, push devices, workload commands, observation and endpoint resolution, and
@@ -202,6 +202,9 @@ Upgrading from 1.2.0:
   own copy of `System.Diagnostics.DiagnosticSource` is not collected. See [the meters of a
   plugin](docs/development/plugin-authoring.md#user-interface-diagnostics-and-telemetry) and [plugin
   meters](docs/operations/observability.md#plugin-meters).
+- The alert rule `PluginPoolRestarting` in `deploy/observability/prometheus/alerts.yml` fires, as a warning, when
+  `reeve_pool_restarts_total` rose by 3 or more in 15 minutes on one replica: the pool fails to start, or a plugin
+  crashes or hangs it. See [what to alert on](docs/operations/observability.md#what-to-alert-on).
 
 ### Changed
 
@@ -210,9 +213,10 @@ Upgrading from 1.2.0:
 - The warnings about resolving an installed plugin's assembly, such as "Part 1: could not resolve DB-pinned installed
   version", are written under the log category `Reeve.Infrastructure.Plugins.InstalledAssemblyPaths` instead of
   `Reeve.Infrastructure.Plugins.PluginInstanceManager`.
-- A manifest over 1 MiB is refused at install and at update as `manifest_too_large`, and skipped by the GitHub, GitLab
-  and OCI syncs, before it is parsed. The OCI client reads the config blob up to the same cap, and so does the client
-  of a widget repository.
+- The 1 MiB manifest cap and its refusal `manifest_too_large`, which 1.2.0 applied to a manifest downloaded from GitHub
+  or GitLab, now apply to every repository kind. An install or update refuses a manifest over it before it is parsed,
+  the syncs skip such a release, the OCI client reads the config blob only up to the cap, and so does the client of a
+  widget repository.
 - `Plugins:CacheMaxEntries` also limits the cache of each open scope of a type, each with the full limit.
 - A reload judges its target before it stops the running instance: the version floor at the target version, the
   manifest's selection of the build and the pool's verification of the build against the manifest's declaration. A
@@ -225,6 +229,14 @@ Upgrading from 1.2.0:
   reload's former preflight (the manifest's capabilities against the code, the factory's type id against the manifest)
   run in `reeve-plugindev validate`. See [a reload judges its target before it stops the running
   instance](docs/architecture/plugins.md#a-reload-judges-its-target-before-it-stops-the-running-instance).
+- A plugin build that uses a type of a host-shared assembly the host does not provide is refused with
+  `preflight_host_type_missing` naming each type, as in 1.2.0, where the backend's pre-flight of a reload ran the check.
+  The pool now runs it when it describes an assembly, which is the first use of a type on each pool process, and the
+  install does not run it, so such a build installs and its instances fault when they start. `reeve-plugindev validate`
+  runs the same check before a build is installed. The check reads the build's type references, so a nested type of a
+  host type that exists is not seen, nor is a member the host removed from a type that still exists, or a host type
+  that only a second assembly of the artifact names; the runtime names each at first use. The pool names a file that
+  cannot be loaded by its file name and an assembly by its simple name, never by a directory of the server.
 - A hot install or update whose activation succeeded reads *Requires restart* only when the alert subscribers of the
   plugin answered after restart, also on a first install. The reason reads "Version X is registered, but some of its
   parts load only after a restart. (alert subscribers after restart: <reason>)" and names no kind of part that loads at
@@ -232,13 +244,13 @@ Upgrading from 1.2.0:
   declaration.
 - The log category `Reeve.Infrastructure.Plugins.PluginLoader` is renamed
   `Reeve.Infrastructure.Plugins.InstalledPluginFiles`, with the class it names.
-- An install or update of a native plugin reads *Rejected* with the refusal's text when the pool refuses the build (it
-  differs from its declaration, the assembly does not load, the manifest names no build). A native start or reload that
-  fails in the new version's own code reads no install outcome and stays the instance's health, as a WASM start does;
-  before, it read *Requires restart*. A start or reload that finds the pool lost, or whose verification describe
-  overran its budget, reads *Requires restart*. A reload the judgement refuses before the stop leaves the old copy
-  running; when the judgement could not reach a pool, the old copy is stopped and the new copy's start meets the
-  refusal, and no copy runs. See [an install reports one blocked
+- An install or update of a native plugin can read *Rejected* with the refusal's text when the build is refused (it
+  differs from its declaration, the assembly does not load, the manifest names no build). A native start or reload
+  that fails can read no install outcome and stay the instance's health, as a WASM start does; before, it read
+  *Requires restart*. A start or reload that finds the pool lost, or whose verification describe overran its budget,
+  can read *Requires restart*. A reload the judgement refuses before the stop leaves the old copy running; when the
+  judgement could not reach a pool, the old copy is stopped and the new copy's start verifies the build again, so a
+  refusal then leaves no copy running. See [an install reports one blocked
   outcome](docs/architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
 - A native plugin's calls through its vended HTTP client export no trace span and have no entry in the plugin call log:
   each call is a line of the binding's log that ends with "(reported by the plugin process)". The runtime metrics the
