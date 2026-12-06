@@ -1187,12 +1187,17 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     internal async Task<Guid> CreateRunningPluginInstanceAsync(string pluginTypeId, string displayName, IReevePlugin plugin)
     {
-        await AwaitAppliedAsync();
         var instanceId = Guid.NewGuid();
-        Services.GetRequiredService<PluginInstanceManager>().RegisterTestPlugin(instanceId, plugin, pluginTypeId);
+        await RegisterTestPluginAsync(Services, instanceId, plugin, pluginTypeId);
         runningTestPlugins.Add(instanceId);
         await CreatePluginInstanceAsync(pluginTypeId, displayName, isEnabled: true, instanceId);
         return instanceId;
+    }
+
+    internal async Task RegisterTestPluginAsync(IServiceProvider host, Guid instanceId, IReevePlugin plugin, string pluginTypeId)
+    {
+        await AwaitAppliedAsync();
+        host.GetRequiredService<PluginInstanceManager>().RegisterTestPlugin(instanceId, plugin, pluginTypeId);
     }
 
     public async Task<Guid> CreateStoppedPluginInstanceAsync(string pluginTypeId, string displayName)
@@ -1221,10 +1226,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     internal async Task<Guid> RegisterFakeOnboardingProviderAsync(
         Fixtures.FakeOnboardingPlugin plugin, string pluginTypeId = "fake-onboarding", string? displayName = null)
     {
-        var instanceId = await CreatePluginInstanceAsync(pluginTypeId, displayName ?? plugin.DisplayName, isEnabled: true);
-        var manager = Services.GetRequiredService<PluginInstanceManager>();
-        manager.RegisterTestPlugin(instanceId, plugin, pluginTypeId);
-        return instanceId;
+        return await CreateRunningPluginInstanceAsync(pluginTypeId, displayName ?? plugin.DisplayName, plugin);
     }
 
     public void UnregisterOnboardingProviderForTests(Guid instanceId)

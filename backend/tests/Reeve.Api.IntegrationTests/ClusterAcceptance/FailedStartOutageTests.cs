@@ -80,7 +80,8 @@ public sealed class FailedStartOutageTests(ClusterAcceptanceFactory factory) : I
 
             instanceId = await factory.CreatePluginInstanceAsync(CameraType, "Fake Camera");
             var cameraId = await factory.CreateLogicalDeviceAsync("Camera", "Front Door", null, instanceId.Value, "camera-1");
-            manager.RegisterTestPlugin(
+            await factory.RegisterTestPluginAsync(
+                factory.Services,
                 instanceId.Value,
                 new FakeCameraPlugin { Origin = new CameraMediaOrigin(workload.BaseUri, "/api/frame.jpeg", "/api/stream.mp4") },
                 CameraType);
