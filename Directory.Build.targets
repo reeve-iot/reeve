@@ -14,6 +14,10 @@
     <Features>$(Features);runtime-async=on</Features>
   </PropertyGroup>
 
+  <ItemGroup Condition="'$(ReevePublishedLibrary)' == 'true'">
+    <EditorConfigFiles Include="$(MSBuildThisFileDirectory)tools/analyzers/published-library.globalconfig" />
+  </ItemGroup>
+
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.PluginAbstractions'">
     <ReevePackageInternalsVisibleTo Include="Reeve.Infrastructure" />
   </ItemGroup>

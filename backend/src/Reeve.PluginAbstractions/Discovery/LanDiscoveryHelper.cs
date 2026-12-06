@@ -45,10 +45,10 @@ public static class LanDiscoveryHelper
         cts.CancelAfter(timeout);
         try
         {
-            await udp.SendAsync(payload, payload.Length, SsdpMulticast);
+            await udp.SendAsync(payload, payload.Length, SsdpMulticast).ConfigureAwait(false);
             while (!cts.IsCancellationRequested)
             {
-                var result = await udp.ReceiveAsync(cts.Token);
+                var result = await udp.ReceiveAsync(cts.Token).ConfigureAwait(false);
                 var parsed = ParseSsdpResponse(
                     Encoding.ASCII.GetString(result.Buffer), result.RemoteEndPoint.Address.ToString());
                 if (parsed is not null)

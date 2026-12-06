@@ -19,7 +19,7 @@ internal sealed class WebSocketServerChannel(WebSocket socket) : IServerChannel
         {
             try
             {
-                result = await socket.ReceiveAsync(buffer, cancellationToken);
+                result = await socket.ReceiveAsync(buffer, cancellationToken).ConfigureAwait(false);
             }
             catch (WebSocketException)
             {
@@ -48,7 +48,7 @@ internal sealed class WebSocketServerChannel(WebSocket socket) : IServerChannel
         {
             try
             {
-                await socket.CloseAsync(WebSocketCloseStatus.EndpointUnavailable, "forced", CancellationToken.None);
+                await socket.CloseAsync(WebSocketCloseStatus.EndpointUnavailable, "forced", CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or ObjectDisposedException)
             {

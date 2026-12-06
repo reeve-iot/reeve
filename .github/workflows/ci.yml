@@ -475,6 +475,8 @@ jobs:
               - 'Directory.Packages.props'
               - 'Reeve.slnx'
               - '.config/**'
+              - '.editorconfig'
+              - 'tools/analyzers/**'
               - 'tools/third-party-notices/**'
             build:
               - *workflows
@@ -696,7 +698,7 @@ jobs:
           /o:"reeve-iot"
           /d:sonar.host.url="https://sonarcloud.io"
           /d:sonar.token="$SONAR_TOKEN"
-          /d:sonar.exclusions="frontend/src/contracts/generated/**,**/Migrations/**,**/Generated/**,**/node_modules/**"
+          /d:sonar.exclusions="branding/**,frontend/src/contracts/generated/**,**/Migrations/**,**/Generated/**,**/node_modules/**"
           /d:sonar.coverage.exclusions="backend/tests/**,**/*.Tests/**,**/*.IntegrationTests/**,frontend/src/test/**,frontend/e2e/**,frontend/**/*.test.ts,frontend/**/*.test.tsx"
           /d:sonar.cs.opencover.reportsPaths="**/TestResults/**/coverage.opencover.xml"
           /d:sonar.javascript.lcov.reportsPaths="frontend/coverage/lcov.info"

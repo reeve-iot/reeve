@@ -1,0 +1,13 @@
+root = true
+
+[{backend/tests/**,backend/contracts-codegen.Tests/**,backend/src/Reeve.Api.E2E/**,examples/*.Tests/**,mobile/Reeve.Mobile.Tests/**,mobile/Reeve.Mobile.UiTests/**,services/**/*.Tests/**,tools/*.Tests/**,tools/*.IntegrationTests/**}/**.cs]
+dotnet_diagnostic.CA1861.severity = none
+dotnet_diagnostic.CA1859.severity = none
+dotnet_diagnostic.CA2027.severity = none
+dotnet_diagnostic.CA2012.severity = none
+dotnet_diagnostic.CA1869.severity = none
+dotnet_diagnostic.CA2241.severity = none
+dotnet_diagnostic.CA2219.severity = none
+dotnet_diagnostic.xUnit1042.severity = none
+dotnet_diagnostic.xUnit1044.severity = none
+dotnet_diagnostic.xUnit1045.severity = none
