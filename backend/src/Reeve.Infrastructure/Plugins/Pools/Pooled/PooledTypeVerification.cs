@@ -121,13 +121,15 @@ internal sealed class PooledTypeVerification(
                     source.Version,
                     source.AssemblyPath,
                     PluginCallCodes.DeclarationMismatch,
-                    NativePluginRefusals.DeclarationMismatchProblem(source.PluginTypeId, source.Version, difference));
+                    PooledCallFailures.RefusedInPool(
+                        NativePluginRefusals.DeclarationMismatchProblem(source.PluginTypeId, source.Version, difference), replica.PoolId));
             }
         }
         catch (PooledPluginCallException exception) when (JudgingCodes.Contains(exception.Code))
         {
             refusal = new PooledTypeRefusal(
-                replica.PoolId, source.PluginTypeId, source.Version, source.AssemblyPath, exception.Code, PoolCallLimits.CutMessage(exception.Message)!);
+                replica.PoolId, source.PluginTypeId, source.Version, source.AssemblyPath, exception.Code,
+                PooledCallFailures.RefusedInPool(PoolCallLimits.CutMessage(exception.Message)!, replica.PoolId));
         }
         catch (Exception exception)
         {

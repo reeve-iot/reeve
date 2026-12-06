@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -657,14 +658,26 @@ public sealed class PooledTypeVerificationTests
     [Fact]
     public async Task A_refusal_names_the_pool_in_what_it_raises_and_records()
     {
+        var logs = new RecordingLoggerProvider();
+        using var loggers = LoggerFactory.Create(builder => builder.AddProvider(logs).SetMinimumLevel(LogLevel.Trace));
+        var written = new List<AuditEntry>();
+        var recording = Substitute.For<IAuditWriter>();
+        recording.WriteAsync(Arg.Do<AuditEntry>(written.Add), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+        var provider = new ServiceCollection().AddSingleton(recording).BuildServiceProvider();
+        var naming = new PooledTypeVerification(
+            TimeProvider.System, () => records, provider.GetRequiredService<IServiceScopeFactory>(), loggers.CreateLogger<PooledTypeVerification>());
+        var refusals = new List<PooledTypeRefusal>();
+        naming.Refused += refusals.Add;
         pool.Answer(Described(Changed));
 
-        await Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(pool.Publish(poolId: OtherPool), Source(Installed), CancellationToken.None)).GuardedAsync("the refusal");
+        var refused = await Assert.ThrowsAsync<PooledPluginCallException>(() => naming.EnsureAsync(pool.Publish(poolId: OtherPool), Source(Installed), CancellationToken.None)).GuardedAsync("the refusal");
 
-        raised.Should().ContainSingle().Which.PoolId.Should().Be(OtherPool);
-        await audit.Received(1).WriteAsync(
-            Arg.Is<AuditEntry>(entry => entry.Action == "plugin.load.rejected"),
-            Arg.Any<CancellationToken>());
+        refusals.Should().ContainSingle().Which.PoolId.Should().Be(OtherPool);
+        refused.VerificationProblem.Should().Contain($"'{OtherPool}'");
+        records.Occurrences.ForType(TypeId).Single().LatestReason.Should().Contain($"'{OtherPool}'");
+        var entry = written.Should().ContainSingle(item => item.Action == "plugin.load.rejected").Subject;
+        JsonSerializer.SerializeToElement(entry.Metadata).GetProperty("poolId").GetString().Should().Be(OtherPool);
+        logs.Entries.Should().ContainSingle(item => item.Level == LogLevel.Error).Which.Message.Should().Contain($"'{OtherPool}'");
     }
 
     [Fact]

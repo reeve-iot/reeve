@@ -1636,22 +1636,22 @@ and the declaration, until the type is registered again, reinstalled or released
 use of that declaration in that pool fails with it without a pool call, and only a match for the same file and
 declaration in the same pool clears it, never a match for another file, another declaration of the type or another pool.
 A type that is refused in one pool is described again in another pool and can pass there, and the pass leaves the
-refusal of the first pool as it was. The refusal has one text, the problem: the instance
-faults with it, and the registration occurrence and a block's failure read `code: problem`. A block failure keeps that
-text instead of the texts of an execution that ran out of room or lost its pool. When it is first kept, it is recorded
-as the type's registration occurrence as `code: problem`, logged as an error that names the pool, audited as
-`plugin.load.rejected` with the type, the pool and the code, and, when the refusing pool is the pool the type is assigned
-to, the pooled parts registrar withdraws the type's workflow blocks, trigger types and alert subscribers with the
-problem as the reason. A refusal in a pool the type is not assigned to withdraws nothing: the type serves in its own
-pool. The withdrawal waits for the type's activation gate in the background, so the refused call, which
-can be a block execution or the open of a scope, never waits for a hot install that holds the gate, and it withdraws
-only while the owner that was refused, identified by its assembly path and version, is still the current owner of the
-type: a reinstall that registered another owner meanwhile keeps its parts. The registry keeps the type's factory, so the
-listing keeps showing the type with `isLoaded: true` and `loadError: null`; it does not show the refusal. The refusal is
-shown by the faulted instances' health and by the replica's registration occurrence. The occurrence is a record of
-what happened and stays until the process restarts: ending the refusal, by a match, a reinstall or a release, does not
-remove it, and a match in another pool does not touch it. The instances of the type fault with the refusal's text and the recovery retries them as
-it retries any start.
+refusal of the first pool as it was. The refusal has one text, the problem, which ends with the pool that refused: the
+instance faults with it, and the registration occurrence and a block's failure read `code: problem`. A block failure
+keeps that text instead of the texts of an execution that ran out of room or lost its pool. When it is first kept, it is
+recorded as the type's registration occurrence as `code: problem`, logged as an error that names the pool, audited as
+`plugin.load.rejected` with the type, the pool and the code, and, when the refusing pool is the pool the type is
+assigned to, the pooled parts registrar withdraws the type's workflow blocks, trigger types and alert subscribers with
+the problem as the reason. A refusal in a pool the type is not assigned to withdraws nothing: the type serves in its own
+pool. The withdrawal waits for the type's activation gate in the background, so the refused call, which can be a block
+execution or the open of a scope, never waits for a hot install that holds the gate, and it withdraws only while the
+owner that was refused, identified by its assembly path and version, is still the current owner of the type: a reinstall
+that registered another owner meanwhile keeps its parts. The registry keeps the type's factory, so the listing keeps
+showing the type with `isLoaded: true` and `loadError: null`; it does not show the refusal. The refusal is shown by the
+faulted instances' health and by the replica's registration occurrence. The occurrence is a record of what happened and
+stays until the process restarts: ending the refusal, by a match, a reinstall or a release, does not remove it, and a
+match in another pool does not touch it. The instances of the type fault with the refusal's text and the recovery
+retries them as it retries any start.
 
 A failure that does not judge the artifact keeps nothing: `pool_not_running` (a replica that was already lost when the
 describe was to be sent, or a pool that has not come up), `deadline_exceeded` (the pool did not describe the type within

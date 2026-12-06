@@ -35,6 +35,9 @@ internal static class PooledCallFailures
             PluginCallCodes.PoolNotRunning,
             $"The plugin type '{pluginTypeId}' cannot be verified while the pool '{poolId}' is not running: {reason}.");
 
+    public static string RefusedInPool(string problem, string poolId) =>
+        $"{problem} Refused by the pool '{poolId}'.";
+
     public static PooledPluginCallException DescribeOverran(string pluginTypeId, TimeSpan budget) =>
         Verification(
             PoolCallCodes.DeadlineExceeded,
