@@ -747,6 +747,8 @@ jobs:
           /d:sonar.coverage.exclusions="backend/tests/**,**/*.Tests/**,**/*.IntegrationTests/**,frontend/src/test/**,frontend/e2e/**,frontend/**/*.test.ts,frontend/**/*.test.tsx"
           /d:sonar.cs.opencover.reportsPaths="**/TestResults/**/coverage.opencover.xml"
           /d:sonar.javascript.lcov.reportsPaths="frontend/coverage/lcov.info"
+          /d:sonar.scanner.socketTimeout=600
+          /d:sonar.scanner.responseTimeout=600
       - if: ${{ env.SONAR_TOKEN != '' }}
         run: dotnet build Reeve.slnx
       - if: ${{ env.SONAR_TOKEN != '' }}
