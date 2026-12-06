@@ -270,14 +270,9 @@ internal sealed class MediaPlaneWebRtcSession(
             index = lineIndex;
         }
 
-        if (index < 0 && sections.Count > 0)
-        {
-            index = 0;
-        }
-
         if (index < 0)
         {
-            return false;
+            index = 0;
         }
 
         fragment = $"{sections[index].Media}\r\na=mid:{index}\r\na={signal.Candidate}\r\n";

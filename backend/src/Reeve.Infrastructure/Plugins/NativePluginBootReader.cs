@@ -25,7 +25,7 @@ internal static class NativePluginBootReader
             logger.LogInformation("No existing plugin root. No plugins will be registered.");
             return new NativePluginBoot(
                 new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase),
-                new DiscoveryMatcherIndex([]),
+                new DiscoveryMatcherIndex([], logger),
                 new HashSet<string>(StringComparer.OrdinalIgnoreCase),
                 [],
                 []);
@@ -89,7 +89,7 @@ internal static class NativePluginBootReader
             }
         }
 
-        return new NativePluginBoot(registered, new DiscoveryMatcherIndex(matchers), instanceless, owners, refusals);
+        return new NativePluginBoot(registered, new DiscoveryMatcherIndex(matchers, logger), instanceless, owners, refusals);
     }
 
     internal static NativeCatalogueInputs CatalogueInputs(IReadOnlyDictionary<string, InstalledPluginFiles.InstalledPin> pins) => new(
