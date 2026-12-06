@@ -34,12 +34,11 @@ public sealed partial class RemovedDeviceStopWorker(
             await using var scope = scopeFactory.CreateAsyncScope();
             var stopped = await scope.ServiceProvider.GetRequiredService<RemovedDeviceAutomations>()
                 .StopAsync(null, removedNames, cancellationToken).ConfigureAwait(false);
-            if (stopped.Disabled.Count > 0)
-                if (logger.IsEnabled(LogLevel.Information))
-                {
-                    var loggedDeviceIds = string.Join(", ", removedNames.Keys);
-                    LogAutomationsStoppedForRemovedDevices(logger, stopped.Disabled.Count, loggedDeviceIds);
-                }
+            if (stopped.Disabled.Count > 0 && logger.IsEnabled(LogLevel.Information))
+            {
+                var deviceIds = string.Join(", ", removedNames.Keys);
+                LogAutomationsStoppedForRemovedDevices(logger, stopped.Disabled.Count, deviceIds);
+            }
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {

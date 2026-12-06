@@ -355,12 +355,11 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             logger.LogWarning("Merge of {SourceDeviceId} into {TargetDeviceId}: {Skipped}", sourceLogicalDeviceId, targetId, skipped);
         foreach (var action in outcome.DroppedSceneActions)
             LogMergeDroppedAction(logger, sourceLogicalDeviceId, targetId, action.ActionId, action.CapabilityKey, action.SceneId);
-        if (outcome.StayingHelpers.Count > 0)
-            if (logger.IsEnabled(LogLevel.Information))
-            {
-                var loggedHelperNames = string.Join(", ", outcome.StayingHelpers.Select(helper => $"'{helper.Name}' ({helper.Id})"));
-                LogMergeDeletedHelpers(logger, sourceLogicalDeviceId, targetId, loggedHelperNames);
-            }
+        if (outcome.StayingHelpers.Count > 0 && logger.IsEnabled(LogLevel.Information))
+        {
+            var helperNames = string.Join(", ", outcome.StayingHelpers.Select(helper => $"'{helper.Name}' ({helper.Id})"));
+            LogMergeDeletedHelpers(logger, sourceLogicalDeviceId, targetId, helperNames);
+        }
     }
 
     private async Task<(Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction Transaction, IReadOnlyList<Guid> LockedWorkflowIds)> BeginMergeTransactionAsync(

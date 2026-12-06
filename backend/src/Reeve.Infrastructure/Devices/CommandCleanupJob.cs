@@ -72,7 +72,6 @@ public sealed partial class CommandCleanupJob(
         }
     }
 
-
     [LoggerMessage(Level = LogLevel.Information, Message = "Timing out {Count} pending device commands.")]
     private static partial void LogPendingCommandsTimedOut(ILogger logger, int count);
 

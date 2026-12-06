@@ -50,8 +50,8 @@ public sealed partial class PinnedNetworkDriftReader(
         {
             if (logger.IsEnabled(LogLevel.Information))
             {
-                var loggedAttachments = string.Join(", ", pin.AttachmentNames);
-                LogAttachmentReadFailed(logger, exception, instance.Id, loggedAttachments);
+                var attachments = string.Join(", ", pin.AttachmentNames);
+                LogAttachmentReadFailed(logger, exception, instance.Id, attachments);
             }
             return null;
         }
@@ -63,8 +63,8 @@ public sealed partial class PinnedNetworkDriftReader(
 
         if (logger.IsEnabled(LogLevel.Information))
         {
-            var loggedAttachments = string.Join(", ", missing);
-            LogPinnedAttachmentsMissing(logger, instance.Id, loggedAttachments);
+            var missingAttachments = string.Join(", ", missing);
+            LogPinnedAttachmentsMissing(logger, instance.Id, missingAttachments);
         }
         return new PinnedNetworkDrift(missing);
     }

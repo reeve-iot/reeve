@@ -64,7 +64,6 @@ public class SunTriggerTests
     public void A_missing_location_is_logged_once_per_change_not_on_every_check()
     {
         var logger = Substitute.For<ILogger<SunTriggerPlugin>>();
-        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
         var sut = CreateSut(logger);
         _homeConfig.Install(HomeAt(null, null));
 

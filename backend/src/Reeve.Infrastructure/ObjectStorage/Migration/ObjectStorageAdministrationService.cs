@@ -117,8 +117,8 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
 
         if (_logger.IsEnabled(LogLevel.Information))
         {
-            var loggedProvider = LogValue.Safe(name);
-            LogProviderAdded(_logger, loggedProvider, kind);
+            var safeName = LogValue.Safe(name);
+            LogProviderAdded(_logger, safeName, kind);
         }
         return ToDto(provider with { Origin = ObjectStorageProviderOrigin.Database });
     }
@@ -165,8 +165,8 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
 
         if (_logger.IsEnabled(LogLevel.Information))
         {
-            var loggedProvider = LogValue.Safe(name);
-            LogProviderUpdated(_logger, loggedProvider);
+            var safeName = LogValue.Safe(name);
+            LogProviderUpdated(_logger, safeName);
         }
         return ToDto(updated with { Origin = ObjectStorageProviderOrigin.Database });
     }
@@ -190,8 +190,8 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
 
         if (_logger.IsEnabled(LogLevel.Information))
         {
-            var loggedProvider = LogValue.Safe(name);
-            LogProviderRemoved(_logger, loggedProvider);
+            var safeName = LogValue.Safe(name);
+            LogProviderRemoved(_logger, safeName);
         }
     }
 

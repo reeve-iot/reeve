@@ -20,11 +20,11 @@ public sealed partial class SessionLossReader(IAdapterSessionPresence presence, 
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
-            LogSessionReadFailed(logger, exception, distinct.Length);
+            LogAdapterSessionsReadFailed(logger, exception, distinct.Length);
             return new HashSet<Guid>();
         }
     }
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "The adapter sessions of {Count} plugin instance(s) could not be read; their devices keep their label.")]
-    private static partial void LogSessionReadFailed(ILogger logger, Exception exception, int count);
+    private static partial void LogAdapterSessionsReadFailed(ILogger logger, Exception exception, int count);
 }

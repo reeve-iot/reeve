@@ -41,7 +41,7 @@ public sealed partial class WorkloadPresenceSweepOwnedUnit(
             } while (await timer.WaitForNextTickAsync(token));
         }, token);
 
-        LogSweepStarted(logger, _interval);
+        LogPresenceSweepStarted(logger, _interval);
         return Task.CompletedTask;
     }
 
@@ -82,5 +82,5 @@ public sealed partial class WorkloadPresenceSweepOwnedUnit(
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Workload presence sweep started (interval {Interval}).")]
-    private static partial void LogSweepStarted(ILogger logger, TimeSpan interval);
+    private static partial void LogPresenceSweepStarted(ILogger logger, TimeSpan interval);
 }

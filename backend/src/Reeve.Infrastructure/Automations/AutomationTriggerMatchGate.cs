@@ -53,7 +53,7 @@ public sealed partial class AutomationTriggerMatchGate(
 
         if (await StoppedForRemovedDeviceAsync(automationId, cancellationToken).ConfigureAwait(false))
         {
-            LogDeviceRemovedStopped(logger, automationId);
+            LogStoppedForRemovedDevice(logger, automationId);
             return null;
         }
 
@@ -242,7 +242,7 @@ public sealed partial class AutomationTriggerMatchGate(
     private static partial void LogTriggerConfigurationChanged(ILogger logger, Guid automationId, Guid firingTriggerId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Automation {AutomationId} did not run: it uses a device that was removed, so it was stopped.")]
-    private static partial void LogDeviceRemovedStopped(ILogger logger, Guid automationId);
+    private static partial void LogStoppedForRemovedDevice(ILogger logger, Guid automationId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Automation {AutomationId} did not run: trigger {FiringTriggerId} fired, but its all-match sibling {SiblingTriggerId} ({SiblingTriggerTypeId}) {Reason}.")]
     private static partial void LogSiblingBlocksRun(

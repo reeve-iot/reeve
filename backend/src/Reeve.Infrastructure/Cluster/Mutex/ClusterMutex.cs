@@ -139,7 +139,7 @@ public sealed partial class ClusterMutex : IClusterMutex
         }
 
         var leaving = phaseChange.IsCompletedSuccessfully && phaseChange.Result is ReplicaPhase.Draining or ReplicaPhase.Exited;
-        LogLost(logger, expected || leaving ? LogLevel.Debug : LogLevel.Warning, Key, reason);
+        LogMutexLost(logger, expected || leaving ? LogLevel.Debug : LogLevel.Warning, Key, reason);
         try
         {
             lostSource.Cancel();
@@ -264,7 +264,7 @@ public sealed partial class ClusterMutex : IClusterMutex
     private static partial void LogRenewalUnknown(ILogger logger, string key);
 
     [LoggerMessage(Message = "Mutex {Key} is lost: {Reason}.")]
-    private static partial void LogLost(ILogger logger, LogLevel level, string key, string reason);
+    private static partial void LogMutexLost(ILogger logger, LogLevel level, string key, string reason);
 
     [LoggerMessage(Message = "Renewing mutex {Key} failed; it is retried at the next interval.")]
     private static partial void LogRenewalFailed(ILogger logger, LogLevel level, Exception exception, string key);

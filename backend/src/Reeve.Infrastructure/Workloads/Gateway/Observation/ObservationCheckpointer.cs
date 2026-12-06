@@ -252,7 +252,7 @@ internal sealed partial class ObservationCheckpointer : IDisposable
         if (Interlocked.Read(ref _marks) != mark) return;
         Interlocked.Exchange(ref _ownerIncomplete, 0);
         ReportIncomplete(false);
-        LogHandoverVouched(_logger, _instance.InstanceId);
+        LogOwnerCheckpointCompleteAgain(_logger, _instance.InstanceId);
     }
 
     private void ReportIncomplete(bool holedNow)
@@ -291,7 +291,7 @@ internal sealed partial class ObservationCheckpointer : IDisposable
     private static partial void LogCheckpointNotOwner(ILogger logger, Guid instanceId, Guid sessionId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "The plugin owning workload instance {InstanceId} published a complete checkpoint after its handover was reported incomplete; its owner vouches for itself again")]
-    private static partial void LogHandoverVouched(ILogger logger, Guid instanceId);
+    private static partial void LogOwnerCheckpointCompleteAgain(ILogger logger, Guid instanceId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Published an observation checkpoint of workload instance {InstanceId} at q {Q}")]
     private static partial void LogCheckpointPublished(ILogger logger, Guid instanceId, long q);

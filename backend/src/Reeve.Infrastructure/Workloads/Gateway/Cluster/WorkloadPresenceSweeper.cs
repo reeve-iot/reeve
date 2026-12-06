@@ -58,8 +58,8 @@ public sealed partial class WorkloadPresenceSweeper(
                 evicted++;
                 if (logger.IsEnabled(LogLevel.Information))
                 {
-                    var loggedReason = tokenExpired ? "token expired" : $"missed heartbeats since {entry.LastHeartbeatUtc:o}";
-                    LogOfflineEvicted(logger, entry.InstanceId, entry.SessionId, entry.ReplicaId, loggedReason);
+                    var evictionReason = tokenExpired ? "token expired" : $"missed heartbeats since {entry.LastHeartbeatUtc:o}";
+                    LogOfflineEvicted(logger, entry.InstanceId, entry.SessionId, entry.ReplicaId, evictionReason);
                 }
 
                 await notifier.EmitAsync(

@@ -26,10 +26,10 @@ public sealed partial class CollapseJobHandler(
         if (collapsed is null) return null;
         if (logger.IsEnabled(LogLevel.Information))
         {
-            var loggedSources = string.Join(", ", collapsed.RemovedSources.Select(removed => removed.ExternalId));
-            var loggedOldDevices = string.Join(", ", collapsed.OldDeviceIds);
-            var loggedRetired = string.Join(", ", collapsed.RetiredDeviceIds);
-            LogDeferredCollapseApplied(logger, collapsed.NewDeviceId, collapsed.EventId, loggedSources, loggedOldDevices, loggedRetired);
+            var removedSources = string.Join(", ", collapsed.RemovedSources.Select(removed => removed.ExternalId));
+            var oldDevices = string.Join(", ", collapsed.OldDeviceIds);
+            var retiredDevices = string.Join(", ", collapsed.RetiredDeviceIds);
+            LogDeferredCollapseApplied(logger, collapsed.NewDeviceId, collapsed.EventId, removedSources, oldDevices, retiredDevices);
         }
         foreach (var message in collapsed.Ignored)
             logger.LogWarning("Deferred collapse into {DeviceId} could not carry a mapping: {Reason}", collapsed.NewDeviceId, message);

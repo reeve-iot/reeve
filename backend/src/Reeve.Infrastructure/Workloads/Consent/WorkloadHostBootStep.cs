@@ -79,8 +79,8 @@ public sealed partial class WorkloadHostBootStep(
 
             if (logger.IsEnabled(LogLevel.Information))
             {
-                var loggedFeatures = string.Join(", ", heldFor);
-                LogManagedSettingsServed(logger, loggedFeatures);
+                var features = string.Join(", ", heldFor);
+                LogManagedSettingsServed(logger, features);
             }
             await RunPassAsync(scope.ServiceProvider, stop).ConfigureAwait(false);
         }

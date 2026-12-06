@@ -187,8 +187,8 @@ public sealed partial class WorkloadInstallPreviewService : IWorkloadInstallPrev
             {
                 if (_logger.IsEnabled(LogLevel.Information))
                 {
-                    var loggedVersion = LogValue.Safe(version);
-                    LogPreviewProviderPinned(_logger, settings.EffectiveProvider, provider, repositoryId, loggedVersion);
+                    var safeVersion = LogValue.Safe(version);
+                    LogPreviewProviderPinned(_logger, settings.EffectiveProvider, provider, repositoryId, safeVersion);
                 }
                 provider = settings.EffectiveProvider;
             }

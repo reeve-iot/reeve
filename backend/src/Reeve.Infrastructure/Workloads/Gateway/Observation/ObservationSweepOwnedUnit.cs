@@ -47,7 +47,7 @@ internal sealed partial class ObservationSweepOwnedUnit(
             } while (await timer.WaitForNextTickAsync(token));
         }, token);
 
-        LogSweepStarted(logger, _interval);
+        LogObservationSweepStarted(logger, _interval);
         return Task.CompletedTask;
     }
 
@@ -67,5 +67,5 @@ internal sealed partial class ObservationSweepOwnedUnit(
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Observation sweep started (interval {Interval}).")]
-    private static partial void LogSweepStarted(ILogger logger, TimeSpan interval);
+    private static partial void LogObservationSweepStarted(ILogger logger, TimeSpan interval);
 }

@@ -52,8 +52,8 @@ public sealed partial class SourceRemovalNotifier(
                 {
                     if (logger.IsEnabled(LogLevel.Information))
                     {
-                        var loggedCount = group.Count();
-                        LogInstanceNotRunningHere(logger, group.Key, loggedCount);
+                        var sourceCount = group.Count();
+                        LogInstanceNotRunningHere(logger, group.Key, sourceCount);
                     }
                     continue;
                 }

@@ -274,8 +274,8 @@ internal sealed partial class WorkloadObservationView(
     private TimeSpan Age(long? polledAt) => polledAt is { } at ? services.Time.GetElapsedTime(at) : TimeSpan.Zero;
 
     private void Degraded(Exception ex, Guid instanceId, string what) =>
-        LogAnswerFailed(services.Logger, ex, what, instanceId, pluginInstanceId);
+        LogObservationAnswerDegraded(services.Logger, ex, what, instanceId, pluginInstanceId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "The observation {What} of workload instance {InstanceId} could not be answered for plugin instance {PluginInstanceId}; it reports what it has")]
-    private static partial void LogAnswerFailed(ILogger logger, Exception exception, string what, Guid instanceId, Guid pluginInstanceId);
+    private static partial void LogObservationAnswerDegraded(ILogger logger, Exception exception, string what, Guid instanceId, Guid pluginInstanceId);
 }

@@ -100,7 +100,7 @@ public sealed partial class AdapterSessionPresence(
             }
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
-                LogSessionReadFailed(logger, exception, pluginInstanceId);
+                LogAdapterSessionReadFailed(logger, exception, pluginInstanceId);
                 result[pluginInstanceId] = AdapterSessionReading.Unknown;
             }
         }
@@ -218,7 +218,7 @@ public sealed partial class AdapterSessionPresence(
             .ToHashSet(StringComparer.Ordinal);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "The adapter session of plugin instance {InstanceId} could not be read.")]
-    private static partial void LogSessionReadFailed(ILogger logger, Exception exception, Guid instanceId);
+    private static partial void LogAdapterSessionReadFailed(ILogger logger, Exception exception, Guid instanceId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "The installed manifest of module {GroupId} cannot be read; its session reads as unknown.")]
     private static partial void LogManifestUnreadable(ILogger logger, string groupId);

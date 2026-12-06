@@ -474,7 +474,7 @@ public sealed partial class WorkloadConsentEnforcer(
             .ConfigureAwait(false);
         if (materialized.Outcome == WorkloadConsentMaterializeOutcome.Materialized)
         {
-            LogMaterialized(logger, instanceId);
+            LogWorkloadsMaterialized(logger, instanceId);
         }
     }
 
@@ -571,7 +571,7 @@ public sealed partial class WorkloadConsentEnforcer(
     private static partial void LogHoldingDisabledInstance(ILogger logger, Guid instanceId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Materialized the workloads of plugin instance {InstanceId}: consent now covers them.")]
-    private static partial void LogMaterialized(ILogger logger, Guid instanceId);
+    private static partial void LogWorkloadsMaterialized(ILogger logger, Guid instanceId);
 }
 
 public static class WorkloadInstallSource

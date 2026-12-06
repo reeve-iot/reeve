@@ -84,8 +84,8 @@ public sealed partial class WebhookTriggerService(
 
         if (logger.IsEnabled(LogLevel.Information))
         {
-            var loggedWebhookId = LogValue.Safe(webhookId);
-            LogWebhookAccepted(logger, loggedWebhookId);
+            var safeWebhookId = LogValue.Safe(webhookId);
+            LogWebhookAccepted(logger, safeWebhookId);
         }
         var invocationId = await LogInvocationAsync(webhookId, headers, body, sourceIp, 202, null, cancellationToken);
 

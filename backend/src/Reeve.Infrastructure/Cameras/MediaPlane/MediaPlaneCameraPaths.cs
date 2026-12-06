@@ -75,7 +75,7 @@ public sealed partial class MediaPlaneCameraPaths(
         if (source is null
             || !await control.EnsurePathAsync(path, source, cancellationToken).ConfigureAwait(false))
         {
-            LogPluginFallthrough(logger, deviceSourceId);
+            LogMediaPlaneDeclinedSource(logger, deviceSourceId);
             return null;
         }
 
@@ -136,5 +136,5 @@ public sealed partial class MediaPlaneCameraPaths(
     public static bool IsPullScheme(string? sourceScheme) => sourceScheme is "rtsp" or "rtsps";
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "The media plane would not take {SourceId}; falling through to the plugin.")]
-    private static partial void LogPluginFallthrough(ILogger logger, string sourceId);
+    private static partial void LogMediaPlaneDeclinedSource(ILogger logger, string sourceId);
 }
