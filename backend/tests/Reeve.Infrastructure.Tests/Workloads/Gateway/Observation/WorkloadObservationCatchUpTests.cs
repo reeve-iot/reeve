@@ -25,7 +25,6 @@ public sealed class WorkloadObservationCatchUpTests
     private const string WorkloadId = "wl-1";
     private const string LocalOpt = "local-opt";
     private const string CheckpointText = "{\"state\":1}";
-    private const int MaxSteps = 100_000;
     private static readonly TimeSpan Timeout = TimeSpan.FromDays(1);
     private static readonly Guid Plugin = Guid.NewGuid();
     private static readonly Guid Instance = Guid.NewGuid();
@@ -617,16 +616,22 @@ public sealed class WorkloadObservationCatchUpTests
             }
         }
 
-        public async Task<ObservationFreshness> DriveAsync(Task<ObservationFreshness> catchUp)
+        public Task<ObservationFreshness> DriveAsync(Task<ObservationFreshness> catchUp) =>
+            DriveToTheAnswerAsync(catchUp).GuardedAsync("the catch-up to answer");
+
+        private async Task<ObservationFreshness> DriveToTheAnswerAsync(Task<ObservationFreshness> catchUp)
         {
-            for (var step = 0; !catchUp.IsCompleted; step++)
+            while (!catchUp.IsCompleted)
             {
-                if (step == MaxSteps) throw new TimeoutException($"The catch-up did not answer within {MaxSteps} looks.");
+                await Spin.UntilAsync(() => catchUp.IsCompleted || DispatchHasCaughtUp(), LeaseCluster.Guard,
+                    "the dispatch to apply every frame the reader read, or the catch-up to answer");
                 await StepAsync(catchUp, 1);
             }
 
-            return await catchUp.GuardedAsync("the catch-up to answer");
+            return await catchUp;
         }
+
+        private bool DispatchHasCaughtUp() => Reader.Applied == new ObservationPosition(Reader.CurrentSession, Reader.LastQ);
 
         public ObservationCursor Cursor()
         {
