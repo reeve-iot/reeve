@@ -6,6 +6,11 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+### Changed
+
+- The Python plugin toolchain image (`sdk/python/tools/Dockerfile.extism-py`) runs as uid 65532 and installs pytest
+  from hash-pinned wheels. Run it with `--user "$(id -u):$(id -g)"` so it can write into a mounted directory.
+
 ## [1.3.0] - 2026-12-06
 
 Upgrading from 1.2.0:

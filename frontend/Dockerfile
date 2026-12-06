@@ -13,12 +13,12 @@ RUN apk add --no-cache git
 
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm \
-    npm ci --no-audit --no-fund
+    npm ci --ignore-scripts --no-audit --no-fund
 
 COPY . .
 RUN npm run build
 
-RUN npx sentry sourcemaps inject dist \
+RUN node_modules/.bin/sentry sourcemaps inject dist \
     && cp -r dist sourcemaps \
     && find dist -name '*.map' -delete
 

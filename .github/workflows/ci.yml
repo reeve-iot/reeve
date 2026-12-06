@@ -126,7 +126,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm run lint
       - run: npm run typecheck
@@ -155,11 +155,11 @@ jobs:
       - name: Build the workload client
         working-directory: sdk/node-workload-client
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm run build
       - name: Install
         working-directory: services/matter-bridge
-        run: npm ci
+        run: npm ci --ignore-scripts
       - name: Typecheck
         working-directory: services/matter-bridge
         run: npm run typecheck
@@ -627,13 +627,13 @@ jobs:
       - name: Build and test the SDK
         run: |
           set -euo pipefail
-          cargo build --manifest-path sdk/rust/Cargo.toml --release
-          cargo test --manifest-path sdk/rust/Cargo.toml
+          cargo build --locked --manifest-path sdk/rust/Cargo.toml --release
+          cargo test --locked --manifest-path sdk/rust/Cargo.toml
       - name: Build the examples and check their exports
         run: |
           set -euo pipefail
           for example in sdk/rust/examples/*/; do
-            cargo build --manifest-path "$example/Cargo.toml" --release --target wasm32-unknown-unknown
+            cargo build --locked --manifest-path "$example/Cargo.toml" --release --target wasm32-unknown-unknown
             perl tools/wasm-export-check.pl "$example" "$example"target/wasm32-unknown-unknown/release/*.wasm
           done
 
@@ -672,7 +672,7 @@ jobs:
       - name: Test and build the examples
         run: |
           set -euo pipefail
-          docker run --rm -v "$PWD:/work" -w /work reeve-python-wasm bash -euc '
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" -w /work reeve-python-wasm bash -euc '
             wasm-opt --version
             extism-py --version
             (cd sdk/python && PYTHONPATH=src python3 -m pytest -q)
@@ -701,7 +701,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: sdk/node-workload-client/package-lock.json
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm run build
       - run: npm test

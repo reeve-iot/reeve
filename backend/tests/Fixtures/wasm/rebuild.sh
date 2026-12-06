@@ -10,7 +10,7 @@ rust_example() {
   local example="$1" artifact="$2" out="$3"
   RUSTFLAGS="--remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$HOME/.rustup=/rustup --remap-path-prefix=$root=/src" \
   CARGO_TARGET_DIR="$work/cargo-target" \
-    cargo build --manifest-path "$root/sdk/rust/examples/$example/Cargo.toml" --release --target wasm32-unknown-unknown
+    cargo build --locked --manifest-path "$root/sdk/rust/examples/$example/Cargo.toml" --release --target wasm32-unknown-unknown
   perl "$root/tools/wasm-export-check.pl" "$root/sdk/rust/examples/$example" "$work/cargo-target/wasm32-unknown-unknown/release/$artifact.wasm"
   install -m 644 "$work/cargo-target/wasm32-unknown-unknown/release/$artifact.wasm" "$fixtures/$out.wasm"
 }
