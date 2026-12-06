@@ -413,7 +413,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         SetConfig();
         var types = Substitute.For<IPooledPluginTypes>();
         types.FactoryAt(FixtureTypeId, Arg.Any<string>())
-            .Returns(new PooledTypeSelection.Refused("declaration_mismatch", "The plugin does not match its manifest at factory.displayName."));
+            .Returns(new PooledTypeSelection.Refused("declaration_mismatch", "The plugin does not match its manifest at factory.displayName.", RepeatsOnBoot: true));
         manager = NewManager(pooledTypes: types);
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
@@ -476,7 +476,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         SetConfig();
         var types = Substitute.For<IPooledPluginTypes>();
         types.FactoryAt(FixtureTypeId, Arg.Any<string>())
-            .Returns(new PooledTypeSelection.Refused("no_manifest_names_the_build", "No manifest names this build."));
+            .Returns(new PooledTypeSelection.Refused("no_manifest_names_the_build", "No manifest names this build.", RepeatsOnBoot: true));
         manager = NewManager(pooledTypes: types);
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
@@ -484,6 +484,29 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
         failed.RepeatsOnBoot.Should().BeTrue();
         failed.Version.Should().Be("1.0.0");
+    }
+
+    [Fact]
+    public async Task A_type_selection_refusal_that_does_not_repeat_fails_the_start_without_a_version_and_faults_the_instance()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        var types = Substitute.For<IPooledPluginTypes>();
+        types.FactoryAt(FixtureTypeId, Arg.Any<string>())
+            .Returns(new PooledTypeSelection.Refused("signing_info_unavailable", "The installation record could not be read.", RepeatsOnBoot: false));
+        manager = NewManager(pooledTypes: types);
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+
+        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
+        failed.RepeatsOnBoot.Should().BeFalse();
+        failed.Version.Should().BeNull("a refusal that does not repeat is not the version's own fault");
+        _records.Get(_instanceId)!.Status.Should().Be(InstanceStatus.Faulted);
+        _records.Get(_instanceId)!.Version.Should().Be("1.0.0");
+        Occurrences(FixtureTypeId).Should().ContainSingle().Which.Should().Match<FaultOccurrences>(
+            occurrence => occurrence.Key.Version == "1.0.0" && occurrence.LatestReason.StartsWith("signing_info_unavailable", StringComparison.Ordinal));
+        var outcome = ActivationOutcome.Ran("1.0.0", [new ActivationCall(CallKind.Start, new FaultSubject.Instance(_instanceId), failed)], hostFailure: null, stopping: false);
+        ActivationRemedyFunction.Classify(outcome, partsAfterRestart: null).Remedy.Should().Be(ActivationRemedy.Restart);
     }
 
     [Fact]
@@ -542,7 +565,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         SetConfig();
         var types = Substitute.For<IPooledPluginTypes>();
         types.FactoryAt(FixtureTypeId, Arg.Any<string>())
-            .Returns(new PooledTypeSelection.Refused("declaration_mismatch", "The plugin does not match its manifest at factory.displayName."));
+            .Returns(new PooledTypeSelection.Refused("declaration_mismatch", "The plugin does not match its manifest at factory.displayName.", RepeatsOnBoot: true));
         var logger = new RecordingLogger<PluginInstanceManager>();
         manager = NewManager(logger: logger, pooledTypes: types);
 
