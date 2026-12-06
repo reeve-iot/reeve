@@ -953,7 +953,7 @@ public sealed class AdministrationServiceTests
         result.Should().NotBeNull();
     }
 
-    private async Task<(AdministrationService Service, User ABroad, User SysAdmin, User UView)> SetupTierGuardAsync(ReeveDbContext dbContext)
+    private static async Task<(AdministrationService Service, User ABroad, User SysAdmin, User UView)> SetupTierGuardAsync(ReeveDbContext dbContext)
     {
         var now = DateTimeOffset.UtcNow;
         var aBroadRoleId = await SeedRoleWithPermissionsAsync(dbContext, "a-broad-users-manager", isSystem: false, "users.manage");

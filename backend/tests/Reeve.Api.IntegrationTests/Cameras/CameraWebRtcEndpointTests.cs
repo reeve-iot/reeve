@@ -96,7 +96,7 @@ public sealed class CameraWebRtcEndpointTests : IAsyncLifetime
         using var cancellation = new CancellationTokenSource(Patience);
         using var socket = await ConnectAsync(deviceId, cancellation.Token);
 
-        var announced = JsonDocument.Parse(await ReadTextAsync(socket, cancellation.Token)).RootElement;
+        var announced = JsonElement.Parse(await ReadTextAsync(socket, cancellation.Token));
 
         announced.GetProperty("type").GetString().Should().Be("ice-servers");
         announced.GetProperty("iceTransportPolicy").GetString().Should().Be("all");
@@ -130,7 +130,7 @@ public sealed class CameraWebRtcEndpointTests : IAsyncLifetime
 
         await plugin.Session!.RaiseAsync(new CameraSignal(CameraSignalKind.Answer, Sdp: "v=0 from the camera"));
 
-        var answer = JsonDocument.Parse(await ReadTextAsync(socket, cancellation.Token)).RootElement;
+        var answer = JsonElement.Parse(await ReadTextAsync(socket, cancellation.Token));
         answer.GetProperty("type").GetString().Should().Be("answer");
         answer.GetProperty("sdp").GetString().Should().Be("v=0 from the camera");
     }
@@ -187,7 +187,7 @@ public sealed class CameraWebRtcEndpointTests : IAsyncLifetime
 
         await SendAsync(socket, """{"type":"offer","sdp":"v=0 offered to the plane"}""", cancellation.Token);
 
-        var answer = JsonDocument.Parse(await ReadTextAsync(socket, cancellation.Token)).RootElement;
+        var answer = JsonElement.Parse(await ReadTextAsync(socket, cancellation.Token));
         answer.GetProperty("type").GetString().Should().Be("answer");
         answer.GetProperty("sdp").GetString().Should().Be(FakeMediaPlane.Answer);
         answer.GetProperty("via").GetString().Should().Be(CameraAnswerVia.MediaPlane);
@@ -204,7 +204,7 @@ public sealed class CameraWebRtcEndpointTests : IAsyncLifetime
         using var cancellation = new CancellationTokenSource(Patience);
         using var socket = await ConnectAsync(deviceId, cancellation.Token);
 
-        var announced = JsonDocument.Parse(await ReadTextAsync(socket, cancellation.Token)).RootElement;
+        var announced = JsonElement.Parse(await ReadTextAsync(socket, cancellation.Token));
 
         announced.GetProperty("type").GetString().Should().Be("ice-servers");
         factory.MediaPlane.Offers.Should()
@@ -242,7 +242,7 @@ public sealed class CameraWebRtcEndpointTests : IAsyncLifetime
         await ReadTextAsync(second, cancellation.Token);
         await SendAsync(second, """{"type":"offer","sdp":"v=0 from the second viewer"}""", cancellation.Token);
 
-        var answer = JsonDocument.Parse(await ReadTextAsync(second, cancellation.Token)).RootElement;
+        var answer = JsonElement.Parse(await ReadTextAsync(second, cancellation.Token));
         answer.GetProperty("type").GetString().Should().Be("answer");
         answer.GetProperty("sdp").GetString().Should().Be(FakeMediaPlane.Answer);
     }

@@ -147,8 +147,8 @@ public sealed class DevicesApiTests : IDisposable
         var pluginId = await factory.CreatePluginInstanceAsync("zigbee2mqtt", "Zigbee2MQTT");
         await factory.AddPluginConfigAsync(pluginId, new Dictionary<string, string>
         {
-            ["Host"] = factory.MqttHost,
-            ["Port"] = factory.MqttPort.ToString(),
+            ["Host"] = ReeveApiFactory.MqttHost,
+            ["Port"] = ReeveApiFactory.MqttPort.ToString(),
             ["TopicPrefix"] = "zigbee2mqtt",
             ["ClientId"] = "test-client"
         });

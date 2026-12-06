@@ -498,7 +498,7 @@ internal sealed class ObjectStorageMigrationEngine
         }
     }
 
-    private Task FlushCopiedAsync(Guid migrationId, OwnedContext owner, List<ObjectStorageMigrationObjectEntity> rows, int written, CancellationToken ct) =>
+    private Task<int> FlushCopiedAsync(Guid migrationId, OwnedContext owner, List<ObjectStorageMigrationObjectEntity> rows, int written, CancellationToken ct) =>
         WriteFencedAsync(owner, async db =>
         {
             foreach (var row in rows)

@@ -328,7 +328,7 @@ public sealed class TriggerRearmTests : IAsyncLifetime
     private RunSeen RunNow()
     {
         var automation = _db.Automations.AsNoTracking().Single(a => a.Id == _automationId);
-        var room = System.Text.Json.JsonDocument.Parse(automation.InputParametersJson!).RootElement.GetProperty("Room");
+        var room = System.Text.Json.JsonElement.Parse(automation.InputParametersJson!).GetProperty("Room");
         return new RunSeen(automation.WorkflowId, room.GetString(), automation.IsDebugMode);
     }
 

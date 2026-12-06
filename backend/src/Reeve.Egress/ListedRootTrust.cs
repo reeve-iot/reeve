@@ -49,7 +49,7 @@ public static class ListedRootTrust
 
     public static IReadOnlyList<string>? RefusedStatus(X509Chain chain) => Refused.TryGetValue(chain, out var status) ? status : null;
 
-    private static IReadOnlyList<string> StillStanding(X509Chain platform, X509Chain listed)
+    private static string[] StillStanding(X509Chain platform, X509Chain listed)
     {
         var remaining = TlsRejection.StatusNames(listed.ChainStatus);
         var shared = TlsRejection.StatusNames(platform.ChainStatus).Intersect(remaining).ToArray();

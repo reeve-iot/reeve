@@ -62,7 +62,7 @@ public sealed class TrustedKeysRevalidationJobTests : IDisposable
 
     private static Task UntilAsync(Func<bool> condition, string because) => CountingTime.UntilAsync(condition, because);
 
-    private Task<bool> PassAsync(TrustedKeysRevalidationJob job, TestOwnedContext? owner = null) =>
+    private static Task<bool> PassAsync(TrustedKeysRevalidationJob job, TestOwnedContext? owner = null) =>
         job.RunOnceAsync(owner ?? new TestOwnedContext(TrustedKeysRevalidationJob.Key), CancellationToken.None);
 
     [Fact]

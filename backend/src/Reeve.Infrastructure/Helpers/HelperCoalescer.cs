@@ -32,7 +32,7 @@ public sealed class HelperCoalescer : IAsyncDisposable
 
     public Task EnqueueAsync(Guid helperId, long delta, CancellationToken cancellationToken)
     {
-        if (_disposed) throw new ObjectDisposedException(nameof(HelperCoalescer));
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var slot = _slots.GetOrAdd(helperId, _ => new Slot());
 
         Interlocked.Add(ref slot.PendingDelta, delta);

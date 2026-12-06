@@ -168,10 +168,10 @@ public sealed class PluginOAuthCallbackController(
         return parsed;
     }
 
-    private IActionResult RenderSuccessPage(string flowId, string stepId)
+    private ContentResult RenderSuccessPage(string flowId, string stepId)
         => RenderPage(PluginOAuthCallbackPage.Success(flowId, stepId), StatusCodes.Status200OK);
 
-    private IActionResult RenderErrorPage(string error, string? description, OAuthStateRecord? stateRecord)
+    private ContentResult RenderErrorPage(string error, string? description, OAuthStateRecord? stateRecord)
         => RenderPage(PluginOAuthCallbackPage.Failure(error, description, stateRecord?.FlowId, stateRecord?.StepId),
             StatusCodes.Status400BadRequest);
 

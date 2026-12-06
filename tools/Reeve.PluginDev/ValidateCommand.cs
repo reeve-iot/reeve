@@ -77,7 +77,7 @@ internal static class ValidateCommand
                         PreflightValidationFailure.Codes.MinBackendVersionFail,
                         new[] { $"No build of this plugin runs on backend {hostVersion}; the lowest it requires is {selectionRefusal.RequiredHostVersion}." }),
                     _ => new PreflightValidationFailure(
-                        "invalid_manifest", new[] { "The plugin manifest cannot select a native entry." }),
+                        "invalid_manifest", NativeEntryUnselectableDetails),
                 };
                 log.LogWarning("Pre-flight rejected: {Code} — {Details}", refusal.Code, string.Join("; ", refusal.Details));
                 Console.WriteLine(JsonSerializer.Serialize(refusal));
@@ -192,6 +192,7 @@ internal static class ValidateCommand
 
     internal const string DeclarationMismatch = "declaration_mismatch";
     internal const string DeclarationFailed = "declaration_failed";
+    private static readonly string[] NativeEntryUnselectableDetails = new[] { "The plugin manifest cannot select a native entry." };
 
     private static PreflightValidationFailure? DeclarationJudgement(PluginRepositoryService.ManifestDocument document)
     {

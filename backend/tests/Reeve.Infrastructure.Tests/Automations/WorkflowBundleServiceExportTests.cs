@@ -81,7 +81,7 @@ public sealed class WorkflowBundleServiceExportTests : IDisposable
         using var stream = entry.Open();
         using var reader = new StreamReader(stream);
         var json = reader.ReadToEnd();
-        root = JsonDocument.Parse(json).RootElement.Clone();
+        root = JsonElement.Parse(json);
         return json;
     }
 
@@ -165,7 +165,7 @@ public sealed class WorkflowBundleServiceExportTests : IDisposable
         ReadWorkflowEntry(bundle, out var root);
         root.GetProperty("checkpointPolicyJson").GetString().Should().Be(checkpointPolicy);
 
-        var converted = await _sut.ConvertFormRequestToBundleImportAsync(bundle,
+        var converted = await WorkflowBundleService.ConvertFormRequestToBundleImportAsync(bundle,
             new BundleImportFormRequest(null, null, null, null, null));
         converted.Workflows.Values.Should().ContainSingle()
             .Which.CheckpointPolicyJson.Should().Be(checkpointPolicy);

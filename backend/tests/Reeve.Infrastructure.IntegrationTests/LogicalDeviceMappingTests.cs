@@ -12,7 +12,7 @@ public sealed class LogicalDeviceMappingTests
 {
     private readonly DateTimeOffset _now = new(2026, 4, 26, 20, 0, 0, TimeSpan.Zero);
 
-    private ReeveDbContext CreateContext(string dbName, bool ensureFresh = false)
+    private static ReeveDbContext CreateContext(string dbName, bool ensureFresh = false)
     {
         return TestDbContextFactory.Create(dbName, ensureFresh);
     }

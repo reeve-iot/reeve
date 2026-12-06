@@ -51,7 +51,7 @@ public sealed class WorkflowConcurrencyHttpStatusTests : IDisposable
             },
             edges = new object[]
             {
-                new { id = "c_start_delay", sourceNodeId = "start", targetNodeId = "delay", mappings = new object[] { } }
+                new { id = "c_start_delay", sourceNodeId = "start", targetNodeId = "delay", mappings = Array.Empty<object>() }
             }
         };
         return JsonSerializer.Serialize(definition);

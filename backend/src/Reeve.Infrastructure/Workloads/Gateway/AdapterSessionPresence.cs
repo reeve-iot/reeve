@@ -211,7 +211,7 @@ public sealed class AdapterSessionPresence(
         return ids;
     }
 
-    private static IReadOnlySet<string> SessionIds(DeploymentManifest manifest) =>
+    private static HashSet<string> SessionIds(DeploymentManifest manifest) =>
         manifest.Workloads
             .Where(workload => workload.Health.Mode == ReeveHealthModes.AdapterSession)
             .Select(workload => workload.Id)

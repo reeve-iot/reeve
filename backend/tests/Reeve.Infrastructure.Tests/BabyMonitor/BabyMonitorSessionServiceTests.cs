@@ -154,7 +154,7 @@ public sealed class BabyMonitorSessionServiceTests : IDisposable
     [Fact]
     public async Task A_test_alert_whose_redis_fails_answers_unavailable()
     {
-        _claims.Throw = new RedisServerException("WRONGTYPE Operation against a key holding the wrong kind of value");
+        _claims.Throw = new RedisServerException(RedisErrorKind.Unknown, CommandFlags.None, "WRONGTYPE Operation against a key holding the wrong kind of value");
 
         var act = () => Service().RequestTestAlertAsync(_user, _profile, _session, CancellationToken.None);
 
@@ -180,7 +180,7 @@ public sealed class BabyMonitorSessionServiceTests : IDisposable
     {
         _claims.Script = _ => new ClaimResult.Won(Guid.NewGuid());
         _stream.AppendTestAsync(_profile, _session, _user, Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask, Task.FromException(new RedisTimeoutException("timeout", CommandStatus.Unknown)));
+            .Returns(Task.CompletedTask, Task.FromException(new RedisTimeoutException(CommandFlags.None, "timeout", CommandStatus.Unknown)));
         var service = Service();
 
         await service.RequestTestAlertAsync(_user, _profile, _session, CancellationToken.None);
@@ -194,7 +194,7 @@ public sealed class BabyMonitorSessionServiceTests : IDisposable
     public async Task A_test_alert_whose_append_fails_releases_the_cooldown_so_the_retry_is_queued_not_rate_limited()
     {
         _stream.AppendTestAsync(_profile, _session, _user, Arg.Any<CancellationToken>())
-            .Returns(Task.FromException(new RedisTimeoutException("timeout", CommandStatus.Unknown)), Task.CompletedTask);
+            .Returns(Task.FromException(new RedisTimeoutException(CommandFlags.None, "timeout", CommandStatus.Unknown)), Task.CompletedTask);
         var service = Service();
 
         var first = () => service.RequestTestAlertAsync(_user, _profile, _session, CancellationToken.None);
@@ -209,7 +209,7 @@ public sealed class BabyMonitorSessionServiceTests : IDisposable
     public async Task A_test_alert_whose_append_fails_still_answers_unavailable_when_the_cooldown_cannot_be_released()
     {
         _claims.ReleaseThrow = new CommitOutcomeUnknownException();
-        _stream.AppendTestAsync(_profile, _session, _user, Arg.Any<CancellationToken>()).Returns(Task.FromException(new RedisTimeoutException("timeout", CommandStatus.Unknown)));
+        _stream.AppendTestAsync(_profile, _session, _user, Arg.Any<CancellationToken>()).Returns(Task.FromException(new RedisTimeoutException(CommandFlags.None, "timeout", CommandStatus.Unknown)));
 
         var act = () => Service().RequestTestAlertAsync(_user, _profile, _session, CancellationToken.None);
 
@@ -261,7 +261,7 @@ public sealed class BabyMonitorSessionServiceTests : IDisposable
     {
         var created = Guid.NewGuid();
         _sessions.CreateAsync(_profile, _user, "phone", Arg.Any<CancellationToken>()).Returns(created);
-        _stream.AppendSessionStartedAsync(_profile, created, _user, Arg.Any<CancellationToken>()).Returns(_ => Task.FromException(new RedisTimeoutException("timeout", CommandStatus.Unknown)));
+        _stream.AppendSessionStartedAsync(_profile, created, _user, Arg.Any<CancellationToken>()).Returns(_ => Task.FromException(new RedisTimeoutException(CommandFlags.None, "timeout", CommandStatus.Unknown)));
 
         var response = await Service().StartAsync(_user, _profile, new BabyMonitorStartSessionRequest("phone"), CancellationToken.None);
 

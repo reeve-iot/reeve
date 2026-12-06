@@ -55,11 +55,11 @@ internal sealed class WebAuthnFixture : IDisposable
 
     public ITotpChallengeStore ChallengeStore => totpChallengeStore;
 
-    public string RpId => RpIdValue;
+    public static string RpId => RpIdValue;
 
-    public string Origin => OriginValue;
+    public static string Origin => OriginValue;
 
-    public string Verifier => VerifierValue;
+    public static string Verifier => VerifierValue;
 
     public string LoginChallengeToken { get; }
 

@@ -312,7 +312,7 @@ public sealed class PluginGrant
     private static string Join(IReadOnlyCollection<string> values)
         => string.Join(',', values.Where(v => !string.IsNullOrWhiteSpace(v)).Distinct(StringComparer.Ordinal));
 
-    private static IReadOnlyCollection<string> Split(string csv)
+    private static string[] Split(string csv)
         => string.IsNullOrEmpty(csv) ? Array.Empty<string>()
             : csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 

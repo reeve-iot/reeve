@@ -223,7 +223,7 @@ public sealed class WorkflowReferenceDefinitionReaderTests
         var result = WorkflowReferenceDefinitionReader.Read(workflowId, json);
 
         result.Should().ContainSingle();
-        var reference = result.First();
+        var reference = result[0];
         reference.DeviceId.Should().Be(deviceId);
         reference.Kind.Should().Be(DeviceReferenceKind.Device);
     }
@@ -261,7 +261,7 @@ public sealed class WorkflowReferenceDefinitionReaderTests
         var result = WorkflowReferenceDefinitionReader.Read(workflowId, json);
 
         result.Should().ContainSingle();
-        result.First().DeviceId.Should().Be(deviceId);
+        result[0].DeviceId.Should().Be(deviceId);
     }
 
     private static readonly Guid Outlet = Guid.Parse("22222222-2222-2222-2222-222222222222");
@@ -355,7 +355,7 @@ public sealed class WorkflowReferenceDefinitionReaderTests
     [InlineData("{\"deviceId\":\"not-a-guid\",\"key\":\"outlet.isOn\"}")]
     public void A_literal_target_its_reader_refuses_gives_no_reference(string literalJson)
     {
-        var json = TargetBlock("GetProperty", new() { ["Target"] = Literal(JsonDocument.Parse(literalJson).RootElement) });
+        var json = TargetBlock("GetProperty", new() { ["Target"] = Literal(JsonElement.Parse(literalJson)) });
 
         WorkflowReferenceDefinitionReader.Read(Guid.NewGuid(), json).Should().BeEmpty();
     }

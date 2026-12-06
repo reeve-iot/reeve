@@ -129,7 +129,7 @@ public sealed class DeviceModelJobWorker(
         {
             if (executionCancellation.IsCancellationRequested)
             {
-                if (cancellationToken.IsCancellationRequested) throw new OperationCanceledException(cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
                 logger.LogWarning(ex, "Stopped model job {JobId} after its execution was cancelled.", job.Id);
             }
             else

@@ -96,8 +96,8 @@ public sealed class BabyMonitorProfileServiceLiveSessionsTests
         var store = new FakeSessionStore
         {
             Failure = failure == typeof(RedisTimeoutException)
-                ? new RedisTimeoutException("slow", CommandStatus.Unknown)
-                : new RedisConnectionException(ConnectionFailureType.UnableToConnect, "down"),
+                ? new RedisTimeoutException(CommandFlags.None, "slow", CommandStatus.Unknown)
+                : new RedisConnectionException(ConnectionFailureType.UnableToConnect, CommandFlags.None, "down", null, CommandStatus.Unknown),
         };
 
         var act = () => BabyMonitorProfileService.ReadLiveAsync(store, Profile, CancellationToken.None);

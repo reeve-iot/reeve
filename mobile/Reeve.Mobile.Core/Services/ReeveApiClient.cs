@@ -261,7 +261,7 @@ public sealed class ReeveApiClient(HttpClient httpClient, ISessionManager sessio
         await EnsureSuccessStatusCodeAsync(response, cancellationToken);
     }
 
-    private async Task EnsureSuccessStatusCodeAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    private static async Task EnsureSuccessStatusCodeAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
         if (response.IsSuccessStatusCode)
         {

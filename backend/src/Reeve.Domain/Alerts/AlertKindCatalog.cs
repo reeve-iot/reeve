@@ -53,7 +53,7 @@ public static class AlertKindCatalog
 
     public static IReadOnlyDictionary<string, AlertKindDefinition> All { get; } = Build();
 
-    private static IReadOnlyDictionary<string, AlertKindDefinition> Build()
+    private static Dictionary<string, AlertKindDefinition> Build()
     {
         AlertKindDefinition[] kinds =
         [

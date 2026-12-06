@@ -33,7 +33,7 @@ public sealed class BlueprintDefaultBindingsTests
     public void Null_binding_takes_the_default()
     {
         var merged = BlueprintDefaultBindings.Apply(
-            new Dictionary<string, object?> { ["on"] = null, ["level"] = JsonDocument.Parse("null").RootElement }, Defs);
+            new Dictionary<string, object?> { ["on"] = null, ["level"] = JsonElement.Parse("null") }, Defs);
 
         Json(merged["on"]).Should().Be("true");
         Json(merged["level"]).Should().Be("7");
@@ -101,7 +101,7 @@ public sealed class BlueprintDefaultBindingsTests
 
         var result = BlueprintPlaceholderResolver.Resolve("""{"text":"armed: {{input.on}}"}""", merged, Defs);
 
-        JsonDocument.Parse(result).RootElement.GetProperty("text").GetString().Should().Be("armed: true");
+        JsonElement.Parse(result).GetProperty("text").GetString().Should().Be("armed: true");
     }
 
     [Fact]
@@ -177,7 +177,7 @@ public sealed class BlueprintDefaultBindingsTests
         };
         var input = new BlueprintInputDefinition { Name = "x", Label = "x", Required = true, Selector = selector };
 
-        BlueprintInputSchemaValidator.ValidateBindingValue(input, JsonDocument.Parse(json).RootElement)
+        BlueprintInputSchemaValidator.ValidateBindingValue(input, JsonElement.Parse(json))
             .Should().Be(error);
     }
 }

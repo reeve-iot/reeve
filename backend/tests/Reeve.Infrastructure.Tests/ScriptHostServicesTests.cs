@@ -93,7 +93,7 @@ public sealed class ScriptHostServicesTests
         var deviceId = Guid.NewGuid();
         var props = new Dictionary<string, JsonElement>
         {
-            ["foo"] = JsonDocument.Parse("true").RootElement
+            ["foo"] = JsonElement.Parse("true")
         };
         var expected = MakeCommandResponse(deviceId);
         _deviceService

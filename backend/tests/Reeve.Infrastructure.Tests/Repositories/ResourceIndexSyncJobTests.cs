@@ -236,7 +236,7 @@ public sealed class ResourceIndexSyncJobTests : IDisposable
         return (run, stop);
     }
 
-    private async Task EndAsync(Task run, CancellationTokenSource stop)
+    private static async Task EndAsync(Task run, CancellationTokenSource stop)
     {
         await stop.CancelAsync();
         await run.WaitAsync(TimeSpan.FromSeconds(30));

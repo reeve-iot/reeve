@@ -36,7 +36,7 @@ internal sealed class NetworkAttachmentRig
 
     public IWorkloadOrchestratorSettingsService Settings { get; } = Substitute.For<IWorkloadOrchestratorSettingsService>();
 
-    public IAttachmentPinBuilder Builder()
+    public static IAttachmentPinBuilder Builder()
         => new AttachmentPinBuilder();
 
     public IPinnedNetworkDriftReader DriftReader()

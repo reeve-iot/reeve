@@ -31,7 +31,7 @@ public enum DeviceTileVisualState
     Unassigned,
 }
 
-public sealed record DeviceTileState(
+public sealed partial record DeviceTileState(
     Guid DeviceId,
     string Name,
     DeviceCategory Category,
@@ -381,6 +381,9 @@ public sealed record DeviceTileState(
         return ReadingLabel(cap) + " " + CanonicalValueFormatter.Number(value, cap.Unit);
     }
 
+    [System.Text.RegularExpressions.GeneratedRegex("(?<=[a-z0-9])(?=[A-Z])")]
+    private static partial System.Text.RegularExpressions.Regex WordBoundary { get; }
+
     private static string ReadingLabel(CapabilityAvailability cap)
     {
         if (IsBattery(cap))
@@ -394,7 +397,7 @@ public sealed record DeviceTileState(
         }
 
         var leaf = cap.Key[(cap.Key.LastIndexOf('.') + 1)..];
-        var words = System.Text.RegularExpressions.Regex.Replace(leaf, "(?<=[a-z0-9])(?=[A-Z])", " ").ToLowerInvariant();
+        var words = WordBoundary.Replace(leaf, " ").ToLowerInvariant();
         return char.ToUpperInvariant(words[0]) + words[1..];
     }
 

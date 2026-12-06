@@ -523,7 +523,7 @@ internal sealed class CrossReplicaObservationHarness(RedisContainerFixture redis
                 {
                     var n = ++_data;
                     _frames.Add(new SessionEnvelope(Frame(n), SessionFrameType.Data,
-                        JsonDocument.Parse(Payload(n)).RootElement, Kind));
+                        JsonElement.Parse(Payload(n)), Kind));
                 }
             }
 
@@ -537,7 +537,7 @@ internal sealed class CrossReplicaObservationHarness(RedisContainerFixture redis
             {
                 id = $"r{++_commands}";
                 _frames.Add(new SessionEnvelope(id, SessionFrameType.CommandResponse,
-                    JsonDocument.Parse("{\"ok\":true}").RootElement, null));
+                    JsonElement.Parse("{\"ok\":true}"), null));
             }
 
             Changed();

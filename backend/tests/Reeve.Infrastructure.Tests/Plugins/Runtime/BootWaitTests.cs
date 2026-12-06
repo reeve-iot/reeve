@@ -230,7 +230,7 @@ public sealed class BootWaitTests : IDisposable
             installGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight());
     }
 
-    private PluginInstallEvent InstallEvent() =>
+    private static PluginInstallEvent InstallEvent() =>
         new(Guid.NewGuid().ToString("D"), TypeId, Version, "Native", "peer");
 
     private InstalledPluginTypeResolver Resolver(IPluginInstallApplier applier, IPluginInstallationRecords records)

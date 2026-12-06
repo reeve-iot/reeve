@@ -66,7 +66,7 @@ public sealed class WaitBlockCancellationTests : IDisposable
             },
             edges = new object[]
             {
-                new { id = "c0", sourceNodeId = "in1", targetNodeId = "wait1", mappings = new object[] { } }
+                new { id = "c0", sourceNodeId = "in1", targetNodeId = "wait1", mappings = Array.Empty<object>() }
             }
         });
 
@@ -138,7 +138,7 @@ public sealed class WaitBlockCancellationTests : IDisposable
             },
             edges = new object[]
             {
-                new { id = "c0", sourceNodeId = "in1", targetNodeId = "wait1", mappings = new object[] { } }
+                new { id = "c0", sourceNodeId = "in1", targetNodeId = "wait1", mappings = Array.Empty<object>() }
             }
         });
 

@@ -82,7 +82,7 @@ public sealed class CameraPlateRecognizedTriggerPlugin(
             FireDedupKey.ForEventFire(snapshot), BuildEnvelope(snapshot, matched), cancellationToken);
     }
 
-    private static IReadOnlyDictionary<string, object?> BuildEnvelope(DeviceEventSnapshot snapshot, bool matched)
+    private static Dictionary<string, object?> BuildEnvelope(DeviceEventSnapshot snapshot, bool matched)
         => new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             ["deviceId"] = snapshot.LogicalDeviceId.ToString(),

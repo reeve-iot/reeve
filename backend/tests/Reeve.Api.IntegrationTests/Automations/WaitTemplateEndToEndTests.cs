@@ -88,7 +88,7 @@ public sealed class WaitTemplateEndToEndTests : IDisposable
             },
             edges = new object[]
             {
-                new { id = "c0", sourceNodeId = "in1", targetNodeId = "wait1", mappings = new object[] { } },
+                new { id = "c0", sourceNodeId = "in1", targetNodeId = "wait1", mappings = Array.Empty<object>() },
                 new { id = "c1", sourceNodeId = "wait1", targetNodeId = "log1",
                     mappings = new[] { new { sourceOutput = "Outcome", targetInput = "outcome" } } }
             }

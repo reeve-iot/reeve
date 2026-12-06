@@ -31,7 +31,7 @@ public sealed class PluginRuntimeRecords
     private readonly SafeModeCause _safeMode;
     private readonly TaskCompletionSource _bootFinished = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private volatile IReadOnlySet<string> _targetable = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    private volatile HashSet<string> _targetable = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     private volatile bool _targetableKnown;
     private volatile bool _stopping;
     private int _bootWaiters;

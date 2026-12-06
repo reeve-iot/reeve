@@ -96,7 +96,7 @@ public sealed class BabyMonitorSoundIngestTests
     {
         SetupTargets((_firstProfile, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "crying" }));
         var snapshot = SoundEvent();
-        using var rig = new WindowClaimRig(new FakeRedisClaims { Throw = new RedisConnectionException(ConnectionFailureType.UnableToConnect, "Redis unavailable") });
+        using var rig = new WindowClaimRig(new FakeRedisClaims { Throw = new RedisConnectionException(ConnectionFailureType.UnableToConnect, CommandFlags.None, "Redis unavailable", null, CommandStatus.Unknown) });
         var ingest = new BabyMonitorSoundIngest(_index, new ClusterBabyMonitorSoundClaim(rig.Claim), _stream,
             NullLogger<BabyMonitorSoundIngest>.Instance);
 

@@ -207,10 +207,10 @@ public sealed class WidgetsController(
 </html>";
 
         var inlineHashes = string.Concat(scriptHashes.Select(h => $" 'sha256-{h}'"));
-        Response.Headers["Content-Security-Policy"] =
+        Response.Headers.ContentSecurityPolicy =
             $"sandbox allow-scripts; default-src 'none'; script-src 'self'{inlineHashes}; style-src 'unsafe-inline'; connect-src 'self'";
 
-        Response.Headers["X-Frame-Options"] = "SAMEORIGIN";
+        Response.Headers.XFrameOptions = "SAMEORIGIN";
 
         return Content(html, "text/html");
     }

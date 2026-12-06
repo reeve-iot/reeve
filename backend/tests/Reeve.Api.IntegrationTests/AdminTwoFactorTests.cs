@@ -177,7 +177,7 @@ public sealed class AdminTwoFactorTests
         metaB.Should().HaveCount(1, "admin B's clear produced exactly one audit row");
 
         var hadEnrollmentFlags = new[] { metaA[0], metaB[0] }
-            .Select(json => JsonDocument.Parse(json!).RootElement.GetProperty("hadEnrollment").GetBoolean())
+            .Select(json => JsonElement.Parse(json!).GetProperty("hadEnrollment").GetBoolean())
             .ToList();
         hadEnrollmentFlags.Should().BeEquivalentTo(new[] { true, false },
             "first admin to land observed the enrollment; the second saw it already gone");

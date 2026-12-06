@@ -7,7 +7,7 @@ public static class PrivilegedWideningJudge
 {
     private const string CapabilityPrefix = "capability.";
 
-    private static readonly IReadOnlySet<string> WideningCodes = new HashSet<string>(StringComparer.Ordinal)
+    private static readonly HashSet<string> WideningCodes = new HashSet<string>(StringComparer.Ordinal)
     {
         ConsentPrivilegeCatalog.Codes.Privileged,
         ConsentPrivilegeCatalog.Codes.HostNetwork,

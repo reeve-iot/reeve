@@ -568,7 +568,7 @@ public sealed class WorkflowInputTracerTests
     [InlineData("\"11111111-1111-1111-1111-111111111111:light.isOn\"")]
     public void A_literal_the_targets_reader_refuses_is_no_property_argument(string literalJson)
     {
-        var json = CallWith(new Dictionary<string, object> { ["Light"] = Literal(JsonDocument.Parse(literalJson).RootElement) });
+        var json = CallWith(new Dictionary<string, object> { ["Light"] = Literal(JsonElement.Parse(literalJson)) });
 
         WorkflowInputTracer.Trace(json).Calls.Should().ContainSingle().Which.PropertyArguments.Should().BeEmpty();
     }

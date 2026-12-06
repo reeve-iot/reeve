@@ -100,7 +100,7 @@ public sealed class ClusterCooldownGateTests : IDisposable
 
     public static TheoryData<string, Exception> BackendFailures() => new()
     {
-        { "rejected", new RedisServerException("WRONGTYPE Operation against a key holding the wrong kind of value") },
+        { "rejected", new RedisServerException(RedisErrorKind.Unknown, CommandFlags.None, "WRONGTYPE Operation against a key holding the wrong kind of value") },
         { "malformed reply", new InvalidCastException("the reply was not a boolean") },
         { "unexpected", new InvalidOperationException("something nobody predicted") },
     };
@@ -152,11 +152,11 @@ public sealed class ClusterCooldownGateTests : IDisposable
     {
         var key = Key(TriggerA);
 
-        _claims.Throw = new RedisServerException("WRONGTYPE");
+        _claims.Throw = new RedisServerException(RedisErrorKind.Unknown, CommandFlags.None, "WRONGTYPE");
         await _gate.TryClaimAsync(key, Window, CancellationToken.None);
         _claims.Throw = null;
         await _gate.TryClaimAsync(key, Window, CancellationToken.None);
-        _claims.Throw = new RedisServerException("WRONGTYPE");
+        _claims.Throw = new RedisServerException(RedisErrorKind.Unknown, CommandFlags.None, "WRONGTYPE");
         await _gate.TryClaimAsync(key, Window, CancellationToken.None);
 
         _rig.Logger.Warnings.Should().HaveCount(2,

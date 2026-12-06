@@ -73,7 +73,7 @@ public class OnboardingContractTests
             .GetProperty(nameof(IDeviceOnboardingProvider.OnboardingKind));
 
         kind.Should().NotBeNull();
-        kind!.PropertyType.Should().Be(typeof(string));
+        kind!.PropertyType.Should().Be<string>();
         kind.PropertyType.IsEnum.Should().BeFalse("the kind is never a numeric-ordinal enum");
     }
 
@@ -112,7 +112,7 @@ public class OnboardingContractTests
             .GetMethod(nameof(IDeviceOnboardingProvider.CompleteOnboardingAsync));
 
         method.Should().NotBeNull();
-        method!.ReturnType.Should().Be(typeof(Task<CommissionResult>));
+        method!.ReturnType.Should().Be<Task<CommissionResult>>();
 
         typeof(CommissionResult).GetProperty("NodeId").Should().NotBeNull(
             "the result carries the commissioned Matter nodeId");

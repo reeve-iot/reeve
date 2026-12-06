@@ -67,7 +67,7 @@ public sealed class PluginRepositoryServiceCustomRepositoriesTests : IDisposable
 
     private Task<bool> RepositoryExistsAsync(Guid id) => db.PluginRepositories.AsNoTracking().AnyAsync(r => r.Id == id);
 
-    private async Task AssertSwitchedOffAsync(Func<Task> act)
+    private static async Task AssertSwitchedOffAsync(Func<Task> act)
     {
         (await act.Should().ThrowAsync<CapabilitySwitchedOffException>())
             .Which.Capability.Should().Be(CapabilitySwitches.CustomRepositories.Capability);

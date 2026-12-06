@@ -4,7 +4,7 @@ namespace Reeve.Infrastructure.ObjectStorage.Migration;
 
 internal sealed class DefaultObjectStorageBackendCapProvider : IObjectStorageBackendCapProvider
 {
-    private readonly IReadOnlySet<string> _registeredBackends;
+    private readonly HashSet<string> _registeredBackends;
 
     public DefaultObjectStorageBackendCapProvider(IEnumerable<string> registeredBackends)
     {

@@ -90,7 +90,7 @@ public sealed class GeofenceService(ReeveDbContext dbContext) : IGeofenceService
         await dbContext.SaveChangesAsync(cancellationToken);
     }
 
-    private Task DropDirectionLatchAsync(Guid geofenceId, CancellationToken cancellationToken) =>
+    private Task<int> DropDirectionLatchAsync(Guid geofenceId, CancellationToken cancellationToken) =>
         dbContext.UserGeofenceSignals
             .Where(row => row.GeofenceId == geofenceId)
             .ExecuteDeleteAsync(cancellationToken);

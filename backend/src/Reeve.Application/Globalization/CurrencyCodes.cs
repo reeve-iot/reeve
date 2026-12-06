@@ -4,7 +4,7 @@ namespace Reeve.Application.Globalization;
 
 public static class CurrencyCodes
 {
-    private static readonly IReadOnlySet<string> Known = BuildKnownCurrencies();
+    private static readonly HashSet<string> Known = BuildKnownCurrencies();
 
     public static bool IsValid(string? code)
     {
@@ -24,7 +24,7 @@ public static class CurrencyCodes
         return Known.Count == 0 || Known.Contains(code);
     }
 
-    private static IReadOnlySet<string> BuildKnownCurrencies()
+    private static HashSet<string> BuildKnownCurrencies()
     {
         var set = new HashSet<string>(StringComparer.Ordinal);
         try

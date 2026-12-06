@@ -104,7 +104,7 @@ public sealed class AuthorizationServiceTests
         access.OverrideMode.Should().BeNull();
     }
 
-    private async Task<User> AddUserWithRoleAsync(ReeveDbContext dbContext, string name, Guid roleId, bool isBuiltInAdministrator = false)
+    private static async Task<User> AddUserWithRoleAsync(ReeveDbContext dbContext, string name, Guid roleId, bool isBuiltInAdministrator = false)
     {
         var user = new User(Guid.NewGuid(), name, name, $"{name}@example.com", UserStatus.Active, isBuiltInAdministrator);
         dbContext.Users.Add(user);

@@ -52,7 +52,7 @@ public sealed class PluginGrantTests
     {
         var act = () => new PluginGrant(Guid.NewGuid(), pluginTypeId!,
             Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>(), T0);
-        act.Should().Throw<ArgumentException>().WithParameterName("pluginTypeId");
+        act.Should().Throw<ArgumentException>().WithParameterName(nameof(pluginTypeId));
     }
 
     [Fact]

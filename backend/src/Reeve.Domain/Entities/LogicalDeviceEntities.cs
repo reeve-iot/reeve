@@ -208,7 +208,7 @@ public sealed class LogicalDevice
         UpdatedAtUtc = createdAtUtc;
         FailoverPolicy = FailoverPolicy.PreferPrimary;
 
-        if (primarySource == null) throw new ArgumentNullException(nameof(primarySource));
+        ArgumentNullException.ThrowIfNull(primarySource);
         EnsureTypeCompatible(primarySource.DeviceType, deviceType);
 
         primarySource.SetPriority(0);
@@ -399,7 +399,7 @@ public sealed class LogicalDevice
     public void SetFailoverPolicy(FailoverPolicy policy, DateTimeOffset updatedAtUtc)
     {
         EnsureForwardInTime(updatedAtUtc);
-        if (!Enum.IsDefined(typeof(FailoverPolicy), policy)) throw new ArgumentException("Invalid failover policy.", nameof(policy));
+        if (!Enum.IsDefined(policy)) throw new ArgumentException("Invalid failover policy.", nameof(policy));
         FailoverPolicy = policy;
         UpdatedAtUtc = updatedAtUtc;
     }
@@ -408,7 +408,7 @@ public sealed class LogicalDevice
     {
         EnsureForwardInTime(updatedAtUtc);
         if (IsRetired) throw new InvalidLogicalDeviceOperationDomainException("A retired device cannot accept sources.");
-        if (source == null) throw new ArgumentNullException(nameof(source));
+        ArgumentNullException.ThrowIfNull(source);
         EnsureTypeCompatible(source.DeviceType, DeviceType);
         if (sources.Any(s => s.PluginInstanceId == source.PluginInstanceId && s.ExternalId == source.ExternalId))
             throw new SourceAlreadyExistsDomainException("Source already exists in this logical device.");

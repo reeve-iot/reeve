@@ -425,7 +425,7 @@ public sealed partial class PluginInstanceManager
         LaneRequestKind.Reload => ReloadPluginInstanceCoreAsync(id, lane, operation),
         LaneRequestKind.ReloadForGrant => ReloadForGrantBodyAsync(id, lane, operation),
         LaneRequestKind.Forget => ForgetBodyAsync(id, operation),
-        _ => throw new ArgumentOutOfRangeException(nameof(operation.Kind)),
+        _ => throw new ArgumentOutOfRangeException(nameof(operation)),
     };
 
     private async Task<CallExit> StopDetachedAsync(Guid id, LaneOperation operation)

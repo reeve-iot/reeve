@@ -61,7 +61,7 @@ public sealed class PluginPermissionsService(
     {
         deploymentCapabilities.Ensure(CapabilitySwitches.PluginInstall, caller, "Changing the permissions granted to a plugin type is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
-        if (request is null) throw new ArgumentNullException(nameof(request));
+        ArgumentNullException.ThrowIfNull(request);
 
         var (repositoryId, requested) = await ResolveIdentityAsync(pluginTypeId, cancellationToken);
 

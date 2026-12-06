@@ -23,7 +23,7 @@ internal sealed class UtilityMeterService(
 {
     private readonly ReeveDbContext readDbContext = readDbContext ?? dbContext;
 
-    private static readonly IReadOnlySet<string> KnownBooleanKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    private static readonly HashSet<string> KnownBooleanKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
         "state", "contact", "occupancy", "presence", "water_leak", "smoke", "gas", "carbon_monoxide",
         "lock_state", "battery_low", "tamper", "vibration", "alarm", "moving"
@@ -165,7 +165,7 @@ internal sealed class UtilityMeterService(
         {
             if (id == meterId)
             {
-                throw new ArgumentException("A meter cannot be its own parent or sit behind one of its own sub-meters.", "ParentMeterId");
+                throw new ArgumentException("A meter cannot be its own parent or sit behind one of its own sub-meters.");
             }
 
             ancestor = parents.GetValueOrDefault(id);

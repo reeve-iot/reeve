@@ -14,7 +14,7 @@ public sealed class DiscoveryCandidateEnvelopeValidator
     private const int MaxIdentifierLength = 256;
     private const int MaxMetadataSizeBytes = 4096;
 
-    public (bool IsValid, string? RejectionReason) Validate(DiscoveryCandidateEnvelope envelope)
+    public static (bool IsValid, string? RejectionReason) Validate(DiscoveryCandidateEnvelope envelope)
     {
         if (!KnownTypes.Contains(envelope.Type))
         {

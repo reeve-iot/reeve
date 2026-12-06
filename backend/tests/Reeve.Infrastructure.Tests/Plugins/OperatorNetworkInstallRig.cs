@@ -117,7 +117,7 @@ internal sealed class OperatorNetworkInstallRig : IDisposable
             NullLogger<PluginRepositoryService>.Instance,
             Evaluator,
             Enumeration,
-            Network.Builder(),
+            NetworkAttachmentRig.Builder(),
             Substitute.For<Reeve.Application.Versioning.ICompatibilityEnforcer>(),
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),

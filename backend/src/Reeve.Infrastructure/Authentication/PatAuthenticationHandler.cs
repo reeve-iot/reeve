@@ -92,7 +92,7 @@ public sealed class PatAuthenticationHandler(
         return remote;
     }
 
-    private bool IsIpAllowed(string allowlistJson, IPAddress candidate, out bool matched)
+    private static bool IsIpAllowed(string allowlistJson, IPAddress candidate, out bool matched)
     {
         matched = false;
         List<string>? entries;

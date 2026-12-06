@@ -100,7 +100,7 @@ public sealed class ExplicitAppendSettingsTests(ClusterCaptureWorld world) : ICl
         {
             Providers = new Dictionary<WorkloadProviderId, System.Text.Json.JsonElement>
             {
-                [WorkloadProviderId.Parse("put-append-probe")] = System.Text.Json.JsonDocument.Parse($$"""{"marker":"{{Marker}}"}""").RootElement,
+                [WorkloadProviderId.Parse("put-append-probe")] = System.Text.Json.JsonElement.Parse($$"""{"marker":"{{Marker}}"}"""),
             },
         };
 
@@ -116,7 +116,7 @@ public sealed class ExplicitAppendSettingsTests(ClusterCaptureWorld world) : ICl
         var entries = await world.CapturedByServicesAsync(sp => sp.GetRequiredService<IWorkloadOrchestratorSettingsWriter>()
             .SaveProviderEntryAsync(
                 Reeve.Workloads.Providers.Docker.DockerProvider.Id,
-                System.Text.Json.JsonDocument.Parse("""{"gatewayUrl":"http://docker.example:8080"}""").RootElement));
+                System.Text.Json.JsonElement.Parse("""{"gatewayUrl":"http://docker.example:8080"}""")));
 
         entries.Should().Equal([("workload_settings", (string?)null)]);
     }

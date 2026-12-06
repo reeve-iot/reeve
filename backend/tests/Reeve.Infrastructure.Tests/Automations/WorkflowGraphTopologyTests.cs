@@ -135,7 +135,7 @@ public sealed class WorkflowGraphTopologyTests
         {
             SourceNodeId = from,
             TargetNodeId = to,
-            Mappings = JsonDocument.Parse(raw).RootElement.Clone(),
+            Mappings = JsonElement.Parse(raw),
         };
     }
 
@@ -168,7 +168,7 @@ public sealed class WorkflowGraphTopologyTests
     public void ReadMappings_a_non_literal_mapping_is_not_treated_as_literal()
     {
         var raw = "{\"DeviceId\":{\"type\":\"direct\",\"sourceOutputName\":\"deviceOut\"}}";
-        var element = JsonDocument.Parse(raw).RootElement.Clone();
+        var element = JsonElement.Parse(raw);
 
         var mapping = WorkflowGraphHelpers.ReadMappings(element).Single();
 

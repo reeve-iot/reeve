@@ -1861,7 +1861,7 @@ public sealed class WorkloadsControllerTests
             .Value.Should().BeOfType<WorkloadInstanceListResponse>().Subject.Instances.Should().ContainSingle().Subject;
         summary.StateReason.Should().Be("RunningVersionBehind");
     }
-    private async Task<IActionResult> RunRefusableCommandAsync(WorkloadsController controller, string command, Guid id)
+    private static async Task<IActionResult> RunRefusableCommandAsync(WorkloadsController controller, string command, Guid id)
         => command switch
         {
             "volume-size" => await controller.ResizeVolume(id, "state", new SetWorkloadVolumeSizeRequest { Size = "2Gi" }, CancellationToken.None),

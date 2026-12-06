@@ -18,6 +18,13 @@ public sealed class ReeveWriteThirdPartyNotices : Microsoft.Build.Utilities.Task
 
     private static readonly Regex LicenceFileName = new(@"^(licen[cs]e|copying)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    private static readonly char[] ListSeparators = new[] { ';' };
+    private static readonly char[] SpdxExpressionSeparators = new[] { ' ', '(', ')' };
+
+    private static readonly Regex TrailingLineWhitespace = new(@"[ \t\u00A0]+\n");
+
+    private static readonly Regex Whitespace = new(@"\s+");
+
     private static readonly HashSet<string> SpdxOperators = new(StringComparer.OrdinalIgnoreCase) { "AND", "OR", "WITH" };
 
     private const string Windows1252High = "\u20AC\u0081\u201A\u0192\u201E\u2026\u2020\u2021\u02C6\u2030\u0160\u2039\u0152\u008D\u017D\u008F\u0090\u2018\u2019\u201C\u201D\u2022\u2013\u2014\u02DC\u2122\u0161\u203A\u0153\u009D\u017E\u0178";
@@ -256,7 +263,7 @@ public sealed class ReeveWriteThirdPartyNotices : Microsoft.Build.Utilities.Task
 
     private bool AddSpdxTexts(Dictionary<string, LicenceText> texts, string expression, string label, string subject, string copyright)
     {
-        var tokens = expression.Split(new[] { ' ', '(', ')' }, StringSplitOptions.RemoveEmptyEntries);
+        var tokens = expression.Split(SpdxExpressionSeparators, StringSplitOptions.RemoveEmptyEntries);
         var ids = tokens
             .Where((token, index) => !SpdxOperators.Contains(token) && (index == 0 || !string.Equals(tokens[index - 1], "WITH", StringComparison.OrdinalIgnoreCase)))
             .ToList();
@@ -297,7 +304,7 @@ public sealed class ReeveWriteThirdPartyNotices : Microsoft.Build.Utilities.Task
     }
 
     private static List<string> FileList(string value) =>
-        value.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries).Select(f => f.Trim()).Where(f => f.Length > 0).ToList();
+        value.Split(ListSeparators, StringSplitOptions.RemoveEmptyEntries).Select(f => f.Trim()).Where(f => f.Length > 0).ToList();
 
     private static string ReadNotice(string path)
     {
@@ -340,7 +347,7 @@ public sealed class ReeveWriteThirdPartyNotices : Microsoft.Build.Utilities.Task
             }
         }
 
-        return Regex.Replace(text.ToString(), @"[ \t\u00A0]+\n", "\n").Trim();
+        return TrailingLineWhitespace.Replace(text.ToString(), "\n").Trim();
     }
 
     private static int ReadControl(string rtf, int i, StringBuilder text, ref bool skipping, ref int fallbackLength)
@@ -593,7 +600,7 @@ public sealed class ReeveWriteThirdPartyNotices : Microsoft.Build.Utilities.Task
         values.Select(v => v.Trim()).FirstOrDefault(v => v.Length > 0) ?? "";
 
     private static string Cell(string value) =>
-        value.Length == 0 ? "—" : Regex.Replace(value, @"\s+", " ").Replace("|", "\\|");
+        value.Length == 0 ? "—" : Whitespace.Replace(value, " ").Replace("|", "\\|");
 
     private sealed class Package
     {

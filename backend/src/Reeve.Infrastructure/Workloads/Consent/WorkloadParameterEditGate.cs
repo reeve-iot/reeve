@@ -475,7 +475,7 @@ public sealed class WorkloadParameterEditGate(
             !check.Passed
             && check.Severity == PreflightSeverity.Error);
 
-    private static IReadOnlyDictionary<string, string>? NodeEligibilitySelector(
+    private static Dictionary<string, string>? NodeEligibilitySelector(
         WorkloadManifest manifest, IReadOnlyDictionary<string, string?> resolved)
     {
         var present = new Dictionary<string, string>(StringComparer.Ordinal);

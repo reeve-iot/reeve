@@ -669,7 +669,7 @@ public sealed class TariffEvaluationServiceTests
         _consumptionService.GetSamplesAsync(b, from, to, Arg.Any<CancellationToken>())
             .Returns(new List<SamplePoint> { new(from, 0), new(to, 6) });
         _consumptionService.Calculate(Arg.Any<IReadOnlyList<SamplePoint>>(), Arg.Any<MeasurementKind>(), Arg.Any<string>())
-            .Returns(ci => new UsageResult(0, ((IReadOnlyList<SamplePoint>)ci[0]).Last().NumericValue, "kWh",
+            .Returns(ci => new UsageResult(0, ((IReadOnlyList<SamplePoint>)ci[0])[^1].NumericValue, "kWh",
                                            [UsageQualityFlag.Ok]));
         _formulaEngine.Evaluate("usage * rate", Arg.Any<IReadOnlyDictionary<string, double>>())
             .Returns(ci => ((IReadOnlyDictionary<string, double>)ci[1])["usage"] *
@@ -808,7 +808,7 @@ public sealed class TariffEvaluationServiceTests
                 .Returns(new List<SamplePoint> { new(from, 0), new(to, usage) });
         }
         _consumptionService.Calculate(Arg.Any<IReadOnlyList<SamplePoint>>(), Arg.Any<MeasurementKind>(), Arg.Any<string>())
-            .Returns(ci => new UsageResult(0, ((IReadOnlyList<SamplePoint>)ci[0]).Last().NumericValue, "kWh",
+            .Returns(ci => new UsageResult(0, ((IReadOnlyList<SamplePoint>)ci[0])[^1].NumericValue, "kWh",
                                            [UsageQualityFlag.Ok]));
         return (from, to);
     }

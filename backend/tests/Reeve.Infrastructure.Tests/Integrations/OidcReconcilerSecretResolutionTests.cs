@@ -14,7 +14,7 @@ public sealed class OidcReconcilerSecretResolutionTests
 
     private OidcSettingsResolver Resolver(IDataProtectionProvider? provider = null) => new(provider ?? protection, log, secrets);
 
-    private string SealedBy(IDataProtectionProvider provider, string secret) =>
+    private static string SealedBy(IDataProtectionProvider provider, string secret) =>
         "enc:" + provider.CreateProtector("Reeve.Integrations.Settings").Protect(secret);
 
     private static IntegrationSettingsStore.StoredOidcSettings Settings(Guid id, string? secret) =>
@@ -24,7 +24,7 @@ public sealed class OidcReconcilerSecretResolutionTests
                 "https://idp.example/token", "client", secret, "openid", "/callback", false, false, null),
         ]);
 
-    private string? SecretOf(OidcSettingsResolver resolver, Guid id, string? stored) =>
+    private static string? SecretOf(OidcSettingsResolver resolver, Guid id, string? stored) =>
         resolver.Resolve(Settings(id, stored)).Providers.Single().ClientSecret;
 
     [Fact]

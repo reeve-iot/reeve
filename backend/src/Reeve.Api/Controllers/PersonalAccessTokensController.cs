@@ -220,7 +220,7 @@ public sealed class PersonalAccessTokensController(
         return new PatScope(perms, devices);
     }
 
-    private ValidationProblemDetails CreateValidationProblem(IReadOnlyList<PatScopeValidationError> errors)
+    private static ValidationProblemDetails CreateValidationProblem(IReadOnlyList<PatScopeValidationError> errors)
     {
         var modelState = new Dictionary<string, string[]>(StringComparer.Ordinal);
         foreach (var group in errors.GroupBy(e => e.Property, StringComparer.Ordinal))

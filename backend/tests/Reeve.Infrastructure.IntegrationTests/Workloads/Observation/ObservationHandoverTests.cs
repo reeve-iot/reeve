@@ -520,7 +520,7 @@ public sealed class ObservationHandoverTests : ObservationStoreTestBase, IAsyncL
         new(_ => Task.FromResult(1L), Options.Create(options), TimeProvider.System, ObservationTestTelemetry.Metrics(), NullLogger<ObservationShareProvider>.Instance);
 
     private static SessionEnvelope Frame(string messageId, int payloadChars = 4) =>
-        new(messageId, SessionFrameType.Data, JsonDocument.Parse($"\"{new string('x', payloadChars)}\"").RootElement,
+        new(messageId, SessionFrameType.Data, JsonElement.Parse($"\"{new string('x', payloadChars)}\""),
             SessionDataKinds.State);
 
     private Task Record(string what)

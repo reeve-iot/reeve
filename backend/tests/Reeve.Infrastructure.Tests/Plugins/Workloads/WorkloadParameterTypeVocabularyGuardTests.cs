@@ -11,13 +11,13 @@ using Reeve.Workloads.Manifest;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Workloads;
 
-public sealed class WorkloadParameterTypeVocabularyGuardTests
+public sealed partial class WorkloadParameterTypeVocabularyGuardTests
 {
     private static readonly string SchemaPath =
         Path.Combine(AppContext.BaseDirectory, "Plugins", "Workloads", "deployment.schema.json");
 
-    private static readonly Regex WireGrammar =
-        new("^[a-z][A-Za-z]*$", RegexOptions.CultureInvariant);
+    [GeneratedRegex("^[a-z][A-Za-z]*$", RegexOptions.CultureInvariant)]
+    private static partial Regex WireGrammar { get; }
 
     public static IEnumerable<object[]> AllParameterTypes =>
         Enum.GetValues<WorkloadParameterType>().Select(t => new object[] { t });

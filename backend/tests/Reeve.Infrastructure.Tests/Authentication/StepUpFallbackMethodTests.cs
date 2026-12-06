@@ -32,7 +32,7 @@ public sealed class StepUpFallbackMethodTests
     public async Task An_account_with_no_second_factor_is_offered_its_password()
     {
         await using var f = await StepUpFallbackFixture.WithPasswordAndNoSecondFactorAsync();
-        var challenge = await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, f.Verifier);
+        var challenge = await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, StepUpFallbackFixture.Verifier);
         challenge.AvailableMethods.Should().Contain("password");
     }
 
@@ -40,7 +40,7 @@ public sealed class StepUpFallbackMethodTests
     public async Task An_account_with_no_second_factor_and_no_password_is_offered_its_provider()
     {
         await using var f = await StepUpFallbackFixture.WithLiveProviderLinkAndNoSecondFactorAsync();
-        var challenge = await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, f.Verifier);
+        var challenge = await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, StepUpFallbackFixture.Verifier);
         challenge.AvailableMethods.Should().Contain("provider");
     }
 
@@ -48,7 +48,7 @@ public sealed class StepUpFallbackMethodTests
     public async Task A_dead_provider_link_is_not_offered()
     {
         await using var f = await StepUpFallbackFixture.WithDeadProviderLinkAndNoSecondFactorAsync();
-        (await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, f.Verifier))
+        (await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, StepUpFallbackFixture.Verifier))
             .AvailableMethods.Should().BeEmpty();
     }
 
@@ -57,7 +57,7 @@ public sealed class StepUpFallbackMethodTests
     {
         await using var f = await StepUpFallbackFixture.WithLiveProviderLinkAndNoSecondFactorAsync(
             authorizationEndpoint: "https://idp.example/authorize?prompt=none");
-        (await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, f.Verifier))
+        (await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, StepUpFallbackFixture.Verifier))
             .AvailableMethods.Should().Contain("provider");
     }
 
@@ -65,7 +65,7 @@ public sealed class StepUpFallbackMethodTests
     public async Task An_account_that_HAS_a_second_factor_is_never_offered_its_password()
     {
         await using var f = await StepUpFallbackFixture.WithPasswordAndConfirmedTotpAsync();
-        (await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, f.Verifier))
+        (await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, StepUpFallbackFixture.Verifier))
             .AvailableMethods.Should().BeEquivalentTo(["totp"]);
     }
 
@@ -73,10 +73,10 @@ public sealed class StepUpFallbackMethodTests
     public async Task An_account_that_OWNS_a_passkey_this_host_cannot_verify_still_HAS_a_second_factor()
     {
         await using var f = await StepUpFallbackFixture.WithPasswordAndUnverifiablePasskeyAsync("hunter2-long-enough");
-        var challenge = await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, f.Verifier);
+        var challenge = await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, StepUpFallbackFixture.Verifier);
 
         challenge.AvailableMethods.Should().BeEmpty();
-        (await f.Sut.VerifyPasswordAsync(f.UserId, challenge.ChallengeToken, f.Verifier, "hunter2-long-enough"))
+        (await f.Sut.VerifyPasswordAsync(f.UserId, challenge.ChallengeToken, StepUpFallbackFixture.Verifier, "hunter2-long-enough"))
             .Should().BeNull();
     }
 
@@ -84,12 +84,12 @@ public sealed class StepUpFallbackMethodTests
     public async Task An_account_with_unused_backup_codes_and_no_confirmed_factor_is_still_offered_its_password()
     {
         await using var f = await StepUpFallbackFixture.WithPasswordAndAbandonedTotpEnrollmentAsync("hunter2-long-enough");
-        var challenge = await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, f.Verifier);
+        var challenge = await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, StepUpFallbackFixture.Verifier);
 
         challenge.AvailableMethods.Should().BeEquivalentTo(["backup_code", "password"]);
 
         var token = await f.Sut.VerifyPasswordAsync(
-            f.UserId, challenge.ChallengeToken, f.Verifier, "hunter2-long-enough");
+            f.UserId, challenge.ChallengeToken, StepUpFallbackFixture.Verifier, "hunter2-long-enough");
         token.Should().NotBeNull();
         f.Sut.TryPeek(token!, f.UserId, StepUpPurpose.AddFactor).Should().BeTrue();
     }
@@ -98,9 +98,9 @@ public sealed class StepUpFallbackMethodTests
     public async Task A_password_answer_is_refused_when_a_second_factor_exists_even_if_the_client_sends_one()
     {
         await using var f = await StepUpFallbackFixture.WithPasswordAndConfirmedTotpAsync("hunter2-long-enough");
-        var challenge = await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, f.Verifier);
+        var challenge = await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, StepUpFallbackFixture.Verifier);
         var token = await f.Sut.VerifyPasswordAsync(
-            f.UserId, challenge.ChallengeToken, f.Verifier, "hunter2-long-enough");
+            f.UserId, challenge.ChallengeToken, StepUpFallbackFixture.Verifier, "hunter2-long-enough");
         token.Should().BeNull();
     }
 
@@ -108,9 +108,9 @@ public sealed class StepUpFallbackMethodTests
     public async Task A_correct_password_on_a_factorless_account_mints_the_token()
     {
         await using var f = await StepUpFallbackFixture.WithPasswordAndNoSecondFactorAsync("hunter2-long-enough");
-        var challenge = await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, f.Verifier);
+        var challenge = await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, StepUpFallbackFixture.Verifier);
         var token = await f.Sut.VerifyPasswordAsync(
-            f.UserId, challenge.ChallengeToken, f.Verifier, "hunter2-long-enough");
+            f.UserId, challenge.ChallengeToken, StepUpFallbackFixture.Verifier, "hunter2-long-enough");
         token.Should().NotBeNull();
         f.Sut.TryPeek(token!, f.UserId, StepUpPurpose.AddFactor).Should().BeTrue();
     }
@@ -119,13 +119,13 @@ public sealed class StepUpFallbackMethodTests
     public async Task Of_two_passwords_answering_one_challenge_at_once_only_one_mints()
     {
         await using var f = await StepUpFallbackFixture.WithPasswordAndNoSecondFactorAsync("hunter2-long-enough");
-        var challenge = await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, f.Verifier);
+        var challenge = await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, StepUpFallbackFixture.Verifier);
         string? rivalToken = null;
         var racing = new RivalBeforeConsume(f.ChallengeStore, async () =>
-            rivalToken = await f.Sut.VerifyPasswordAsync(f.UserId, challenge.ChallengeToken, f.Verifier, "hunter2-long-enough"));
+            rivalToken = await f.Sut.VerifyPasswordAsync(f.UserId, challenge.ChallengeToken, StepUpFallbackFixture.Verifier, "hunter2-long-enough"));
 
         var minted = await f.SutOver(racing).VerifyPasswordAsync(
-            f.UserId, challenge.ChallengeToken, f.Verifier, "hunter2-long-enough");
+            f.UserId, challenge.ChallengeToken, StepUpFallbackFixture.Verifier, "hunter2-long-enough");
 
         rivalToken.Should().NotBeNull();
         minted.Should().BeNull("the rival already turned the challenge into a step-up token");
@@ -135,8 +135,8 @@ public sealed class StepUpFallbackMethodTests
     public async Task A_wrong_password_mints_nothing()
     {
         await using var f = await StepUpFallbackFixture.WithPasswordAndNoSecondFactorAsync("hunter2-long-enough");
-        var challenge = await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, f.Verifier);
-        (await f.Sut.VerifyPasswordAsync(f.UserId, challenge.ChallengeToken, f.Verifier, "wrong"))
+        var challenge = await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, StepUpFallbackFixture.Verifier);
+        (await f.Sut.VerifyPasswordAsync(f.UserId, challenge.ChallengeToken, StepUpFallbackFixture.Verifier, "wrong"))
             .Should().BeNull();
     }
 
@@ -144,8 +144,8 @@ public sealed class StepUpFallbackMethodTests
     public async Task A_password_answer_on_an_account_with_no_password_fails_exactly_like_a_wrong_one()
     {
         await using var f = await StepUpFallbackFixture.WithLiveProviderLinkAndNoSecondFactorAsync();
-        var challenge = await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, f.Verifier);
-        (await f.Sut.VerifyPasswordAsync(f.UserId, challenge.ChallengeToken, f.Verifier, "anything"))
+        var challenge = await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, StepUpFallbackFixture.Verifier);
+        (await f.Sut.VerifyPasswordAsync(f.UserId, challenge.ChallengeToken, StepUpFallbackFixture.Verifier, "anything"))
             .Should().BeNull();
     }
 
@@ -154,7 +154,7 @@ public sealed class StepUpFallbackMethodTests
     {
         await using var f = await StepUpFallbackFixture.WithLiveProviderLinkAndNoSecondFactorAsync(
             authorizationEndpoint: "https://idp.example/authorize?prompt=consent");
-        var challenge = await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, f.Verifier);
+        var challenge = await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, StepUpFallbackFixture.Verifier);
 
         challenge.AvailableMethods.Should().Contain("provider");
         challenge.NoMethodsReason.Should().BeNull();
@@ -165,7 +165,7 @@ public sealed class StepUpFallbackMethodTests
     {
         await using var f = await StepUpFallbackFixture.WithLiveProviderLinkAndNoSecondFactorAsync(
             authorizationEndpoint: "https://idp.example/authorize?max_age=3600");
-        var challenge = await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, f.Verifier);
+        var challenge = await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, StepUpFallbackFixture.Verifier);
 
         challenge.AvailableMethods.Should().Contain("provider");
         challenge.NoMethodsReason.Should().BeNull();
@@ -175,7 +175,7 @@ public sealed class StepUpFallbackMethodTests
     public async Task An_empty_list_with_no_link_at_all_says_the_account_has_nothing()
     {
         await using var f = await StepUpFallbackFixture.WithNoSignInMethodAtAllAsync();
-        var challenge = await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, f.Verifier);
+        var challenge = await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, StepUpFallbackFixture.Verifier);
 
         challenge.AvailableMethods.Should().BeEmpty();
         challenge.NoMethodsReason.Should().Be(StepUpNoMethodsReason.NoSignInMethod);
@@ -185,7 +185,7 @@ public sealed class StepUpFallbackMethodTests
     public async Task A_dead_provider_link_reports_no_way_in_rather_than_a_broken_factor()
     {
         await using var f = await StepUpFallbackFixture.WithDeadProviderLinkAndNoSecondFactorAsync();
-        var challenge = await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, f.Verifier);
+        var challenge = await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, StepUpFallbackFixture.Verifier);
 
         challenge.AvailableMethods.Should().BeEmpty();
         challenge.NoMethodsReason.Should().Be(StepUpNoMethodsReason.NoSignInMethod);
@@ -195,7 +195,7 @@ public sealed class StepUpFallbackMethodTests
     public async Task A_non_empty_list_carries_no_reason()
     {
         await using var f = await StepUpFallbackFixture.WithPasswordAndNoSecondFactorAsync();
-        var challenge = await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, f.Verifier);
+        var challenge = await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, StepUpFallbackFixture.Verifier);
 
         challenge.AvailableMethods.Should().Contain("password");
         challenge.NoMethodsReason.Should().BeNull();
@@ -205,7 +205,7 @@ public sealed class StepUpFallbackMethodTests
     public async Task An_account_owning_a_passkey_this_host_cannot_verify_says_the_HOST_is_the_problem()
     {
         await using var f = await StepUpFallbackFixture.WithPasswordAndUnverifiablePasskeyAsync();
-        var challenge = await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, f.Verifier);
+        var challenge = await f.Sut.BeginAsync(f.UserId, StepUpPurpose.AddFactor, StepUpFallbackFixture.Verifier);
 
         challenge.AvailableMethods.Should().BeEmpty();
         challenge.NoMethodsReason.Should().Be(StepUpNoMethodsReason.FactorNotVerifiableHere);
@@ -250,7 +250,7 @@ public sealed class StepUpFallbackMethodTests
 
         public IStepUpService SutOver(ITotpChallengeStore challengeStore) => sutOver(challengeStore);
 
-        public string Verifier => "step-up-fallback-fixture-binding-verifier";
+        public static string Verifier => "step-up-fallback-fixture-binding-verifier";
 
         public IStepUpService Sut { get; }
 

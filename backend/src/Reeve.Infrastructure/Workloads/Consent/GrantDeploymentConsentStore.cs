@@ -147,7 +147,8 @@ public sealed class GrantDeploymentConsentStore(ReeveDbContext db) : IDeployment
         }
 
         var stored = await db.PluginGrants.AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false);
-        return DeploymentGrantPrecedence.OrderForConsent(stored, moduleId).FirstOrDefault();
+        var precedence = DeploymentGrantPrecedence.OrderForConsent(stored, moduleId);
+        return precedence.Count > 0 ? precedence[0] : null;
     }
 
     private async Task<PluginGrant?> ForSourceAsync(

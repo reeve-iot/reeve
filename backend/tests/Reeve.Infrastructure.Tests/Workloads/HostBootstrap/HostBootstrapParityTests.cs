@@ -41,7 +41,7 @@ public sealed class HostBootstrapParityTests
     {
         var configuration = Configuration(optionSet);
         var reeve = new GatewayBaseUrlBuilder(Options.Create(Bind(configuration)), () => null);
-        var row = GatewaySettingsRow.From(JsonDocument.Parse(rowJson).RootElement);
+        var row = GatewaySettingsRow.From(JsonElement.Parse(rowJson));
 
         var recorded = string.Join(" | ", new[] { DockerProvider.Id, KubernetesProvider.Id, ManualProvider.Id, WorkloadProviderId.Parse("nomad") }
             .Select(provider => $"{provider}={reeve.BaseUrlFor(provider, row) ?? "(null)"}"));

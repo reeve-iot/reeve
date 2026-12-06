@@ -152,7 +152,7 @@ internal static class SecretFileConfiguration
         string key, ManagedSecretForm form, string source, string value) =>
         bindings.Add(pattern.Feature, configuration[pattern.IdentityPath(key)], pattern.Field, form, source, value);
 
-    private static IEnumerable<string> ListSecretKeys(ConfigurationManager configuration)
+    private static HashSet<string> ListSecretKeys(ConfigurationManager configuration)
     {
         var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (name, _) in configuration.AsEnumerable())

@@ -722,14 +722,14 @@ public sealed class PluginMarketplaceService(
         catch { return Array.Empty<string>(); }
     }
 
-    private static IReadOnlyList<string> ParkedMissingRequiredCodes(string? anomaliesJson)
+    private static List<string> ParkedMissingRequiredCodes(string? anomaliesJson)
         => ParseAnomalyDtos(anomaliesJson)?
             .Where(anomaly => anomaly.Code == PluginRequiredPermissionsMissingException.RequiredPermissionsMissingReason)
             .SelectMany(anomaly => (anomaly.Candidate ?? string.Empty)
                 .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             .ToList() ?? [];
 
-    private static IReadOnlyList<PluginUpdateAnomalyDto>? ParseAnomalyDtos(string? anomaliesJson)
+    private static List<PluginUpdateAnomalyDto>? ParseAnomalyDtos(string? anomaliesJson)
     {
         if (string.IsNullOrWhiteSpace(anomaliesJson)) return null;
         try

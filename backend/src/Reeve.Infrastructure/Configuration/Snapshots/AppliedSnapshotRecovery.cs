@@ -27,7 +27,7 @@ internal sealed class AppliedSnapshotRecovery(
 
     private readonly Dictionary<string, DateTimeOffset> hinted = new(StringComparer.Ordinal);
 
-    private readonly IReadOnlyList<IAppliedSnapshotLoader> loaders = loaders.ToArray();
+    private readonly IAppliedSnapshotLoader[] loaders = loaders.ToArray();
 
     public static AppliedSnapshotRecovery Create(IServiceProvider services) => new(
         cancellationToken => Task.FromResult<IAppliedSnapshotRecoveryScope>(new ScopedRecovery(services.CreateAsyncScope())),
@@ -38,7 +38,7 @@ internal sealed class AppliedSnapshotRecovery(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (loaders.Count == 0) return;
+        if (loaders.Length == 0) return;
         using var timer = new PeriodicTimer(Interval, time);
         while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
         {

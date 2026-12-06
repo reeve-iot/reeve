@@ -11,7 +11,7 @@ public sealed class AutoUpdateAuditMarkerTests
     private static JsonElement Metadata(AuditEntry entry)
     {
         var row = AuditWriter.Entity(entry, DateTimeOffset.UnixEpoch);
-        return JsonDocument.Parse(row.MetadataJson ?? "null").RootElement.Clone();
+        return JsonElement.Parse(row.MetadataJson ?? "null");
     }
 
     [Fact]

@@ -25,7 +25,7 @@ internal sealed class NamespacedObjectStorage : IObjectStorage
     {
         ObjectStorageKeyValidator.ValidateKey(key);
         await using var lease = await _gate.EnterAsync(mutating: false, ct).ConfigureAwait(false);
-        using var ambientLease = lease.EnterAmbientScope();
+        using var ambientLease = ObjectStorageLease.EnterAmbientScope();
         var meta = await lease.Backend.GetMetadataAsync(_namespace, key, ct).ConfigureAwait(false);
         await lease.CompleteAsync(ct).ConfigureAwait(false);
         return meta;
@@ -35,7 +35,7 @@ internal sealed class NamespacedObjectStorage : IObjectStorage
     {
         ObjectStorageKeyValidator.ValidateKey(key);
         await using var lease = await _gate.EnterAsync(mutating: false, ct).ConfigureAwait(false);
-        using var ambientLease = lease.EnterAmbientScope();
+        using var ambientLease = ObjectStorageLease.EnterAmbientScope();
         var stream = await lease.Backend.OpenReadAsync(_namespace, key, ct).ConfigureAwait(false);
         if (stream is null)
         {
@@ -59,7 +59,7 @@ internal sealed class NamespacedObjectStorage : IObjectStorage
     {
         ObjectStorageKeyValidator.ValidateKey(key);
         await using var lease = await _gate.EnterAsync(mutating: true, ct).ConfigureAwait(false);
-        using var ambientLease = lease.EnterAmbientScope();
+        using var ambientLease = ObjectStorageLease.EnterAmbientScope();
         ObjectStorageKeyValidator.ValidateSize(data.Length, lease.Backend.MaxObjectSizeBytes, nameof(data));
 
         var sensitive = options?.Sensitive ?? false;
@@ -72,7 +72,7 @@ internal sealed class NamespacedObjectStorage : IObjectStorage
     {
         ObjectStorageKeyValidator.ValidateKey(key);
         await using var lease = await _gate.EnterAsync(mutating: false, ct).ConfigureAwait(false);
-        using var ambientLease = lease.EnterAmbientScope();
+        using var ambientLease = ObjectStorageLease.EnterAmbientScope();
         var stream = await lease.Backend.OpenReadAsync(_namespace, key, ct).ConfigureAwait(false);
         await lease.CompleteAsync(ct).ConfigureAwait(false);
         return stream;
@@ -83,7 +83,7 @@ internal sealed class NamespacedObjectStorage : IObjectStorage
         ObjectStorageKeyValidator.ValidateKey(key);
         ArgumentNullException.ThrowIfNull(source);
         await using var lease = await _gate.EnterAsync(mutating: true, ct).ConfigureAwait(false);
-        using var ambientLease = lease.EnterAmbientScope();
+        using var ambientLease = ObjectStorageLease.EnterAmbientScope();
         if (sizeHint is { } hint)
         {
             ObjectStorageKeyValidator.ValidateSize(hint, lease.Backend.MaxObjectSizeBytes, nameof(sizeHint));
@@ -98,7 +98,7 @@ internal sealed class NamespacedObjectStorage : IObjectStorage
     {
         ObjectStorageKeyValidator.ValidateKey(key);
         await using var lease = await _gate.EnterAsync(mutating: true, ct).ConfigureAwait(false);
-        using var ambientLease = lease.EnterAmbientScope();
+        using var ambientLease = ObjectStorageLease.EnterAmbientScope();
         var deleted = await lease.Backend.DeleteAsync(_namespace, key, ct).ConfigureAwait(false);
         await lease.CompleteAsync(ct).ConfigureAwait(false);
         return deleted;
@@ -111,7 +111,7 @@ internal sealed class NamespacedObjectStorage : IObjectStorage
         var keys = new List<string>();
         await using (var lease = await _gate.EnterAsync(mutating: false, ct).ConfigureAwait(false))
         {
-            using var ambientLease = lease.EnterAmbientScope();
+            using var ambientLease = ObjectStorageLease.EnterAmbientScope();
             await foreach (var row in lease.Backend.EnumerateAsync(_namespace, ct).ConfigureAwait(false))
             {
                 if (keyPrefix is null || row.Key.StartsWith(keyPrefix, StringComparison.Ordinal))

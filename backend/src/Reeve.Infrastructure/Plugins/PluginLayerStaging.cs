@@ -92,7 +92,7 @@ internal sealed class PluginLayerStaging : IDisposable
         }
     }
 
-    private static IEnumerable<string> FilesManifestFirst(string versionDirectory) =>
+    private static List<string> FilesManifestFirst(string versionDirectory) =>
         System.IO.Directory.EnumerateFiles(versionDirectory, "*", SearchOption.AllDirectories)
             .OrderBy(file => string.Equals(Path.GetRelativePath(versionDirectory, file), InstalledPluginManifest.FileName, StringComparison.Ordinal) ? 0 : 1)
             .ToList();

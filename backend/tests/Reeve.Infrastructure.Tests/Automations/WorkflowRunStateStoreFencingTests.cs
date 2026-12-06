@@ -16,7 +16,6 @@ public sealed class WorkflowRunStateStoreFencingTests
             method => method.Name == nameof(IWorkflowRunStateStore.CompleteIfOwnedAsync));
 
         index.Should().BeGreaterThanOrEqualTo(0, "the member is part of the interface this store implements");
-        map.TargetMethods[index].DeclaringType.Should().Be(typeof(WorkflowExecutionStateStore),
-            "a row ended through the interface's default body is ended a read and a write apart");
+        map.TargetMethods[index].DeclaringType.Should().Be<WorkflowExecutionStateStore>("a row ended through the interface's default body is ended a read and a write apart");
     }
 }

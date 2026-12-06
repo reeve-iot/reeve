@@ -1233,7 +1233,7 @@ public sealed class AuthServiceTests
             .ToList()
             .Should().ContainSingle().Subject;
         entry.MetadataJson.Should().NotBeNullOrWhiteSpace();
-        return JsonDocument.Parse(entry.MetadataJson!).RootElement.Clone();
+        return JsonElement.Parse(entry.MetadataJson!);
     }
 
     private static string[] StringsOf(JsonElement metadata, string propertyName)

@@ -154,11 +154,11 @@ public sealed class SeededWorkflowsStructureTests
         var propertyBindings = 0;
         foreach (var automation in automations)
         {
-            var declared = JsonDocument.Parse(drafts[automation.WorkflowId]).RootElement.EnumerateArray()
+            var declared = JsonElement.Parse(drafts[automation.WorkflowId]).EnumerateArray()
                 .Where(p => PropertyTargets.TryReadArgument(p.GetProperty("type").GetString()!, out _))
                 .Select(p => p.GetProperty("name").GetString()!)
                 .ToList();
-            var bound = JsonDocument.Parse(automation.InputParametersJson!).RootElement;
+            var bound = JsonElement.Parse(automation.InputParametersJson!);
             foreach (var name in declared)
             {
                 if (bound.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null)

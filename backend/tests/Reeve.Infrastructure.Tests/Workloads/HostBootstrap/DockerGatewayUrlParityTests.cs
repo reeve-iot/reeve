@@ -42,7 +42,7 @@ public sealed class DockerGatewayUrlParityTests
             },
         });
         var baseUrl = new GatewayBaseUrlBuilder(Options.Create(new GatewayEndpointOptions()), () => null)
-            .BaseUrlFor(DockerProvider.Id, GatewaySettingsRow.From(JsonDocument.Parse(rowJson).RootElement));
+            .BaseUrlFor(DockerProvider.Id, GatewaySettingsRow.From(JsonElement.Parse(rowJson)));
         var check = DockerGatewayUrlChecks.For(baseUrl);
 
         check.Passed.Should().Be(!warns, $"reference result for base {baseUrl}");

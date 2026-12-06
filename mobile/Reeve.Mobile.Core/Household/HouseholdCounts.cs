@@ -54,7 +54,7 @@ public sealed record HouseholdCounts(
         return new HouseholdCounts(thingsPaired, thingsOn, summary, roomCounts);
     }
 
-    private static IReadOnlyList<RoomCount> BuildRooms(
+    private static List<RoomCount> BuildRooms(
         IReadOnlyList<(TypedDeviceSummaryResponse Device, DeviceOnStateInfo On)> evaluated,
         IReadOnlyCollection<RoomResponse> rooms)
     {

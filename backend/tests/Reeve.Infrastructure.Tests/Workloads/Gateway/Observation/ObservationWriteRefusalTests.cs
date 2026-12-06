@@ -8,12 +8,12 @@ public sealed class ObservationWriteRefusalTests
 {
     [Fact]
     public void Redis_out_of_memory_pauses_the_writer() =>
-        ObservationSessionWriter.ClassifyWriteError(new RedisServerException("OOM command not allowed when used memory > 'maxmemory'."))
+        ObservationSessionWriter.ClassifyWriteError(new RedisServerException(RedisErrorKind.Unknown, CommandFlags.None, "OOM command not allowed when used memory > 'maxmemory'."))
             .Should().Be(ObservationWriteError.OutOfMemory);
 
     [Fact]
     public void An_aborted_transaction_names_no_cause_and_needs_a_probe() =>
-        ObservationSessionWriter.ClassifyWriteError(new RedisServerException("EXECABORT Transaction discarded because of previous errors."))
+        ObservationSessionWriter.ClassifyWriteError(new RedisServerException(RedisErrorKind.Unknown, CommandFlags.None, "EXECABORT Transaction discarded because of previous errors."))
             .Should().Be(ObservationWriteError.AbortedTransaction);
 
     [Theory]
@@ -24,14 +24,14 @@ public sealed class ObservationWriteRefusalTests
     [InlineData("ERR something else")]
     [InlineData("execabort lower case is not what Redis sends")]
     public void Other_server_errors_are_retried_without_pausing(string message) =>
-        ObservationSessionWriter.ClassifyWriteError(new RedisServerException(message)).Should().Be(ObservationWriteError.Transient);
+        ObservationSessionWriter.ClassifyWriteError(new RedisServerException(RedisErrorKind.Unknown, CommandFlags.None, message)).Should().Be(ObservationWriteError.Transient);
 
     [Fact]
     public void Contention_corruption_and_connection_errors_are_retried_without_pausing()
     {
         ObservationSessionWriter.ClassifyWriteError(new ObservationStoreContentionException(Guid.NewGuid(), "append", 16))
             .Should().Be(ObservationWriteError.Transient);
-        ObservationSessionWriter.ClassifyWriteError(new RedisConnectionException(ConnectionFailureType.SocketFailure, "OOM lookalike"))
+        ObservationSessionWriter.ClassifyWriteError(new RedisConnectionException(ConnectionFailureType.SocketFailure, CommandFlags.None, "OOM lookalike", null, CommandStatus.Unknown))
             .Should().Be(ObservationWriteError.Transient);
         ObservationSessionWriter.ClassifyWriteError(new InvalidOperationException("EXECABORT lookalike"))
             .Should().Be(ObservationWriteError.Transient);

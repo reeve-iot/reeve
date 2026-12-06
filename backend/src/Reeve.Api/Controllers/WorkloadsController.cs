@@ -834,7 +834,7 @@ public sealed class WorkloadsController(
             }).ToArray(),
     };
 
-    private IActionResult MapCommandResult(Guid id, WorkloadOperationResult result) => result.Outcome switch
+    private ObjectResult MapCommandResult(Guid id, WorkloadOperationResult result) => result.Outcome switch
     {
         WorkloadOperationOutcome.Success => Ok(new WorkloadInstanceCommandResponse
         {
@@ -912,7 +912,7 @@ public sealed class WorkloadsController(
                 ObservedImage = status.ObservedImage,
             };
 
-    private static IReadOnlyList<WorkloadEventDto> ToRecentEvents(WorkloadStatus? status)
+    private static WorkloadEventDto[] ToRecentEvents(WorkloadStatus? status)
     {
         if (status is null || status.RecentEvents.Count == 0)
         {

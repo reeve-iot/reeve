@@ -40,7 +40,7 @@ public class LocationServicePresenceFreshnessTests
             WindowClaimRig.FirstWins());
     }
 
-    private UpdateUserLocationRequest Request(double latitude, DateTimeOffset at, double longitude = 18.6) =>
+    private static UpdateUserLocationRequest Request(double latitude, DateTimeOffset at, double longitude = 18.6) =>
         new(latitude, longitude, null, 10, null, null, at, DeviceKind.Phone, "install-a", "Pixel 8");
 
     private void SeedHomeAt(double? latitude, double? longitude)

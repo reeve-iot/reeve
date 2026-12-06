@@ -48,7 +48,7 @@ public class AutomationNotificationFrameTests
 
         var bytes = new JsonHubProtocol().GetMessageBytes(new InvocationMessage("notification", [frame]));
         var json = Encoding.UTF8.GetString(bytes.ToArray()).TrimEnd((char)0x1e);
-        return JsonDocument.Parse(json).RootElement.GetProperty("arguments")[0].Clone();
+        return JsonElement.Parse(json).GetProperty("arguments")[0].Clone();
     }
 
     [Fact]

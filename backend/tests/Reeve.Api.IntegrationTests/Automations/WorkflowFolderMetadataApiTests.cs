@@ -130,7 +130,7 @@ public sealed class WorkflowFolderMetadataApiTests
         (await GetAsync(workflowId)).HostMetadata.Should().BeNull();
     }
 
-    private async Task ShouldBeRefusedAsync(HttpResponseMessage answer, string code)
+    private static async Task ShouldBeRefusedAsync(HttpResponseMessage answer, string code)
     {
         var text = await answer.Content.ReadAsStringAsync();
         answer.StatusCode.Should().Be(HttpStatusCode.BadRequest, text);

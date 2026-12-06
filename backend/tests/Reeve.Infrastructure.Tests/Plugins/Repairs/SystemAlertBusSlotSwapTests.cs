@@ -301,7 +301,7 @@ public sealed class SystemAlertBusSlotSwapTests
         await FacadeOf(recorder, 0).Received(1).DisposeAsync();
     }
 
-    private IAsyncDisposable FacadeOf(Recorder recorder, int instance) => (IAsyncDisposable)recorder.Instances[instance].Host;
+    private static IAsyncDisposable FacadeOf(Recorder recorder, int instance) => (IAsyncDisposable)recorder.Instances[instance].Host;
 
     private Task ReleaseOf(Recorder recorder, int instance) => _grantedFacadeReleases[recorder.Instances[instance].Host].Task;
 

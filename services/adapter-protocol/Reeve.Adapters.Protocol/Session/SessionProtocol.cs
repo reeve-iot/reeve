@@ -12,7 +12,7 @@ public static class SessionProtocol
         "Binds T by reflection unless it is one of this package's wire records. Pass a JsonTypeInfo<T> from a " +
         "source-generated context (camelCase, omit nulls) to keep the call trim- and NativeAOT-safe.";
 
-    private static readonly IReadOnlyDictionary<SessionFrameType, Type> ExpectedPayloadType =
+    private static readonly Dictionary<SessionFrameType, Type> ExpectedPayloadType =
         new Dictionary<SessionFrameType, Type>
         {
             [SessionFrameType.Hello] = typeof(HelloFrame),

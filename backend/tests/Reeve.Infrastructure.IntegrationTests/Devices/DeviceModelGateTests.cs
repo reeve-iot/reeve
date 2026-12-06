@@ -340,7 +340,7 @@ public sealed class DeviceModelGateTests
             await transaction.CommitAsync();
         }
         var recorded = await stale.DeviceModelEvents.AsNoTracking().SingleAsync(item => item.DeviceId == deviceId);
-        JsonDocument.Parse(recorded.OldDescriptor!).RootElement.GetProperty("capabilities")[0].GetProperty("key").GetString()
+        JsonElement.Parse(recorded.OldDescriptor!).GetProperty("capabilities")[0].GetProperty("key").GetString()
             .Should().Be("light.current");
     }
 

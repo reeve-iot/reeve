@@ -15,7 +15,7 @@ public sealed class RedisSessionStoreReadTests
     {
         var (store, batch) = Build();
         batch.StringGetAsync(Arg.Any<RedisKey>(), Arg.Any<CommandFlags>())
-            .Returns(_ => Task.FromException<RedisValue>(new RedisConnectionException(ConnectionFailureType.UnableToConnect, "Redis is unavailable.")));
+            .Returns(_ => Task.FromException<RedisValue>(new RedisConnectionException(ConnectionFailureType.UnableToConnect, CommandFlags.None, "Redis is unavailable.", null, CommandStatus.Unknown)));
 
         var act = () => store.GetSessionReadResultAsync(["session-secret"]);
 

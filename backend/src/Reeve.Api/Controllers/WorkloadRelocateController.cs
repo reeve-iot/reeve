@@ -117,7 +117,7 @@ public sealed class WorkloadRelocateController(
         };
     }
 
-    private IActionResult? SelectorRefusal(Guid id, IReadOnlyDictionary<string, string> selector)
+    private BadRequestObjectResult? SelectorRefusal(Guid id, IReadOnlyDictionary<string, string> selector)
     {
         var problems = WorkloadNodeSelectorGrammar.DescribeInvalidLabels(selector);
         if (WorkloadNodeSelectorGrammar.RefusalMessage(problems) is not { } refusal)
@@ -133,7 +133,7 @@ public sealed class WorkloadRelocateController(
             StatusCodes.Status400BadRequest, "InvalidNodeSelector", refusal));
     }
 
-    private static IReadOnlyDictionary<string, string> Normalize(IReadOnlyDictionary<string, string>? selector)
+    private static Dictionary<string, string> Normalize(IReadOnlyDictionary<string, string>? selector)
         => selector is null
             ? new Dictionary<string, string>(StringComparer.Ordinal)
             : new Dictionary<string, string>(selector, StringComparer.Ordinal);

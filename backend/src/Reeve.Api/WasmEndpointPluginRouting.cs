@@ -37,6 +37,7 @@ public static class WasmEndpointPluginRouting
     };
 
     internal const string EndpointContentSecurityPolicy = "sandbox";
+    private static readonly string[] AllRoutedMethods = new[] { "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS" };
 
     internal static Dictionary<string, string> BuildForwardedHeaders(IHeaderDictionary requestHeaders)
     {
@@ -56,7 +57,7 @@ public static class WasmEndpointPluginRouting
     {
         routes.MapMethods(
             "api/plugins/{pluginTypeId}/{**rest}",
-            new[] { "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS" },
+            AllRoutedMethods,
             HandleAsync)
             .AcknowledgeWrites()
             .RequireAuthorization(AuthorizationPolicies.IntegrationsManage);

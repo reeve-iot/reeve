@@ -96,7 +96,7 @@ public sealed class SetHelperValueBlockTests
     {
         var json = await CapturedJson(new Dictionary<string, object?> { ["HelperId"] = AnyHelper, ["Value"] = value });
         json.Should().Be(expected);
-        JsonDocument.Parse(json).RootElement.GetDouble().Should().Be(value);
+        JsonElement.Parse(json).GetDouble().Should().Be(value);
     }
 
     [Fact]

@@ -11,7 +11,7 @@ public sealed class WorkloadMetrics : IDisposable
     public const string InstancesByStateGauge = "reeve_workload_instances";
 
     private static readonly WorkloadInstanceState[] AllStates =
-        (WorkloadInstanceState[])Enum.GetValues(typeof(WorkloadInstanceState));
+        Enum.GetValues<WorkloadInstanceState>();
 
     private readonly Meter meter;
     private readonly ObservableGauge<int> instancesByState;

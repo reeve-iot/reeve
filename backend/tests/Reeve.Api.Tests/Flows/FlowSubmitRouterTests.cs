@@ -127,7 +127,7 @@ public sealed class FlowSubmitRouterTests
         adoptedFrom.Should().BeEmpty();
         response.Status.Should().Be(410);
         response.ContentType.Should().StartWith("application/problem+json");
-        JsonDocument.Parse(response.Body).RootElement.GetProperty("detail").GetString().Should().Be("expired");
+        JsonElement.Parse(response.Body).GetProperty("detail").GetString().Should().Be("expired");
     }
 
     [Fact]
@@ -236,7 +236,7 @@ public sealed class FlowSubmitRouterTests
         ranHere.Should().Be(0);
         adoptedFrom.Should().BeEmpty("the owner may still be running the step");
         response.Status.Should().Be(StatusCodes.Status504GatewayTimeout);
-        JsonDocument.Parse(response.Body).RootElement.GetProperty(ConfigFlowErrorCodes.ErrorCodeExtensionKey).GetString()
+        JsonElement.Parse(response.Body).GetProperty(ConfigFlowErrorCodes.ErrorCodeExtensionKey).GetString()
             .Should().NotBe(ConfigFlowErrorCodes.FlowOwnerBusy, "the client repeats a submit only on that code");
     }
 
@@ -322,7 +322,7 @@ public sealed class FlowSubmitRouterTests
         {
             Status.Should().Be(StatusCodes.Status503ServiceUnavailable);
             RetryAfter.Should().NotBeNullOrEmpty();
-            JsonDocument.Parse(Body).RootElement.GetProperty(ConfigFlowErrorCodes.ErrorCodeExtensionKey).GetString()
+            JsonElement.Parse(Body).GetProperty(ConfigFlowErrorCodes.ErrorCodeExtensionKey).GetString()
                 .Should().Be(ConfigFlowErrorCodes.FlowOwnerBusy, "the client retries only on this code");
         }
     }

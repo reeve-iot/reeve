@@ -402,7 +402,7 @@ internal sealed class ResourceIndexMaterializationService(
         }
     }
 
-    private bool TryMapWidget(ResourceIndexEntry entry, string? indexHost, out string url,
+    private static bool TryMapWidget(ResourceIndexEntry entry, string? indexHost, out string url,
         out WidgetRepositoryProvider provider, out string displayName, out string? warning)
     {
         url = string.Empty;
