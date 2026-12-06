@@ -1,5 +1,7 @@
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
+using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Plugins.Cluster.HolderCalls;
 
@@ -26,6 +28,8 @@ internal static class ForwardedPluginCall
         PluginHolderUnavailableException => ForwardedAgain,
         NotSupportedException => NotSupported,
         ArgumentException => InvalidArgument,
+        PooledPluginCallException { Code: PluginCallCodes.PluginForwardedAgain } => ForwardedAgain,
+        PooledPluginCallException { Code: PluginCallCodes.PluginArgumentInvalid } => InvalidArgument,
         TimeoutException or OperationCanceledException { InnerException: TimeoutException } => Timeout,
         _ => Error,
     };

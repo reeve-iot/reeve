@@ -63,12 +63,11 @@ public sealed class ManagedTrustedKeysLiveTests : IDisposable
             : null;
 
         var trusted = await harness.TrustedKeys.ReadAsync();
-        var info = PluginLoader.SigningInfoOf(installation, manifest, repository, trusted, new PluginEntry.Resolved(dll));
-        var loader = new PluginLoader(
-            NullLogger<PluginLoader>.Instance, Substitute.For<IServiceScopeFactory>(),
-            Options.Create(new PluginsOptions { RequireSignature = true }), Options.Create(new PluginOAuthOptions()),
-            TestTypeRegistry.Create(), HostRuntimeVersion.Current, trustedKeysSource: harness.TrustedKeys);
-        var map = new Dictionary<string, PluginLoader.DllSigningInfo> { [Path.GetFullPath(dll)] = info! };
+        var info = InstalledPluginFiles.SigningInfoOf(installation, manifest, repository, trusted, new PluginEntry.Resolved(dll));
+        var loader = new InstalledPluginFiles(
+            NullLogger<InstalledPluginFiles>.Instance, Substitute.For<IServiceScopeFactory>(),
+            Options.Create(new PluginsOptions { RequireSignature = true }), HostRuntimeVersion.Current, trustedKeysSource: harness.TrustedKeys);
+        var map = new Dictionary<string, InstalledPluginFiles.DllSigningInfo> { [Path.GetFullPath(dll)] = info! };
         return (loader.VerifyAssemblySignature(dll, map, "acme", out var rejected), rejected);
     }
 
@@ -128,6 +127,20 @@ public sealed class ManagedTrustedKeysLiveTests : IDisposable
 
         (await VerifiesAsync()).Verifies.Should().BeFalse("the corrected file applies the revocation");
         harness.Error.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_reload_signals_the_key_change_only_after_the_new_lists_are_in_force()
+    {
+        await BootAsync(Entry(PublicKey), "");
+        var seen = new List<IReadOnlyList<string>>();
+        using var subscription = harness.Provider!.GetRequiredService<ITrustedKeysRevalidationSignal>()
+            .ListenForKeyChanges(() => seen.Add(harness.TrustedKeys.ReadAsync().GetAwaiter().GetResult().Revoked.ToArray()));
+
+        harness.Write("trusted-keys.json", Document(Entry(OtherKey), Entry(PublicKey)));
+        harness.Poll();
+
+        seen.Should().ContainSingle().Which.Should().Equal(PublicKey);
     }
 
     [Fact]

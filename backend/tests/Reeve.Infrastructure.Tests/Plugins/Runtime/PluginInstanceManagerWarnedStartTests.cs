@@ -97,4 +97,58 @@ public sealed class PluginInstanceManagerWarnedStartTests : PluginInstanceManage
         result.Should().BeOfType<CallResult.Ok>(result.ToString());
         manager.GetHostUpgradeRequired(_instanceId).Should().BeNull();
     }
+
+    [Fact]
+    public async Task A_reload_above_the_floor_runs_under_warn()
+    {
+        var enforcer = new FixedEnforcer(CompatibilityDecision.Allowed, Floor);
+        _enforcer = enforcer;
+        var manager = NewManager(new StubFactory());
+        (await manager.StartInstanceWithResultAsync(_instanceId, default)).Should().BeOfType<CallResult.Ok>();
+        var before = manager.GetPluginIncarnation(_instanceId);
+        enforcer.Decision = CompatibilityDecision.Warned;
+
+        var result = await manager.ReloadPluginInstanceWithResultAsync(_instanceId, default);
+
+        result.Should().BeOfType<CallResult.Ok>(result.ToString());
+        manager.IsInstanceRunning(_instanceId).Should().BeTrue();
+        manager.GetPluginIncarnation(_instanceId).Should().NotBe(before);
+        manager.GetHostUpgradeRequired(_instanceId).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_reload_above_the_floor_is_refused_under_enforce_and_the_old_instance_keeps_running()
+    {
+        var enforcer = new FixedEnforcer(CompatibilityDecision.Allowed, Floor);
+        _enforcer = enforcer;
+        var manager = NewManager(new StubFactory());
+        (await manager.StartInstanceWithResultAsync(_instanceId, default)).Should().BeOfType<CallResult.Ok>();
+        var before = manager.GetPluginIncarnation(_instanceId);
+        enforcer.Decision = CompatibilityDecision.Blocked;
+
+        var result = await manager.ReloadPluginInstanceWithResultAsync(_instanceId, default);
+
+        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
+        failed.Reason.Should().StartWith("incompatible_host_version").And.Contain(Floor);
+        manager.IsInstanceRunning(_instanceId).Should().BeTrue();
+        manager.GetPluginIncarnation(_instanceId).Should().Be(before);
+        _records.Get(_instanceId)!.Status.Should().Be(InstanceStatus.Running);
+        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().BeNull();
+        manager.GetHostUpgradeRequired(_instanceId).Should().Be(failed.Reason);
+    }
+
+    [Fact]
+    public async Task A_start_above_the_floor_under_enforce_asks_for_a_host_upgrade()
+    {
+        _enforcer = new FixedEnforcer(CompatibilityDecision.Blocked, Floor);
+        var manager = NewManager(new StubFactory());
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, default);
+
+        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
+        failed.Reason.Should().StartWith("incompatible_host_version");
+        var outcome = ActivationOutcome.Ran(Registered, [new ActivationCall(CallKind.Start, new FaultSubject.Instance(_instanceId), failed)], hostFailure: null, stopping: false);
+        ActivationRemedyFunction.Classify(outcome, partsAfterRestart: null).Remedy
+            .Should().Be(ActivationRemedy.UpgradeHost);
+    }
 }

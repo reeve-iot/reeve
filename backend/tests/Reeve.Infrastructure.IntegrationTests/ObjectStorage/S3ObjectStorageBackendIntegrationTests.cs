@@ -3,6 +3,13 @@ using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Infrastructure.ObjectStorage;
+using Microsoft.Extensions.Time.Testing;
+using NSubstitute;
+using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Plugins.Pools.Pooled.Storage;
+using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.ObjectStorage;
 using Xunit;
 
 namespace Reeve.Infrastructure.IntegrationTests.ObjectStorage;
@@ -40,6 +47,194 @@ public sealed class S3ObjectStorageBackendIntegrationTests : IAsyncLifetime
             }
         }
         await _minio.DisposeAsync().ConfigureAwait(false);
+    }
+
+    [Fact]
+    public async Task An_upload_aborted_after_its_last_byte_and_before_the_source_ends_leaves_the_old_object()
+    {
+        _minio.SkipIfUnavailable();
+        var old = await SeedAsync("blob/aborted");
+        var payload = Encoding.UTF8.GetBytes("the last byte is written, the end never comes");
+        var storage = new BackendUploadStorage(_backend!, Namespace, payload.Length);
+        var upload = PooledUpload.Create(storage, "blob/aborted", payload.Length, new PutOptions());
+        upload.Start();
+
+        await upload.WriteAsync(payload, CancellationToken.None).WaitAsync(Guard);
+        await storage.AllBytesRead.WaitAsync(Guard);
+        await upload.DisposeAsync().AsTask().WaitAsync(Guard);
+
+        await AssertUnchangedAsync("blob/aborted", old);
+    }
+
+    [Fact]
+    public async Task An_upload_that_reaches_its_lifetime_after_its_last_byte_leaves_the_old_object()
+    {
+        _minio.SkipIfUnavailable();
+        var old = await SeedAsync("blob/expired");
+        var payload = Encoding.UTF8.GetBytes("all bytes written, then the lifetime ends");
+        var storage = new BackendUploadStorage(_backend!, Namespace, payload.Length);
+        var clock = new FakeTimeProvider();
+        await using var handles = new PooledHandles(clock, NullLogger<PooledHandles>.Instance);
+        var binding = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid(), PoolReplicaId.New(), Substitute.For<IPluginHostServices>());
+        var upload = PooledUpload.Create(storage, "blob/expired", payload.Length, new PutOptions());
+        var handleId = handles.Open(binding, upload, closeWhenIdle: false, lifetime: PooledHandleLimits.UploadLifetime);
+        upload.Start();
+
+        using (var use = handles.Use<PooledUpload>(binding, handleId))
+        {
+            await use.Resource.WriteAsync(payload, CancellationToken.None).WaitAsync(Guard);
+        }
+
+        await storage.AllBytesRead.WaitAsync(Guard);
+        clock.Advance(PooledHandleLimits.UploadLifetime);
+        await storage.WriteEnded.WaitAsync(Guard);
+
+        await AssertUnchangedAsync("blob/expired", old);
+    }
+
+    [Fact]
+    public async Task A_zero_hint_stores_the_source_at_its_real_length_after_it_ended()
+    {
+        _minio.SkipIfUnavailable();
+        var payload = Encoding.UTF8.GetBytes("longer than its zero hint");
+        await using (var source = new MemoryStream(payload, writable: false))
+        {
+            await _backend!.WriteAsync(Namespace, "blob/zero-hint", source, 0, sensitive: false, CancellationToken.None).WaitAsync(Guard);
+        }
+
+        await AssertUnchangedAsync("blob/zero-hint", payload);
+    }
+
+    [Fact]
+    public async Task A_source_shorter_than_its_hint_fails_the_put_with_an_argument_exception_and_stores_nothing()
+    {
+        _minio.SkipIfUnavailable();
+        var old = await SeedAsync("blob/mismatch");
+        await using var source = new MemoryStream(Encoding.UTF8.GetBytes("short"), writable: false);
+
+        var write = async () => await _backend!.WriteAsync(Namespace, "blob/mismatch", source, 50, sensitive: false, CancellationToken.None).WaitAsync(Guard);
+
+        await write.Should().ThrowAsync<ArgumentException>();
+        await AssertUnchangedAsync("blob/mismatch", old);
+    }
+
+    [Fact]
+    public async Task A_source_longer_than_its_hint_fails_the_put_with_an_argument_exception_and_stores_nothing()
+    {
+        _minio.SkipIfUnavailable();
+        var old = await SeedAsync("blob/overlong");
+        await using var source = new MemoryStream(new byte[200], writable: false);
+
+        var write = async () => await _backend!.WriteAsync(Namespace, "blob/overlong", source, 50, sensitive: false, CancellationToken.None).WaitAsync(Guard);
+
+        await write.Should().ThrowAsync<ArgumentException>();
+        await AssertUnchangedAsync("blob/overlong", old);
+    }
+
+    private const string Namespace = "pooled";
+
+    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(30);
+
+    private async Task<byte[]> SeedAsync(string key)
+    {
+        var old = Encoding.UTF8.GetBytes("the object that was there before");
+        await using var source = new MemoryStream(old, writable: false);
+        await _backend!.WriteAsync(Namespace, key, source, old.Length, sensitive: false, CancellationToken.None).WaitAsync(Guard);
+        return old;
+    }
+
+    private async Task AssertUnchangedAsync(string key, byte[] old)
+    {
+        var metadata = await _backend!.GetMetadataAsync(Namespace, key, CancellationToken.None).WaitAsync(Guard);
+        metadata.Should().NotBeNull();
+        metadata!.SizeBytes.Should().Be(old.Length);
+        await using var read = await _backend.OpenReadAsync(Namespace, key, CancellationToken.None).WaitAsync(Guard);
+        read.Should().NotBeNull();
+        using var copy = new MemoryStream();
+        await read!.CopyToAsync(copy).WaitAsync(Guard);
+        copy.ToArray().Should().Equal(old);
+    }
+
+    private sealed class BackendUploadStorage(S3ObjectStorageBackend backend, string ns, long expectedBytes) : IObjectStorage
+    {
+        private readonly TaskCompletionSource allBytesRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        private readonly TaskCompletionSource writeEnded = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task AllBytesRead => allBytesRead.Task;
+
+        public Task WriteEnded => writeEnded.Task;
+
+        public ObjectStorageLimits Limits => throw new NotSupportedException();
+
+        public async Task PutStreamAsync(string key, Stream source, long? sizeHint = null, PutOptions? options = null, CancellationToken ct = default)
+        {
+            try
+            {
+                await backend.WriteAsync(ns, key, new CountingStream(source, expectedBytes, allBytesRead), sizeHint, options?.Sensitive ?? false, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                writeEnded.TrySetResult();
+            }
+        }
+
+        public Task<bool> ExistsAsync(string key, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<ObjectMetadata?> GetMetadataAsync(string key, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<byte[]?> GetBytesAsync(string key, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task PutBytesAsync(string key, ReadOnlyMemory<byte> data, PutOptions? options = null, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<Stream?> OpenReadAsync(string key, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<bool> DeleteAsync(string key, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public IAsyncEnumerable<string> ListKeysAsync(string? keyPrefix = null, CancellationToken ct = default) => throw new NotSupportedException();
+    }
+
+    private sealed class CountingStream(Stream inner, long expectedBytes, TaskCompletionSource reached) : Stream
+    {
+        private long total;
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var read = await inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            total += read;
+            if (total >= expectedBytes)
+            {
+                reached.TrySetResult();
+            }
+
+            return read;
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     [Fact]

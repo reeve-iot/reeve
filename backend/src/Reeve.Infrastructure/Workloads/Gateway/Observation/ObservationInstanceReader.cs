@@ -1,12 +1,13 @@
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Telemetry;
+using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Workloads.Gateway.Observation;
 
 internal sealed record ObservationReaderStatus(ObservationAvailability Availability, bool Complete,
     ObservationGapReason? OpenGapReason, ObservationCursor? Cursor, DateTimeOffset RedisTime,
-    DateTimeOffset? IncompleteSince, long? PolledAt);
+    DateTimeOffset? IncompleteSince, long? PolledAt, ObservationPosition Applied);
 
 internal enum ObservationDrainOutcome { Released, Reached }
 
@@ -72,6 +73,7 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
     private int _recoverNow;
     private int _ownerHole;
     private (StreamId At, long Generation)? _observerHole;
+    private bool _overflowPending;
 
     private bool _started;
     private bool _pollFaulted;
@@ -91,7 +93,7 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
     private DateTimeOffset? _incompleteSince;
     private long? _polledAt;
     private ObservationReaderStatus _status =
-        new(ObservationAvailability.Unavailable, false, null, null, default, null, null);
+        new(ObservationAvailability.Unavailable, false, null, null, default, null, null, default);
 
     public ObservationInstanceReader(
         WorkloadInstanceRef instance,
@@ -153,6 +155,13 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
 
     public long LastQ => _follower.LastQ;
 
+    internal ObservationPosition Applied => _queue.Applied;
+
+    internal bool LossPending
+    {
+        get { lock (_drainLock) return _observerHole is not null || _overflowPending; }
+    }
+
     public ObservationReaderStatus Status => Volatile.Read(ref _status);
 
     public bool Complete => Status.Complete;
@@ -200,13 +209,10 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
             _drainOpenId = null;
             _drainWindow = null;
             _drained = null;
+            if (ending is not null) ClearQueueLocked();
         }
 
-        if (ending is null) return;
-        var stranded = _queue.Outstanding > 0;
-        _queue.Clear();
-        if (stranded) OpenReaderGap(ObservationGapReason.ReaderOverflow);
-        ending.Finish(ObservationDrainOutcome.Released);
+        ending?.Finish(ObservationDrainOutcome.Released);
     }
 
     public void ReportOwnerHole()
@@ -350,6 +356,7 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
     {
         _follower.Restore(checkpoint);
         SetPosition(_follower.Position);
+        _queue.Cover(ReadPosition());
     }
 
     private async ValueTask<ObservationCheckpointRecord?> ReadCheckpointAsync(CancellationToken ct)
@@ -430,11 +437,12 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
             SetPosition(_follower.Position);
             if (!Deliverable(entry.Id)) continue;
             if (result.Gap is { } gap) EnqueueGap(gap);
-            if (result.Deliver is not { } deliver || !_follower.OptOk) continue;
-            if (_queue.TryEnqueue(deliver) is not ObservationEnqueueResult.Enqueued)
+            if (result.Deliver is { } deliver && _follower.OptOk
+                && _queue.TryEnqueue(deliver, ReadPosition()) is not ObservationEnqueueResult.Enqueued)
                 _follower.OpenGap(ObservationGapReason.ReaderOverflow, deliver.Id);
         }
 
+        _queue.Cover(ReadPosition());
         return entries.Count >= count;
     }
 
@@ -493,7 +501,7 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
                 if (Suppressed()) return ObservationRestoreOutcome.Suppressed;
                 var loaded = _router.ResolvePluginIncarnation(_pluginInstanceId);
                 if (loaded is not { } current || current.Number != _incarnation
-                    || current.Plugin is not IAdapterObservationCheckpointSource checkpoints)
+                    || PluginCapabilities.Of<IAdapterObservationCheckpointSource>(current.Plugin) is not { } checkpoints)
                     return ObservationRestoreOutcome.Suppressed;
                 overrunning = await RestoreWithinBoundAsync(checkpoints, checkpoint, ct).ConfigureAwait(false);
                 if (overrunning is not null)
@@ -508,7 +516,7 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
                 // The gate is still held: a delivery waiting behind the restore must find the queue already cleared,
                 // or it passes its generation check and lands on top of the state the plugin has just been given.
                 _localSessions.Forget(_instanceId);
-                _queue.Clear();
+                _queue.ClearTo(new ObservationPosition(checkpoint.SessionId, checkpoint.Q));
                 _follower.Restore(checkpoint);
                 SetPosition(checkpoint.ResumeId);
                 SeedOpt(_cursor);
@@ -577,7 +585,7 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
                 }
                 finally
                 {
-                    _queue.Finished();
+                    _queue.Finished(delivery);
                     TrySignalDrain();
                 }
             }
@@ -602,7 +610,7 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
                 return;
             }
 
-            if (current.Plugin is not IAdapterObservationConsumer consumer) return;
+            if (PluginCapabilities.Of<IAdapterObservationConsumer>(current.Plugin) is not { } consumer) return;
             if (delivery.Gap is { } reason)
                 await consumer.OnObservationGapAsync(new AdapterObservationGap(_instance, reason), ct).ConfigureAwait(false);
             else if (delivery.Entry is { } entry)
@@ -629,19 +637,32 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
         if (recover) Interlocked.Exchange(ref _recoverNow, 1);
     }
 
+    private void ClearQueueLocked()
+    {
+        var (stranded, generation) = _queue.Clear();
+        if (stranded) _overflowPending = true;
+        if (_observerHole is { } held) _observerHole = (held.At, generation);
+    }
+
     private void OpenObserverHole()
     {
         (StreamId At, long Generation)? hole;
+        bool overflow;
         lock (_drainLock)
         {
             hole = _observerHole;
+            overflow = _overflowPending;
             _observerHole = null;
+            _overflowPending = false;
         }
 
+        if (overflow) OpenReaderGap(ObservationGapReason.ReaderOverflow);
         if (hole is not { } failed || failed.Generation != _queue.Generation) return;
         _follower.OpenGap(ObservationGapReason.ObserverFailed, failed.At);
         ReportGap(ObservationGapReason.ObserverFailed, failed.At);
     }
+
+    private ObservationPosition ReadPosition() => new(_follower.CurrentSession, _follower.LastQ);
 
     private AdapterObservation Observation(ObservationStreamEntry entry) =>
         new(_instance, entry.Session, entry.Q, entry.FrameKind, entry.PayloadJson ?? string.Empty, entry.MessageId,
@@ -694,14 +715,16 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
     private void Publish()
     {
         var replicated = _started && !_pollFaulted && !_notReplicating && _follower.OptOk;
-        var complete = _follower.Complete;
+        var applied = _queue.Applied;
+        var holePending = LossPending;
+        var complete = _follower.Complete && !holePending;
         _incompleteSince = complete ? null : _incompleteSince ?? _time.GetUtcNow();
         ReportIncomplete(!complete);
         if (replicated && _cursor?.HighWaterAt is { } at && _redisTime != default && at != default)
             _metrics.BehindOwner(_instance.WorkloadId, _redisTime - at);
         Volatile.Write(ref _status, new ObservationReaderStatus(
             replicated ? ObservationAvailability.Replicated : ObservationAvailability.Unavailable,
-            complete, _follower.OpenGapReason, _cursor, _redisTime, _incompleteSince, _polledAt));
+            complete, _follower.OpenGapReason, _cursor, _redisTime, _incompleteSince, _polledAt, applied));
     }
 
     private void ReportIncomplete(bool holedNow)

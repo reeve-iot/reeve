@@ -70,7 +70,7 @@ public sealed class ResolvedIntegrationSettingsStoreTests
             Inner = Reeve.Infrastructure.Tests.IntegrationSettingsStoreTestFactory.Create(Db, new EphemeralDataProtectionProvider(),
                 NullLogger<IntegrationSettingsStore>.Instance);
             Store = new ResolvedIntegrationSettingsStore(Inner, Substitute.For<ISecretResolver>(), Substitute.For<IAuditWriter>(),
-                new PluginRegistry(new Dictionary<string, IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()));
+                new PluginRegistry(new Dictionary<string, IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])));
         }
 
         public async Task<Guid> AddInstanceAsync(string typeId, Dictionary<string, string> config)

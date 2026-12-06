@@ -19,7 +19,9 @@ internal static class AutoUpdateHostGate
         IHostRuntimeVersion hostRuntime,
         ICompatibilityEnforcer compatibilityEnforcer)
     {
-        var permitted = releases.Where(r => AutoUpdateMatcher.Permits(mode, baseline, r.Version)).ToList();
+        var permitted = releases
+            .Where(r => AutoUpdateMatcher.Permits(mode, baseline, r.Version) && !PluginRepositoryService.IsUndeclaredNative(r.ManifestJson))
+            .ToList();
         var newest = AutoUpdateMatcher.PickBestCandidate(mode, baseline, permitted.Select(r => r.Version));
         if (newest is null)
             return AutoUpdateHostPick.Nothing;

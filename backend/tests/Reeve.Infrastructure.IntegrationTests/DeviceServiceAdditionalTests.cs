@@ -27,7 +27,7 @@ public sealed class DeviceServiceAdditionalTests
     {
         var feed = new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance);
         var typedFeed = new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance);
-        var registry = new PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        var registry = new PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(), new DiscoveryMatcherIndex([]));
         var scopeFactory = Substitute.For<IServiceScopeFactory>();
         var cache = Substitute.For<IMemoryCache>();
         var redis = Substitute.For<IConnectionMultiplexer>();
@@ -49,11 +49,10 @@ public sealed class DeviceServiceAdditionalTests
             clock,
             NullLogger<PluginInstanceManager>.Instance,
             TestDomainMetrics.Create(),
-            Substitute.For<Reeve.Application.Plugins.Validation.IPluginPreflightValidator>(),
             new NoOpCompatibilityEnforcer(),
             instanceRows: new TablePluginInstanceRowStore(scopeFactory),
             TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), generationGuard: PermissivePluginGenerationGuard.Instance, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(registry),
-            hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current);
+            assemblyPaths: new InstalledAssemblyPaths(Microsoft.Extensions.Options.Options.Create(new PluginsOptions()), scopeFactory, Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance), pooledTypes: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(), assemblyHashes: new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance));
 
         return (feed, manager);
     }

@@ -689,7 +689,11 @@ public sealed class ObservationCheckpointerTests(RedisContainerFixture redis) : 
 
         public Task RefreshNowAsync(CancellationToken ct) => Task.Delay(Timeout.Infinite, ct);
 
-        public Task PollNowAsync(Guid instanceId, CancellationToken ct) => RefreshNowAsync(ct);
+        public async Task<bool> PollNowAsync(Guid instanceId, CancellationToken ct)
+        {
+            await RefreshNowAsync(ct).ConfigureAwait(false);
+            return true;
+        }
     }
 
     private static ObservationShareProvider Shares(WorkloadObservationReplicationOptions options) =>

@@ -214,7 +214,7 @@ public sealed class PluginRuntimeRecords
             registered is not null,
             registered?.Version,
             ForType(pluginTypeId),
-            _ledger.BootOnlyPartsOf(pluginTypeId)));
+            _ledger.RegisteredPartsOf(pluginTypeId)));
         return new TypeRuntimeState(pluginTypeId, state.State, state.Version, _safeMode, Occurrences.ForType(pluginTypeId))
         {
             Blocks = _blocks.GetValueOrDefault(pluginTypeId),

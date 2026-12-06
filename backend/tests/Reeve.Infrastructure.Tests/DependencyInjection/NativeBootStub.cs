@@ -9,8 +9,8 @@ internal static class NativeBootStub
 {
     internal static IServiceCollection WithoutNativeBootLoad(this IServiceCollection services)
     {
-        services.RemoveAll<PluginLoadResult>();
-        return services.AddSingleton(new PluginLoadResult(
-            new PluginBootFactories(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>()), new DiscoveryMatcherIndex([]), [], [], [], new HashSet<string>()));
+        services.RemoveAll<NativePluginBoot>();
+        return services.AddSingleton(new NativePluginBoot(
+            new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(), new DiscoveryMatcherIndex([]), new HashSet<string>(), [], []));
     }
 }

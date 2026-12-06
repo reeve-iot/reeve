@@ -456,7 +456,7 @@ providers that were stored before the section was declared. A secret declared in
 | Key | Effect |
 |---|---|
 | `Trusted` | Keys that verify a release in every repository without a key of its own, in the order written. Each has a `Key`, an optional `Signer` (at most 200 characters) and an optional `Note` (at most 500 characters) |
-| `Revoked` | The blocklist the plugin loader applies to a stored installation key. A plugin whose recorded verifying key is listed does not load under `Plugins:RequireSignature`, unless a repository's pinned key or a trusted key verifies it |
+| `Revoked` | The blocklist an instance start applies to a stored installation key. A plugin whose recorded verifying key is listed does not load under `Plugins:RequireSignature`, unless a repository's pinned key or a trusted key verifies it |
 
 - A key is 44 base64 characters in canonical spelling that decode to 32 bytes (an Ed25519 public key).
 - These are refused by the position and name of the setting (`Trusted:1:Key`, `Revoked:0:Key`), and the reason never carries the value: any other spelling, a key listed twice in one list, a key both trusted and revoked, and a key the section does not define.

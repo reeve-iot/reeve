@@ -42,9 +42,7 @@ public sealed class PluginRollLocalTurnQueueTests : IDisposable
     private readonly IPluginRuntimeState _state = Substitute.For<IPluginRuntimeState>();
     private readonly PluginRollTurnsInFlight _inFlight = new();
     private readonly PluginRegistry _registry = new(
-        new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]),
-        timeProvider: TimeProvider.System,
-        bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
     private readonly Dictionary<string, TypeRuntimeState> _current = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<CancellationToken> _activationTokens = [];
     private PluginRollTurnRunner? _runner;
@@ -371,6 +369,8 @@ public sealed class PluginRollLocalTurnQueueTests : IDisposable
             public string Token => "free";
 
             public CancellationToken Lost => CancellationToken.None;
+
+            public TimeSpan RemainingValidity { get; set; } = TimeSpan.FromSeconds(27);
 
             public Task<bool> IsValidAsync(CancellationToken cancellationToken = default) => Task.FromResult(true);
 

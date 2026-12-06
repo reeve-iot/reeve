@@ -46,17 +46,20 @@ scans, so the inventory converges within one scan interval.
 
 ### A request for a just-installed plugin answers 503, or the plugin shows "restart required"
 
-Cause: an install made on one replica reaches the others by broadcast and by catch-up. A replica that has not loaded
-the type yet waits up to `Plugins:TypeCatchUpTimeout` (it may have to pull the artifact) and then answers 503. A
-native plugin's triggers load only at boot, so a version registered while the host runs needs a restart for
-them. Its alert subscribers need one only when one could not be built or
-activated (the badge's reason then ends with `alert subscribers after restart:` and why). Its workflow blocks need one only when a block changed shape or is no
-longer exported (the badge's reason then ends with `blocks after restart:` and why), or an instance reload or start
-failed (the badge names that call; only the replica's log says `blocks not swapped:` and why). A plugin that exports
-only blocks has no badge, so its outcome is only in each replica's log.
+Cause: an install made on one replica reaches the others by broadcast and by catch-up. A replica that has not loaded the
+type yet waits up to `Plugins:TypeCatchUpTimeout` (it may have to pull the artifact) and then answers 503. A native
+plugin's alert subscribers need a restart only when one could not be built or activated (the badge's reason then ends
+with `alert subscribers after restart:` and why). What an install reads and what the badge shows after any other
+activation is in [the table of an install's
+outcome](architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help);
+the replica's log names the failed call and says `blocks not swapped:` and why. Where the table says no outcome, the
+blocks stay at the version before until an activation succeeds or the backend starts, and the plugin's replica outcomes
+and the log name the failure. A plugin without instances has no badge, so its outcome is in the install's response and
+in each replica's log.
 
 Fix: retry after the `Retry-After` interval, or restart the replica the badge names. The badge tells a plain
-restart-needed apart from a refusal a restart repeats (install another version, or upgrade the host). See
+restart-needed apart from a refusal of the artifact (install another version) and from a backend that is too old
+(run a backend the version supports, or install a version this backend supports). See
 [Running several replicas](operations/troubleshooting.md#running-several-replicas).
 
 ## Installing and container images
@@ -200,11 +203,11 @@ Fix: upgrade the backend; the next sync releases the hold and installs the relea
 
 ### A plugin installed under `Warn` is faulted with `incompatible_host_version` after a restart
 
-Cause: the version needs a newer backend and was loaded only because of `CompatibilityEnforcement=Warn`, and its
-start failed (typically a missing type or method from a newer plugin API). The host does not fall back to an earlier
-version on its own.
+Cause: this backend is outside the host range the version declares, and the version was loaded only because of
+`CompatibilityEnforcement=Warn`, and its start failed (for example a missing type or method). The host does not fall
+back to an earlier version on its own.
 
-Fix: upgrade the backend, or install a release this host supports from the plugin's marketplace page.
+Fix: run a backend the version supports, or install a release this host supports from the plugin's marketplace page.
 
 ### Devices are missing after a plugin version moved
 

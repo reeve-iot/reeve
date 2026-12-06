@@ -70,7 +70,7 @@ public sealed class PluginManagementServiceTests
         var dbContext = TestDbContextFactory.Create(testName, ensureFresh: freshDatabase);
         var registry = new PluginRegistry(
             factories ?? new Dictionary<string, IPluginFactory>(),
-            new DiscoveryMatcherIndex([]), instancelessPluginTypeIds: instancelessPluginTypeIds, timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new DiscoveryMatcherIndex([]), instancelessPluginTypeIds: instancelessPluginTypeIds);
         var settingsStore = Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(
             dbContext,
             TestDbContextFactory.DataProtectionProvider,
@@ -102,7 +102,8 @@ public sealed class PluginManagementServiceTests
             historySweep: new Reeve.Infrastructure.Devices.DeviceHistorySweepSignal(TimeProvider.System, new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus()), workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), changeLog: changeLog ?? NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(),
             activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
-            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
+            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
+            flows: TestPluginFlows.InProcess(pluginInstanceManager));
         return (service, dbContext);
     }
 
@@ -287,6 +288,8 @@ public sealed class PluginManagementServiceTests
             public string Token => "in-memory";
 
             public CancellationToken Lost => CancellationToken.None;
+
+            public TimeSpan RemainingValidity { get; set; } = TimeSpan.FromSeconds(27);
 
             public Task<bool> IsValidAsync(CancellationToken cancellationToken = default) => Task.FromResult(true);
 

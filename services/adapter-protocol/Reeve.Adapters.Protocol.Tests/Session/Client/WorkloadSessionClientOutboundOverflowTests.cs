@@ -102,8 +102,9 @@ public sealed class WorkloadSessionClientOutboundOverflowTests
             published.Add(client.PublishAsync(Health));
         }
 
-        published.AddRange(Enumerable.Range(0, 1100)
-            .Select(i => client.PublishAsync(new DeviceStateMessage($"dev-{i}", new Dictionary<string, object> { ["on"] = true }))));
+        published.Add(client.PublishAsync(State(0)));
+        await AsyncWait.UntilAsync(() => transport.HoldsData, "the pump holds a frame at the closed gate, so only the buffer takes the flood");
+        published.AddRange(Enumerable.Range(1, 1099).Select(i => client.PublishAsync(State(i))));
         if (health == HealthPublish.DroppedByTheFlood)
         {
             published.Add(client.PublishAsync(Health));
@@ -122,6 +123,8 @@ public sealed class WorkloadSessionClientOutboundOverflowTests
         return (published, transport);
     }
 
+    private static DeviceStateMessage State(int i) => new($"dev-{i}", new Dictionary<string, object> { ["on"] = true });
+
     private sealed class SingleTransportFactory(GatedTransport first) : IWorkloadClientTransportFactory
     {
         private int created;
@@ -134,6 +137,7 @@ public sealed class WorkloadSessionClientOutboundOverflowTests
         private readonly Channel<byte[]> inbound = Channel.CreateUnbounded<byte[]>();
         private readonly TaskCompletionSource dataGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly ConcurrentQueue<(SessionFrameType Type, string? Kind)> sent = new();
+        private volatile bool holdsData;
 
         public GatedTransport() =>
             inbound.Writer.TryWrite(SessionProtocol.SerializeToUtf8Bytes(
@@ -142,6 +146,8 @@ public sealed class WorkloadSessionClientOutboundOverflowTests
         public IReadOnlyList<SessionFrameType> Types => sent.Select(s => s.Type).ToList();
 
         public IReadOnlyList<string?> Kinds => sent.Select(s => s.Kind).ToList();
+
+        public bool HoldsData => holdsData;
 
         public void OpenDataGate() => dataGate.TrySetResult();
 
@@ -156,6 +162,7 @@ public sealed class WorkloadSessionClientOutboundOverflowTests
 
             if (envelope.Type == SessionFrameType.Data)
             {
+                holdsData = true;
                 await dataGate.Task.WaitAsync(cancellationToken);
             }
 

@@ -21,8 +21,6 @@ namespace Reeve.Api.IntegrationTests.MultiReplicaPlugins;
 [Collection("IntegrationTests")]
 public sealed class PluginGrantCrossReplicaApiTests : IAsyncLifetime
 {
-    private const string FixtureDllAssetName = "HelloWorldPlugin.dll";
-
     private const string PluginTypeId = "hello-world";
     private const string Version = "1.0.0";
 
@@ -39,7 +37,7 @@ public sealed class PluginGrantCrossReplicaApiTests : IAsyncLifetime
     {
         await fixture.InitializeAsync();
         dllBytes = await File.ReadAllBytesAsync(
-            Path.Combine(AppContext.BaseDirectory, "Resources", "PluginRepository", FixtureDllAssetName));
+            HelloWorldManifest.DllPath);
 
         origin = CreateReplica("origin");
         _ = origin.Services;
@@ -174,16 +172,8 @@ public sealed class PluginGrantCrossReplicaApiTests : IAsyncLifetime
                 PluginRepositoryProvider.GitHub, TestAuthHandler.UserId, now));
             db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
                 Guid.NewGuid(), repositoryId, Version, now,
-                JsonSerializer.Serialize(new
-                {
-                    pluginTypeId = PluginTypeId,
-                    version = Version,
-                    displayName = "Hello World Plugin",
-                    dllAssetName = FixtureDllAssetName,
-                    sha256,
-                    permissions = new[] { PluginPermissions.DevicesRead },
-                }),
-                $"https://github.com/octocat/xreplica-grants/releases/download/v{Version}/{FixtureDllAssetName}",
+                HelloWorldManifest.Json(PluginTypeId, Version, sha256, [PluginPermissions.DevicesRead]),
+                $"https://github.com/octocat/xreplica-grants/releases/download/v{Version}/{HelloWorldManifest.DllAssetName}",
                 sha256, isYanked: false, now));
             await db.SaveChangesAsync();
         }

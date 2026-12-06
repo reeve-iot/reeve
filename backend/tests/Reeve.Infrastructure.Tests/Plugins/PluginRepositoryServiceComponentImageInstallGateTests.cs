@@ -45,6 +45,7 @@ public sealed class PluginRepositoryServiceComponentImageInstallGateTests : IDis
       "version": "{{Version}}",
       "displayName": "Acme Agent",
       "dllAssetName": "AcmeAgent.dll",
+      "declared": {{PluginFixtureEntry.DeclaredSection}},
       "sha256": "{{Sha256}}",
       "deployment": {
         "schemaVersion": 1,
@@ -68,6 +69,7 @@ public sealed class PluginRepositoryServiceComponentImageInstallGateTests : IDis
       "version": "{{Version}}",
       "displayName": "Acme Agent",
       "dllAssetName": "AcmeAgent.dll",
+      "declared": {{PluginFixtureEntry.DeclaredSection}},
       "sha256": "{{Sha256}}",
       "deployment": {
         "schemaVersion": 1,
@@ -112,9 +114,9 @@ public sealed class PluginRepositoryServiceComponentImageInstallGateTests : IDis
         db.SaveChanges();
     }
 
-    private PluginRepositoryService CreateService()
+    private PluginRepositoryService CreateService(string? pluginsRoot = null)
     {
-        var pluginsOptions = Options.Create(new PluginsOptions());
+        var pluginsOptions = Options.Create(new PluginsOptions { CustomPluginsDirectory = pluginsRoot });
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions
         {
             AllowedHosts = [OciHost],
@@ -143,12 +145,7 @@ public sealed class PluginRepositoryServiceComponentImageInstallGateTests : IDis
             hostPolicy,
             Substitute.For<IWasmHotInstaller>(),
             Substitute.For<INativePluginTypeRegistrar>(),
-            new PluginLoader(
-                Microsoft.Extensions.Logging.Abstractions.NullLogger<PluginLoader>.Instance,
-                Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
-                Microsoft.Extensions.Options.Options.Create(new PluginsOptions()),
-                Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Plugins.OAuth.PluginOAuthOptions()), TestTypeRegistry.Create(),
-                hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>())),
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator>(),
             Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>(),
@@ -193,7 +190,7 @@ public sealed class PluginRepositoryServiceComponentImageInstallGateTests : IDis
         var act = () => CreateService().InstallAsync(actorId, externalRepoId, Request(), CancellationToken.None);
 
         var ex = await act.Should().ThrowAsync<PluginInstallFailedException>(
-            "image.component is reserved for bundled product workloads — an external plugin declaring it must be rejected at install");
+            "no release may declare image.component, so the install must reject it");
         ex.Which.Reason.Should().Be("invalid_manifest");
 
         (await db.PluginInstallations.CountAsync()).Should().Be(0, "a rejected install must leave no installation record");
@@ -214,5 +211,48 @@ public sealed class PluginRepositoryServiceComponentImageInstallGateTests : IDis
             installFailure.Reason.Should().NotBe("invalid_manifest",
                 "a ref+digest external deployment must clear the origin gate; any failure must come from a LATER step");
         }
+    }
+
+    [Fact]
+    public async Task An_install_of_a_release_whose_declaration_has_a_problem_is_refused()
+    {
+        SeedExternalRelease(ExternalRefManifestJson.Replace(PluginFixtureEntry.DeclaredSection, "{ \"schemaVersion\": 1 }", StringComparison.Ordinal));
+
+        var pluginsRoot = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "reeve-declgate-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(pluginsRoot);
+        try
+        {
+            var act = () => CreateService(pluginsRoot).InstallAsync(actorId, externalRepoId, Request(), CancellationToken.None);
+
+            var ex = await act.Should().ThrowAsync<PluginInstallFailedException>();
+            ex.Which.Reason.Should().Be("invalid_declaration");
+            ex.Which.Message.Should().Contain("declared");
+            System.IO.Directory.GetFileSystemEntries(pluginsRoot, "*", System.IO.SearchOption.AllDirectories)
+                .Should().BeEmpty("a refused install writes no files");
+        }
+        finally
+        {
+            System.IO.Directory.Delete(pluginsRoot, recursive: true);
+        }
+
+        (await db.PluginInstallations.CountAsync()).Should().Be(0, "a refused install must leave no installation record");
+        (await db.PluginGrants.CountAsync()).Should().Be(0, "a refused install must grant nothing");
+        await auditWriter.Received(1).WriteAsync(
+            Arg.Is<Reeve.Application.Auditing.AuditEntry>(e => e.Action == "plugin.install.failed"), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task An_install_of_a_manifest_over_one_mebibyte_is_refused()
+    {
+        var padding = new string('p', (int)PluginManifestLimits.MaxManifestBytes + 1);
+        SeedExternalRelease(ExternalRefManifestJson.Replace("\"pluginTypeId\"", $"\"padding\": \"{padding}\", \"pluginTypeId\""));
+
+        var act = () => CreateService().InstallAsync(actorId, externalRepoId, Request(), CancellationToken.None);
+
+        (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which.Reason.Should().Be("manifest_too_large");
+        (await db.PluginInstallations.CountAsync()).Should().Be(0);
+        (await db.PluginGrants.CountAsync()).Should().Be(0);
+        await auditWriter.Received(1).WriteAsync(
+            Arg.Is<Reeve.Application.Auditing.AuditEntry>(e => e.Action == "plugin.install.failed"), Arg.Any<CancellationToken>());
     }
 }

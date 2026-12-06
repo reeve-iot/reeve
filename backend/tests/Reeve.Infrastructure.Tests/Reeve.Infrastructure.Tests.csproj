@@ -55,34 +55,39 @@
     <PackageReference Include="ReeveWorkflow.EntityFrameworkCore" />
     <PackageReference Include="ReeveWorkflow.EntityFrameworkCore.PostgreSql" />
     <ProjectReference Include="..\..\src\Reeve.Discovery.Contracts\Reeve.Discovery.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Reeve.PluginHost\Reeve.PluginHost.csproj" />
     <PackageReference Include="Reeve.Workloads.DeploymentFixtures" />
     <PackageReference Include="Reeve.Workloads.Testing" />
-    <ProjectReference Include="..\Fixtures\PluginWithJson12\PluginWithJson12.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="..\Fixtures\PluginWithJson13\PluginWithJson13.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithDuplicateId\PluginWithDuplicateId.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="..\Fixtures\PluginWithInvalidManifest\PluginWithInvalidManifest.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginForPreflight\PluginForPreflight.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\Fixtures\PluginForPool\PluginForPool.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\Fixtures\PoolLeasePlugin\PoolLeasePlugin.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithWorkflowBlock\PluginWithWorkflowBlock.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithNewerSharedSdk\PluginWithNewerSharedSdk.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithRemovedHostType\PluginWithRemovedHostType.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithBareFactory\PluginWithBareFactory.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithRefusedBlock\PluginWithRefusedBlock.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithControlFlowBlock\PluginWithControlFlowBlock.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="..\Fixtures\PluginWithReservedTypeId\PluginWithReservedTypeId.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithTrigger\PluginWithTrigger.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithLazyDependency\PluginWithLazyDependency.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="..\Fixtures\PluginWithJsonState\PluginWithJsonState.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="..\Fixtures\PluginWithHostSerializedTypes\PluginWithHostSerializedTypes.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithThrowingFactory\PluginWithThrowingFactory.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithConfigSchema\PluginWithConfigSchema.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithDiscoveryMatcher\PluginWithDiscoveryMatcher.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithPartialTypeLoad\PluginWithPartialTypeLoad.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="..\Fixtures\PluginWithPartialTypeLoad.NoFactory\PluginWithPartialTypeLoad.NoFactory.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="..\Fixtures\PluginWithThrowingPart\PluginWithThrowingPart.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\Fixtures\PluginWithPartialTypeLoad.NoneLoad\PluginWithPartialTypeLoad.NoneLoad.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithBlocksOnly\PluginWithBlocksOnly.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\Pools\DuplexStreams.cs" Link="Shared\Pools\DuplexStreams.cs" />
+    <Compile Include="..\Shared\Pools\GatedStream.cs" Link="Shared\Pools\GatedStream.cs" />
+    <Compile Include="..\Shared\Pools\SessionPair.cs" Link="Shared\Pools\SessionPair.cs" />
+    <Compile Include="..\Shared\Pools\ProbeFile.cs" Link="Shared\Pools\ProbeFile.cs" />
+    <Compile Include="..\Shared\Pools\PoolFixtureGates.cs" Link="Shared\Pools\PoolFixtureGates.cs" />
+    <Compile Include="..\Shared\Pools\PoolFixtureAssemblies.cs" Link="Shared\Pools\PoolFixtureAssemblies.cs" />
+    <Compile Include="..\Shared\Pools\DeclaredManifests.cs" Link="Shared\Pools\DeclaredManifests.cs" />
+    <Compile Include="..\Shared\Pools\InertTypeVerification.cs" Link="Shared\Pools\InertTypeVerification.cs" />
+    <Compile Include="..\Shared\Pools\InMemoryObjectStorage.cs" Link="Shared\Pools\InMemoryObjectStorage.cs" />
     <Compile Include="..\Shared\ClusterCaptureComposition.cs" Link="Shared\ClusterCaptureComposition.cs" />
     <Compile Include="..\Shared\AppliedSnapshotTestFeature.cs" Link="Shared\AppliedSnapshotTestFeature.cs" />
     <Compile Include="..\Shared\IndexesConfigFromRows.cs" Link="Shared\IndexesConfigFromRows.cs" />
@@ -100,6 +105,7 @@
     <Compile Include="..\Shared\EngineComposition.cs" Link="Shared\EngineComposition.cs" />
     <Compile Include="..\Shared\TestWorkflowEngine.cs" Link="Shared\TestWorkflowEngine.cs" />
     <Compile Include="..\Shared\TestTypeRegistry.cs" Link="Shared\TestTypeRegistry.cs" />
+    <Compile Include="..\Shared\InProcessAlertSubscribers.cs" Link="Shared\InProcessAlertSubscribers.cs" />
     <Compile Include="..\Shared\SeededWorkflow.cs" Link="Shared\SeededWorkflow.cs" />
     <Compile Include="..\Shared\TestWakeSource.cs" Link="Shared\TestWakeSource.cs" />
     <Compile Include="..\Shared\TestPluginArtifactStore.cs" Link="Shared\TestPluginArtifactStore.cs" />

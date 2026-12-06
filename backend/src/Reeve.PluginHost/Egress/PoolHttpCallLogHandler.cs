@@ -1,0 +1,35 @@
+using Microsoft.Extensions.Logging;
+using Reeve.Egress;
+
+namespace Reeve.PluginHost.Egress;
+
+internal sealed partial class PoolHttpCallLogHandler(ILogger logger, TimeProvider timeProvider) : DelegatingHandler
+{
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var method = request.Method.Method;
+        var host = request.RequestUri?.Host ?? string.Empty;
+        var path = EgressPathRedaction.Redact(request);
+        request.Options.Set(EgressPathRedaction.RecordedPathKey, path);
+        var started = timeProvider.GetTimestamp();
+        try
+        {
+            var response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            LogCompleted(logger, method, host, path, (int)response.StatusCode, DurationMs(started));
+            return response;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            LogFailed(logger, method, host, path, exception.GetType().Name, DurationMs(started));
+            throw;
+        }
+    }
+
+    private long DurationMs(long started) => (long)timeProvider.GetElapsedTime(started).TotalMilliseconds;
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin HTTP {Method} {Host}{Path} -> {Status} in {DurationMs}ms (reported by the plugin process)")]
+    private static partial void LogCompleted(ILogger logger, string method, string host, string path, int status, long durationMs);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Plugin HTTP {Method} {Host}{Path} failed ({Error}) after {DurationMs}ms (reported by the plugin process)")]
+    private static partial void LogFailed(ILogger logger, string method, string host, string path, string error, long durationMs);
+}

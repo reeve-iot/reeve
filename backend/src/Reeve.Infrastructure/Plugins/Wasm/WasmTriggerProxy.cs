@@ -160,6 +160,7 @@ public sealed class WasmTriggerProxy : ITriggerPlugin, IGrantScopedPlugin
             new PluginHostServicesContext(
                 PluginHostServicesFlow.SteadyState,
                 InstanceId: _instanceId,
+                IdIsPluginInstance: false,
                 RepositoryId: repositoryId,
                 PluginTypeId: _pluginTypeId,
                 Requested: requested,

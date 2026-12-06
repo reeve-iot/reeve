@@ -32,6 +32,18 @@ To check before starting, compare the running version (`/version`, or the Cluste
 - Back up retained workload volumes. Mark the claims worth keeping with the storage-retention annotation before the chart upgrade, or a pruning sync deletes them.
 - Pin the release with a chart version from the registry, which fixes the chart and its images together, or with an image tag. Do not use `latest`. On a mutable tag with `imagePullPolicy: Always`, a pod re-created during the upgrade pulls whatever the tag points to by then.
 - Check that no plugin update or install is running. While host builds are split, an install or update answers `409 host_builds_mixed`. One already running finishes or halts first ([a plugin update that halts](#a-plugin-update-that-halts)).
+- Update every native plugin to a release that carries a declaration (packed with Reeve.PluginDev 1.3.0 or later)
+  before you upgrade the platform. The backend reads a native plugin's code from the `declared` section of its
+  manifest, and an install or update answers 409 `host_builds_mixed` while host builds are split. A plugin that was
+  not updated stays installed with its grant, consent, files and workloads, but its type is refused with
+  `declaration_missing` at boot: every instance reads `Faulted` with the text that says to update the plugin, its
+  devices read Offline and the device list shows them without the plugin's name, and an auto-update offers no release
+  that was synced before the upgrade and has no declaration. Update it after the upgrade from a release that has one
+  ([troubleshooting](troubleshooting.md#a-native-plugin-type-the-backend-refuses)). A plugin that has no such release
+  yet does not hold the upgrade back: it stays installed, its instances faulted, until you update it. An auto-update
+  that follows patch releases takes no release of a higher minor, so a plugin whose declared release raises the
+  minor is updated by hand. [The changelog](../../CHANGELOG.md) holds a query, in its upgrade notes for 1.3.0, that
+  lists the native plugins an installation holds without a declaration.
 - Check that the fleet is healthy: every replica `active` on the Cluster tab and no `cluster.start_refused` alert.
 - Confirm someone holds `workloads.approve`, so a workload that asks for consent can be approved.
 - Read the changelog of every release in between, for a prerequisite or a behaviour that differs while the builds are mixed.
@@ -172,6 +184,12 @@ Anything a replica derives from what it received, rather than reads from a share
 
 **Fire de-duplication.** The claim that collapses one physical device event into one automation fire is derived this way. Its key is a hash of the event's cluster-stable identity and the trigger that fired. A release that changes what goes into that hash makes an old and a new replica claim different keys for the same event, so one event can fire an automation twice until the roll ends. The claim expires after `Workflow:Engine:FireDedupWindowSeconds` (5 s by default, at most 300). There is no second store, so the cost is at most one extra fire per key in flight, once. A `Single` automation is not affected, because its own run lock collapses the copies. The changelog names each release that changes the key.
 
+**Plugin outcomes.** A replica of a release before 1.3 loads the assembly of a native plugin to register its workflow blocks, triggers and alert subscribers, and may report a part as loading after a restart: the block outcome *After restart* (`blocks after restart: <reason>`) and the replica state "loaded at V, needs a restart". A replica of this release reports *After restart* only for alert subscribers, and the state "loaded at V, needs a restart" when alert subscribers answered after restart or a block swap left the blocks at the earlier version. The roll counts a replica that needs a restart as done, and the reports converge when the last replica of the earlier release is gone.
+
+**Plugin metrics.** The backend exports no `reeve_plugin_alc_*` instrument, so remove a dashboard or an alert built on `reeve_plugin_alc_unloading` or `reeve_plugin_alc_retained_total`. A native plugin runs in the pool, whose restarts are counted by `reeve_pool_restarts_total`.
+A native plugin's HTTP calls export no trace span and have no entry in the plugin call log, and the runtime metrics the
+backend exports do not cover plugin code ([traces](observability.md#traces)).
+
 **Matter bridge.** The scene export flag, the light, plug or switch choice and a vacuum's area labels are read by the replica that owns the bridge link and by its sidecar. As link ownership moves between old and new replicas, scenes can appear and disappear in the paired ecosystems. An older sidecar ignores fields it does not know until it is redeployed.
 
 ### Rolling back during a roll
@@ -182,7 +200,13 @@ Once the last old replica has drained, a gate may have raised the floor above th
 
 ### Frozen names
 
-Change-log types, owned-unit kinds, placer capability names, Ask kinds, bus channels and SignalR hub methods must stay the same between an old and a new build for a roll to work. A release that has to remove or rename one adds a new name and keeps the old one through a contract step, or becomes a full-stop release by raising `ReeveRollFrom` to its own core. The [host roll harness](../development/e2e-testing.md#host-roll-harness) rolls forwards and back between the release a build's `ReeveRollFrom` names and the candidate.
+Change-log types, owned-unit kinds, placer capability names, Ask kinds, bus channels and SignalR hub methods must stay
+the same between an old and a new build for a roll to work. A release that renames or removes one keeps the old name
+through a contract step, adding the new name for a rename, or becomes a full-stop release by raising `ReeveRollFrom` to
+its own core. An owned-unit kind whose work no build needs any more is removed without a step: the placer places a kind
+only on replicas that register it, so replicas of the earlier release keep it among themselves until the roll ends, and
+its row in `reeve_cluster.owned` stays behind. The [host roll harness](../development/e2e-testing.md#host-roll-harness)
+rolls forwards and back between the release a build's `ReeveRollFrom` names and the candidate.
 
 ## The full stop
 
@@ -300,15 +324,15 @@ If the old build is below the release's `ReeveRollFrom`, there is no rollback: [
 
 ## Plugin compatibility
 
-A plugin manifest declares an inclusive minimum and an exclusive maximum host version. A minimum that is not a version is refused. `Repositories:CompatibilityEnforcement` defaults to `Enforce`: an out-of-range plugin is not loaded, and the refusal is audited, naming the range. `Warn` loads it anyway. The check runs at install, at reload and at cold start. A plugin that declares no compatibility loads everywhere.
+A plugin manifest declares an inclusive minimum and an exclusive maximum host version. A minimum that is not a version is refused. `Repositories:CompatibilityEnforcement` defaults to `Enforce`: an out-of-range plugin is not loaded, and the refusal is audited, naming the range. `Warn` loads it anyway. The check runs at install, at reload and at cold start. A reload judges its target before it stops the instance, so a reload the check refuses leaves the running instance running and answers 409 with the reason. A plugin that declares no compatibility loads everywhere.
 
-At install, under `Enforce`, an install refuses with `incompatible_host_version` before anything is written: no artifact is fetched, no version pin moves, and the running instance keeps serving its version. Under `Warn` the install proceeds. If the instance's hot reload then refuses, the UI says the backend is too old and names both versions, and the instance carries a `Backend too old` badge until the backend is upgraded. A restart re-runs the same comparison and does not help.
+At install, under `Enforce`, an install refuses with `incompatible_host_version` before anything is written: no artifact is fetched, no version pin moves, and the running instance keeps serving its version. Under `Warn` the install proceeds. If the instance's hot reload then fails, what the install reads is what [the table of an install's outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help) gives.
 
 Auto-update is stricter: `Warn` is an override for an operator's own install. Auto-update judges every release as `Enforce` would, in both modes. It takes the newest release this host can load, and when none newer than the baseline is loadable, it holds the subscription on the newest one. The marketplace page shows the hold as `Needs a newer Reeve backend` (or `Needs a newer .NET runtime`) with Approve disabled. Upgrading the backend releases it on the next sync, and Reject skips that version.
 
-An instance whose version loaded only because of `Warn` and whose start then fails is faulted as `incompatible_host_version`, naming the floor and the start error, and carries `Backend too old`. The host does not fall back to an earlier version, because the installation record pins one version and loading another would run code the cluster did not install. Upgrade the backend, or install a release this host supports from the marketplace page.
+An instance whose version loaded only because of `Warn` and whose start then throws is faulted as `incompatible_host_version`, naming the bound and the start error. The host does not fall back to an earlier version, because the installation record pins one version and loading another would run code the cluster did not install. Run a backend the version supports, or install a release this host supports from the marketplace page. What an install reads for such an instance is in [the table of an install's outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
 
-A version the replica refuses to register for a reason the next boot refuses again (the artifact is not the lane's kind, a module path escapes the install directory, a signature check fails) carries `Rejected` naming that refusal, not `Requires restart`.
+A reload the judgement refuses before it stops the instance leaves the running copy serving. [The table of an install's outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help) holds the conditions.
 
 A WASM instance whose installed version requires a configuration field its saved configuration lacks, with no default, does not start. Its health reads `Faulted` and names the fields. A required field with a default is filled at start without saving it.
 
@@ -322,16 +346,17 @@ Removing a repository deletes the repository's cached release metadata and unins
 
 ### Hot installs and live swaps
 
-A hot native install reads `Requires restart` when the installed version's workflow blocks, triggers or alert subscribers have not been loaded at that version, or when the ones the booted version registered are still loaded.
+What a hot native install reads is stated once, in [the table of an install's outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help), in the order the classifier decides. An instance whose start or reload fails at the new version can leave the install with no outcome; its health shows the fault and the recovery sweep retries.
 
-**Workflow blocks.** Each replica swaps them live when every block it has registered for the plugin is exported again with an equal shape and the instance reload succeeded. A replica logs one of:
+The backend registers the blocks, triggers and alert subscribers of a native plugin from its declaration, so a changed or dropped block needs no restart; the table names the part that can.
+
+**Workflow blocks.** Each replica swaps them live from the installed manifest's declaration when the instance reload succeeded, whatever changed in their shapes. A replica logs one of:
 - `blocks swapped live`
-- `blocks after restart: <reason>` (a changed or dropped block)
 - `blocks not swapped: <reason>` (a failed reload or start, which a retried turn can still swap)
 
-A plugin whose only boot-only parts are blocks then reads no `Requires restart`. The instance badge and a roll turn's reason show the first two. After a failed reload or start they name that call, and `blocks not swapped` is only in the replica's log, as is every outcome of a plugin without instances. A shape change or a dropped block still needs a restart of each replica.
+A roll turn's reason shows the first. What an install reads and what an instance's badge shows after an activation is stated once, in [the table of an install's outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help); the replica's log names the failed call. After a start or reload that failed at the new version the plugin's replica outcomes and the log carry `blocks not swapped`, as they do for every outcome of a plugin without instances. A changed or dropped block needs no restart. After a failed reload or start the plugin's blocks, triggers and alert subscribers keep running the code of the version before from its directory while the type list shows the new version, until an activation of the new version succeeds or the backend starts again; the log line and the replica's outcome name the version that was not activated, not the one still running.
 
-**Alert subscribers.** Each replica swaps them in place after its instance reload succeeded. A replica logs `alert subscribers swapped live`, `alert subscribers after restart: <reason>` (a subscriber that could not be built or activated) or `alert subscribers not swapped: <reason>`. A plugin with blocks and an alert subscriber (Ntfy, Discord webhook) reads no `Requires restart` when both swap. An uninstall withdraws the plugin's subscribers on each replica without a restart.
+**Alert subscribers.** Each replica swaps them in place after its instance reload succeeded. A replica logs `alert subscribers swapped live`, `alert subscribers after restart: <reason>` (a subscriber that could not be built or activated) or `alert subscribers not swapped: <reason>`. An uninstall withdraws the plugin's subscribers on each replica without a restart.
 
 ### Anomalous updates
 
@@ -383,9 +408,18 @@ The System status Alerts tab shows the `plugin.roll_incomplete` alert (Plugin up
 
 It answers 404 for an unknown update, or when the plugin type's roll belongs to another update.
 
-For a native plugin with workflow blocks, the `outcomeReason` of a turn whose activation succeeded ends with what that replica did with them: `; blocks swapped live`, or `; blocks after restart: <reason>` when a block changed shape or is no longer exported. A fallback alone does not fail the turn. An instance call that did not succeed, or that left an instance at another version, fails the turn, and its reason names that call. The replica's log then reads `blocks not swapped: <reason>`.
+For a native plugin with workflow blocks, the `outcomeReason` of a turn whose activation succeeded ends with what that replica did with them: `; blocks swapped live`. A fallback alone does not fail the turn. An instance call that did not succeed, or that left an instance at another version, fails the turn, and its reason names that call. The replica's log then reads `blocks not swapped: <reason>`.
 
 A pod stopped during its turn lets the turn finish for up to `TurnDrainSeconds` (10 s). A turn that releases in that time records its outcome, `interrupted` if the stop cut it short, and the walk carries on. A second interrupted turn in one update halts with `two turns ended with their replica stopping`, so two host rollouts inside one update's walk need one Retry.
+
+### A halt on a build the pool refuses
+
+A halt whose faults carry a refusal of the build itself (`declaration_mismatch`, `assembly_not_loadable`, `type_not_found`, `factory_failed`, `preflight_host_type_missing`, `plugin_failed`, `response_too_large` or `malformed_response` as the start of the fault's reason) is a release the pool refuses. Retry does not change that: it acknowledges the refusal, and when every replica then reports the type registered at the target version, the roll ends with the refused version pinned. A release is refused when its declaration does not describe its code, when its factory fails in the pool, or when its assembly does not load. A package made by hand or broken reaches this, and so does a release whose declaration or factory depends on the host's environment, on the hosts where it differs ([declarations](../development/plugin-authoring.md)). An update of a deployment-bearing plugin does not judge the code at the install, so the refusal shows when the roll's first turn reloads an instance. The alert's fix hint says what Retry does and names the way out.
+
+The way out is Give up, then an install of the version the type had before. The give-up reason names the replicas that refused the build and the code each refused it with, and carries the clause `install the version the type had before {version}`, after which the stored error has a further clause, the stage's irreversibility note. Until the update has ended:
+- Read the instance's health and the roll's faults rather than assume which code runs. A refused reload drops the adapter session of its workload, so the instance can read Unhealthy. A reload whose judgement could not reach the pool, or overran, has stopped the old copy, and the instance then reads Faulted with the refusal.
+- A restart of the replica, or a disable and enable of the instance, starts it at the registered version, which the pool refuses: the instance faults with the refusal and its devices go Offline.
+- An install of the previous version answers 409, because the update has not ended. Give up first, and wait for the update to end.
 
 ### Retry, once the cause is fixed
 
@@ -414,12 +448,12 @@ POST /api/workloads/updates/{intentId}/roll/give-up
 
 Give up ends the update where it stands. It answers `given up, unless the update completes first — see its status`, because an update that completes before the walk's next call is not given up. It answers 409 while a turn is live or its fence may still stand (with `notBeforeUtc`), when the roll was already given up, after the update has ended, and when it is not at its plugin roll.
 
-On its next call the roll clears its alert and fails with a reason of the form `given up by {user id} at {time}: {where the walk stood}; pin: committed at {version} | pin: not committed: {error}; the fleet is mixed — …`. The update ends `RollbackFailed` with nothing undone, and the Alerts tab shows `workload.{id}.rollback_failed` with that reason.
+On its next call the roll clears its alert and fails with a reason of one of two forms. After a halt on a build the pool refuses: `given up by {user id} at {time}: {where the walk stood}; pin: committed at {version} | pin: not committed: {error}; the pool refused the build of {version} on replicas {replica} ({code}, …), …; install the version the type had before {version}`. Otherwise, and also after a Retry has cleared the halt's faults: `given up by {user id} at {time}: {where the walk stood}; pin: committed at {version} | pin: not committed: {error}; replicas {replicas} report {version} | no replica reports {version}`, or `which replicas run {version} could not be read` when the reports could not be read. The update ends `RollbackFailed` with nothing undone, and the Alerts tab shows `workload.{id}.rollback_failed` with that reason.
 
-- **Pin committed.** The replicas the walk reached run the new version, and the others move to it within minutes. Each replica's plugin catch-up applies the pinned version once the update is no longer open, retrying at `Plugins:TypeCatchUpRetryDelay` and doubling up to `Plugins:TypeCatchUpRetryMaxDelay` (15 s to 5 min), with no restart.
-- **Pin not committed.** The others keep the previous version.
+- **Pin committed.** The replicas the walk reached report the new version. Each replica's plugin catch-up applies the pinned version once the update is no longer open, retrying at `Plugins:TypeCatchUpRetryDelay` and doubling up to `Plugins:TypeCatchUpRetryMaxDelay` (15 s to 5 min), with no restart. A replica whose pool refuses the build registers the version and refuses its reload; after a [halt on a build the pool refuses](#a-halt-on-a-build-the-pool-refuses), install the version the type had before, as the reason says.
+- **Pin not committed.** The version is not pinned, so no replica's catch-up applies it. The reason carries the error.
 
-To fix forward, start an update to another version. The given-up update is terminal, so a new one can start, and it walks the fleet from the start.
+To fix forward, start an update to another version; after a halt on a refused build, that version is the one the type had before. The given-up update is terminal, so a new one can start, and it walks the fleet from the start.
 
 ### What Give up cannot reach
 

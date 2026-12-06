@@ -63,10 +63,11 @@ internal sealed class PluginConnectionOwnership : IPluginConnectionOwnership
     private Task ForwardAsync(string resourceId, PluginHolderCall call, CancellationToken cancellationToken) =>
         _holderCalls.ForwardAsync(_pluginTypeId, _instanceId, resourceId, call, cancellationToken);
 
-    private sealed class MutexLease(string resourceId, string key, IClusterMutex mutex, PluginConnectionLeases leases) : IPluginConnectionLease
+    private sealed class MutexLease(string resourceId, string key, IClusterMutex mutex, PluginConnectionLeases leases) : ITimedConnectionLease
     {
         public string ResourceId { get; } = resourceId;
         public CancellationToken Lost => mutex.Lost;
+        public TimeSpan RemainingValidity => mutex.RemainingValidity;
         public Task<bool> IsStillOwnedAsync(CancellationToken cancellationToken = default) => mutex.IsValidAsync(cancellationToken);
 
         public ValueTask DisposeAsync()

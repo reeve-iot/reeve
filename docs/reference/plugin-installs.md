@@ -82,14 +82,14 @@ deleted from, never the bundled image directory. A type that also ships in the i
 uninstall until it is reinstalled. The marketplace detail page of an installed plugin offers the action, and renders the refusal
 as the list of instances to delete first rather than as an error.
 
-Uninstalling a native plugin cannot promise its code has stopped. A native assembly lives in a
-collectible load context, and a plugin that left a static, a thread or a subscribed handler behind
-keeps that context alive. Where it cannot unload, the assembly stays loaded in the current process —
-records gone, artifact gone, registry entry gone, code still running — until the process restarts.
-The removal itself is durable across that restart on every replica that deleted the artifact: with no
-installation record, boot self-heal re-pulls nothing and the boot scan finds nothing to register. It
-is the running process, not the deployment, that may still be holding the plugin, so roll the
-deployment when a native plugin has to actually stop.
+Uninstalling a native plugin cannot promise its code has stopped. The backend asks its pool to release the type's
+load context and does not wait for the answer. The pool retires the context when its last scope closes, and a plugin
+that left a static, a thread or a subscribed handler behind keeps that context alive. Where it cannot unload, the
+assembly stays loaded in the pool process — records gone, artifact gone, registry entry gone, code still running —
+until the pool process ends. The removal itself is durable across a restart on every replica that deleted the
+artifact: with no installation record, boot self-heal re-pulls nothing and the boot scan finds nothing to register. It
+is the running pool process, not the deployment, that may still be holding the plugin, so roll the deployment when a
+native plugin has to actually stop.
 
 ### Auto-update and permissions are addressed by the type
 
@@ -120,7 +120,7 @@ repository, asking for what the installed version's manifest asked for (the reco
 version's release row when there is no snapshot; the factory's declared set when neither is readable), so the operator's
 narrowed grant clamps it whatever became of the catalogue. Only a type with no record and no declaring release is treated
 as bundled: it requests what the built-in declares, and a stored bundled grant row, when there is one, still clamps that.
-The start-time compatibility and pre-flight judgements and the update feasibility gate read the same snapshot.
+The start-time and reload-time compatibility judgements and the update feasibility gate read the same snapshot.
 
 Approving a parked update for a type with no instance requires `workloads.approve` when the candidate declares a
 deployment. The escalation diff the approve consults is addressed by instance, and an approve records the consented
@@ -130,16 +130,19 @@ deployment section cannot escalate host privileges and needs only `integrations.
 ### What an install request answers while an update of that type may be running
 
 An install of a deployment-bearing update stages a durable intent, and the version commits mid-roll while
-the intent stays active. Under the type's update-start lock the answer is decided from the recorded
-version of the requested repository, the active intent and its target, and whether the request carries
-deployment parameters or adopted resources:
+the intent stays active. The 201 carries no outcome and the install does not judge the code in the pool: a release
+the pool refuses halts the roll at its first turn, after the workload has moved and the version is committed. The
+operator gives that update up and installs the previous version (see
+[a halt on a build the pool refuses](../operations/upgrading.md#a-halt-on-a-build-the-pool-refuses)). Under the type's
+update-start lock the answer is decided from the recorded version of the requested repository, the active intent and its
+target, and whether the request carries deployment parameters or adopted resources:
 
 | Recorded version (this repository) | Active intent | Request | Answer |
 |---|---|---|---|
 | not the requested one | none | any | a new intent is staged |
 | any | one, rolling to the requested version | parameters equal | the request joins it and returns its id |
 | any | one, rolling to the requested version | parameters differ | refused, `update_already_in_progress` (422) |
-| any | one, rolling to another version | any | refused as an install in progress (409): retry once it finishes |
+| any | one, rolling to another version | any | refused as an install in progress (409): retry once it finishes; when its roll is halted, the roll is retried or given up first, and the update has to end after that |
 | the requested one | none | the version alone, or parameters the workloads already hold | 201 with no intent id; nothing is staged |
 | the requested one | none | other parameters, or adopted resources | refused as an install in progress (409): the retry applies them in place |
 | the requested one, but from another repository | none | any | a new intent is staged (a source switch, which the operator acknowledges as `source_repository_changed` first) |
@@ -210,6 +213,10 @@ type while the cohort is open, and refuses to start a cohort while any replica i
 cohorts safely. Abandoning before the version commit rolls back all cohort members. The update view shows a
 waiting member's `stage.params` Working detail, and its confirmation says the whole cohort will be rolled back.
 
+A halted roll never finishes, and an update at its roll cannot be abandoned, so while a roll is halted every refusal
+above that says to wait or retry once the update finishes holds until the roll is retried or given up, and after
+that until the update ends: a Retry lets the walk go on, and a give-up ends the update at the walk's next call.
+
 ### How the signature verdict survives an orchestrated update
 
 A deployment-bearing update is routed through the workload update orchestrator, which commits the
@@ -224,8 +231,8 @@ never carried across a version move: the staging is keyed on the version it was 
 when adopted, and a verdict the caller supplies always wins over a staged one.
 
 The orchestrated path is therefore as strict as the in-place one, which records the install-time verdict. The
-record's verdict describes the artifact on disk, not whatever the process currently has loaded, and the loader's
-re-verification at load time is the tamper backstop for both paths.
+record's verdict describes the artifact on disk, not whatever the process currently has loaded, and the
+re-verification when an instance starts is the tamper backstop for both paths.
 
 The verdict is more than a badge. The update anomaly detector reads it as the previous install's signature state,
 so a record stuck at `Unknown` would disable the Critical `signature_dropped` and `signing_key_changed` anomalies
@@ -311,7 +318,7 @@ uncertain or unconfigured.
 
 ### Two size caps, and they are not the same setting
 
-An oversized install refuses under one of two codes. They name different settings, and acting on the
+An oversized artifact refuses under one of two codes. They name different settings, and acting on the
 wrong one changes a number that cannot help.
 
 | Code | Cap it names | Where it is configured | Default |
@@ -327,6 +334,11 @@ is `db` and both caps are then 50 MB, so the same situation reports different co
 An OCI install refuses on the declared `Content-Length` before the body is read, and hard-stops
 mid-stream if the header understated the size. The streaming providers are handed a stream with no
 declared length, so a running total is the only check available to them.
+
+A manifest is capped separately, `PluginManifestLimits.MaxManifestBytes` (1 MiB of UTF-8, not configurable). The
+install and update gate, both syncs and `reeve-plugindev pack` check it before they parse, and a manifest over it is
+refused as `manifest_too_large` (a sync skips the release). The OCI client stops reading the config blob at the same
+cap, as the GitHub and GitLab downloads stop reading the manifest.
 
 ### The record names its own artifact
 
@@ -431,11 +443,12 @@ A disk pass runs once per completed update per replica, and it waits for the wri
    not skipping, is what keeps one update's pass from being lost to an install of the same type. No cluster lock is taken.
 2. It reads the installation record and the open update only once it holds the gate. A pass acts only when the record
    names the target and no update to another version is open; an unreadable record or update state deletes nothing.
-3. It skips every version directory that a plugin load context of this process was built from, or from a directory below
-   it (a build is loaded from `<version>/<framework>/`), and has not yet been collected:
-   the loader keeps its own list of them, because `Unload()` removes a context from `AssemblyLoadContext.All` at once,
-   long before its code is gone, and the list tracks resurrection so a context unloaded by its finalizer still protects
-   its directory. The in-process registry is what protects the running code of this replica, whatever versions the
+3. It skips every version directory that this process still uses, and logs that it kept it with the text `a running
+   plugin, an open scope or a registered type still uses it`. A version directory is in use when it holds (or, for a
+   build loaded from `<version>/<framework>/`, holds below it) the assembly of a running instance, of a registered
+   pooled type, of the current owner of a pooled type's workflow blocks, triggers and alert subscribers, or of an open
+   scope. A scope holds its directory from the moment it opens until it is closed or the pool process that ran it is
+   lost. This replica's registry is what protects the running code of this replica, whatever versions the
    records named before.
 
 - The install root, after this replica has finished its own update. Each replica prunes its own root at the end
@@ -522,47 +535,50 @@ version arrives only with the replica's own turn. Starting, resuming and submitt
 options flow resolve the type the same way: a type still not loaded answers 503 `PLUGIN_TYPE_NOT_LOADED`
 and leaves the flow as it was, and a replica takes over a flow whose owner has gone only once it has
 loaded the flow's type. These resolutions wait for the boot start pass to finish after a replica first serves (at most 30 seconds per instance), bounded also by the request's cancellation, so a request in that window waits for it. Reload, hot-registration and the three install markers — *Requires restart*,
-*Rejected* and *Backend too old* — are **per-replica**, and the replica that served the install writes
-them; roll the deployment to converge plugin code globally.
+*Rejected* and *Backend too old* — are **per-replica**. A peer's activation writes no *Requires restart* and no
+*Rejected* marker; a start or reload on any replica can write *Backend too old*. Roll the deployment to converge
+plugin code globally.
 
-The type catalog and the permissions panel use the serving request's pinned `plugin_type` state: an uninstalled type is hidden and its permissions GET and PUT answer not found. An installed type this replica has not loaded is hidden from the catalog; a new instance request for it follows the catch-up behavior above. Creating an instance of a type the pinned state records as uninstalled is refused with the same not-found answer (404), before any catch-up is tried. The native trigger types are built at boot, so an uninstall does not unload them on any replica; only a restart does. A WebAssembly trigger type is unregistered by its uninstall, and the trigger host stops every trigger of it that is still armed at its next sync, at most 30 seconds later. An uninstall drops the type's discovery matchers on each replica as it unregisters the type, and withdraws its alert subscribers: no new alert reaches them, and each replaced facade is disposed once the deliveries in progress end, waited for at most 30 seconds.
+The type catalog and the permissions panel use the serving request's pinned `plugin_type` state: an uninstalled type is
+hidden and its permissions GET and PUT answer not found. An installed type this replica has not loaded is hidden from
+the catalog; a new instance request for it follows the catch-up behavior above. Creating an instance of a type the
+pinned state records as uninstalled is refused with the same not-found answer (404), before any catch-up is tried. An
+uninstall unregisters the trigger types of a native or WebAssembly type, and the trigger host stops every trigger of
+them that is still armed at its next sync, at most 30 seconds later. An uninstall drops the type's discovery matchers on
+each replica as it unregisters the type, and withdraws its alert subscribers: no new alert reaches them, and each
+replaced facade is disposed once the deliveries in progress end, waited for at most 30 seconds.
 
-A hot native install reads *Requires restart* when the installed version declares endpoints, workflow blocks,
-system-alert subscribers or triggers that the replica has not loaded at that version, or when
-parts loaded at another version are still loaded — an update that drops them included, since they stay until
-the next boot. The verdict is kept per kind: a kind loaded at the installed version drops out of it. Workflow blocks
-reach the installed version without a boot when the replica swaps them live: every block it has registered for the
-plugin is exported again with an equal shape, and every call of the activation answered at that version with no
-host failure. The replica then writes the new block set after those calls and records the blocks at the installed
-version; otherwise, for a changed or dropped block, the restart reason ends with ``(blocks after restart: block `x`
-changed shape)`` or ``block `x` is no longer exported``. A call that did not succeed or left an instance at another
-version fails the activation, so the instance's reason names that call, and the replica's log carries
-`blocks not swapped: <reason>`; it reaches a restart reason only on an instance whose own reload succeeded while
-another instance's call failed. A plugin without instances has no badge and its install response carries only
-`requiresRestart`, so its block outcome is only in each replica's log. Alert subscribers reach the installed
-version the same way, after the same calls: the alert bus swaps each of the plugin's slots in place, adds a slot for a
-new type and withdraws a dropped type's slot, and records the kind at the installed version; a subscriber that cannot
-be built or activated leaves every slot of the plugin until the next boot, and the restart reason ends with
-`(alert subscribers after restart: <reason>)`. The reason
-names the kinds the installed version declares that are still behind; when only kinds the installed version no
-longer declares are behind it names none, saying only that the parts loaded at boot stay. Reinstalling the version that booted
-them reads nothing, also when one of its parts threw while boot built it: boot counts every kind an artifact declares
-as loaded at the booted version before it builds any part, so after such a throw an update to a version without
-boot-only parts still reads *Requires restart*, the replica reports *loaded at V, needs a restart*, and the replaced
-factory's load context is logged as kept until restart, and a WASM start that fails in a host step reads *Requires restart* too. A native artifact
-some of whose types cannot be loaded — a missing dependency — registers the types that did load, logs one warning
-for that module in the process, and records a fault at its version at boot and on a hot install; a plugin roll
-halts on that fault at the target version. A WASM start that faults in the installed version's own code
-— or that the saved configuration blocks, lacking a field that version requires and gives no default for
-— writes no install marker at all: the instance's health reads *Faulted* with that reason, and the
-replica's recovery sweep re-attempts the start every `Plugins:InstanceSweepInterval`. A peer applying an
-install applied from the generation writes no marker, and points at the instance's health on that replica with a warning when an
-activation that ran did not succeed; one that never ran only logs.
+Of the parts a hot native install swaps, this build writes one that answers after restart for alert subscribers alone.
+Workflow blocks reach the installed version without a restart when the replica swaps them live: it builds them from the
+declaration of the installed manifest, and when every call of the activation answered at that version with no host
+failure it writes the new block set after those calls and records the blocks at the installed version. A changed or
+dropped block needs no restart. A call that did not succeed or left an instance at another version fails the activation,
+and the replica's log carries `blocks not swapped: <reason>`. What the install reads and what an instance's badge shows
+after an activation is stated once, in [the table of an install's
+outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
+Alert subscribers reach the installed version the same way, after the same calls: the alert bus swaps each of the
+plugin's slots in place, adds a slot for a new type and withdraws a dropped type's slot, and records the kind at the
+installed version; a subscriber that cannot be built or activated leaves every slot of the plugin until the next boot,
+and the restart reason ends with `(alert subscribers after restart: <reason>)`. A native artifact whose assembly or a
+dependency of it the pool cannot load is registered from its manifest like any other. Its first use describes the
+assembly in the pool, which answers with a judging code such as `assembly_not_loadable`, and the type is refused with
+that code and text and recorded as the type's registration occurrence ([first-use
+verification](../architecture/plugins.md#the-pool-verifies-a-type-before-its-first-use)). An update that meets that
+refusal at the instance's reload or start is refused with the refusal's text, and the running copy keeps serving when
+the judgement refused the reload before it stopped the instance. What the install reads is in [the table of an install's
+outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
+A native or WASM start or reload that fails at the installed version can leave no install marker (see
+[the table of an install's
+outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help)).
+The instance's health reads *Faulted* with the failure's reason, and the replica's recovery sweep re-attempts the start
+every `Plugins:InstanceSweepInterval`. A peer applying an install applied from the generation writes no *Requires
+restart* and no *Rejected* marker, and points at the instance's health on that replica with a warning when an activation
+that ran did not succeed; one that never ran only logs.
 
 A type with no installation record is refused and its files are removed. When `Plugins:CustomPluginsDirectory`
 separates the install root from the image's own directory, the boot scan loads nothing for a type that has directories
-in the install root and no installation record, native or WASM, and the native loader deletes those directories. The
-loader never falls back to the highest version on disk for such a type. This clears an uninstall that a replica
+in the install root and no installation record, native or WASM, and the native boot deletes those directories. The
+boot never falls back to the highest version on disk for such a type. This clears an uninstall that a replica
 missed, a crash between an install's files and its record, and a hand-copied development drop:
 install a development build through the repository path, or keep it in the image directory. Nothing else writes this
 replica's root while it boots, so the record read the boot already took decides, and the boot waits for no lock. Four things stop it:

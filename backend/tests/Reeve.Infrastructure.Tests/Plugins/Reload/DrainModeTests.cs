@@ -101,7 +101,7 @@ public sealed class DrainModeTests
         return new PluginInstanceManager(
             new PluginRegistry(
                 new Dictionary<string, IPluginFactory>(),
-                new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()),
+                new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])),
             Microsoft.Extensions.Options.Options.Create(new PluginsOptions()),
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
@@ -114,13 +114,12 @@ public sealed class DrainModeTests
             Substitute.For<Reeve.Application.Abstractions.ISystemClock>(),
             NullLogger<PluginInstanceManager>.Instance,
             CreateMetrics(),
-            Substitute.For<Reeve.Application.Plugins.Validation.IPluginPreflightValidator>(),
             new NoOpCompatibilityEnforcer(),
             instanceRows: new TablePluginInstanceRowStore(scopeFactory),
             timeProvider: TimeProvider.System,
             eligibility: new Reeve.Infrastructure.Cluster.ReplicaEligibility(),
             generationGuard: PermissivePluginGenerationGuard.Instance, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current);
+            assemblyPaths: new InstalledAssemblyPaths(Microsoft.Extensions.Options.Options.Create(new PluginsOptions()), scopeFactory, Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance), pooledTypes: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(), assemblyHashes: new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance));
     }
 
     private sealed class NoOpCompatibilityEnforcer : Reeve.Application.Versioning.ICompatibilityEnforcer

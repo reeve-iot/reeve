@@ -161,6 +161,13 @@ A script-started run that parks on a wait before reaching an ending (`WaitForTri
 
 Each trigger type is a plugin registered under a string id. Triggers run off the request thread.
 
+A plugin's trigger type id must be its own. A plugin that runs in a pool describes its trigger types, and the backend
+registers them from that description: an id that is already registered by a built-in or WASM type, or by
+another plugin, is refused for that plugin alone, logged, and the plugin's other trigger types are registered. A
+plugin's types follow its installed version and are removed when it is uninstalled. The trigger types of a pooled
+plugin are available once the pool described the plugin, at once when its description is stored, and its triggers
+wait for no restart after an install or an update: an update re-arms them on the new version at the next sync.
+
 **Where they run.** `Cron`, `Sun`, `Webhook` and every third-party or WASM trigger type run on **one** replica, the
 one that holds the `trigger-host` role. When that replica drains or loses the role, its triggers stop firing. The other
 types (`StateChange`, `DeviceEvent`, the geofence and camera types) are armed on **every** replica, so the replica that
@@ -210,10 +217,18 @@ so a stale plugin never answers an event the new configuration ignores. Editing 
 rebuilds nothing, and the next run on any replica uses the new values, including one already queued. A changed plugin
 grant re-arms an armed WASM trigger.
 
-Each trigger's `StartAsync` gets 5 s. A start that throws or times out writes an in-memory failed-to-arm record
-(reason `TimedOut`, or `Faulted` with the exception message, and the UTC time), cleared when the trigger arms. An
-abandoned start is never armed and cannot fire an automation. A start that never finishes leaves the trigger unarmed
-until the process restarts, and System status shows `automation.trigger_unarmed` (see [Traps](#traps)).
+Each trigger's `StartAsync` gets 5 s. A start that throws or times out writes an in-memory failed-to-arm record (reason
+`TimedOut`, or `Faulted` with the exception message, and the UTC time), cleared when the trigger arms. An abandoned
+start is never armed and cannot fire an automation. A start that never finishes leaves a built-in or WASM trigger
+unarmed until the process restarts, and System status shows `automation.trigger_unarmed` (see [Traps](#traps)).
+
+A trigger of a plugin that runs in a pool is armed again after its pool restarted. The restart ends the trigger's scope
+in the pool, and the next sync after a pool is published again stops the lost trigger and starts a new one in the same
+pass. A start while no pool is published fails at once instead of waiting for one, so a restart that outlasts a pass
+leaves the trigger unarmed until the pass after the pool is back, and System status shows `automation.trigger_unarmed`
+only under the same bound as any failed start (30 s and two passes). A pooled trigger whose `StartAsync` never returns
+is retried at every pass instead: each try leaves its hung start in the pool until the pool restarts, and the alert
+names the trigger after 30 s and two passes.
 
 ### Trigger types
 
@@ -373,7 +388,16 @@ expressions (see [plugin authoring](../development/plugin-authoring.md#workflow-
 **A block the host cannot describe is not registered.** A plugin block that throws while the host reads its
 description (for example one built against an incompatible SDK) is refused at registration and logged at Error with
 its block type id. It is then absent from the palette and from every run, as an uninstalled one is. Rebuild the plugin
-against a compatible SDK.
+against a compatible SDK. For a plugin that runs in a pool the pool reads the description: a block that throws while
+the pool reads it fails the description of the whole assembly, so none of the plugin's blocks is described and every
+pooled type of that assembly fails to start with `factory_failed` naming the block factory class.
+
+The backend registers the blocks of a pooled plugin from that description when it starts, after the pool is up. Until
+every such plugin's blocks are registered, or the 30 s budget of that pass has ended, a new run is skipped and a parked
+run that is due waits: nothing starts, resumes or recovers, so a run is never abandoned for a block that is not
+registered yet. A run that a trigger would have started in that window is skipped, not queued, and a parked run resumes
+after the window ends. Nothing is held when the descriptions of all pooled plugins are stored, which is every start of
+an unchanged build, or when no plugin is pooled.
 
 The engine merges node configuration into any input a wire did not fill. So an input port is authorable only when the
 factory also declares a config field of the same name, and that field must be `Required: false`. Ports with no
@@ -623,13 +647,18 @@ is retried and any other runs once. The editor shows this as **Default: the bloc
 what its plugin declares, and a WASM descriptor that omits the field counts as `false`. With the key `false`, a silent
 node is retried whatever its block says.
 
-A retry covers a fixed list of exception types: a timeout, an `HttpRequestException`, and a `TaskCanceledException`
-the run itself did not cause. Anything else fails on the first attempt. `HttpRequest` with `ThrowOnFailure` raises an
-`HttpRequestException` for any non-success status, a refused egress and a malformed URL alike, so a POST answered 409
-is sent again wherever that node's retry is on. A retry repeats the block three times after the first attempt unless
-the node stores another count. The backoff starts from `retryBackoffSeconds` (one second when unset) and grows
-exponentially with jitter. A workflow's own `retryPolicy` is separate: it re-runs the whole graph on an ordinary
-failure, blocks that said `false` included.
+A retry covers a fixed list of exception types: a timeout, an `HttpRequestException`, and a `TaskCanceledException` the
+run itself did not cause. Anything else fails on the first attempt. `HttpRequest` with `ThrowOnFailure` raises an
+`HttpRequestException` for any non-success status, a refused egress and a malformed URL alike, so a POST answered 409 is
+sent again wherever that node's retry is on. A retry repeats the block three times after the first attempt unless the
+node stores another count. The backoff starts from `retryBackoffSeconds` (one second when unset) and grows exponentially
+with jitter. A workflow's own `retryPolicy` is separate: it re-runs the whole graph on an ordinary failure, blocks that
+said `false` included. A block of a pooled plugin whose pool is lost while it runs, or is not running when its type is
+verified at the block's first use, fails with the code `plugin-pool-lost`, an `HttpRequestException`, so a node that
+retries runs it again in a fresh pool scope once the pool is back, and a node that does not goes through its error
+policy. The codes `plugin-block-input-too-large` and `plugin-block-input-not-carried` are not retried: the first means
+the inputs do not fit into one pool call of 1 MiB, the second that an input holds a value that cannot be written as
+JSON.
 
 Retries are exhausted **first**. The node's error policy applies only afterwards. Three failures escape the policy and
 fail the run whatever it says: a definition the engine cannot read, a wait below the root canvas, and a state row a
@@ -637,9 +666,17 @@ peer has reclaimed. The error object exposed downstream is normalized. Raw excep
 downstream handler or a plugin:
 
 ```json
-{ "type": "…", "message": "…", "blockTypeId": "HttpRequest", "nodeId": "…",
+{ "type": "…", "exceptionType": "…", "code": "…", "message": "…", "blockTypeId": "HttpRequest", "nodeId": "…",
   "caughtBy": "TryCatch | errorPolicy | null", "policy": "EmitError | FailWorkflow | …", "timestampUtc": "…" }
 ```
+
+`type` and `exceptionType` are the short name of the exception, and `code` is the code the exception carries, or
+`block-failed` when it carries none. A block of a pooled plugin adds these codes: `plugin-pool-lost` when its pool was
+lost while it ran, `plugin-block-input-too-large` and `plugin-block-input-not-carried` when its inputs cannot cross to
+the pool, and `block-output-too-large` and `block-output-type-mismatch` when its outputs cannot cross back or do not
+read as the port type. A failure of such a block that carries no code, is not an `HttpRequestException` and is not a
+`TaskCanceledException` has the type `PooledBlockException`, and its message starts with the type name of the
+exception the block threw.
 
 Execution status is one of `Running`, `Succeeded`, `Failed`, `Cancelled`, `TimedOut`. "Skipped" is not an execution
 status (a single-mode skip is an audit event), but steps use `Succeeded`, `Failed` or `Skipped`. `Cancelled` covers

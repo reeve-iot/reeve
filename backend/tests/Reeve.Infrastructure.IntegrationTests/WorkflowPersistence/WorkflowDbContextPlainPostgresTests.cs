@@ -27,27 +27,31 @@ public sealed class WorkflowDbContextPlainPostgresTests(PlainPostgresFixture fix
         "workflows"
     ];
 
-    private WorkflowDbContext NewContext() =>
+    private static WorkflowDbContext NewContext(string connectionString) =>
         new(new DbContextOptionsBuilder<WorkflowDbContext>()
-            .UseNpgsql(fixture.ConnectionString)
+            .UseNpgsql(connectionString)
             .Options);
 
     [Fact]
     public async Task The_database_really_has_no_timescale_in_it()
     {
-        (await ScalarAsync("SELECT count(*) FROM pg_extension WHERE extname = 'timescaledb';"))
+        var connectionString = await fixture.CreateDatabaseAsync();
+
+        (await ScalarAsync(connectionString, "SELECT count(*) FROM pg_extension WHERE extname = 'timescaledb';"))
             .Should().Be(0);
-        (await ScalarAsync("SELECT count(*) FROM pg_available_extensions WHERE name = 'timescaledb';"))
+        (await ScalarAsync(connectionString, "SELECT count(*) FROM pg_available_extensions WHERE name = 'timescaledb';"))
             .Should().Be(0);
     }
 
     [Fact]
     public async Task The_library_context_creates_its_tables_on_a_plain_postgres()
     {
-        await using var context = NewContext();
+        var connectionString = await fixture.CreateDatabaseAsync();
+        await using var context = NewContext(connectionString);
         await context.Database.EnsureCreatedAsync();
 
         var tables = await ListAsync(
+            connectionString,
             "SELECT table_name FROM information_schema.tables WHERE table_schema = 'automation' ORDER BY table_name;");
 
         tables.Should().Equal(ExpectedTables);
@@ -56,10 +60,12 @@ public sealed class WorkflowDbContextPlainPostgresTests(PlainPostgresFixture fix
     [Fact]
     public async Task The_execution_step_table_is_keyed_on_id_alone()
     {
-        await using var context = NewContext();
+        var connectionString = await fixture.CreateDatabaseAsync();
+        await using var context = NewContext(connectionString);
         await context.Database.EnsureCreatedAsync();
 
         var key = await ListAsync(
+            connectionString,
             """
             SELECT c.column_name
             FROM information_schema.table_constraints t
@@ -77,8 +83,9 @@ public sealed class WorkflowDbContextPlainPostgresTests(PlainPostgresFixture fix
     [Fact]
     public async Task The_hosts_own_context_cannot_migrate_this_database()
     {
+        var connectionString = await fixture.CreateDatabaseAsync();
         await using var host = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseNpgsql(fixture.ConnectionString)
+            .UseNpgsql(connectionString)
             .Options);
 
         var act = async () => await host.Database.MigrateAsync();
@@ -86,17 +93,17 @@ public sealed class WorkflowDbContextPlainPostgresTests(PlainPostgresFixture fix
         await act.Should().ThrowAsync<Exception>();
     }
 
-    private async Task<long> ScalarAsync(string sql)
+    private static async Task<long> ScalarAsync(string connectionString, string sql)
     {
-        await using var connection = new NpgsqlConnection(fixture.ConnectionString);
+        await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand(sql, connection);
         return Convert.ToInt64(await command.ExecuteScalarAsync());
     }
 
-    private async Task<string[]> ListAsync(string sql)
+    private static async Task<string[]> ListAsync(string connectionString, string sql)
     {
-        await using var connection = new NpgsqlConnection(fixture.ConnectionString);
+        await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand(sql, connection);
         await using var reader = await command.ExecuteReaderAsync();

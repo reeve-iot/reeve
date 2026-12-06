@@ -183,7 +183,7 @@ public sealed class AdapterSessionPresence(
         var available = await manifests.GetAvailableAsync(groupId, cancellationToken).ConfigureAwait(false);
         if (available.HighestAvailable is null)
         {
-            return available.Refused || available.Bundled is null ? null : SessionIds(available.Bundled);
+            return null;
         }
 
         var row = await groups.GetAsync(groupId, cancellationToken).ConfigureAwait(false);

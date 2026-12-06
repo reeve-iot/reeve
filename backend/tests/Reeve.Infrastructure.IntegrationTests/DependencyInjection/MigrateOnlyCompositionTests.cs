@@ -52,11 +52,11 @@ public sealed class MigrateOnlyCompositionTests
     [Theory]
     [InlineData("127.0.0.1:1,connectTimeout=100", "Development")]
     [InlineData(null, "Production")]
-    public void The_database_initializer_and_both_contexts_it_migrates_resolve_without_redis(
+    public async Task The_database_initializer_and_both_contexts_it_migrates_resolve_without_redis(
         string? redisConnectionString, string environmentName)
     {
-        using var provider = Built(redisConnectionString, environmentName);
-        using var scope = provider.CreateScope();
+        await using var provider = Built(redisConnectionString, environmentName);
+        await using var scope = provider.CreateAsyncScope();
 
         var resolve = () =>
         {

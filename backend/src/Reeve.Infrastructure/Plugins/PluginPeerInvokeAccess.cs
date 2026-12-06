@@ -7,9 +7,6 @@ internal sealed class PluginPeerInvokeAccess(
     IPluginInstanceManager pluginInstanceManager,
     IPluginAuditSink auditSink) : IPeerPluginInvoke
 {
-    private static readonly AsyncLocal<int> CallDepth = new();
-    private const int MaxCallDepth = 8;
-
     public IReadOnlyCollection<PeerPluginRef> GetPeers() =>
         pluginInstanceManager.GetPeerCallableInstances()
             .Where(p => p.InstanceId != pluginInstanceId)
@@ -45,16 +42,16 @@ internal sealed class PluginPeerInvokeAccess(
 
         var target = candidates[0];
 
-        if (CallDepth.Value >= MaxCallDepth)
+        if (PeerCallDepth.Current >= PeerCallDepth.Max)
         {
             await AuditAsync(pluginTypeId, target.InstanceId, "depth-exceeded").ConfigureAwait(false);
-            throw new PeerInvokeException($"Peer call depth limit ({MaxCallDepth}) exceeded.");
+            throw new PeerInvokeException($"Peer call depth limit ({PeerCallDepth.Max}) exceeded.");
         }
 
         var callerTypeId = pluginInstanceManager.GetPluginTypeId(pluginInstanceId) ?? "unknown";
         var caller = new PeerCallContext(callerTypeId, pluginInstanceId);
 
-        CallDepth.Value++;
+        using var depth = PeerCallDepth.Enter(PeerCallDepth.Current + 1);
         try
         {
             return await target.Handler.HandlePeerCallAsync(caller, payload, ct).ConfigureAwait(false);
@@ -73,10 +70,6 @@ internal sealed class PluginPeerInvokeAccess(
         {
             await AuditAsync(pluginTypeId, target.InstanceId, "failed").ConfigureAwait(false);
             throw new PeerInvokeException($"Peer '{pluginTypeId}' failed to handle the call.");
-        }
-        finally
-        {
-            CallDepth.Value--;
         }
     }
 

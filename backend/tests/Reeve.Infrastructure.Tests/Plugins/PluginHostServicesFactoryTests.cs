@@ -68,12 +68,12 @@ public sealed class PluginHostServicesFactoryTests
         => new(codes, Array.Empty<string>(), Array.Empty<string>(), hosts);
 
     private static PluginHostServicesContext Ctx(PluginHostServicesFlow flow, PluginManifestPermissions requested)
-        => new(flow, InstanceId: Guid.NewGuid(), RepositoryId: Guid.NewGuid(),
+        => new(flow, InstanceId: Guid.NewGuid(), IdIsPluginInstance: true, RepositoryId: Guid.NewGuid(),
                PluginTypeId: "acme.thermostat", Requested: requested,
                SystemUserId: Guid.NewGuid(), Logger: NullLogger.Instance);
 
     private static PluginHostServicesContext CtxBuiltOn(Reeve.Cluster.IGeneration builtOn, Guid repositoryId, PluginManifestPermissions requested)
-        => new(PluginHostServicesFlow.SteadyState, InstanceId: Guid.NewGuid(), RepositoryId: repositoryId,
+        => new(PluginHostServicesFlow.SteadyState, InstanceId: Guid.NewGuid(), IdIsPluginInstance: true, RepositoryId: repositoryId,
                PluginTypeId: "acme.thermostat", Requested: requested,
                SystemUserId: Guid.NewGuid(), Logger: NullLogger.Instance, BuiltOn: builtOn);
 
@@ -245,7 +245,7 @@ public sealed class PluginHostServicesFactoryTests
         var requested = Requested(PluginPermissions.DevicesControl, PluginPermissions.Settings);
 
         var ctx = new PluginHostServicesContext(
-            PluginHostServicesFlow.SteadyState, InstanceId: Guid.NewGuid(),
+            PluginHostServicesFlow.SteadyState, InstanceId: Guid.NewGuid(), IdIsPluginInstance: true,
             RepositoryId: PluginGrant.BundledRepositoryId, PluginTypeId: "reeve.example",
             Requested: requested, SystemUserId: Guid.NewGuid(), Logger: NullLogger.Instance);
 
@@ -266,7 +266,7 @@ public sealed class PluginHostServicesFactoryTests
         var requested = Requested(PluginPermissions.DevicesControl);
 
         var ctx = new PluginHostServicesContext(
-            PluginHostServicesFlow.SteadyState, InstanceId: Guid.NewGuid(),
+            PluginHostServicesFlow.SteadyState, InstanceId: Guid.NewGuid(), IdIsPluginInstance: true,
             RepositoryId: Guid.NewGuid(), PluginTypeId: "acme.thermostat",
             Requested: requested, SystemUserId: Guid.NewGuid(), Logger: NullLogger.Instance);
 

@@ -16,9 +16,9 @@ internal sealed class PluginVersionPruner(
     IPluginInstallationRecords records,
     IOptions<PluginsOptions> options,
     IPluginInstallGate installGate,
+    PluginDirectoriesInUse directoriesInUse,
     ILogger<PluginVersionPruner> logger,
-    InstalledPluginManifestCache? manifestCache = null,
-    Func<IReadOnlySet<string>>? loadedDirectories = null) : IPluginVersionPruner
+    InstalledPluginManifestCache? manifestCache = null) : IPluginVersionPruner
 {
     public async Task PruneAsync(
         Guid repositoryId, string pluginTypeId, string target, string? replaced, CancellationToken cancellationToken)
@@ -85,7 +85,7 @@ internal sealed class PluginVersionPruner(
         }
 
         var deleted = DeleteDirectories(
-            superseded, (loadedDirectories ?? PluginLoadContext.LoadedDirectories)(),
+            superseded, directoriesInUse.Snapshot(),
             onDeleted: directory => logger.LogInformation(
                 "Plugin retention: deleted superseded version directory '{Directory}' of '{PluginTypeId}' (kept {Target} and {Replaced}).",
                 directory, pluginTypeId, target, replaced),
@@ -159,7 +159,7 @@ internal sealed class PluginVersionPruner(
         {
             if (IsInUse(directory, loadedDirectories))
             {
-                onKept(directory, "code from it is still loaded in this process");
+                onKept(directory, "a running plugin, an open scope or a registered type still uses it");
                 continue;
             }
 

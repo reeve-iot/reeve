@@ -54,6 +54,7 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
       "version": "{{CandidateVersion}}",
       "displayName": "Cohort Agent",
       "dllAssetName": "{{DllAssetName}}",
+      "declared": {{PluginFixtureEntry.DeclaredSection}},
       "sha256": "{{PluginFixtureEntry.Sha256}}",
       "permissions": ["workloads.deploy"],
       "deployment": {
@@ -394,6 +395,7 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
 
         var refusal = await act.Should().ThrowAsync<PluginInstallFailedException>();
         refusal.Which.Reason.Should().Be(PluginRepositoryService.UpdateAlreadyInProgressReason);
+        refusal.Which.Message.Should().Contain("retried or given up first");
         await ((IWorkloadUpdateCohortInitiator)initiator).Received(1).InitiateCohortAsync(
             Arg.Is<WorkloadUpdateCohortInitiationRequest>(request =>
                 request.Members[0].GroupInstanceId == clickedInstanceId
@@ -453,10 +455,7 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
             ociClient ?? Substitute.For<Reeve.Application.Repositories.IOciArtifactClient>(),
             Substitute.For<Reeve.Application.Repositories.IRepositoryCredentialStore>(), hostPolicy,
             Substitute.For<IWasmHotInstaller>(), Substitute.For<INativePluginTypeRegistrar>(),
-            new PluginLoader(NullLogger<PluginLoader>.Instance,
-                Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(), pluginOptions,
-                Options.Create(new Reeve.Infrastructure.Plugins.OAuth.PluginOAuthOptions()), TestTypeRegistry.Create(),
-                hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>())),
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(), initiator, rows ?? Substitute.For<IWorkloadInstanceRepository>(),
             new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("test")),
             NullLogger<PluginRepositoryService>.Instance,

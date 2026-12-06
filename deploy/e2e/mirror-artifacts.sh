@@ -31,9 +31,11 @@ if [[ -z "${USE_DOCKER_CREDS}" ]] && [[ -n "${REGISTRY_TOKEN}" ]]; then
   FROM_AUTH=(--from-registry-config "${REGISTRY_CONFIG}")
 fi
 
-for repo in "${PLUGIN_REPO}" "${APP_REPO}"; do
-  oras cp --to-plain-http ${FROM_AUTH[@]+"${FROM_AUTH[@]}"} \
-    "${SRC_REGISTRY}/${repo}:${VERSION}" "${MIRROR}/${repo}:${VERSION}"
-done
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-echo "OK: mirrored ${VERSION} into ${MIRROR} (plugin artifact + simulator image)"
+"${SCRIPT_DIR}/declare-artifact.sh" "${SRC_REGISTRY}/${PLUGIN_REPO}:${VERSION}" "${MIRROR}/${PLUGIN_REPO}:${VERSION}"
+
+oras cp --to-plain-http ${FROM_AUTH[@]+"${FROM_AUTH[@]}"} \
+  "${SRC_REGISTRY}/${APP_REPO}:${VERSION}" "${MIRROR}/${APP_REPO}:${VERSION}"
+
+echo "OK: mirrored ${VERSION} into ${MIRROR} (plugin artifact with its declaration + simulator image)"

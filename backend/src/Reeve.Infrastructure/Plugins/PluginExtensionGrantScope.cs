@@ -44,6 +44,7 @@ internal static class PluginExtensionGrantScope
             new PluginHostServicesContext(
                 PluginHostServicesFlow.SteadyState,
                 InstanceId: DeriveInstanceId(ownerPluginTypeId),
+                IdIsPluginInstance: false,
                 RepositoryId: repositoryId,
                 PluginTypeId: ownerPluginTypeId,
                 Requested: requested,
@@ -60,21 +61,5 @@ internal static class PluginExtensionGrantScope
         var bytes = Encoding.UTF8.GetBytes("reeve:plugin-extension-instance:" + ownerPluginTypeId);
         var hash = SHA256.HashData(bytes);
         return new Guid(hash.AsSpan(0, 16));
-    }
-}
-
-internal sealed class PluginScopedActivationProvider(IPluginHostServices host, IServiceProvider root) : IServiceProvider
-{
-    public object? GetService(Type serviceType)
-    {
-        if (serviceType == typeof(IPluginHostServices))
-            return host;
-
-        if (serviceType == typeof(ILoggerFactory))
-            return root.GetService(typeof(ILoggerFactory));
-        if (serviceType.IsGenericType && serviceType.GetGenericTypeDefinition() == typeof(ILogger<>))
-            return root.GetService(serviceType);
-
-        return null;
     }
 }

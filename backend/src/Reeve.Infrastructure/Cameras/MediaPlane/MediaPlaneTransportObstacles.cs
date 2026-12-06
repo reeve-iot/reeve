@@ -39,7 +39,7 @@ public sealed class MediaPlaneTransportObstacles(
         string deviceSourceId,
         CancellationToken cancellationToken)
     {
-        if (pluginInstanceManager.GetPlugin(pluginInstanceId) is not ICameraPlaneIngestSource declaring)
+        if (PluginCapabilities.Of<ICameraPlaneIngestSource>(pluginInstanceManager.GetPlugin(pluginInstanceId)) is not { } declaring)
         {
             return false;
         }

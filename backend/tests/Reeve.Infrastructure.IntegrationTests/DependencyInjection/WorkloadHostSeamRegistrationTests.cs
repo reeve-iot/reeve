@@ -252,10 +252,10 @@ public sealed class WorkloadHostSeamRegistrationTests
     }
 
     [Fact]
-    public void The_manifest_assemblies_all_resolve_to_the_library_over_Reeve_s_two_reads()
+    public async Task The_manifest_assemblies_all_resolve_to_the_library_over_Reeve_s_two_reads()
     {
-        using var provider = BuildProvider();
-        using var scope = provider.CreateScope();
+        await using var provider = BuildProvider();
+        await using var scope = provider.CreateAsyncScope();
 
         scope.ServiceProvider.GetRequiredService<Reeve.Workloads.Abstractions.IWorkloadGroupManifestSource>()
             .Should().BeOfType<Reeve.Infrastructure.Workloads.ReeveWorkloadModuleManifestSource>();

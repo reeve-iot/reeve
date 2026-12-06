@@ -26,7 +26,15 @@ public sealed class ValidateHostVersionTests : IDisposable
     [Fact]
     public async Task A_manifest_that_requires_the_release_the_tool_ships_with_passes_by_default()
     {
-        var (exitCode, stdout) = await ValidateAsync(ThisRelease());
+        var staged = Path.Combine(dir, "staged");
+        Directory.CreateDirectory(staged);
+        foreach (var file in Directory.EnumerateFiles(Path.GetDirectoryName(FixtureDll())!))
+            File.Copy(file, Path.Combine(staged, Path.GetFileName(file)));
+        var manifestPath = Path.Combine(staged, "reeve-plugin.json");
+        await File.WriteAllTextAsync(manifestPath, ManifestText(ThisRelease()));
+        (await DeclareCommand.RunAsync(["--manifest", manifestPath], NullLogger.Instance)).Should().Be(0);
+
+        var (exitCode, stdout) = await RunValidateAsync(manifestPath, Path.Combine(staged, Fixture + ".dll"));
 
         exitCode.Should().Be(0, stdout);
         stdout.Should().Contain("\"status\":\"ok\"");
@@ -153,7 +161,11 @@ public sealed class ValidateHostVersionTests : IDisposable
     private async Task<(int ExitCode, string Stdout)> ValidateAsync(string minBackendVersion, params string[] extra)
     {
         var manifestPath = Path.Combine(dir, "reeve-plugin.json");
-        await File.WriteAllTextAsync(manifestPath, $$"""
+        await File.WriteAllTextAsync(manifestPath, ManifestText(minBackendVersion));
+        return await RunValidateAsync(manifestPath, FixtureDll(), extra);
+    }
+
+    private static string ManifestText(string minBackendVersion) => $$"""
             {
               "pluginTypeId": "observer-fixture",
               "version": "1.0.0",
@@ -162,8 +174,10 @@ public sealed class ValidateHostVersionTests : IDisposable
               "minBackendVersion": "{{minBackendVersion}}",
               "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
             }
-            """);
+            """;
 
+    private static async Task<(int ExitCode, string Stdout)> RunValidateAsync(string manifestPath, string dll, params string[] extra)
+    {
         using var loggerFactory = new NullLoggerFactory();
         var captured = new StringWriter();
         var previous = Console.Out;
@@ -171,7 +185,7 @@ public sealed class ValidateHostVersionTests : IDisposable
         try
         {
             var exitCode = await ValidateCommand.RunAsync(
-                ["--manifest", manifestPath, "--dll", FixtureDll(), .. extra], NullLogger.Instance, loggerFactory);
+                ["--manifest", manifestPath, "--dll", dll, .. extra], NullLogger.Instance, loggerFactory);
             return (exitCode, captured.ToString());
         }
         finally

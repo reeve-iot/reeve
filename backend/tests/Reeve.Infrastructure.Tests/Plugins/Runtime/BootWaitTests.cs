@@ -27,9 +27,7 @@ public sealed class BootWaitTests : IDisposable
 
     private readonly CancellationTokenSource _stopping = new();
     private readonly PluginRegistry _registry = new(
-        new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]),
-        timeProvider: TimeProvider.System,
-        bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
     private readonly IClusterMutexProvider _locks = Substitute.For<IClusterMutexProvider>();
     private readonly IPluginInstallActivator _activator = Substitute.For<IPluginInstallActivator>();
     private readonly IWasmRegistryReconciler _reconciler = Substitute.For<IWasmRegistryReconciler>();

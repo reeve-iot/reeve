@@ -39,9 +39,7 @@ public sealed class ReservedPluginTypeIdBootLaneTests
 
     private static PluginRegistry EmptyPluginRegistry() =>
         new(new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase),
-            new DiscoveryMatcherIndex([]),
-            timeProvider: TimeProvider.System,
-            bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new DiscoveryMatcherIndex([]));
 
     private static PluginInstanceManager NewInstanceManager(ReeveDbContext db, ILogger<PluginInstanceManager> logger) =>
         new(
@@ -58,13 +56,12 @@ public sealed class ReservedPluginTypeIdBootLaneTests
             Substitute.For<Reeve.Application.Abstractions.ISystemClock>(),
             logger,
             TestDomainMetrics.Create(),
-            Substitute.For<Reeve.Application.Plugins.Validation.IPluginPreflightValidator>(),
             new NoOpCompatibilityEnforcer(),
             new TablePluginInstanceRowStore(ScopeFactoryForTests.Handing(db)),
             TimeProvider.System,
             new Reeve.Infrastructure.Cluster.ReplicaEligibility(),
             Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current);
+            assemblyPaths: new InstalledAssemblyPaths(Options.Create(new PluginsOptions()), ScopeFactoryForTests.Handing(db), Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance), pooledTypes: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(), assemblyHashes: new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance));
 
     private sealed class RecordingLogger<T> : ILogger<T>
     {

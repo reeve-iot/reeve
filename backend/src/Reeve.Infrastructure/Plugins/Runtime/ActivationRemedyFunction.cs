@@ -8,74 +8,57 @@ public enum ActivationRemedy
     ReplaceArtifact,
 }
 
-public enum ActivationLane
-{
-    Native,
-    Wasm,
-}
+public sealed record ActivationClassification(ActivationRemedy Remedy, string? Reason, ActivationCall? Refused = null);
 
 public static class ActivationRemedyFunction
 {
-    public static (ActivationRemedy Remedy, string? Reason) Classify(
-        ActivationOutcome outcome, ActivationLane lane, bool bootOnlyPartsPending, BootOnlyPartKinds pendingBootOnlyParts = BootOnlyPartKinds.None)
+    public static ActivationClassification Classify(
+        ActivationOutcome outcome, string? partsAfterRestart)
     {
         foreach (var call in outcome.Calls)
         {
             if (call.Result is CallResult.Failed failed
                 && Reeve.Application.Versioning.PluginEntry.Refused.IsCuredByHostUpgrade(failed.Reason))
             {
-                return (ActivationRemedy.UpgradeHost, failed.Reason);
-            }
-            if (call.Result is CallResult.Failed failedFloor
-                && PluginInstanceManager.PreflightDetailsOf(
-                    failedFloor, Reeve.Application.Plugins.Validation.PreflightValidationFailure.Codes.MinBackendVersionFail)
-                is { } floor)
-            {
-                return (ActivationRemedy.UpgradeHost, floor);
+                return new ActivationClassification(ActivationRemedy.UpgradeHost, failed.Reason);
             }
         }
 
-        foreach (var call in outcome.Calls)
+        if (RefusedCall(outcome) is { Result: CallResult.Failed rejected } refused)
         {
-            if (call.Kind == CallKind.Registration && call.Result is CallResult.Failed { RepeatsOnBoot: true } rejected)
-            {
-                return (ActivationRemedy.ReplaceArtifact, rejected.Reason);
-            }
+            return new ActivationClassification(ActivationRemedy.ReplaceArtifact, rejected.Reason, refused);
         }
 
-        if (lane == ActivationLane.Wasm && FailedOnlyInTheVersionsOwnStarts(outcome))
+        if (FailedOnlyInTheVersionsOwnStarts(outcome))
         {
-            return (ActivationRemedy.None, null);
+            return new ActivationClassification(ActivationRemedy.None, null);
         }
 
-        if (outcome.Verdict == ActivationVerdict.Succeeded && bootOnlyPartsPending)
+        if (outcome.Verdict == ActivationVerdict.Succeeded && partsAfterRestart is { Length: > 0 })
         {
-            return (ActivationRemedy.Restart, BootOnlyPartsReason(outcome.TargetVersion, pendingBootOnlyParts));
+            return new ActivationClassification(ActivationRemedy.Restart, $"Version {outcome.TargetVersion} is registered, but some of its parts load only after a restart. ({partsAfterRestart})");
         }
 
         if (outcome.Verdict == ActivationVerdict.Succeeded)
         {
-            return (ActivationRemedy.None, null);
+            return new ActivationClassification(ActivationRemedy.None, null);
         }
 
-        return (ActivationRemedy.Restart, outcome.Reason ?? "the activation did not run");
+        return new ActivationClassification(ActivationRemedy.Restart, outcome.Reason ?? "the activation did not run");
     }
 
-    public static string BootOnlyPartsReason(string version, BootOnlyPartKinds kinds = BootOnlyPartKinds.None)
+    private static ActivationCall? RefusedCall(ActivationOutcome outcome)
     {
-        var names = new List<string>();
-        if (kinds.HasFlag(BootOnlyPartKinds.WorkflowBlocks))
-            names.Add("workflow blocks");
-        if (kinds.HasFlag(BootOnlyPartKinds.Triggers))
-            names.Add("triggers");
-        if (kinds.HasFlag(BootOnlyPartKinds.AlertSubscribers))
-            names.Add("alert subscribers");
+        foreach (var call in outcome.Calls)
+        {
+            if (call.Kind is CallKind.Registration or CallKind.Start or CallKind.Reload
+                && call.Result is CallResult.Failed { RepeatsOnBoot: true })
+            {
+                return call;
+            }
+        }
 
-        if (names.Count == 0)
-            return $"Version {version} is registered, but the parts loaded at boot stay until the service restarts.";
-
-        var list = names.Count == 1 ? names[0] : string.Join(", ", names.Take(names.Count - 1)) + " and " + names[^1];
-        return $"Version {version} is registered, but its {list} load only when the service restarts.";
+        return null;
     }
 
     private static bool FailedOnlyInTheVersionsOwnStarts(ActivationOutcome outcome)
@@ -89,7 +72,7 @@ public static class ActivationRemedyFunction
         var withoutOwnFaults = new List<ActivationCall>(outcome.Calls.Count);
         foreach (var call in outcome.Calls)
         {
-            if (call.Kind == CallKind.Start
+            if (call.Kind is CallKind.Start or CallKind.Reload
                 && call.Result is CallResult.Failed failed
                 && string.Equals(failed.Version, outcome.TargetVersion, StringComparison.Ordinal))
             {

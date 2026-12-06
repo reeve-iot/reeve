@@ -557,7 +557,11 @@ public sealed class ObservationHandoverTests : ObservationStoreTestBase, IAsyncL
 
         public Task RefreshNowAsync(CancellationToken ct) => PollAsync(ct);
 
-        public Task PollNowAsync(Guid instanceId, CancellationToken ct) => PollAsync(ct);
+        public async Task<bool> PollNowAsync(Guid instanceId, CancellationToken ct)
+        {
+            await PollAsync(ct).ConfigureAwait(false);
+            return !Paused;
+        }
 
         public async Task PollAsync(CancellationToken ct)
         {

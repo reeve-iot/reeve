@@ -11,12 +11,14 @@ using Reeve.Application.Authorization;
 using Reeve.Application.Devices;
 using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
+using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Configuration;
 using Reeve.Workloads.Testing;
@@ -128,6 +130,27 @@ public sealed class PluginTypeRequiresConsentTests
         types.Should().ContainSingle(t => t.PluginTypeId == "acme.thermostat");
     }
 
+    [Fact]
+    public async Task A_pooled_type_with_a_start_step_is_listed_as_supporting_the_config_flow() =>
+        (await ListedPooledTypeAsync(supportsConfigFlow: true)).SupportsConfigFlow.Should().BeTrue();
+
+    [Fact]
+    public async Task A_pooled_type_without_a_start_step_is_listed_without_the_config_flow() =>
+        (await ListedPooledTypeAsync(supportsConfigFlow: false)).SupportsConfigFlow.Should().BeFalse();
+
+    private static async Task<PluginTypeResponse> ListedPooledTypeAsync(bool supportsConfigFlow)
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var descriptor = rig.Descriptor with { Factory = rig.Descriptor.Factory! with { SupportsConfigFlow = supportsConfigFlow } };
+        await using var db = new ReeveDbContext(
+            new DbContextOptionsBuilder<ReeveDbContext>()
+                .UseInMemoryDatabase($"requires-consent-{Guid.NewGuid():N}").Options);
+
+        var types = await CreateService(db, factory: rig.FactoryOf(descriptor)).GetPluginTypesAsync(Guid.NewGuid(), CancellationToken.None);
+
+        return types.Single(type => type.PluginTypeId == PooledRig.FixtureTypeId);
+    }
+
     private static string ManifestFor(string pluginTypeId, string version) =>
         $$"""
         {
@@ -139,14 +162,18 @@ public sealed class PluginTypeRequiresConsentTests
         }
         """;
 
-    private static PluginManagementService CreateService(ReeveDbContext db, IConfigView<PluginTypeState>? stateView = null)
+    private static PluginManagementService CreateService(ReeveDbContext db, IConfigView<PluginTypeState>? stateView = null, IPluginFactory? factory = null)
     {
-        var factory = Substitute.For<IPluginFactory>();
-        factory.PluginTypeId.Returns("acme.thermostat");
-        factory.DisplayName.Returns("Acme Thermostat");
-        factory.Description.Returns("Stub for consent wiring tests.");
-        factory.Category.Returns(PluginCategory.Input);
-        factory.ConfigurationSchema.Returns(Array.Empty<PluginConfigField>());
+        if (factory is null)
+        {
+            var stub = Substitute.For<IPluginFactory>();
+            stub.PluginTypeId.Returns("acme.thermostat");
+            stub.DisplayName.Returns("Acme Thermostat");
+            stub.Description.Returns("Stub for consent wiring tests.");
+            stub.Category.Returns(PluginCategory.Input);
+            stub.ConfigurationSchema.Returns(Array.Empty<PluginConfigField>());
+            factory = stub;
+        }
 
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(DateTimeOffset.UnixEpoch);
@@ -156,8 +183,8 @@ public sealed class PluginTypeRequiresConsentTests
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
             new PluginRegistry(
-                new Dictionary<string, IPluginFactory> { ["acme.thermostat"] = factory },
-                new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()),
+                new Dictionary<string, IPluginFactory> { [factory.PluginTypeId] = factory },
+                new DiscoveryMatcherIndex([])),
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             Substitute.For<IPluginInstanceManager>(),
             Substitute.For<IPluginAssemblyChangeStore>(),
@@ -181,7 +208,8 @@ public sealed class PluginTypeRequiresConsentTests
             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
             distributedLockProvider: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),
             pluginHealthView: TestPluginHealth.Local(Substitute.For<IPluginInstanceManager>()),
-            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
+            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
+            flows: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Flows.IPluginFlows>());
     }
 
     private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>

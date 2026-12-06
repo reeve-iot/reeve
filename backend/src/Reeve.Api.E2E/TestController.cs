@@ -560,6 +560,12 @@ public sealed class TestController : ControllerBase
             permissions = perms.Length > 0 ? perms : null,
             deviceTypes = (deviceTypes != null && deviceTypes.Count > 0) ? deviceTypes : null,
             deployment = deploymentSection,
+            declared = Reeve.PluginHost.Protocol.Plugins.Declarations.PluginDeclarations.ToNode(
+                new Reeve.PluginHost.Protocol.Plugins.PluginDeclaration(
+                    Reeve.PluginHost.Protocol.Plugins.Declarations.PluginDeclarationSchema.Current,
+                    new Reeve.PluginHost.Protocol.Plugins.PluginFactoryDescriptor(
+                        displayName, description, Reeve.PluginAbstractions.PluginCategory.Output, [], [], [], [], [], false),
+                    new Reeve.PluginHost.Protocol.Plugins.PluginPartsDescriptor([], [], []))),
         }, new System.Text.Json.JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull });
     }
 

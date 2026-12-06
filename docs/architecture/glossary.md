@@ -129,11 +129,11 @@ rule by which a plugin claims candidates and prefills its install form.
 
 **Plugin** — the distributed driver package: a manifest plus an artifact, released and versioned on its
 own cadence, that translates one vendor system to and from the canonical model. Runs in the **native**
-lane (a .NET assembly in-process, trusted code) or the experimental **WebAssembly** lane (a real capability
+lane (a .NET assembly in a pool process, trusted code) or the experimental **WebAssembly** lane (a real capability
 sandbox).
 
 **Adapter** — the out-of-process half of a plugin: a sidecar workload speaking the adapter protocol
-over the session plane to a paired thin in-process **adapter client plugin**. Exists because of
+over the session plane to a paired thin **adapter client plugin**. Exists because of
 hardware coupling and replication, not trust.
 
 **Integration** — the operator-facing configured plugin instance: the connected vendor system whose
@@ -171,18 +171,18 @@ signing key that verifies nothing until an operator pins it.
 **Update anomaly** — an identity or privilege change between versions that stops an install and demands
 an acknowledgement bound to that exact release.
 
-**Requires restart / Rejected / Backend too old** — the three outcomes an install reports for a version it
-left inactive, at most one per install or per instance: the response carries one, and the instance carries
-the one the latest install judged, which the next install judgement replaces or clears. *Requires restart*: the
-committed version is not active on the replica that served the install, and a restart could change that —
-which includes a native version whose triggers load only at
-boot, and one whose workflow blocks or alert subscribers could not be swapped live.
-*Rejected*: the replica refused the artifact's registration for a reason the next boot refuses again, and
-the reason names the check — install a different version, or remove the conflict it names.
-*Backend too old*: the version declares a minimum host version this backend is below, so only upgrading the
-backend changes the answer.
-A WASM start that fails in the installed version's own code is none of the three, and shows as the
-instance's health.
+**Requires restart / Rejected / Backend too old** — the three outcomes an install reports for a version it left
+inactive, at most one per install or per instance: the response carries one, and the instance carries one marker, which
+a later judgement replaces or clears and a successful start clears. A peer's activation writes no *Requires restart* and
+no *Rejected* marker; a start or reload on any replica can write *Backend too old*. *Requires restart*: a restart of
+this replica could complete the install. *Rejected*: the replica refused the artifact in a way that repeats on boot, so
+a restart is not a promise, and the reason names the refusal; install a different version, or remove the conflict the
+reason names where it names one. *Backend too old*: this backend is outside the host range the version declares, or does
+not support the build, and the reason names the bound or the .NET version the build requires; run a backend the version
+supports, or install a version this backend supports, because a restart does not change what this backend supports. The
+conditions of each, including the case where the install reads none of the three and the instance's health shows the
+failure, are in [the table of an install's
+outcome](plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
 
 **Config flow** — an opt-in multi-step interactive setup a plugin drives, in place of a flat form.
 **Flow owner** is the process that started a config or repair flow and runs its every submit; another

@@ -34,7 +34,7 @@ public sealed class ReeveStatusSectionStorageTests(PlainPostgresFixture fixture)
 
         var collected = await section.CollectAsync(CancellationToken.None);
         var payload = JsonSerializer.Serialize(collected.Values);
-        await using var connection = new NpgsqlConnection(fixture.ConnectionString);
+        await using var connection = new NpgsqlConnection(await fixture.CreateDatabaseAsync());
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand("SELECT $1::jsonb", connection);
         command.Parameters.Add(new NpgsqlParameter { Value = payload, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Text });

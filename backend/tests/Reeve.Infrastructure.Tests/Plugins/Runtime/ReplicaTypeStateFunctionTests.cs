@@ -11,16 +11,16 @@ public sealed class ReplicaTypeStateFunctionTests
     private static InstanceRecord Instance(InstanceStatus status, string? version) =>
         new(Guid.NewGuid(), Type, version, status);
 
-    private static BootOnlyParts Parts(string? version) => BootOnlyParts.At(BootOnlyPartKinds.Registrations, version);
+    private static RegisteredParts Parts(string? version) => RegisteredParts.At(PluginPartKinds.Registrations, version);
 
     private static TypeState Compute(
         bool bootFinished = true,
         bool hasFactory = true,
         string? factoryVersion = "2.0.0",
-        BootOnlyParts? bootOnlyParts = null,
+        RegisteredParts? registeredParts = null,
         params InstanceRecord[] instances) =>
         ReplicaTypeStateFunction.Compute(
-            new TypeStateInput(bootFinished, hasFactory, factoryVersion, instances, bootOnlyParts));
+            new TypeStateInput(bootFinished, hasFactory, factoryVersion, instances, registeredParts));
 
     [Fact]
     public void Before_boot_has_finished_the_type_is_booting_whatever_else_is_true() =>
@@ -49,7 +49,7 @@ public sealed class ReplicaTypeStateFunctionTests
 
     [Fact]
     public void Mixed_beats_needs_a_restart() =>
-        Compute(bootOnlyParts: Parts("1.0.0"), instances: Instance(InstanceStatus.Running, "1.9.0"))
+        Compute(registeredParts: Parts("1.0.0"), instances: Instance(InstanceStatus.Running, "1.9.0"))
             .State.Should().Be(ReplicaTypeState.Mixed);
 
     [Fact]
@@ -63,22 +63,22 @@ public sealed class ReplicaTypeStateFunctionTests
 
     [Fact]
     public void Registered_at_nothing_running_beats_needs_a_restart() =>
-        Compute(bootOnlyParts: Parts("1.9.0"))
+        Compute(registeredParts: Parts("1.9.0"))
             .State.Should().Be(ReplicaTypeState.RegisteredAtNothingRunning);
 
     [Fact]
-    public void Boot_only_parts_at_another_version_need_a_restart() =>
-        Compute(bootOnlyParts: Parts("1.9.0"), instances: Instance(InstanceStatus.Running, "2.0.0"))
+    public void Registered_parts_at_another_version_need_a_restart() =>
+        Compute(registeredParts: Parts("1.9.0"), instances: Instance(InstanceStatus.Running, "2.0.0"))
             .Should().Be(new TypeState(ReplicaTypeState.LoadedAtNeedsRestart, "2.0.0"));
 
     [Fact]
-    public void Boot_only_parts_at_no_version_need_a_restart_after_a_versioned_install() =>
-        Compute(bootOnlyParts: Parts(null), instances: Instance(InstanceStatus.Running, "2.0.0"))
+    public void Registered_parts_at_no_version_need_a_restart_after_a_versioned_install() =>
+        Compute(registeredParts: Parts(null), instances: Instance(InstanceStatus.Running, "2.0.0"))
             .Should().Be(new TypeState(ReplicaTypeState.LoadedAtNeedsRestart, "2.0.0"));
 
     [Fact]
-    public void Boot_only_parts_at_the_same_version_are_loaded() =>
-        Compute(bootOnlyParts: Parts("2.0.0"), instances: Instance(InstanceStatus.Running, "2.0.0"))
+    public void Registered_parts_at_the_same_version_are_loaded() =>
+        Compute(registeredParts: Parts("2.0.0"), instances: Instance(InstanceStatus.Running, "2.0.0"))
             .Should().Be(new TypeState(ReplicaTypeState.LoadedAt, "2.0.0"));
 
     [Fact]
@@ -89,16 +89,16 @@ public sealed class ReplicaTypeStateFunctionTests
     [Fact]
     public void A_kind_recorded_at_the_factory_version_after_boot_leaves_the_kinds_still_behind_needing_a_restart() =>
         Compute(
-                bootOnlyParts: BootOnlyParts.At(BootOnlyPartKinds.WorkflowBlocks | BootOnlyPartKinds.AlertSubscribers, "1.9.0")
-                    .With(BootOnlyPartKinds.WorkflowBlocks, "2.0.0"),
+                registeredParts: RegisteredParts.At(PluginPartKinds.WorkflowBlocks | PluginPartKinds.AlertSubscribers, "1.9.0")
+                    .With(PluginPartKinds.WorkflowBlocks, "2.0.0"),
                 instances: Instance(InstanceStatus.Running, "2.0.0"))
             .Should().Be(new TypeState(ReplicaTypeState.LoadedAtNeedsRestart, "2.0.0"));
 
     [Fact]
     public void Every_kind_recorded_at_the_factory_version_after_boot_is_loaded() =>
         Compute(
-                bootOnlyParts: BootOnlyParts.At(BootOnlyPartKinds.WorkflowBlocks | BootOnlyPartKinds.AlertSubscribers, "1.9.0")
-                    .With(BootOnlyPartKinds.WorkflowBlocks | BootOnlyPartKinds.AlertSubscribers, "2.0.0"),
+                registeredParts: RegisteredParts.At(PluginPartKinds.WorkflowBlocks | PluginPartKinds.AlertSubscribers, "1.9.0")
+                    .With(PluginPartKinds.WorkflowBlocks | PluginPartKinds.AlertSubscribers, "2.0.0"),
                 instances: Instance(InstanceStatus.Running, "2.0.0"))
             .Should().Be(new TypeState(ReplicaTypeState.LoadedAt, "2.0.0"));
 }

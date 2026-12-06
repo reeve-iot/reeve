@@ -9,7 +9,11 @@ internal sealed class RecordingLogger<T> : ILogger<T>
 
     public bool ThrowOnEveryLevel { get; init; }
 
+    private readonly ConcurrentQueue<(LogLevel Level, string Message, Exception? Exception)> _logged = new();
+
     public IReadOnlyList<(LogLevel Level, string Message)> Entries => _entries.ToArray();
+
+    public IReadOnlyList<(LogLevel Level, string Message, Exception? Exception)> Logged => _logged.ToArray();
 
     public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
@@ -20,7 +24,9 @@ internal sealed class RecordingLogger<T> : ILogger<T>
     {
         if (ThrowOnEveryLevel)
             throw new InvalidOperationException("sink failed");
-        _entries.Enqueue((logLevel, formatter(state, exception)));
+        var message = formatter(state, exception);
+        _entries.Enqueue((logLevel, message));
+        _logged.Enqueue((logLevel, message, exception));
     }
 
     public async Task<(LogLevel Level, string Message)?> WaitForAsync(string fragment, TimeSpan within)

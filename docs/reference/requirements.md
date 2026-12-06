@@ -479,8 +479,8 @@ Integrations are plugins. The pages [Plugins](plugins.md), [Plugin distribution]
 
 ### Two lanes, one pipeline
 
-A plugin uses one of two loaders: native (a .NET assembly in its own load context) or WebAssembly (a capability
-sandbox). Both share one manifest, one permission and consent model and one install pipeline. What each lane
+A plugin uses one of two loaders: native (a .NET assembly in its own load context in a pool process) or WebAssembly (a
+capability sandbox). Both share one manifest, one permission and consent model and one install pipeline. What each lane
 guarantees is in [plugin trust](../architecture/security/plugin-trust.md).
 
 A plugin ships no frontend code. It declares a configuration schema and server-driven views, which the web
@@ -573,8 +573,8 @@ selected build of an installed type that has no signing information is refused.
 ### Updates and lifecycle
 
 - The entry assembly is resolved from the manifest, and the factory's declared type must match it.
-- Reload is always operator-approved. A file watcher only flags a pending change. Pre-flight validation inspects
-  metadata and runs no plugin code.
+- Reload is always operator-approved. A file watcher only flags a pending change. A reload judges its target
+  before it stops the running instance, and a refused target leaves the running instance running.
 - Auto-update subscriptions follow the latest patch or minor version. A candidate with an identity or privilege
   anomaly, or one that asks for a network host the installed release did not, parks for approval. So does
   installing an installed version again with different bytes or without a verified signature. Approving grants only
@@ -584,13 +584,16 @@ selected build of an installed type that has no signing information is refused.
   rollout the operator abandons is a declined version and is not retried. A deployment-bearing update that rolls
   back, is abandoned or never starts gives the old release back its grant.
 - Every install path moves the subscription baseline to the running version.
-- An install that the serving replica cannot activate reports one outcome: *Requires restart*, *Backend too old*
-  (the version's host floor is above this backend) or *Rejected* (the next boot would refuse it too). A WASM
-  instance that fails in its own code reports none of these. Its health shows the fault.
-- Workflow blocks and alert subscribers of a native plugin change without a restart on each replica when the new
-  version exports the same block shapes and its instances have reloaded. A block that is running finishes on the
-  old code. A changed shape, a dropped block or a subscriber that cannot be built waits for the replica's restart,
-  and the restart reason names it.
+- An install that the serving replica cannot activate reports one outcome: *Requires restart* (a restart of this
+  replica could complete the install), *Backend too old* (this backend is outside the host range the version declares,
+  or does not support the build) or *Rejected* (the replica refused the artifact in a way that repeats on boot). An
+  install can also read none of these, and the instance's health shows the failure. [The table of an install's
+  outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help)
+  holds the conditions.
+- Workflow blocks and alert subscribers of a native plugin change without a restart on each replica once the new
+  version's instances have reloaded. A block that is running finishes on the old code. A changed block shape or a
+  dropped block takes effect with the swap; a subscriber that cannot be built waits for the replica's restart, and
+  the restart reason names it.
 - An uninstall stops new starts of workflows that use the plugin's blocks at once. The blocks are removed without
   a restart if no live run uses them within 30 s. Otherwise they stay until the restart, the starts stay refused
   and the answer lists the runs still going. The admin executions list filters by status and plugin and can cancel
@@ -1266,11 +1269,17 @@ Observability is exported, never bundled: a Prometheus scrape endpoint (optional
 
 ### Trusted certificate authorities
 
-The operator can add CA certificates as a PEM bundle in `Tls__TrustedCaCertificates` (chart `tls.trustedCaCertificates`). A block that does not parse, or a bundle over 64 KiB after normalisation, stops startup with an error naming the setting. The host trusts the list after the system roots for its own outbound TLS: HTTP clients, secret providers, MQTT connections, and the access it gives in-process plugins. A host name mismatch is never accepted. Database, Redis, Kubernetes, Docker and Loki connections keep their own trust settings. A workload gets the list only if its manifest declares the bootstrap key `trustedCaCertificates`. Changing the list takes a host restart. See [TLS trust](../operations/configuration.md#tls-trust).
+The operator can add CA certificates as a PEM bundle in `Tls__TrustedCaCertificates` (chart
+`tls.trustedCaCertificates`). A block that does not parse, or a bundle over 64 KiB after normalisation, stops startup
+with an error naming the setting. The host trusts the list after the system roots for its own outbound TLS: HTTP
+clients, secret providers, and the access it gives plugins. A host name mismatch is never accepted. Database, Redis,
+Kubernetes, Docker and Loki connections keep their own trust settings. A workload gets the list only if its manifest
+declares the bootstrap key `trustedCaCertificates`. Changing the list takes a host restart. See [TLS
+trust](../operations/configuration.md#tls-trust).
 
 ### Egress and certificate alerts
 
-A blocked outbound call raises one `egress.denied` alert per subject (a core client, workflow or plugin instance), host and port. The subject's next allowed call to that host and port clears it. A server certificate the host refuses raises `tls.certificate_rejected`, naming the client or secret provider, host, issuer and reason, and the next accepted handshake clears it. It covers HTTP clients and Vault, not S3, MQTT or the inside of a workload. An allowed call never waits on either alert. See [alerts](alerts.md).
+A blocked outbound call raises one `egress.denied` alert per subject (a core client, a workflow, a plugin instance, or the plugin type for a subject that has no instance), host and port. The subject's next allowed call to that host and port clears it. A server certificate the host refuses raises `tls.certificate_rejected`, naming the client or secret provider, host, issuer and reason, and the next accepted handshake clears it. It covers HTTP clients and Vault, not S3, MQTT or the inside of a workload. An allowed call never waits on either alert. See [alerts](alerts.md).
 
 ### Object storage
 

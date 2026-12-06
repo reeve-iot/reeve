@@ -8,6 +8,8 @@ internal static class PluginFixtureEntry
 
     public static readonly string Sha256 = Sha256Of(File.ReadAllBytes(FilePath));
 
+    public static string DeclaredSection { get; } = DeclaredManifests.Section(FilePath, "duplicate-id").ToJsonString();
+
     public static string Sha256Of(byte[] content) => Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
 
     private static string Locate()

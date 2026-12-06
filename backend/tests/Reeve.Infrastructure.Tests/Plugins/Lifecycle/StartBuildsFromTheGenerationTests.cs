@@ -138,6 +138,21 @@ public sealed class StartBuildsFromTheGenerationTests : PluginInstanceManagerExi
     }
 
     [Fact]
+    public async Task A_start_says_in_its_host_services_that_its_id_is_a_plugin_instance()
+    {
+        var manager = NewManager(new StubFactory());
+        var id = Guid.NewGuid();
+        Publish(id, enabled: true, revision: 1, PluginPermissions.DevicesRead);
+
+        var result = await manager.StartInstanceWithResultAsync(id, default);
+
+        result.Should().BeOfType<CallResult.Ok>(result.ToString());
+        var context = HostServicesContexts().Should().ContainSingle().Subject;
+        context.Flow.Should().Be(PluginHostServicesFlow.SteadyState);
+        context.PluginInstanceId.Should().Be(id);
+    }
+
+    [Fact]
     public async Task A_start_hands_the_stored_instance_config_to_its_host_services()
     {
         var manager = NewManager(new StubFactory());

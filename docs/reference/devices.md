@@ -85,7 +85,8 @@ Once a request is valid, every command endpoint answers the same way.
 | `400` | The device has no active source (all sources offline), or the command was refused for its target (below). |
 | `422` | The plugin has not opted in to typed commands. |
 
-In-process callers (`IDeviceService`, plugins, scripts) receive a `DeviceCommandResponse` and must treat `Status == "Failed"` as not carried out.
+Callers inside the backend (`IDeviceService`, scripts) and plugins through their device-control facade receive a
+`DeviceCommandResponse` and must treat `Status == "Failed"` as not carried out.
 
 A repeated `Idempotency-Key` within five minutes answers what the first request did: `504` for a timed-out entry, a repeated refusal or `502` for a failed one, `200` otherwise. The `502` and `504` of these endpoints are logged as warnings and do not count towards the `HighErrorRate` alert.
 

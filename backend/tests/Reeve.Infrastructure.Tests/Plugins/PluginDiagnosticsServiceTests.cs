@@ -41,7 +41,7 @@ public sealed class PluginDiagnosticsServiceTests
             NullLogger<IntegrationSettingsStore>.Instance);
         var service = new PluginDiagnosticsService(
             db,
-            new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()),
+            new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
             instanceManager,
             settingsStore,
             Substitute.For<IAuthorizationService>(),
@@ -70,7 +70,7 @@ public sealed class PluginDiagnosticsServiceTests
         factory.DisplayName.Returns("Test plugin");
         factory.ConfigurationSchema.Returns(Array.Empty<PluginConfigField>());
         var registry = new PluginRegistry(
-            new Dictionary<string, IPluginFactory> { ["plugin.test"] = factory }, new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new Dictionary<string, IPluginFactory> { ["plugin.test"] = factory }, new DiscoveryMatcherIndex([]));
         var settings = new IntegrationSettingsStore(
             db, DataProtectionProvider.Create(nameof(BuildAsync_redacts_the_sensitive_names_recorded_on_the_instance)),
             NullLogger<IntegrationSettingsStore>.Instance, new Reeve.Infrastructure.Observability.KnownSecretRegistry(),

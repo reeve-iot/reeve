@@ -11,6 +11,9 @@
     <Project Path="backend/src/Reeve.PluginAuthoring/Reeve.PluginAuthoring.csproj" />
     <Project Path="backend/src/Reeve.Discovery.Contracts/Reeve.Discovery.Contracts.csproj" />
     <Project Path="backend/src/Reeve.Ble.Decoding/Reeve.Ble.Decoding.csproj" />
+    <Project Path="backend/src/Reeve.Egress/Reeve.Egress.csproj" />
+    <Project Path="backend/src/Reeve.PluginHost.Protocol/Reeve.PluginHost.Protocol.csproj" />
+    <Project Path="backend/src/Reeve.PluginHost/Reeve.PluginHost.csproj" />
   </Folder>
   <Folder Name="/services/">
     <Project Path="services/adapter-protocol/Reeve.Adapters.Protocol/Reeve.Adapters.Protocol.csproj" />
@@ -30,6 +33,8 @@
     <Project Path="backend/tests/Reeve.Infrastructure.IntegrationTests/Reeve.Infrastructure.IntegrationTests.csproj" />
     <Project Path="backend/tests/Reeve.Infrastructure.Tests/Reeve.Infrastructure.Tests.csproj" />
     <Project Path="backend/tests/Reeve.Ble.Decoding.Tests/Reeve.Ble.Decoding.Tests.csproj" />
+    <Project Path="backend/tests/Reeve.PluginHost.Protocol.Tests/Reeve.PluginHost.Protocol.Tests.csproj" />
+    <Project Path="backend/tests/Reeve.PluginHost.Tests/Reeve.PluginHost.Tests.csproj" />
     <Project Path="backend/tests/Reeve.TestInfrastructure/Reeve.TestInfrastructure.csproj" />
   </Folder>
   <Folder Name="/tools/">
@@ -44,22 +49,26 @@
     <Project Path="backend/tests/Fixtures/PluginWithJson12/PluginWithJson12.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithJson13/PluginWithJson13.csproj" />
     <Project Path="backend/tests/Fixtures/PluginForPreflight/PluginForPreflight.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginForPool/PluginForPool.csproj" />
+    <Project Path="backend/tests/Fixtures/PoolLeasePlugin/PoolLeasePlugin.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithWorkflowBlock/PluginWithWorkflowBlock.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithControlFlowBlock/PluginWithControlFlowBlock.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithRefusedBlock/PluginWithRefusedBlock.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithNewerSharedSdk/PluginWithNewerSharedSdk.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithNewerSharedSdk.Stub/PluginWithNewerSharedSdk.Stub.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithRemovedHostType/PluginWithRemovedHostType.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginWithRemovedNestedHostType/PluginWithRemovedNestedHostType.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginWithRemovedGenericHostType/PluginWithRemovedGenericHostType.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithRemovedHostType.Stub/PluginWithRemovedHostType.Stub.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithTrigger/PluginWithTrigger.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithLazyDependency/PluginWithLazyDependency.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithConfigSchema/PluginWithConfigSchema.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithDiscoveryMatcher/PluginWithDiscoveryMatcher.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginWithEveryDeclaredPart/PluginWithEveryDeclaredPart.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithPartialTypeLoad/PluginWithPartialTypeLoad.csproj" />
-    <Project Path="backend/tests/Fixtures/PluginWithThrowingPart/PluginWithThrowingPart.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithBlocksOnly/PluginWithBlocksOnly.csproj" />
-    <Project Path="backend/tests/Fixtures/PluginWithPartialTypeLoad.NoFactory/PluginWithPartialTypeLoad.NoFactory.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithPartialTypeLoad.Missing/PluginWithPartialTypeLoad.Missing.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginWithPartialTypeLoad.NoneLoad/PluginWithPartialTypeLoad.NoneLoad.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithObserver/PluginWithObserver.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithObserverConstantCheckpoint/PluginWithObserverConstantCheckpoint.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithObserverDrifting/PluginWithObserverDrifting.csproj" />

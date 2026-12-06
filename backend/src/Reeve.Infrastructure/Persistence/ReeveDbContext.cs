@@ -72,6 +72,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<PluginUninstallTombstone> PluginUninstallTombstones => Set<PluginUninstallTombstone>();
 
+
     public DbSet<AlertRow> AlertRows => Set<AlertRow>();
     public DbSet<AlertDeliveryOutboxRow> AlertDeliveryOutbox => Set<AlertDeliveryOutboxRow>();
     public DbSet<AlertSuppressionRow> AlertSuppressions => Set<AlertSuppressionRow>();

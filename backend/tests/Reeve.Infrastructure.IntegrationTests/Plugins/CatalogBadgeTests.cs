@@ -221,7 +221,7 @@ public sealed class CatalogBadgeTests
         var db = TestDbContextFactory.Create(testName);
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory> { [factory.PluginTypeId] = factory },
-            new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new DiscoveryMatcherIndex([]));
         var settings = Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(
             db,
             TestDbContextFactory.DataProtectionProvider,
@@ -241,7 +241,8 @@ public sealed class CatalogBadgeTests
             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
             distributedLockProvider: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),
             pluginHealthView: TestPluginHealth.Local(pim),
-            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
+            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
+            flows: TestPluginFlows.InProcess(pim));
         return (svc, db);
     }
 

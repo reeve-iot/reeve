@@ -15,8 +15,7 @@ internal static class TestPluginRuntimeRecords
     internal static PluginRuntimeRecords Create(PluginRegistry? registry = null, bool bootFinished = true, bool safeMode = false)
     {
         registry ??= new PluginRegistry(
-            new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System,
-            bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
         var identity = Substitute.For<IReplicaIdentity>();
         identity.ReplicaId.Returns("replica-test");
         var membership = new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>());

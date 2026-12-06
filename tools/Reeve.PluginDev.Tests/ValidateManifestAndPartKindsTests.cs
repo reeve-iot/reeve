@@ -40,6 +40,39 @@ public sealed class ValidateManifestAndPartKindsTests : IDisposable
         }
         """;
 
+    private const string InputOnlyFactory = """
+        using System;
+        using System.Collections.Generic;
+        using System.Threading;
+        using System.Threading.Tasks;
+        using Reeve.PluginAbstractions;
+
+        namespace Acme.Parts;
+
+        public sealed class Factory : IPluginFactory
+        {
+            public string PluginTypeId => "acme-parts";
+            public string DisplayName => "Acme Parts";
+            public string Description => "Acme Parts";
+            public PluginCategory Category => PluginCategory.Input;
+            public IReadOnlyCollection<PluginConfigField> ConfigurationSchema => new PluginConfigField[0];
+
+            public InputPlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host) => new InputPlugin();
+
+            IReevePlugin IPluginFactory.Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host) => new InputPlugin();
+        }
+
+        public sealed class InputPlugin : IReevePlugin, IInputPlugin
+        {
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+            public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+            public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+            public PluginHealthReport GetHealth() => new PluginHealthReport(PluginHealthStatus.Healthy, null, DateTimeOffset.UtcNow);
+            public Task TriggerResyncAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+            public Task SendDeviceCommandAsync(string deviceSourceId, string commandName, string payloadJson, CancellationToken cancellationToken) => Task.CompletedTask;
+        }
+        """;
+
     private readonly string dir =
         Path.Combine(Path.GetTempPath(), "ValidateManifestAndPartKindsTests_" + Guid.NewGuid().ToString("N"));
 
@@ -68,6 +101,15 @@ public sealed class ValidateManifestAndPartKindsTests : IDisposable
 
         exitCode.Should().Be(3);
         stdout.Should().Contain("preflight_min_backend_version_fail");
+    }
+
+    [Fact]
+    public async Task Validate_metadata_only_refuses_a_capability_the_code_does_not_implement()
+    {
+        var (exitCode, stdout) = await ValidateAsync(InputOnlyFactory, Manifest("output"), "--metadata-only");
+
+        exitCode.Should().Be(3, stdout);
+        stdout.Should().Contain("\"Code\":\"preflight_capability_mismatch\"");
     }
 
     [Fact]
@@ -105,22 +147,17 @@ public sealed class ValidateManifestAndPartKindsTests : IDisposable
     }
 
     [Fact]
-    public async Task The_host_reload_still_refuses_an_assembly_with_no_factory()
+    public async Task An_assembly_with_no_factory_that_exports_a_part_registration_passes_the_preflight()
     {
         var dllPath = Emit(BlockOnly);
-        var validator = new Reeve.Infrastructure.Plugins.Validation.PluginPreflightValidator(
-            NullLogger<Reeve.Infrastructure.Plugins.Validation.PluginPreflightValidator>.Instance,
+        var validator = new Reeve.PluginDev.Preflight.PluginPreflightValidator(
+            NullLogger<Reeve.PluginDev.Preflight.PluginPreflightValidator>.Instance,
             Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
-        var forReload = await validator.ValidateAsync(
-            dllPath, new Reeve.Application.Plugins.Validation.PreflightManifest("acme-parts", ["block"], null), "1.0.0", CancellationToken.None);
-        var forTool = await validator.ValidateAsync(
-            dllPath, new Reeve.Application.Plugins.Validation.PreflightManifest("acme-parts", ["block"], null) { AcceptsBootOnlyParts = true },
-            "1.0.0", CancellationToken.None);
+        var result = await validator.ValidateAsync(
+            dllPath, new Reeve.PluginDev.Preflight.PreflightManifest("acme-parts", ["block"], null), "1.0.0", CancellationToken.None);
 
-        forReload.Should().BeOfType<Reeve.Application.Plugins.Validation.PreflightValidationResult.Failure>()
-            .Which.Reason.Code.Should().Be(Reeve.Application.Plugins.Validation.PreflightValidationFailure.Codes.FactoryMissing);
-        forTool.Should().BeOfType<Reeve.Application.Plugins.Validation.PreflightValidationResult.Success>();
+        result.Should().BeOfType<Reeve.PluginDev.Preflight.PreflightValidationResult.Success>();
     }
 
     [Theory]
@@ -159,7 +196,7 @@ public sealed class ValidateManifestAndPartKindsTests : IDisposable
         }
         """;
 
-    private async Task<(int ExitCode, string Stdout)> ValidateAsync(string source, string manifest)
+    private async Task<(int ExitCode, string Stdout)> ValidateAsync(string source, string manifest, params string[] extra)
     {
         var dllPath = Emit(source);
         var manifestPath = Path.Combine(dir, "reeve-plugin.json");
@@ -172,7 +209,7 @@ public sealed class ValidateManifestAndPartKindsTests : IDisposable
         try
         {
             var exitCode = await ValidateCommand.RunAsync(
-                ["--manifest", manifestPath, "--dll", dllPath, "--host-version", "1.0.0"], NullLogger.Instance, loggerFactory);
+                ["--manifest", manifestPath, "--dll", dllPath, "--host-version", "1.0.0", .. extra], NullLogger.Instance, loggerFactory);
             return (exitCode, captured.ToString());
         }
         finally

@@ -193,7 +193,7 @@ public sealed class PluginRollStageTests : IDisposable
 
         outcome.Kind.Should().Be(StageOutcomeKind.Failed);
         outcome.Detail.Should().Contain("alice").And.Contain($"pin: committed at {Target}")
-            .And.EndWith($"the others move to {Target} within minutes");
+            .And.EndWith($"no replica reports {Target}");
         NothingSent();
     }
 
@@ -707,6 +707,53 @@ public sealed class PluginRollStageTests : IDisposable
     }
 
     [Fact]
+    public async Task A_halt_on_a_refused_build_says_what_retry_does_and_names_the_version_before()
+    {
+        var stage = NewStage();
+        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, SafeModeCause.Off,
+            Fault(Peer, PeerInc, 7, "declaration_mismatch: The plugin does not match its manifest at factory.displayName."));
+
+        await UpAsync(stage);
+
+        var hint = _diagnostics.Diagnostics.Last().FixHint!;
+        hint.Should().Contain("Retry does not change that").And.Contain("acknowledges the refusal")
+            .And.Contain("refused version pinned").And.Contain("Give up").And.Contain($"install {Old}");
+        hint.Should().NotContain("runs the old code").And.NotContain("faults it");
+    }
+
+    [Fact]
+    public async Task A_halt_on_another_fault_keeps_the_hint_that_offers_retry()
+    {
+        var stage = NewStage();
+        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, SafeModeCause.Off, Fault(Peer, PeerInc, 7, "restore threw"));
+
+        await UpAsync(stage);
+
+        var hint = _diagnostics.Diagnostics.Last().FixHint!;
+        hint.Should().Contain("Retry the update's roll").And.NotContain("Retry does not change that");
+    }
+
+    [Fact]
+    public async Task A_retry_after_a_refused_build_lets_the_roll_end_done_with_the_refused_version_pinned()
+    {
+        var stage = NewStage();
+        var refusal = Fault(Peer, PeerInc, 7, "declaration_mismatch: The plugin does not match its manifest at factory.displayName.");
+        Publish(Peer, PeerInc, ReplicaTypeState.RegisteredAtNothingRunning, Target, SafeModeCause.Off, refusal);
+        Own(ReplicaTypeState.RegisteredAtNothingRunning, Target);
+        Halted(await UpAsync(stage), Peer, (await RowAsync()).ShownHaltId!.Value);
+        await RetryAsync();
+
+        Working(await UpAsync(stage));
+        Publish(Peer, PeerInc, ReplicaTypeState.RegisteredAtNothingRunning, Target, SafeModeCause.Off, refusal);
+        var outcome = await UpAsync(stage);
+
+        outcome.Kind.Should().Be(StageOutcomeKind.Done);
+        (await RowAsync()).Halted.Should().BeFalse();
+        _publisher.Turns.Should().BeEmpty();
+        _queue.Turns.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Each_waiting_state_that_needs_a_hand_names_the_way_out()
     {
         _options = new PluginRollOptions { FleetSize = 2, NudgeRetrySeconds = 20, TurnBudgetSeconds = 60 };
@@ -943,7 +990,7 @@ public sealed class PluginRollStageTests : IDisposable
 
         outcome.Kind.Should().Be(StageOutcomeKind.Failed);
         outcome.Detail.Should().Contain("alice").And.Contain("grant table locked")
-            .And.EndWith("the others still run the version before it");
+            .And.EndWith($"no replica reports {Target}");
         _diagnostics.Cleared.Should().BeEquivalentTo(BothLagCodes);
         _diagnostics.ClearedIntentIds.Should().NotBeEmpty().And.OnlyContain(id => id == _intent).And.HaveCount(2);
         _diagnostics.Raised.Should().BeEmpty();

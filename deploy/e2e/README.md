@@ -21,10 +21,15 @@ runtime and the backend deploys the simulator itself. `docker-compose.e2e.yml` i
 `up.sh` runs, in order:
 
 1. `fetch-device-source.sh`, which downloads the pinned virtual-devices release (and the notifications plugin) into
-   `device-source/` and `notifications-source/`. It downloads again only when the layer digest differs from the one
-   recorded in `.fetched-digest`.
-2. `mirror-artifacts.sh`, which starts a local `registry:2` container and copies the release's artifact and image
-   into it, which is what the specs install.
+   `device-source/` and `notifications-source/`, with the artifact's `reeve-plugin.json` beside the unpacked layer.
+   `reeve-plugindev declare` adds the manifest's `declared` section to it, so the directory the stack mounts holds a
+   manifest with its section. It downloads again only when the artifact manifest's digest differs from the one
+   recorded in `.fetched-digest`; `FORCE=1` fetches and declares the directory again regardless.
+2. `mirror-artifacts.sh`, which starts a local `registry:2` container and puts the release's artifact and image
+   into it, which is what the specs install. The plugin artifact goes through `declare-artifact.sh`; the image is
+   copied with `oras cp`. The mirror's port is published on every interface, because the backend container reaches it
+   through `host.docker.internal`, the host's bridge address. It accepts pushes without authentication, so keep the
+   machine off untrusted networks while the stack runs.
 3. `docker compose up -d --build` (`--no-build` skips the build), then waits for the backend to answer on
    `127.0.0.1:${BACKEND_PORT:-5000}`. `E2E_UP_TIMEOUT_S` (default 600) bounds the wait, and `up.sh` stops early when the
    backend container exits.
@@ -35,10 +40,12 @@ default before a spec run.
 ### One pinned version
 
 `VIRTUAL_DEVICES_VERSION` is the only pin. The preflight `docker pull` of the CI job, `fetch-device-source.sh`,
-`mirror-artifacts.sh` and `tools/visual-stack.sh` all read it and must agree, because a mismatch is invisible from inside the stack: the boot
-check greps for `Loaded plugin type 'virtual-devices'`, which any version satisfies. What surfaces instead is
-`virtual-devices releases in the mirror: Expected > 0, Received 0` in the suite's global setup, long after the
-mirrored release was refused at sync.
+`mirror-artifacts.sh` and `tools/visual-stack.sh` all read it and must agree, because a mismatch is invisible from
+inside the stack: nothing in the stack checks the version. `up.sh` waits for the backend to answer, and the backend logs
+`Hot-registered native plugin type 'virtual-devices' ... version <version> ...` at the install and `Registered plugin
+type virtual-devices <version> from its manifest` at a later boot of a stack that kept its data, whatever the version.
+What surfaces instead is `virtual-devices releases in the mirror: Expected > 0, Received 0` in the suite's global
+setup, long after the mirrored release was refused at sync.
 
 A pin goes bad in two ways.
 
@@ -48,8 +55,9 @@ A pin goes bad in two ways.
 
 - **The plugin was built against an older SDK.** The release lists and installs, then every start attempt fails with
   `System.MissingMethodException: Method not found: ...` and the harness reports `Timed out waiting for plugin to be
-  healthy`. The backend log shows `Loaded plugin type 'virtual-devices'` followed by `Failed to start plugin instance`
-  and a retry loop, so "the plugin is missing" is the wrong theory. Confirm it with:
+  healthy`. The backend log shows `Hot-registered native plugin type 'virtual-devices'` (`Registered plugin type
+  virtual-devices <version> from its manifest` after a restart) followed by `Failed to start plugin instance` and a
+  retry loop, so "the plugin is missing" is the wrong theory. Confirm it with:
 
   ```bash
   COMPOSE_PROJECT_NAME=reeve-e2e docker compose -f deploy/docker-compose.e2e.yml logs backend | grep -i missingmethod
@@ -70,6 +78,10 @@ The scripts read the release from the registry that hosts the plugin repository.
 | `MIRROR_USE_DOCKER_CREDS` | unset | Set to `1` to read the Docker credential store instead |
 | `MIRROR_CONTAINER` | `reeve-e2e-mirror` | Name of the local `registry:2` mirror container |
 
+`declare-artifact.sh` needs `oras` (or Docker), `jq`, `tar` and the .NET SDK, because it builds and runs
+`tools/Reeve.PluginDev` from this repository once per run. It stops with the tool's message when `declare` refuses the
+artifact. The backend image carries `Reeve.PluginHost.deps.json`, and the image build fails without it.
+
 The mirror step hands the credentials to `oras` through a temporary registry configuration with mode 600 that is removed
 on exit, never on the command line.
 
@@ -79,23 +91,33 @@ on exit, never on the command line.
 image, runs `deploy/e2e/up.sh`, and sets `E2E_COMPOSE_NETWORK` and `E2E_WORKLOAD_GATEWAY_URL` so the orchestrator
 places workloads on the stack's network.
 
-The full suite is started by hand (Actions, E2E). It does not run on pull requests, so run it before a change that
-affects the stack.
+Every native plugin type runs in the pool process (`Reeve.PluginHost`) of the published e2e image, so the one suite
+proves that the released builds of both plugins the stack installs load and run there: their install and start, device
+commands and notifications. The job has one leg with its own compose project, network and report artifact
+(`e2e-reports-full`).
+
+`up.sh` and the log and teardown steps take the compose files from `COMPOSE_FILE`, which defaults to
+`deploy/docker-compose.e2e.yml`; `up.sh` refuses a `COMPOSE_FILE` whose first entry is not a path ending in
+`deploy/docker-compose.e2e.yml`, so an exported `COMPOSE_FILE` never brings up another stack.
+
+The full suite runs every night, on a pull request or a push to `main` that changes the backend, the frontend,
+`services/adapter-protocol/` or the E2E stack in `deploy/`, and by hand (Actions, E2E).
 
 ### Other scripts
 
 | Script | Purpose |
 |---|---|
+| `declare-artifact.sh` | Takes a source and a target artifact reference, adds the `declared` section to the artifact's `reeve-plugin.json` with `reeve-plugindev declare`, and pushes the result to the target with the layer blob unchanged, so the DLL's signature holds and only the manifest's digest differs |
 | `admin-session.sh` | Signs in as the administrator, rotating the bootstrap password, and writes a cookie jar |
 | `configure-orchestrator.sh` | Selects and configures the Docker workload provider through the API |
 | `check-provider.sh` | Confirms the provider is Docker and the gateway answers |
 
 ## The three-replica observation run
 
-`deploy/e2e/observation-multi.sh` proves workload observation replication end to end on `deploy/docker-compose.yml`
-plus `deploy/docker-compose.multi.yml`: three backends over one PostgreSQL and one Redis. Observation
-replication follows `Coordination__Clustered=true`, and the poll and checkpoint intervals are shortened. No CI job runs
-it. Run it by hand.
+`deploy/e2e/observation-multi.sh` proves workload observation replication end to end on `deploy/docker-compose.yml`,
+`deploy/docker-compose.multi.yml` and `deploy/docker-compose.observation.yml`: three backends over one PostgreSQL and
+one Redis, and a registry for the fixture. Observation replication follows `Coordination__Clustered=true`, and the poll
+and checkpoint intervals are shortened. No CI job runs it. Run it by hand.
 
 **It is destructive.** See [What it destroys](#what-it-destroys) before the first run.
 
@@ -122,11 +144,15 @@ sidecars and the Docker gateway. The observation run talks to each backend's own
 | `backend/tests/Fixtures/PluginWithObserver` | A plugin that ingests state frames, observes them on every other replica, checkpoints, and exposes a command path that calls `CatchUpAsync` |
 | `tools/obs-e2e-adapter` | A console over `WorkloadSessionClient` that dials `/ws/workloads/{instanceId}` and is driven by lines on stdin |
 
-The script installs the plugin through rows it seeds (a repository, its release and an installation record) and copies it
-to `<root>/<repository>/1.0.0` on each replica, because the boot loads only recorded plugin types. The plugin declares
-one workload and is flagged a system plugin, so the boot hook records the grant and the owner-implicit consent and
-materializes the instance. The orchestrator is set to the manual provider first, because the adapter runs on the host.
-Nothing is pulled or deployed. The run then mints the instance's `rwt_` token through the API and points the adapter at
+The script publishes the plugin to a registry of its own stack (`docker-compose.observation.yml` adds it on the project
+network and allows it on the three replicas) with the `declared` section that `reeve-plugindev declare` wrote into its
+manifest, adds that registry as a repository, and installs the plugin and creates
+its instance through the API, as an operator does: it grants the three permissions the manifest requires and
+acknowledges the workload consent and the unsigned install. The other replicas receive the plugin type through the
+install itself. The plugin declares one workload. The orchestrator is set to the manual provider first, because the
+adapter runs on the host. Nothing is pulled or deployed. The run needs `oras` and `tar` besides `docker`, `jq`, `curl`,
+`dotnet` and `python3`, and a fresh stack: a second run over a stack that still holds the repository is refused when it
+adds the repository again. The run then mints the instance's `rwt_` token through the API and points the adapter at
 replica 1.
 
 Before the scenarios, and again after the rolling restart, the script waits for the fixture's own route to answer on all

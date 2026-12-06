@@ -38,13 +38,16 @@ public sealed class WorkloadObservationViewTests(RedisContainerFixture redis) : 
         writer.Assign("m2", Encoding.UTF8.GetBytes("{\"v\":2}"));
         await EventuallyAsync(async () => (await Store.ReadCursorAsync(Instance))?.HighWaterQ == 2,
             "the owner assigned both observations");
+        await EventuallyAsync(() => h.Service.Find(Instance)?.Availability == ObservationAvailability.Replicated,
+            "the reader followed the owner");
 
         var caught = await View(h).CatchUpAsync(Instance, Deadline).AsTask().WaitAsync(Deadline);
 
         caught.Availability.Should().Be(ObservationAvailability.Replicated);
         caught.BehindOwner.Should().NotBeNull("a replicated view always says how far behind the owner it is");
-        h.Service.Find(Instance)!.LastQ.Should().BeGreaterThanOrEqualTo(2,
-            "the barrier only returns once the reader holds every q the owner had assigned");
+        var applied = h.Service.Find(Instance)!.Applied;
+        applied.Session.Should().Be(Session);
+        applied.Q.Should().BeGreaterThanOrEqualTo(2, "the barrier only returns once the plugin has applied every q the owner had assigned");
     }
 
     [Fact]
@@ -63,6 +66,7 @@ public sealed class WorkloadObservationViewTests(RedisContainerFixture redis) : 
         var second = await view.CatchUpAsync(Instance, TimeSpan.FromMilliseconds(200)).AsTask().WaitAsync(Deadline);
 
         first.Availability.Should().Be(ObservationAvailability.Replicated, "a timed-out barrier reports, it does not throw");
+        first.Complete.Should().BeFalse("the wait ended at its timeout without the frames the owner had assigned");
         h.Service.Find(Instance)!.LastQ.Should().Be(1, "the owner never wrote what it had assigned");
         second.BehindOwner.Should().BeGreaterThan(first.BehindOwner!.Value,
             "an owner whose high water stands still falls further behind Redis time");

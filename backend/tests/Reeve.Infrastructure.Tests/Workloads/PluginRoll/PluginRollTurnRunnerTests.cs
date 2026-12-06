@@ -527,7 +527,7 @@ public sealed class PluginRollTurnRunnerTests : IDisposable
                 return new NativeRegisterOutcome(true, Type, null)
                 {
                     Result = new CallResult.Ok(Target),
-                    Blocks = new NativeBlockSwap(Type, Target, [incoming], BootOnlyPartKinds.WorkflowBlocks, blocks,
+                    Blocks = new NativeBlockSwap(Type, Target, [incoming], blocks,
                         new NativeBootLedger(), _records, NullLogger.Instance),
                 };
             });
@@ -548,8 +548,7 @@ public sealed class PluginRollTurnRunnerTests : IDisposable
             Substitute.For<Reeve.Infrastructure.Plugins.Wasm.IWasmRegistrar>(), instances,
             Substitute.For<Reeve.Application.Automations.IAutomationTriggerReloader>(),
             new Reeve.Tests.Shared.Fakes.FakeEnabledPluginInstanceIds(), rePull, native,
-            new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]),
-                timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()),
+            new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
             Substitute.For<IServiceScopeFactory>(), Substitute.For<IPluginRollFenceCheck>(),
             NullLogger<WasmHotInstaller>.Instance, _records);
         return fixture;
@@ -618,7 +617,7 @@ public sealed class PluginRollTurnRunnerTests : IDisposable
         var membership = new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>());
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(new DateTimeOffset(2026, 9, 26, 12, 0, 0, TimeSpan.Zero));
-        _registry = new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        _registry = new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
         return new PluginRuntimeRecords(
             _registry,
             new NativeBootLedger(), new SafeModeState(false, null), identity, membership, clock, _lifetime);
@@ -837,6 +836,8 @@ public sealed class PluginRollTurnRunnerTests : IDisposable
             public string Token => "keyed";
 
             public CancellationToken Lost => CancellationToken.None;
+
+            public TimeSpan RemainingValidity { get; set; } = TimeSpan.FromSeconds(27);
 
             public Task<bool> IsValidAsync(CancellationToken cancellationToken = default) => Task.FromResult(true);
 

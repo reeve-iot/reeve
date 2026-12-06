@@ -179,6 +179,9 @@ started by hand from the Actions tab (`workflow_dispatch`). It pulls the
 virtual-devices simulator image, runs `deploy/e2e/up.sh`, which builds the images, starts the stack and waits for
 `/api/auth/login-options`, installs the frontend and a Chromium build, and runs the Playwright suite.
 
+Every native plugin type runs in the pool process, so the suite runs the `virtual-devices` and `notifications` plugin
+types there. See the CI section of [deploy/e2e/README.md](../../deploy/e2e/README.md#running-in-ci).
+
 Support helpers live in `frontend/e2e/support/`: an authenticated API client, bootstrap credential handling, UI
 helpers, broker publishing, virtual-device seeding and assertions, notification and mail helpers, workflow builders and
 the clock control.
@@ -245,7 +248,10 @@ upgrade. It takes about 35 minutes forwards only and 55 as a round trip.
 
 **Running it.** It needs Docker with Compose and Buildx, `oras`, a full clone with the release tags, and the WASM
 fixtures under `backend/tests/Fixtures/wasm/`. `BACKEND_IMAGE` is the registry path of the
-backend image without a tag, `ghcr.io/reeve-iot/reeve-backend` for the published releases.
+backend image without a tag, `ghcr.io/reeve-iot/reeve-backend` for the published releases. The old side is pulled as
+`BACKEND_IMAGE:<version>`, the release's version without the `v`, and `--check-image` refuses when that reference is not
+in the registry. The harness reads Redis inside the Redis container with the password of the stack's secret, never from
+a command line of the host.
 
 ```bash
 export BACKEND_IMAGE=ghcr.io/reeve-iot/reeve-backend
@@ -255,7 +261,7 @@ python3 tools/roll-harness/roll.py --project reeve-roll-local --pair-file roll-p
 
 The driver joins the stack's network through `deploy/e2e/ci-join-network.sh`, so it expects to run in a container on
 the same Docker daemon. `ROLL_JOIN_NETWORK=0` skips that step. `--self-test` on either script runs its own unit checks
-without a stack.
+without a stack. CI runs both self-tests in the build job.
 
 **Pair.** `tools/roll-pair.py` picks the old release and the mode, and refuses a pair with a named reason: the old
 core is below the candidate's, or equal with the old commit a strict ancestor of the candidate's. Releases are tags
@@ -280,7 +286,7 @@ polls for an absence.
 |---|---|---|
 | 1 | sign-in and configuration write | a cookie issued by one replica is accepted by the others. A room, a helper and an automation written through a replica of each build answer 201 and are read back once on the other replicas |
 | 2 | an event fires once | a StateChange trigger on the switch endpoint's switch. Per step the fire claim keys are cleared, OFF then ON is posted to the endpoint, and exactly one run and one `holder-claim:fire:*` key are expected. The stack widens `Workflow:Engine:FireDedupWindowSeconds` to 120 s so the key outlives the wait for the run |
-| 3 | one owner per unit kind | the candidate's `unit:` capabilities contain every baseline one. Each `reeve_cluster.owned` row of a baseline kind has a live owner holding its capability |
+| 3 | one owner per unit kind | the candidate's `unit:` capabilities contain every baseline one except the kinds the harness lists as removed (`REMOVED_UNIT_KINDS`). Each `reeve_cluster.owned` row of a baseline kind has a live owner holding its capability; a row of a listed kind is not judged |
 | 4 | plugin update | on a mixed step an update of a deployment-bearing plugin answers 409 `host_builds_mixed` on a replica of each build. After the leg's last replacement the same call is accepted |
 | 5 | parameter encryption | a fresh sentinel written to a workload parameter is absent from the stored rows and `enc:v1:` is present (a direct read) |
 | 6 | outsider refused | a candidate process started with `--roll-from-for-testing 99.0.0` exits 76 and records a `[window] ` reason with no consecutive failure and no member row. `/api/system/status` shows the replica as `Refused` with its `refusalReason` |

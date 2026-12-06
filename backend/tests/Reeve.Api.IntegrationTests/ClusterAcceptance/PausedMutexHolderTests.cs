@@ -20,7 +20,7 @@ public sealed class PausedMutexHolderTests(ClusterAcceptanceFactory factory)
 
     private static readonly IReadOnlyDictionary<string, string> ShortTiming = new Dictionary<string, string>
     {
-        ["ClusterMutex:TimeToLive"] = "00:00:12",
+        ["ClusterMutex:TimeToLive"] = "00:00:20",
         ["ClusterMutex:RenewInterval"] = "00:00:02",
     };
 

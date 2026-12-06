@@ -432,7 +432,11 @@ public sealed class ObservationHandoverTests : IDisposable
 
         public Task RefreshNowAsync(CancellationToken ct) => Failure is null ? Task.CompletedTask : Task.FromException(Failure);
 
-        public Task PollNowAsync(Guid instanceId, CancellationToken ct) => RefreshNowAsync(ct);
+        public async Task<bool> PollNowAsync(Guid instanceId, CancellationToken ct)
+        {
+            await RefreshNowAsync(ct).ConfigureAwait(false);
+            return true;
+        }
     }
 
     private sealed class RecordingConsumer : IAdapterObservationConsumer

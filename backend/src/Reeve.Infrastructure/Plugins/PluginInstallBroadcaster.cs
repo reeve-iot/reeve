@@ -54,6 +54,7 @@ public sealed class PluginInstallBroadcaster : IPluginInstallPublisher, IPluginI
     private readonly PluginTypeActivationGate _activationGate;
     private readonly Repairs.IAlertSubscriberWithdrawal? _alertSubscribers;
     private readonly NativeBlockRetirements? _blockRetirements;
+    private readonly Pools.Pooled.IPooledTypeRelease? _pooledTypeRelease;
     internal IPluginInstallGate InstallGate => _installGate;
     private IDisposable? _installSubscription;
 
@@ -74,7 +75,8 @@ public sealed class PluginInstallBroadcaster : IPluginInstallPublisher, IPluginI
         Lazy<PluginRollTurnRunner>? turnRunner = null,
         IOptions<PluginsOptions>? pluginsOptions = null,
         Repairs.IAlertSubscriberWithdrawal? alertSubscribers = null,
-        NativeBlockRetirements? blockRetirements = null)
+        NativeBlockRetirements? blockRetirements = null,
+        Pools.Pooled.IPooledTypeRelease? pooledTypeRelease = null)
     {
         ArgumentNullException.ThrowIfNull(replicaIdentity);
         ArgumentNullException.ThrowIfNull(lockProvider);
@@ -100,6 +102,7 @@ public sealed class PluginInstallBroadcaster : IPluginInstallPublisher, IPluginI
         _pluginsOptions = pluginsOptions?.Value;
         _alertSubscribers = alertSubscribers;
         _blockRetirements = blockRetirements;
+        _pooledTypeRelease = pooledTypeRelease;
         _logger = logger;
 
         _installSubscription = clusterBus.Subscribe<PluginInstallEvent>(
@@ -377,6 +380,7 @@ public sealed class PluginInstallBroadcaster : IPluginInstallPublisher, IPluginI
                     {
                         _pluginRegistry?.Unregister(typeId);
                         _pluginRegistry?.ClearInstanceless(typeId);
+                        _pooledTypeRelease?.Release(typeId);
                         _blockRetirements?.Begin(typeId);
                     }
                     _runtimeRecords.ForgetPartSwaps(typeId);

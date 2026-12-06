@@ -1,4 +1,7 @@
 using Microsoft.Extensions.Logging;
+using Reeve.Infrastructure.Discovery.Matchers;
+using Reeve.Infrastructure.Plugins.Catalogue;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
 
 namespace Reeve.Infrastructure.Plugins;
@@ -6,10 +9,6 @@ namespace Reeve.Infrastructure.Plugins;
 public sealed record NativeRegisterOutcome(bool Registered, string PluginTypeId, string? DeclineReason)
 {
     public CallResult Result { get; init; } = new CallResult.NotApplicable();
-
-    public bool BootOnlyPartsPending { get; init; }
-
-    public BootOnlyPartKinds PendingBootOnlyPartKinds { get; init; }
 
     public ActivationCall Call => new(CallKind.Registration, new FaultSubject.Registration(PluginTypeId), Result);
 
@@ -23,7 +22,11 @@ public sealed record NativeRegisterOutcome(bool Registered, string PluginTypeId,
 
     public AlertSubscriberSwapOutcome? AlertSubscribersOutcome { get; init; }
 
-    public bool SwapsParts => Blocks is not null || AlertSubscribers is not null;
+    internal Pools.Pooled.PooledTriggerSwap? Triggers { get; init; }
+
+    internal Func<RegistryCommit, RegistryCommit>? MakesOwnerCurrent { get; init; }
+
+    public bool SwapsParts => Blocks is not null || AlertSubscribers is not null || Triggers is not null;
 
     public async Task<NativeRegisterOutcome> AfterInstanceCallsAsync(
         IReadOnlyList<ActivationCall> calls, RegistryCommit commit, string? hostFailure = null,
@@ -32,28 +35,29 @@ public sealed record NativeRegisterOutcome(bool Registered, string PluginTypeId,
         if (!SwapsParts)
             return this;
 
+        commit = MakesOwnerCurrent?.Invoke(commit) ?? commit;
         var blocks = Blocks?.Complete(calls, hostFailure, commit);
         var alertSubscribers = AlertSubscribers is { } subscriberSwap
             ? await subscriberSwap.CompleteAsync(calls, hostFailure, commit, cancellationToken).ConfigureAwait(false)
             : null;
+        var triggersWritten = Triggers?.Complete(calls, hostFailure, commit);
         var completed = this with
         {
             Blocks = null,
             AlertSubscribers = null,
+            Triggers = null,
             BlocksOutcome = blocks,
             AlertSubscribersOutcome = alertSubscribers,
         };
-        if (blocks is null && alertSubscribers is null)
+        if (blocks is null && alertSubscribers is null && triggersWritten is not true)
             return completed;
 
-        var verdict = Blocks?.Verdict() ?? AlertSubscribers!.Verdict();
         var swapped = (Blocks is null || blocks is { Swapped: true })
-            && (AlertSubscribers is null || alertSubscribers is { Swapped: true });
+            && (AlertSubscribers is null || alertSubscribers is { Swapped: true })
+            && (Triggers is null || triggersWritten is true);
         return completed with
         {
-            Result = Instanceless && swapped ? new CallResult.Ok(Blocks?.Version ?? AlertSubscribers!.Version) : Result,
-            BootOnlyPartsPending = verdict.Pending,
-            PendingBootOnlyPartKinds = verdict.NamedKinds,
+            Result = Instanceless && swapped ? new CallResult.Ok(Blocks?.Version ?? AlertSubscribers?.Version ?? Triggers!.Version) : Result,
         };
     }
 }
@@ -67,7 +71,8 @@ public interface INativePluginTypeRegistrar
 }
 
 internal sealed class NativeRegistrar(
-    PluginLoader loader,
+    NativePluginCatalogue catalogue,
+    PooledPluginFactories pooledFactories,
     PluginRegistry pluginRegistry,
     ILogger<NativeRegistrar> logger,
     ITargetableTypes targetable,
@@ -75,6 +80,8 @@ internal sealed class NativeRegistrar(
     NativeBootLedger bootLedger,
     Reeve.Infrastructure.Automations.WorkflowBlockRegistry blockRegistry,
     Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots alertSubscribers,
+    Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar pooledParts,
+    Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeVerification verification,
     NativeBlockRetirements? blockRetirements = null) : INativePluginTypeRegistrar
 {
     public Task<NativeRegisterOutcome> RegisterFromDirectoryAsync(string installDir, string? version, CancellationToken cancellationToken) =>
@@ -119,44 +126,60 @@ internal sealed class NativeRegistrar(
             return Declined(manifest.PluginTypeId, "reserved_plugin_type_id", version: null, repeatsOnBoot: true);
         }
 
-        var load = loader.LoadInstalledNativeFactory(manifest);
+        if (manifest.LoaderKind != Reeve.PluginAbstractions.PluginLoaderKind.Native)
+            return Declined(manifest.PluginTypeId, "not_native", version, repeatsOnBoot: true);
 
-        if (load.PartialLoad is { } partialLoad)
+        var reading = catalogue.Read(manifest);
+        if (reading is NativeEntryReading.Refused refused)
         {
-            runtimeRecords.RecordOccurrence(manifest.PluginTypeId, new FaultSubject.Registration(manifest.PluginTypeId), version, partialLoad);
+            return Declined(
+                manifest.PluginTypeId, refused.Refusal.Code,
+                refused.Refusal.Code == NativePluginRefusals.EntryDllMissing ? null : version, repeatsOnBoot: true,
+                occurrence: NativePluginRefusals.Occurrence(refused.Refusal.Code, refused.Refusal.Problem));
         }
 
-        var factory = load.Factory;
-        if (factory is null)
+        var entry = ((NativeEntryReading.Found)reading).Entry;
+        if (catalogue.VerifyForRegistration(manifest, entry) is { } rejection)
         {
-            var reason = load.DeclineReason ?? "gate_declined";
-            if (reason == "no_plugin_factory")
-            {
-                var kind = TargetableTypes.InstancelessKindResult(
-                    await targetable.IsTargetableAsync(manifest.PluginTypeId, logger, cancellationToken).ConfigureAwait(false),
-                    version);
-                if (kind is CallResult.Failed failed)
-                {
-                    return Declined(manifest.PluginTypeId, failed.Reason, failed.Version, failed.RepeatsOnBoot);
-                }
+            return DeclinedByCatalogue(manifest.PluginTypeId, rejection, version);
+        }
 
-                return commit(() => pluginRegistry.MarkInstanceless(manifest.PluginTypeId, version))
-                    ? new NativeRegisterOutcome(false, manifest.PluginTypeId, reason)
-                    {
-                        Instanceless = true,
-                        Blocks = PrepareBlocks(manifest.PluginTypeId, version, load),
-                        AlertSubscribers = PrepareAlertSubscribers(manifest.PluginTypeId, version, load),
-                    }
-                    : Superseded(manifest.PluginTypeId);
+        if (entry.Declared.Factory is not { } descriptor)
+        {
+            var kind = TargetableTypes.InstancelessKindResult(
+                await targetable.IsTargetableAsync(manifest.PluginTypeId, logger, cancellationToken).ConfigureAwait(false),
+                version);
+            if (kind is CallResult.Failed failed)
+            {
+                return Declined(manifest.PluginTypeId, failed.Reason, failed.Version, failed.RepeatsOnBoot);
             }
 
-            return Declined(manifest.PluginTypeId, reason, load.JudgesArtifact ? version : null, load.RepeatsOnBoot);
+            if (!commit(() =>
+                {
+                    verification.Forget(manifest.PluginTypeId);
+                    pluginRegistry.MarkInstanceless(manifest.PluginTypeId, version);
+                }))
+                return Superseded(manifest.PluginTypeId);
+
+            var prepared = PrepareParts(entry, version);
+            return new NativeRegisterOutcome(false, manifest.PluginTypeId, "no_plugin_factory")
+            {
+                Instanceless = true,
+                Blocks = prepared.Parts.Blocks,
+                Triggers = prepared.Parts.Triggers,
+                AlertSubscribers = prepared.Parts.AlertSubscribers,
+                MakesOwnerCurrent = prepared.MakesOwnerCurrent,
+            };
         }
 
+        var factory = pooledFactories.Create(entry);
         var registered = false;
         if (!commit(() =>
             {
-                registered = pluginRegistry.TryRegister(factory, PluginFactoryOrigin.HotNativeInstall, version, load.Matchers);
+                verification.Forget(manifest.PluginTypeId);
+                registered = pluginRegistry.TryRegister(
+                    factory, PluginFactoryOrigin.HotNativeInstall, version,
+                    DiscoveryMatcher.From(entry.PluginTypeId, descriptor.DiscoveryMatchers));
 
                 if (registered)
                     pluginRegistry.ClearInstanceless(manifest.PluginTypeId);
@@ -174,32 +197,54 @@ internal sealed class NativeRegistrar(
         }
 
         logger.LogInformation(
-            "Hot-registered native plugin type '{PluginTypeId}' ({DisplayName}) version {Version} from '{Directory}'; it is usable without a restart.",
+            "Hot-registered native plugin type '{PluginTypeId}' ({DisplayName}) version {Version} from '{Directory}'; the pool has not verified it yet.",
             manifest.PluginTypeId, factory.DisplayName, manifest.Version ?? "?", manifest.DirectoryPath);
-        var bootOnlyParts = BootOnlyPartsFunction.Decide(load.BootOnlyParts, bootLedger.BootOnlyPartsOf(manifest.PluginTypeId), version);
+        var preparedParts = PrepareParts(entry, version);
         return new NativeRegisterOutcome(true, manifest.PluginTypeId, null)
         {
             Result = new CallResult.Ok(version),
-            BootOnlyPartsPending = bootOnlyParts.Pending,
-            PendingBootOnlyPartKinds = bootOnlyParts.NamedKinds,
-            Blocks = PrepareBlocks(manifest.PluginTypeId, version, load),
-            AlertSubscribers = PrepareAlertSubscribers(manifest.PluginTypeId, version, load),
+            Blocks = preparedParts.Parts.Blocks,
+            Triggers = preparedParts.Parts.Triggers,
+            AlertSubscribers = preparedParts.Parts.AlertSubscribers,
+            MakesOwnerCurrent = preparedParts.MakesOwnerCurrent,
         };
     }
 
-    private NativeBlockSwap? PrepareBlocks(string pluginTypeId, string? version, PluginLoader.NativeFactoryLoadResult load) =>
-        NativeBlockSwap.Prepare(pluginTypeId, version, load, blockRegistry, bootLedger, runtimeRecords, logger);
+    private (PreparedPooledParts Parts, Func<RegistryCommit, RegistryCommit>? MakesOwnerCurrent) PrepareParts(
+        NativePluginEntry entry, string? version)
+    {
+        var pluginTypeId = entry.PluginTypeId;
+        var registrar = pooledParts;
+        var parts = entry.Declared.Parts;
+        if (parts.Blocks.Count + parts.Triggers.Count + parts.AlertSubscribers.Count == 0)
+        {
+            return (
+                new(
+                    NativeBlockSwap.Prepare(pluginTypeId, version, [], [], blockRegistry, bootLedger, runtimeRecords, logger),
+                    registrar.PrepareTriggerRemoval(pluginTypeId, version),
+                    NativeAlertSubscriberSwap.Prepare(pluginTypeId, version, [], alertSubscribers, bootLedger, runtimeRecords, logger)),
+                commit => registrar.CommitForgetting(pluginTypeId, commit));
+        }
 
-    private NativeAlertSubscriberSwap? PrepareAlertSubscribers(
-        string pluginTypeId, string? version, PluginLoader.NativeFactoryLoadResult load) =>
-        NativeAlertSubscriberSwap.Prepare(pluginTypeId, version, load, alertSubscribers, bootLedger, runtimeRecords, logger);
+        var owner = new PooledPartsOwner(pluginTypeId, Path.GetFullPath(entry.AssemblyPath), version, entry.RequestedFallback, entry.Declared);
+        return (registrar.Prepare(owner, version), commit => registrar.CommitMakingCurrent(owner, commit));
+    }
 
     private static NativeRegisterOutcome Superseded(string pluginTypeId) =>
         new(false, pluginTypeId, "superseded") { Result = new CallResult.Cancelled() };
 
-    private NativeRegisterOutcome Declined(string pluginTypeId, string reason, string? version, bool repeatsOnBoot)
+    private NativeRegisterOutcome DeclinedByCatalogue(string pluginTypeId, NativePluginRefusal rejection, string? version)
     {
-        runtimeRecords.RecordOccurrence(pluginTypeId, new FaultSubject.Registration(pluginTypeId), version, reason);
+        var result = CallResult.Failed.Refusal(rejection.Code, version, rejection.RepeatsOnBoot);
+        runtimeRecords.RecordOccurrence(
+            pluginTypeId, new FaultSubject.Registration(pluginTypeId), result.Version,
+            NativePluginRefusals.Occurrence(rejection.Code, rejection.Problem));
+        return new NativeRegisterOutcome(false, pluginTypeId, rejection.Code) { Result = result };
+    }
+
+    private NativeRegisterOutcome Declined(string pluginTypeId, string reason, string? version, bool repeatsOnBoot, string? occurrence = null)
+    {
+        runtimeRecords.RecordOccurrence(pluginTypeId, new FaultSubject.Registration(pluginTypeId), version, occurrence ?? reason);
         return new NativeRegisterOutcome(false, pluginTypeId, reason)
         {
             Result = new CallResult.Failed(reason, version) { RepeatsOnBoot = repeatsOnBoot },

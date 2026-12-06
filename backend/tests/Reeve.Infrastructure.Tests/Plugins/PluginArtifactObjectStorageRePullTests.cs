@@ -378,6 +378,55 @@ public sealed class PluginArtifactObjectStorageRePullTests : IDisposable
         await ociClient.DidNotReceiveWithAnyArgs().PullBlobAsync(default!, default!, default, default, default);
     }
 
+    [Fact]
+    public async Task A_replica_restores_an_installed_version_whose_declaration_has_a_problem()
+    {
+        var manifest = ManifestJson(Version, ModuleDigest).Replace("\"loader\"", "\"declared\": { \"schemaVersion\": 1 }, \"loader\"", StringComparison.Ordinal);
+        SeedRepository(PluginRepositoryProvider.Oci, OciSlug());
+        SeedRelease(Version, manifest, OciReference(), LayerBlobDigest);
+        SeedInstallation(Version, LayerBlobDigest, manifest);
+        await StoreAsync(LayerBlobDigest, LayerBlob);
+
+        var directory = await CreateService().EnsureArtifactPresentAsync(repoId, Version, CancellationToken.None);
+
+        (await ReadModuleAsync(directory)).Should().Equal(Module);
+        var restored = InstalledPluginManifest.TryRead(directory);
+        restored.Should().NotBeNull();
+        restored!.Declared.Should().BeNull();
+        restored.DeclaredProblem.Should().NotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task A_replica_restores_the_files_of_an_installed_plugin_without_a_declaration()
+    {
+        var assembly = await File.ReadAllBytesAsync(Reeve.Tests.Shared.PluginFixtureEntry.FilePath);
+        var layer = TarWith("Installed.dll", assembly);
+        var layerDigest = Sha256Hex(layer);
+        var manifest = $$"""
+        {
+          "pluginTypeId": "{{PluginTypeId}}",
+          "version": "{{Version}}",
+          "displayName": "Installed",
+          "loader": "native",
+          "dllAssetName": "Installed.dll",
+          "sha256": "{{Sha256Hex(assembly)}}"
+        }
+        """;
+        SeedRepository(PluginRepositoryProvider.Oci, OciSlug());
+        SeedRelease(Version, manifest, OciReference(), layerDigest);
+        SeedInstallation(Version, layerDigest, manifest);
+        await StoreAsync(layerDigest, layer);
+
+        var directory = await CreateService().EnsureArtifactPresentAsync(repoId, Version, CancellationToken.None);
+
+        (await File.ReadAllBytesAsync(Path.Combine(directory, "Installed.dll"))).Should().Equal(assembly);
+        var restored = InstalledPluginManifest.TryRead(directory);
+        restored.Should().NotBeNull();
+        restored!.Declared.Should().BeNull();
+        restored.DeclaredProblem.Should().BeNull();
+        await ociClient.DidNotReceiveWithAnyArgs().PullBlobAsync(default!, default!, default, default, default);
+    }
+
     private sealed class CountingTrustedKeysSource(TrustedKeysConfig config) : ITrustedKeysSource
     {
         public int Reads { get; private set; }
@@ -517,12 +566,7 @@ public sealed class PluginArtifactObjectStorageRePullTests : IDisposable
             hostPolicy,
             Substitute.For<IWasmHotInstaller>(),
             Substitute.For<INativePluginTypeRegistrar>(),
-            new PluginLoader(
-                NullLogger<PluginLoader>.Instance,
-                Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
-                Options.Create(new PluginsOptions()),
-                Options.Create(new Reeve.Infrastructure.Plugins.OAuth.PluginOAuthOptions()), TestTypeRegistry.Create(),
-                hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>())),
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator>(),
             Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>(),

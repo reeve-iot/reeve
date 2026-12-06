@@ -9,7 +9,7 @@ using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.S3.Model;
 using Microsoft.Extensions.Logging;
-using Reeve.Application.Common;
+using Reeve.Egress;
 using Reeve.Infrastructure.ObjectStorage.Providers;
 using Reeve.Infrastructure.Security;
 using Reeve.PluginAbstractions;
@@ -161,109 +161,55 @@ internal sealed class S3ObjectStorageBackend : IObjectStorageBackend, IDisposabl
         long writtenSize;
         Stream uploadStream;
         bool ownUploadStream = false;
-        CapEnforcingReadStream? streamingUpload = null;
-        try
+        HintedUploadStream? streamingUpload = null;
+        if (sensitive)
         {
-            if (sensitive)
-            {
-                var plaintext = await ReadCappedAsync(data, size, cap, ct).ConfigureAwait(false);
-                writtenSize = plaintext.Length;
-                var ciphertext = _encryptor.Encrypt(plaintext);
-                uploadStream = new MemoryStream(ciphertext, writable: false);
-                ownUploadStream = true;
-            }
-            else if (size is { } hintForUpload && hintForUpload >= 0 && hintForUpload <= cap)
-            {
-                streamingUpload = new CapEnforcingReadStream(data, cap);
-                uploadStream = streamingUpload;
-                writtenSize = hintForUpload;
-            }
-            else
-            {
-                var buffered = await ReadCappedAsync(data, size, cap, ct).ConfigureAwait(false);
-                writtenSize = buffered.Length;
-                uploadStream = new MemoryStream(buffered, writable: false);
-                ownUploadStream = true;
-            }
-
-            var putRequest = new PutObjectRequest
-            {
-                BucketName = cfg.Bucket,
-                Key = objectKey,
-                InputStream = uploadStream,
-                AutoCloseStream = false,
-                DisablePayloadSigning = false,
-                DisableDefaultChecksumValidation = false,
-            };
-
-            putRequest.Metadata.Add(ShortKeyOriginalKey, key);
-            putRequest.Metadata.Add(ShortKeySensitive, sensitive ? "true" : "false");
-            putRequest.Metadata.Add(ShortKeySizeBytes, writtenSize.ToString(CultureInfo.InvariantCulture));
-            putRequest.Metadata.Add(ShortKeyCreatedUtc, createdUtc.UtcDateTime.ToString("O", CultureInfo.InvariantCulture));
-            putRequest.Metadata.Add(ShortKeyUpdatedUtc, now.UtcDateTime.ToString("O", CultureInfo.InvariantCulture));
-
-            if (sensitive || ownUploadStream)
-            {
-                putRequest.Headers.ContentLength = uploadStream.Length;
-            }
-            else if (streamingUpload is not null)
-            {
-                putRequest.Headers.ContentLength = writtenSize;
-            }
-
-            await client.PutObjectAsync(putRequest, ct).ConfigureAwait(false);
-
-            if (streamingUpload is not null && streamingUpload.TotalRead != writtenSize)
-            {
-                _logger.LogWarning(
-                    "S3 write ({Bucket}/{Key}): caller size hint {Hint} diverged from the {Observed} bytes actually streamed; correcting stored size metadata.",
-                    cfg.Bucket, LogValue.Safe(objectKey), writtenSize, streamingUpload.TotalRead);
-
-                writtenSize = streamingUpload.TotalRead;
-                await UpdateSizeMetadataAsync(client, cfg.Bucket, objectKey, writtenSize, ct).ConfigureAwait(false);
-            }
+            var plaintext = await ReadCappedAsync(data, size, cap, ct).ConfigureAwait(false);
+            writtenSize = plaintext.Length;
+            var ciphertext = _encryptor.Encrypt(plaintext);
+            uploadStream = new MemoryStream(ciphertext, writable: false);
+            ownUploadStream = true;
         }
-        finally
+        else if (size is { } hintForUpload && hintForUpload > 0 && hintForUpload <= cap)
         {
-            if (ownUploadStream)
-            {
-            }
+            streamingUpload = new HintedUploadStream(data, cap, hintForUpload);
+            uploadStream = streamingUpload;
+            writtenSize = hintForUpload;
         }
-    }
-
-    private async Task UpdateSizeMetadataAsync(IAmazonS3 client, string bucket, string objectKey, long observedSize, CancellationToken ct)
-    {
-        try
+        else
         {
-            var head = await client.GetObjectMetadataAsync(new GetObjectMetadataRequest
-            {
-                BucketName = bucket,
-                Key = objectKey,
-            }, ct).ConfigureAwait(false);
-
-            var copy = new CopyObjectRequest
-            {
-                SourceBucket = bucket,
-                SourceKey = objectKey,
-                DestinationBucket = bucket,
-                DestinationKey = objectKey,
-                MetadataDirective = S3MetadataDirective.REPLACE,
-            };
-
-            foreach (var metaKey in head.Metadata.Keys)
-            {
-                copy.Metadata[metaKey] = head.Metadata[metaKey];
-            }
-            copy.Metadata[ShortKeySizeBytes] = observedSize.ToString(CultureInfo.InvariantCulture);
-
-            await client.CopyObjectAsync(copy, ct).ConfigureAwait(false);
+            var buffered = await ReadCappedAsync(data, size, cap, ct).ConfigureAwait(false);
+            writtenSize = buffered.Length;
+            uploadStream = new MemoryStream(buffered, writable: false);
+            ownUploadStream = true;
         }
-        catch (AmazonS3Exception ex)
+
+        var putRequest = new PutObjectRequest
         {
-            _logger.LogWarning(ex,
-                "S3 write ({Bucket}/{Key}): failed to correct stored size metadata to {Observed} bytes; body is intact but the size header remains the caller's hint.",
-                bucket, LogValue.Safe(objectKey), observedSize);
+            BucketName = cfg.Bucket,
+            Key = objectKey,
+            InputStream = uploadStream,
+            AutoCloseStream = false,
+            DisablePayloadSigning = false,
+            DisableDefaultChecksumValidation = false,
+        };
+
+        putRequest.Metadata.Add(ShortKeyOriginalKey, key);
+        putRequest.Metadata.Add(ShortKeySensitive, sensitive ? "true" : "false");
+        putRequest.Metadata.Add(ShortKeySizeBytes, writtenSize.ToString(CultureInfo.InvariantCulture));
+        putRequest.Metadata.Add(ShortKeyCreatedUtc, createdUtc.UtcDateTime.ToString("O", CultureInfo.InvariantCulture));
+        putRequest.Metadata.Add(ShortKeyUpdatedUtc, now.UtcDateTime.ToString("O", CultureInfo.InvariantCulture));
+
+        if (sensitive || ownUploadStream)
+        {
+            putRequest.Headers.ContentLength = uploadStream.Length;
         }
+        else if (streamingUpload is not null)
+        {
+            putRequest.Headers.ContentLength = writtenSize;
+        }
+
+        await client.PutObjectAsync(putRequest, ct).ConfigureAwait(false);
     }
 
     public async Task<bool> DeleteAsync(string ns, string key, CancellationToken ct)
@@ -551,63 +497,84 @@ internal sealed class S3ObjectStorageBackend : IObjectStorageBackend, IDisposabl
         }
     }
 
-    private sealed class CapEnforcingReadStream : Stream
+    internal sealed class HintedUploadStream(Stream inner, long cap, long hint) : Stream
     {
-        private readonly Stream _inner;
-        private readonly long _cap;
         private long _total;
+        private byte _held;
+        private bool _holding;
+        private bool _ended;
 
-        public CapEnforcingReadStream(Stream inner, long cap)
-        {
-            _inner = inner;
-            _cap = cap;
-        }
-
-        public long TotalRead => _total;
-
-        public override bool CanRead => _inner.CanRead;
+        public override bool CanRead => inner.CanRead;
         public override bool CanSeek => false;
         public override bool CanWrite => false;
-        public override long Length => _inner.CanSeek ? _inner.Length : throw new NotSupportedException();
+        public override long Length => inner.CanSeek ? inner.Length : throw new NotSupportedException();
         public override long Position
         {
-            get => _total;
+            get => _total - (_holding ? 1 : 0);
             set => throw new NotSupportedException();
         }
-        public override void Flush() => _inner.Flush();
-        public override int Read(byte[] buffer, int offset, int count)
-        {
-            var read = _inner.Read(buffer, offset, count);
-            CountAndCheck(read);
-            return read;
-        }
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-        {
-            var read = await _inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
-            CountAndCheck(read);
-            return read;
-        }
+        public override void Flush() => inner.Flush();
+        public override int Read(byte[] buffer, int offset, int count) =>
+            ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
         public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
             => ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (buffer.Length == 0)
+            {
+                return 0;
+            }
+
+            while (!_ended)
+            {
+                var read = await inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+                if (read == 0)
+                {
+                    if (_total < hint)
+                    {
+                        throw new ArgumentException($"The object payload ended at {_total} bytes, before its size hint of {hint} bytes.");
+                    }
+
+                    _ended = true;
+                    break;
+                }
+
+                _total += read;
+                if (_total > cap || _total > hint)
+                {
+                    throw new ArgumentOutOfRangeException(
+                        nameof(read),
+                        _total,
+                        _total > cap
+                            ? $"Object payload exceeds the maximum of {cap} bytes."
+                            : $"Object payload exceeds its size hint of {hint} bytes.");
+                }
+
+                if (_total < hint)
+                {
+                    return read;
+                }
+
+                _held = buffer.Span[read - 1];
+                _holding = true;
+                if (read > 1)
+                {
+                    return read - 1;
+                }
+            }
+
+            if (_holding)
+            {
+                _holding = false;
+                buffer.Span[0] = _held;
+                return 1;
+            }
+
+            return 0;
+        }
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-
-        private void CountAndCheck(int read)
-        {
-            if (read <= 0)
-            {
-                return;
-            }
-            _total += read;
-            if (_total > _cap)
-            {
-                throw new ArgumentOutOfRangeException(
-                    nameof(read),
-                    _total,
-                    $"Object payload exceeds the maximum of {_cap} bytes.");
-            }
-        }
     }
 }
 

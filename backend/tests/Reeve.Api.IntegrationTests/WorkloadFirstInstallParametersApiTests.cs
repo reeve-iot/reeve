@@ -27,7 +27,6 @@ namespace Reeve.Api.IntegrationTests;
 [Collection("IntegrationTests")]
 public sealed class WorkloadFirstInstallParametersApiTests : IAsyncLifetime
 {
-    private const string FixtureDllAssetName = "HelloWorldPlugin.dll";
     private const string WorkloadId = "adapter";
     private const string DeclaredParameter = "logLevel";
     private const string VolumeId = "data";
@@ -417,7 +416,7 @@ public sealed class WorkloadFirstInstallParametersApiTests : IAsyncLifetime
             $"first-install-admin-{Guid.NewGuid():N}", SeedIds.AdministratorRoleId);
 
         var dllBytes = await File.ReadAllBytesAsync(
-            Path.Combine(AppContext.BaseDirectory, "Resources", "PluginRepository", FixtureDllAssetName));
+            HelloWorldManifest.DllPath);
         var repoId = Guid.NewGuid();
         var sha = Convert.ToHexString(SHA256.HashData(dllBytes)).ToLowerInvariant();
 
@@ -432,7 +431,7 @@ public sealed class WorkloadFirstInstallParametersApiTests : IAsyncLifetime
             db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
                 Guid.NewGuid(), repoId, "1.0.0", clock.UtcNow,
                 BuildManifest(sha),
-                $"https://github.com/{slug}/releases/download/v1.0.0/{FixtureDllAssetName}",
+                $"https://github.com/{slug}/releases/download/v1.0.0/{HelloWorldManifest.DllAssetName}",
                 sha, isYanked: false, clock.UtcNow));
 
             await db.SaveAllAsync();
@@ -445,7 +444,7 @@ public sealed class WorkloadFirstInstallParametersApiTests : IAsyncLifetime
     private async Task AddReleaseAsync(Guid repoId, string version)
     {
         var dllBytes = await File.ReadAllBytesAsync(
-            Path.Combine(AppContext.BaseDirectory, "Resources", "PluginRepository", FixtureDllAssetName));
+            HelloWorldManifest.DllPath);
         var sha = Convert.ToHexString(SHA256.HashData(dllBytes)).ToLowerInvariant();
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
@@ -453,7 +452,7 @@ public sealed class WorkloadFirstInstallParametersApiTests : IAsyncLifetime
         var repository = await db.PluginRepositories.AsNoTracking().SingleAsync(row => row.Id == repoId);
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(Guid.NewGuid(), repoId, version, clock.UtcNow,
             BuildManifest(sha, version),
-            $"https://github.com/{repository.Slug}/releases/download/v{version}/{FixtureDllAssetName}",
+            $"https://github.com/{repository.Slug}/releases/download/v{version}/{HelloWorldManifest.DllAssetName}",
             sha, isYanked: false, clock.UtcNow));
         await db.SaveAllAsync();
         ConfigureAssetDownload(dllBytes);
@@ -464,7 +463,8 @@ public sealed class WorkloadFirstInstallParametersApiTests : IAsyncLifetime
       "pluginTypeId": "{{pluginTypeId}}",
       "version": "{{version}}",
       "displayName": "First Install Params Plugin",
-      "dllAssetName": "{{FixtureDllAssetName}}",
+      "dllAssetName": "{{HelloWorldManifest.DllAssetName}}",
+      "declared": {{HelloWorldManifest.SectionJson}},
       "sha256": "{{sha}}",
       "permissions": [ { "code": "workloads.deploy", "required": true } ],
       "deployment": {

@@ -134,9 +134,7 @@ public sealed class PluginHostedServiceServingGateTests : IDisposable
     {
         var scopes = EmptyInstallRecords.Scopes();
         var registry = new PluginRegistry(
-            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]),
-            timeProvider: TimeProvider.System,
-            bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
         var options = Options.Create(new PluginsOptions { PluginsDirectory = _root });
         return new PluginHostedService(
             _manager, registry,
@@ -151,9 +149,7 @@ public sealed class PluginHostedServiceServingGateTests : IDisposable
     private static PluginRuntimeRecords Records(PluginRegistry? registry = null)
     {
         registry ??= new PluginRegistry(
-            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]),
-            timeProvider: TimeProvider.System,
-            bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
         var identity = Substitute.For<IReplicaIdentity>();
         identity.ReplicaId.Returns("replica-a");
         var membership = new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>());

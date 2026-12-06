@@ -17,12 +17,22 @@ declares the projects it may reference (`REEVE0001`) and the full `Reeve.*` asse
 against (`REEVE0002`). The workload and workflow engines are consumed only as packages, so a project reference
 to a local copy of either is an error.
 
+`Reeve.Egress` holds the outbound-HTTP code that the backend and the pool process must run identically: the
+redirect handler (including the rule that keeps a GitLab request inside its project), the recorded-path redaction,
+certificate pinning, the check of a certificate against the operator's listed roots, the record of a rejected
+certificate, the cap of a request's HTTP version at HTTP/2, so no request leaves over HTTP/3
+(`TcpHttpVersionHandler`), and the helper that builds client TLS options without session resumption (`OutboundTls`).
+The two lists for `Reeve.Egress` in `backend/Directory.Build.targets` allow it a project reference to
+`Reeve.PluginAbstractions` only and a compile closure of the `Reeve.*` assemblies that project reaches
+(`REEVE0001`, `REEVE0002`). The reference list of `Reeve.PluginHost` admits `Reeve.Egress`; `Reeve.Infrastructure`
+has no list.
+
 ### Core holds no plugin knowledge
 
 No backend project references a plugin project or package (`REEVE0003`). Plugins live in separate repositories
-and reach the host only through the plugin loader. Workflow blocks and alert subscribers are discovered from
-loaded assemblies, and the workflow engine dispatches by block-type string and references no device, room or
-scene type.
+and reach the host only through their manifest and the pool. The factory, the workflow blocks, the trigger types and
+the alert subscribers of a native plugin are read from the `declared` section of its manifest, those of a WASM plugin
+from its module, and the workflow engine dispatches by block-type string and references no device, room or scene type.
 
 ### The plugin reference set
 
@@ -34,7 +44,7 @@ loads isolated, and a shared type whose identity splits fails with a missing-met
 ### Hardware-bound integrations run beside the backend
 
 An integration that needs a radio pinned to a host or a heavy native runtime ships as its own container with a
-thin companion plugin in process. The backend never references adapter-side native libraries, and the sidecar
+thin companion plugin in a pool. The backend never references adapter-side native libraries, and the sidecar
 never touches the database: its persistence flows through its plugin.  Do not add a sidecar for a protocol that is only a network socket.
 
 ### Runtime and language floor
@@ -77,6 +87,22 @@ For a native plugin the permission model is consent, least privilege and an audi
 reach past its grants by reflection or its own socket. Only the WebAssembly lane is a capability sandbox, where
 an ungranted capability is a host import that returns a denial. A native plugin escaping its grants is not a vulnerability in itself, but the sandboxed lane leaking past a denial is.
 
+### The backend loads no plugin assembly, and the manifest's section is the only source
+
+The backend never loads the assembly of a plugin into its own process. It builds a native plugin's factory, discovery
+matchers, workflow blocks, trigger types and alert subscribers from the `declared` section of the plugin's
+`reeve-plugin.json`: at boot, at a hot install, when an instance starts and when a flow opens a scope. The install gate
+judges the section and reads no code. The pool reads the assembly, and it does so to check the claim, not to supply it:
+a type is described on each pool process before its first use, and the backend refuses the type when the description
+differs from the section. The assembly is hashed once per file, length and write time, never read whole to open a scope
+or start an instance. A manifest without a section, or with one the backend refuses, makes its type unavailable and its
+instances fault with the refusal's text, which for a missing declaration says to update the plugin. The code that reads
+the assembly does not step in for it: no code path falls back to loading the plugin, and a plugin directory without a
+manifest is not loaded. The readers of a manifest (the deployment, the requested permissions, the consent judgement, the
+update gates, the pruner and the restore of a replica's files) read it whatever its declaration says; the points that
+admit code refuse. The lane of a factory is decided by its type alone: a `PooledPluginFactory` runs in the pool, and a
+WASM proxy or a factory a host registers itself is called in place.
+
 ### A facade built from a grant is re-checked against the grant row
 
 A facade resolves the plugin type's grant when it is built. A facade that outlives that moment, such as one held
@@ -115,8 +141,11 @@ is published only through `TryRegister` or `TryArm` with the generation it began
 
 ### No lock is held across a plugin's `StartAsync` or `StopAsync`
 
-A plugin controls how long those calls take. Code that calls them holds no lock or semaphore across the call,
-and the instance gate is never held across an await, a plugin call or a database read. Instance lifecycle runs as operations on the instance's lane, and a caller that needs the outcome waits for it.
+A plugin controls how long those calls take. Code that calls them holds no lock or semaphore across the call, with
+one exception: the trigger sync lane holds its pass lock across a trigger's `StartAsync` and `StopAsync`, bounded as
+described in [the backend never blocks on a pool call](#the-backend-never-blocks-on-a-pool-call). The instance gate is
+never held across an await, a plugin call or a database read. Instance lifecycle runs as operations on the
+instance's lane, and a caller that needs the outcome waits for it.
 
 ### Boot never waits unbounded for one plugin's start
 
@@ -126,33 +155,17 @@ host abandons the call and faults the instance.
 
 ### Plugins hold no device state and lease before connecting
 
-Every in-process plugin loads on every replica, so a plugin keeps no device state in memory. It takes the
-connection-ownership lease before opening a long-lived connection, polls it, and self-fences when it is lost. A
-probe failure counts as lease loss. Do not build a leader election on the broker or the distributed cache.
-
-### What the host keeps from a load context keeps the context
-
-Host code that creates a `PluginLoadContext` and keeps something built from it (a factory, a registration, a
-record naming a plugin type) without keeping the context itself passes that object through
-`PluginLoadContext.KeepAliveWith` before storing it. A collectible context nothing references is finalised, and
-every later assembly load through it throws "AssemblyLoadContext is unloading". Key the host's own object, never
-a plugin `Type`, which would pin the context for the life of the process.
-
-### Native plugin code that ended is followed by a serializer cache release
-
-Every path that ends a native instance's code calls `FrameworkTypeCaches.Release` once the plugin and its host
-services are disposed: a stop, the stop inside a reload, and every exit of a start attempt that does not
-publish a running instance. `System.Text.Json` caches a plugin type in process-wide state whenever the host or
-the plugin serializes it by reflection, and only the release removes it
-([the plugin host](plugins.md#the-host-releases-the-json-serializers-type-caches-when-native-plugin-code-ends)).
-Do not replace the release with serializer options or a resolver that keep the host's own calls out of the
-cache: the plugin's calls fill the same caches. Tests that load a fixture plugin, let the host serialize one of
-its types and prove the context is collected guard the stop, the reload and the failed start.
+Every replica reads every plugin's manifest and runs its native code in a pool of its own, so a plugin keeps no device
+state in memory. It takes the connection-ownership lease before opening a long-lived connection, polls it, and
+self-fences when it is lost.
+A probe failure counts as lease loss. A pooled plugin gets the same lease through the backend, with the differences
+listed in [plugin authoring](../development/plugin-authoring.md#connection-ownership). Do not build a leader election on
+the broker or the distributed cache.
 
 ### Plugin-derived state keeps the plugin id, never the plugin
 
 A long-lived host component that holds state derived from a plugin (an observation holder, session, checkpointer,
-timer, cache or subscription) keeps the plugin instance id and load number and resolves the live plugin on every call through `IPluginDataFrameRouter`. It never stores the plugin object or any object, delegate or `Type` from the plugin's load context, and a resolve that finds the instance stopped or reloaded ends its work. A stored reference keeps the context reachable after the instance stops; operators see that as `reeve_plugin_alc_retained_total` (see [the plugin host](plugins.md)).
+timer, cache or subscription) keeps the plugin instance id and load number and resolves the live plugin on every call through `IPluginDataFrameRouter`. It never stores the plugin object or any object, delegate or `Type` from the plugin's load context, and a resolve that finds the instance stopped or reloaded ends its work. A stored reference outlives the instance it came from.
 
 ### A plugin's entry, hash, signature and floor come from one resolver
 
@@ -181,6 +194,10 @@ The egress guard covers the vended HTTP facade alone. A raw socket or a self-con
   path or query, because webhook APIs put credentials there. Records name the host and either the template the
   plugin set or a keyed fingerprint.
 - Every refusal of the vended HTTP client is written to the blocked-egress log.
+- A plugin in the default pool reaches the network through the same checks: its vended client sends every request to the
+  backend's proxy, which applies the grant and the address rule at connect.
+  The client keeps an explicit proxy with no bypass list and `BypassProxyOnLocal` off, so a loopback or local target
+  goes through the proxy and the guard as well.
 
 ### A plugin cannot steer its own allowlist
 
@@ -202,8 +219,8 @@ author, never as product copy.
 ### Published packages open their internals only to the host
 
 A library package published for outside code grants `InternalsVisibleTo` only to the host assemblies declared in
-`ReevePackageInternalsVisibleTo` (`Reeve.PluginAbstractions` to `Reeve.Infrastructure`), never to a test
-assembly. `REEVE0006` fails `dotnet pack` for an undeclared name.
+`ReevePackageInternalsVisibleTo` (`Reeve.PluginAbstractions` to `Reeve.Infrastructure` and `Reeve.PluginHost`),
+never to a test assembly. `REEVE0006` fails `dotnet pack` for an undeclared name.
 
 ### Plugin contracts are append-only and move in lockstep
 
@@ -258,6 +275,195 @@ or fail, so no path provisions a fresh empty volume in its place, and a retained
 The orchestrator settings are read from `integration.workload_settings` (one jsonb document per feature) and the
 pause from `core.runtime_settings`. Every write takes the advisory lock `WorkloadGatewaySettings_Writers`, writes
 the rows and the pause, and appends the `workload_settings` change entry in the same transaction.
+
+### The pool protocol is private and both sides are one build
+
+The pipes between the backend and `Reeve.PluginHost` carry a protocol that nothing else speaks and that is not a
+contract: it has no version negotiation and may change in any release. The hello carries each side's build, compared
+ordinally, and a different build is refused. The pool executable therefore ships in the same artefact as the backend,
+and nothing outside the repository may launch it or talk to it. A change to a frame or message needs no
+compatibility shim, because the two sides are never different builds.
+
+One part of what the protocol carries is a contract. The records `PluginDeclaration` holds, the factory descriptor, the
+parts descriptor and every record they reach, are persisted in a native plugin's `reeve-plugin.json` under
+`declared.schemaVersion`, and a plugin author's tool writes them for a release that is read long after the build that
+wrote it. These records grow only by members a reader can do without, and the strict reader, which requires every
+member of schema version 1, exempts such a member from its required set when the member is added. A member a reader
+needs raises `PluginDeclarationSchema.Minimum`, so a reader refuses a section packed before the change instead of
+misreading it.
+`DeclaredSectionPinTests` in `tools/Reeve.PluginDev.Tests` is the check against drift. It reads a committed section
+per fixture with the strict reader, compares it with what this build describes, and compares the committed text member
+by member with what this build writes for the fixture. The fixture `PluginWithEveryDeclaredPart` declares every part a
+section can hold and sets every member of every record to a value other than its default in at least one instance, so
+a rename, removal or type change of a member fails the test until the change is made deliberately.
+
+### A pool retires a load context, it never only unloads it
+
+Pool code ends a `PoolPluginLoadContext` through `Retire`, which unloads the context and releases `System.Text.Json`'s
+type caches, never through `Unload` alone. This holds for the context of an instance and for a type context that the
+scopes of one plugin type and assembly share, which, while the session runs, is retired when it holds no claim (a
+scope's or a running construction's) and a newer assembly or a release has made it obsolete. A plugin type the
+serializer cached, for the pool or for the plugin, keeps its context loaded until the next retire of any context
+releases the caches, and a pool restarts instances far more often than it exits ([the pool runs plugin
+instances](plugins.md#the-pool-runs-plugin-instances), [type
+scopes](plugins.md#a-type-scope-is-the-pools-home-of-code-that-is-not-an-instance)). The release is not replaced by
+serializer options or a resolver that keep the pool's own calls out of the cache: the plugin's calls fill the same
+caches ([the release](plugins.md#the-pool-releases-the-json-serializers-type-caches-when-native-plugin-code-ends)).
+
+### A pool process ends with its session
+
+A pool process that loses its session exits; it never runs detached from a backend. The backend, for its part, kills
+a process whose session it lost or whose handshake it refused, and relaunches it with a growing delay. Neither side
+keeps a pool process alive to wait for the other.
+
+### The backend never blocks on a pool call
+
+Every call into a pool is awaited with a deadline and a cancellation token, and the deadline covers the time the call
+waits for a free place at the gate: lifecycle, dispose, driver, notification, peer and state feed delivery calls, the
+open of a scope, the start and ended calls of a flow, the menu read, a discovery scan and an HTTP endpoint request carry
+30 s. The camera media origin and plane ingest reads carry 10 s, which the token of their caller still precedes. The
+open and the sends of a WebRTC session carry 30 s, and its can-negotiate and its close 10 s. An adapter telemetry or
+data frame carries 30 s and its failure leaves the session open, and the gateway's own bound on a stalled dispatch
+closes a session only when one envelope's dispatch outlasts it. An observation and a gap notice carry 30 s, and a
+failure of either is recorded by the reader as a failed observer. A checkpoint create or restore carries the handover
+drain timeout plus 10 s and at least 30 s, so the proxy never reports a timeout before the bound its caller waits. The
+capture of drain state carries the manager's capture budget plus 10 s and at least 30 s, its restore 30 s, and either
+failing leaves the reload going without the state. A flow's submit, a view build, a diagnostics collection, a
+diagnostics view and an onboarding context or commission carry the caller's bound plus 10 s and at least 30 s (for the
+diagnostics calls the bound is the operator's collect timeout, for the onboarding calls the service's context and
+commission timeouts). The arm of a workflow trigger and `host.trigger.fire` carry 30 s, and the stop of a trigger the
+lifecycle budget of 30 s plus 10 s. The activation and the delivery of an alert to a pooled subscriber carry 30 s each,
+and a publish never waits for them: it queues the alert, and the pump behind it waits at most 30 s per alert for a
+replica to be published. The description of a source removal carries its 2 s bound plus 10 s and at least 30 s, its
+delivery 30 s plus 10 s, and a health refresh and the loss notice of a connection lease 2 s. The one call without a
+deadline of its own is the execution of a workflow block, which the node's timeout cancels, and the end of a workflow
+run starts the close of its pool scopes without waiting for them. No `.Result`, `.Wait()` or `GetAwaiter().GetResult()`
+in the backend waits for one, and no lock is held across a pool call. The one serialized pass a pool call runs in is the
+trigger sync lane, which holds its pass lock across the arm and the stop of every trigger, built-in, WASM or pooled.
+A pooled arm is bounded there by the lane's 5 s start
+bound and a stop and a close by its 30 s lifecycle budget, and an arm never waits for a pool: with no replica published
+it fails at once, and a waiter asks for a sync when one is published. No host call a trigger scope can make takes that
+lock, since a fire only enqueues. The pool blocks in eight places, the data protector, `IPeerPluginInvoke.GetPeers()`,
+`OAuthRefreshContextRegistry.Register` and `Remove`, `Subscribe` of the two device state feeds, `Limits` of the object
+storage, the synchronous `Read` of a storage read stream, which waits for the next chunk under the deadline of a call
+and fails with `IOException`, and the fetch of the operator's trusted CA roots by `IHostTlsTrust`, because the plugin
+contract is synchronous there.
+
+### The backend reaches a pool through one caller
+
+Backend code that calls into a pool keeps no replica object. It holds the `PoolReplicaId` and calls through `PoolCalls`,
+which looks the replica up with `IPoolReplicas.Find` at each call and fails the call with `session_ended` when the
+replica is not published, or when its `Lost` token is cancelled, without touching the session. A replica that
+`IPoolReplicas.Abandon` unpublished is therefore never called, although its `Lost` token fires only after the process
+was killed. `PoolCalls` is registered once and resolves the replicas at its first call, which breaks the dependency
+cycle between the pool supervisor and the host endpoints that call back into a pool. Only `PoolCalls` and the
+supervisor call through a `PoolReplica`; a new caller takes `PoolCalls` and never a replica or a wrapper of its own.
+
+### A host endpoint resolves its binding within the calling replica
+
+A pool performs no authorization. A `host.*` call names the subject it acts for, an instance id or the subject id of a
+type scope, and carries the id of its binding in the request meta (`binding`, a `Guid` in `N` format).
+`HostEndpoints.Handle` resolves that binding only among the bindings of the replica the call arrived from, checks that
+the subject the request names is the binding's subject, and checks that the binding's kind (Instance or Type) is one the
+target accepts; the first two failures are refused `instance_unknown` and the third `facade_not_granted`, each before
+any handler runs. The lease, holder, OAuth refresh context and feed targets accept Instance bindings only, because a
+type scope holds no connection ownership, refresh context or state feed, and a new target that serves something only an
+instance owns says so with `BindingKinds.Instance`. The backend runs one pool, so the only other process that can hold a
+binding of the same subject is the pool process of another backend replica. Within one pool the backend cannot tell
+which binding's code made a call: plugin code can name any binding its pool hosts, so the unit of isolation is the pool
+process and never the instance or the scope ([the pool process is the unit of
+isolation](plugins.md#the-pool-process-is-the-unit-of-isolation)). The subject id names the instance or the scope, not
+the copy of it: every `PooledBinding` has a `BindingId` that the backend issues and sends in `plugin.create` or
+`plugin.scope.open`, and a copy that outlives its replacement therefore acts on nothing of the new copy. That check is
+the only one an endpoint makes of the binding meta: an endpoint set never makes its own (the refresh-context registry
+alone re-checks the binding under its lock, so that a set that raced a replacement does not land), and a new host call
+reaches the backend through `HostCalls` in the pool and `HostEndpoints.Handle` in the backend.
+
+### What a pooled binding has open in the backend is a handle keyed by the binding
+
+A read stream, an upload, a key listing or anything else a binding opens in the backend and uses over several calls
+lives in `PooledHandles`, keyed by the `PooledBinding` object of either kind, never by the subject id, and a call that
+names a handle looks it up under the binding it arrived with. The handle and upload caps and the subscription cap count
+per binding. A resource passed to `PooledHandles.Open` belongs to the registry from that call on, even when `Open`
+refuses it, and the registry disposes it; the caller disposes it no second time. The registry closes everything of a
+binding when the binding is unbound, so a handle outlives neither its binding nor its pool ([a pooled instance's handles
+and object storage](plugins.md#a-pooled-instances-handles-and-object-storage)). A WebRTC session of a pooled camera
+plugin is such a handle, kept for the life of the session and never closed for being idle, and the callback that tells
+its viewer the pool is lost is registered on the binding's `Ended` token, which is cancelled before the handles close
+([WebRTC sessions](plugins.md#a-pooled-instances-webrtc-sessions)).
+
+### The ordered calls of one binding from the pool are ordered by the binding's lane
+
+Baseline calls from a pool to the backend that belong to one binding, the log, audit, device event and issue calls,
+carry the binding id as their lane (`PoolOwners.Lane`), and the backend handles them in the order they were sent.
+Calls of different bindings run concurrently, so a copy of an instance that outlived its restart does not queue
+behind its replacement. The signals of a WebRTC session are such calls: the backend's handler of `host.camera.signal`
+only queues the signal for the session's sink and answers, so the lane orders the signals of a session and a slow
+viewer holds none of it. Calls from the backend to a pool carry no lane: the manager's instance lane orders an
+instance's lifecycle calls, and every other call to the pool is not ordered with respect to the others.
+
+### A host endpoint asks the binding's own host services for its facade
+
+A `host.*` endpoint that serves a gated facade gets the facade from the host services bound to the binding with
+`TryGet<T>()` and calls it. It never builds a facade, a store or a scope of its own, so the grant, the device type
+scope, the ownership checks and the audit of a pooled plugin are the ones of the host services bound to the binding, and
+a facade the host services do not hold is refused `facade_not_granted`. The pool performs no authorization or ownership
+check of its own: a stub turns a call into a request and the answer back into the SDK's result.
+
+### A facade failure crosses as a code and named values
+
+A facade that throws fails its call with a code, a message and at most 8 named string values, mapped by
+`HostFaultMapping`; a serialized exception, a stack trace or an inner exception never crosses. The pool re-creates the
+SDK or BCL exception the code stands for, and every other code becomes an internal `HostCallFailedException`; the codes
+that do so are one list beside the mapper, and a test fails for a code that is neither mapped nor on it. A reached
+per-binding limit is one code, `limit_reached`, whatever the resource. A secret, such as an OAuth token, a client
+secret, a push token, a cache or settings value or a password, never enters an error message or error data on either
+side; an error about a value names its type or its key, never the value.
+
+### A pool-to-host call that can run long carries no lane
+
+A call from a pool that a plugin awaits and that can run long, such as a peer call, an awaited workload command or a
+catch-up, carries the owner and no lane, so it neither waits behind the binding's log entries and device events nor
+holds them up, and two pooled plugins that call each other never wait on each other's lanes. A call that carries a
+timeout of its own has a deadline of that timeout plus 10 s, and every other call has 30 s, except the lease check with
+5 s and the holder calls with 45 s. Each owner, an instance or the code of one plugin type (`PoolOwners`), has at most
+16 outstanding calls in each direction, lease and holder calls included, so a long call cannot take the places of other
+owners. A call has one of three classes: ordinary, urgent (8 places) or reserved (4 places), and only
+`plugin.lease.lost`, `pool.shutdown` and `host.lease.check` are reserved, so the lease check and the loss notice never
+wait behind other traffic.
+
+### The pool never resolves a name it sends to the proxy
+
+A pooled plugin's HTTP client hands the proxy the host name as it is, and the proxy's guard resolves it once, in the
+backend, and dials the addresses it checked. Nothing in the pool process resolves a name it then asks the proxy to
+reach, and nothing in the backend dials a name a second time, so the grant and the address rule are judged on the
+same answer. An address literal is never resolved, and a SOCKS request that names an IP address as a domain is a
+protocol error.
+
+### The proxy never accepts a connection without credentials
+
+The pool egress proxy offers username and password authentication and no other method, even when a client offers only
+"no authentication". Credentials are per binding, an instance's or a type scope's, and per start or open, held in
+memory, and refused once the binding is unbound: its instance is disposed, its start fails or is cancelled, its scope is
+closed or its open fails or is cancelled, its binding is replaced or the replica's `Lost` is signalled, which on a lost
+session or an abandoned replica is after the pool process has exited or the 5 s exit wait has passed, and the
+connections opened with them end at that moment. Credentials isolate a binding only from other local processes: another
+binding of the same pool can read them. A connection is judged against the grant of the binding its credentials name,
+never against anything the client sends. The proxy listens on loopback.
+
+### A report from a pool is never trusted to clear what the backend observed itself
+
+A pool reports certificate rejections and acceptances for its bindings, and the backend takes a report only for a host
+and port the binding's grant admits. It files the report under a subsystem of its own (`plugin:{type}:{id}:pool`,
+the id being the one the binding's host services were built for), apart from the subsystem the backend's own
+clients use for it, so what a pool says can neither raise nor clear an alert the backend raised from its own
+observation.
+
+### Capability interfaces are read through `PluginCapabilities`
+
+Code that needs a plugin's or a factory's optional interface asks `PluginCapabilities.Of<T>` or
+`PluginCapabilities.Has<T>`. A cast fails for a proxy, which implements only the interfaces its pool reported and
+answers the others through `IPluginCapabilitySource`.
 
 ## Devices and canonical contracts
 
@@ -383,14 +589,14 @@ index that omits the partitioning column. Hypertables, the continuous aggregate,
 compression and retention policies are declared on the model and emitted as typed operations, so any context
 that applies a migration registers the TimescaleDB provider. Realtime aggregation on the continuous aggregate stays off.
 
-### The schema is one migration, applied at boot under a lock
+### The schema is a migration chain, applied at boot under a lock
 
-The host's schema is one migration, `InitialSchema`, in `backend/src/Reeve.Infrastructure/Migrations` with one
-model snapshot. It holds the operations EF Core cannot express: `lower()` indexes, the retention policy,
-workflow foreign keys and indexes, and the `dashboards.view` grant. The cluster, workflow and workloads
-libraries own their tables and histories. A host migration neither creates nor alters a library table, though it
+The host's schema is a chain of migrations in `backend/src/Reeve.Infrastructure/Migrations` with one model
+snapshot. The first, `InitialSchema`, holds the operations EF Core cannot express: `lower()` indexes, the
+retention policy, workflow foreign keys and indexes, and the `dashboards.view` grant. The cluster, workflow and
+workloads libraries own their tables and histories. A host migration neither creates nor alters a library table, though it
 may add a key or an index on one, so the library chain runs first. The boot order is the cluster runner, the
-workflow migrator, the host migration, then the workloads migrator.
+workflow migrator, the host migrations, then the workloads migrator.
 
 The API applies pending migrations at startup, then runs seeders. One replica takes the
 boot lock (`BootLock`, a session advisory lock) while the others wait and retry, so operators need no separate
@@ -520,7 +726,7 @@ asynchronous ones.
 The migration job, a replica that migrates at start and the sweep run the same schema path in one order: the
 [window check](#a-release-rolls-inside-its-window-and-a-full-stop-is-kept-for-the-rest), then the cluster
 library's schema, then its version floor where one is raised, then the remaining chains in the order given in
-[the schema section](#the-schema-is-one-migration-applied-at-boot-under-a-lock). The cluster schema comes first
+[the schema section](#the-schema-is-a-migration-chain-applied-at-boot-under-a-lock). The cluster schema comes first
 because the host's seeds are captured into its change log, and a seed written before those tables exist is lost
 to every peer.
 
@@ -566,7 +772,7 @@ Membership, liveness and each replica's build come only from the library's membe
 
 `IClusterMutexProvider` is the per-key mutex. It lives for `ClusterMutex:TimeToLive` (default 30 s) and renews every `ClusterMutex:RenewInterval` (default 10 s). `TryAcquireAsync` answers `null` when the key is held or the replica is not serving, and a database error throws. Treat both as transient and retry. There is no re-entry.
 
-`Lost` is final and never re-arms. It fires at fence step 0, at drain start, on a renewal answered `Ended` or `NotServing`, when the validity deadline passes, and on disposal. Code that holds a mutex checks `Lost` or `IsValidAsync` before each effect and releases when `Lost` fires. A mutex that read invalid stays invalid, so the holder acquires a new one. A crashed holder's key frees at its time to live.
+`Lost` is final and never re-arms. It fires at fence step 0, at drain start, on a renewal answered `Ended` or `NotServing`, when the validity deadline passes, and on disposal. Code that holds a mutex checks `Lost` or `IsValidAsync` before each effect and releases when `Lost` fires. `RemainingValidity` is the time until the validity deadline, counted from the start of the acquire or of the last successful renewal, and zero once `Lost` fires; a peer cannot take the slot while it is above zero. A read at or past the deadline fires `Lost` on the reading thread, so `IsValidAsync` and `RemainingValidity` are never read under a lock. A mutex that read invalid stays invalid, so the holder acquires a new one. A crashed holder's key frees at its time to live.
 
 ### The tenure contract
 
@@ -595,7 +801,26 @@ How each kind of holder learns of the loss:
 - Camera viewer and event-media slots renew every 10 s. A fenced replica is refused, and the fence aborts the socket at step 4.
 - The OIDC refresh lease is held for one provider call, at most `IdpTimeout` (10 s).
 - Plugin connections either observe `Lost` or poll `IsStillOwnedAsync`.
+- A pooled plugin's connection learns of the loss from the backend, which sends the notice at once with a 2 s deadline and kills a pool that does not acknowledge it, so the pool's copy of the lease is told, or the process is killed, within 2 s of the backend's mutex being lost. When the backend cannot tell it, the copy ends at its own deadline, at most the remaining validity of the mutex counted from the moment the pool asked, and at once when the session ends. The pool never outlasts the backend's mutex, and `IsStillOwnedAsync` in a pool is a local clock check.
 - Plugin flows are not a tenure. Every step write and end is conditioned on the recorded owner and refused with `FLOW_OWNER_BUSY` otherwise.
+
+### A pooled lease is released only when its pool cannot act on it
+
+Code that releases a connection lease held for a pooled instance does so only on one of these facts: the pool released
+it, the pool acknowledged that it is lost, no check from the pool listed it for `ClusterMutex:TimeToLive` (the pool's
+own deadline has passed), or the pool process has exited. Never release on the replica being unpublished alone. A killed
+pool process is waited for at most 5 s and the replica's `Lost` token is signalled after that wait; when the process has
+not exited by then it is logged at Error and the leases are released anyway, the one case in which a release can come
+while the process could still run. While the host is stopping, `Lost` is signalled before the process is gone, so leave
+the lease to lapse at its time to live, and never abandon a pool over a loss notice it did not acknowledge: its
+instances are being stopped together and the notice can expire in their queue. Count a pool-side deadline from the
+moment the question was sent, never from the answer. Keep the mutex timing at 12 s of validity or more after a renewal
+interval, because a pool checks every 5 s, a check can wait its whole 5 s deadline, and 2 s are margin; the host refuses
+to start otherwise.
+
+### The forwarded mark travels in the request
+
+A wire call that carries a plugin input call into a pool carries the forwarded flag (`Forwarded` on resync, raw command and typed command). The pool marks the plugin's async flow for the length of the call and refuses a holder member called inside it without a host call. Never rely on the backend's ambient state across the session.
 
 ### Exclusive work stops while the replica is fenced
 
@@ -785,7 +1010,12 @@ These are shared between builds by name and are never renamed or reshaped outsid
 - bus channels, hub types and method names
 - the required fields of the `reeve` status section, the process-identity keys and the Data Protection purposes
 
-A replacement is a new name, gated, and the old one goes by a contract step. A renamed unit kind runs twice, a renamed slot key excludes nothing, and a renamed hub type splits the backplane. Nothing compares the names automatically. The host roll harness (see [end-to-end testing](../development/e2e-testing.md)) covers a mixed fleet.
+A replacement is a new name, gated, and the old one goes by a contract step. A renamed unit kind runs twice, a renamed
+slot key excludes nothing, and a renamed hub type splits the backplane. Nothing compares the names automatically. An
+owned-unit kind whose work no build needs any more is the exception: it is removed without a step, because the placer
+places a kind only on replicas that register it. Replicas of the earlier release keep it among themselves until the roll
+ends, and its row in `reeve_cluster.owned` stays behind. The host roll harness (see [end-to-end
+testing](../development/e2e-testing.md)) covers a mixed fleet and lists such a kind as removed (`REMOVED_UNIT_KINDS`).
 
 ### Releases and libraries
 
@@ -828,7 +1058,7 @@ Register every new outbound HTTP client with the shared guarded handler, or it o
 
 ### Outbound TLS clients do not resume sessions
 
-The backend sets `System.Net.Security.DisableTlsResume` (in `Reeve.Api.csproj`), so no TLS client in the process resumes a session. Every client the host builds that validates the peer's certificate also builds its `SslClientAuthenticationOptions` through `WithoutSessionResumption()`. A resumed session would hand the validation a cached certificate, and a server that reloads a short-lived leaf would be refused with `NotTimeValid` once the cached one expires.
+The backend (`Reeve.Api.csproj`) and the pool process (`Reeve.PluginHost.csproj`) both set `System.Net.Security.DisableTlsResume`, so no TLS client in either process resumes a session. Every client the host builds that validates the peer's certificate also builds its `SslClientAuthenticationOptions` through `WithoutSessionResumption()`. A resumed session would hand the validation a cached certificate, and a server that reloads a short-lived leaf would be refused with `NotTimeValid` once the cached one expires.
 
 ### Scripting is unsandboxed and the permission is the control
 

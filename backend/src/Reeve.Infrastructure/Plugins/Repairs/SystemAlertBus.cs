@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Alerts;
 
@@ -9,18 +10,16 @@ namespace Reeve.Infrastructure.Plugins.Repairs;
 internal sealed class SystemAlertBus(
     IEnumerable<ISystemAlertSubscriber> subscribers,
     ILogger<SystemAlertBus> logger,
-    PluginLoadResult? pluginLoadResult = null,
     IServiceProvider? serviceProvider = null,
-    TimeProvider? timeProvider = null) : ISystemAlertBus, IAlertSubscriberGrants, IAlertSubscriberSlots, IDisposable, IAsyncDisposable
+    TimeProvider? timeProvider = null,
+    IPooledAlertSubscribers? pooledSubscribers = null) : ISystemAlertBus, IAlertSubscriberGrants, IAlertSubscriberSlots, IDisposable, IAsyncDisposable
 {
-    private const int InitialRetrySeconds = 5;
     private const int InitialArmAttempts = 3;
-    private const int MaximumRetrySeconds = 300;
     internal static readonly TimeSpan DeliveryDrainBound = TimeSpan.FromSeconds(30);
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
-    private volatile SubscriberSlot[]? _slots;
+    private readonly IPooledAlertSubscribers? _pooledSubscribers = pooledSubscribers;
+    private volatile SubscriberSlot[] _slots = [];
     private readonly SemaphoreSlim _buildGate = new(1, 1);
-    private IReadOnlyList<PluginAlertSubscriberType> _pendingEntries = pluginLoadResult?.SystemAlertSubscriberTypes ?? [];
 
     private sealed class SubscriberSlot(PluginAlertSubscriberType entry)
     {
@@ -31,12 +30,6 @@ internal sealed class SystemAlertBus(
         public PluginAlertSubscriberType Entry => _entry;
 
         public volatile BuiltSubscriber? Current;
-
-        public volatile bool RetryFacadeBuild = true;
-
-        public long RetryAfterUtcTicks;
-
-        public int FacadeBuildFailures;
 
         public BuiltSubscriber? BeginDelivery()
         {
@@ -67,132 +60,16 @@ internal sealed class SystemAlertBus(
                 var previous = Current;
                 _entry = replacementEntry;
                 Current = replacement;
-                RetryFacadeBuild = false;
-                FacadeBuildFailures = 0;
-                Volatile.Write(ref RetryAfterUtcTicks, 0);
                 return previous;
             }
         }
         public BuiltSubscriber? Withdraw()
         {
-            lock (deliveryLock) { var previous = Current; Current = null; RetryFacadeBuild = false; return previous; }
+            lock (deliveryLock) { var previous = Current; Current = null; return previous; }
         }
     }
 
     private sealed record BuiltSubscriber(ISystemAlertSubscriber? Subscriber, PluginGrantSnapshot? Grant, bool Withdrawn, IPluginHostServices? HostServices = null);
-
-    private async Task<SubscriberSlot[]?> GetSlotsAsync(CancellationToken ct)
-    {
-        if (_slots is null)
-        {
-            await _buildGate.WaitAsync(ct).ConfigureAwait(false);
-            try
-            {
-                _slots ??= (pluginLoadResult is null || serviceProvider is null)
-                    ? []
-                    : await BuildSlotsAsync(ct).ConfigureAwait(false);
-            }
-            finally
-            {
-                _buildGate.Release();
-            }
-        }
-
-        return _slots;
-    }
-
-    private async Task<SubscriberSlot[]> BuildSlotsAsync(CancellationToken ct)
-    {
-        var entries = _pendingEntries;
-        var slots = new SubscriberSlot[entries.Count];
-        using var scope = serviceProvider!.CreateScope();
-        var scoped = scope.ServiceProvider;
-        for (var index = 0; index < entries.Count; index++)
-        {
-            var slot = new SubscriberSlot(entries[index]);
-            await TryBuildInitialAsync(slot, scoped, ct).ConfigureAwait(false);
-            slots[index] = slot;
-        }
-
-        return slots;
-    }
-
-    private async Task TryBuildInitialAsync(SubscriberSlot slot, IServiceProvider scoped, CancellationToken ct)
-    {
-        for (var attempt = 0; attempt < InitialArmAttempts; attempt++)
-        {
-            if (!await BuildInitialOnceAsync(slot, scoped, ct).ConfigureAwait(false))
-                return;
-        }
-    }
-
-    private async Task<bool> BuildInitialOnceAsync(SubscriberSlot slot, IServiceProvider scoped, CancellationToken ct)
-    {
-        var guard = scoped.GetService<IPluginGenerationGuard>();
-        var builtOn = guard?.BeginBuild();
-        IPluginHostServices facade;
-        try
-        {
-            facade = await PluginExtensionGrantScope
-                .BuildAsync(scoped, slot.Entry.OwnerPluginTypeId, slot.Entry.RequestedFallback, logger, builtOn, ct).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            slot.FacadeBuildFailures++;
-            var seconds = Math.Min(InitialRetrySeconds * Math.Pow(2, slot.FacadeBuildFailures - 1), MaximumRetrySeconds);
-            Volatile.Write(ref slot.RetryAfterUtcTicks, _timeProvider.GetUtcNow().AddSeconds(seconds).UtcTicks);
-            if (slot.FacadeBuildFailures == 1)
-            {
-                logger.LogWarning(ex,
-                    "Failed to build grant-scoped facade for plugin ISystemAlertSubscriber '{Type}' (owner '{Owner}'); it will be retried after backoff.",
-                    slot.Entry.Type.FullName, slot.Entry.OwnerPluginTypeId);
-            }
-            else
-            {
-                logger.LogDebug(ex,
-                    "Retry {Attempt} failed to build grant-scoped facade for plugin ISystemAlertSubscriber '{Type}' (owner '{Owner}'); another retry is scheduled after backoff.",
-                    slot.FacadeBuildFailures, slot.Entry.Type.FullName, slot.Entry.OwnerPluginTypeId);
-            }
-            return false;
-        }
-
-        try
-        {
-            var built = Activate(slot.Entry, facade, scoped);
-            bool Install() { slot.Current = built; return true; }
-            if (!(guard is null ? Install() : guard.TryArm(slot.Entry.OwnerPluginTypeId, builtOn, Install)))
-            {
-                await DisposeHostServicesAsync(facade).ConfigureAwait(false);
-                slot.RetryFacadeBuild = true;
-                Volatile.Write(ref slot.RetryAfterUtcTicks, 0);
-                logger.LogInformation(
-                    "Plugin ISystemAlertSubscriber '{Type}' (owner '{Owner}') was built on a permission grant that changed while it was built; building it again.",
-                    slot.Entry.Type.FullName, slot.Entry.OwnerPluginTypeId);
-                return true;
-            }
-
-            slot.RetryFacadeBuild = false;
-            slot.FacadeBuildFailures = 0;
-            Volatile.Write(ref slot.RetryAfterUtcTicks, 0);
-            return false;
-        }
-        catch (Exception ex)
-        {
-            slot.RetryFacadeBuild = false;
-            slot.FacadeBuildFailures = 0;
-            Volatile.Write(ref slot.RetryAfterUtcTicks, 0);
-            await DisposeHostServicesAsync(facade).ConfigureAwait(false);
-            slot.Current = new BuiltSubscriber(null, null, Withdrawn: false);
-            logger.LogWarning(ex,
-                "Failed to activate plugin ISystemAlertSubscriber '{Type}' (owner '{Owner}') under the grant-scoped provider; skipping. A plugin alert subscriber may inject only IPluginHostServices (+ a logger).",
-                slot.Entry.Type.FullName, slot.Entry.OwnerPluginTypeId);
-            return false;
-        }
-    }
 
     private async Task<BuiltSubscriber> BuildOneAsync(
         IServiceProvider scoped, PluginAlertSubscriberType entry, PluginGrantSnapshot identity,
@@ -201,7 +78,7 @@ internal sealed class SystemAlertBus(
         var facade = await PluginExtensionGrantScope
             .BuildForIdentityAsync(scoped, entry.OwnerPluginTypeId, identity.RepositoryId, identity.Requested,
                 logger, builtOn, ct).ConfigureAwait(false);
-        try { return Activate(entry, facade, scoped); }
+        try { return Activate(entry, facade); }
         catch
         {
             await DisposeHostServicesAsync(facade).ConfigureAwait(false);
@@ -209,11 +86,16 @@ internal sealed class SystemAlertBus(
         }
     }
 
-    private static BuiltSubscriber Activate(PluginAlertSubscriberType entry, IPluginHostServices facade, IServiceProvider scoped)
+    private BuiltSubscriber Activate(PluginAlertSubscriberType entry, IPluginHostServices facade)
     {
-        var scopedProvider = new PluginScopedActivationProvider(facade, scoped);
-        var subscriber = (ISystemAlertSubscriber)ActivatorUtilities.CreateInstance(scopedProvider, entry.Type);
-        return new BuiltSubscriber(subscriber, PluginGrantSnapshot.Of(facade), Withdrawn: false, facade);
+        if (entry.Pooled is null)
+        {
+            throw new InvalidOperationException("The alert subscriber entry does not belong to a plugin type that runs in a pool.");
+        }
+
+        var pooled = (_pooledSubscribers ?? throw new InvalidOperationException("The pooled alert subscribers are not available."))
+            .Create(entry, facade);
+        return new BuiltSubscriber(pooled, PluginGrantSnapshot.Of(facade), Withdrawn: false, facade);
     }
 
     private static async ValueTask DisposeHostServicesAsync(IPluginHostServices? host)
@@ -225,10 +107,10 @@ internal sealed class SystemAlertBus(
 
     public async ValueTask DisposeAsync()
     {
-        foreach (var slot in _slots ?? [])
+        foreach (var slot in _slots)
         {
             await slot.WaitForDeliveriesAsync().ConfigureAwait(false);
-            await DisposeHostServicesAsync(slot.Current?.HostServices).ConfigureAwait(false);
+            await DisposeBuiltAsync(slot.Current, slot.Entry).ConfigureAwait(false);
             slot.Current = null;
         }
     }
@@ -240,14 +122,7 @@ internal sealed class SystemAlertBus(
             await DeliverAsync(subscriber, alert, ct).ConfigureAwait(false);
         }
 
-        var slotsWereCached = _slots is not null;
-        var slots = await GetSlotsAsync(ct).ConfigureAwait(false);
-        if (slots is null)
-        {
-            return;
-        }
-
-        foreach (var slot in slots)
+        foreach (var slot in _slots)
         {
             if (slot.BeginDelivery() is { Subscriber: { } pluginSubscriber })
             {
@@ -255,51 +130,7 @@ internal sealed class SystemAlertBus(
                 finally { slot.EndDelivery(); }
             }
         }
-
-        if (slotsWereCached)
-        {
-            _ = RetryFailedFacadeBuildsAsync(slots);
-        }
     }
-
-    private async Task RetryFailedFacadeBuildsAsync(SubscriberSlot[] slots)
-    {
-        await Task.Yield();
-        if (!slots.Any(slot => IsRetryDue(slot)))
-        {
-            return;
-        }
-
-        if (!await _buildGate.WaitAsync(0).ConfigureAwait(false))
-        {
-            return;
-        }
-
-        try
-        {
-            foreach (var slot in slots)
-            {
-                if (!IsRetryDue(slot))
-                {
-                    continue;
-                }
-
-                using var scope = serviceProvider!.CreateScope();
-                await TryBuildInitialAsync(slot, scope.ServiceProvider, CancellationToken.None).ConfigureAwait(false);
-            }
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "An alert subscriber facade retry could not complete; another publish will retry it after backoff.");
-        }
-        finally
-        {
-            _buildGate.Release();
-        }
-    }
-
-    private bool IsRetryDue(SubscriberSlot slot) => slot.RetryFacadeBuild
-        && _timeProvider.GetUtcNow().UtcTicks >= Volatile.Read(ref slot.RetryAfterUtcTicks);
 
     private async Task DeliverAsync(ISystemAlertSubscriber subscriber, RepairsIssueRaisedEvent alert, CancellationToken ct)
     {
@@ -320,18 +151,13 @@ internal sealed class SystemAlertBus(
     public IReadOnlyList<AlertSubscriberGrant> SubscriberGrants()
     {
         var slots = _slots;
-        if (slots is null)
-        {
-            return [];
-        }
-
         var grants = new List<AlertSubscriberGrant>(slots.Length);
         foreach (var slot in slots)
         {
             var built = slot.Current;
             if (built?.Grant is { } grant)
             {
-                grants.Add(new AlertSubscriberGrant(slot.Entry.Type.Name, grant, built.Withdrawn));
+                grants.Add(new AlertSubscriberGrant(ShortNameOf(slot.Entry.Name), grant, built.Withdrawn));
             }
         }
 
@@ -344,7 +170,7 @@ internal sealed class SystemAlertBus(
         await _buildGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (_slots?.FirstOrDefault(candidate => ReferenceEquals(candidate.Current?.Grant, seen.Grant)) is not { } slot)
+            if (_slots.FirstOrDefault(candidate => ReferenceEquals(candidate.Current?.Grant, seen.Grant)) is not { } slot)
             {
                 return AlertSubscriberRebuild.AlreadyMoved;
             }
@@ -360,7 +186,7 @@ internal sealed class SystemAlertBus(
                 bool Swap() { previous = slot.ReplaceCurrent(replacement); return true; }
                 if (!(guard is null ? Swap() : guard.TryArm(slot.Entry.OwnerPluginTypeId, builtOn, Swap)))
                 {
-                    await DisposeHostServicesAsync(replacement.HostServices).ConfigureAwait(false);
+                    await DisposeBuiltAsync(replacement, slot.Entry).ConfigureAwait(false);
                     return AlertSubscriberRebuild.AlreadyMoved;
                 }
 
@@ -387,7 +213,7 @@ internal sealed class SystemAlertBus(
     }
 
     public bool HoldsSlotsOf(string pluginTypeId) =>
-        (_slots?.Select(slot => slot.Entry) ?? _pendingEntries).Any(entry => IsOwnedBy(entry, pluginTypeId));
+        _slots.Any(slot => IsOwnedBy(slot.Entry, pluginTypeId));
 
     public async Task<AlertSubscriberReplacement> ReplaceOwnedAsync(
         string pluginTypeId, IReadOnlyList<PluginAlertSubscriberType> types, RegistryCommit commit,
@@ -396,13 +222,13 @@ internal sealed class SystemAlertBus(
         await _buildGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var slots = _slots ??= await BuildSlotsAsync(cancellationToken).ConfigureAwait(false);
+            var slots = _slots;
             var withdrawn = slots.Where(slot => IsOwnedBy(slot.Entry, pluginTypeId)).ToList();
             var plan = new List<(SubscriberSlot? Slot, PluginAlertSubscriberType Type)>(types.Count);
             foreach (var type in types)
             {
                 var match = withdrawn.FirstOrDefault(slot =>
-                    string.Equals(slot.Entry.Type.FullName, type.Type.FullName, StringComparison.Ordinal));
+                    string.Equals(slot.Entry.Name, type.Name, StringComparison.Ordinal));
                 if (match is not null)
                     withdrawn.Remove(match);
                 plan.Add((match, type));
@@ -423,20 +249,20 @@ internal sealed class SystemAlertBus(
                     }
                     catch (Exception ex)
                     {
-                        await DisposeAllAsync(built).ConfigureAwait(false);
+                        await DisposeAllAsync(built, plan).ConfigureAwait(false);
                         if (ex is OperationCanceledException && cancellationToken.IsCancellationRequested)
                             throw;
                         logger.LogWarning(ex,
                             "Plugin ISystemAlertSubscriber '{Type}' of '{Owner}' could not be built for the new version; the plugin's slots keep their subscribers.",
-                            type.Type.FullName, pluginTypeId);
+                            type.Name, pluginTypeId);
                         return new AlertSubscriberReplacement(AlertSubscriberReplacementResult.Failed,
-                            $"`{type.Type.FullName}` could not be built: {ReasonOf(ex)}");
+                            $"`{type.Name}` could not be built: {ReasonOf(ex)}");
                     }
                 }
 
                 if (!commit(static () => { }))
                 {
-                    await DisposeAllAsync(built).ConfigureAwait(false);
+                    await DisposeAllAsync(built, plan).ConfigureAwait(false);
                     return new AlertSubscriberReplacement(AlertSubscriberReplacementResult.Superseded);
                 }
 
@@ -449,7 +275,7 @@ internal sealed class SystemAlertBus(
                         if (plan[index].Slot is { } slot)
                             retiring.Add((slot, slot.ReplaceWith(plan[index].Type, built[index])));
                         else
-                            added.Add(new SubscriberSlot(plan[index].Type) { Current = built[index], RetryFacadeBuild = false });
+                            added.Add(new SubscriberSlot(plan[index].Type) { Current = built[index] });
                     }
 
                     foreach (var slot in withdrawn)
@@ -461,7 +287,7 @@ internal sealed class SystemAlertBus(
                 if (guard is null ? Apply() : guard.TryArm(pluginTypeId, builtOn, Apply))
                     return new AlertSubscriberReplacement(AlertSubscriberReplacementResult.Replaced) { Retired = RetireAllAsync(retiring) };
 
-                await DisposeAllAsync(built).ConfigureAwait(false);
+                await DisposeAllAsync(built, plan).ConfigureAwait(false);
             }
 
             return new AlertSubscriberReplacement(AlertSubscriberReplacementResult.Failed,
@@ -478,12 +304,7 @@ internal sealed class SystemAlertBus(
         await _buildGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (_slots is not { } slots)
-            {
-                _pendingEntries = [.. _pendingEntries.Where(entry => !IsOwnedBy(entry, pluginTypeId))];
-                return new AlertSubscriberWithdrawal(0, Task.CompletedTask);
-            }
-
+            var slots = _slots;
             var withdrawn = slots.Where(slot => IsOwnedBy(slot.Entry, pluginTypeId)).ToList();
             if (withdrawn.Count == 0)
                 return new AlertSubscriberWithdrawal(0, Task.CompletedTask);
@@ -503,7 +324,7 @@ internal sealed class SystemAlertBus(
     {
         var facade = await PluginExtensionGrantScope
             .BuildAsync(scoped, entry.OwnerPluginTypeId, entry.RequestedFallback, logger, builtOn, ct).ConfigureAwait(false);
-        try { return Activate(entry, facade, scoped); }
+        try { return Activate(entry, facade); }
         catch
         {
             await DisposeHostServicesAsync(facade).ConfigureAwait(false);
@@ -524,9 +345,10 @@ internal sealed class SystemAlertBus(
         {
             logger.LogWarning(
                 "An alert delivery on the slot of plugin ISystemAlertSubscriber '{Type}' (owner '{Owner}') is still running after {Bound}; the replaced facade is disposed anyway.",
-                RetiredTypeOf(slot, previous), slot.Entry.OwnerPluginTypeId, DeliveryDrainBound);
+                slot.Entry.Name, slot.Entry.OwnerPluginTypeId, DeliveryDrainBound);
         }
 
+        await DisposePooledAsync(previous, slot.Entry).ConfigureAwait(false);
         try
         {
             await DisposeHostServicesAsync(previous?.HostServices).ConfigureAwait(false);
@@ -535,22 +357,49 @@ internal sealed class SystemAlertBus(
         {
             logger.LogWarning(ex,
                 "Disposing the replaced facade of plugin ISystemAlertSubscriber '{Type}' (owner '{Owner}') threw.",
-                RetiredTypeOf(slot, previous), slot.Entry.OwnerPluginTypeId);
+                slot.Entry.Name, slot.Entry.OwnerPluginTypeId);
         }
     }
 
-    private static string? RetiredTypeOf(SubscriberSlot slot, BuiltSubscriber? previous) =>
-        previous?.Subscriber?.GetType().FullName ?? slot.Entry.Type.FullName;
-
-    private static async Task DisposeAllAsync(IEnumerable<BuiltSubscriber> built)
+    private async Task DisposeAllAsync(
+        IReadOnlyList<BuiltSubscriber> built, IReadOnlyList<(SubscriberSlot? Slot, PluginAlertSubscriberType Type)> plan)
     {
-        foreach (var subscriber in built)
-            await DisposeHostServicesAsync(subscriber.HostServices).ConfigureAwait(false);
+        for (var index = 0; index < built.Count; index++)
+            await DisposeBuiltAsync(built[index], plan[index].Type).ConfigureAwait(false);
     }
+
+    private async Task DisposeBuiltAsync(BuiltSubscriber? built, PluginAlertSubscriberType entry)
+    {
+        if (built is null)
+            return;
+        await DisposePooledAsync(built, entry).ConfigureAwait(false);
+        await DisposeHostServicesAsync(built.HostServices).ConfigureAwait(false);
+    }
+
+    private async Task DisposePooledAsync(BuiltSubscriber? built, PluginAlertSubscriberType entry)
+    {
+        if (built?.Subscriber is not PooledAlertSubscriber pooled)
+            return;
+        try
+        {
+            await pooled.DisposeAsync().AsTask().WaitAsync(DeliveryDrainBound, _timeProvider).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            logger.LogWarning(
+                "Closing the scope of the pooled alert subscriber '{Type}' (owner '{Owner}') is still running after {Bound}; the facade is disposed anyway.",
+                entry.Name, entry.OwnerPluginTypeId, DeliveryDrainBound);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Disposing the pooled alert subscriber '{Type}' (owner '{Owner}') threw.", entry.Name, entry.OwnerPluginTypeId);
+        }
+    }
+
+    private static string ShortNameOf(string name) => name[(name.LastIndexOfAny(['.', '+']) + 1)..];
 
     private static bool IsOwnedBy(PluginAlertSubscriberType entry, string pluginTypeId) =>
         string.Equals(entry.OwnerPluginTypeId, pluginTypeId, StringComparison.OrdinalIgnoreCase);
 
-    private static string ReasonOf(Exception ex) =>
-        (ex as System.Reflection.TargetInvocationException)?.InnerException?.Message ?? ex.Message;
+    private static string ReasonOf(Exception ex) => ex.Message;
 }

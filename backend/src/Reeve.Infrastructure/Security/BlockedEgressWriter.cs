@@ -121,7 +121,7 @@ public sealed class BlockedEgressWriter : BackgroundService
             var now = _clock.UtcNow;
             var host = string.IsNullOrWhiteSpace(signal.Host) ? NoHost : signal.Host.ToLowerInvariant();
             if (host.Length > MaxHostLength) host = host[..MaxHostLength];
-            var key = new CoalesceKey(signal.Subsystem, signal.PluginInstanceId, host, signal.Port, signal.Reason);
+            var key = new CoalesceKey(EgressAlertSubject.Of(signal), signal.PluginInstanceId, host, signal.Port, signal.Reason);
 
             if (coalesced.TryGetValue(key, out var pending))
             {
@@ -161,7 +161,7 @@ public sealed class BlockedEgressWriter : BackgroundService
             catch (ArgumentException ex)
             {
                 _logger.LogWarning(ex, "A blocked-egress signal from {Subsystem} could not be recorded.", s.Subsystem);
-                coalesced.Remove(new CoalesceKey(s.Subsystem, s.PluginInstanceId, pending.Host, s.Port, s.Reason));
+                coalesced.Remove(new CoalesceKey(EgressAlertSubject.Of(s), s.PluginInstanceId, pending.Host, s.Port, s.Reason));
             }
         }
         await dbContext.SaveChangesAsync(cancellationToken);

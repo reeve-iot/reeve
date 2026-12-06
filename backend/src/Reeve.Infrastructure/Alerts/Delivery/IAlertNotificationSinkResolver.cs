@@ -10,5 +10,5 @@ public interface IAlertNotificationSinkResolver
 
 public sealed class PluginAlertNotificationSinkResolver(IPluginInstanceManager plugins) : IAlertNotificationSinkResolver
 {
-    public INotificationSink? Resolve(Guid sinkInstanceId) => plugins.GetOutputPlugin(sinkInstanceId) as INotificationSink;
+    public INotificationSink? Resolve(Guid sinkInstanceId) => PluginCapabilities.Of<INotificationSink>(plugins.GetOutputPlugin(sinkInstanceId));
 }

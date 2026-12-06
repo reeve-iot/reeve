@@ -50,17 +50,19 @@ public abstract record PluginEntry
     public sealed record Refused(
         PluginEntryRefusal Code, int? RequiredRuntimeMajor = null, SemVer? RequiredHostVersion = null) : PluginEntry
     {
+        public const string IncompatibleHostVersion = "incompatible_host_version";
+
         public string Reason => Code switch
         {
             PluginEntryRefusal.TargetFrameworkUnsupported => "target_framework_unsupported",
-            PluginEntryRefusal.MinBackendVersion => "incompatible_host_version",
+            PluginEntryRefusal.MinBackendVersion => IncompatibleHostVersion,
             _ => "invalid_manifest",
         };
 
         public string Describe() => Code switch
         {
             PluginEntryRefusal.TargetFrameworkUnsupported => $"target_framework_unsupported: requires .NET {RequiredRuntimeMajor}",
-            PluginEntryRefusal.MinBackendVersion => $"incompatible_host_version: requires backend >= {RequiredHostVersion}",
+            PluginEntryRefusal.MinBackendVersion => $"{IncompatibleHostVersion}: requires backend >= {RequiredHostVersion}",
             _ => "invalid_manifest",
         };
 
@@ -69,7 +71,7 @@ public abstract record PluginEntry
         public static bool IsCuredByHostUpgrade(string? reason) =>
             reason is not null
             && (reason.StartsWith("target_framework_unsupported", StringComparison.Ordinal)
-                || reason.StartsWith("incompatible_host_version", StringComparison.Ordinal));
+                || reason.StartsWith(IncompatibleHostVersion, StringComparison.Ordinal));
     }
 }
 

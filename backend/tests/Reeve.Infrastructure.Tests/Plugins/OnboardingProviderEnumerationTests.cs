@@ -75,23 +75,23 @@ public sealed class OnboardingProviderEnumerationTests
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
-    private static ConcurrentDictionary<Guid, (IReevePlugin, InfrastructureDeviceEventSink, string, PluginLoadContext?, string, IPluginFactory, IPluginHostServices, long)>
+    private static ConcurrentDictionary<Guid, (IReevePlugin, InfrastructureDeviceEventSink, string, string, IPluginFactory, IPluginHostServices, long)>
         RunningPlugins(PluginInstanceManager manager)
     {
         var field = typeof(PluginInstanceManager)
             .GetField("runningPlugins", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("runningPlugins field not found on PluginInstanceManager");
 
-        return (ConcurrentDictionary<Guid, (IReevePlugin, InfrastructureDeviceEventSink, string, PluginLoadContext?, string, IPluginFactory, IPluginHostServices, long)>)
+        return (ConcurrentDictionary<Guid, (IReevePlugin, InfrastructureDeviceEventSink, string, string, IPluginFactory, IPluginHostServices, long)>)
             field.GetValue(manager)!;
     }
 
     private static void AddRunning(
-        ConcurrentDictionary<Guid, (IReevePlugin, InfrastructureDeviceEventSink, string, PluginLoadContext?, string, IPluginFactory, IPluginHostServices, long)> running,
+        ConcurrentDictionary<Guid, (IReevePlugin, InfrastructureDeviceEventSink, string, string, IPluginFactory, IPluginHostServices, long)> running,
         IReevePlugin plugin,
         string pluginTypeId)
     {
-        running[Guid.NewGuid()] = (plugin, null!, pluginTypeId, null, string.Empty, null!, null!, 1L);
+        running[Guid.NewGuid()] = (plugin, null!, pluginTypeId, string.Empty, null!, null!, 1L);
     }
 
     private static PluginInstanceManager CreateManagerWithRunningPlugins()
@@ -104,7 +104,7 @@ public sealed class OnboardingProviderEnumerationTests
             ?? throw new InvalidOperationException("runningPlugins field not found on PluginInstanceManager");
 
         field.SetValue(manager,
-            new ConcurrentDictionary<Guid, (IReevePlugin, InfrastructureDeviceEventSink, string, PluginLoadContext?, string, IPluginFactory, IPluginHostServices, long)>());
+            new ConcurrentDictionary<Guid, (IReevePlugin, InfrastructureDeviceEventSink, string, string, IPluginFactory, IPluginHostServices, long)>());
 
         Set(manager, "<generationGuard>P", Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance);
         Set(manager, "instanceRevisions", new ConcurrentDictionary<Guid, RunningInstanceRevision>());

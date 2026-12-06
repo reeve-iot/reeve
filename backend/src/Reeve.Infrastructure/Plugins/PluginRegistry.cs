@@ -1,7 +1,4 @@
 using System.Collections.Concurrent;
-using System.Reflection;
-using System.Runtime.CompilerServices;
-using System.Runtime.Loader;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Persistence.SeedData;
@@ -25,26 +22,16 @@ public sealed class PluginRegistry
     private readonly ConcurrentDictionary<string, RegisteredFactory> _factories;
     private readonly ConcurrentDictionary<string, InstancelessMarker> _instanceless;
     private readonly ILogger<PluginRegistry>? _logger;
-    private readonly CancellationToken _stopping;
-    private readonly TimeSpan? _recheckDelay;
-    private readonly IReadOnlyDictionary<string, string?> _bootOnlyPartVersions;
-    private readonly IReadOnlyDictionary<string, System.Runtime.Loader.AssemblyLoadContext> _bootOnlyPartContexts;
-    private readonly TimeProvider _timeProvider;
     private readonly Lock _writeLock = new();
     private volatile DiscoveryMatcherIndex _matcherIndex;
 
     public PluginRegistry(
         IReadOnlyDictionary<string, IPluginFactory> factories,
         DiscoveryMatcherIndex matcherIndex,
-        TimeProvider timeProvider,
-        IReadOnlyDictionary<string, System.Runtime.Loader.AssemblyLoadContext> bootOnlyPartContexts,
         IReadOnlySet<string>? instancelessPluginTypeIds = null,
         ILogger<PluginRegistry>? logger = null,
         IReadOnlyDictionary<string, string?>? versions = null,
-        IReadOnlyDictionary<string, string?>? instancelessVersions = null,
-        CancellationToken stopping = default,
-        TimeSpan? recheckDelay = null,
-        IReadOnlyDictionary<string, string?>? bootOnlyPartVersions = null)
+        IReadOnlyDictionary<string, string?>? instancelessVersions = null)
     {
         _factories = new ConcurrentDictionary<string, RegisteredFactory>(StringComparer.OrdinalIgnoreCase);
         foreach (var (id, factory) in factories)
@@ -66,11 +53,6 @@ public sealed class PluginRegistry
         }
         _matcherIndex = matcherIndex;
         _logger = logger;
-        _stopping = stopping;
-        _recheckDelay = recheckDelay;
-        _bootOnlyPartVersions = bootOnlyPartVersions ?? new Dictionary<string, string?>();
-        _bootOnlyPartContexts = bootOnlyPartContexts;
-        _timeProvider = timeProvider;
     }
 
     public event Action<string>? Changed;
@@ -87,8 +69,9 @@ public sealed class PluginRegistry
 
     public bool IsLoadedFromDirectory(string pluginTypeId, string directory)
     {
+        var factory = Find(pluginTypeId);
         string? location;
-        try { location = Find(pluginTypeId)?.GetType().Assembly.Location; }
+        try { location = factory is Pools.Pooled.PooledPluginFactory pooled ? pooled.AssemblyPath : factory?.GetType().Assembly.Location; }
         catch (NotSupportedException) { return false; }
         if (string.IsNullOrWhiteSpace(location))
             return false;
@@ -107,21 +90,15 @@ public sealed class PluginRegistry
         ArgumentNullException.ThrowIfNull(factory);
         ArgumentNullException.ThrowIfNull(matchers);
         var id = factory.PluginTypeId;
-        RegisteredFactory? incumbent;
         lock (_writeLock)
         {
-            if (_factories.TryGetValue(id, out incumbent) && !MayReplaceIncumbent(incumbent.Factory, origin, id))
+            if (_factories.TryGetValue(id, out var incumbent) && !MayReplaceIncumbent(incumbent.Factory, origin, id))
             {
                 return false;
             }
 
             _factories[id] = new RegisteredFactory(factory, version);
             _matcherIndex = _matcherIndex.WithMatchersOf(id, matchers);
-        }
-
-        if (incumbent is not null)
-        {
-            WatchUnload(id, incumbent);
         }
 
         Changed?.Invoke(id);
@@ -171,10 +148,9 @@ public sealed class PluginRegistry
 
     public bool Unregister(string pluginTypeId)
     {
-        RegisteredFactory? removed;
         lock (_writeLock)
         {
-            if (!_factories.TryRemove(pluginTypeId, out removed))
+            if (!_factories.TryRemove(pluginTypeId, out _))
             {
                 return false;
             }
@@ -182,34 +158,9 @@ public sealed class PluginRegistry
             _matcherIndex = _matcherIndex.WithMatchersOf(pluginTypeId, []);
         }
 
-        WatchUnload(pluginTypeId, removed);
         Changed?.Invoke(pluginTypeId);
         return true;
     }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private void WatchUnload(string pluginTypeId, RegisteredFactory released)
-    {
-        var assembly = released.Factory.GetType().Assembly;
-        if (_logger is not null && AssemblyLoadContext.GetLoadContext(assembly) is PluginLoadContext)
-        {
-            var keptByDesign = IsSameBootContext(pluginTypeId, assembly, _bootOnlyPartContexts);
-            _bootOnlyPartVersions.TryGetValue(pluginTypeId, out var bootOnlyVersion);
-            var schedule = _recheckDelay is { } delay
-                ? new[] { delay, delay * 2, delay * 3 }
-                : null;
-            UnloadRecheck.Schedule(new WeakReference(assembly), $"factory of type '{pluginTypeId}'", _logger, _stopping,
-                timeProvider: _timeProvider,
-                keptByDesign: keptByDesign,
-                keptReason: keptByDesign ? $"boot-only registrations from version {bootOnlyVersion} remain until restart" : null,
-                version: released.Version ?? "unknown", pluginType: pluginTypeId, kind: "factory", schedule: schedule);
-        }
-    }
-
-    internal static bool IsSameBootContext(string pluginTypeId, Assembly assembly,
-        IReadOnlyDictionary<string, System.Runtime.Loader.AssemblyLoadContext> bootContexts) =>
-        bootContexts.TryGetValue(pluginTypeId, out var bootContext)
-        && ReferenceEquals(System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(assembly), bootContext);
 
     public bool IsInstanceless(string pluginTypeId) =>
         BuiltInInstancelessPluginTypeIds.Contains(pluginTypeId) || _instanceless.ContainsKey(pluginTypeId);

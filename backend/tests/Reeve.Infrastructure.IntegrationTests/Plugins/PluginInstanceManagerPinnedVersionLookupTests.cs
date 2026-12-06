@@ -4,7 +4,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Plugins.Validation;
 using Reeve.Application.Versioning;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Discovery.Matchers;
@@ -21,7 +20,7 @@ public sealed class PluginInstanceManagerPinnedVersionLookupTests
     private const string TypeId = "acme";
 
     private static PluginInstanceManager BuildManager(IServiceScopeFactory scopeFactory) => new(
-        new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()),
+        new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
         Options.Create(new PluginsOptions()),
         new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
         new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
@@ -34,13 +33,12 @@ public sealed class PluginInstanceManagerPinnedVersionLookupTests
         Substitute.For<ISystemClock>(),
         NullLogger<PluginInstanceManager>.Instance,
         TestDomainMetrics.Create(),
-        Substitute.For<IPluginPreflightValidator>(),
         Substitute.For<ICompatibilityEnforcer>(),
         Substitute.For<IPluginInstanceRowStore>(),
         TimeProvider.System,
         new Reeve.Infrastructure.Cluster.ReplicaEligibility(),
         Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-        hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current);
+        assemblyPaths: new InstalledAssemblyPaths(Options.Create(new PluginsOptions()), scopeFactory, Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance), pooledTypes: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(), assemblyHashes: new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance));
 
     [Fact]
     public async Task Returns_the_version_recorded_by_the_installation()

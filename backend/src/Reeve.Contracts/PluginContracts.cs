@@ -98,7 +98,6 @@ public sealed record PluginInstanceResponse(
     IReadOnlyCollection<PluginViewDescriptorDto>? Views = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? ManifestJson = null,
-    bool IsSystem = false,
     string? InstalledVersion = null,
     string? HealthReplicaId = null,
     string? HostUpgradeReason = null,

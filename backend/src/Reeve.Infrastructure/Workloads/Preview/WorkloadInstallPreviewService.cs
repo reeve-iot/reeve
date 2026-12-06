@@ -42,7 +42,6 @@ public sealed class WorkloadInstallPreviewService : IWorkloadInstallPreviewServi
     private readonly IWorkloadResourceNamerRegistry _namers;
     private readonly INetworkAttachmentEnumerationService _attachmentEnumeration;
     private readonly INetworkAttachmentEvaluator _attachmentEvaluator;
-    private readonly ProductImageOptions _productImages;
     private readonly string _trustedCaCertificates;
     private readonly IWorkloadGatewaySettingsReader _gatewaySettings;
     private readonly GatewayBaseUrlBuilder _gatewayBaseUrls;
@@ -55,7 +54,6 @@ public sealed class WorkloadInstallPreviewService : IWorkloadInstallPreviewServi
         IWorkloadResourceNamerRegistry namers,
         INetworkAttachmentEnumerationService attachmentEnumeration,
         INetworkAttachmentEvaluator attachmentEvaluator,
-        IOptions<ProductImageOptions> productImages,
         IOptions<Reeve.Infrastructure.Configuration.TlsOptions> trustedCaOptions,
         IWorkloadGatewaySettingsReader gatewaySettings,
         GatewayBaseUrlBuilder gatewayBaseUrls,
@@ -67,8 +65,6 @@ public sealed class WorkloadInstallPreviewService : IWorkloadInstallPreviewServi
         _namers = namers ?? throw new ArgumentNullException(nameof(namers));
         _attachmentEnumeration = attachmentEnumeration ?? throw new ArgumentNullException(nameof(attachmentEnumeration));
         _attachmentEvaluator = attachmentEvaluator ?? throw new ArgumentNullException(nameof(attachmentEvaluator));
-        ArgumentNullException.ThrowIfNull(productImages);
-        _productImages = productImages.Value;
         ArgumentNullException.ThrowIfNull(trustedCaOptions);
         _trustedCaCertificates = Reeve.Infrastructure.Configuration.TlsOptions.Normalize(trustedCaOptions.Value.TrustedCaCertificates);
         _gatewaySettings = gatewaySettings ?? throw new ArgumentNullException(nameof(gatewaySettings));
@@ -421,11 +417,10 @@ public sealed class WorkloadInstallPreviewService : IWorkloadInstallPreviewServi
             return ResolvedPreview.NotOk("This release declares no managed workloads — there is nothing to consent to.");
         }
 
-        if (Reeve.Infrastructure.Plugins.PluginRepositoryService.ShouldRejectReservedComponentImage(repositoryId, deployment))
+        if (Reeve.Infrastructure.Plugins.PluginRepositoryService.DeclaresComponentImage(deployment))
         {
             return ResolvedPreview.NotOk(
-                "This release declares a reserved product image (image.component), which is not permitted for an " +
-                "installed plugin — its image must be pinned via image.ref + image.digest.");
+                Reeve.Infrastructure.Plugins.PluginRepositoryService.ComponentImageRefusal);
         }
 
         var settingsResponse = await _settingsService.GetAsync(cancellationToken).ConfigureAwait(false);
@@ -483,7 +478,7 @@ public sealed class WorkloadInstallPreviewService : IWorkloadInstallPreviewServi
                     pluginTypeId: pluginTypeId ?? "preview",
                     instanceId: syntheticInstanceId,
                     installationId: installationId,
-                    productImages: _productImages)
+                    productImages: new ProductImageOptions())
                 : null;
 
             resolvedWorkloads.Add(new ResolvedWorkload(workload, profile, resolvedParameters, spec));

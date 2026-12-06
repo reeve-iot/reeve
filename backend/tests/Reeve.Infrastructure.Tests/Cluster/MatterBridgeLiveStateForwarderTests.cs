@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.ExceptionServices;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
@@ -97,6 +98,20 @@ public sealed class MatterBridgeLiveStateForwarderTests
 
         await fixture.Read.DidNotReceiveWithAnyArgs().GetVisibleDevicesForUserAsync(default, default);
         fixture.PinReadCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task The_host_services_of_an_exposure_refresh_say_the_bridge_id_is_no_plugin_instance()
+    {
+        var fixture = new Fixture(Remote);
+        await using var forwarder = fixture.Create();
+        await forwarder.StartAsync(CancellationToken.None);
+        await fixture.WaitForExposureRefreshesAsync(forwarder, 1);
+
+        var context = fixture.HostServicesContexts.Should().NotBeEmpty().And.Subject.First();
+        context.InstanceId.Should().Be(MatterBridgeWellKnownIds.MatterBridge);
+        context.PluginTypeId.Should().Be(MatterBridgeWellKnownIds.AdapterType);
+        context.PluginInstanceId.Should().BeNull("the bridge id is a workload id, no row of plugin_instances");
     }
 
     [Fact]
@@ -584,6 +599,7 @@ public sealed class MatterBridgeLiveStateForwarderTests
         public void AtNextTimerFiring(Action action) => ((TruncatingTimeProvider)Time).BeforeNextFiring(action);
         public IDeviceReadAccess Read { get; } = Substitute.For<IDeviceReadAccess>();
         public MatterBridgeStateSignal StateSignal { get; } = new();
+        public ConcurrentQueue<PluginHostServicesContext> HostServicesContexts { get; } = new();
         public CapturingLogger Logger { get; } = new();
         public ForwardingRelay Relay { get; } = new();
         public ForwardingPressRelay PressRelay { get; } = new();
@@ -666,7 +682,8 @@ public sealed class MatterBridgeLiveStateForwarderTests
             var services = Substitute.For<IPluginHostServices>();
             services.TryGet<IDeviceReadAccess>().Returns(Read);
             var factory = Substitute.For<IPluginHostServicesFactory>();
-            factory.CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(services));
+            factory.CreateAsync(Arg.Do<PluginHostServicesContext>(HostServicesContexts.Enqueue), Arg.Any<CancellationToken>())
+                .Returns(Task.FromResult(services));
             var resolver = Substitute.For<IPluginSystemUserResolver>();
             resolver.GetSystemUserIdAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(userId));
             return new MatterBridgeLiveStateForwarder(Feed, EventFeed, Relay, PressRelay, Identity, Press.Metrics, gate, host, linkClient, Generations, MatterGenerationRig.Scopes(), StateSignal, factory, resolver, Time, Logger);

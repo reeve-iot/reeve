@@ -1,0 +1,59 @@
+using System.Collections.Concurrent;
+using Microsoft.Extensions.Logging;
+using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+using Reeve.Workloads.Abstractions;
+
+namespace Reeve.Infrastructure.Plugins.Pools.Pooled.Metrics;
+
+internal sealed partial class PooledPluginMeters(ILogger<PooledPluginMeters> logger) : IPoolHostEndpoints, IDisposable
+{
+    [SingleNodeState("The mirrors of the meters of this process's own pool replica. A peer replica mirrors the meters of its own pool, and a restarted process starts with none and receives its pool's declarations again.")]
+    private readonly ConcurrentDictionary<PoolReplicaId, MirroredMeters> replicas = new();
+
+    public void Register(PoolSession session, PoolReplicaId replicaId)
+    {
+        var mirrors = new MirroredMeters();
+        if (replicas.TryRemove(replicaId, out var previous))
+        {
+            previous.Dispose();
+        }
+
+        replicas[replicaId] = mirrors;
+        session.Handle(
+            MetricsTargets.Report,
+            PoolPluginJson.Default.MetricsReport,
+            PoolProtocolJson.Default.PoolEmpty,
+            (report, _, _) =>
+            {
+                mirrors.Apply(report);
+                if (report.Dropped > 0)
+                {
+                    LogDropped(logger, report.Dropped);
+                }
+
+                return Task.FromResult(new PoolEmpty());
+            });
+        session.Ended.Register(() =>
+        {
+            replicas.TryRemove(new KeyValuePair<PoolReplicaId, MirroredMeters>(replicaId, mirrors));
+            mirrors.Dispose();
+        });
+    }
+
+    public MirroredMeters? MirrorOf(PoolReplicaId replicaId) => replicas.GetValueOrDefault(replicaId);
+
+    public void Dispose()
+    {
+        foreach (var mirrors in replicas.Values)
+        {
+            mirrors.Dispose();
+        }
+
+        replicas.Clear();
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The pool dropped {Dropped} plugin measurements before they reached the backend.")]
+    private static partial void LogDropped(ILogger logger, long dropped);
+}

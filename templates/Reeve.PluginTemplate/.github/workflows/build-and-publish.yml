@@ -22,6 +22,9 @@ jobs:
         with:
           dotnet-version: '11.0.x'
 
+      - name: Restore the tools
+        run: dotnet tool restore
+
       - name: Restore
         run: dotnet restore
 
@@ -42,7 +45,6 @@ jobs:
           ALLOW_UNSIGNED: ${{ vars.ALLOW_UNSIGNED }}
         run: |
           set -euo pipefail
-          dotnet tool install Reeve.PluginDev --version 1.0.0 --tool-path "$PWD/.reeve-tools"
           if [ -n "$SIGNING_KEY" ]; then
             : "${SIGNED_BY:?set the REEVE_PLUGIN_SIGNED_BY variable to the label of your trusted signing key}"
             KEY_FILE="$(mktemp)"; printf '%s\n' "$SIGNING_KEY" > "$KEY_FILE"
@@ -53,7 +55,7 @@ jobs:
             echo "No REEVE_PLUGIN_SIGNING_KEY secret; set the ALLOW_UNSIGNED variable to true to release without a signature." >&2
             exit 1
           fi
-          .reeve-tools/reeve-plugindev pack --project "$(ls ./*.csproj)" --out pack-out --version "${GITHUB_REF_NAME#v}" "$@"
+          dotnet tool run reeve-plugindev pack --project "$(ls ./*.csproj)" --out pack-out --version "${GITHUB_REF_NAME#v}" "$@"
 
       - name: Publish the OCI artifact
         if: startsWith(github.ref, 'refs/tags/')

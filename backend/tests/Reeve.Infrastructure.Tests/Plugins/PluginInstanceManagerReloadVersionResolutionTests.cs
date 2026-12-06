@@ -62,7 +62,7 @@ public sealed class PluginInstanceManagerReloadVersionResolutionTests : IDisposa
         var expectedNew = WriteVersionInstall(repoDir, "acme", "AcmeAdapter.dll", "2.0.0");
 
         var resolved = PluginInstanceManager.ResolveInstalledAssemblyPath(
-            new[] { _root }, "acme", null, NullLogger.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current, null);
+            new[] { _root }, "acme", null, NullLogger.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
         resolved.Should().BeOfType<PluginInstalledAssemblyResolution.Found>().Which.Path.Should().Be(expectedNew,
             "after an update writes a newer version dir, a reload must re-resolve to the NEWEST installed "
@@ -79,28 +79,9 @@ public sealed class PluginInstanceManagerReloadVersionResolutionTests : IDisposa
         var only = WriteVersionInstall(repoDir, "acme", "AcmeAdapter.dll", "1.0.0");
 
         var resolved = PluginInstanceManager.ResolveInstalledAssemblyPath(
-            new[] { _root }, "acme", null, NullLogger.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current, null);
+            new[] { _root }, "acme", null, NullLogger.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
         resolved.Should().BeOfType<PluginInstalledAssemblyResolution.Found>().Which.Path.Should().Be(only, "with only the current version on disk, reload still resolves it (idempotent)");
-    }
-
-    [Fact]
-    public void ReloadAssemblyPath_prefers_the_freshly_resolved_installed_path()
-    {
-        var loaded = "/var/lib/reeve/plugins/repo/1.0.0/Acme.dll";
-        var resolvedNew = "/var/lib/reeve/plugins/repo/2.0.0/Acme.dll";
-
-        PluginInstanceManager.ResolveReloadAssemblyPath(resolvedNew, loaded)
-            .Should().Be(resolvedNew, "a resolved installed path wins over the currently-loaded path");
-    }
-
-    [Fact]
-    public void ReloadAssemblyPath_falls_back_to_the_loaded_path_when_resolution_yields_nothing()
-    {
-        var loaded = "/var/lib/reeve/plugins/manual-drop/Acme.dll";
-
-        PluginInstanceManager.ResolveReloadAssemblyPath(null, loaded)
-            .Should().Be(loaded, "a manifest-less manual drop must still reload from where it was loaded");
     }
 
     [Fact]
@@ -114,7 +95,7 @@ public sealed class PluginInstanceManagerReloadVersionResolutionTests : IDisposa
         var expectedPinned = WriteVersionInstall(repoDir, "acme", "AcmeAdapter.dll", "2.7.4");
 
         var resolved = PluginInstanceManager.ResolveInstalledAssemblyPath(
-            new[] { _root }, "acme", targetVersion: "2.7.4", NullLogger.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current, null);
+            new[] { _root }, "acme", targetVersion: "2.7.4", NullLogger.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
         resolved.Should().BeOfType<PluginInstalledAssemblyResolution.Found>().Which.Path.Should().Be(expectedPinned,
             "with a DB-pinned target version, the resolver must load THAT exact version's DLL even though "
@@ -133,7 +114,7 @@ public sealed class PluginInstanceManagerReloadVersionResolutionTests : IDisposa
             repoDir, "acme", "AcmeAdapter.dll", dirName: "2.7.4", manifestVersion: "2.7.4.0");
 
         var resolved = PluginInstanceManager.ResolveInstalledAssemblyPath(
-            new[] { _root }, "acme", targetVersion: "2.7.4", NullLogger.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current, null);
+            new[] { _root }, "acme", targetVersion: "2.7.4", NullLogger.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
         resolved.Should().BeOfType<PluginInstalledAssemblyResolution.Found>().Which.Path.Should().Be(expectedPinned,
             "the pin matches the DIRECTORY NAME (== release.Version, the same source string as the DB pin), "
@@ -151,7 +132,7 @@ public sealed class PluginInstanceManagerReloadVersionResolutionTests : IDisposa
         WriteVersionInstall(repoDir, "acme", "AcmeAdapter.dll", "2.8.0");
 
         var resolved = PluginInstanceManager.ResolveInstalledAssemblyPath(
-            new[] { _root }, "acme", targetVersion: "2.7.4", NullLogger.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current, null);
+            new[] { _root }, "acme", targetVersion: "2.7.4", NullLogger.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
         resolved.Should().BeOfType<PluginInstalledAssemblyResolution.Missing>(
             "no on-disk dir matches the pinned version — the resolver must NOT fall back to a different "
@@ -169,13 +150,13 @@ public sealed class PluginInstanceManagerReloadVersionResolutionTests : IDisposa
         var expectedNewest = WriteVersionInstall(repoDir, "acme", "AcmeAdapter.dll", "2.0.0");
 
         var result = PluginInstanceManager.ResolveInstalledAssemblyPath(
-            new[] { _root }, "acme", targetVersion: null, NullLogger.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current, null);
+            new[] { _root }, "acme", targetVersion: null, NullLogger.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
         result.Should().BeOfType<PluginInstalledAssemblyResolution.Found>().Which.Path.Should().Be(expectedNewest);
     }
 
     [Fact]
-    public void Resolver_with_null_target_version_still_reaches_the_naming_convention_fallback()
+    public void Resolver_does_not_resolve_a_manifestless_dll_by_the_naming_convention()
     {
         Assert.SkipUnless(FixtureAvailable(),
             "fixture DLL not built in this configuration — the resolver requires a real managed assembly.");
@@ -188,7 +169,7 @@ public sealed class PluginInstanceManagerReloadVersionResolutionTests : IDisposa
             Path.Combine(installDir, "Reeve.Plugins.DuplicateId.dll"), overwrite: true);
 
         var result = PluginInstanceManager.ResolveInstalledAssemblyPath(
-            new[] { _root }, "duplicate-id", targetVersion: null, NullLogger.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current, null);
+            new[] { _root }, "duplicate-id", targetVersion: null, NullLogger.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
         result.Should().BeOfType<PluginInstalledAssemblyResolution.Missing>();
     }
@@ -208,10 +189,10 @@ public sealed class PluginInstanceManagerReloadVersionResolutionTests : IDisposa
             """);
 
         PluginInstanceManager.ResolveInstalledAssemblyPath(
-                new[] { _root }, "acme.wasm", targetVersion: "1.0.0", NullLogger.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current, null)
+                new[] { _root }, "acme.wasm", targetVersion: "1.0.0", NullLogger.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current)
             .Should().BeOfType<PluginInstalledAssemblyResolution.Missing>("wasm types have no managed entry DLL even with a pin");
         PluginInstanceManager.ResolveInstalledAssemblyPath(
-                new[] { _root }, "acme.wasm", targetVersion: null, NullLogger.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current, null)
+                new[] { _root }, "acme.wasm", targetVersion: null, NullLogger.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current)
             .Should().BeOfType<PluginInstalledAssemblyResolution.Missing>("wasm types have no managed entry DLL without a pin");
     }
 }

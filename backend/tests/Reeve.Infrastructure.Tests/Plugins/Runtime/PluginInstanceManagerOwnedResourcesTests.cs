@@ -34,7 +34,7 @@ public sealed class PluginInstanceManagerOwnedResourcesTests : PluginInstanceMan
         services.AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(databaseName));
         services.AddScoped(_ => _audit);
         services.AddSingleton<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(new EphemeralDataProtectionProvider());
-        services.AddScoped<PluginSensitiveConfigMigrator>();
+        services.AddScoped<PluginSensitiveConfigMigrator, Reeve.Infrastructure.Tests.Plugins.ConfigMigratorWithoutDatabaseLocks>();
         services.AddScoped(provider => Reeve.Infrastructure.Tests.IntegrationSettingsStoreTestFactory.Create(
             provider.GetRequiredService<ReeveDbContext>(), new EphemeralDataProtectionProvider(),
             NullLogger<IntegrationSettingsStore>.Instance));

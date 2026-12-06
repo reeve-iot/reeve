@@ -524,6 +524,7 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
                 new PluginHostServicesContext(
                     PluginHostServicesFlow.SteadyState,
                     InstanceId: instanceId,
+                    IdIsPluginInstance: false,
                     RepositoryId: PluginGrant.BundledRepositoryId,
                     PluginTypeId: MatterBridgeWellKnownIds.AdapterType,
                     Requested: Requested,

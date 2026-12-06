@@ -46,7 +46,7 @@ public sealed class PluginConfigFlowPollingApiTests : IAsyncLifetime
                     {
                         [PollingPluginTypeId] = new StubPollingPluginFactory(PollIntervalMs, PollResponsesBeforeAdvance),
                     };
-                    return new PluginRegistry(factories, new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+                    return new PluginRegistry(factories, new DiscoveryMatcherIndex([]));
                 });
             });
         });

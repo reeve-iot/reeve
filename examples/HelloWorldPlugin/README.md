@@ -109,6 +109,12 @@ An assembly can export more than one factory.
 The manifest names the plugin type, its assembly and version, the capabilities it provides (`notification` here), the
 permissions it asks the operator for (none here) and the lowest backend version it needs.
 
+The manifest of this example has no `declared` section, the generated description of the plugin's code that a backend
+reads in place of loading the assembly. A backend refuses a native plugin whose manifest has none, so the checked-in
+manifest is not one a backend accepts. A manifest a backend accepts is produced by the plugin template's build, which
+writes the section into the copy of the manifest in the build output, or by `reeve-plugindev declare --manifest <path>`
+on a copy beside the built assembly.
+
 ## Dependency rules
 
 A plugin references `Reeve.PluginAbstractions`, `Reeve.PluginAuthoring`, `Reeve.Contracts` and ordinary NuGet

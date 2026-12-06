@@ -9,6 +9,8 @@ public interface IClusterMutex : IDistributedLock
     string Token { get; }
 
     CancellationToken Lost { get; }
+
+    TimeSpan RemainingValidity { get; }
 }
 
 public interface IClusterMutexProvider

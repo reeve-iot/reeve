@@ -49,9 +49,7 @@ public sealed class PluginPermissionsServiceTests : IDisposable
     public void Dispose() => db.Dispose();
 
     private PluginRegistry registry = new(
-        new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]),
-        timeProvider: TimeProvider.System,
-        bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
 
     private PluginPermissionsService Sut(Reeve.Application.Configuration.IDeploymentCapabilities? capabilities = null) => new(db, authz, audit, clock, registry, clusterBus, logger,
         consentEnforcer: null, pluginTypeStateView: stateView,
@@ -261,7 +259,7 @@ public sealed class PluginPermissionsServiceTests : IDisposable
         factory.RequestedPermissions.Returns(new[] { PluginPermissions.DevicesControl, PluginPermissions.DevicesRead });
         factory.RequestedDeviceTypes.Returns(Array.Empty<string>());
         registry = new PluginRegistry(
-            new Dictionary<string, IPluginFactory> { ["reeve.example"] = factory }, new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new Dictionary<string, IPluginFactory> { ["reeve.example"] = factory }, new DiscoveryMatcherIndex([]));
 
         var resp = await Sut().GetPermissionsAsync(actor, "reeve.example");
 
@@ -288,7 +286,7 @@ public sealed class PluginPermissionsServiceTests : IDisposable
         factory.RequestedPermissions.Returns(new[] { PluginPermissions.HttpOutbound });
         factory.RequestedDeviceTypes.Returns(Array.Empty<string>());
         registry = new PluginRegistry(
-            new Dictionary<string, IPluginFactory> { ["reeve.builtin"] = factory }, new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new Dictionary<string, IPluginFactory> { ["reeve.builtin"] = factory }, new DiscoveryMatcherIndex([]));
 
         var response = await Sut().GetPermissionsAsync(actor, "reeve.builtin", CancellationToken.None);
 
@@ -452,9 +450,7 @@ public sealed class PluginPermissionsServiceTests : IDisposable
         var factory = Substitute.For<IPluginFactory>();
         factory.PluginTypeId.Returns(TypeId);
         registry = new PluginRegistry(
-            new Dictionary<string, IPluginFactory> { [TypeId] = factory }, new DiscoveryMatcherIndex([]),
-            timeProvider: TimeProvider.System,
-            bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new Dictionary<string, IPluginFactory> { [TypeId] = factory }, new DiscoveryMatcherIndex([]));
         stateView.TryGet().Returns(new PluginTypeState(new Dictionary<string, PluginTypeEntry>(StringComparer.Ordinal)
         {
             [PluginTypeState.Fold(TypeId)] = new PluginTypeEntry(TypeId, null, null, null, DateTimeOffset.UnixEpoch),

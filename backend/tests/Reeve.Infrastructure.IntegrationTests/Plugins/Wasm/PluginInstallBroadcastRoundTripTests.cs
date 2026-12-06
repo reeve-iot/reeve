@@ -98,9 +98,7 @@ public sealed class PluginInstallBroadcastRoundTripTests
     }
 
     private static PluginRegistry EmptyRegistry() => new(
-        new Dictionary<string, IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
-        timeProvider: TimeProvider.System,
-        bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        new Dictionary<string, IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]));
 
     [Fact]
     public async Task Native_apply_on_B_reloads_its_running_instances()

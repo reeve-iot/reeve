@@ -303,13 +303,13 @@ The egress writer raises one `egress.denied` per coalesced row of a flush window
 - A raise or row that fails is logged and the rest of the window is still written.
 - A denial with no host (a URL that did not parse) keeps its row under the host `(none)` and raises no alert.
 - A host longer than the column is cut to 255 characters in the row. The alert keeps the full name.
-- The fingerprint is the subsystem, the plugin instance (plugin denials only), the host and the port. The host is lowercased, in punycode and without IPv6 brackets.
+- The fingerprint is the subsystem, the plugin instance (plugin denials of an instance only), the host and the port. For a plugin denial that names a plugin type and no instance (a type scope, the config flow of a new instance, a WASM trigger, the OAuth token exchange of a config flow) the subsystem is `plugin:` followed by the plugin type id, so there is one alert per plugin type, host and port. The host is lowercased, in punycode and without IPv6 brackets.
 - The message gives the reason as a sentence, and the catalogue supplies the route to fix it.
 
 An allowed call from the same subject to the same host and port clears the alert. The subjects that clear it are:
 
 - the core clients: `core:oci`, `core:webhook`, `core:blueprints`, `core:resource-index`, `core:widgets`, `core:error-reporting`
-- a plugin instance (subsystem `plugin` and its instance id)
+- a plugin instance (subsystem `plugin` and the instance id, the fingerprint parameter `pluginInstanceId`), or a plugin type that has no instance to name (subsystem `plugin:<plugin type id>`, no `pluginInstanceId`); an allowed call of one never clears the alert of the other or of another type
 - a workflow HTTP block or C# script: `core:workflow-http`, `core:script`
 
 Each replica keeps the set of open denials and refreshes it from the active alerts every 30 seconds, so a denial raised on another replica, or acknowledged or purged elsewhere, is seen.
@@ -325,6 +325,8 @@ A refused certificate raises the alert with the subsystem, the host and the cert
 The checked connections are:
 
 - the guarded outbound handler (subsystems such as `core:oci`, `core:webhook` and `plugin:{type}:{instance id}`)
+- the client of a plugin in the default pool, which reports its verdicts to the backend
+  (subsystem `plugin:{type}:{id}:pool`, so it never clears an alert the backend raised under `plugin:{type}:{id}`)
 - every other HTTP client without a validation callback of its own (the subsystem is the client name)
 - Vault secret providers (`secret-provider:{id}`)
 

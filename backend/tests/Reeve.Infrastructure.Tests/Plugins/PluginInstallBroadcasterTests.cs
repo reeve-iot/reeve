@@ -44,7 +44,8 @@ public sealed class PluginInstallBroadcasterTests
         InstalledPluginManifestCache? manifestCache = null,
         PluginTypeActivationGate? activationGate = null,
         Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberWithdrawal? alertSubscribers = null,
-        NativeBlockRetirements? blockRetirements = null)
+        NativeBlockRetirements? blockRetirements = null,
+        Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeRelease? pooledTypeRelease = null)
     {
         var replica = identity ?? Substitute.For<IReplicaIdentity>();
         if (identity is null) replica.ReplicaId.Returns("this-replica");
@@ -64,7 +65,8 @@ public sealed class PluginInstallBroadcasterTests
             manifestCache: manifestCache,
             pluginsOptions: pluginsOptions is null ? null : Options.Create(pluginsOptions),
             alertSubscribers: alertSubscribers,
-            blockRetirements: blockRetirements);
+            blockRetirements: blockRetirements,
+            pooledTypeRelease: pooledTypeRelease);
     }
 
     private static PluginRuntimeRecords UnbootedRecords()
@@ -74,7 +76,7 @@ public sealed class PluginInstallBroadcasterTests
         var membership = new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>());
         return new PluginRuntimeRecords(
             new PluginRegistry(
-                new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()),
+                new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([])),
             new NativeBootLedger(),
             new SafeModeState(false, null),
             identity,
@@ -482,6 +484,89 @@ public sealed class PluginInstallBroadcasterTests
         blocks.Find("orphan.block").Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_uninstall_sweep_releases_a_pooled_type_whether_or_not_it_has_blocks(bool withBlocks)
+    {
+        using var root = new InstallRootFixture("orphan-driver");
+        var state = new TestTombstoneReader("orphan-driver");
+        var wasm = Substitute.For<IWasmRegistryReconciler>();
+        wasm.IsRegisteredFromDirectory("orphan-driver", root.TypeDirectory).Returns(true);
+        var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
+        deleter.TryDeleteInstalledArtifactsBefore("orphan-driver", Arg.Any<DateTimeOffset>()).Returns(1);
+        var records = Reeve.Tests.Shared.TestPluginRuntimeRecords.Create();
+        var activationGate = new PluginTypeActivationGate();
+        var retirements = withBlocks
+            ? Reeve.Tests.Shared.TestBlockRetirements.Create(
+                Reeve.Tests.Shared.TestBlockRetirements.RegistryOwning("orphan-driver", "orphan.block"), records,
+                new Reeve.Tests.Shared.TestBlockRetirements.ScriptedLiveRuns([]), gate: activationGate)
+            : null;
+        var scopes = new Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.RecordingScopes();
+        using var rig = new Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig();
+        var release = rig.Release(
+            scopes,
+            rig.Registrar(), NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeRelease>.Instance);
+        var broadcaster = Build(reconciler: wasm, scopeFactory: ScopeFactoryWithTombstoneReader(state),
+            lockProvider: GrantingLockProvider(), artifactDeleter: deleter, pluginsOptions: root.Options, runtimeRecords: records,
+            activationGate: activationGate, blockRetirements: retirements, pooledTypeRelease: release);
+
+        await Sweep(broadcaster, state);
+
+        (await scopes.Released.WaitAsync(TimeSpan.FromSeconds(60))).Should().Be("orphan-driver");
+    }
+
+    [Fact]
+    public async Task A_registration_that_committed_before_a_peer_uninstall_has_its_block_retired_by_the_sweep()
+    {
+        var hangGuard = TimeSpan.FromSeconds(60);
+        const string blockTypeId = "pool-fixture.echo";
+        using var root = new InstallRootFixture("orphan-driver");
+        var state = new TestTombstoneReader("orphan-driver");
+        using var rig = new Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig();
+        var registrar = rig.Registrar([rig.Owner("orphan-driver", parts: Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig.Parts(
+            Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig.FixtureBlock(blockTypeId)))]);
+        var liveRuns = new Reeve.Tests.Shared.TestBlockRetirements.ScriptedLiveRuns([]) { Gate = new TaskCompletionSource() };
+        var records = Reeve.Tests.Shared.TestPluginRuntimeRecords.Create();
+        var retirements = Reeve.Tests.Shared.TestBlockRetirements.Create(rig.Blocks, records, liveRuns, gate: rig.Gate);
+        var removed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        records.Changed += typeId =>
+        {
+            if (records.Read(typeId).Retirement?.Result == BlockRetirementResult.Removed)
+                removed.TrySetResult();
+        };
+        var broadcaster = UninstallSweepBroadcaster(root, state, records, rig, retirements, registrar);
+
+        await registrar.RegisterBootAsync(CancellationToken.None).WaitAsync(hangGuard);
+        rig.Blocks.Find(blockTypeId).Should().NotBeNull("the registration committed before the sweep began");
+        await Sweep(broadcaster, state).WaitAsync(hangGuard);
+
+        retirements.RetiringOwnerOf(blockTypeId).Should().Be("orphan-driver");
+        liveRuns.Gate.SetResult();
+        await removed.Task.WaitAsync(hangGuard);
+        rig.Blocks.Find(blockTypeId).Should().BeNull();
+    }
+
+    private PluginInstallBroadcaster UninstallSweepBroadcaster(
+        InstallRootFixture root,
+        TestTombstoneReader state,
+        PluginRuntimeRecords records,
+        Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig rig,
+        Reeve.Infrastructure.Plugins.NativeBlockRetirements retirements,
+        Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar registrar)
+    {
+        var wasm = Substitute.For<IWasmRegistryReconciler>();
+        wasm.IsRegisteredFromDirectory("orphan-driver", root.TypeDirectory).Returns(true);
+        var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
+        deleter.TryDeleteInstalledArtifactsBefore("orphan-driver", Arg.Any<DateTimeOffset>()).Returns(1);
+        var release = rig.Release(
+            new Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.RecordingScopes(), registrar,
+            NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeRelease>.Instance);
+        return Build(reconciler: wasm, scopeFactory: ScopeFactoryWithTombstoneReader(state),
+            lockProvider: GrantingLockProvider(), artifactDeleter: deleter, pluginsOptions: root.Options, runtimeRecords: records,
+            activationGate: rig.Gate, blockRetirements: retirements, pooledTypeRelease: release);
+    }
+
     [Fact]
     public async Task A_sweep_whose_lock_was_lost_deletes_nothing_and_asks_to_be_retried()
     {
@@ -707,9 +792,7 @@ public sealed class PluginInstallBroadcasterTests
     {
         using var root = new InstallRootFixture("orphan-marker");
         var registry = new PluginRegistry(
-            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]),
-            timeProvider: TimeProvider.System,
-            bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
         registry.MarkInstanceless("orphan-marker", "1.0.0");
         var state = new TestTombstoneReader("orphan-marker");
         var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
@@ -728,9 +811,7 @@ public sealed class PluginInstallBroadcasterTests
     {
         using var root = new InstallRootFixture("orphan-driver", sameRoots: true);
         var registry = new PluginRegistry(
-            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]),
-            timeProvider: TimeProvider.System,
-            bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
         registry.MarkInstanceless("orphan-driver", "1.0.0");
         var state = new TestTombstoneReader("orphan-driver");
         var logger = new CapturingLogger();

@@ -243,6 +243,46 @@ public sealed class PluginUninstallTypeTests
         retirements.AnyRetiring.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task It_releases_a_pooled_type_whether_or_not_it_has_blocks(bool withBlocks)
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        db.PluginInstallations.Add(NewInstallation(PluginTypeId));
+        await db.SaveChangesAsync();
+        var registry = NewRegistry(NewFactory(PluginTypeId));
+        var records = TestPluginRuntimeRecords.Create(registry);
+        var activationGate = new PluginTypeActivationGate();
+        var retirements = withBlocks
+            ? TestBlockRetirements.Create(
+                TestBlockRetirements.RegistryOwning(PluginTypeId, "acme.block"), records, new TestBlockRetirements.ScriptedLiveRuns([]), gate: activationGate)
+            : null;
+        var release = Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeRelease>();
+        var service = CreateService(db, registry, wasmRegistryReconciler: NativeOnly(), activationGate: activationGate,
+            runtimeRecords: records, blockRetirements: retirements, pooledTypeRelease: release);
+
+        await service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
+
+        release.Received(1).Release(PluginTypeId);
+    }
+
+    [Fact]
+    public async Task A_wasm_type_s_uninstall_releases_nothing_in_a_pool()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        db.PluginInstallations.Add(NewInstallation(PluginTypeId));
+        await db.SaveChangesAsync();
+        var wasm = Substitute.For<IWasmRegistryReconciler>();
+        wasm.Evict(PluginTypeId).Returns(true);
+        var release = Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeRelease>();
+        var service = CreateService(db, wasmRegistryReconciler: wasm, pooledTypeRelease: release);
+
+        await service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
+
+        release.DidNotReceiveWithAnyArgs().Release(default!);
+    }
+
     private static IWasmRegistryReconciler NativeOnly()
     {
         var wasm = Substitute.For<IWasmRegistryReconciler>();
@@ -353,7 +393,7 @@ public sealed class PluginUninstallTypeTests
     }
 
     private static PluginRegistry NewRegistry(params IPluginFactory[] factories) =>
-        new(factories.ToDictionary(f => f.PluginTypeId), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
+        new(factories.ToDictionary(f => f.PluginTypeId), new DiscoveryMatcherIndex([]));
 
     private static PluginManagementService CreateService(
         ReeveDbContext db,
@@ -365,7 +405,8 @@ public sealed class PluginUninstallTypeTests
         PluginTypeActivationGate? activationGate = null,
         PluginRuntimeRecords? runtimeRecords = null,
         Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberWithdrawal? alertSubscribers = null,
-        NativeBlockRetirements? blockRetirements = null)
+        NativeBlockRetirements? blockRetirements = null,
+        Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeRelease? pooledTypeRelease = null)
     {
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(DateTimeOffset.UnixEpoch);
@@ -401,7 +442,9 @@ public sealed class PluginUninstallTypeTests
             runtimeRecords: runtimeRecords ?? TestPluginRuntimeRecords.Create(registry),
             alertSubscribers: alertSubscribers,
             blockRetirements: blockRetirements,
-            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>());
+            pooledTypeRelease: pooledTypeRelease,
+            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
+            flows: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Flows.IPluginFlows>());
     }
 
     private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
