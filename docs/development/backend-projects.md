@@ -92,10 +92,15 @@ Each acceptance scenario carries a `History` trait, for example `--filter Histor
 The unit-test job and each integration job pass `--blame-hang-timeout 300s --blame-hang-dump-type none`: a test that
 hangs fails the run after five minutes and aborts the rest of its assembly.
 
-The unit-test job also arms the runtime's crash report. When a test process dies of a signal or a fault, the failed
-job uploads the `*.crashreport.json` files of that process as the artifact `unit-crash-reports-<arch>` (kept for 7
-days; absent when nothing crashed). The report holds the managed and native stack of every thread, with the faulting
-thread marked, and no dump file; read the faulting thread's top frames first.
+The unit-test job arms the runtime's crash report for every process of its test step, and writes no dump file. When one
+of them crashes (a fault in native code, an abort, `Environment.FailFast` or an unhandled managed exception), the failed
+job uploads that process's `*.crashreport.json` as the artifact `unit-crash-reports-<arch>`, kept for 7 days. The
+process can be the test executable, a pool host or a build node, and the file name carries its pid. A process that is
+killed with SIGKILL (the out-of-memory killer, the hang timeout of `--blame-hang-timeout`) or that exits normally leaves
+no report, and the artifact is absent when none exists. The report lists every thread's managed and native frames and
+marks the crashed thread. The first frames of that thread belong to the runtime's own signal handler; read the frames
+below them for the fault site. Native frames carry a module and an offset, to be resolved against the runtime build in
+the report's `configuration.version`.
 
 CI runs `Reeve.Api.IntegrationTests` as five parallel jobs, each with its own database and Redis, split by
 `--filter` on the start of the test's full name: two jobs share the `ClusterAcceptance` classes, two take the

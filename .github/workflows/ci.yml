@@ -60,8 +60,7 @@ jobs:
       - name: Test
         env:
           DOTNET_DbgEnableMiniDump: "1"
-          DOTNET_DbgMiniDumpType: "1"
-          DOTNET_EnableCrashReport: "1"
+          DOTNET_EnableCrashReportOnly: "1"
           DOTNET_DbgMiniDumpName: ${{ runner.temp }}/unit-crash-reports/core.%p
         run: |
           set -euo pipefail
