@@ -102,7 +102,7 @@ internal sealed partial class PluginHostServicesFactory : IPluginHostServicesFac
             if (context.Logger.IsEnabled(LogLevel.Information))
             {
                 var configHosts = string.Join(", ", resolution.Hosts.Select(host => host.Display));
-                LogPluginInstanceMayReachThrough(context.Logger, context.InstanceId, context.PluginTypeId, configHosts);
+                LogConfigHostsReachable(context.Logger, context.InstanceId, context.PluginTypeId, configHosts);
             }
         }
 
@@ -137,5 +137,5 @@ internal sealed partial class PluginHostServicesFactory : IPluginHostServicesFac
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} ({PluginTypeId}) may reach {ConfigHosts} through the addresses entered in its config.")]
-    private static partial void LogPluginInstanceMayReachThrough(ILogger logger, Guid instanceId, string pluginTypeId, string configHosts);
+    private static partial void LogConfigHostsReachable(ILogger logger, Guid instanceId, string pluginTypeId, string configHosts);
 }

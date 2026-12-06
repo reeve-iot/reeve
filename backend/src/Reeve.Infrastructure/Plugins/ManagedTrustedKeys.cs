@@ -145,7 +145,7 @@ public static partial class ManagedTrustedKeys
             if (logger.IsEnabled(LogLevel.Information))
             {
                 var digest = Digest(config);
-                LogManagedTrustedSigningKeysDeclare(logger, config.Trusted.Count, config.Revoked.Count, digest);
+                LogManagedTrustedKeysDeclared(logger, config.Trusted.Count, config.Revoked.Count, digest);
             }
         };
     };
@@ -178,7 +178,7 @@ public static partial class ManagedTrustedKeys
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The managed trusted signing keys declare {TrustedCount} trusted and {RevokedCount} revoked keys (digest {Digest}).")]
-    private static partial void LogManagedTrustedSigningKeysDeclare(ILogger logger, int trustedCount, int revokedCount, string digest);
+    private static partial void LogManagedTrustedKeysDeclared(ILogger logger, int trustedCount, int revokedCount, string digest);
 }
 
 public sealed class ManagedTrustedKeysSource(IFeatureConfig<TrustedKeysConfig> feature) : ITrustedKeysSource

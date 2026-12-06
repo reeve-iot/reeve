@@ -24,7 +24,7 @@ public sealed partial class ConfigFlowReconciliationJob(
 
     public async Task RunAsync(OwnedContext context, CancellationToken stop)
     {
-        LogConfigFlowReconciliationJobStartedIntervalS(logger, opts.ReconciliationIntervalSeconds);
+        LogReconciliationJobStarted(logger, opts.ReconciliationIntervalSeconds);
         while (!stop.IsCancellationRequested)
         {
             try
@@ -59,7 +59,7 @@ public sealed partial class ConfigFlowReconciliationJob(
         var corrected = await ReconcileSlotsAsync(ct);
         if (corrected > 0 || expired > 0)
         {
-            LogConfigFlowReconciliationCompleteCorrectedSlot(logger, corrected, expired);
+            LogReconciliationCompleted(logger, corrected, expired);
         }
         else
         {
@@ -178,10 +178,10 @@ public sealed partial class ConfigFlowReconciliationJob(
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "ConfigFlowReconciliationJob started. Interval: {Interval}s.")]
-    private static partial void LogConfigFlowReconciliationJobStartedIntervalS(ILogger logger, int interval);
+    private static partial void LogReconciliationJobStarted(ILogger logger, int interval);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "ConfigFlow reconciliation complete. Corrected {Corrected} slot(s); ended {Expired} expired flow(s).")]
-    private static partial void LogConfigFlowReconciliationCompleteCorrectedSlot(ILogger logger, int corrected, int expired);
+    private static partial void LogReconciliationCompleted(ILogger logger, int corrected, int expired);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "ConfigFlow reconciliation: emitted the expired audit entry for flow {FlowId} user {UserId}.")]
     private static partial void LogConfigFlowReconciliationEmittedExpiredAudit(ILogger logger, string flowId, Guid userId);

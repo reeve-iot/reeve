@@ -20,7 +20,7 @@ public sealed partial class GitHubRetryHandler(ILogger<GitHubRetryHandler> logge
             return response;
         }
 
-        LogGitHubBackingOffBeforeSingle(logger, delay);
+        LogGitHubRateLimitBackOff(logger, delay);
         response.Dispose();
         try { await Task.Delay(delay.Value, Time, cancellationToken); }
         catch (OperationCanceledException) { throw; }
@@ -60,5 +60,5 @@ public sealed partial class GitHubRetryHandler(ILogger<GitHubRetryHandler> logge
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "GitHub 429: backing off for {Delay} before single retry.")]
-    private static partial void LogGitHubBackingOffBeforeSingle(ILogger logger, TimeSpan? delay);
+    private static partial void LogGitHubRateLimitBackOff(ILogger logger, TimeSpan? delay);
 }

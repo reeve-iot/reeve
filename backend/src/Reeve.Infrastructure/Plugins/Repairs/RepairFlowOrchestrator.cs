@@ -88,7 +88,7 @@ public sealed partial class RepairFlowOrchestrator(
         };
         await store.CreateAsync(session, cancellationToken);
 
-        LogRepairFlowStartedIssuePlugin(
+        LogRepairFlowStarted(
             logger,
             flowId,
             issueId,
@@ -321,7 +321,7 @@ public sealed partial class RepairFlowOrchestrator(
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Repair flow {FlowId} started for issue {IssueId} (plugin {PluginTypeId}, instance {PluginInstanceId}) by user {UserId} on replica {ReplicaId}.")]
-    private static partial void LogRepairFlowStartedIssuePlugin(ILogger logger, string flowId, Guid issueId, string pluginTypeId, Guid pluginInstanceId, Guid userId, string replicaId);
+    private static partial void LogRepairFlowStarted(ILogger logger, string flowId, Guid issueId, string pluginTypeId, Guid pluginInstanceId, Guid userId, string replicaId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Repair flow {FlowId} adopted by {ReplicaId} from {PreviousOwner}.")]
     private static partial void LogRepairFlowAdopted(ILogger logger, string flowId, string replicaId, string previousOwner);

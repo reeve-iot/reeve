@@ -446,7 +446,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     {
         if (Volatile.Read(ref _disposed) == 0)
             return false;
-        LogPluginInstanceRefusedBecauseEvent(logger, instanceId, member);
+        LogRefusedAfterDispose(logger, instanceId, member);
         return true;
     }
 
@@ -590,7 +590,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                     if (appliedResult.CollapseDeferred is { } deferred && logger.IsEnabled(LogLevel.Information))
                     {
                         var replacedSources = string.Join(", ", deferred.ReplacedSourceIds);
-                        LogPluginInstanceReportMovedDevice(logger, instanceId, device.SourceId, deferred.ReportingDeviceId, replacedSources);
+                        LogCollapseDeferred(logger, instanceId, device.SourceId, deferred.ReportingDeviceId, replacedSources);
                     }
                     if (appliedResult.Rehome is { } rehome)
                     {
@@ -660,7 +660,8 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             var retired = string.Join(", ", collapsed.RetiredDeviceIds);
             var map = string.Join("; ", collapsed.Mapped.SelectMany(device => device.Mappings.Select(mapping =>
                     $"{device.OldDeviceId}:{mapping.OldChannelNumber?.ToString() ?? "whole"}->{mapping.NewChannelNumber}")));
-            LogPluginInstanceCollapseIntoEvent(logger, instanceId, collapsed.NewDeviceId, collapsed.EventId, sources, oldDevices, retired, map);
+            var eventId = collapsed.EventId?.ToString() ?? "(null)";
+            LogCollapseApplied(logger, instanceId, collapsed.NewDeviceId, eventId, sources, oldDevices, retired, map);
         }
         foreach (var message in collapsed.Ignored)
             logger.LogWarning("Plugin instance {InstanceId}: collapse into {DeviceId} could not carry a mapping: {Reason}", instanceId, collapsed.NewDeviceId, message);
@@ -1193,7 +1194,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                     foreach (var item in updates) poisonFailures.Remove(item.Update.DeviceSourceId);
                     if (failedPasses > 0)
                     {
-                        LogPluginInstanceDeviceStateProcessing(logger, instanceId, failedPasses);
+                        LogStateProcessingRecovered(logger, instanceId, failedPasses);
                         failedPasses = 0;
                     }
                 }
@@ -1504,7 +1505,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         foreach (var update in updates)
             ProcessedStateUpdateObserver?.Invoke(update.DeviceSourceId, update.StateJson, update.StateOnly);
 
-        LogPluginInstanceProcessingBatchState(logger, instanceId, updates.Count);
+        LogProcessingStateBatch(logger, instanceId, updates.Count);
 
         using var scope = serviceScopeFactory.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
@@ -1651,7 +1652,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 }
                 if (rawRead == RawStateRead.VendorPayloadDiscarded)
                 {
-                    LogPluginInstanceDeviceSentVendor(logger, instanceId, deviceSourceId);
+                    LogVendorPayloadDiscarded(logger, instanceId, deviceSourceId);
                 }
 
                 if (!TryPrepareStateText(rawForDb, update.CanonicalState, out var typedStateJson, out var refusal))
@@ -1704,7 +1705,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                     deviceViews.Evict(logicalResolution.LogicalDeviceId);
                     InvalidateLogicalSourceOwner(deviceSourceId);
                     await StopMotionRepeaterAsync(deviceSourceId);
-                    LogPluginInstanceSourceNoLonger(logger, instanceId, deviceSourceId, logicalResolution.LogicalDeviceId);
+                    LogSourceLeftLogicalDevice(logger, instanceId, deviceSourceId, logicalResolution.LogicalDeviceId);
                     return;
                 }
 
@@ -1712,7 +1713,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 var stateVersion = affected;
                 if (isStaleReorder)
                 {
-                    LogPluginInstanceDBRejectedOlder(logger, instanceId, deviceSourceId, sourceObservedAtUtc);
+                    LogStaleReorderRejected(logger, instanceId, deviceSourceId, sourceObservedAtUtc);
                 }
 
                 var activeDescriptor = device.ActiveDescriptor;
@@ -3235,16 +3236,16 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     private static partial void LogPluginInstanceContributedDeviceEvent(ILogger logger, Guid instanceId, string eventType, Guid deviceId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin instance {InstanceId}: refused {Member} because its event sink is disposed.")]
-    private static partial void LogPluginInstanceRefusedBecauseEvent(ILogger logger, Guid instanceId, string member);
+    private static partial void LogRefusedAfterDispose(ILogger logger, Guid instanceId, string member);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin instance {InstanceId}: device discovered {SourceId} ({DeviceType}).")]
     private static partial void LogPluginInstanceDeviceDiscovered(ILogger logger, Guid instanceId, string sourceId, string deviceType);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId}: the report for {SourceId} moved it to device {DeviceId}; the collapse of {ReplacedSources} is queued as a separate model change.")]
-    private static partial void LogPluginInstanceReportMovedDevice(ILogger logger, Guid instanceId, string sourceId, Guid deviceId, string replacedSources);
+    private static partial void LogCollapseDeferred(ILogger logger, Guid instanceId, string sourceId, Guid deviceId, string replacedSources);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId}: collapse into {DeviceId} (event {EventId}) replaced sources {Sources} of devices {OldDevices}, retired {Retired}, channel map {Map}.")]
-    private static partial void LogPluginInstanceCollapseIntoEvent(ILogger logger, Guid instanceId, Guid deviceId, Guid? eventId, string sources, string oldDevices, string retired, string map);
+    private static partial void LogCollapseApplied(ILogger logger, Guid instanceId, Guid deviceId, string eventId, string sources, string oldDevices, string retired, string map);
 
     [LoggerMessage(Level = LogLevel.Trace, Message = "Plugin instance {InstanceId}: buffering state change for {SourceId}.")]
     private static partial void LogPluginInstanceBufferingStateChange(ILogger logger, Guid instanceId, string sourceId);
@@ -3259,19 +3260,19 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     private static partial void LogPluginInstanceDeviceRemoved(ILogger logger, Guid instanceId, string sourceId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId}: device state processing recovered after {Passes} failed passes.")]
-    private static partial void LogPluginInstanceDeviceStateProcessing(ILogger logger, Guid instanceId, int passes);
+    private static partial void LogStateProcessingRecovered(ILogger logger, Guid instanceId, int passes);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin instance {InstanceId}: processing batch of {Count} state updates.")]
-    private static partial void LogPluginInstanceProcessingBatchState(ILogger logger, Guid instanceId, int count);
+    private static partial void LogProcessingStateBatch(ILogger logger, Guid instanceId, int count);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin instance {InstanceId}: device {DeviceSourceId} sent a vendor payload that is not a storable JSON document; the canonical state is applied without it.")]
-    private static partial void LogPluginInstanceDeviceSentVendor(ILogger logger, Guid instanceId, string deviceSourceId);
+    private static partial void LogVendorPayloadDiscarded(ILogger logger, Guid instanceId, string deviceSourceId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId}: source {SourceId} no longer belongs to logical device {LogicalDeviceId} (deleted or merged while its batch ran); this state update was skipped.")]
-    private static partial void LogPluginInstanceSourceNoLonger(ILogger logger, Guid instanceId, string sourceId, Guid logicalDeviceId);
+    private static partial void LogSourceLeftLogicalDevice(ILogger logger, Guid instanceId, string sourceId, Guid logicalDeviceId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin instance {InstanceId}: DB rejected older-over-newer current-state write + suppressed state-value publishes for {SourceId} (incoming source time {IncomingAt:o} not newer than stored); telemetry append still proceeds.")]
-    private static partial void LogPluginInstanceDBRejectedOlder(ILogger logger, Guid instanceId, string sourceId, DateTimeOffset? incomingAt);
+    private static partial void LogStaleReorderRejected(ILogger logger, Guid instanceId, string sourceId, DateTimeOffset? incomingAt);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin instance {InstanceId}: availability changed for {SourceId}: {Online}.")]
     private static partial void LogPluginInstanceAvailabilityChanged(ILogger logger, Guid instanceId, string sourceId, bool online);

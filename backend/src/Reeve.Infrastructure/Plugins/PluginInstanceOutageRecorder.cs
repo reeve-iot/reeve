@@ -111,9 +111,9 @@ public sealed partial class PluginInstanceOutageRecorder : BackgroundService, IP
             return;
         }
 
-        LogPluginInstanceStartedWithoutConfirmed(_logger, change.InstanceId, reading);
+        LogStartedWithoutConfirmedSession(_logger, change.InstanceId, reading);
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} started without a confirmed adapter session ({Reading}); its Offline sources stay until the driver reports.")]
-    private static partial void LogPluginInstanceStartedWithoutConfirmed(ILogger logger, Guid instanceId, AdapterSessionReading reading);
+    private static partial void LogStartedWithoutConfirmedSession(ILogger logger, Guid instanceId, AdapterSessionReading reading);
 }

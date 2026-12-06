@@ -140,7 +140,7 @@ internal sealed partial class WasmBootRegistrationActivator(
             if (manifest is null && scan is not null)
             {
                 scan.UnmetPins[pluginTypeId] = pin!;
-                LogWASMBootRegistrationWaitsArtifact(logger, pluginTypeId, pin);
+                LogWasmBootWaitsForArtifact(logger, pluginTypeId, pin);
                 continue;
             }
 
@@ -172,7 +172,7 @@ internal sealed partial class WasmBootRegistrationActivator(
                     await PluginSensitiveConfigMigrationPass.RunFactoryBestEffortAsync(
                         factory, scopeFactory, logger, ct).ConfigureAwait(false);
                 if (onlyMissing)
-                    LogWASMReconcileSelfHealedMissingPlugin(logger, manifest.PluginTypeId, outcome.Kind, manifest.DirectoryPath);
+                    LogWasmSelfHealedType(logger, manifest.PluginTypeId, outcome.Kind, manifest.DirectoryPath);
             }
             else
                 logger.LogWarning(
@@ -181,9 +181,9 @@ internal sealed partial class WasmBootRegistrationActivator(
         }
 
         if (onlyMissing)
-            LogWASMReconcileSelfHealedMissing(logger, registered);
+            LogWasmSelfHealedCount(logger, registered);
         else
-            LogWASMBootRegistrationRegisteredWASM(logger, registered);
+            LogWasmBootRegisteredCount(logger, registered);
         return registered;
     }
 
@@ -213,16 +213,16 @@ internal sealed partial class WasmBootRegistrationActivator(
     public bool Evict(string pluginTypeId) => registrar.EvictType(pluginTypeId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "WASM boot registration: '{PluginTypeId}' waits for the artifact restore; the install record pins {Pinned}, which is not on disk yet.")]
-    private static partial void LogWASMBootRegistrationWaitsArtifact(ILogger logger, string pluginTypeId, string? pinned);
+    private static partial void LogWasmBootWaitsForArtifact(ILogger logger, string pluginTypeId, string? pinned);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "WASM reconcile: self-healed missing plugin type '{PluginTypeId}' (kind {Kind}) from '{Directory}'.")]
-    private static partial void LogWASMReconcileSelfHealedMissingPlugin(ILogger logger, string pluginTypeId, WasmPluginKind kind, string directory);
+    private static partial void LogWasmSelfHealedType(ILogger logger, string pluginTypeId, WasmPluginKind kind, string directory);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "WASM reconcile: self-healed {Count} missing WASM plugin type(s).")]
-    private static partial void LogWASMReconcileSelfHealedMissing(ILogger logger, int count);
+    private static partial void LogWasmSelfHealedCount(ILogger logger, int count);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "WASM boot registration: registered {Count} WASM plugin type(s).")]
-    private static partial void LogWASMBootRegistrationRegisteredWASM(ILogger logger, int count);
+    private static partial void LogWasmBootRegisteredCount(ILogger logger, int count);
 }
 
 internal sealed class WasmBootScan

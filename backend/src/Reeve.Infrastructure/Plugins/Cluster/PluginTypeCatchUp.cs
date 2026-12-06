@@ -51,7 +51,7 @@ internal sealed partial class PluginTypeCatchUp(
     {
         if (safeMode.IsActive)
         {
-            LogPluginTypeCatchUpSafe(logger, generation.Head);
+            LogPluginTypeCatchUpSafeMode(logger, generation.Head);
             return;
         }
 
@@ -87,7 +87,7 @@ internal sealed partial class PluginTypeCatchUp(
                 continue;
             if (!NeedsApply(entry))
             {
-                LogPluginTypeCatchUpNeeds(logger, entry.TypeId, entry.InstalledVersion);
+                LogPluginTypeCatchUpNothingToApply(logger, entry.TypeId, entry.InstalledVersion);
                 continue;
             }
 
@@ -95,7 +95,7 @@ internal sealed partial class PluginTypeCatchUp(
             {
                 if (await updateProbe.HasOpenUpdateAsync(entry.TypeId, superseded).ConfigureAwait(false))
                 {
-                    LogPluginTypeCatchUpHas(logger, entry.TypeId);
+                    LogPluginTypeCatchUpOpenUpdate(logger, entry.TypeId);
                     retry = true;
                     continue;
                 }
@@ -153,7 +153,7 @@ internal sealed partial class PluginTypeCatchUp(
 
         if (!KeyUnchanged(key, entry) || IsRegisteredAt(entry))
         {
-            LogPluginTypeCatchUpChanged(logger, entry.TypeId, entry.InstalledVersion);
+            LogPluginTypeCatchUpChangedWhileWaiting(logger, entry.TypeId, entry.InstalledVersion);
             return false;
         }
 
@@ -246,19 +246,19 @@ internal sealed partial class PluginTypeCatchUp(
         && ReferenceEquals(current.Get<PluginTypeState>(AggregateType).Types.GetValueOrDefault(key), mine);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin type catch-up: safe mode is active, so generation head {Head} is not applied.")]
-    private static partial void LogPluginTypeCatchUpSafe(ILogger logger, long head);
+    private static partial void LogPluginTypeCatchUpSafeMode(ILogger logger, long head);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin type catch-up: walking the generation at head {Head}: {Installed} installed, {Uninstalled} uninstalled type(s).")]
     private static partial void LogPluginTypeCatchUpWalking(ILogger logger, long head, int installed, int uninstalled);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin type catch-up: '{PluginTypeId}' {Version} needs nothing here: it is registered at that version or owned by the platform.")]
-    private static partial void LogPluginTypeCatchUpNeeds(ILogger logger, string pluginTypeId, string? version);
+    private static partial void LogPluginTypeCatchUpNothingToApply(ILogger logger, string pluginTypeId, string? version);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin type catch-up: '{PluginTypeId}' has an open update; the walk looks again after the wait.")]
-    private static partial void LogPluginTypeCatchUpHas(ILogger logger, string pluginTypeId);
+    private static partial void LogPluginTypeCatchUpOpenUpdate(ILogger logger, string pluginTypeId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin type catch-up: '{PluginTypeId}' {Version} changed or registered while it waited for the activation gate; nothing to apply.")]
-    private static partial void LogPluginTypeCatchUpChanged(ILogger logger, string pluginTypeId, string? version);
+    private static partial void LogPluginTypeCatchUpChangedWhileWaiting(ILogger logger, string pluginTypeId, string? version);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin type catch-up: applying '{PluginTypeId}' {Version} (attempt {Attempt}).")]
     private static partial void LogPluginTypeCatchUpApplying(ILogger logger, string pluginTypeId, string? version, int attempt);

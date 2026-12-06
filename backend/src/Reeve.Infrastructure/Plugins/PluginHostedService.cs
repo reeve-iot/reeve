@@ -84,7 +84,7 @@ internal sealed partial class PluginHostedService(
         {
             var restored = await artifactBootReconciler.ReconcileAsync(stopping).ConfigureAwait(false);
             if (restored > 0)
-                LogPluginSelfHealRestoredInstalled(logger, restored);
+                LogSelfHealRestoredArtifacts(logger, restored);
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)
         {
@@ -209,7 +209,7 @@ internal sealed partial class PluginHostedService(
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin self-heal: restored {Count} installed custom-plugin artifact(s) to local storage on boot.")]
-    private static partial void LogPluginSelfHealRestoredInstalled(ILogger logger, int count);
+    private static partial void LogSelfHealRestoredArtifacts(ILogger logger, int count);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Starting {Count} enabled plugin instances.")]
     private static partial void LogStartingEnabledPluginInstances(ILogger logger, int count);

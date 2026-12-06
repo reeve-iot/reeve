@@ -71,7 +71,7 @@ internal sealed partial class PluginVersionPruner(
                 .ForTypeAsync(pluginTypeId, cancellationToken).ConfigureAwait(false);
             if (open is not null && !string.Equals(open.ToVersion.Trim(), target.Trim(), StringComparison.Ordinal))
             {
-                LogPluginRetentionHasUpdateFlight(logger, pluginTypeId, open.ToVersion, target);
+                LogRetentionDeferredForOpenUpdate(logger, pluginTypeId, open.ToVersion, target);
                 return;
             }
         }
@@ -174,7 +174,7 @@ internal sealed partial class PluginVersionPruner(
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin retention: '{PluginTypeId}' has an update to {Open} in flight; superseded versions of {Target} stay.")]
-    private static partial void LogPluginRetentionHasUpdateFlight(ILogger logger, string pluginTypeId, string open, string target);
+    private static partial void LogRetentionDeferredForOpenUpdate(ILogger logger, string pluginTypeId, string open, string target);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin retention: deleted superseded version directory '{Directory}' of '{PluginTypeId}' (kept {Target} and {Replaced}).")]
     private static partial void LogPluginRetentionDeletedSupersededDirectory(ILogger logger, string directory, string pluginTypeId, string target, string replaced);

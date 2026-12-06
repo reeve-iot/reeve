@@ -378,7 +378,7 @@ internal sealed partial class RedisTelemetryLastValueStore(
                 return true;
             }
 
-            LogTelemetryLastValueChangedWhile(logger, advance.Series);
+            LogTelemetryAdvanceRetried(logger, advance.Series);
         }
 
         return false;
@@ -477,5 +477,5 @@ internal sealed partial class RedisTelemetryLastValueStore(
     }
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Telemetry last value for {Series} changed while advancing; retrying.")]
-    private static partial void LogTelemetryLastValueChangedWhile(ILogger logger, TelemetrySeriesKey series);
+    private static partial void LogTelemetryAdvanceRetried(ILogger logger, TelemetrySeriesKey series);
 }

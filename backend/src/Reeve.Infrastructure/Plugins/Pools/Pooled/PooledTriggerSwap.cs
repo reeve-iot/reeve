@@ -46,7 +46,7 @@ internal sealed partial class PooledTriggerSwap
         var removed = 0;
         if (!commit(() => (registered, removed) = Write()))
         {
-            LogNativeHotInstallTriggerType(logger, PluginTypeId, Version);
+            LogTriggerSwapSuperseded(logger, PluginTypeId, Version);
             return false;
         }
 
@@ -92,5 +92,5 @@ internal sealed partial class PooledTriggerSwap
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Native hot-install: the trigger type swap of '{PluginTypeId}' {Version} was superseded by a newer install; its trigger types stay as they are.")]
-    private static partial void LogNativeHotInstallTriggerType(ILogger logger, string pluginTypeId, string? version);
+    private static partial void LogTriggerSwapSuperseded(ILogger logger, string pluginTypeId, string? version);
 }

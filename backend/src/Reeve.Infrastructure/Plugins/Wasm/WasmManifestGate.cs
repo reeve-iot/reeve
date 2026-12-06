@@ -97,7 +97,7 @@ internal static partial class WasmManifestGate
                     repeatsOnBoot: SignatureDeclineRepeatsOnBoot(reason));
             }
 
-            LogWASMModuleSignatureVerified(logger, wasmPath);
+            LogWasmModuleSignatureVerified(logger, wasmPath);
         }
 
         IWasmModule module;
@@ -232,7 +232,7 @@ internal static partial class WasmManifestGate
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "WASM module '{Module}' signature verified.")]
-    private static partial void LogWASMModuleSignatureVerified(ILogger logger, string module);
+    private static partial void LogWasmModuleSignatureVerified(ILogger logger, string module);
 }
 
 internal sealed record WasmGateResult(

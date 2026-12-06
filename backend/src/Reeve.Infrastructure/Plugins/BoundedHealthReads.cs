@@ -87,7 +87,7 @@ internal sealed partial class BoundedHealthReads(
             if (logger.IsEnabled(LogLevel.Debug))
             {
                 var exceptionType = thrown.GetType().Name;
-                LogHealthGetterPluginInstanceThrew(logger, instanceId, exceptionType);
+                LogHealthGetterThrew(logger, instanceId, exceptionType);
             }
             return new PluginHealthReport(PluginHealthStatus.Unhealthy, $"The plugin's health getter threw {thrown.GetType().Name}.", time.GetUtcNow());
         }
@@ -99,5 +99,5 @@ internal sealed partial class BoundedHealthReads(
     }
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "The health getter of plugin instance {InstanceId} threw {ExceptionType}.")]
-    private static partial void LogHealthGetterPluginInstanceThrew(ILogger logger, Guid instanceId, string exceptionType);
+    private static partial void LogHealthGetterThrew(ILogger logger, Guid instanceId, string exceptionType);
 }

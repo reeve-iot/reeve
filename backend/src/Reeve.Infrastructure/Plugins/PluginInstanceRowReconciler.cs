@@ -162,9 +162,9 @@ internal sealed partial class PluginInstanceRowReconciler(
             var answer = await completion.ConfigureAwait(false);
             var result = answer.Result;
             if (result is CallResult.Stopped)
-                LogStoppedPluginInstanceRowDisabled(logger, instanceId);
+                LogStoppedForDisabledRow(logger, instanceId);
             else if (result is CallResult.Cancelled or CallResult.Refused { Kind: RefusalKind.Stopping })
-                LogStopPluginInstanceDisabledOr(logger, instanceId);
+                LogStopForDisabledRowCancelled(logger, instanceId);
             else if (result is CallResult.Failed or CallResult.FailedToStop)
                 logger.LogWarning(answer.Failure?.SourceException,
                     "Stopping plugin instance {InstanceId} for a disabled or gone row failed ({Result}).", instanceId, result);
@@ -188,7 +188,7 @@ internal sealed partial class PluginInstanceRowReconciler(
                     break;
                 case CallResult.Cancelled:
                 case CallResult.Refused { Kind: RefusalKind.Stopping }:
-                    LogRestartPluginInstanceConfigChange(logger, instanceId);
+                    LogConfigRestartCancelled(logger, instanceId);
                     break;
                 default:
                     WarnAboutFailedRestart(instanceId, answer.Result);
@@ -205,14 +205,14 @@ internal sealed partial class PluginInstanceRowReconciler(
             instanceId, result);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Stopped plugin instance {InstanceId}: its row is disabled or gone.")]
-    private static partial void LogStoppedPluginInstanceRowDisabled(ILogger logger, Guid instanceId);
+    private static partial void LogStoppedForDisabledRow(ILogger logger, Guid instanceId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Stop of plugin instance {InstanceId} for a disabled or gone row was cancelled.")]
-    private static partial void LogStopPluginInstanceDisabledOr(ILogger logger, Guid instanceId);
+    private static partial void LogStopForDisabledRowCancelled(ILogger logger, Guid instanceId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Restarted plugin instance {InstanceId} on config revision {Revision}.")]
     private static partial void LogRestartedPluginInstanceConfigRevision(ILogger logger, Guid instanceId, long revision);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Restart of plugin instance {InstanceId} for a config change was cancelled.")]
-    private static partial void LogRestartPluginInstanceConfigChange(ILogger logger, Guid instanceId);
+    private static partial void LogConfigRestartCancelled(ILogger logger, Guid instanceId);
 }

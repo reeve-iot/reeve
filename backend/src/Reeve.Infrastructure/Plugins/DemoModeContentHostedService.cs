@@ -96,7 +96,7 @@ public sealed partial class DemoModeContentHostedService(
             return true;
         }
 
-        LogDemoModeContentSeedingNot(logger, result.Outcome);
+        LogDemoModeContentNotReady(logger, result.Outcome);
         return false;
     }
 
@@ -104,5 +104,5 @@ public sealed partial class DemoModeContentHostedService(
     private static partial void LogDemoModeContentSeededDevices(ILogger logger, int deviceCount);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Demo-mode content seeding not ready yet ({Outcome}); will retry.")]
-    private static partial void LogDemoModeContentSeedingNot(ILogger logger, DemoSeedOutcome outcome);
+    private static partial void LogDemoModeContentNotReady(ILogger logger, DemoSeedOutcome outcome);
 }

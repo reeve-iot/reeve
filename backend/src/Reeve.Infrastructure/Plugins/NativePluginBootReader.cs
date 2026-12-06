@@ -70,7 +70,7 @@ internal static partial class NativePluginBootReader
                     entry.PluginTypeId, entry.AssemblyPath, entry.Version, entry.RequestedFallback, entry.Declared));
             }
 
-            LogRegisteredPluginTypeManifest(logger, entry.PluginTypeId, entry.Version ?? "(no version)");
+            LogRegisteredPluginTypeFromManifest(logger, entry.PluginTypeId, entry.Version ?? "(no version)");
         }
 
         foreach (var refusal in refusals)
@@ -104,5 +104,5 @@ internal static partial class NativePluginBootReader
         $"The plugin type '{pluginTypeId}' is reserved and is not registered. Rename the plugin type and reinstall it.";
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Registered plugin type {PluginTypeId} {Version} from its manifest")]
-    private static partial void LogRegisteredPluginTypeManifest(ILogger logger, string pluginTypeId, string version);
+    private static partial void LogRegisteredPluginTypeFromManifest(ILogger logger, string pluginTypeId, string version);
 }

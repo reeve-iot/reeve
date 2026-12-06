@@ -101,7 +101,7 @@ public sealed partial class DemoContentSeedCommandHandler(
         await using var scope = scopeFactory.CreateAsyncScope();
         var seeder = scope.ServiceProvider.GetRequiredService<IDemoContentSeeder>();
 
-        LogDemoContentRunStartedHome(logger, command.IdempotencyKey, target.HomeId);
+        LogDemoContentRunStarted(logger, command.IdempotencyKey, target.HomeId);
         var result = await seeder.SeedAsync(target, cancellationToken).ConfigureAwait(false);
         if (logger.IsEnabled(LogLevel.Information))
         {
@@ -127,7 +127,7 @@ public sealed partial class DemoContentSeedCommandHandler(
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Demo-content run {RunId} started for home {HomeId}.")]
-    private static partial void LogDemoContentRunStartedHome(ILogger logger, string runId, Guid homeId);
+    private static partial void LogDemoContentRunStarted(ILogger logger, string runId, Guid homeId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Demo-content run {RunId} ended {Outcome}: {Detail}")]
     private static partial void LogDemoContentRunEnded(ILogger logger, string runId, DemoSeedOutcome outcome, string detail);

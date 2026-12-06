@@ -53,12 +53,12 @@ internal sealed partial class PluginEgressGate(
         {
             var loggedHost = host.ToLowerInvariant();
             var durationMs = (long)duration.TotalMilliseconds;
-            LogPluginConnectionClosedAfterMs(logger, loggedHost, port, durationMs, bytesSent, bytesReceived);
+            LogConnectionClosed(logger, loggedHost, port, durationMs, bytesSent, bytesReceived);
         }
     }
 
     private void Record(BlockedEgressSignal signal) => blockedEgress?.Record(signal);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin connection {Host}:{Port} closed after {DurationMs}ms, {BytesSent} bytes sent, {BytesReceived} bytes received")]
-    private static partial void LogPluginConnectionClosedAfterMs(ILogger logger, string host, int port, long durationMs, long bytesSent, long bytesReceived);
+    private static partial void LogConnectionClosed(ILogger logger, string host, int port, long durationMs, long bytesSent, long bytesReceived);
 }

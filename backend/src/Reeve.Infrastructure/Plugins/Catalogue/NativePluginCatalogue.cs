@@ -284,7 +284,7 @@ internal sealed partial class NativePluginCatalogue(
                     if (logger.IsEnabled(LogLevel.Information))
                     {
                         var loggedWinner = InstalledPluginFiles.DirectoryVersionOf(winner);
-                        LogResolvedINSTALLEDVersionOtherVersion(logger, pluginTypeId, loggedWinner, winner.DirectoryPath, onDisk);
+                        LogResolvedToInstalledVersion(logger, pluginTypeId, loggedWinner, winner.DirectoryPath, onDisk);
                     }
                 }
                 else
@@ -466,7 +466,7 @@ internal sealed partial class NativePluginCatalogue(
             manifest.PluginTypeId, manifest.Version, manifest.DirectoryPath, code, problem));
 
     [LoggerMessage(Level = LogLevel.Information, Message = "'{PluginTypeId}' resolved to the INSTALLED version {Winner} ('{WinnerDir}'); other version dirs present and ignored: [{OnDisk}].")]
-    private static partial void LogResolvedINSTALLEDVersionOtherVersion(ILogger logger, string pluginTypeId, string winner, string winnerDir, string onDisk);
+    private static partial void LogResolvedToInstalledVersion(ILogger logger, string pluginTypeId, string winner, string winnerDir, string onDisk);
 }
 
 internal readonly record struct FileStamp(long Length, long LastWriteTicks);

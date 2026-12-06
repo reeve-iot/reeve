@@ -84,7 +84,7 @@ public sealed partial class NativeBlockSwap
         OwnedBlocksReplaced? replaced = null;
         if (!commit(() => replaced = _registry.ReplaceOwnedBlocks(PluginTypeId, _blocks)))
         {
-            LogNativeHotInstallBlockSwap(_logger, PluginTypeId, Version);
+            LogBlockSwapSuperseded(_logger, PluginTypeId, Version);
             return null;
         }
 
@@ -96,10 +96,7 @@ public sealed partial class NativeBlockSwap
     {
         if (!commit(() => _registry.ReplaceOwnedBlocks(PluginTypeId, [])))
         {
-            if (_logger.IsEnabled(LogLevel.Information))
-            {
-                LogNativeHotInstallRefusalBlocks(_logger, PluginTypeId, Version);
-            }
+            LogBlockRefusalSuperseded(_logger, PluginTypeId, Version);
             return false;
         }
 
@@ -123,8 +120,8 @@ public sealed partial class NativeBlockSwap
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Native hot-install: the block swap of '{PluginTypeId}' {Version} was superseded by a newer install; its blocks stay as they are.")]
-    private static partial void LogNativeHotInstallBlockSwap(ILogger logger, string pluginTypeId, string? version);
+    private static partial void LogBlockSwapSuperseded(ILogger logger, string pluginTypeId, string? version);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Native hot-install: the refusal of the blocks of '{PluginTypeId}' {Version} was superseded by a newer install; its blocks stay as they are.")]
-    private static partial void LogNativeHotInstallRefusalBlocks(ILogger logger, string pluginTypeId, string? version);
+    private static partial void LogBlockRefusalSuperseded(ILogger logger, string pluginTypeId, string? version);
 }

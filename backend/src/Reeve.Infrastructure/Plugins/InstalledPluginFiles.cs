@@ -47,7 +47,7 @@ public sealed partial class InstalledPluginFiles(
             }
             catch (Exception ex)
             {
-                LogFailedWriteAuditEntry(logger, ex, action, pluginTypeId);
+                LogInstallAuditWriteFailed(logger, ex, action, pluginTypeId);
             }
         });
 
@@ -425,7 +425,7 @@ public sealed partial class InstalledPluginFiles(
                 }
                 catch (Exception ex)
                 {
-                    LogFailedWritePluginSignatureRejected(logger, ex, dllName);
+                    LogSignatureRejectedAuditWriteFailed(logger, ex, dllName);
                 }
             });
 
@@ -434,7 +434,7 @@ public sealed partial class InstalledPluginFiles(
 
         if (result.Status == SignatureStatus.Verified)
         {
-            LogDLLSignatureVerified(logger, assemblyPath);
+            LogDllSignatureVerified(logger, assemblyPath);
         }
 
         if (statusChanged)
@@ -463,7 +463,7 @@ public sealed partial class InstalledPluginFiles(
                 }
                 catch (Exception ex)
                 {
-                    LogFailedWriteAuditEntryBest(logger, ex, action, dllName);
+                    LogSignatureAuditWriteFailed(logger, ex, action, dllName);
                 }
             });
         }
@@ -472,17 +472,17 @@ public sealed partial class InstalledPluginFiles(
     }
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Failed to write the {Action} audit entry for {PluginTypeId}.")]
-    private static partial void LogFailedWriteAuditEntry(ILogger logger, Exception exception, string action, string pluginTypeId);
+    private static partial void LogInstallAuditWriteFailed(ILogger logger, Exception exception, string action, string pluginTypeId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Failed to persist updated signature status for installation {InstallationId} (best-effort, non-fatal).")]
     private static partial void LogFailedPersistUpdatedSignatureStatus(ILogger logger, Exception exception, Guid installationId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Failed to write plugin.signature.rejected audit entry for {DllName} (best-effort, non-fatal).")]
-    private static partial void LogFailedWritePluginSignatureRejected(ILogger logger, Exception exception, string dllName);
+    private static partial void LogSignatureRejectedAuditWriteFailed(ILogger logger, Exception exception, string dllName);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "DLL '{Assembly}' signature verified.")]
-    private static partial void LogDLLSignatureVerified(ILogger logger, string assembly);
+    private static partial void LogDllSignatureVerified(ILogger logger, string assembly);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Failed to write {Action} audit entry for {DllName} (best-effort, non-fatal).")]
-    private static partial void LogFailedWriteAuditEntryBest(ILogger logger, Exception exception, string action, string dllName);
+    private static partial void LogSignatureAuditWriteFailed(ILogger logger, Exception exception, string action, string dllName);
 }

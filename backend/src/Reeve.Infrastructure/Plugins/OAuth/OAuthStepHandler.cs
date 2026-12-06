@@ -141,7 +141,7 @@ public sealed partial class OAuthStepHandler(
             var flowId = LogValue.Safe(binding.FlowId);
             var pluginTypeId = LogValue.Safe(binding.PluginTypeId);
             var scopes = string.Join(',', definition.Scopes);
-            LogOAuthFlowPluginTypeBuilt(logger, flowId, pluginTypeId, definition.Pkce, scopes);
+            LogAuthorisationUrlBuilt(logger, flowId, pluginTypeId, definition.Pkce, scopes);
         }
 
         return url;
@@ -247,7 +247,7 @@ public sealed partial class OAuthStepHandler(
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "OAuth flow {FlowId} for plugin type {PluginTypeId}: built authorisation URL (PKCE={Pkce}, scopes={Scopes}).")]
-    private static partial void LogOAuthFlowPluginTypeBuilt(ILogger logger, string flowId, string pluginTypeId, bool pkce, string scopes);
+    private static partial void LogAuthorisationUrlBuilt(ILogger logger, string flowId, string pluginTypeId, bool pkce, string scopes);
 }
 
 public sealed class OAuthStateBindingInput

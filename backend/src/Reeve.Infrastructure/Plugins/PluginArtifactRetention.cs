@@ -39,7 +39,7 @@ internal sealed partial class PluginArtifactRetention(
         }
         catch (ObjectDisposedException)
         {
-            LogPluginRetentionHostStoppingStored(logger, pluginTypeId);
+            LogRetentionStoppedByShutdown(logger, pluginTypeId);
         }
         catch (Exception ex) when (!(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
@@ -242,7 +242,7 @@ internal sealed partial class PluginArtifactRetention(
     }
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin retention: the host is stopping; stored artifacts of '{PluginTypeId}' stay.")]
-    private static partial void LogPluginRetentionHostStoppingStored(ILogger logger, string pluginTypeId);
+    private static partial void LogRetentionStoppedByShutdown(ILogger logger, string pluginTypeId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin retention: the locks of '{PluginTypeId}' were lost; the remaining objects wait for the next pass.")]
     private static partial void LogPluginRetentionLocksWereLost(ILogger logger, string pluginTypeId);

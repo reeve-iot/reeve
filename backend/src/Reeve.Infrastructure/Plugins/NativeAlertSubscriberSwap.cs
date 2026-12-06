@@ -69,7 +69,7 @@ public sealed partial class NativeAlertSubscriberSwap
         switch (replacement.Result)
         {
             case AlertSubscriberReplacementResult.Superseded:
-                LogNativeHotInstallAlertSubscriber(_logger, PluginTypeId, Version);
+                LogAlertSubscriberSwapSuperseded(_logger, PluginTypeId, Version);
                 return null;
             case AlertSubscriberReplacementResult.Failed:
                 return Record(AlertSubscriberSwapOutcome.AfterRestart(Version, replacement.Reason ?? "they could not be built"));
@@ -100,5 +100,5 @@ public sealed partial class NativeAlertSubscriberSwap
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Native hot-install: the alert subscriber swap of '{PluginTypeId}' {Version} was superseded by a newer install; its subscribers stay as they are.")]
-    private static partial void LogNativeHotInstallAlertSubscriber(ILogger logger, string pluginTypeId, string? version);
+    private static partial void LogAlertSubscriberSwapSuperseded(ILogger logger, string pluginTypeId, string? version);
 }

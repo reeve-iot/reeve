@@ -156,13 +156,13 @@ public sealed partial class PluginHealthView(
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
-            LogAdapterSessionPluginInstanceCould(logger, exception, rows[0].GroupInstanceId);
+            LogAdapterSessionUnreadable(logger, exception, rows[0].GroupInstanceId);
             return new AdapterSessionRead(AdapterSessionReading.Unknown, []);
         }
     }
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "The adapter session of plugin instance {InstanceId} could not be read.")]
-    private static partial void LogAdapterSessionPluginInstanceCould(ILogger logger, Exception exception, Guid instanceId);
+    private static partial void LogAdapterSessionUnreadable(ILogger logger, Exception exception, Guid instanceId);
 }
 
 public sealed record WorkloadHealthFact(string WorkloadId, WorkloadInstanceState State, string? StateMessage);

@@ -212,7 +212,7 @@ public sealed partial class ConfigFlowOrchestrator(
         {
             var loggedFlowId = LogValue.Safe(flowId);
             var loggedPluginTypeId = LogValue.Safe(pluginTypeId);
-            LogConfigFlowStartedPluginUser(logger, loggedFlowId, loggedPluginTypeId, userId);
+            LogConfigFlowStarted(logger, loggedFlowId, loggedPluginTypeId, userId);
         }
 
         return (flowId, resolvedStartStep);
@@ -280,7 +280,7 @@ public sealed partial class ConfigFlowOrchestrator(
                 {
                     var loggedStepId = LogValue.Safe(stepId);
                     var loggedFlowId = LogValue.Safe(flowId);
-                    LogOAuth2StepFlowNotYet(logger, loggedStepId, loggedFlowId);
+                    LogOAuthStepNotYetCompleted(logger, loggedStepId, loggedFlowId);
                 }
                 return new ConfigFlowSubmitResult.Poll(stepId, 2000);
             }
@@ -546,7 +546,7 @@ public sealed partial class ConfigFlowOrchestrator(
         {
             var flowKind = state.IsActionFlow ? "Action flow" : "Config flow";
             var loggedFlowId = LogValue.Safe(flowId);
-            LogAbortedUser(logger, flowKind, loggedFlowId, userId);
+            LogFlowAborted(logger, flowKind, loggedFlowId, userId);
         }
         if (claim == EndClaim.Won)
         {
@@ -629,7 +629,7 @@ public sealed partial class ConfigFlowOrchestrator(
 
         await auditWriter.WriteAsync(new AuditEntry(userId, "pluginoptionsflow.started", "PluginInstance", instanceId,
             new { flowId, pluginTypeId = current.PluginTypeId }), ct);
-        LogOptionsFlowStartedInstancePlugin(logger, flowId, instanceId, current.PluginTypeId, userId);
+        LogOptionsFlowStarted(logger, flowId, instanceId, current.PluginTypeId, userId);
 
         return (flowId, resolvedStartStep);
     }
@@ -708,7 +708,7 @@ public sealed partial class ConfigFlowOrchestrator(
             var loggedFlowId = LogValue.Safe(flowId);
             var loggedActionId = LogValue.Safe(actionId);
             var loggedPluginTypeId = LogValue.Safe(pluginTypeId);
-            LogActionFlowStartedInstancePlugin(logger, loggedFlowId, loggedActionId, instanceId, loggedPluginTypeId, userId);
+            LogActionFlowStarted(logger, loggedFlowId, loggedActionId, instanceId, loggedPluginTypeId, userId);
         }
 
         return (flowId, startStep);
@@ -824,7 +824,7 @@ public sealed partial class ConfigFlowOrchestrator(
                 {
                     var loggedFlowId = LogValue.Safe(flowId);
                     var loggedStepId = LogValue.Safe(stepId);
-                    LogAbandonedConfigFlowPluginTask(logger, loggedFlowId, loggedStepId);
+                    LogAbandonedTaskObservedCancellation(logger, loggedFlowId, loggedStepId);
                 }
             }
             else
@@ -1177,7 +1177,7 @@ public sealed partial class ConfigFlowOrchestrator(
                         await ReleaseFlowAsync(state, userId, ct);
                         await auditWriter.WriteAsync(ConfigFlowAudit.End(userId, "finished", state,
                             new { flowId = state.FlowId, pluginTypeId = state.PluginTypeId, actionId = state.ActionId }), ct);
-                        LogActionFlowFinishedPlaceInstance(logger, state.FlowId, state.ActionId, actionInstanceId);
+                        LogActionFlowFinishedInPlace(logger, state.FlowId, state.ActionId, actionInstanceId);
 
                         return new ConfigFlowSubmitResult.Done(actionInstanceId, finish.FinalConfig);
                     }
@@ -1293,7 +1293,7 @@ public sealed partial class ConfigFlowOrchestrator(
                 await ReleaseFlowAsync(state, userId, ct);
                 await auditWriter.WriteAsync(new AuditEntry(userId, "plugin.configflow.finished", "ConfigFlow", null,
                     new { flowId = state.FlowId, pluginTypeId = state.PluginTypeId, instanceId, optionsFlow = state.IsOptionsFlow }), ct);
-                LogConfigFlowFinishedInstance(logger, state.FlowId, state.IsOptionsFlow ? "updated" : "created", instanceId);
+                LogConfigFlowFinished(logger, state.FlowId, state.IsOptionsFlow ? "updated" : "created", instanceId);
                 return new ConfigFlowSubmitResult.Done(instanceId);
             }
 
@@ -1480,29 +1480,29 @@ public sealed partial class ConfigFlowOrchestrator(
         answerProtector.EncryptAnswers(answers, sensitiveFieldNames);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Config flow {FlowId} started for plugin {PluginTypeId} by user {UserId}.")]
-    private static partial void LogConfigFlowStartedPluginUser(ILogger logger, string flowId, string pluginTypeId, Guid userId);
+    private static partial void LogConfigFlowStarted(ILogger logger, string flowId, string pluginTypeId, Guid userId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "OAuth2 step {StepId} for flow {FlowId} not yet completed by user; returning Poll.")]
-    private static partial void LogOAuth2StepFlowNotYet(ILogger logger, string stepId, string flowId);
+    private static partial void LogOAuthStepNotYetCompleted(ILogger logger, string stepId, string flowId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Config flow {FlowId} adopted by {ReplicaId} from {PreviousOwner}.")]
     private static partial void LogConfigFlowAdopted(ILogger logger, string flowId, string replicaId, string previousOwner);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "{FlowKind} {FlowId} aborted by user {UserId}.")]
-    private static partial void LogAbortedUser(ILogger logger, string flowKind, string flowId, Guid userId);
+    private static partial void LogFlowAborted(ILogger logger, string flowKind, string flowId, Guid userId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Options flow {FlowId} started for instance {InstanceId} (plugin {PluginTypeId}) by user {UserId}.")]
-    private static partial void LogOptionsFlowStartedInstancePlugin(ILogger logger, string flowId, Guid instanceId, string pluginTypeId, Guid userId);
+    private static partial void LogOptionsFlowStarted(ILogger logger, string flowId, Guid instanceId, string pluginTypeId, Guid userId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Action flow {FlowId} ({ActionId}) started for instance {InstanceId} (plugin {PluginTypeId}) by user {UserId}.")]
-    private static partial void LogActionFlowStartedInstancePlugin(ILogger logger, string flowId, string actionId, Guid instanceId, string pluginTypeId, Guid userId);
+    private static partial void LogActionFlowStarted(ILogger logger, string flowId, string actionId, Guid instanceId, string pluginTypeId, Guid userId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Abandoned config-flow plugin task for flow {FlowId} step {StepId} eventually observed cancellation.")]
-    private static partial void LogAbandonedConfigFlowPluginTask(ILogger logger, string flowId, string stepId);
+    private static partial void LogAbandonedTaskObservedCancellation(ILogger logger, string flowId, string stepId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Action flow {FlowId} ({ActionId}) finished in place for instance {InstanceId}.")]
-    private static partial void LogActionFlowFinishedPlaceInstance(ILogger logger, string flowId, string? actionId, Guid instanceId);
+    private static partial void LogActionFlowFinishedInPlace(ILogger logger, string flowId, string? actionId, Guid instanceId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Config flow {FlowId} finished, {Action} instance {InstanceId}.")]
-    private static partial void LogConfigFlowFinishedInstance(ILogger logger, string flowId, string action, Guid instanceId);
+    private static partial void LogConfigFlowFinished(ILogger logger, string flowId, string action, Guid instanceId);
 }

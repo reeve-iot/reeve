@@ -149,7 +149,7 @@ public sealed partial class PluginGrantRestoreJob(
         if (grant is null) return settled;
 
         if (settled.Settlement == StagedUpdateGrantSettlement.Kept)
-            LogPluginGrantUpdateEndedBut(logger, grant.PluginTypeId, settled.ToVersion, settled.Outcome);
+            LogGrantKeptAfterUpdate(logger, grant.PluginTypeId, settled.ToVersion, settled.Outcome);
 
         if (settled.Settlement == StagedUpdateGrantSettlement.Restored)
         {
@@ -172,7 +172,7 @@ public sealed partial class PluginGrantRestoreJob(
         IServiceProvider services, Reeve.Domain.Entities.PluginGrant grant, StagedUpdateGrantSettled settled,
         CancellationToken cancellationToken)
     {
-        LogPluginGrantUpdateEndedGrant(logger, grant.PluginTypeId, settled.ToVersion, settled.Outcome);
+        LogGrantRestoredAfterUpdate(logger, grant.PluginTypeId, settled.ToVersion, settled.Outcome);
         await services.GetRequiredService<IAuditWriter>().WriteAsync(
             StagedUpdateGrant.RestoredAudit(grant, null, settled.ToVersion, settled.Outcome ?? StagedUpdateGrant.NotObservedOutcome),
             cancellationToken).ConfigureAwait(false);
@@ -196,8 +196,8 @@ public sealed partial class PluginGrantRestoreJob(
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin grant of {PluginTypeId}: the update to {Version} ended {Outcome}, but the grant was changed after the update was staged; it is kept.")]
-    private static partial void LogPluginGrantUpdateEndedBut(ILogger logger, string pluginTypeId, string? version, string? outcome);
+    private static partial void LogGrantKeptAfterUpdate(ILogger logger, string pluginTypeId, string? version, string? outcome);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin grant of {PluginTypeId}: the update to {Version} ended {Outcome}; the grant in force before it is back.")]
-    private static partial void LogPluginGrantUpdateEndedGrant(ILogger logger, string pluginTypeId, string? version, string? outcome);
+    private static partial void LogGrantRestoredAfterUpdate(ILogger logger, string pluginTypeId, string? version, string? outcome);
 }

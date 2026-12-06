@@ -24,11 +24,11 @@ internal static partial class ActivationStart
 
         if (!await targetStillInstalled(cancellationToken).ConfigureAwait(false))
         {
-            LogPluginActivationPluginInstanceRuns(logger, instanceId, pluginTypeId, answeredAt, target);
+            LogActivationTargetNoLongerInstalled(logger, instanceId, pluginTypeId, answeredAt, target);
             return new ActivationStartAnswer(new ActivationCall(CallKind.Start, subject, started), false);
         }
 
-        LogPluginActivationStartPluginInstance(logger, instanceId, pluginTypeId, answeredAt, target);
+        LogActivationReloadOntoTarget(logger, instanceId, pluginTypeId, answeredAt, target);
         var reloaded = await instances.ReloadPluginInstanceWithResultAsync(instanceId, cancellationToken).ConfigureAwait(false);
         return new ActivationStartAnswer(new ActivationCall(CallKind.Start, subject, reloaded), true);
     }
@@ -42,8 +42,8 @@ internal static partial class ActivationStart
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin activation: plugin instance {InstanceId} of '{PluginTypeId}' runs {RunningVersion}, but the installation record no longer names {TargetVersion}; it is left for the activation of the recorded version.")]
-    private static partial void LogPluginActivationPluginInstanceRuns(ILogger logger, Guid instanceId, string pluginTypeId, string runningVersion, string? targetVersion);
+    private static partial void LogActivationTargetNoLongerInstalled(ILogger logger, Guid instanceId, string pluginTypeId, string runningVersion, string? targetVersion);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin activation: the start of plugin instance {InstanceId} of '{PluginTypeId}' was answered by a copy at {RunningVersion} that an earlier operation loaded; reloading it once so it loads {TargetVersion}.")]
-    private static partial void LogPluginActivationStartPluginInstance(ILogger logger, Guid instanceId, string pluginTypeId, string runningVersion, string? targetVersion);
+    private static partial void LogActivationReloadOntoTarget(ILogger logger, Guid instanceId, string pluginTypeId, string runningVersion, string? targetVersion);
 }

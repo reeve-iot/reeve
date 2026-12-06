@@ -94,10 +94,10 @@ public sealed partial class TrustedKeysRevalidationJob(
             .RevalidateAsync(config, cancellationToken).ConfigureAwait(false);
         owner.EnsureOwner();
         await ledger.RecordAsync(config, cancellationToken).ConfigureAwait(false);
-        LogTrustedSigningKeysChangedSignatures(logger, revalidated);
+        LogTrustedKeysRevalidated(logger, revalidated);
         return true;
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The trusted signing keys changed; the signatures of {Revalidated} installed plugin instances were revalidated.")]
-    private static partial void LogTrustedSigningKeysChangedSignatures(ILogger logger, int revalidated);
+    private static partial void LogTrustedKeysRevalidated(ILogger logger, int revalidated);
 }

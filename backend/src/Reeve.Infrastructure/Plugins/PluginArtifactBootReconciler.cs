@@ -64,7 +64,7 @@ public sealed partial class PluginArtifactBootReconciler(
             }
             catch (PluginInstallFailedException ex) when (ex.Reason == PluginRepositoryService.InstalledDigestChangedReason)
             {
-                LogPluginSelfHealPluginRepository(logger, coordinate.PluginTypeId, coordinate.RepositoryId, coordinate.Version);
+                LogSelfHealSkippedChangedDigest(logger, coordinate.PluginTypeId, coordinate.RepositoryId, coordinate.Version);
             }
             catch (Exception ex) when (!(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
             {
@@ -84,5 +84,5 @@ public sealed partial class PluginArtifactBootReconciler(
         reason is "repository_not_found" or "release_not_found";
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin self-heal: plugin '{PluginTypeId}' (repository {RepositoryId}, version {Version}) is not pulled on this replica because its repository serves other bytes than the installation record names; the replica keeps only the files it already holds, if any; continuing boot.")]
-    private static partial void LogPluginSelfHealPluginRepository(ILogger logger, string pluginTypeId, Guid repositoryId, string version);
+    private static partial void LogSelfHealSkippedChangedDigest(ILogger logger, string pluginTypeId, Guid repositoryId, string version);
 }

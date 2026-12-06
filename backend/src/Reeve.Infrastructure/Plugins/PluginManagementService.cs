@@ -1016,7 +1016,7 @@ public sealed partial class PluginManagementService(
             }
             catch (Exception exception) when (attempt < TeardownConfirmAttempts)
             {
-                LogWorkloadTeardownPluginInstanceNot(logger, exception, instanceId, attempt);
+                LogWorkloadTeardownNotConfirmed(logger, exception, instanceId, attempt);
             }
         }
     }
@@ -1816,5 +1816,5 @@ public sealed partial class PluginManagementService(
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Workload teardown for plugin instance {InstanceId} not confirmed (attempt {Attempt}); retrying.")]
-    private static partial void LogWorkloadTeardownPluginInstanceNot(ILogger logger, Exception exception, Guid instanceId, int attempt);
+    private static partial void LogWorkloadTeardownNotConfirmed(ILogger logger, Exception exception, Guid instanceId, int attempt);
 }

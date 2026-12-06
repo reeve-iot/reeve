@@ -219,7 +219,7 @@ internal sealed partial class WasmHotInstaller(
                 reloadedOntoTarget++;
         }
 
-        LogNativeHotInstallBroadcastReloaded(
+        LogHotInstallInstancesActivated(
             logger,
             runningIds.Count + reloadedOntoTarget,
             notRunning.Count - reloadedOntoTarget,
@@ -397,5 +397,5 @@ internal sealed partial class WasmHotInstaller(
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Native hot-install broadcast: reloaded {Reloaded} and started {Started} instance(s) of '{PluginTypeId}' on this replica.")]
-    private static partial void LogNativeHotInstallBroadcastReloaded(ILogger logger, int reloaded, int started, string pluginTypeId);
+    private static partial void LogHotInstallInstancesActivated(ILogger logger, int reloaded, int started, string pluginTypeId);
 }

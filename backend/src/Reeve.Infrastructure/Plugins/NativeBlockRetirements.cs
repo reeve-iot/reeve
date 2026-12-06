@@ -94,7 +94,7 @@ public sealed partial class NativeBlockRetirements
         if (_logger.IsEnabled(LogLevel.Information))
         {
             var loggedPluginTypeId = LogValue.Safe(pluginTypeId);
-            LogPluginUninstallRetiringNativeBlock(_logger, loggedPluginTypeId, blockTypeIds.Count);
+            LogRetiringNativeBlocks(_logger, loggedPluginTypeId, blockTypeIds.Count);
         }
         return retirement.Settled;
     }
@@ -116,7 +116,7 @@ public sealed partial class NativeBlockRetirements
 
         if (!ended)
             return;
-        LogPluginInstallInstalledAgainBlock(_logger, pluginTypeId);
+        LogBlockRetirementEnded(_logger, pluginTypeId);
     }
 
     private async Task<BlockRetirementOutcome> SettleAsync(Retirement retirement)
@@ -177,7 +177,7 @@ public sealed partial class NativeBlockRetirements
             if (_logger.IsEnabled(LogLevel.Information))
             {
                 var pluginTypeId = LogValue.Safe(retirement.PluginTypeId);
-                LogPluginUninstallNoLiveRun(_logger, pluginTypeId, removed.Count);
+                LogRetiredBlocksRemoved(_logger, pluginTypeId, removed.Count);
             }
             return retirement.Outcome(BlockRetirementOutcome.Removed);
         }
@@ -208,11 +208,11 @@ public sealed partial class NativeBlockRetirements
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin uninstall: '{PluginTypeId}' is retiring its {BlockCount} native block(s) on this replica; new starts that use them are refused.")]
-    private static partial void LogPluginUninstallRetiringNativeBlock(ILogger logger, string pluginTypeId, int blockCount);
+    private static partial void LogRetiringNativeBlocks(ILogger logger, string pluginTypeId, int blockCount);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin install: '{PluginTypeId}' is installed again; its block retirement and start refusal end on this replica.")]
-    private static partial void LogPluginInstallInstalledAgainBlock(ILogger logger, string pluginTypeId);
+    private static partial void LogBlockRetirementEnded(ILogger logger, string pluginTypeId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin uninstall: no live run uses the blocks of '{PluginTypeId}'; removed {BlockCount} block(s) on this replica.")]
-    private static partial void LogPluginUninstallNoLiveRun(ILogger logger, string pluginTypeId, int blockCount);
+    private static partial void LogRetiredBlocksRemoved(ILogger logger, string pluginTypeId, int blockCount);
 }

@@ -99,7 +99,7 @@ internal static partial class StagedUpdateGrant
             if (grant.PendingUpdateRestorePoint() is { } point
                 && await updates.RolloutOutcomeAsync(grant.PluginTypeId, point.ToVersion, point.TakenAtUtc, CancellationToken.None) is not null)
             {
-                LogPluginGrantUpdateFailedAfter(logger, grant.PluginTypeId, toVersion);
+                LogGrantSettlementWaitsForRollout(logger, grant.PluginTypeId, toVersion);
                 return;
             }
 
@@ -116,5 +116,5 @@ internal static partial class StagedUpdateGrant
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin grant of {PluginTypeId}: the update to {Version} failed after its rollout started; the grant is settled when the rollout ends.")]
-    private static partial void LogPluginGrantUpdateFailedAfter(ILogger logger, string pluginTypeId, string version);
+    private static partial void LogGrantSettlementWaitsForRollout(ILogger logger, string pluginTypeId, string version);
 }

@@ -195,7 +195,7 @@ public sealed partial class PluginInstanceManager(
                 case CallResult.Refused { Kind: RefusalKind.Stopping }:
                 case CallResult.NotStarted:
                 case CallResult.NotApplicable:
-                    LogRecoveryStartPluginInstanceEnded(logger, instanceId);
+                    LogRecoveryStartEndedWithoutStart(logger, instanceId);
                     break;
             }
         }
@@ -209,7 +209,7 @@ public sealed partial class PluginInstanceManager(
     {
         if (failure is not null && Pools.Pooled.PooledCallFailures.MetNoPool(failure))
         {
-            LogRecoveryStartPluginInstanceMet(logger, failure, instanceId);
+            LogRecoveryStartMetNoPool(logger, failure, instanceId);
             return;
         }
 
@@ -705,7 +705,7 @@ public sealed partial class PluginInstanceManager(
             }
             else
             {
-                LogPluginInstanceStartedPlace(logger, instanceId, pluginTypeId);
+                LogPluginInstanceStartedInPlace(logger, instanceId, pluginTypeId);
             }
             _ = RequestSessionResyncAsync(instanceId);
 
@@ -793,7 +793,7 @@ public sealed partial class PluginInstanceManager(
 
     private CallExit SkipInstanceless(Guid instanceId, string pluginTypeId)
     {
-        LogPluginInstanceTypeRegistrationOnly(logger, instanceId, pluginTypeId);
+        LogSkippedRegistrationOnlyType(logger, instanceId, pluginTypeId);
         runtimeRecords.Remove(instanceId);
         return new CallExit(new CallResult.NotApplicable(), null);
     }
@@ -1385,7 +1385,7 @@ public sealed partial class PluginInstanceManager(
         }
         catch (Exception ex)
         {
-            LogAskingSessionsPluginInstanceResend(logger, ex, instanceId);
+            LogSessionResyncFailed(logger, ex, instanceId);
         }
     }
 
@@ -1557,7 +1557,7 @@ public sealed partial class PluginInstanceManager(
                 }
                 catch (Exception ex) when (!IsCallerCancellation(ex, cancellationToken))
                 {
-                    LogReloadPluginInstanceCouldNot(logger, ex, instanceId, pluginTypeId);
+                    LogReloadTargetUnverified(logger, ex, instanceId, pluginTypeId);
                 }
 
                 break;
@@ -1721,7 +1721,7 @@ public sealed partial class PluginInstanceManager(
         }
         catch (Exception ex)
         {
-            LogCouldNotResolveCompatibilityPlugin(logger, ex, pluginTypeId);
+            LogCompatibilityUnresolved(logger, ex, pluginTypeId);
             return (new CompatibilityRange(null, null), null);
         }
     }
@@ -2193,16 +2193,16 @@ public sealed partial class PluginInstanceManager(
     private static partial void LogRecoveredPreviouslyStrandedPluginInstance(ILogger logger, Guid instanceId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Recovery start for plugin instance {InstanceId} ended without starting.")]
-    private static partial void LogRecoveryStartPluginInstanceEnded(ILogger logger, Guid instanceId);
+    private static partial void LogRecoveryStartEndedWithoutStart(ILogger logger, Guid instanceId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Recovery start for plugin instance {InstanceId} met no pool; the next sweep retries it.")]
-    private static partial void LogRecoveryStartPluginInstanceMet(ILogger logger, Exception exception, Guid instanceId);
+    private static partial void LogRecoveryStartMetNoPool(ILogger logger, Exception exception, Guid instanceId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} ({PluginTypeId}) started in the default pool.")]
     private static partial void LogPluginInstanceStartedDefaultPool(ILogger logger, Guid instanceId, string pluginTypeId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} ({PluginTypeId}) started in place.")]
-    private static partial void LogPluginInstanceStartedPlace(ILogger logger, Guid instanceId, string pluginTypeId);
+    private static partial void LogPluginInstanceStartedInPlace(ILogger logger, Guid instanceId, string pluginTypeId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Hashed {AssemblyPath}: {Sha}")]
     private static partial void LogAssemblyHashed(ILogger logger, string assemblyPath, string sha);
@@ -2211,7 +2211,7 @@ public sealed partial class PluginInstanceManager(
     private static partial void LogStartPluginInstanceCancelled(ILogger logger, Guid instanceId, string pluginTypeId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId}: type '{PluginTypeId}' is registration-only (e.g. a workflow-block or trigger provider) and has no runnable instance; skipping start.")]
-    private static partial void LogPluginInstanceTypeRegistrationOnly(ILogger logger, Guid instanceId, string pluginTypeId);
+    private static partial void LogSkippedRegistrationOnlyType(ILogger logger, Guid instanceId, string pluginTypeId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} ({PluginTypeId}) was not started: its row is {Row}.")]
     private static partial void LogPluginInstanceNotStartedRow(ILogger logger, Guid instanceId, string pluginTypeId, string row);
@@ -2220,7 +2220,7 @@ public sealed partial class PluginInstanceManager(
     private static partial void LogPluginInstanceStopped(ILogger logger, Guid instanceId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Asking the sessions of plugin instance {InstanceId} to resend their state failed.")]
-    private static partial void LogAskingSessionsPluginInstanceResend(ILogger logger, Exception exception, Guid instanceId);
+    private static partial void LogSessionResyncFailed(ILogger logger, Exception exception, Guid instanceId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Reload of plugin instance {InstanceId} was cancelled.")]
     private static partial void LogReloadPluginInstanceCancelled(ILogger logger, Guid instanceId);
@@ -2232,10 +2232,10 @@ public sealed partial class PluginInstanceManager(
     private static partial void LogPluginInstanceReloadedSuccessfully(ILogger logger, Guid instanceId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Reload of plugin instance {InstanceId} ({PluginTypeId}) could not verify its target before the stop; the start verifies it again.")]
-    private static partial void LogReloadPluginInstanceCouldNot(ILogger logger, Exception exception, Guid instanceId, string pluginTypeId);
+    private static partial void LogReloadTargetUnverified(ILogger logger, Exception exception, Guid instanceId, string pluginTypeId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Could not resolve compatibility for plugin type {PluginTypeId}; treating as unconstrained.")]
-    private static partial void LogCouldNotResolveCompatibilityPlugin(ILogger logger, Exception exception, string pluginTypeId);
+    private static partial void LogCompatibilityUnresolved(ILogger logger, Exception exception, string pluginTypeId);
 }
 
 public sealed partial class PluginInstanceRecoveryHostedService(
