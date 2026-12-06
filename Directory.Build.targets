@@ -23,6 +23,56 @@
     <ReevePackageInternalsVisibleTo Include="Reeve.PluginHost" />
   </ItemGroup>
 
+  <PropertyGroup>
+    <ReeveSdkRulePage>docs/architecture/constraints.md, "The plugin reference set"</ReeveSdkRulePage>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ReeveSdkAllowedPackage Include="ReeveWorkflow.Abstractions" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ReeveSdkBoundaryExemption Include="Reeve.Workloads.Abstractions" Project="Reeve.Contracts" RemovedBy="A2" />
+    <ReeveSdkBoundaryExemption Include="Reeve.Application" Project="Reeve.PluginDev" RemovedBy="A8" />
+    <ReeveSdkBoundaryExemption Include="Reeve.Infrastructure" Project="Reeve.PluginDev" RemovedBy="A8" />
+    <ReeveSdkBoundaryExemption Include="Reeve.PluginHost" Project="Reeve.PluginDev" RemovedBy="A8" />
+  </ItemGroup>
+
+  <Target Name="ReeveReportSdkProject" Returns="@(_ReeveSdkProjectReport)">
+    <ItemGroup>
+      <_ReeveSdkProjectReport Include="$(MSBuildProjectName)" IsSdk="$(ReeveSdkProject)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="ReeveEnforceSdkBoundary"
+          BeforeTargets="BeforeBuild"
+          Condition="'$(ReeveSdkProject)' == 'true'">
+
+    <MSBuild Projects="@(ProjectReference)"
+             Targets="ReeveReportSdkProject"
+             SkipNonexistentTargets="false">
+      <Output TaskParameter="TargetOutputs" ItemName="_ReeveReferencedProjectReport" />
+    </MSBuild>
+
+    <ItemGroup>
+      <_ReeveSdkViolation Include="@(_ReeveReferencedProjectReport)" Condition="'%(IsSdk)' != 'true'" />
+      <_ReeveReeveStylePackage Include="@(PackageReference->'%(Identity)')"
+                               Condition="$([System.String]::Copy('%(Identity)').StartsWith('Reeve.', System.StringComparison.OrdinalIgnoreCase)) or $([System.String]::Copy('%(Identity)').StartsWith('ReeveWorkflow.', System.StringComparison.OrdinalIgnoreCase))" />
+      <_ReeveSdkViolation Include="@(_ReeveReeveStylePackage)" Exclude="@(ReeveSdkAllowedPackage)" />
+      <_ReeveSdkProjectExemption Include="@(ReeveSdkBoundaryExemption)" Condition="'%(Project)' == '$(MSBuildProjectName)'" />
+      <_ReeveSdkUnexempted Include="@(_ReeveSdkViolation)" Exclude="@(_ReeveSdkProjectExemption)" />
+      <_ReeveSdkStaleExemption Include="@(_ReeveSdkProjectExemption)" Exclude="@(_ReeveSdkViolation)" />
+    </ItemGroup>
+
+    <Error Condition="'@(_ReeveSdkUnexempted)' != ''"
+           Code="REEVE0007"
+           Text="SDK boundary violation: $(MSBuildProjectName) is an SDK project (ReeveSdkProject) and has a project or package reference to @(_ReeveSdkUnexempted->Distinct(), ', '). An SDK project may reference only other SDK projects and the packages listed in ReeveSdkAllowedPackage (@(ReeveSdkAllowedPackage, ', ')), plus NuGet packages outside the Reeve and ReeveWorkflow families. Remove the reference, or mark the referenced project ReeveSdkProject if it belongs to the SDK. A reference that has to stay is named in ReeveSdkBoundaryExemption in Directory.Build.targets at the repository root. See $(ReeveSdkRulePage)." />
+
+    <Error Condition="'@(_ReeveSdkStaleExemption)' != ''"
+           Code="REEVE0007"
+           Text="SDK boundary exemption is stale: ReeveSdkBoundaryExemption names @(_ReeveSdkStaleExemption->Distinct(), ', ') for $(MSBuildProjectName), but the exemption no longer matches a violation (the reference is gone, the referenced project became an SDK project, or the package became allowed). Delete the item from Directory.Build.targets at the repository root." />
+  </Target>
+
   <Target Name="ReeveRefuseUndeclaredInternalsVisibleToInPackage"
           BeforeTargets="GenerateNuspec"
           Condition="'$(PackAsTool)' != 'true'">

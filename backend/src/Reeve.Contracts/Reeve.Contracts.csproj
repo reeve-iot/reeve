@@ -8,6 +8,7 @@
     <NoWarn>$(NoWarn);1591;1573</NoWarn>
     <IsPackable>true</IsPackable>
     <ReevePublishedLibrary>true</ReevePublishedLibrary>
+    <ReeveSdkProject>true</ReeveSdkProject>
     <PackageId>Reeve.Contracts</PackageId>
     <Description>Shared DTOs and contract types of the Reeve platform, for plugin authors, frontends and integrations.</Description>
     <PackageTags>reeve plugin contracts dto home-automation iot</PackageTags>

@@ -8,6 +8,7 @@
     <NoWarn>$(NoWarn);1591</NoWarn>
     <IsPackable>true</IsPackable>
     <ReevePublishedLibrary>true</ReevePublishedLibrary>
+    <ReeveSdkProject>true</ReeveSdkProject>
     <PackageId>Reeve.Adapters.Protocol</PackageId>
     <Description>Wire protocol and crypto primitives shared between the Reeve backend and adapter microservices (Z-Wave, Matter, BLE, …).</Description>
     <PackageTags>reeve adapter protocol mqtt home-automation iot</PackageTags>

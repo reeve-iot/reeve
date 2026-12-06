@@ -8,6 +8,7 @@
     <RootNamespace>Reeve.PluginDev</RootNamespace>
     <AssemblyName>reeve-plugindev</AssemblyName>
     <PackAsTool>true</PackAsTool>
+    <ReeveSdkProject>true</ReeveSdkProject>
     <ToolCommandName>reeve-plugindev</ToolCommandName>
     <PackageId>Reeve.PluginDev</PackageId>
     <Description>Reeve plugin development tool: watches a plugin project, rebuilds on change, asks the host to reload the plugin, validates a manifest and assembly the way the host does without uploading, and packs a release.</Description>

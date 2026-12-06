@@ -138,7 +138,7 @@
       <_ReeveCandidatePluginEdge Include="@(ReeveDeclaredProjectReference)" />
       <_ReeveCandidatePluginEdge Include="@(PackageReference->'%(Identity)')" />
       <_ReevePluginEdge Include="@(_ReeveCandidatePluginEdge)"
-                        Condition="$([System.String]::Copy('%(Identity)').StartsWith('Reeve.Plugins.'))" />
+                        Condition="$([System.String]::Copy('%(Identity)').StartsWith('Reeve.Plugins.', System.StringComparison.OrdinalIgnoreCase))" />
     </ItemGroup>
 
     <Error Condition="'@(_ReevePluginEdge)' != ''"

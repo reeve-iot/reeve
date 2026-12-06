@@ -41,6 +41,13 @@ the shared adapter wire-protocol contracts and NuGet packages, never the applica
 assemblies. Those are the only assemblies shared with a plugin's load context. Anything else a plugin ships
 loads isolated, and a shared type whose identity splits fails with a missing-method error at first use.
 
+The projects that make up the plugin SDK declare `ReeveSdkProject=true`. `REEVE0007` fails the build of such a project
+that has a project reference to a project without the property, or a package reference whose id starts with `Reeve.`
+or `ReeveWorkflow.` (compared without regard to case) and is not listed in `ReeveSdkAllowedPackage` in the root
+`Directory.Build.targets`. Other NuGet packages are not restricted. A reference that violates the rule and has not yet
+been removed is named as a `ReeveSdkBoundaryExemption` item in the same file, one per project and reference. An
+exemption that matches no violation of its project fails that project's build.
+
 ### Hardware-bound integrations run beside the backend
 
 An integration that needs a radio pinned to a host or a heavy native runtime ships as its own container with a
