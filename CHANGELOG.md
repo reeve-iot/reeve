@@ -6,9 +6,13 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-06
+
 Upgrading from 1.2.0:
 
-- The release adds no database migration.
+- The upgrade rolls replica by replica. `ReeveRollFrom` is 1.2.0 and the release adds no database migration. Going
+  back to 1.2.0 rolls too.
+- The host roll harness has not run for this window.
 - **Plugins first:** before you upgrade the platform, update every native plugin to a release packed with
   Reeve.PluginDev 1.3.0 or later, which carries the `declared` section. A release built against SDK 1.2.0 installs on
   1.2.0 too. A plugin that has no such release yet does not hold the upgrade back: it stays installed, its instances
