@@ -106,7 +106,7 @@ public class MediaMtxControlClientTests
                     return new HttpResponseMessage(refusal.Status) { Content = new StringContent(refusal.Body) };
                 }
 
-                var added = JsonDocument.Parse(body).RootElement;
+                var added = JsonElement.Parse(body);
                 paths[name] = added.GetProperty("source").GetString()!;
                 onDemand[name] = added.GetProperty("sourceOnDemand").GetBoolean();
                 return new HttpResponseMessage(HttpStatusCode.OK);
@@ -119,7 +119,7 @@ public class MediaMtxControlClientTests
                     return new HttpResponseMessage(HttpStatusCode.NotFound);
                 }
 
-                onDemand[name] = JsonDocument.Parse(body).RootElement
+                onDemand[name] = JsonElement.Parse(body)
                     .GetProperty("sourceOnDemand").GetBoolean();
                 return new HttpResponseMessage(HttpStatusCode.OK);
             }

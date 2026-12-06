@@ -300,7 +300,7 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
         return new DeviceProjectionResult(descriptors, RetireMissingControls(read.Id, descriptors));
     }
 
-    private IReadOnlyList<SystemControlDescriptor> RetireMissingControls(
+    private SystemControlDescriptor[] RetireMissingControls(
         Guid deviceId,
         IReadOnlyList<SystemControlDescriptor> current)
     {
@@ -332,7 +332,7 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
         return retiredIds.Select(UnavailableControlPlaceholder).ToArray();
     }
 
-    private IReadOnlyList<SystemControlDescriptor> PublishedForDevice(Guid deviceId) => published
+    private SystemControlDescriptor[] PublishedForDevice(Guid deviceId) => published
         .Where(entry => DeviceControlGangs.TryParseControlId(entry.Key, out var owner, out _) && owner == deviceId)
         .Select(entry => entry.Value.Descriptor)
         .ToArray();
@@ -963,7 +963,7 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
         CriticalCapabilityKeys: [],
         CapturedAtUtc: null);
 
-    private static IReadOnlyList<SystemControlDescriptor> SubscriptionPlaceholders(
+    private static SystemControlDescriptor[] SubscriptionPlaceholders(
         SystemControlSubscription subscription) =>
         subscription.ControlIds.Select(SubscriptionPlaceholder).ToArray();
 
@@ -983,7 +983,7 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
         CriticalCapabilityKeys: [],
         CapturedAtUtc: null);
 
-    private static IReadOnlyList<SystemControlDescriptor> WithUnresolvedControls(
+    private static List<SystemControlDescriptor> WithUnresolvedControls(
         SystemControlSubscription subscription,
         List<SystemControlDescriptor> matching)
     {
@@ -1001,7 +1001,7 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
         return matching;
     }
 
-    private IReadOnlyList<SystemControlDescriptor> OfflineFrame(SystemControlSubscription subscription)
+    private List<SystemControlDescriptor> OfflineFrame(SystemControlSubscription subscription)
     {
         var frame = new List<SystemControlDescriptor>(subscription.ControlIds.Count);
 

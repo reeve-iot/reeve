@@ -1174,7 +1174,7 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
         return task;
     }
 
-    private void Guarded(Action action)
+    private static void Guarded(Action action)
     {
         try
         {
@@ -1186,7 +1186,7 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
         }
     }
 
-    private async Task GuardedAsync(Func<Task> action)
+    private static async Task GuardedAsync(Func<Task> action)
     {
         try
         {
@@ -1198,7 +1198,7 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
         }
     }
 
-    private async Task<T?> GuardedAsync<T>(Func<Task<T>> action)
+    private static async Task<T?> GuardedAsync<T>(Func<Task<T>> action)
     {
         try
         {

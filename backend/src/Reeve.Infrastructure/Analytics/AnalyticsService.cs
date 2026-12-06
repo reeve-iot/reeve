@@ -38,12 +38,12 @@ public sealed class AnalyticsService(
             : AnalyticsMetrics.RoutingSourceLabel.Raw;
 
 
-    private static readonly IReadOnlySet<string> SupportedMetrics = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    private static readonly HashSet<string> SupportedMetrics = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
         "min", "max", "avg", "median", "stddev", "count", "sum", "first", "last", "range", "p95", "use"
     };
 
-    private static readonly IReadOnlySet<string> ValidBucketIntervals = new HashSet<string>
+    private static readonly HashSet<string> ValidBucketIntervals = new HashSet<string>
     {
         "1 minute", "5 minutes", "15 minutes", "1 hour", "6 hours", "1 day"
     };

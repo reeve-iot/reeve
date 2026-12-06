@@ -34,7 +34,7 @@ public sealed class NativeAlertSubscriberSwapTests
         completed.AlertSubscribersOutcome.Should().Be(AlertSubscriberSwapOutcome.Live(Target));
         completed.BlocksOutcome!.Swapped.Should().BeTrue();
         _slots.Replacements.Should().ContainSingle().Which.Types.Should().ContainSingle()
-            .Which.Type.Should().Be(typeof(NotifySubscriber));
+            .Which.Type.Should().Be<NotifySubscriber>();
         _records.Read(TypeId).AlertSubscribers.Should().Be(AlertSubscriberSwapOutcome.Live(Target));
     }
 

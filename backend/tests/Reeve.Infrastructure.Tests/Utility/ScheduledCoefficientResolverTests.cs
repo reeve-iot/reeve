@@ -366,8 +366,8 @@ public sealed class ScheduledCoefficientResolverTests
         buckets.Should().Contain(At(2024, 1, 1, 22));
         buckets.Should().Contain(At(2024, 1, 2, 6));
         buckets.Should().Contain(At(2024, 1, 2, 22));
-        buckets.First().Should().Be(from);
-        buckets.Last().Should().Be(to);
+        buckets[0].Should().Be(from);
+        buckets[^1].Should().Be(to);
     }
 
     [Fact]

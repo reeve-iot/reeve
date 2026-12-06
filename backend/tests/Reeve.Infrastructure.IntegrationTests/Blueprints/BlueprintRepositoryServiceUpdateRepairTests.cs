@@ -505,7 +505,7 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
 
         var bindings = (await db.BlueprintInstallations.AsNoTracking().SingleAsync(i => i.Id == installationId))
             .InputBindingsJson;
-        var last = JsonDocument.Parse(bindings).RootElement.GetProperty("threshold").GetInt32();
+        var last = JsonElement.Parse(bindings).GetProperty("threshold").GetInt32();
         last.Should().BeOneOf(20, 30);
         ThresholdOf(versions[2].DefinitionJson).Should().Be(last,
             "the installation and the current version are the same re-render's");
@@ -1078,7 +1078,7 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
     }
 
     private static int ThresholdOf(string definitionJson) =>
-        JsonDocument.Parse(definitionJson).RootElement.GetProperty("nodes").EnumerateArray()
+        JsonElement.Parse(definitionJson).GetProperty("nodes").EnumerateArray()
             .Single(n => n.GetProperty("blockTypeId").GetString() == "Math")
             .GetProperty("configuration").GetProperty("threshold").GetInt32();
 

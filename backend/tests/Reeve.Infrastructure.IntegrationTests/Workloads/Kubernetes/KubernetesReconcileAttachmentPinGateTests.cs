@@ -65,7 +65,7 @@ public sealed class KubernetesReconcileAttachmentPinGateTests
     private static string NadName =>
         Environment.GetEnvironmentVariable("REEVE_E2E_MULTUS_NAD") ?? "iot-macvlan";
 
-    private void SkipUnlessLive()
+    private static void SkipUnlessLive()
     {
         Assert.SkipWhen(
             string.IsNullOrWhiteSpace(KubeconfigPath),

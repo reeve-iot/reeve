@@ -68,7 +68,7 @@ public sealed class WorkflowWatcherLeaseServiceTests
             if (Interlocked.Increment(ref _count) == 1)
             {
                 FirstRefresh.TrySetResult();
-                throw new RedisTimeoutException("temporary timeout", CommandStatus.Unknown);
+                throw new RedisTimeoutException(CommandFlags.None, "temporary timeout", CommandStatus.Unknown);
             }
             SecondRefresh.TrySetResult();
             return Task.CompletedTask;

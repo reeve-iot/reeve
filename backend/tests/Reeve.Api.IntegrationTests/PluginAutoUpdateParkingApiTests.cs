@@ -459,7 +459,7 @@ public sealed class PluginAutoUpdateParkingApiTests : IDisposable
         };
     }
 
-    private async Task<byte[]> LoadFixtureDllAsync()
+    private static async Task<byte[]> LoadFixtureDllAsync()
     {
         var dllPath = HelloWorldManifest.DllPath;
         if (!File.Exists(dllPath))

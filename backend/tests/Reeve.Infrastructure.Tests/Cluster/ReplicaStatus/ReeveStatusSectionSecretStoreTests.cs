@@ -22,7 +22,7 @@ public sealed class ReeveStatusSectionSecretStoreTests : IDisposable
 
     public void Dispose() => harness.Dispose();
 
-    private ReeveStatusSection SectionOver(IAppliedSnapshotDeclarations declarations)
+    private static ReeveStatusSection SectionOver(IAppliedSnapshotDeclarations declarations)
     {
         var replica = Substitute.For<IReplicaIdentity>();
         replica.ReplicaId.Returns("reeve-0");

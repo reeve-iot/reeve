@@ -11,7 +11,7 @@ public sealed class PropertyTargetsTests
 {
     private static readonly Guid DeviceId = Guid.Parse("3f2b8c1e-9d4a-4b7e-8a61-0c5d2e7f9a10");
 
-    private static JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();
+    private static JsonElement Json(string text) => JsonElement.Parse(text);
 
     [Fact]
     public void The_object_reads_as_its_device_and_key_and_writes_back_as_the_same_object()

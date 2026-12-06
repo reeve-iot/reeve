@@ -112,7 +112,7 @@ public sealed class BabyMonitorSoundClaimTests
         using var rig = new WindowClaimRig(store);
         var claim = new ClusterBabyMonitorSoundClaim(rig.Claim);
 
-        store.Throw = new RedisTimeoutException("timeout", CommandStatus.Unknown);
+        store.Throw = new RedisTimeoutException(CommandFlags.None, "timeout", CommandStatus.Unknown);
         (await claim.TryClaimAsync(Snapshot(eventId: "evt-1"), CancellationToken.None)).Should().BeTrue();
         store.Throw = null;
         store.Script = _ => new ClaimResult.NotServing();

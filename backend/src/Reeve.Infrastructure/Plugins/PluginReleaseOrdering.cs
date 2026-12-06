@@ -22,7 +22,10 @@ internal static class PluginReleaseOrdering
     }
 
     public static PluginRepositoryRelease? PickLatest(IEnumerable<PluginRepositoryRelease> releases)
-        => OrderStableFirst(releases).FirstOrDefault();
+    {
+        var ordered = OrderStableFirst(releases);
+        return ordered.Count > 0 ? ordered[0] : null;
+    }
 
     private static bool IsStable(PluginRepositoryRelease release)
         => SemVer.TryParse(release.Version, out var version) && version.Prerelease is null;

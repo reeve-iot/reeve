@@ -173,7 +173,7 @@ public sealed class ClusterSkipCommandTests
         Protocol = 1,
         Sections = skipsValues is null
             ? []
-            : [new ClusterStatusSection { Name = sectionName, Values = JsonDocument.Parse(skipsValues).RootElement.Clone(), Age = TimeSpan.FromSeconds(ageSeconds) }],
+            : [new ClusterStatusSection { Name = sectionName, Values = global::System.Text.Json.JsonElement.Parse(skipsValues), Age = TimeSpan.FromSeconds(ageSeconds) }],
         Fences = []
     };
 

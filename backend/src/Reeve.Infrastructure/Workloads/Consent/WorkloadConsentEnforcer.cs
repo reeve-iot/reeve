@@ -573,7 +573,8 @@ public static class WorkloadInstallSource
         ReeveDbContext db, string moduleId, CancellationToken cancellationToken)
     {
         var grants = await db.PluginGrants.AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false);
-        var grant = DeploymentGrantPrecedence.Order(grants, moduleId).FirstOrDefault();
+        var precedence = DeploymentGrantPrecedence.Order(grants, moduleId);
+        var grant = precedence.Count > 0 ? precedence[0] : null;
         if (grant is not null)
         {
             return (Key(grant.RepositoryId), grant.RepositoryId == PluginGrant.BundledRepositoryId ? null : grant.InstalledVersion);

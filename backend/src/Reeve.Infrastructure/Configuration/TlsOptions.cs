@@ -6,12 +6,21 @@ using Microsoft.Extensions.Options;
 
 namespace Reeve.Infrastructure.Configuration;
 
-public sealed class TlsOptions
+public sealed partial class TlsOptions
 {
     public const string SectionName = "Tls";
     public const int MaximumBytes = 64 * 1024;
 
     public string? TrustedCaCertificates { get; set; }
+
+    [GeneratedRegex("-----END CERTIFICATE-----\\s*-----BEGIN CERTIFICATE-----", RegexOptions.CultureInvariant)]
+    private static partial Regex AdjacentCertificateBlocks { get; }
+
+    [GeneratedRegex("-----BEGIN CERTIFICATE-----([\\s\\S]*?)-----END CERTIFICATE-----", RegexOptions.CultureInvariant)]
+    private static partial Regex CertificateBlock { get; }
+
+    [GeneratedRegex("\\s+", RegexOptions.CultureInvariant)]
+    private static partial Regex Whitespace { get; }
 
     public static string Normalize(string? value)
     {
@@ -21,14 +30,14 @@ public sealed class TlsOptions
         }
 
         var expanded = value.Replace("\\n", "\n", StringComparison.Ordinal);
-        var compact = Regex.Replace(expanded, "-----END CERTIFICATE-----\\s*-----BEGIN CERTIFICATE-----", "-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----", RegexOptions.CultureInvariant);
-        var matches = Regex.Matches(compact, "-----BEGIN CERTIFICATE-----([\\s\\S]*?)-----END CERTIFICATE-----", RegexOptions.CultureInvariant);
+        var compact = AdjacentCertificateBlocks.Replace(expanded, "-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----");
+        var matches = CertificateBlock.Matches(compact);
         if (matches.Count == 0)
         {
             throw InvalidBundle(1, "no PEM certificate block was found");
         }
 
-        var residue = Regex.Replace(compact, "-----BEGIN CERTIFICATE-----[\\s\\S]*?-----END CERTIFICATE-----", string.Empty, RegexOptions.CultureInvariant);
+        var residue = CertificateBlock.Replace(compact, string.Empty);
         if (!string.IsNullOrWhiteSpace(residue))
         {
             throw InvalidBundle(matches.Count + 1, "text appears outside a PEM certificate block");
@@ -39,7 +48,7 @@ public sealed class TlsOptions
         {
             try
             {
-                var base64 = Regex.Replace(matches[index].Groups[1].Value, "\\s+", string.Empty, RegexOptions.CultureInvariant);
+                var base64 = Whitespace.Replace(matches[index].Groups[1].Value, string.Empty);
                 using var certificate = X509Certificate2.CreateFromPem("-----BEGIN CERTIFICATE-----\n" + base64 + "\n-----END CERTIFICATE-----");
                 normalized.Add(certificate.ExportCertificatePem());
             }

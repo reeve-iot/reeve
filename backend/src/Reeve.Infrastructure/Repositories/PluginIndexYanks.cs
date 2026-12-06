@@ -95,7 +95,7 @@ internal sealed class PluginIndexYanks
         return entries.FirstOrDefault(e => string.Equals(e.ResourceId, repo.DisplayName, StringComparison.Ordinal))?.ResourceId;
     }
 
-    private static IReadOnlySet<string> Versions(IEnumerable<ResourceIndexEntry> entries) =>
+    private static HashSet<string> Versions(IEnumerable<ResourceIndexEntry> entries) =>
         entries.Where(e => !string.IsNullOrWhiteSpace(e.Version)).Select(e => Canonical(e.Version!)).ToHashSet(StringComparer.Ordinal);
 
     private static HashSet<string> Empty() => new(StringComparer.Ordinal);

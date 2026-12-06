@@ -95,7 +95,7 @@ public sealed class HelperReevaluationDispatcher : IHostedService
         return DispatchPinned(snapshot, fromHelper, cancellationToken);
     }
 
-    private Task DispatchPinned(DeviceStateSnapshot snapshot, bool fromHelper, CancellationToken cancellationToken) =>
+    private Task<bool> DispatchPinned(DeviceStateSnapshot snapshot, bool fromHelper, CancellationToken cancellationToken) =>
         _runner.TryRunAsync(_ =>
         {
             if (_view.TryGet() is { } graph)

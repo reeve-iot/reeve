@@ -415,7 +415,7 @@ public sealed class VaultTokenSession(HttpClient client, Uri address, string? na
         catch (HttpRequestException exception) { throw Unavailable("Vault endpoint is unavailable.", exception); }
     }
 
-    private async Task EnsureSuccessAsync(HttpResponseMessage response, string operation, CancellationToken cancellationToken)
+    private static async Task EnsureSuccessAsync(HttpResponseMessage response, string operation, CancellationToken cancellationToken)
     {
         if (response.IsSuccessStatusCode) return;
         if (response.StatusCode == HttpStatusCode.NotFound) throw new SecretProviderException(SecretProviderFailureKind.NotFound, $"{operation} was not found.");

@@ -189,7 +189,7 @@ public sealed class RedisClusterBus : IClusterBus, IDisposable
     internal string SerializeEnvelope<T>(T payload) =>
         SerializeEnvelopeAs(_replicaIdentity.ReplicaId, payload);
 
-    internal string SerializeEnvelopeAs<T>(string originReplicaId, T payload) =>
+    internal static string SerializeEnvelopeAs<T>(string originReplicaId, T payload) =>
         JsonSerializer.Serialize(
             new ClusterEnvelope<T>(CurrentSchemaVersion, originReplicaId, payload), JsonOptions);
 

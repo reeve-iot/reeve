@@ -347,7 +347,7 @@ internal static class DeployCommand
         _ => "txt",
     };
 
-    private static IReadOnlyDictionary<string, string?> ParseParams(string? json)
+    private static Dictionary<string, string?> ParseParams(string? json)
     {
         var map = new Dictionary<string, string?>(StringComparer.Ordinal);
         if (string.IsNullOrWhiteSpace(json))

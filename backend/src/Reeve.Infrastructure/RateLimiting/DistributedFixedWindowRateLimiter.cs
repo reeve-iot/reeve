@@ -45,10 +45,7 @@ internal sealed class DistributedFixedWindowRateLimiter : RateLimiter
 
     protected override RateLimitLease AttemptAcquireCore(int permitCount)
     {
-        if (permitCount > _permitLimit)
-        {
-            throw new ArgumentOutOfRangeException(nameof(permitCount));
-        }
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(permitCount, _permitLimit);
 
         MarkUsed();
         return DeniedLease.WithRetryAfter(_window);
@@ -58,10 +55,7 @@ internal sealed class DistributedFixedWindowRateLimiter : RateLimiter
         int permitCount,
         CancellationToken cancellationToken)
     {
-        if (permitCount > _permitLimit)
-        {
-            throw new ArgumentOutOfRangeException(nameof(permitCount));
-        }
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(permitCount, _permitLimit);
 
         if (permitCount <= 0)
         {

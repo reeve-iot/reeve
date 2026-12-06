@@ -192,7 +192,7 @@ public sealed class WorkflowBundleServiceValidateTests : IDisposable
 
     private Func<Task> Through(string door, byte[] data) => door == "validate"
         ? () => _sut.ValidateBundleAsync(data)
-        : () => _sut.ConvertFormRequestToBundleImportAsync(data, new BundleImportFormRequest(null, null, null, null, null));
+        : () => WorkflowBundleService.ConvertFormRequestToBundleImportAsync(data, new BundleImportFormRequest(null, null, null, null, null));
 
     [Theory]
     [InlineData("validate")]

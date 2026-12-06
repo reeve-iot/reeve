@@ -26,7 +26,7 @@ public sealed class GenerationReaderTests(ReeveApiFactory factory)
         gate.Release("r1");
 
         using var response = await pinned.WaitAsync(Wait);
-        var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+        var body = JsonElement.Parse(await response.Content.ReadAsStringAsync());
         body.GetProperty("served").GetBoolean().Should().BeTrue("a serving replica answers a state to both reads");
         body.GetProperty("sameObject").GetBoolean().Should().BeTrue();
         Keys(body, "firstKeys").Should().NotContain(key);
@@ -34,7 +34,7 @@ public sealed class GenerationReaderTests(ReeveApiFactory factory)
 
         gate.Release("r2");
         using var later = await replica.Client.GetAsync("/test-cluster/generation/r2");
-        Keys(JsonDocument.Parse(await later.Content.ReadAsStringAsync()).RootElement, "firstKeys").Should().Contain(key);
+        Keys(JsonElement.Parse(await later.Content.ReadAsStringAsync()), "firstKeys").Should().Contain(key);
     }
 
     [Fact]

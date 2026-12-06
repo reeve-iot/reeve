@@ -72,10 +72,10 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         return reader;
     }
 
-    private AppliedSnapshotPass PassOver(IReplicaRosterReader roster, params IAppliedSnapshotExecution[] executions) =>
+    private static AppliedSnapshotPass PassOver(IReplicaRosterReader roster, params IAppliedSnapshotExecution[] executions) =>
         new(executions, roster, owner => new DatabaseSnapshotFence(owner).BeginAsync, NullLogger<AppliedSnapshotPass>.Instance);
 
-    private AppliedSnapshotPass PassOverWithHook(IReplicaRosterReader roster, Func<Task> afterCommit, params IAppliedSnapshotExecution[] executions) =>
+    private static AppliedSnapshotPass PassOverWithHook(IReplicaRosterReader roster, Func<Task> afterCommit, params IAppliedSnapshotExecution[] executions) =>
         new(executions, roster, owner => new DatabaseSnapshotFence(owner, afterCommit).BeginAsync, NullLogger<AppliedSnapshotPass>.Instance);
 
     private AppliedSnapshotStore StoreOn(ReeveDbContext db) => new(db, changeLog, time);

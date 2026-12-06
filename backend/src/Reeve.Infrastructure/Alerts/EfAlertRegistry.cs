@@ -19,7 +19,7 @@ public sealed class EfAlertRegistry(ReeveDbContext db, IAlertChangeNotifier chan
     public async Task RaiseAsync(AlertRaiseRequest request, int countDelta = 1, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (countDelta < 1) throw new ArgumentOutOfRangeException(nameof(countDelta));
+        ArgumentOutOfRangeException.ThrowIfLessThan(countDelta, 1);
         var kind = AlertKindCatalog.All[request.Fingerprint.Kind];
         var hash = request.Fingerprint.Hash;
         try

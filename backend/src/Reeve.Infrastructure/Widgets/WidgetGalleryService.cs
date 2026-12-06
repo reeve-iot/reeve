@@ -75,10 +75,10 @@ internal sealed class WidgetGalleryService(
 
             if (!string.IsNullOrWhiteSpace(filter.Search))
             {
-                var searchLower = filter.Search.ToLowerInvariant();
-                var nameMatch = manifestEntry.Name.ToLowerInvariant().Contains(searchLower);
-                var descMatch = manifestEntry.Description?.ToLowerInvariant().Contains(searchLower) ?? false;
-                var tagMatch = manifestEntry.Tags?.Any(t => t.ToLowerInvariant().Contains(searchLower)) ?? false;
+                var searchLower = filter.Search;
+                var nameMatch = manifestEntry.Name.Contains(searchLower, StringComparison.OrdinalIgnoreCase);
+                var descMatch = manifestEntry.Description?.Contains(searchLower, StringComparison.OrdinalIgnoreCase) ?? false;
+                var tagMatch = manifestEntry.Tags?.Any(t => t.Contains(searchLower, StringComparison.OrdinalIgnoreCase)) ?? false;
                 if (!nameMatch && !descMatch && !tagMatch)
                     continue;
             }

@@ -226,7 +226,7 @@ public sealed class MediaPlaneAdministrationService(
         ];
     }
 
-    private static IReadOnlyList<string> MissingSettings(CameraMediaPlaneOptions settings)
+    private static List<string> MissingSettings(CameraMediaPlaneOptions settings)
     {
         var missing = new List<string>();
 

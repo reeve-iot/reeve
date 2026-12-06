@@ -109,10 +109,10 @@ internal sealed class BlueprintMarketplaceService(
 
             if (!string.IsNullOrWhiteSpace(request.Search))
             {
-                var q = request.Search.ToLowerInvariant();
-                var matchName = manifest.Name.ToLowerInvariant().Contains(q);
-                var matchDesc = manifest.Description?.ToLowerInvariant().Contains(q) ?? false;
-                var matchTags = manifest.Tags?.Any(t => t.ToLowerInvariant().Contains(q)) ?? false;
+                var q = request.Search;
+                var matchName = manifest.Name.Contains(q, StringComparison.OrdinalIgnoreCase);
+                var matchDesc = manifest.Description?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false;
+                var matchTags = manifest.Tags?.Any(t => t.Contains(q, StringComparison.OrdinalIgnoreCase)) ?? false;
                 if (!matchName && !matchDesc && !matchTags)
                     continue;
             }
@@ -570,7 +570,7 @@ internal sealed class BlueprintMarketplaceService(
         return null;
     }
 
-    private static IReadOnlyDictionary<string, object?>? ParseBindings(string inputBindingsJson)
+    private static Dictionary<string, object?>? ParseBindings(string inputBindingsJson)
     {
         try
         {
@@ -584,7 +584,7 @@ internal sealed class BlueprintMarketplaceService(
         }
     }
 
-    private static IReadOnlyDictionary<string, object?> BuildBindingsDictionary(
+    private static Dictionary<string, object?> BuildBindingsDictionary(
         IReadOnlyDictionary<string, object?>? source)
         => source == null
             ? new Dictionary<string, object?>()

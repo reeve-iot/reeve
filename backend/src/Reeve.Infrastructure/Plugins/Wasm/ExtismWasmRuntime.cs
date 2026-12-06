@@ -210,7 +210,7 @@ public sealed class ExtismWasmRuntime : IWasmRuntime, IDisposable
             host, capLogger, options.InstanceId, _knownSecrets, _limits.CallTimeout);
     }
 
-    private string InvokeGuarded(Plugin plugin, string exportName, string inputJson, CancellationToken ct)
+    private static string InvokeGuarded(Plugin plugin, string exportName, string inputJson, CancellationToken ct)
     {
         if (!plugin.FunctionExists(exportName))
         {

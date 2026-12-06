@@ -16,7 +16,7 @@ public sealed class SessionSurfaceCoordinator : IDisposable
     private readonly IShortcutPublisher? shortcutPublisher;
     private readonly QuickSettingsSceneSlots? quickSettingsSceneSlots;
     private readonly IQuickSettingsTileRefresher? quickSettingsTileRefresher;
-    private readonly IReadOnlyList<IWidgetUpdater> widgetUpdaters;
+    private readonly IWidgetUpdater[] widgetUpdaters;
     private readonly IWidgetRefreshScheduler? widgetRefreshScheduler;
     private readonly DeviceSheetTarget? deviceSheetTarget;
     private readonly IFavouritesService? favouritesService;
@@ -173,7 +173,7 @@ public sealed class SessionSurfaceCoordinator : IDisposable
             shortcutPublisher,
             publisher => publisher.EnablePinnedAsync()).ConfigureAwait(false);
 
-        if (widgetUpdaters.Count == 0)
+        if (widgetUpdaters.Length == 0)
         {
             LogMissing("widgets");
         }
@@ -241,7 +241,7 @@ public sealed class SessionSurfaceCoordinator : IDisposable
             quickSettingsTileRefresher,
             refresher => refresher.RequestRelabelAsync()).ConfigureAwait(false);
 
-        if (widgetUpdaters.Count == 0)
+        if (widgetUpdaters.Length == 0)
         {
             LogMissing("widgets");
         }

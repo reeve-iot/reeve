@@ -63,8 +63,8 @@ public sealed class WebAuthnService : IWebAuthnService
         {
             var cfg = new Fido2Configuration
             {
-                ServerDomain = this.options.RpId,
-                ServerName = this.options.RpName,
+                RPID = this.options.RpId,
+                RPName = this.options.RpName,
                 Origins = new HashSet<string>(this.effectiveOrigins, StringComparer.Ordinal),
             };
             this.fido2 = new Fido2(cfg);
@@ -644,7 +644,7 @@ public sealed class WebAuthnService : IWebAuthnService
             AaGuid: entity.AaGuid);
     }
 
-    private static IReadOnlyList<string> ExtractTransports(AuthenticatorAttestationRawResponse response)
+    private static List<string> ExtractTransports(AuthenticatorAttestationRawResponse response)
     {
         var transports = response.Response?.Transports;
         if (transports is null)

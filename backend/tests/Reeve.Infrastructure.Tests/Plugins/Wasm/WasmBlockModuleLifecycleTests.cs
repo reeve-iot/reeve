@@ -288,7 +288,7 @@ public sealed class WasmBlockModuleLifecycleTests : IDisposable
 
             public volatile bool Retired;
 
-            public void Dispose()
+            public static void Dispose()
             {
             }
         }

@@ -7,7 +7,7 @@ namespace Reeve.Infrastructure.Tests.Workloads.HostBootstrap;
 
 public sealed class GatewaySettingsRowTests
 {
-    private static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement.Clone();
+    private static JsonElement Json(string json) => JsonElement.Parse(json);
 
     [Fact]
     public void Reads_the_open_map()

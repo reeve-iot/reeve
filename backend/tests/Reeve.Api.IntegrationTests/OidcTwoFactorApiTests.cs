@@ -44,7 +44,7 @@ public sealed class OidcTwoFactorApiTests
         {
             builder.ConfigureServices(services =>
             {
-                services.RemoveAll(typeof(IOidcBackchannelClient));
+                services.RemoveAll<IOidcBackchannelClient>();
                 services.AddSingleton<IOidcBackchannelClient>(stubBackchannel);
             });
         });
@@ -184,7 +184,7 @@ public sealed class OidcTwoFactorApiTests
         {
             builder.ConfigureServices(services =>
             {
-                services.RemoveAll(typeof(IOidcBackchannelClient));
+                services.RemoveAll<IOidcBackchannelClient>();
                 services.AddSingleton<IOidcBackchannelClient>(stubBackchannel);
             });
         });
@@ -286,7 +286,7 @@ public sealed class OidcTwoFactorApiTests
         {
             builder.ConfigureServices(services =>
             {
-                services.RemoveAll(typeof(IOidcBackchannelClient));
+                services.RemoveAll<IOidcBackchannelClient>();
                 services.AddSingleton<IOidcBackchannelClient>(stubBackchannel);
             });
         });
@@ -497,7 +497,7 @@ public sealed class OidcTwoFactorApiTests
         {
             builder.ConfigureServices(services =>
             {
-                services.RemoveAll(typeof(IOidcBackchannelClient));
+                services.RemoveAll<IOidcBackchannelClient>();
                 services.AddSingleton<IOidcBackchannelClient>(stubBackchannel);
             });
         });

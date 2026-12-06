@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 
 namespace Reeve.Api.E2E;
 
-public static class E2EPluginFixture
+public static partial class E2EPluginFixture
 {
     public static readonly byte[] StubBinary = BuildStubAssembly();
 
@@ -26,7 +26,6 @@ public static class E2EPluginFixture
     public static readonly string StubBinarySha256Hex =
         Convert.ToHexString(SHA256.HashData(StubBinary)).ToLowerInvariant();
 
-    public static readonly Regex AssetUrlPattern = new(
-        @"^https://github\.com/[^/]+/[^/]+/releases/download/v[^/]+/[^/]+\.dll$",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    [GeneratedRegex(@"^https://github\.com/[^/]+/[^/]+/releases/download/v[^/]+/[^/]+\.dll$", RegexOptions.IgnoreCase, "en-US")]
+    public static partial Regex AssetUrlPattern { get; }
 }

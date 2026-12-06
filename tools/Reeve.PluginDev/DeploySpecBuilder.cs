@@ -100,13 +100,10 @@ internal static class DeploySpecBuilder
         var nameBytes = System.Text.Encoding.UTF8.GetBytes(name);
 
         byte[] hash;
-        using (var sha1 = System.Security.Cryptography.SHA1.Create())
-        {
-            var combined = new byte[nsBytes.Length + nameBytes.Length];
-            Buffer.BlockCopy(nsBytes, 0, combined, 0, nsBytes.Length);
-            Buffer.BlockCopy(nameBytes, 0, combined, nsBytes.Length, nameBytes.Length);
-            hash = sha1.ComputeHash(combined);
-        }
+        var combined = new byte[nsBytes.Length + nameBytes.Length];
+        Buffer.BlockCopy(nsBytes, 0, combined, 0, nsBytes.Length);
+        Buffer.BlockCopy(nameBytes, 0, combined, nsBytes.Length, nameBytes.Length);
+        hash = System.Security.Cryptography.SHA1.HashData(combined);
 
         var guidBytes = new byte[16];
         Array.Copy(hash, guidBytes, 16);

@@ -179,7 +179,7 @@ public sealed class WidgetApiTests : IDisposable
         var unknownManifestResponse = await client.GetAsync($"/api/widgets/installed/{Guid.NewGuid()}/manifest");
 
         manifestResponse.StatusCode.Should().Be(HttpStatusCode.OK);
-        JsonDocument.Parse(await manifestResponse.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString()
+        JsonElement.Parse(await manifestResponse.Content.ReadAsStringAsync()).GetProperty("id").GetString()
             .Should().Be("shared-widget");
         runtimeResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         (await runtimeResponse.Content.ReadAsStringAsync()).Should().Contain(jsContent);
@@ -275,8 +275,7 @@ public sealed class WidgetApiTests : IDisposable
 
     private static string Sha256(string content)
     {
-        using var sha256 = SHA256.Create();
-        var hashBytes = sha256.ComputeHash(Encoding.UTF8.GetBytes(content));
+        var hashBytes = SHA256.HashData(Encoding.UTF8.GetBytes(content));
         return "sha256:" + Convert.ToHexString(hashBytes).ToLowerInvariant();
     }
 

@@ -216,7 +216,7 @@ public sealed class StartupWatchdogTests
         private Task<TimeSpan> Ping() =>
             time.GetUtcNow() >= answersAt
                 ? Task.FromResult(TimeSpan.FromMilliseconds(1))
-                : Task.FromException<TimeSpan>(new RedisConnectionException(ConnectionFailureType.UnableToConnect, "fake: loading"));
+                : Task.FromException<TimeSpan>(new RedisConnectionException(ConnectionFailureType.UnableToConnect, CommandFlags.None, "fake: loading", null, CommandStatus.Unknown));
     }
 
     private sealed class SlowStart(FakeTimeProvider time, TimeSpan duration) : IHostedLifecycleService

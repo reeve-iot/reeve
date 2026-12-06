@@ -13,7 +13,7 @@ public static class AlertTransition
         ArgumentNullException.ThrowIfNull(suppressions);
         ArgumentException.ThrowIfNullOrWhiteSpace(payload.Message);
         AlertRules.RequireUtc(now, nameof(now));
-        if (countDelta < 1) throw new ArgumentOutOfRangeException(nameof(countDelta));
+        ArgumentOutOfRangeException.ThrowIfLessThan(countDelta, 1);
         if (!string.Equals(fingerprint.Kind, kind.Code, StringComparison.Ordinal))
             throw new ArgumentException("Fingerprint belongs to another alert kind.", nameof(fingerprint));
         if (kind.Severity is { } fixedSeverity && fixedSeverity != severity)

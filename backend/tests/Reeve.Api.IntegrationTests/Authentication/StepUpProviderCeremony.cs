@@ -30,7 +30,7 @@ internal static class StepUpProviderCeremonyArrangement
 
         var host = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
         {
-            services.RemoveAll(typeof(IOidcBackchannelClient));
+            services.RemoveAll<IOidcBackchannelClient>();
             services.AddSingleton<IOidcBackchannelClient>(backchannel);
 
             var original = services.Last(descriptor => descriptor.ServiceType == typeof(IStepUpTokenStore));

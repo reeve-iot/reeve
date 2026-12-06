@@ -77,7 +77,7 @@ public sealed class WasmPluginFactoryProxy : IPluginFactory
         };
     }
 
-    private IReadOnlyCollection<string> BuildSensitiveConfigKeys(IEnumerable<string> instanceSensitiveFieldNames)
+    private HashSet<string> BuildSensitiveConfigKeys(IEnumerable<string> instanceSensitiveFieldNames)
     {
         var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         keys.UnionWith(instanceSensitiveFieldNames);

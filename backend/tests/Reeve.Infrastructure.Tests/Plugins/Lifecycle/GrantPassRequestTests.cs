@@ -31,7 +31,7 @@ public sealed class GrantPassRequestTests
         return new PluginGrantReconciler(instances, NoTriggers.Instance, NoSubscribers.Instance, logger);
     }
 
-    private RunningPluginGrant Stale(Guid id)
+    private static RunningPluginGrant Stale(Guid id)
     {
         var requested = new PluginManifestPermissions(["devices.read"], [], [], []);
         return new(id, new PluginGrantSnapshot("type", Guid.NewGuid(), requested,

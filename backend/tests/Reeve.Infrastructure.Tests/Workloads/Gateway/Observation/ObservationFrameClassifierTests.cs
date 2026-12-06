@@ -11,7 +11,7 @@ public sealed class ObservationFrameClassifierTests
     private const string PluginKind = "matterClusterEvent";
     private const ObservedTelemetry All = ObservedTelemetry.State | ObservedTelemetry.Discovered | ObservedTelemetry.Snapshot;
 
-    private static readonly JsonElement Payload = JsonDocument.Parse("{}").RootElement;
+    private static readonly JsonElement Payload = JsonElement.Parse("{}");
 
     private static ObservationOptIn OptIn(ObservedTelemetry telemetry, params string[] kinds) =>
         ObservationOptIn.From(kinds.ToHashSet(), telemetry, "acme/adapter", "1.0.0");

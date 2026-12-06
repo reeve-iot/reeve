@@ -26,7 +26,7 @@ public sealed class RedisTelemetryLastValueStoreTests : IDisposable
         failures = new FailureCounter(meters);
         var redis = Substitute.For<IConnectionMultiplexer>();
         redis.GetDatabase(Arg.Any<int>(), Arg.Any<object?>())
-            .Throws(new RedisConnectionException(ConnectionFailureType.UnableToConnect, "no connection"));
+            .Throws(new RedisConnectionException(ConnectionFailureType.UnableToConnect, CommandFlags.None, "no connection", null, CommandStatus.Unknown));
         store = new RedisTelemetryLastValueStore(new Lazy<IConnectionMultiplexer>(() => redis), clock, logger, new DomainMetrics(meters));
     }
 
@@ -81,7 +81,7 @@ public sealed class RedisTelemetryLastValueStoreTests : IDisposable
         var redis = Substitute.For<IConnectionMultiplexer>();
         redis.IsConnected.Returns(true);
         redis.GetDatabase(Arg.Any<int>(), Arg.Any<object?>())
-            .Throws(new RedisConnectionException(ConnectionFailureType.UnableToConnect, "no connection"));
+            .Throws(new RedisConnectionException(ConnectionFailureType.UnableToConnect, CommandFlags.None, "no connection", null, CommandStatus.Unknown));
         var failing = new RedisTelemetryLastValueStore(
             new Lazy<IConnectionMultiplexer>(() => redis), clock, logger, new DomainMetrics(meters));
 
@@ -109,7 +109,7 @@ public sealed class RedisTelemetryLastValueStoreTests : IDisposable
         {
             if (shouldFail)
             {
-                throw new RedisConnectionException(ConnectionFailureType.UnableToConnect, "offline");
+                throw new RedisConnectionException(ConnectionFailureType.UnableToConnect, CommandFlags.None, "offline", null, CommandStatus.Unknown);
             }
 
             return database;
@@ -142,7 +142,7 @@ public sealed class RedisTelemetryLastValueStoreTests : IDisposable
         var database = Substitute.For<IDatabase>();
         redis.GetDatabase(Arg.Any<int>(), Arg.Any<object?>()).Returns(database);
         database.StringSetAsync(Arg.Any<RedisKey>(), Arg.Any<RedisValue>(), Arg.Any<Expiration>(), Arg.Any<ValueCondition>(), Arg.Any<CommandFlags>())
-            .Returns<Task<bool>>(_ => throw new RedisConnectionException(ConnectionFailureType.UnableToConnect, "write failed"));
+            .Returns<Task<bool>>(_ => throw new RedisConnectionException(ConnectionFailureType.UnableToConnect, CommandFlags.None, "write failed", null, CommandStatus.Unknown));
         database.KeyDeleteAsync(Arg.Any<RedisKey>(), Arg.Any<CommandFlags>()).Returns(true);
         var connected = new RedisTelemetryLastValueStore(
             new Lazy<IConnectionMultiplexer>(() => redis), clock, logger, new DomainMetrics(meters));
@@ -165,7 +165,7 @@ public sealed class RedisTelemetryLastValueStoreTests : IDisposable
         {
             if (!healthy)
             {
-                throw new RedisConnectionException(ConnectionFailureType.UnableToConnect, "offline");
+                throw new RedisConnectionException(ConnectionFailureType.UnableToConnect, CommandFlags.None, "offline", null, CommandStatus.Unknown);
             }
 
             return database;

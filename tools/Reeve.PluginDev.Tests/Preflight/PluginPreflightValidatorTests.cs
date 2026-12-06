@@ -631,7 +631,7 @@ namespace TestEmit
         }
     }
 
-    private async Task<string> BuildSingleFactoryValidDll()
+    private static async Task<string> BuildSingleFactoryValidDll()
     {
         const string source = """
 using System;
@@ -656,7 +656,7 @@ namespace TestEmit
         return await EmitDllFromSource("SingleValidPlugin", source);
     }
 
-    private async Task<string> BuildDllWithSentinelStaticConstructor(string sentinelFilePath)
+    private static async Task<string> BuildDllWithSentinelStaticConstructor(string sentinelFilePath)
     {
         string source = $$"""
 using System;
@@ -724,7 +724,7 @@ namespace TestEmit
         catch { }
     }
 
-    private void RequireFixture()
+    private static void RequireFixture()
     {
         Assert.True(File.Exists(FixtureDllPath),
             $"Fixture DLL not found at {FixtureDllPath}. Build the PluginForPreflight fixture project first.");

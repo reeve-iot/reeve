@@ -400,7 +400,7 @@ public sealed class WorkloadOrchestratorSettingsControllerTests
     public async Task Saving_a_provider_hands_the_writer_that_entry_only_and_answers_the_settings()
     {
         var writer = Substitute.For<IWorkloadOrchestratorSettingsWriter>();
-        var entry = JsonDocument.Parse("""{"namespace":"reeve-next"}""").RootElement;
+        var entry = JsonElement.Parse("""{"namespace":"reeve-next"}""");
 
         var result = await CreateController(orchestratorSettingsWriter: writer).SaveProvider(KubernetesProvider.Id, entry, CancellationToken.None);
 
@@ -448,7 +448,7 @@ public sealed class WorkloadOrchestratorSettingsControllerTests
         managedSelection.When(feature => feature.EnsureWritable()).Throw(new FeatureManagedException(FeatureKeys.WorkloadOrchestrator));
         var controller = CreateController(orchestratorSettingsWriter: writer, providers: managed, orchestrator: managedSelection);
 
-        Action provider = () => _ = controller.SaveProvider(KubernetesProvider.Id, JsonDocument.Parse("{}").RootElement, CancellationToken.None);
+        Action provider = () => _ = controller.SaveProvider(KubernetesProvider.Id, JsonElement.Parse("{}"), CancellationToken.None);
         Action selection = () => _ = controller.SaveSelection(new WorkloadOrchestratorConfig(), CancellationToken.None);
 
         provider.Should().Throw<FeatureManagedException>().Which.Feature.Should().Be(FeatureKeys.WorkloadProviders);
@@ -560,7 +560,7 @@ public sealed class WorkloadOrchestratorSettingsControllerTests
         var enforcer = Substitute.For<Reeve.Infrastructure.Workloads.Consent.IWorkloadConsentEnforcer>();
 
         var result = await CreateController(consentEnforcer: enforcer, orchestratorSettingsWriter: writer)
-            .SaveProvider(KubernetesProvider.Id, JsonDocument.Parse("""{"namespace":"elsewhere"}""").RootElement, CancellationToken.None);
+            .SaveProvider(KubernetesProvider.Id, JsonElement.Parse("""{"namespace":"elsewhere"}"""), CancellationToken.None);
 
         var body = result.Result.Should().BeOfType<ConflictObjectResult>().Subject.Value.Should().BeOfType<WorkloadSettingsRefusalResponse>().Subject;
         body.Code.Should().Be("provider_in_use");
@@ -574,7 +574,7 @@ public sealed class WorkloadOrchestratorSettingsControllerTests
     }
 
     private static IReadOnlyDictionary<WorkloadProviderId, JsonElement> Entries(string kubernetesEntry) =>
-        new Dictionary<WorkloadProviderId, JsonElement> { [KubernetesProvider.Id] = JsonDocument.Parse(kubernetesEntry).RootElement };
+        new Dictionary<WorkloadProviderId, JsonElement> { [KubernetesProvider.Id] = JsonElement.Parse(kubernetesEntry) };
 
     private static Reeve.Application.Configuration.IFeatureConfig<TConfig> FeatureOf<TConfig>(TConfig? value)
         where TConfig : class

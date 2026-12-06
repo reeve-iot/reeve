@@ -41,13 +41,13 @@ public sealed class WorkflowExecutionNotifierTests
 
         sent.Should().HaveCount(3);
         sent.Select(message => message.Method).Should().Equal("NodeStarted", "NodeCompleted", "NodeFailed");
-        var started = JsonDocument.Parse(JsonSerializer.Serialize(sent[0].Arguments[0])).RootElement;
+        var started = JsonElement.Parse(JsonSerializer.Serialize(sent[0].Arguments[0]));
         started.GetProperty("Inputs").GetProperty("outer").GetProperty("middle")
             .GetProperty("password").GetString().Should().Be("***");
         started.GetProperty("Inputs").GetProperty("outer").GetProperty("middle").GetProperty("displayName")
             .GetString().Should().Be("home");
 
-        var completed = JsonDocument.Parse(JsonSerializer.Serialize(sent[1].Arguments[0])).RootElement;
+        var completed = JsonElement.Parse(JsonSerializer.Serialize(sent[1].Arguments[0]));
         sent[0].Arguments[0]!.GetType().GetProperty("Inputs")!.GetValue(sent[0].Arguments[0])
             .Should().BeSameAs(sent[1].Arguments[0]!.GetType().GetProperty("Inputs")!.GetValue(sent[1].Arguments[0]));
         completed.GetProperty("Inputs").GetProperty("outer").GetProperty("middle").GetProperty("password")
@@ -59,7 +59,7 @@ public sealed class WorkflowExecutionNotifierTests
         completed.GetProperty("Outputs").GetProperty("budgetProbe").GetString()
             .Should().EndWith("...[truncated]");
 
-        var failed = JsonDocument.Parse(JsonSerializer.Serialize(sent[2].Arguments[0])).RootElement;
+        var failed = JsonElement.Parse(JsonSerializer.Serialize(sent[2].Arguments[0]));
         failed.GetProperty("Inputs").GetProperty("outer").GetProperty("middle").GetProperty("password")
             .GetString().Should().Be("***");
         failed.GetProperty("Error").GetString().Should().Be("failed");
@@ -86,7 +86,7 @@ public sealed class WorkflowExecutionNotifierTests
 
         var serialized = JsonSerializer.Serialize(arguments);
         serialized.Should().NotContain(secretError);
-        var error = JsonDocument.Parse(serialized).RootElement[0].GetProperty("Error").GetString()!;
+        var error = JsonElement.Parse(serialized)[0].GetProperty("Error").GetString()!;
         error.Should().StartWith("PRIVATE-").And.EndWith("...[truncated]")
             .And.HaveLength(16 + "...[truncated]".Length);
     }

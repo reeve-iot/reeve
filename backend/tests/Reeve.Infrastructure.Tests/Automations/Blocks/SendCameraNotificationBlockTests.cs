@@ -94,7 +94,7 @@ public sealed class SendCameraNotificationBlockTests
         return inputs;
     }
 
-    private Task Run(Dictionary<string, object?> inputs, WorkflowBlockContext context) =>
+    private static Task Run(Dictionary<string, object?> inputs, WorkflowBlockContext context) =>
         new SendCameraNotificationBlock().ExecuteAsync(inputs, context, CancellationToken.None);
 
     private CameraNotificationMedia? CapturedMedia()

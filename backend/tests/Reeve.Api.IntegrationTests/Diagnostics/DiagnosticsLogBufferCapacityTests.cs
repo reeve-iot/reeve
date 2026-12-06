@@ -79,8 +79,8 @@ public sealed class DiagnosticsLogBufferCapacityTests
         buffer.Count.Should().Be(10);
         var snapshot = buffer.Snapshot(since: null, maxLines: 100, out _);
         snapshot.Should().HaveCount(10);
-        snapshot.First().Message.Should().Be("entry-5");
-        snapshot.Last().Message.Should().Be("entry-14");
+        snapshot[0].Message.Should().Be("entry-5");
+        snapshot[^1].Message.Should().Be("entry-14");
     }
 
     [Fact]

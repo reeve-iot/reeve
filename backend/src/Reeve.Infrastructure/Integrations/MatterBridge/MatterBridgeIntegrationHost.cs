@@ -1112,7 +1112,7 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
         private bool LinkActive => started || publishObserverForTest is not null;
 
 
-        private Task HandleTypedStateAsync(
+        private Task<bool> HandleTypedStateAsync(
             TypedDeviceSnapshot snapshot,
             IReadOnlyDictionary<string, CanonicalCapabilityStateValue?> canonicalState,
             InfrastructureTypedDeviceStateFeed.CanonicalStateStamp stamp,
@@ -1471,7 +1471,7 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
             await SendCommandResponseAsync(response, cts.Token).ConfigureAwait(false);
         }
 
-        private Task SendCommandResponseAsync(MatterBridgeCommandResponse response, CancellationToken ct) =>
+        private Task<bool> SendCommandResponseAsync(MatterBridgeCommandResponse response, CancellationToken ct) =>
             SendCommandAsync(
                 MatterBridgeCommandKinds.CommandResponse,
                 MatterBridgeSessionFrames.CreateCommandResponseCommand(response, Guid.NewGuid()),
@@ -1666,13 +1666,13 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
         private static MatterBridgeMediaTicketResponse MediaTicketFailure(string correlationId, string errorCode, string message) =>
             new(correlationId, Success: false, ErrorCode: errorCode, ErrorMessage: message);
 
-        private Task SendMediaTicketResponseAsync(MatterBridgeMediaTicketResponse response, CancellationToken ct) =>
+        private Task<bool> SendMediaTicketResponseAsync(MatterBridgeMediaTicketResponse response, CancellationToken ct) =>
             SendCommandAsync(
                 MatterBridgeCommandKinds.MediaTicketResponse,
                 MatterBridgeSessionFrames.CreateMediaTicketResponseCommand(response, Guid.NewGuid()),
                 response, ct);
 
-        private Task SendSnapshotResponseAsync(MatterBridgeSnapshotResponse response, CancellationToken ct) =>
+        private Task<bool> SendSnapshotResponseAsync(MatterBridgeSnapshotResponse response, CancellationToken ct) =>
             SendCommandAsync(
                 MatterBridgeCommandKinds.SnapshotResponse,
                 MatterBridgeSessionFrames.CreateSnapshotResponseCommand(response, Guid.NewGuid()),
@@ -1854,11 +1854,7 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
             {
                 return completion.Task.Result;
             }
-
-            if (ct.IsCancellationRequested)
-            {
-                throw new OperationCanceledException(ct);
-            }
+            ct.ThrowIfCancellationRequested();
 
             logger.LogWarning(
                 "Matter bridge '{Action}' was not confirmed within {TimeoutMs}ms (at {Now:O}); reporting it as unconfirmed.",

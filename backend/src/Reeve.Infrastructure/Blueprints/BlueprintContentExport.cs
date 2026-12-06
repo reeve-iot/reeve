@@ -16,7 +16,7 @@ internal static class BlueprintContentExport
         TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
     };
 
-    private static readonly string[] ExportMembers = Options.GetTypeInfo(typeof(WorkflowExportDto)).Properties.Select(property => property.Name).ToArray();
+    private static readonly string[] ExportMembers = Options.GetTypeInfo<WorkflowExportDto>().Properties.Select(property => property.Name).ToArray();
 
     internal static IReadOnlyList<string> AcceptedMembers { get; } = [.. BlueprintMembers, .. ExportMembers];
 

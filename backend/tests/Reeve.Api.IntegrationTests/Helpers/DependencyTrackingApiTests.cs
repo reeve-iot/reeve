@@ -126,7 +126,7 @@ public sealed class DependencyTrackingApiTests : IAsyncLifetime, IDisposable
         {
             DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
         };
-        return JsonSerializer.SerializeToDocument(sensor, typeof(SensorDevice), wire);
+        return JsonSerializer.SerializeToDocument(sensor, wire);
     }
 
     private async Task UpdateSensorAsync(Guid deviceId, double celsius, string friendlyName)

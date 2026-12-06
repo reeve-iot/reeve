@@ -98,7 +98,7 @@ public sealed class BackupCodeService : IBackupCodeService
         return codes;
     }
 
-    private IReadOnlyList<string> StageMint(Guid userId, UserBackupCodeSet? existing, string auditAction)
+    private string[] StageMint(Guid userId, UserBackupCodeSet? existing, string auditAction)
     {
         var rawCodes = GenerateBackupCodes();
         var entries = rawCodes.Select(code =>

@@ -77,7 +77,7 @@ public sealed class CountedMeterSelectionTests
         double cost;
         if (path == "widget")
         {
-            var widget = await home.Aggregation().GetAggregationAsync(Guid.NewGuid(), home.Widget(plan, UtilityGroupBy.UtilityType));
+            var widget = await home.Aggregation().GetAggregationAsync(Guid.NewGuid(), Home.Widget(plan, UtilityGroupBy.UtilityType));
             widget.Rows.Sum(r => r.EstimatedTotalCost).Should().Be(expectedCost);
             cost = widget.EstimatedTotalCost;
         }
@@ -109,7 +109,7 @@ public sealed class CountedMeterSelectionTests
 
         if (path == "widget")
         {
-            var widget = await home.Aggregation().GetAggregationAsync(Guid.NewGuid(), home.Widget(plan, UtilityGroupBy.UtilityType));
+            var widget = await home.Aggregation().GetAggregationAsync(Guid.NewGuid(), Home.Widget(plan, UtilityGroupBy.UtilityType));
             widget.Rows.Sum(r => r.Usage).Should().Be(10);
             widget.EstimatedTotalCost.Should().Be(10);
         }
@@ -139,7 +139,7 @@ public sealed class CountedMeterSelectionTests
         preview.EstimatedCost.Should().Be(3);
 
         var result = await home.Aggregation().GetAggregationAsync(Guid.NewGuid(),
-            home.Widget(plan, UtilityGroupBy.UtilityType, types: ["Electricity", "Water"]));
+            Home.Widget(plan, UtilityGroupBy.UtilityType, types: ["Electricity", "Water"]));
 
         result.Rows.Should().ContainSingle(r => r.UtilityType == "Water").Which.Usage.Should().Be(3);
         result.Rows.Should().ContainSingle(r => r.UtilityType == "Electricity").Which.Usage.Should().Be(10);
@@ -159,7 +159,7 @@ public sealed class CountedMeterSelectionTests
         await db.SaveChangesAsync();
 
         var result = await home.Aggregation().GetAggregationAsync(Guid.NewGuid(),
-            home.Widget(plan, groupBy, meterIds: [main.Id, plug.Id]));
+            Home.Widget(plan, groupBy, meterIds: [main.Id, plug.Id]));
 
         result.Rows.Select(r => (r.Usage, r.EstimatedTotalCost)).Should().BeEquivalentTo([(10.0, 10.0), (4.0, 4.0)]);
         result.EstimatedTotalCost.Should().Be(10, "the plug is part of the main meter's use");
@@ -247,7 +247,7 @@ public sealed class CountedMeterSelectionTests
             return plan;
         }
 
-        public UtilityAggregationRequest Widget(TariffPlan plan, string groupBy, IReadOnlyCollection<string>? types = null, IReadOnlyCollection<Guid>? meterIds = null) =>
+        public static UtilityAggregationRequest Widget(TariffPlan plan, string groupBy, IReadOnlyCollection<string>? types = null, IReadOnlyCollection<Guid>? meterIds = null) =>
             new(types ?? ["Electricity"], meterIds, null, null, plan.Id, From, To, "", groupBy, false);
 
         public UtilityPreviewService Preview()

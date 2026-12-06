@@ -139,7 +139,7 @@ internal sealed class PluginPreflightValidator(
             return new PreflightValidationResult.Failure(
                 new PreflightValidationFailure(
                     PreflightValidationFailure.Codes.FactoryMissing,
-                    new[] { "The candidate assembly cannot resolve Reeve.PluginAbstractions.IPluginFactory in its dependency graph." }));
+                    FactoryUnresolvedDetails));
         }
 
         var factoryTypes = candidate.GetTypes()
@@ -246,6 +246,7 @@ internal sealed class PluginPreflightValidator(
         typeof(ITriggerPluginRegistration),
         typeof(ISystemAlertSubscriber),
     ];
+    private static readonly string[] FactoryUnresolvedDetails = new[] { "The candidate assembly cannot resolve Reeve.PluginAbstractions.IPluginFactory in its dependency graph." };
 
     private static bool ExportsParts(System.Reflection.MetadataLoadContext mlc, Assembly candidate)
     {

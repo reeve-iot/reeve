@@ -20,7 +20,7 @@ public sealed class RedisStartupValidatorTests
         var calls = 0;
         var db = Substitute.For<IDatabase>();
         db.PingAsync(Arg.Any<CommandFlags>()).Returns(_ => Interlocked.Increment(ref calls) <= failures
-            ? Task.FromException<TimeSpan>(new RedisConnectionException(ConnectionFailureType.UnableToConnect, "fake: still starting"))
+            ? Task.FromException<TimeSpan>(new RedisConnectionException(ConnectionFailureType.UnableToConnect, CommandFlags.None, "fake: still starting", null, CommandStatus.Unknown))
             : Task.FromResult(TimeSpan.FromMilliseconds(1)));
         var redis = Substitute.For<IConnectionMultiplexer>();
         redis.GetDatabase(Arg.Any<int>(), Arg.Any<object?>()).Returns(db);
@@ -40,8 +40,7 @@ public sealed class RedisStartupValidatorTests
     {
         var db = Substitute.For<IDatabase>();
         db.PingAsync(Arg.Any<CommandFlags>())
-            .Returns<Task<TimeSpan>>(_ => throw new RedisConnectionException(
-                ConnectionFailureType.UnableToConnect, "fake: unreachable"));
+            .Returns<Task<TimeSpan>>(_ => throw new RedisConnectionException(ConnectionFailureType.UnableToConnect, CommandFlags.None, "fake: unreachable", null, CommandStatus.Unknown));
         var redis = Substitute.For<IConnectionMultiplexer>();
         redis.GetDatabase(Arg.Any<int>(), Arg.Any<object?>()).Returns(db);
         return redis;

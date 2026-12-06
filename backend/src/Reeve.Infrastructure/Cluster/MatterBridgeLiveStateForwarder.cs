@@ -52,8 +52,8 @@ public sealed class MatterBridgeLiveStateForwarder : IHostedService, IAsyncDispo
     private readonly Func<DeviceEventSnapshot, CancellationToken, Task> eventHandler;
     private readonly SemaphoreSlim signal = new(0, 1);
     private readonly CancellationTokenSource stop = new();
-    private volatile IReadOnlySet<Guid> exposed = new HashSet<Guid>();
-    private volatile IReadOnlySet<Guid> exposedSceneControllers = new HashSet<Guid>();
+    private volatile HashSet<Guid> exposed = new HashSet<Guid>();
+    private volatile HashSet<Guid> exposedSceneControllers = new HashSet<Guid>();
     private volatile LinkHolder holder = LinkHolder.None;
     private IDisposable? stateSubscription;
     private Task? loop;

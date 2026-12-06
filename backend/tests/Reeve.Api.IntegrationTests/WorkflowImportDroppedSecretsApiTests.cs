@@ -39,7 +39,7 @@ public sealed class WorkflowImportDroppedSecretsApiTests
         var response = await client.PostAsJsonAsync("api/workflows/import", request);
 
         response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
-        var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+        var body = JsonElement.Parse(await response.Content.ReadAsStringAsync());
         var dropped = body.GetProperty("droppedSecrets").EnumerateArray().Single();
         dropped.GetProperty("nodeId").GetString().Should().Be("http1");
         dropped.GetProperty("input").GetString().Should().Be("Headers");
@@ -60,6 +60,6 @@ public sealed class WorkflowImportDroppedSecretsApiTests
         var response = await client.PostAsJsonAsync("api/workflows/import", request);
 
         response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
-        JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("droppedSecrets").GetArrayLength().Should().Be(0);
+        JsonElement.Parse(await response.Content.ReadAsStringAsync()).GetProperty("droppedSecrets").GetArrayLength().Should().Be(0);
     }
 }

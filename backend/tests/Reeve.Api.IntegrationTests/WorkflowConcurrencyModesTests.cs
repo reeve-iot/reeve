@@ -30,7 +30,7 @@ public sealed class WorkflowConcurrencyModesTests : IDisposable
         factory.Clock.Reset();
     }
 
-    private string CreateSimpleWorkflowDefinition()
+    private static string CreateSimpleWorkflowDefinition()
     {
         var definition = new
         {
@@ -51,7 +51,7 @@ public sealed class WorkflowConcurrencyModesTests : IDisposable
             },
             edges = new object[]
             {
-                new { id = "c0", sourceNodeId = "in1", targetNodeId = "delay", mappings = new object[] { } }
+                new { id = "c0", sourceNodeId = "in1", targetNodeId = "delay", mappings = Array.Empty<object>() }
             }
         };
 

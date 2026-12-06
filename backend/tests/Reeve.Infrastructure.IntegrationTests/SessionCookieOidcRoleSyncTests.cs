@@ -50,7 +50,7 @@ public sealed class SessionCookieOidcRoleSyncTests
 
         result.Succeeded.Should().BeTrue();
         harness.CurrentRoleIds().Should().Equal(SeedIds.AdministratorRoleId);
-        harness.RoleClaims(result).Should().Equal(AdministratorRole);
+        RoleSyncHarness.RoleClaims(result).Should().Equal(AdministratorRole);
 
         var metadata = harness.RoleSyncAuditMetadata();
         metadata.GetProperty("outcome").GetString().Should().Be("applied");
@@ -70,7 +70,7 @@ public sealed class SessionCookieOidcRoleSyncTests
 
         var granted = harness.PermissionCodesOf(SeedIds.AdministratorRoleId);
         granted.Should().NotBeEmpty("the assertion below is vacuous if the seeded role grants nothing");
-        harness.PermissionClaims(result).Should().BeEquivalentTo(granted);
+        RoleSyncHarness.PermissionClaims(result).Should().BeEquivalentTo(granted);
 
         harness.StoredSessionPermissions().Should().BeEquivalentTo(granted);
     }
@@ -511,12 +511,12 @@ public sealed class SessionCookieOidcRoleSyncTests
             return dbContext.UserRoles.Where(role => role.UserId == UserId).Select(role => role.RoleId).ToArray();
         }
 
-        public string[] RoleClaims(AuthenticateResult result)
+        public static string[] RoleClaims(AuthenticateResult result)
         {
             return result.Principal!.FindAll(AuthenticationConstants.RolesClaim).Select(claim => claim.Value).ToArray();
         }
 
-        public string[] PermissionClaims(AuthenticateResult result)
+        public static string[] PermissionClaims(AuthenticateResult result)
         {
             return result.Principal!.FindAll(AuthenticationConstants.PermissionsClaim).Select(claim => claim.Value).ToArray();
         }
@@ -547,7 +547,7 @@ public sealed class SessionCookieOidcRoleSyncTests
         {
             var entry = RoleSyncAuditEntries().Should().ContainSingle().Subject;
             entry.MetadataJson.Should().NotBeNullOrWhiteSpace();
-            return JsonDocument.Parse(entry.MetadataJson!).RootElement.Clone();
+            return JsonElement.Parse(entry.MetadataJson!);
         }
 
         public ValueTask DisposeAsync()

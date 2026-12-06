@@ -148,11 +148,11 @@ public sealed class ManagedWorkloadUnmanageTests
         var unrelated = WorkloadSettingsChange.ReplaceSelection(rules, rows, new WorkloadOrchestratorConfig { Provider = KubernetesProvider.Id, Mirrors = [] });
         var reentered = WorkloadSettingsChange.ReplaceProviderEntry(
             rules, rows, KubernetesProvider.Id,
-            JsonDocument.Parse(new System.Text.Json.Nodes.JsonObject
+            JsonElement.Parse(new System.Text.Json.Nodes.JsonObject
             {
                 ["namespace"] = "reeve", ["connectionMode"] = "remoteKubeconfig", ["kubeconfigContext"] = "prod",
                 ["kubeconfig"] = """{"apiVersion":"v1","kind":"Config","clusters":[{"name":"c","cluster":{"server":"https://k8s.test:6443","certificate-authority-data":"Y2VydA=="}}],"contexts":[{"name":"prod","context":{"cluster":"c","user":"u"}}],"current-context":"prod","users":[{"name":"u","user":{"token":"t"}}]}""",
-            }.ToJsonString()).RootElement);
+            }.ToJsonString()));
 
         unrelated.Provider.Should().Be(KubernetesProvider.Id);
         var verdict = await Reeve.Infrastructure.Tests.Workloads.HostSettings.WorkloadSettingsKit.Judge(rows, instances)

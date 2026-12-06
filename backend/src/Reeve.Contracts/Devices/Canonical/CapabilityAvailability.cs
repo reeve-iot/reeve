@@ -13,7 +13,7 @@ public static class CapabilityDescriptorSerialization
     /// <summary>The shared (de)serialisation options for the per-source capability availability descriptor.</summary>
     public static JsonSerializerOptions Options { get; } = CreateOptions();
 
-    internal static JsonTypeInfo<T> Info<T>() => (JsonTypeInfo<T>)Options.GetTypeInfo(typeof(T));
+    internal static JsonTypeInfo<T> Info<T>() => Options.GetTypeInfo<T>();
 
     private const string FallbackGuard =
         "Reached only when JsonSerializer.IsReflectionEnabledByDefault holds; trimmed and NativeAOT publishes turn it off.";

@@ -303,6 +303,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         await BoundedAsync(link.RefreshExposureGateForTestAsync(CancellationToken.None));
         await BoundedAsync(link.StartAsync(CancellationToken.None));
         await snapshotSent.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await WaitUntilAsync(() => link.CompletedHealPassCount >= 1);
 
         var id = light.Id;
         var t2 = DateTimeOffset.UnixEpoch.AddSeconds(2);

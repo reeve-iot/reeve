@@ -89,7 +89,7 @@ public sealed class OnboardingApiClient : IOnboardingApiClient
         }
     }
 
-    private async Task<T> SendAsync<T>(
+    private static async Task<T> SendAsync<T>(
         HttpClient client,
         string baseUrl,
         HttpMethod method,
@@ -110,7 +110,7 @@ public sealed class OnboardingApiClient : IOnboardingApiClient
         return result ?? throw new ApiException((int)response.StatusCode, "The server returned an empty response.");
     }
 
-    private async Task EnsureSuccessStatusCodeAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    private static async Task EnsureSuccessStatusCodeAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
         if (response.IsSuccessStatusCode)
         {

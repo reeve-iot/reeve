@@ -4,10 +4,10 @@ using Reeve.Mobile.Core.Services.Onboarding;
 
 namespace Reeve.Mobile.Tests;
 
-public sealed class OnboardingRelayDeadlineTests
+public sealed partial class OnboardingRelayDeadlineTests
 {
-    private static readonly Regex ProviderCommissionTimeout = new(
-        @"ProviderCommissionTimeout\s*\{[^}]*\}\s*=\s*TimeSpan\.From(?<unit>Seconds|Minutes)\s*\(\s*(?<value>\d+(?:\.\d+)?)\s*\)");
+    [GeneratedRegex(@"ProviderCommissionTimeout\s*\{[^}]*\}\s*=\s*TimeSpan\.From(?<unit>Seconds|Minutes)\s*\(\s*(?<value>\d+(?:\.\d+)?)\s*\)")]
+    private static partial Regex ProviderCommissionTimeout { get; }
 
     private static OnboardingApiClient ClientAsDiBuildsIt(TimeSpan? sharedTimeout = null)
     {

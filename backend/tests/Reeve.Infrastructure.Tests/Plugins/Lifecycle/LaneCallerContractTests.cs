@@ -271,7 +271,7 @@ public sealed class LaneCallerContractTests : PluginInstanceManagerExitTestBase
         cts.Cancel(); await stop.WaitAsync(ScriptedRowStore.Guard); plugin.Stops.Should().Be(1);
     }
 
-    private void SetFault(PluginInstanceManager manager, Guid id)
+    private static void SetFault(PluginInstanceManager manager, Guid id)
     {
         var faults = (ConcurrentDictionary<Guid, (string PluginTypeId, string ErrorMessage)>)typeof(PluginInstanceManager).GetField("faultedPlugins", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(manager)!;
         faults[id] = (TypeId, "earlier failure");

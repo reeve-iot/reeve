@@ -893,8 +893,7 @@ public sealed class PhysicalDeviceServiceTests
         var canonical = new Reeve.Contracts.Devices.Canonical.LightDevice(
             deviceId, externalId, "Kitchen light", Online: true, LastUpdateUtc: _now,
             IsOn: true, Brightness: brightness);
-        return JsonSerializer.SerializeToDocument(
-            canonical, typeof(Reeve.Contracts.Devices.Canonical.LightDevice), TypedStateSerializerOptions);
+        return JsonSerializer.SerializeToDocument(canonical, TypedStateSerializerOptions);
     }
 
     private static readonly JsonSerializerOptions TypedStateSerializerOptions =

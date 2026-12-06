@@ -59,13 +59,13 @@ public sealed class KnownSecretMaskingSink(Serilog.ILogger sinks, IKnownSecretRe
         _ => value
     };
 
-    private LogEventPropertyValue MaskScalar(ScalarValue original, string text)
+    private ScalarValue MaskScalar(ScalarValue original, string text)
     {
         var masked = registry.Mask(text);
         return ReferenceEquals(masked, text) || masked == text ? original : new ScalarValue(masked);
     }
 
-    private LogEventPropertyValue MaskRenderedScalar(ScalarValue original, object value)
+    private ScalarValue MaskRenderedScalar(ScalarValue original, object value)
     {
         if (value.GetType().IsPrimitive || value is decimal)
             return original;
@@ -76,7 +76,7 @@ public sealed class KnownSecretMaskingSink(Serilog.ILogger sinks, IKnownSecretRe
         return masked == rendered ? original : new ScalarValue(masked);
     }
 
-    private LogEventPropertyValue MaskSequence(SequenceValue sequence)
+    private SequenceValue MaskSequence(SequenceValue sequence)
     {
         var elements = sequence.Elements.Select(MaskValue).ToArray();
         return elements.Where((element, index) => !ReferenceEquals(element, sequence.Elements[index])).Any()
@@ -84,7 +84,7 @@ public sealed class KnownSecretMaskingSink(Serilog.ILogger sinks, IKnownSecretRe
             : sequence;
     }
 
-    private LogEventPropertyValue MaskStructure(StructureValue structure)
+    private StructureValue MaskStructure(StructureValue structure)
     {
         var properties = structure.Properties.Select(property => new LogEventProperty(property.Name, MaskValue(property.Value))).ToArray();
         return properties.Where((property, index) => !ReferenceEquals(property.Value, structure.Properties[index].Value)).Any()
@@ -92,7 +92,7 @@ public sealed class KnownSecretMaskingSink(Serilog.ILogger sinks, IKnownSecretRe
             : structure;
     }
 
-    private LogEventPropertyValue MaskDictionary(DictionaryValue dictionary)
+    private DictionaryValue MaskDictionary(DictionaryValue dictionary)
     {
         var original = dictionary.Elements.ToArray();
         var elements = dictionary.Elements.Select(pair => new KeyValuePair<ScalarValue, LogEventPropertyValue>(

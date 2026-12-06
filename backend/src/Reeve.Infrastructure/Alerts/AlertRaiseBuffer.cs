@@ -15,7 +15,7 @@ public sealed class AlertRaiseBuffer(ILogger<AlertRaiseBuffer> logger)
 
     public void Add(AlertRaiseRequest request, int countDelta)
     {
-        if (countDelta < 1) throw new ArgumentOutOfRangeException(nameof(countDelta));
+        ArgumentOutOfRangeException.ThrowIfLessThan(countDelta, 1);
         pending.AddOrUpdate(request.Fingerprint.Hash,
             _ => new BufferedRaise(request, countDelta, 0),
             (_, current) => Merge(current, new BufferedRaise(request, countDelta, current.Attempts)));

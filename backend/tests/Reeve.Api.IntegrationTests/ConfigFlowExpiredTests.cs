@@ -29,7 +29,7 @@ public sealed class ConfigFlowExpiredTests
         return id;
     }
 
-    private async Task<string> StartFlowAsync(HttpClient client)
+    private static async Task<string> StartFlowAsync(HttpClient client)
     {
         var resp = await client.PostAsJsonAsync(
             "/api/plugins/config-flow/start",

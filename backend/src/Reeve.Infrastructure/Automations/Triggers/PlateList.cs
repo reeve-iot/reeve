@@ -9,14 +9,14 @@ public enum PlateMatchMode
     Any,
 }
 
-public static class PlateList
+public static partial class PlateList
 {
     public const int MaxPlates = 100;
 
     public const int MaxPlateLength = 16;
 
-    public static readonly System.Text.RegularExpressions.Regex AllowedCharacters =
-        new("^[A-Za-z0-9 -]+$", System.Text.RegularExpressions.RegexOptions.Compiled);
+    [System.Text.RegularExpressions.GeneratedRegex("^[A-Za-z0-9 -]+$")]
+    public static partial System.Text.RegularExpressions.Regex AllowedCharacters { get; }
 
     public static IReadOnlyList<string> Lines(string? configured) => string.IsNullOrWhiteSpace(configured)
         ? []

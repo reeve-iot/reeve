@@ -197,7 +197,7 @@ public sealed class FlowSubmitRelayHandlersTests : IAsyncLifetime
         public void ShouldAskToRetry()
         {
             Status.Should().Be(StatusCodes.Status503ServiceUnavailable);
-            JsonDocument.Parse(Body).RootElement.GetProperty(ConfigFlowErrorCodes.ErrorCodeExtensionKey).GetString()
+            JsonElement.Parse(Body).GetProperty(ConfigFlowErrorCodes.ErrorCodeExtensionKey).GetString()
                 .Should().Be(ConfigFlowErrorCodes.FlowOwnerBusy, "a forwarded submit's client retries on the code alone");
         }
     }

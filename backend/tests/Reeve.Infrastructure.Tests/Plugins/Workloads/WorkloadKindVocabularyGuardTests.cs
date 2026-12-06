@@ -9,7 +9,7 @@ using Reeve.Workloads.Manifest;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Workloads;
 
-public sealed class WorkloadKindVocabularyGuardTests
+public sealed partial class WorkloadKindVocabularyGuardTests
 {
     private static readonly IReadOnlyList<IWorkloadExtensionValidator> NoValidators = [];
 
@@ -18,8 +18,8 @@ public sealed class WorkloadKindVocabularyGuardTests
     private static readonly string SchemaPath =
         Path.Combine(AppContext.BaseDirectory, "Plugins", "Workloads", "deployment.schema.json");
 
-    private static readonly Regex WireGrammar =
-        new("^[a-z][a-z-]*$", RegexOptions.CultureInvariant);
+    [GeneratedRegex("^[a-z][a-z-]*$", RegexOptions.CultureInvariant)]
+    private static partial Regex WireGrammar { get; }
 
     public static IEnumerable<object[]> AllKinds =>
         Enum.GetValues<WorkloadKind>().Select(k => new object[] { k });

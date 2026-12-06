@@ -40,7 +40,7 @@ public sealed class CSharpScriptBlock : IWorkflowBlockPlugin
             CancellationToken = cancellationToken
         };
 
-        await compiler.ExecuteAsync(compilationResult, scriptContext, cancellationToken);
+        await CSharpScriptCompiler.ExecuteAsync(compilationResult, scriptContext, cancellationToken);
 
         return outputs;
     }

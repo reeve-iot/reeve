@@ -157,7 +157,7 @@ public sealed class PluginMarketplaceServiceDbTests : IDisposable
 
         detail.Should().NotBeNull();
         detail!.LatestVersion.Should().Be("2.7.6", "the operator's detail page must offer the highest semver");
-        detail.Releases.First().Version.Should().Be("2.7.6", "release history must render newest-semver first");
+        detail.Releases[0].Version.Should().Be("2.7.6", "release history must render newest-semver first");
     }
 
     private const string WorkloadDigest = "sha256:0000000000000000000000000000000000000000000000000000000000000000";

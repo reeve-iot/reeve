@@ -142,7 +142,7 @@ public sealed class CameraPlaneIngestController(
         }
     }
 
-    private IActionResult Unauthenticated()
+    private UnauthorizedResult Unauthenticated()
     {
         Response.Headers.WWWAuthenticate = "Basic realm=\"reeve-camera-plane\"";
         return Unauthorized();

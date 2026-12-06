@@ -729,7 +729,7 @@ public sealed class DeviceService(
         return text;
     }
 
-    private static IReadOnlyList<string> RequireStringArray(JsonElement value, string key)
+    private static List<string> RequireStringArray(JsonElement value, string key)
     {
         if (value.ValueKind != JsonValueKind.Array)
         {
@@ -1083,7 +1083,7 @@ public sealed class DeviceService(
         public string? ChannelCode(string key) => DeviceCommandTargetCodes.Decide(Commanded, Others, key);
     }
 
-    private static IReadOnlyDictionary<(string CapabilityKey, int Number), bool> ReadChannelDeclarations(CapabilityAvailabilityDescriptor descriptor)
+    private static Dictionary<(string CapabilityKey, int Number), bool> ReadChannelDeclarations(CapabilityAvailabilityDescriptor descriptor)
     {
         var channelCapabilities = descriptor.Capabilities.Where(capability => capability.Kind == CapabilityKind.Channel);
         var declarations = new Dictionary<(string CapabilityKey, int Number), bool>();

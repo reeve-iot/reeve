@@ -1350,7 +1350,7 @@ public sealed class AutomationServiceTests
 
         var response = await service.GetAutomationAsync(userId, automation.Id);
 
-        var config = System.Text.Json.JsonDocument.Parse(response.Triggers.Single().ConfigurationJson).RootElement;
+        var config = System.Text.Json.JsonElement.Parse(response.Triggers.Single().ConfigurationJson);
         config.GetProperty("secret").GetString().Should().Be("***");
         config.GetProperty("webhookId").GetString().Should().Be("wh-1");
     }
@@ -1391,7 +1391,7 @@ public sealed class AutomationServiceTests
             new UpdateAutomationTriggerRequest("Webhook", """{"webhookId":"wh-1","secret":"***"}"""));
 
         var stored = await db.AutomationTriggers.AsNoTracking().FirstAsync(t => t.Id == triggerId);
-        System.Text.Json.JsonDocument.Parse(TestTriggerConfigProtector.For(registry).Unprotect("Webhook", stored.ConfigurationJson)).RootElement
+        System.Text.Json.JsonElement.Parse(TestTriggerConfigProtector.For(registry).Unprotect("Webhook", stored.ConfigurationJson))
             .GetProperty("secret").GetString().Should().Be("s3cr3t");
     }
 
@@ -1412,7 +1412,7 @@ public sealed class AutomationServiceTests
 
         var stored = await db.AutomationTriggers.AsNoTracking().FirstAsync(t => t.Id == triggerId);
         stored.ConfigurationJson.Should().NotContain("rotated", "the secret is stored encrypted");
-        System.Text.Json.JsonDocument.Parse(TestTriggerConfigProtector.For(registry).Unprotect("Webhook", stored.ConfigurationJson)).RootElement
+        System.Text.Json.JsonElement.Parse(TestTriggerConfigProtector.For(registry).Unprotect("Webhook", stored.ConfigurationJson))
             .GetProperty("secret").GetString().Should().Be("rotated");
     }
 
@@ -1433,8 +1433,8 @@ public sealed class AutomationServiceTests
 
         var saved = await db.AutomationTriggers.AsNoTracking().SingleAsync(t => t.Id == triggerId);
         saved.ConfigurationJson.Should().Contain("wh-renamed");
-        System.Text.Json.JsonDocument.Parse(saved.ConfigurationJson).RootElement.GetProperty("secret").GetString()
-            .Should().Be(System.Text.Json.JsonDocument.Parse(original).RootElement.GetProperty("secret").GetString());
+        System.Text.Json.JsonElement.Parse(saved.ConfigurationJson).GetProperty("secret").GetString()
+            .Should().Be(System.Text.Json.JsonElement.Parse(original).GetProperty("secret").GetString());
         protector.Unprotect("Webhook", saved.ConfigurationJson).Should().Contain("already-protected");
     }
 
@@ -1456,8 +1456,8 @@ public sealed class AutomationServiceTests
 
         (await edit.Should().ThrowAsync<ArgumentException>()).And.Message.Should().Contain("Re-enter the secret");
         var after = await db.AutomationTriggers.AsNoTracking().SingleAsync(t => t.Id == triggerId);
-        var before = System.Text.Json.JsonDocument.Parse(stored).RootElement;
-        var now = System.Text.Json.JsonDocument.Parse(after.ConfigurationJson).RootElement;
+        var before = System.Text.Json.JsonElement.Parse(stored);
+        var now = System.Text.Json.JsonElement.Parse(after.ConfigurationJson);
         now.GetProperty("webhookId").GetString().Should().Be("wh-1");
         now.GetProperty("secret").GetString().Should().Be(before.GetProperty("secret").GetString());
     }
@@ -1489,7 +1489,7 @@ public sealed class AutomationServiceTests
             new UpdateAutomationTriggerItem(triggerId, "StateChange", StateChangeConfig(survivingDeviceId))));
 
         var stored = await db.AutomationTriggers.AsNoTracking().SingleAsync(t => t.Id == triggerId);
-        System.Text.Json.JsonDocument.Parse(stored.ConfigurationJson).RootElement
+        System.Text.Json.JsonElement.Parse(stored.ConfigurationJson)
             .GetProperty("deviceId").GetString().Should().Be(survivingDeviceId.ToString());
     }
 
@@ -1583,7 +1583,7 @@ public sealed class AutomationServiceTests
             new UpdateAutomationTriggerItem(triggerId, "Webhook", """{"webhookId":"wh-2","secret":"***"}""")));
 
         var stored = await db.AutomationTriggers.AsNoTracking().SingleAsync(t => t.Id == triggerId);
-        var config = System.Text.Json.JsonDocument.Parse(TestTriggerConfigProtector.For(registry).Unprotect("Webhook", stored.ConfigurationJson)).RootElement;
+        var config = System.Text.Json.JsonElement.Parse(TestTriggerConfigProtector.For(registry).Unprotect("Webhook", stored.ConfigurationJson));
         config.GetProperty("secret").GetString().Should().Be("s3cr3t");
         config.GetProperty("webhookId").GetString().Should().Be("wh-2");
     }
@@ -1605,8 +1605,8 @@ public sealed class AutomationServiceTests
 
         var saved = await db.AutomationTriggers.AsNoTracking().SingleAsync(t => t.Id == triggerId);
         saved.ConfigurationJson.Should().Contain("wh-renamed");
-        System.Text.Json.JsonDocument.Parse(saved.ConfigurationJson).RootElement.GetProperty("secret").GetString()
-            .Should().Be(System.Text.Json.JsonDocument.Parse(original).RootElement.GetProperty("secret").GetString());
+        System.Text.Json.JsonElement.Parse(saved.ConfigurationJson).GetProperty("secret").GetString()
+            .Should().Be(System.Text.Json.JsonElement.Parse(original).GetProperty("secret").GetString());
         protector.Unprotect("Webhook", saved.ConfigurationJson).Should().Contain("already-protected");
     }
 

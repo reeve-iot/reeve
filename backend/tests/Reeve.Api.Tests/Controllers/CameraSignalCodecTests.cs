@@ -10,7 +10,7 @@ namespace Reeve.Api.Tests.Controllers;
 
 public class CameraSignalCodecTests
 {
-    private static JsonElement Root(string json) => JsonDocument.Parse(json).RootElement;
+    private static JsonElement Root(string json) => JsonElement.Parse(json);
 
     private static string Formatted(CameraSignal signal) => CameraSignalCodec.Format(signal);
 

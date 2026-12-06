@@ -64,7 +64,7 @@ public sealed class WasmWorkflowBlockPlugin : IWorkflowBlockPlugin
         }
     }
 
-    private IReadOnlyDictionary<string, object?> ParseOutputs(string outJson)
+    private Dictionary<string, object?> ParseOutputs(string outJson)
     {
         JsonDocument doc;
         try

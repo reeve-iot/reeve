@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -27,7 +28,7 @@ public sealed class DiscoveryService : BackgroundService
 {
     private static readonly TimeSpan AuditInterval = TimeSpan.FromHours(1);
     private readonly IServiceScopeFactory scopeFactory;
-    private readonly IReadOnlyList<IDiscoveryProvider> providers;
+    private readonly ReadOnlyCollection<IDiscoveryProvider> providers;
     private readonly PluginRegistry pluginRegistry;
     private readonly IPluginInstanceManager pluginInstanceManager;
     private readonly DiscoveryOptions options;

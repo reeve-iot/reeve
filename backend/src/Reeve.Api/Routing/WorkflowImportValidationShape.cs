@@ -48,7 +48,7 @@ public sealed class WorkflowImportValidationShapeFilter : IEndpointFilter
             export.DefinitionJson, export.InputParametersJson, export.OutputParametersJson, http.RequestAborted).ConfigureAwait(false));
     }
 
-    private static IResult Refused(string detail) =>
+    private static Microsoft.AspNetCore.Http.HttpResults.ProblemHttpResult Refused(string detail) =>
         TypedResults.Problem(new ProblemDetails { Status = StatusCodes.Status400BadRequest, Detail = detail });
 }
 

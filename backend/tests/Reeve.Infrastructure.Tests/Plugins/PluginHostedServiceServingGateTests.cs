@@ -146,7 +146,7 @@ public sealed class PluginHostedServiceServingGateTests : IDisposable
             scopes, _rows, new SafeModeState(false, null), _startup, phase, TimeProvider.System, NullLogger<PluginHostedService>.Instance);
     }
 
-    private PluginRuntimeRecords Records(PluginRegistry? registry = null)
+    private static PluginRuntimeRecords Records(PluginRegistry? registry = null)
     {
         registry ??= new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));

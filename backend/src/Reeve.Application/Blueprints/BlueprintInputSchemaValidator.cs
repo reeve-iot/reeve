@@ -5,9 +5,10 @@ using Reeve.Contracts.Devices.Canonical;
 
 namespace Reeve.Application.Blueprints;
 
-public static class BlueprintInputSchemaValidator
+public static partial class BlueprintInputSchemaValidator
 {
-    private static readonly Regex TimeRegex = new(@"^\d{2}:\d{2}$", RegexOptions.Compiled);
+    [GeneratedRegex(@"^\d{2}:\d{2}$")]
+    private static partial Regex TimeRegex { get; }
 
     public static IReadOnlyList<BlueprintInputDefinition> ValidateAndParse(
         string blueprintId,
@@ -75,8 +76,8 @@ public static class BlueprintInputSchemaValidator
         return inputs.AsReadOnly();
     }
 
-    private static readonly Regex InputPlaceholderRegex =
-        new(@"^\{\{\s*input\.([A-Za-z0-9_]+)\s*\}\}$", RegexOptions.Compiled);
+    [GeneratedRegex(@"^\{\{\s*input\.([A-Za-z0-9_]+)\s*\}\}$")]
+    private static partial Regex InputPlaceholderRegex { get; }
 
     private static void AssignRequiredCapabilityKinds(string blueprintId, JsonElement rootElement, IReadOnlyList<BlueprintInputDefinition> inputs)
     {

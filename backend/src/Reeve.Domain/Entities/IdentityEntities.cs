@@ -350,7 +350,7 @@ public sealed class DeviceAccessTimeWindow
         Id = id == Guid.Empty ? throw new ArgumentException("Time window id is required.", nameof(id)) : id;
         UserId = userId == Guid.Empty ? throw new ArgumentException("User id is required.", nameof(userId)) : userId;
         LogicalDeviceId = logicalDeviceId == Guid.Empty ? throw new ArgumentException("Logical device id is required.", nameof(logicalDeviceId)) : logicalDeviceId;
-        if (!Enum.IsDefined(typeof(DayOfWeek), dayOfWeek))
+        if (!Enum.IsDefined(dayOfWeek))
         {
             throw new ArgumentException("Invalid day of week.", nameof(dayOfWeek));
         }
@@ -429,7 +429,7 @@ public sealed class SceneAccessTimeWindow
         Id = id == Guid.Empty ? throw new ArgumentException("Time window id is required.", nameof(id)) : id;
         UserId = userId == Guid.Empty ? throw new ArgumentException("User id is required.", nameof(userId)) : userId;
         SceneId = sceneId == Guid.Empty ? throw new ArgumentException("Scene id is required.", nameof(sceneId)) : sceneId;
-        if (!Enum.IsDefined(typeof(DayOfWeek), dayOfWeek))
+        if (!Enum.IsDefined(dayOfWeek))
         {
             throw new ArgumentException("Invalid day of week.", nameof(dayOfWeek));
         }

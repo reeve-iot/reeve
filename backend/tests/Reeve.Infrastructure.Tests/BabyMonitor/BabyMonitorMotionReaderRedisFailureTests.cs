@@ -17,9 +17,9 @@ public sealed class BabyMonitorMotionReaderRedisFailureTests
 {
     public static TheoryData<Exception> RedisFailures => new()
     {
-        new RedisConnectionException(ConnectionFailureType.UnableToConnect, "down"),
-        new RedisTimeoutException("slow", CommandStatus.WaitingToBeSent),
-        new RedisServerException("LOADING"),
+        new RedisConnectionException(ConnectionFailureType.UnableToConnect, CommandFlags.None, "down", null, CommandStatus.Unknown),
+        new RedisTimeoutException(CommandFlags.None, "slow", CommandStatus.WaitingToBeSent),
+        new RedisServerException(RedisErrorKind.Unknown, CommandFlags.None, "LOADING"),
     };
 
     [Theory]

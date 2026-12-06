@@ -21,7 +21,7 @@ public sealed class DiscoveryCandidateEnvelopeValidatorTests
             Metadata: new Dictionary<string, object?>(),
             ObservedAtUtc: DateTimeOffset.UtcNow);
 
-        var (isValid, reason) = _validator.Validate(envelope);
+        var (isValid, reason) = DiscoveryCandidateEnvelopeValidator.Validate(envelope);
 
         isValid.Should().BeTrue();
         reason.Should().BeNull();
@@ -40,7 +40,7 @@ public sealed class DiscoveryCandidateEnvelopeValidatorTests
             Metadata: new Dictionary<string, object?>(),
             ObservedAtUtc: DateTimeOffset.UtcNow);
 
-        var (isValid, reason) = _validator.Validate(envelope);
+        var (isValid, reason) = DiscoveryCandidateEnvelopeValidator.Validate(envelope);
 
         isValid.Should().BeFalse();
         reason.Should().Be("type_unknown");
@@ -55,7 +55,7 @@ public sealed class DiscoveryCandidateEnvelopeValidatorTests
             Metadata: new Dictionary<string, object?>(),
             ObservedAtUtc: DateTimeOffset.UtcNow);
 
-        var (isValid, reason) = _validator.Validate(envelope);
+        var (isValid, reason) = DiscoveryCandidateEnvelopeValidator.Validate(envelope);
 
         isValid.Should().BeFalse();
         reason.Should().Be("identifier_empty");
@@ -71,7 +71,7 @@ public sealed class DiscoveryCandidateEnvelopeValidatorTests
             Metadata: new Dictionary<string, object?>(),
             ObservedAtUtc: DateTimeOffset.UtcNow);
 
-        var (isValid, reason) = _validator.Validate(envelope);
+        var (isValid, reason) = DiscoveryCandidateEnvelopeValidator.Validate(envelope);
 
         isValid.Should().BeFalse();
         reason.Should().Be("identifier_too_long");
@@ -87,7 +87,7 @@ public sealed class DiscoveryCandidateEnvelopeValidatorTests
             Metadata: new Dictionary<string, object?>(),
             ObservedAtUtc: DateTimeOffset.UtcNow);
 
-        var (isValid, _) = _validator.Validate(envelope);
+        var (isValid, _) = DiscoveryCandidateEnvelopeValidator.Validate(envelope);
 
         isValid.Should().BeTrue();
     }
@@ -102,7 +102,7 @@ public sealed class DiscoveryCandidateEnvelopeValidatorTests
             Metadata: new Dictionary<string, object?> { { "big", largeValue } },
             ObservedAtUtc: DateTimeOffset.UtcNow);
 
-        var (isValid, reason) = _validator.Validate(envelope);
+        var (isValid, reason) = DiscoveryCandidateEnvelopeValidator.Validate(envelope);
 
         isValid.Should().BeFalse();
         reason.Should().Be("payload_too_large");
@@ -118,7 +118,7 @@ public sealed class DiscoveryCandidateEnvelopeValidatorTests
             Metadata: new Dictionary<string, object?> { { "rssi", -70 }, { "name", smallValue } },
             ObservedAtUtc: DateTimeOffset.UtcNow);
 
-        var (isValid, _) = _validator.Validate(envelope);
+        var (isValid, _) = DiscoveryCandidateEnvelopeValidator.Validate(envelope);
 
         isValid.Should().BeTrue();
     }

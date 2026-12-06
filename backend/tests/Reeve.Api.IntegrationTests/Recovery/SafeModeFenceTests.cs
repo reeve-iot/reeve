@@ -24,7 +24,7 @@ public sealed class SafeModeFenceTests : IDisposable
             .GetAwaiter().GetResult();
         safeModeFactory = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
         {
-            services.RemoveAll(typeof(ISafeModeState));
+            services.RemoveAll<ISafeModeState>();
             services.AddSingleton<ISafeModeState>(new SafeModeState(true, "Fence test."));
         }));
         client = safeModeFactory.CreateClient();
