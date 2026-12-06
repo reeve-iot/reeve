@@ -177,10 +177,10 @@ Upgrading from 1.2.0:
   the section as the install reads it: a section the install's reading of the manifest refuses is refused as
   `invalid_declaration`, and a built manifest (one that names `builds` or whose `sha256` is not the placeholder, as the
   manifest `pack` writes) without it as `declaration_missing`. A source manifest (the placeholder and no `builds`,
-  wherever it lies, the build directory's copy included) without it passes with a note on standard error. The tool does
-  not judge the parts as the install does, so a trigger type id or an alert subscriber name declared twice, and a block
-  with a port that is both an input and an output or a shape the workflow library refuses, pass it and are refused at
-  install. See [the CLI
+  wherever it lies, the build directory's copy included) without it passes with a note on standard error. The tool's
+  reading of the section does not judge the parts as the install does: it passes a trigger type id or an alert
+  subscriber name declared twice, and a block with a port that is both an input and an output or a shape the workflow
+  library refuses, which the install refuses. See [the CLI
   reference](docs/development/plugin-dev-cli.md#declare-write-what-a-build-declares-into-its-manifest).
 - `reeve-plugindev pack` loads every build with the plugin host's describer and writes the result as the manifest's
   `declared` section. It refuses a build that needs an assembly it does not ship and the plugin host does not provide

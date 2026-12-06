@@ -173,16 +173,16 @@ an acknowledgement bound to that exact release.
 
 **Requires restart / Rejected / Backend too old** — the three outcomes an install reports for a version it left
 inactive, at most one per install or per instance: the response carries one, and the instance carries one marker, which
-a later judgement replaces or clears and a successful start clears. A peer's activation writes no *Requires restart*
-and no *Rejected* marker; a start or reload on any replica can write *Backend too old*. *Requires restart*: a restart
-of this replica could complete the install. *Rejected*: the replica refused the artifact in a way that repeats on boot,
-so a restart is not a promise, and the reason names the refusal; install a different version, or remove the conflict
-the reason names where it names one. *Backend too old*: this backend is outside the host range the version declares, or
-does not support the build, and the reason names the bound or the .NET version the build requires; run a backend the
-version supports, or install a version this backend supports, because a restart does not change what this backend
-supports. The conditions of each, including the case where the install reads none of the three and the
-instance's health shows the failure, are in
-[the table of an install's outcome](plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
+a later judgement replaces or clears and a successful start clears. A peer's activation writes no *Requires restart* and
+no *Rejected* marker; a start or reload on any replica can write *Backend too old*. *Requires restart*: a restart of
+this replica could complete the install. *Rejected*: the replica refused the artifact in a way that repeats on boot, so
+a restart is not a promise, and the reason names the refusal; install a different version, or remove the conflict the
+reason names where it names one. *Backend too old*: this backend is outside the host range the version declares, or does
+not support the build, and the reason names the bound or the .NET version the build requires; run a backend the version
+supports, or install a version this backend supports, because a restart does not change what this backend supports. The
+conditions of each, including the case where the install reads none of the three and the instance's health shows the
+failure, are in [the table of an install's
+outcome](plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
 
 **Config flow** — an opt-in multi-step interactive setup a plugin drives, in place of a flat form.
 **Flow owner** is the process that started a config or repair flow and runs its every submit; another
