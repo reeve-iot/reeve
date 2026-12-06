@@ -35,7 +35,7 @@ public sealed class ResilientRedisHealthCheckTests
         var multiplexer = Substitute.For<IConnectionMultiplexer>();
         var db = Substitute.For<IDatabase>();
         multiplexer.GetDatabase().Returns(db);
-        db.PingAsync().ThrowsAsync(new RedisConnectionException(ConnectionFailureType.UnableToConnect, "boom"));
+        db.PingAsync().ThrowsAsync(new RedisConnectionException(ConnectionFailureType.UnableToConnect, CommandFlags.None, "boom", null, CommandStatus.Unknown));
 
         var sut = new ResilientRedisHealthCheck(multiplexer);
         var result = await sut.CheckHealthAsync(MakeContext());
@@ -49,7 +49,7 @@ public sealed class ResilientRedisHealthCheckTests
         var multiplexer = Substitute.For<IConnectionMultiplexer>();
         var db = Substitute.For<IDatabase>();
         multiplexer.GetDatabase().Returns(db);
-        db.PingAsync().ThrowsAsync(new RedisConnectionException(ConnectionFailureType.UnableToConnect, "boom"));
+        db.PingAsync().ThrowsAsync(new RedisConnectionException(ConnectionFailureType.UnableToConnect, CommandFlags.None, "boom", null, CommandStatus.Unknown));
 
         var sut = new ResilientRedisHealthCheck(multiplexer);
         await sut.CheckHealthAsync(MakeContext());
@@ -64,7 +64,7 @@ public sealed class ResilientRedisHealthCheckTests
         var multiplexer = Substitute.For<IConnectionMultiplexer>();
         var db = Substitute.For<IDatabase>();
         multiplexer.GetDatabase().Returns(db);
-        db.PingAsync().ThrowsAsync(new RedisConnectionException(ConnectionFailureType.UnableToConnect, "boom"));
+        db.PingAsync().ThrowsAsync(new RedisConnectionException(ConnectionFailureType.UnableToConnect, CommandFlags.None, "boom", null, CommandStatus.Unknown));
 
         var sut = new ResilientRedisHealthCheck(multiplexer);
 
@@ -88,7 +88,7 @@ public sealed class ResilientRedisHealthCheckTests
         db.PingAsync().Returns(_ =>
         {
             if (failCount++ < 2)
-                throw new RedisConnectionException(ConnectionFailureType.UnableToConnect, "boom");
+                throw new RedisConnectionException(ConnectionFailureType.UnableToConnect, CommandFlags.None, "boom", null, CommandStatus.Unknown);
             return Task.FromResult(TimeSpan.FromMilliseconds(1));
         });
 

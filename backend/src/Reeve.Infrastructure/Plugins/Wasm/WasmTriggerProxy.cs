@@ -180,7 +180,7 @@ public sealed class WasmTriggerProxy : ITriggerPlugin, IGrantScopedPlugin
             db, _pluginTypeId, _requested, cancellationToken).ConfigureAwait(false);
     }
 
-    private IReadOnlyCollection<string> BuildSensitiveConfigKeys()
+    private HashSet<string> BuildSensitiveConfigKeys()
     {
         var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var field in _descriptor.ConfigSchema ?? Array.Empty<PluginConfigField>())

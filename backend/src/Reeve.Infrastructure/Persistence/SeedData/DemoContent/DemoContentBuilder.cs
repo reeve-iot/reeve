@@ -181,7 +181,7 @@ public sealed class DemoContentBuilder(
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
-    private static readonly IReadOnlyDictionary<string, (int Sort, string Icon)> RoomMeta = new Dictionary<string, (int, string)>(StringComparer.OrdinalIgnoreCase)
+    private static readonly Dictionary<string, (int Sort, string Icon)> RoomMeta = new Dictionary<string, (int, string)>(StringComparer.OrdinalIgnoreCase)
     {
         ["Living Room"] = (0, "sofa"),
         ["Kitchen"] = (1, "utensils"),

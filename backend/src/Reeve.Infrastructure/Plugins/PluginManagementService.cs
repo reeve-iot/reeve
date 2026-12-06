@@ -1581,7 +1581,7 @@ public sealed class PluginManagementService(
             ?? throw PluginUpdateInProgressException.UpdateStartHeldForPluginType(pluginTypeId);
     }
 
-    private IReadOnlyCollection<PluginViewDescriptorDto>? BuildInstanceViews(Guid instanceId)
+    private PluginViewDescriptorDto[]? BuildInstanceViews(Guid instanceId)
     {
         var plugin = pluginInstanceManager.GetLoadedPlugin(instanceId);
         if (plugin is not Reeve.PluginAbstractions.Views.IPluginViewProvider provider)
@@ -1603,7 +1603,7 @@ public sealed class PluginManagementService(
         }
     }
 
-    private IReadOnlyCollection<PluginInstanceActionDescriptor> BuildInstanceActions(Guid instanceId)
+    private List<PluginInstanceActionDescriptor> BuildInstanceActions(Guid instanceId)
     {
         var plugin = pluginInstanceManager.GetLoadedPlugin(instanceId);
         if (plugin is null)
@@ -1722,7 +1722,7 @@ public sealed class PluginManagementService(
         return merged;
     }
 
-    private static IReadOnlyCollection<string>? NormaliseOverride(IReadOnlyCollection<string>? raw)
+    private static string[]? NormaliseOverride(IReadOnlyCollection<string>? raw)
     {
         if (raw is null)
         {

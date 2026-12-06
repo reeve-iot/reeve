@@ -486,7 +486,7 @@ public sealed class MatterBridgeIntegrationService(
             () => settingsStore.SaveValueAsync(MatterBridgeWellKnownIds.SettingsKey, "config", options, systemClock.UtcNow, cancellationToken),
             cancellationToken);
 
-    private Task RemoveFabricOnHostAsync(int fabricIndex, CancellationToken cancellationToken) =>
+    private Task<MatterBridgeCommissioningState?> RemoveFabricOnHostAsync(int fabricIndex, CancellationToken cancellationToken) =>
         RunCommissioningVerbAsync(
             new MatterBridgeCommissioningRequest("remove-fabric", fabricIndex),
             ct => AsStateless(integrationHost.RemoveFabricAsync(fabricIndex, ct)),
@@ -678,7 +678,7 @@ public sealed class MatterBridgeIntegrationService(
             WindowExpiresAtUtc: windowOpen ? state.WindowExpiresAtUtc : null);
     }
 
-    private static IReadOnlyList<MatterBridgeFabricResponse> ToFabricResponses(MatterBridgeFabricList? list)
+    private static List<MatterBridgeFabricResponse> ToFabricResponses(MatterBridgeFabricList? list)
     {
         if (list is null || list.Fabrics.Count == 0)
         {
@@ -707,7 +707,7 @@ public sealed class MatterBridgeIntegrationService(
     private const string CategoryCheck = "check";
     private const string CategoryDeployment = "deployment";
 
-    private static IReadOnlyList<MatterBridgePreflightItem> BuildPreflight(
+    private static List<MatterBridgePreflightItem> BuildPreflight(
         MatterBridgeOptions options, bool hasEffectiveIdentity, bool identityIsExplicit,
         LinkOwnership linkOwner)
     {

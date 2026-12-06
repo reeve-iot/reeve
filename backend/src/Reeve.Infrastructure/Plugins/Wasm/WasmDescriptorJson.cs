@@ -57,7 +57,7 @@ internal static class WasmDescriptorJson
             _ => WasmPluginKind.Unknown,
         };
 
-    private static IReadOnlyList<PluginConfigField>? MapConfigSchema(List<WireConfigField>? fields)
+    private static List<PluginConfigField>? MapConfigSchema(List<WireConfigField>? fields)
     {
         if (fields is null || fields.Count == 0)
         {
@@ -94,7 +94,7 @@ internal static class WasmDescriptorJson
             _ => null,
         };
 
-    private static IReadOnlyList<BlockPortDefinition> MapPorts(List<WirePort>? ports, string? blockTypeId) =>
+    private static List<BlockPortDefinition> MapPorts(List<WirePort>? ports, string? blockTypeId) =>
         (ports ?? new List<WirePort>())
             .Select(p => new BlockPortDefinition(
                 p.Name ?? string.Empty,

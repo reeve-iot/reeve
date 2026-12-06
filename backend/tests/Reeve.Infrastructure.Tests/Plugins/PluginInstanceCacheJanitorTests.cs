@@ -38,7 +38,7 @@ public sealed class PluginInstanceCacheJanitorTests
         var server = Substitute.For<IServer>();
         server.IsConnected.Returns(true);
         server.KeysAsync(default, default, default, default, default, default)
-            .ReturnsForAnyArgs(_ => throw new RedisConnectionException(ConnectionFailureType.SocketFailure, "down"));
+            .ReturnsForAnyArgs(_ => throw new RedisConnectionException(ConnectionFailureType.SocketFailure, CommandFlags.None, "down", null, CommandStatus.Unknown));
         var redis = Substitute.For<IConnectionMultiplexer>();
         redis.GetServers().Returns([server]);
         var janitor = new PluginInstanceCacheJanitor(redis, NullLogger<PluginInstanceCacheJanitor>.Instance);

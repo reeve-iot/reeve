@@ -188,7 +188,7 @@ public sealed class BabyMonitorEvaluator(IBabyMonitorClock clock, IBabyMonitorPr
         catch (Exception ex) { logger.LogWarning(ex, "Baby monitor committed {Count} message(s) for profile {ProfileId} but dispatch failed; phones reconcile from State.", outgoing.Count, profile.Id); }
     }
 
-    private static IReadOnlyList<BabyMonitorRecentEvent> RecentEvents(IReadOnlyList<BabyMonitorRecentEvent> old, IReadOnlyList<BabyMonitorEffect> effects, IReadOnlyList<BabyMonitorStreamEntry> commands, DateTimeOffset now)
+    private static BabyMonitorRecentEvent[] RecentEvents(IReadOnlyList<BabyMonitorRecentEvent> old, IReadOnlyList<BabyMonitorEffect> effects, IReadOnlyList<BabyMonitorStreamEntry> commands, DateTimeOffset now)
     {
         var added = effects.Where(e => e.Kind is BabyMonitorEffectKind.Alert or BabyMonitorEffectKind.Acknowledged or BabyMonitorEffectKind.Ended)
             .Select(e => e.Kind switch

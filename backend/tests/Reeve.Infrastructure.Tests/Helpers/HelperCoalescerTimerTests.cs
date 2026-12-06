@@ -178,7 +178,7 @@ public sealed class HelperCoalescerTimerTests
                 }
                 catch (ObjectDisposedException odex)
                 {
-                    if (odex.ObjectName != nameof(HelperCoalescer))
+                    if (odex.ObjectName != typeof(HelperCoalescer).FullName)
                         exceptions.Add(odex);
                 }
                 catch (Exception ex)

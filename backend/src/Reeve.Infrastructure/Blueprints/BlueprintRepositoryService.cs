@@ -1208,14 +1208,14 @@ internal sealed class BlueprintRepositoryService(
             bindings.Keys.Where(k => !declared.Contains(k)).ToList());
     }
 
-    private static IReadOnlyDictionary<string, object?> BuildBindingsDictionary(
+    private static Dictionary<string, object?> BuildBindingsDictionary(
         IReadOnlyDictionary<string, object?>? source)
     {
         if (source == null) return new Dictionary<string, object?>();
         return source.ToDictionary(kv => kv.Key, kv => kv.Value);
     }
 
-    private static IReadOnlyDictionary<string, object?> BuildBindingsDictionary(
+    private static Dictionary<string, object?> BuildBindingsDictionary(
         Dictionary<string, object?>? source)
     {
         if (source == null) return new Dictionary<string, object?>();
@@ -1517,7 +1517,7 @@ internal sealed class BlueprintRepositoryService(
     private static bool IsWithheldCredentialFailure(BlueprintRepository repo, Exception ex) =>
         CredentialWithheld(repo) && ex is not OperationCanceledException;
 
-    private static Exception MarkWithheld(BlueprintRepository repo, Exception ex)
+    private static Reeve.Application.Repositories.RepositoryCredentialWithheldException MarkWithheld(BlueprintRepository repo, Exception ex)
     {
         var withheld = ex as Reeve.Application.Repositories.RepositoryCredentialWithheldException
             ?? new Reeve.Application.Repositories.RepositoryCredentialWithheldException(repo.Url, ex);

@@ -8,7 +8,7 @@ namespace Reeve.Application.Devices.Canonical;
 
 public sealed class CanonicalDeviceState
 {
-    private readonly IReadOnlyDictionary<string, IReadOnlySet<int>> declaredChannelNumbers;
+    private readonly Dictionary<string, IReadOnlySet<int>> declaredChannelNumbers;
 
     internal CanonicalDeviceState(
         CanonicalContracts.CanonicalDevice device,

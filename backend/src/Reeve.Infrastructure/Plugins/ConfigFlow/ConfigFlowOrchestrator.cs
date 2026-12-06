@@ -1280,7 +1280,7 @@ public sealed class ConfigFlowOrchestrator(
         }
     }
 
-    private IReadOnlyDictionary<string, IReadOnlyDictionary<string, object?>> BuildDecryptedPriorAnswers(ConfigFlowState state)
+    private Dictionary<string, IReadOnlyDictionary<string, object?>> BuildDecryptedPriorAnswers(ConfigFlowState state)
     {
         var result = new Dictionary<string, IReadOnlyDictionary<string, object?>>(state.StepAnswers.Count);
         foreach (var (sid, stepAnswers) in state.StepAnswers)

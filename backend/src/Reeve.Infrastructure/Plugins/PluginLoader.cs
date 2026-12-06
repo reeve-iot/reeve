@@ -784,14 +784,14 @@ public sealed class PluginLoader(
         }
     }
 
-    private static IReadOnlyList<IWorkflowBlockFactory> KeptBlocks(
+    private static IWorkflowBlockFactory[] KeptBlocks(
         IEnumerable<IWorkflowBlockFactory> blocks, InstalledPluginManifest manifest, PluginLoadContext loadContext) =>
         blocks
             .Select(block => (IWorkflowBlockFactory)loadContext.KeepAliveWith(new PluginScopedWorkflowBlockFactory(
                 block, manifest.PluginTypeId, manifest.Permissions, PluginBlockSource.Of(manifest.PluginTypeId, manifest.Version))))
             .ToArray();
 
-    private static IReadOnlyList<PluginAlertSubscriberType> KeptAlertSubscribers(
+    private static PluginAlertSubscriberType[] KeptAlertSubscribers(
         IReadOnlyList<Type> loadedTypes, InstalledPluginManifest manifest, PluginLoadContext loadContext) =>
         PluginFactoryDiscovery.PartTypes<ISystemAlertSubscriber>(loadedTypes)
             .Select(type => loadContext.KeepAliveWith(new PluginAlertSubscriberType(type, manifest.PluginTypeId, manifest.Permissions)))

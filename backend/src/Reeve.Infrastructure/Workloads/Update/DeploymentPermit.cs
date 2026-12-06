@@ -292,7 +292,7 @@ public static class DeploymentPermitEvaluator
         return workload is null || WorkloadConsentGate.RequiresApproval(workload);
     }
 
-    private static IReadOnlyList<string> BuildInformationalNotes(
+    private static List<string> BuildInformationalNotes(
         DeploymentPermitFacts facts, DeploymentManifest candidate, IReadOnlyList<string> hostNotes)
     {
         var notes = new SortedSet<string>(hostNotes, StringComparer.Ordinal);

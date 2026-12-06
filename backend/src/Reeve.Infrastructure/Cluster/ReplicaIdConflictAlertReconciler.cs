@@ -124,7 +124,7 @@ public sealed class ReplicaIdConflictAlertReconciler(
         }
     }
 
-    private static IReadOnlyCollection<ReplicaIdClaim> Parse(IEnumerable<HashEntry> entries) => entries
+    private static ReplicaIdClaim[] Parse(IEnumerable<HashEntry> entries) => entries
         .Where(entry => long.TryParse(entry.Value.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
         .Select(entry => new ReplicaIdClaim(entry.Name.ToString(),
             long.Parse(entry.Value.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture)))

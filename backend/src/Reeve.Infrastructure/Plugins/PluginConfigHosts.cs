@@ -31,7 +31,7 @@ public static class PluginConfigHosts
 
     private const int MaxHostLength = 253;
 
-    private static readonly IReadOnlyDictionary<string, int> DefaultPorts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+    private static readonly Dictionary<string, int> DefaultPorts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
     {
         ["http"] = 80,
         ["https"] = 443,

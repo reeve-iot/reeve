@@ -117,7 +117,7 @@ public sealed partial class PluginInstanceManager(
 
     private readonly IReadOnlyList<string> pluginRoots = ResolveRoots(pluginsOptions.Value);
 
-    private static IReadOnlyList<string> ResolveRoots(PluginsOptions options)
+    private static List<string> ResolveRoots(PluginsOptions options)
     {
         string Resolve(string dir) => Path.IsPathRooted(dir)
             ? dir
@@ -1455,7 +1455,7 @@ public sealed partial class PluginInstanceManager(
         catch (Exception ex) { logger.LogWarning(ex, "Releasing plugin framework types after instance {InstanceId} {Outcome} failed.", instanceId, outcome); }
     }
 
-    private CallResult FailedToStop(Guid instanceId, string pluginTypeId, string? version, string reason)
+    private CallResult.FailedToStop FailedToStop(Guid instanceId, string pluginTypeId, string? version, string reason)
     {
         runtimeRecords.RecordOccurrence(pluginTypeId, new FaultSubject.Instance(instanceId), version, reason);
         return new CallResult.FailedToStop(reason, version);

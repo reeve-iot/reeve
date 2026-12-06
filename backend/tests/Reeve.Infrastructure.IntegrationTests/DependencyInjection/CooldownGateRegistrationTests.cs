@@ -49,7 +49,7 @@ public sealed class CooldownGateRegistrationTests
     }
 
     private static IRedisClaims UnreachableRedis() =>
-        new FakeRedisClaims { Throw = new RedisServerException("WRONGTYPE") };
+        new FakeRedisClaims { Throw = new RedisServerException(RedisErrorKind.Unknown, CommandFlags.None, "WRONGTYPE") };
 
     private sealed class StubEnvironment : IWebHostEnvironment
     {

@@ -291,7 +291,7 @@ public sealed partial class PluginRepositoryService(
         return contributor.DescribeRefusal(decision, facts, installedVersion, candidateVersion);
     }
 
-    private static IReadOnlyDictionary<string, Reeve.Workloads.Abstractions.Domain.WorkloadPrivilegeRequirements> ProfilesFromManifest(
+    private static Dictionary<string, Reeve.Workloads.Abstractions.Domain.WorkloadPrivilegeRequirements> ProfilesFromManifest(
         Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest manifest)
         => manifest.Workloads.ToDictionary(
             w => w.Id,
@@ -922,7 +922,7 @@ public sealed partial class PluginRepositoryService(
             Exists = byName.ContainsKey(name),
         };
 
-    private static IReadOnlyDictionary<string, string>? ResolvedNodeEligibilitySelector(
+    private static Dictionary<string, string>? ResolvedNodeEligibilitySelector(
         Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadManifest workload,
         IReadOnlyDictionary<string, string?> resolved)
     {
@@ -1517,7 +1517,7 @@ public sealed partial class PluginRepositoryService(
         return successfulWorkloads;
     }
 
-    private static Task SetParametersRetryingLostRaceAsync(
+    private static Task<bool> SetParametersRetryingLostRaceAsync(
         Reeve.Workloads.Abstractions.IWorkloadInstanceRepository workloadInstanceRepository,
         Reeve.Workloads.Abstractions.IWorkloadLifecycleService workloadLifecycle,
         Guid workloadInstanceId,
@@ -2857,7 +2857,7 @@ public sealed partial class PluginRepositoryService(
             };
         }
 
-        IReadOnlyList<WorkloadSecretBindingPolicy.WorkloadChange> workloadBindingChanges = [];
+        WorkloadSecretBindingPolicy.WorkloadChange[] workloadBindingChanges = [];
         IReadOnlyDictionary<string, WorkloadSecretBindingPolicy.EffectiveParameters> workloadCandidates =
             new Dictionary<string, WorkloadSecretBindingPolicy.EffectiveParameters>(StringComparer.Ordinal);
         if (manifest.Deployment is { } secretDeployment)
@@ -2883,7 +2883,7 @@ public sealed partial class PluginRepositoryService(
             workloadCandidates = WorkloadSecretBindingPolicy.BuildCandidates(
                 secretDeployment.Workloads, priorParameters, secretParameters, workloadParameterSecretCodec, ambiguousKeys);
             workloadBindingChanges = WorkloadSecretBindingPolicy.Changes(secretDeployment.Workloads, workloadCandidates).ToArray();
-            if (workloadBindingChanges.Count > 0)
+            if (workloadBindingChanges.Length > 0)
             {
                 if (isAutoUpdate)
                     throw new PluginInstallFailedException(
@@ -3586,7 +3586,7 @@ public sealed partial class PluginRepositoryService(
                 }
 
                 if (initiation.Outcome == Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationOutcome.Started
-                    && workloadBindingChanges.Count > 0)
+                    && workloadBindingChanges.Length > 0)
                     await AuditWorkloadBindingChangesAsync(actorUserId, updatedInstance.Id, workloadBindingChanges, cancellationToken);
 
                 await auditWriter.WriteAsync(
@@ -4980,7 +4980,7 @@ public sealed partial class PluginRepositoryService(
 
         IReadOnlyList<Reeve.Application.Versioning.PluginBuildDeclaration>? Builds = null);
 
-    private static IReadOnlyList<string>? BuildEntries(ManifestDocument manifest) =>
+    private static List<string>? BuildEntries(ManifestDocument manifest) =>
         manifest.Builds?.Select(build => $"{build.TargetFramework}/{manifest.DllAssetName}").ToList();
 
     internal static string AnomalyDigest(ManifestDocument manifest, string layerDigest) =>

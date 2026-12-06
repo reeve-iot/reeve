@@ -589,7 +589,7 @@ internal sealed class TariffEvaluationService(
         return HomeZoneCalendar.LocalDays(periodFrom, to, homeZone);
     }
 
-    private IReadOnlyList<UtilityMeter> ResolveMetersForVariable(TariffVariable variable, MeterScope meters)
+    private List<UtilityMeter> ResolveMetersForVariable(TariffVariable variable, MeterScope meters)
     {
         if (string.IsNullOrWhiteSpace(variable.MappingConfigJson)) return meters.Counted();
 

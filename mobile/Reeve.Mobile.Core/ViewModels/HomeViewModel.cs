@@ -101,7 +101,7 @@ public partial class HomeViewModel : ObservableObject, IDisposable, IHostTabActi
 
     private int RoomDeviceCount(RoomResponse room) => allDevices.Count(device => device.RoomId == room.Id);
 
-    private IReadOnlyList<TypedDeviceSummaryResponse> Visible(IEnumerable<TypedDeviceSummaryResponse> devices) =>
+    private TypedDeviceSummaryResponse[] Visible(IEnumerable<TypedDeviceSummaryResponse> devices) =>
         devices.Where(device => DeviceVisibility.IsShown(device, listMode)).ToArray();
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)

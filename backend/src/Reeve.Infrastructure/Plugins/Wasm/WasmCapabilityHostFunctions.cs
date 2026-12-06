@@ -40,7 +40,7 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
         _budget = baselineBudget ?? WasmBaselineImportBudget.CreateDefault();
     }
 
-    private IReadOnlyDictionary<string, Func<string, string>> CapabilityHandlers() =>
+    private Dictionary<string, Func<string, string>> CapabilityHandlers() =>
         new Dictionary<string, Func<string, string>>(StringComparer.Ordinal)
         {
             ["secret_protect"] = HandleSecretProtect,
@@ -983,7 +983,7 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
         return WasmAbi.Ok();
     }
 
-    private static IReadOnlyDictionary<string, object?>? ToMetadata(JsonElement? metadata)
+    private static Dictionary<string, object?>? ToMetadata(JsonElement? metadata)
     {
         if (metadata is not { ValueKind: JsonValueKind.Object } obj)
         {

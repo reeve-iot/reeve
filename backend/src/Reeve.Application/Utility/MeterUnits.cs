@@ -6,7 +6,7 @@ public sealed record MeterUnit(MeterQuantity Quantity, string Normalized, double
 
 public static class MeterUnits
 {
-    private static readonly IReadOnlyDictionary<string, MeterUnit> Known = Build();
+    private static readonly Dictionary<string, MeterUnit> Known = Build();
 
     public static bool TryGet(string unit, out MeterUnit meterUnit) => Known.TryGetValue(unit, out meterUnit!);
 

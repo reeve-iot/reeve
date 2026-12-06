@@ -48,7 +48,7 @@ internal static class AutoUpdateParkAnomalies
         => left.Count == right.Count
             && left.GroupBy(e => e).All(group => right.Count(e => e == group.Key) == group.Count());
 
-    private static IReadOnlyList<JsonNode> Stored(string? storedJson)
+    private static List<JsonNode> Stored(string? storedJson)
     {
         if (string.IsNullOrWhiteSpace(storedJson)) return [];
         try

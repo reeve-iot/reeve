@@ -27,7 +27,7 @@ public sealed class OnboardingService(
     ISystemClock systemClock,
     ILogger<OnboardingService> logger) : IOnboardingService
 {
-    private static readonly IReadOnlyDictionary<string, (string Locale, string Currency)> LocaleSuggestions =
+    private static readonly Dictionary<string, (string Locale, string Currency)> LocaleSuggestions =
         new Dictionary<string, (string, string)>(StringComparer.OrdinalIgnoreCase)
         {
             ["pl"] = ("pl-PL", "PLN"),

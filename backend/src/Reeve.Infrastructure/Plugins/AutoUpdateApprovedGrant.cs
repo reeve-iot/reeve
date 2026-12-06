@@ -91,6 +91,6 @@ internal static class AutoUpdateApprovedGrant
     private const string NoDeviceTypes = "none";
     private const string AllDeviceTypes = "all";
 
-    private static IReadOnlyList<string> Names(IReadOnlyCollection<string> types)
+    private static List<string> Names(IReadOnlyCollection<string> types)
         => PluginDeviceTypeScope.FromNames(types).ToNames().Distinct(StringComparer.Ordinal).ToList();
 }

@@ -12,21 +12,21 @@ public sealed class RedisBabyMonitorStateStoreAmbiguousCommitTests
     [Fact]
     public async Task Exec_timeout_uses_readback_to_confirm_the_exact_write()
     {
-        (await CommitAfterAmbiguousExecAsync(new RedisTimeoutException("timeout", CommandStatus.Sent), true))
+        (await CommitAfterAmbiguousExecAsync(new RedisTimeoutException(CommandFlags.None, "timeout", CommandStatus.Sent), true))
             .Should().Be(BabyMonitorCommitOutcome.Committed);
     }
 
     [Fact]
     public async Task Exec_connection_failure_uses_readback_to_confirm_the_exact_write()
     {
-        (await CommitAfterAmbiguousExecAsync(new RedisConnectionException(ConnectionFailureType.SocketFailure, "socket failure"), true))
+        (await CommitAfterAmbiguousExecAsync(new RedisConnectionException(ConnectionFailureType.SocketFailure, CommandFlags.None, "socket failure", null, CommandStatus.Unknown), true))
             .Should().Be(BabyMonitorCommitOutcome.Committed);
     }
 
     [Fact]
     public async Task Exec_timeout_with_different_readback_is_lost()
     {
-        (await CommitAfterAmbiguousExecAsync(new RedisTimeoutException("timeout", CommandStatus.Sent), false))
+        (await CommitAfterAmbiguousExecAsync(new RedisTimeoutException(CommandFlags.None, "timeout", CommandStatus.Sent), false))
             .Should().Be(BabyMonitorCommitOutcome.Lost);
     }
 
@@ -48,7 +48,7 @@ public sealed class RedisBabyMonitorStateStoreAmbiguousCommitTests
     public async Task Readback_that_never_answers_fails_the_commit_at_the_commit_timeout()
     {
         var (redis, db, transaction, _) = Substitutes();
-        transaction.ExecuteAsync(Arg.Any<CommandFlags>()).Returns<Task<bool>>(_ => throw new RedisTimeoutException("timeout", CommandStatus.Sent));
+        transaction.ExecuteAsync(Arg.Any<CommandFlags>()).Returns<Task<bool>>(_ => throw new RedisTimeoutException(CommandFlags.None, "timeout", CommandStatus.Sent));
         db.StringGetAsync(Arg.Any<RedisKey>(), Arg.Any<CommandFlags>()).Returns(new TaskCompletionSource<RedisValue>().Task);
         var time = new FakeTimeProvider();
 
@@ -96,7 +96,7 @@ public sealed class RedisBabyMonitorStateStoreAmbiguousCommitTests
     public async Task A_server_error_on_the_transaction_propagates_without_a_readback()
     {
         var (redis, db, transaction, _) = Substitutes();
-        transaction.ExecuteAsync(Arg.Any<CommandFlags>()).Returns<Task<bool>>(_ => throw new RedisServerException("EXECABORT"));
+        transaction.ExecuteAsync(Arg.Any<CommandFlags>()).Returns<Task<bool>>(_ => throw new RedisServerException(RedisErrorKind.Unknown, CommandFlags.None, "EXECABORT"));
 
         var commit = () => Commit(redis, TimeProvider.System);
 

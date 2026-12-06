@@ -87,7 +87,7 @@ public sealed class WorkloadManagedStateReader(
         };
     }
 
-    private IReadOnlyList<WorkloadManagedSecret> DeclaredSecrets()
+    private List<WorkloadManagedSecret> DeclaredSecrets()
     {
         var section = configuration.GetSection(ManagedSections.PathOf(WorkloadManagedSections.Providers));
         var secrets = new List<WorkloadManagedSecret>();

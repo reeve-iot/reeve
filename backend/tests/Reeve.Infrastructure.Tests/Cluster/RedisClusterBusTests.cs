@@ -74,8 +74,8 @@ public sealed class RedisClusterBusTests
                     if (Interlocked.Decrement(ref _failingSubscribes) >= 0)
                     {
                         throw _failWithTimeout
-                            ? new RedisTimeoutException("SUBSCRIBE timed out", CommandStatus.Sent)
-                            : new RedisConnectionException(ConnectionFailureType.UnableToConnect, "no connection available");
+                            ? new RedisTimeoutException(CommandFlags.None, "SUBSCRIBE timed out", CommandStatus.Sent)
+                            : new RedisConnectionException(ConnectionFailureType.UnableToConnect, CommandFlags.None, "no connection available", null, CommandStatus.Unknown);
                     }
                 });
 
@@ -119,8 +119,7 @@ public sealed class RedisClusterBusTests
         var (bus, recording, _) = BuildWithBroker();
         recording.Subscriber.PublishAsync(
                 Arg.Any<RedisChannel>(), Arg.Any<RedisValue>(), Arg.Any<CommandFlags>())
-            .Returns<Task<long>>(_ => throw new RedisConnectionException(
-                ConnectionFailureType.UnableToConnect, "publish failed"));
+            .Returns<Task<long>>(_ => throw new RedisConnectionException(ConnectionFailureType.UnableToConnect, CommandFlags.None, "publish failed", null, CommandStatus.Unknown));
 
         var receivers = await bus.PublishCountedAsync("cluster:test", new SamplePayload("x", true));
 

@@ -261,7 +261,7 @@ public sealed class RepairFlowOrchestrator(
             ? new Dictionary<string, HashSet<string>>(StringComparer.Ordinal) { [step.Id] = names }
             : new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
 
-    private static IReadOnlyCollection<string> SensitiveFieldsFor(RepairFlowSession session, string stepId) =>
+    private static HashSet<string> SensitiveFieldsFor(RepairFlowSession session, string stepId) =>
         session.SensitiveFieldsByStep?.TryGetValue(stepId, out var names) == true ? names : [];
 
     private async Task ClearIssueAsync(IServiceProvider services, RepairFlowSession session, CancellationToken cancellationToken)

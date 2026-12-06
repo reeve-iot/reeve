@@ -359,7 +359,7 @@ internal static class FrontendEmitter
     private static string TsNumber(double value) =>
         value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
 
-    private static IReadOnlyList<Type> TokenClasses()
+    private static List<Type> TokenClasses()
     {
         var seen = new HashSet<Type>();
         var ordered = new List<Type>();

@@ -81,7 +81,7 @@ internal static class AutoUpdateHostChange
         return grantedHosts;
     }
 
-    private static IReadOnlyList<string> Added(IReadOnlyCollection<string> candidateHosts, IReadOnlyCollection<string> baseline)
+    private static List<string> Added(IReadOnlyCollection<string> candidateHosts, IReadOnlyCollection<string> baseline)
     {
         var known = new HashSet<string>(baseline.Select(h => h.Trim()), StringComparer.OrdinalIgnoreCase);
         return candidateHosts

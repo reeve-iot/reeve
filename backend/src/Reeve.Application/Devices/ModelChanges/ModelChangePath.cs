@@ -27,7 +27,7 @@ public static class ModelChangePath
         return new(ModelChangePathKind.Structural, Keys(diff));
     }
 
-    private static IReadOnlySet<string> Keys(DescriptorDiffResult diff) => diff.Deltas.Where(x => x.Key is not null)
+    private static HashSet<string> Keys(DescriptorDiffResult diff) => diff.Deltas.Where(x => x.Key is not null)
         .Select(x => x.Key!).ToHashSet(StringComparer.Ordinal);
 
     private static bool HasDelta(DescriptorDiffResult diff, DescriptorDeltaKind kind) => diff.Deltas.Any(x => x.Kind == kind);

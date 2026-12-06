@@ -133,7 +133,7 @@ internal static class MatterBridgeProjection
         string correlationId, string errorCode, string? errorMessage, double? durationMs) =>
         new(correlationId, Success: false, Status: null, ErrorCode: errorCode, ErrorMessage: errorMessage, DurationMs: durationMs);
 
-    private static IReadOnlyList<CanonicalUnmappedProperty>? MapUnmapped(
+    private static List<CanonicalUnmappedProperty>? MapUnmapped(
         IReadOnlyCollection<UnmappedPropertyResponse>? properties)
     {
         if (properties is null || properties.Count == 0)

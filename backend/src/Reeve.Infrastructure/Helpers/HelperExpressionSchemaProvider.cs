@@ -80,7 +80,7 @@ public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProv
             "namespace",
             BuildPropertyNodes(device.Value)))];
 
-    private static IReadOnlyList<ExpressionContextSchemaNode>? BuildPropertyNodes(HelperDeviceReading reading)
+    private static List<ExpressionContextSchemaNode>? BuildPropertyNodes(HelperDeviceReading reading)
     {
         var nodes = reading.DeclaredKeys
             .Where(key => key.Count(c => c == '.') == 1)

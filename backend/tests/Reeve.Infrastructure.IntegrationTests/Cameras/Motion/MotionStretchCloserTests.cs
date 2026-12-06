@@ -132,7 +132,7 @@ public sealed class MotionStretchCloserTests(RedisContainerFixture redisFixture)
             OnCall?.Invoke(operation);
             if (FailWhen?.Invoke(operation, nth) == true)
             {
-                throw new RedisConnectionException(ConnectionFailureType.SocketFailure, $"injected failure of {operation}");
+                throw new RedisConnectionException(ConnectionFailureType.SocketFailure, CommandFlags.None, $"injected failure of {operation}", null, CommandStatus.Unknown);
             }
         }
 
@@ -717,7 +717,7 @@ public sealed class MotionStretchCloserTests(RedisContainerFixture redisFixture)
     {
         var replica = await NewReplica();
         var down = Substitute.For<IMotionStretchStore>();
-        down.GetPtzWindowAsync(default, default).ThrowsAsyncForAnyArgs(new RedisConnectionException(ConnectionFailureType.SocketFailure, "down"));
+        down.GetPtzWindowAsync(default, default).ThrowsAsyncForAnyArgs(new RedisConnectionException(ConnectionFailureType.SocketFailure, CommandFlags.None, "down", null, CommandStatus.Unknown));
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(CancellationToken.None);
         var gate = new CameraMotionGate(down, replica.Opener, replica.Time, lifetime, NullLogger<CameraMotionGate>.Instance);

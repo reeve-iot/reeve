@@ -154,7 +154,7 @@ public sealed class CoalescerSerialisationTests
         Func<Task> enqueueAfterDispose = async () => await coalescer.EnqueueAsync(helperId, 1, CancellationToken.None);
         await enqueueAfterDispose.Should()
             .ThrowAsync<ObjectDisposedException>()
-            .Where(ex => ex.ObjectName == nameof(HelperCoalescer),
+            .Where(ex => ex.ObjectName == typeof(HelperCoalescer).FullName,
                 "the coalescer should reject post-dispose enqueues via its OWN ObjectDisposedException, not bleed through an inner SemaphoreSlim disposal");
     }
 

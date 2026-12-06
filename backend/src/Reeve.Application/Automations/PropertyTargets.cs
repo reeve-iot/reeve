@@ -61,7 +61,7 @@ public static class PropertyTargets
     public static JsonTypeInfo<PropertyRef> JsonTypeInfo { get; } =
         JsonSerializerOptions.Default.GetTypeInfo<PropertyRef>();
 
-    private static readonly IReadOnlyDictionary<string, (DeviceType Type, CapabilityKind Kind)> Catalogue =
+    private static readonly Dictionary<string, (DeviceType Type, CapabilityKind Kind)> Catalogue =
         CanonicalCapabilityCatalog.All
             .SelectMany(type => type.Value.Select(entry => (entry.Key, Entry: (type.Key, entry.Kind))))
             .ToDictionary(pair => pair.Key, pair => pair.Entry, StringComparer.Ordinal);

@@ -6,7 +6,7 @@ namespace Reeve.Infrastructure.Helpers;
 
 public static class HelperResultTypes
 {
-    private static readonly IReadOnlyDictionary<string, Type> Scalars = new Dictionary<string, Type>(StringComparer.Ordinal)
+    private static readonly Dictionary<string, Type> Scalars = new Dictionary<string, Type>(StringComparer.Ordinal)
     {
         ["Boolean"] = typeof(bool),
         ["Int"] = typeof(long),
