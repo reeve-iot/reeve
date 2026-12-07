@@ -10,7 +10,7 @@ using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Plugins.Declarations;
+using Reeve.PluginPackaging.Declarations;
 using Reeve.Tests.Shared;
 using Reeve.Tests.Shared.Fakes;
 using Reeve.PluginHost.Protocol.Session;

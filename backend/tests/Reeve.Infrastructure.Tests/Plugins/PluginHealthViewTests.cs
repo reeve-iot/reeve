@@ -17,7 +17,7 @@ using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Cluster;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Plugins.Declarations;
+using Reeve.PluginPackaging.Declarations;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.Tests.Shared;
 using Reeve.Workloads.Abstractions;
