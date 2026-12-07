@@ -39,6 +39,9 @@ Upgrading:
   signed: every signed native release, the official ones included, read `VerificationFailed`, asked for the
   `unsigned_install` acknowledgement and was refused under `Plugins:RequireSignature`. A layer is also smaller by
   the size of its symbols. `tools/sign-plugin.sh` refuses a build directory that holds a `.pdb`.
+- A plugin instance that starts after its adapter's session was evicted for missed heartbeats, while the socket stayed
+  open, asks that socket to reconnect. It no longer waits up to a minute for the orphan check to close it before the
+  plugin reports healthy.
 - A camera clip URL opened directly in a browser tab, such as a clip link an automation sent, plays again.
   The response's own Content-Security-Policy blocked the browser's video viewer.
 

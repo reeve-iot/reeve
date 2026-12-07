@@ -305,7 +305,7 @@ public sealed class AppliedSnapshotReconcilerTests : IDisposable
     private async Task<AppliedSnapshotState> ReconcileWithFaultingLoaderAsync(string database, Func<Exception> fault, CancellationToken cancellationToken)
     {
         await using var db = await TestDbContextFactory.CreateAsync(database);
-        await StoreOn(db).ActivateAsync(await world.CandidateAsync(("Name", "a")));
+        await StoreOn(db).ActivateAsync(await world.CandidateAsync(("Name", "a")), cancellationToken: cancellationToken);
         var reconciler = ReconcilerOver(db, [new FaultingLoader(fault)]);
         var result = await ReconcileOnceAsync(db, reconciler, cancellationToken);
         return (AppliedSnapshotState)result.State;
