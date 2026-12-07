@@ -1709,6 +1709,17 @@ connected." carries the same code `session_ended`; the text of the default pool 
 plugin is not running.". `PooledCallFailures` holds both texts and `PoolIds.ConnectsFromOutside` is the one place that
 tells the pools apart. A start whose binding fails closes the egress credentials it opened.
 
+A scope open waits for the replica of the type's pool under the caller's token. For a pool that connects from outside
+the wait ends after `PooledPlugin.PoolComesUp` (20 s, read through `PooledScopes`' `TimeProvider`) with a
+`PooledPluginCallException` of the code `pool_not_running` and the not-connected text that names the pool, and never
+with a cancellation, because a holder reads a cancellation as "was cancelled"; the wait for the default pool has no
+bound of its own. What each holder does with that failure: a workflow block fails with the retryable
+`plugin-pool-lost` and keeps the text, so a later execution of the run opens again; a flow answers its loss answer
+(`Retry` for a submit) where it has one and otherwise fails with the pool's not-connected text, earlier than its call
+deadline; a trigger arms again at the pool's publish, as after a lost session; an alert subscriber logs the failure and
+drops the alert. The verification of a type describes it through `PoolCalls`, so a replica that is unpublished or lost
+is not called and the verification ends as a session end.
+
 `GetHealth()` never blocks and never throws. It returns the last report and, when no refresh is running, starts one with
 a 2 s deadline that includes the time the refresh waits for a free place at the gate, so a read sees the answer of the
 refresh before it: the health the backend shows lags the plugin by one read. The first report is the one `plugin.start`
@@ -1890,8 +1901,9 @@ arms it again, now in the assigned pool; an alert subscriber opens a new scope a
 its block scope once per call. What is in flight while its type moves is cut: a block execution fails with the retryable
 `plugin-pool-lost`, an alert in delivery is dropped and logged, and a flow call answers `Retry`. A scope open that read
 the old assignment and finishes after it changed is not returned: `OpenAsync` compares the pool of the scope it made
-with the assignment, read again, and closes the scope and opens another until the two agree. That re-open sends no
-`plugin.type.release` to the pool the closed scope was in, so that pool keeps the type's context until its next release.
+with the assignment, read again, and closes the scope and opens another until the two agree. That re-open sends
+`plugin.type.release` to the pool the closed scope was in, once the scope is closed; a release that fails is logged and
+does not fail the open.
 The walk then requests a reload of every running instance whose plugin runs in another pool than its type's
 (`IRunningPluginPools`).
 

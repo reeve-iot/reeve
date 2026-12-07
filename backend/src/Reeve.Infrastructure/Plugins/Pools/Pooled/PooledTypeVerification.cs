@@ -27,6 +27,7 @@ internal interface IPooledTypeVerification
 
 internal sealed class PooledTypeVerification(
     TimeProvider timeProvider,
+    PoolCalls calls,
     Func<PluginRuntimeRecords> records,
     IServiceScopeFactory scopeFactory,
     ILogger<PooledTypeVerification> logger) : IPooledTypeVerification
@@ -173,7 +174,8 @@ internal sealed class PooledTypeVerification(
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(budget.Token, replica.Lost);
         try
         {
-            return await replica.Caller.CallAsync(
+            return await calls.CallAsync(
+                replica.ReplicaId,
                 LifecycleTargets.Describe,
                 new DescribeTypeRequest(source.AssemblyPath, source.PluginTypeId),
                 PoolPluginJson.Default.DescribeTypeRequest,

@@ -301,6 +301,10 @@ internal sealed partial class PooledPluginFlows(
         {
             return onLoss is null ? throw PooledCallFailures.PoolNotRunning(type.AssignedPool) : onLoss();
         }
+        catch (PooledPluginCallException exception) when (PooledCallFailures.MetNoPool(exception))
+        {
+            return onLoss is null ? throw PooledCallFailures.PoolNotRunning(type.AssignedPool) : onLoss();
+        }
         catch (PooledPluginCallException exception) when (onLoss is not null && exception.Code == PoolCallCodes.SessionEnded)
         {
             return onLoss();

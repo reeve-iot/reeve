@@ -293,7 +293,7 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
 
     private PooledTypeVerification RealVerification() =>
         new(
-            TimeProvider.System, () => _records,
+            TimeProvider.System, new PoolCalls(() => rig.Replicas), () => _records,
             new ServiceCollection().AddSingleton(_audit).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), verificationLog);
 
     private PluginPoolAssignmentConvergence Convergence()

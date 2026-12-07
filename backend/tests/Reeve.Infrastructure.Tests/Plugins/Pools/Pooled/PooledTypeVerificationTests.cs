@@ -44,9 +44,23 @@ public sealed class PooledTypeVerificationTests
     {
         var provider = new ServiceCollection().AddSingleton(audit).BuildServiceProvider();
         var built = new PooledTypeVerification(
-            clock, () => records, provider.GetRequiredService<IServiceScopeFactory>(), log);
+            clock, new PoolCalls(() => pool.Replicas), () => records, provider.GetRequiredService<IServiceScopeFactory>(), log);
         built.Refused += raised.Add;
         return built;
+    }
+
+    [Fact]
+    public async Task A_replica_that_is_abandoned_is_not_called_and_the_verification_ends_as_a_session_end()
+    {
+        var replica = pool.Publish();
+        pool.Replicas.Abandon(replica.ReplicaId, "the pool was abandoned");
+
+        var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the verification");
+
+        failure.Code.Should().Be(PoolCallCodes.SessionEnded);
+        failure.VerificationProblem.Should().NotBeNull();
+        pool.Requests.Should().BeEmpty();
+        raised.Should().BeEmpty("a session end is not a judgement of the build");
     }
 
     [Fact]
@@ -531,7 +545,7 @@ public sealed class PooledTypeVerificationTests
         failing.WriteAsync(Arg.Any<AuditEntry>(), Arg.Any<CancellationToken>()).Returns(Task.FromException(new InvalidOperationException("the store is down")));
         var provider = new ServiceCollection().AddSingleton(failing).BuildServiceProvider();
         var auditing = new PooledTypeVerification(
-            TimeProvider.System, () => records, provider.GetRequiredService<IServiceScopeFactory>(), loggers.CreateLogger<PooledTypeVerification>());
+            TimeProvider.System, new PoolCalls(() => pool.Replicas), () => records, provider.GetRequiredService<IServiceScopeFactory>(), loggers.CreateLogger<PooledTypeVerification>());
         pool.Answer(Described(WithBlock(Block() with { DisplayName = "Changed" })));
 
         await Assert.ThrowsAsync<PooledPluginCallException>(() => auditing.EnsureAsync(pool.Publish(), Source(WithBlock(Block())), CancellationToken.None)).GuardedAsync("the refusal");
@@ -681,7 +695,7 @@ public sealed class PooledTypeVerificationTests
         recording.WriteAsync(Arg.Do<AuditEntry>(written.Add), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
         var provider = new ServiceCollection().AddSingleton(recording).BuildServiceProvider();
         var naming = new PooledTypeVerification(
-            TimeProvider.System, () => records, provider.GetRequiredService<IServiceScopeFactory>(), loggers.CreateLogger<PooledTypeVerification>());
+            TimeProvider.System, new PoolCalls(() => pool.Replicas), () => records, provider.GetRequiredService<IServiceScopeFactory>(), loggers.CreateLogger<PooledTypeVerification>());
         var refusals = new List<PooledTypeRefusal>();
         naming.Refused += refusals.Add;
         pool.Answer(Described(Changed));
@@ -743,8 +757,10 @@ public sealed class PooledTypeVerificationTests
             }
         }
 
+        public PublishedReplicasOf Replicas { get; } = new();
+
         public PoolReplica Publish(CancellationToken lost = default, string poolId = PoolIds.Default) =>
-            new(poolId, PoolReplicaId.New(), Environment.ProcessId, this, lost);
+            Replicas.Add(new(poolId, PoolReplicaId.New(), Environment.ProcessId, this, lost));
 
         public Task WaitForRequestAsync() => requested.Task.WaitAsync(TimeSpan.FromSeconds(60));
 

@@ -25,6 +25,7 @@ namespace Reeve.Infrastructure.Tests.Plugins.Flows;
 public sealed class PooledPluginFlowsTests
 {
     private const string TypeId = ScopeRig.TypeId;
+    private const string SecondPool = "second";
 
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
@@ -401,6 +402,42 @@ public sealed class PooledPluginFlowsTests
 
         answer.Lookup.Should().Be(FlowLookup.Found);
         answer.Value.Should().BeOfType<ConfigFlowResult.Retry>();
+    }
+
+    [Fact]
+    public async Task A_flow_of_a_type_in_a_pool_that_is_not_connected_answers_its_loss_answer_at_the_bound()
+    {
+        await using var rig = await FlowRig.StartAsync();
+        rig.Scope.AddPool(SecondPool);
+        rig.Scope.Assignments.Assign(TypeId, SecondPool);
+
+        var submit = rig.ConfigSubmitAsync(ConfigContext(), bound: TimeSpan.FromSeconds(60));
+        await rig.Scope.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp);
+        submit.IsCompleted.Should().BeFalse("the bound has not ended");
+        rig.Scope.Time.Advance(PooledPlugin.PoolComesUp);
+
+        var answer = await submit.WaitAsync(HangGuard);
+
+        answer.Value.Should().BeOfType<ConfigFlowResult.Retry>();
+        rig.Scope.Opened.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_flow_without_a_loss_answer_fails_at_the_bound_naming_the_pool()
+    {
+        await using var rig = await FlowRig.StartAsync();
+        rig.Scope.AddPool(SecondPool);
+        rig.Scope.Assignments.Assign(TypeId, SecondPool);
+
+        var start = rig.Flows.ConfigStartAsync(rig.Type, Guid.NewGuid(), CancellationToken.None);
+        await rig.Scope.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp);
+        start.IsCompleted.Should().BeFalse("the bound has not ended");
+        rig.Scope.Time.Advance(PooledPlugin.PoolComesUp);
+
+        var failure = await start.Awaiting(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<PooledPluginCallException>();
+        failure.Which.Code.Should().Be(PoolCallCodes.SessionEnded, "the flow answers a loss as it answers its deadline");
+        failure.Which.Message.Should().Contain($"'{SecondPool}'").And.Contain("not connected");
+        rig.Scope.Opened.Should().BeEmpty();
     }
 
     [Fact]
@@ -841,7 +878,7 @@ public sealed class PooledPluginFlowsTests
             Instances = Substitute.For<IPluginInstanceManager>();
             Registry = PooledFactories.EmptyRegistry(scope.Time);
             var replicas = Substitute.For<IPoolReplicas>();
-            Type = PooledFactories.FactoriesOver(replicas, new PoolCalls(() => replicas), new PooledBindings(), scope.Time)
+            Type = PooledFactories.FactoriesOver(replicas, new PoolCalls(() => replicas), new PooledBindings(), scope.Time, assignments: scope.Assignments)
                 .Create(TypeId, "1.0.0", Path, PooledFactories.MinimalDeclaration);
             Registry.TryRegister(Type, PluginFactoryOrigin.HotNativeInstall, "1.0.0");
             Pooled = new PooledPluginFlows(scope.Scopes, Instances, Registry, scope.Time, NullLogger<PooledPluginFlows>.Instance);

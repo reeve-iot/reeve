@@ -31,6 +31,9 @@ internal static class PooledCallFailures
             PluginCallCodes.PoolNotRunning,
             $"The plugin type '{pluginTypeId}' cannot start while the pool '{poolId}' is {Absent(poolId)} ({PluginCallCodes.PoolNotRunning}): the pool did not come up within {waited.TotalSeconds:0} s.");
 
+    public static PooledPluginCallException PoolNotRunningForOpen(string poolId) =>
+        new(PluginCallCodes.PoolNotRunning, PoolNotRunningText(poolId));
+
     public static PooledPluginCallException PoolNotRunningForVerification(string pluginTypeId, string poolId, string reason) =>
         Verification(
             PluginCallCodes.PoolNotRunning,

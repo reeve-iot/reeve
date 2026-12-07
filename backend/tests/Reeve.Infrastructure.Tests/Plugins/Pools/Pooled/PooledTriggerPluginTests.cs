@@ -496,6 +496,34 @@ public sealed class PooledTriggerPluginTests
     }
 
     [Fact]
+    public async Task A_trigger_whose_pool_went_away_between_the_check_and_the_open_is_armed_again_at_the_publish()
+    {
+        await using var rig = await PooledTriggerRig.StartAsync();
+        var first = rig.Scopes.AddPool(SecondPool);
+        await first.PublishAsync();
+        rig.Scopes.Assignments.Assign(SecondType, SecondPool);
+        using var requests = rig.Scopes.Reloader.SubscribeSyncRequests();
+        var releaseOpen = rig.Scopes.ScopeWaits.HoldWaitsFor(SecondPool);
+        var plugin = rig.NewPlugin(Guid.NewGuid(), SecondType);
+
+        var starting = StartAsync(plugin, rig);
+        await rig.Scopes.ScopeWaits.WaitedAsync(1);
+        await first.LoseAsync();
+        releaseOpen();
+        await rig.Scopes.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp);
+        rig.Scopes.Time.Advance(PooledPlugin.PoolComesUp);
+
+        var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => starting);
+        failure.Code.Should().Be(PluginCallCodes.PoolNotRunning);
+        await rig.Scopes.ReplicaWaits.WaitedAsync(1);
+        requests.TryTake().Should().BeFalse("the pool is not published yet");
+        await rig.Scopes.AddPool(SecondPool).PublishAsync();
+
+        (await requests.WaitAsync(Guard, CancellationToken.None)).Should().BeTrue();
+        rig.Scopes.ReplicaWaits.ReturnedFor(SecondPool).Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task Three_failed_starts_for_two_pools_leave_two_waiters()
     {
         await using var rig = await PooledTriggerRig.StartAsync();
