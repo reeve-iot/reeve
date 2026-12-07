@@ -935,6 +935,9 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolReplicaDirectory>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolSessionHost>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolMetrics>()));
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.External.ExternalPoolSessions>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.External.IExternalPoolSessions>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.External.ExternalPoolSessions>());
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.External.PoolHandshakeRateLimiter>();
         services.AddSingleton(sp => new Reeve.Infrastructure.Plugins.Pools.PoolCalls(sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolReplicas>));
         services.AddPooledInstances();
         Reeve.Infrastructure.Plugins.Pools.Leases.PoolLeaseRegistration.AddPoolLeases(services);

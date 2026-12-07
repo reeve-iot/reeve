@@ -769,6 +769,38 @@ dials or waits ends the process with 0. Once a session was accepted and ended th
 (4 for a session it did not end itself, 0 after a shutdown request) and does not dial again: the container's restart
 policy starts a fresh process, which mints a fresh replica id.
 
+### The backend admits a pool that dials in
+
+A pool other than `default` connects to `/ws/pools/{pool id}` (`PoolGatewayEndpoint`, anonymous and exempt from the
+concurrency limiter). The endpoint decides before the upgrade, in this order: not a WebSocket request, 400; a pool id of
+another shape than a pool id, or `default`, 404; a clustered host, 409 ("Extra pools are not available on a clustered
+host."), a host that began to stop, 503; the pool gateway's handshake limiter, 429; no bearer, 401; a token that does not
+parse or whose hash matches no pool row, 401; the token of another pool, 401. Every 401 answers the same text and the
+log names the pool id, never the token. The limiter is a second `WorkloadHandshakeRateLimiter` with its own window table
+and the options of `Workloads:Gateway`; an accepted handshake refunds its permit.
+
+A token is `rpt_` and the Base64Url of 32 random bytes (`PoolTokens`). Only its lowercase hex SHA-256 is stored, in
+`plugin_pools.token_hash`, and a token is found by equality of that hash, as the workload token is. No token and no hash
+of one is written to a log, an exception, an audit entry or a metric tag; the class that carries a generated token does
+not print it.
+
+`ExternalPoolSessions` runs one session per pool, over the same handshake and session as the pipes. Its `admit` refuses
+`pool_unexpected` (the hello names another pool than the route), `replica_unexpected` (the replica id the pool minted is
+published now), `pool_already_connected` (the pool's slot is taken, also during the grace below) and `backend_stopping`;
+otherwise it takes the slot atomically. A handshake that ends without an accepted session frees the slot it took. The
+session runs through `PoolSessionHost`; the heartbeat is `PoolLiveness.DefaultHeartbeatSeconds` and the handshake timeout
+`PoolHandshake.Timeout`. When the session ends the replica is unpublished at once, and its `Lost` token is cancelled
+only after `ExternalPoolSessions.Grace`, the liveness timeout plus `PoolDeadlines.SessionEndExit` (30 s): the pool exits
+within that bound after it notices the end, so its copies are gone by then, and the slot is free again after `Lost`.
+`CloseAsync` ends a live pool's session at the backend's request and answers whether there was one; the grace follows. A
+session that ended without that request and without the host's stop counts `reeve_pool_restarts_total{pool_id}` and logs
+a Warning; one the backend ended logs an Information line.
+
+When the host begins to stop, no hello is admitted; every live session is asked `pool.shutdown` once (bounded by 5 s) and
+ended whether or not the pool answered, and the replica is unpublished. `ExternalPoolSessions` is registered directly
+after the default pool's supervisor, so its `StopAsync` runs after the plugin instances were stopped and before the
+supervisor's: it ends every grace and cancels every `Lost` before it returns.
+
 ### Both sides are one build
 
 The pool says its build in the hello, and the backend compares it ordinally with its own. A different build is

@@ -13,7 +13,9 @@ internal sealed record PoolSessionRequest(
     Stream ToPool,
     TimeSpan Heartbeat,
     Func<PoolSessionEnd?, Task> CopiesGone,
-    Func<PoolSessionStop, Task> Stop);
+    Func<PoolSessionStop, Task> Stop,
+    CancellationToken Close = default,
+    Action<PoolReplica>? Published = null);
 
 internal sealed record PoolSessionStop(IPoolCaller Caller, Func<Task> CancelSession, Task<PoolSessionEnd> Run);
 
@@ -49,6 +51,7 @@ internal sealed partial class PoolSessionHost(
         var abandonment = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         PoolPublication? publication = null;
         var asked = false;
+        var closed = false;
         PoolSessionEnd? sessionEnd = null;
         TimeSpan publishedFor;
         try
@@ -61,10 +64,13 @@ internal sealed partial class PoolSessionHost(
                     abandonment.TrySetResult();
                 },
                 session.Ended);
+            request.Published?.Invoke(replica);
             LogPublished(logger, request.PoolId, request.ReplicaId.Value, request.ProcessId);
             var stopRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             await using var registration = stopping.Register(() => stopRequested.TrySetResult());
-            var first = await Task.WhenAny(run, stopRequested.Task, abandonment.Task).ConfigureAwait(false);
+            var closeRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            await using var closeRegistration = request.Close.Register(() => closeRequested.TrySetResult());
+            var first = await Task.WhenAny(run, stopRequested.Task, abandonment.Task, closeRequested.Task).ConfigureAwait(false);
             if (first == run)
             {
                 sessionEnd = await AwaitEndAsync(run, request.PoolId).ConfigureAwait(false);
@@ -75,6 +81,7 @@ internal sealed partial class PoolSessionHost(
             }
             else
             {
+                closed = first == closeRequested.Task;
                 await sessionStop.CancelAsync().ConfigureAwait(false);
                 sessionEnd = await AwaitEndAsync(run, request.PoolId).ConfigureAwait(false);
             }
@@ -106,7 +113,11 @@ internal sealed partial class PoolSessionHost(
             return new PoolSessionResult(true, null, publishedFor);
         }
 
-        LogSessionEnded(logger, request.PoolId, sessionEnd!.Value);
+        if (!closed)
+        {
+            LogSessionEnded(logger, request.PoolId, sessionEnd!.Value);
+        }
+
         return new PoolSessionResult(false, sessionEnd, publishedFor);
     }
 
