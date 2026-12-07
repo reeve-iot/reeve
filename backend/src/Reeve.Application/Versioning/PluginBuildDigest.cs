@@ -14,8 +14,8 @@ namespace Reeve.Application.Versioning;
 /// out because the host writes them itself: <c>reeve-plugin.json</c> (it carries the signature) and
 /// <c>.artifact-sha256</c>. Symbolic links, and paths containing a backslash or a line break, are refused, so the
 /// listing is unambiguous and matches <c>find . -type f -printf '%P\0' | LC_ALL=C sort -z | xargs -0 sha256sum</c>.
-/// Third-party assemblies and the native libraries of every runtime identifier are files of the build like any other:
-/// the publisher's one signature covers all of them, whichever the host ends up loading.
+/// Third-party assemblies, debug symbols and the native libraries of every runtime identifier are files of the build
+/// like any other: the publisher's one signature covers all of them, whichever the host ends up loading.
 /// </remarks>
 public static class PluginBuildDigest
 {

@@ -5,7 +5,6 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using NSec.Cryptography;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginDev;
@@ -20,7 +19,6 @@ namespace Reeve.PluginDev.Tests;
 
 public sealed class PackCommandTests : IAsyncLifetime
 {
-    private static readonly SignatureAlgorithm Ed25519 = SignatureAlgorithm.Ed25519;
     private static string FixtureFramework => TestBuildOutput.FixtureTargetFramework;
     private static int FixtureMajor => int.Parse(FixtureFramework.AsSpan(3, FixtureFramework.Length - 5));
     private static string NextFramework => $"net{FixtureMajor + 1}.0";
@@ -793,13 +791,7 @@ public sealed class PackCommandTests : IAsyncLifetime
     private static Task<T> WithRefAsync<T>(string? name, string? type, Func<Task<T>> body) =>
         WithEnvironmentAsync("GITHUB_REF_TYPE", type, () => WithEnvironmentAsync("GITHUB_REF_NAME", name, body));
 
-    private async Task<(string KeyPath, string PublicKey)> CreateKeyAsync(string name)
-    {
-        using var key = Key.Create(Ed25519, new KeyCreationParameters { ExportPolicy = KeyExportPolicies.AllowPlaintextExport });
-        var keyPath = Path.Combine(root, name + "-private.pem");
-        await File.WriteAllBytesAsync(keyPath, key.Export(KeyBlobFormat.PkixPrivateKeyText));
-        return (keyPath, Convert.ToBase64String(key.PublicKey.Export(KeyBlobFormat.RawPublicKey)));
-    }
+    private Task<(string KeyPath, string PublicKey)> CreateKeyAsync(string name) => PackHarness.CreateKeyAsync(root, name);
 
     private static List<TarEntry> ReadTar(string path)
     {
@@ -959,6 +951,7 @@ public sealed class PackCommandTests : IAsyncLifetime
             if (!pluginAssemblies.TryGetValue(built, out var pluginAssembly))
                 pluginAssemblies[built] = pluginAssembly = EntryAssemblies?.GetValueOrDefault(built) ?? EntryAssembly ?? BuildAssembly("FixturePlugin", built);
             await File.WriteAllBytesAsync(Path.Combine(output, "FixturePlugin.dll"), pluginAssembly);
+            await File.WriteAllTextAsync(Path.Combine(output, "FixturePlugin.pdb"), "symbols of " + built);
             foreach (var name in new[] { "Reeve.PluginAbstractions", "Sodium.Only", "Direct.Package", "ReeveWorkflow.Abstractions" })
                 await File.WriteAllTextAsync(Path.Combine(output, name + ".dll"), name);
             await File.WriteAllTextAsync(Path.Combine(output, "reeve-plugin.json"), "{}");

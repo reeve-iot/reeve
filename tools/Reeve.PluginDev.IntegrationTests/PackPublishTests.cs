@@ -1,6 +1,8 @@
 using System.IO.Compression;
 using System.Text.Json;
 using AwesomeAssertions;
+using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Plugins;
 using Reeve.PluginDev.TestSupport;
 using Reeve.PluginHost.Protocol.Plugins.Declarations;
 using Reeve.Tests.Shared;
@@ -46,6 +48,29 @@ public sealed class PackPublishTests : IAsyncLifetime
         builds[0].TryGetProperty("signature", out _).Should().BeFalse();
         File.Exists(Path.Combine(output, FixtureFramework, "FixturePlugin.dll")).Should().BeTrue();
         File.Exists(Path.Combine(output, FixtureFramework, "Only.Via.Shared.dll")).Should().BeFalse("it is reachable only through the host-shared package");
+    }
+
+    [Fact]
+    public async Task A_signed_release_published_with_debug_symbols_verifies_after_the_host_extracts_its_layer()
+    {
+        var fixture = await CreateFixtureAsync(FixtureOptions.Plain, FixtureFramework);
+        var (keyPath, publicKey) = await CreateKeyAsync(root, "publisher");
+        var output = Path.Combine(root, "signed-packed");
+
+        var result = await RunPackAsync(fixture.Project, fixture.Manifest, output, runner: null, ["--key", keyPath, "--signed-by", "reeve"]);
+
+        result.ExitCode.Should().Be(0, result.Error);
+        File.Exists(Path.Combine(output, FixtureFramework, "FixturePlugin.pdb")).Should().BeTrue("a Release publish writes debug symbols beside the assembly");
+        var manifestJson = await File.ReadAllTextAsync(Path.Combine(output, "reeve-plugin.json"));
+        var manifest = PluginRepositoryService.ParseManifest(manifestJson);
+        var installed = Path.Combine(root, "signed-installed");
+        (await OciTarExtractor.ExtractAsync(await File.ReadAllBytesAsync(Path.Combine(output, "layer.tar")), installed,
+            [$"{FixtureFramework}/{manifest.DllAssetName}"], new PluginsOptions().MaxAssetSizeBytes)).Should().BeTrue();
+
+        var verified = PluginRepositoryService.VerifyStagedArtifact(manifest, manifestJson, installed, installed,
+            [new SigningKeyCandidate(publicKey, "reeve")])!;
+
+        verified.Signature.Status.Should().Be(SignatureStatus.Verified);
     }
 
     [Fact]

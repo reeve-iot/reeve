@@ -106,8 +106,10 @@ dialog.
 
 A manifest may carry a base64 Ed25519 `signature`. What it signs depends on what the artefact is:
 
-- **A native build** is every file the load context can reach: the entry assembly, its third-party assemblies, its
-  `.deps.json` and the native libraries of every runtime identifier. The signature is over the UTF-8 bytes of
+- **A native build** is every file of the build directory: the entry assembly, its third-party assemblies, its
+  `.deps.json`, the native libraries of every runtime identifier and the debug symbols (`.pdb`) a publish writes
+  beside them. The host extracts every regular file of the layer, so the directory it checks holds the files the
+  publisher signed. The signature is over the UTF-8 bytes of
   `reeve-build-v1:` followed by the lowercase hex SHA-256 of the build's file listing. The listing has one line per
   regular file below the build directory (`netN.0/` in a list, the layer's top for a flat release), in the format
   `sha256sum` prints (`<hex>  <relative path>`, `/`-separated, each line ending in `\n`), ordered by the path's bytes.
@@ -271,7 +273,7 @@ acknowledgement ever weakens an earlier check.
 Hardening applied on the way in: the artifact is streamed and hashed in one pass with a size cap
 enforced as it goes; a manifest over one megabyte is rejected before it is parsed; `dllAssetName` must match a strict
 filename pattern with no path separators; tar extraction is path-containment checked and size-capped,
-skips debug symbols, and unlinks an existing file before rewrite so overwriting a loaded assembly
+and unlinks an existing file before rewrite so overwriting a loaded assembly
 does not fail with a sharing violation; and the artifact must be a genuine managed assembly (PE
 header plus CLR metadata), checked at install and defensively again at load.
 
