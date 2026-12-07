@@ -51,24 +51,27 @@ public sealed class PackPublishTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_signed_release_published_with_debug_symbols_verifies_after_the_host_extracts_its_layer()
+    public async Task A_signed_release_of_a_real_publish_carries_no_debug_symbols_and_verifies_after_the_host_extracts_its_layer()
     {
-        var fixture = await CreateFixtureAsync(FixtureOptions.Plain, FixtureFramework);
+        var fixture = await CreateFixtureAsync(FixtureOptions.ProjectReference, FixtureFramework);
         var (keyPath, publicKey) = await CreateKeyAsync(root, "publisher");
         var output = Path.Combine(root, "signed-packed");
 
         var result = await RunPackAsync(fixture.Project, fixture.Manifest, output, runner: null, ["--key", keyPath, "--signed-by", "reeve"]);
 
         result.ExitCode.Should().Be(0, result.Error);
-        File.Exists(Path.Combine(output, FixtureFramework, "FixturePlugin.pdb")).Should().BeTrue("a Release publish writes debug symbols beside the assembly");
+        var layer = await File.ReadAllBytesAsync(Path.Combine(output, "layer.tar"));
+        (await OciTarExtractor.ExtractToMemoryAsync(layer, new PluginsOptions().MaxAssetSizeBytes)).Keys
+            .Should().Contain($"{FixtureFramework}/Fixture.Library.dll")
+            .And.NotContain(name => name.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase));
         var manifestJson = await File.ReadAllTextAsync(Path.Combine(output, "reeve-plugin.json"));
         var manifest = PluginRepositoryService.ParseManifest(manifestJson);
         var installed = Path.Combine(root, "signed-installed");
-        (await OciTarExtractor.ExtractAsync(await File.ReadAllBytesAsync(Path.Combine(output, "layer.tar")), installed,
-            [$"{FixtureFramework}/{manifest.DllAssetName}"], new PluginsOptions().MaxAssetSizeBytes)).Should().BeTrue();
+        (await OciTarExtractor.ExtractAsync(layer, installed, [$"{FixtureFramework}/{manifest.DllAssetName}"],
+            new PluginsOptions().MaxAssetSizeBytes)).Should().BeTrue();
 
         var verified = PluginRepositoryService.VerifyStagedArtifact(manifest, manifestJson, installed, installed,
-            [new SigningKeyCandidate(publicKey, "reeve")])!;
+            [new SigningKeyCandidate(publicKey, "reeve", Pinned: true)])!;
 
         verified.Signature.Status.Should().Be(SignatureStatus.Verified);
     }

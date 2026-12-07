@@ -15,11 +15,9 @@ Upgrading:
   frontend pods, and a mounted `default.conf` or `default.conf.template` that listens on 80. A file you mount into the
   container (a template, `assetlinks.json`) must be readable by uid 101, not only by its owner. The chart needs a
   frontend image of this release or later; an older image behind it is unreachable.
-- A signed native plugin release that was installed while it read `VerificationFailed` keeps that status: its version
-  directory was written without the debug symbols its signature covers. Install the same version again, or uninstall
-  the plugin and install it, to have it read `Verified`. In a cluster a reinstall rewrites the directory only on the
-  replica that handles it, and an uninstall removes it on every replica. A later release of the plugin installs as
-  `Verified` without either step.
+- **Plugin publishers:** a signed native release packed with Reeve.PluginDev 1.1.0 to 1.3.0 reads
+  `VerificationFailed` on every host, and stays so. Pack it with this release's Reeve.PluginDev and publish it again
+  under a new version. A host needs no upgrade to verify the new release.
 
 ### Changed
 
@@ -30,12 +28,11 @@ Upgrading:
 
 ### Fixed
 
-- A signed native plugin release whose builds hold debug symbols installs as `Verified`. `reeve-plugindev pack` signs
-  every file a publish writes, the `.pdb` included, and the host dropped `.pdb` files when it extracted the layer, so
-  the build it checked was not the build that was signed: every such release, the official ones included, read
-  `VerificationFailed`, asked for the `unsigned_install` acknowledgement and was refused under
-  `Plugins:RequireSignature`. The host now extracts every file of the layer. Releases already published verify
-  as they are.
+- `reeve-plugindev pack` leaves debug symbols (`.pdb`) out of a release. It signed and shipped the `.pdb` files a
+  publish writes, the host does not extract them, and so the build the host checked was not the build that was
+  signed: every signed native release, the official ones included, read `VerificationFailed`, asked for the
+  `unsigned_install` acknowledgement and was refused under `Plugins:RequireSignature`. A layer is also smaller by
+  the size of its symbols. `tools/sign-plugin.sh` refuses a build directory that holds a `.pdb`.
 - A camera clip URL opened directly in a browser tab, such as a clip link an automation sent, plays again.
   The response's own Content-Security-Policy blocked the browser's video viewer.
 

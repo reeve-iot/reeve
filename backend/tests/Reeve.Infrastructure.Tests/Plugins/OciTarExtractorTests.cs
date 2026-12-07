@@ -102,7 +102,7 @@ public sealed class OciTarExtractorTests : IDisposable
     }
 
     [Fact]
-    public async Task Extracts_debug_symbols_like_every_other_file_of_the_layer()
+    public async Task Skips_pdb_debug_symbols()
     {
         var tar = BuildTar(
             ("Hello.dll", Encoding.UTF8.GetBytes("DLL")),
@@ -112,9 +112,9 @@ public sealed class OciTarExtractorTests : IDisposable
         var found = await OciTarExtractor.ExtractAsync(tar, dir, Path.Combine(dir, "Hello.dll"), 1_000_000);
 
         found.Should().BeTrue();
-        File.ReadAllText(Path.Combine(dir, "Hello.dll")).Should().Be("DLL");
-        File.ReadAllText(Path.Combine(dir, "Hello.pdb")).Should().Be("PDB");
-        File.ReadAllText(Path.Combine(dir, "lib", "Extra.PDB")).Should().Be("PDB2");
+        File.Exists(Path.Combine(dir, "Hello.dll")).Should().BeTrue();
+        File.Exists(Path.Combine(dir, "Hello.pdb")).Should().BeFalse();
+        File.Exists(Path.Combine(dir, "lib", "Extra.PDB")).Should().BeFalse();
     }
 
     [Fact]

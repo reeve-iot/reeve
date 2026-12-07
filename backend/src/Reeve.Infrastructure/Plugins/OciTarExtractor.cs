@@ -62,6 +62,9 @@ public static class OciTarExtractor
 
                 var entryName = entry.Name.Replace('\\', '/').TrimStart('/');
 
+                if (IsDebugSymbols(entryName))
+                    continue;
+
                 var destPath = Path.GetFullPath(Path.Combine(fullDir, entryName));
                 if (!destPath.StartsWith(fullDir + Path.DirectorySeparatorChar, StringComparison.Ordinal)
                     && !destPath.StartsWith(fullDir + Path.AltDirectorySeparatorChar, StringComparison.Ordinal))
@@ -84,6 +87,8 @@ public static class OciTarExtractor
 
         return found;
     }
+
+    public static bool IsDebugSymbols(string path) => path.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase);
 
     public static async Task<IReadOnlyDictionary<string, byte[]>> ExtractToMemoryAsync(
         byte[] tarBytes, long maxBytes, CancellationToken cancellationToken = default)
