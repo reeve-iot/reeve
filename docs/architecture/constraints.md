@@ -278,10 +278,12 @@ the rows and the pause, and appends the `workload_settings` change entry in the 
 
 ### The pool protocol is private and both sides are one build
 
-The pipes between the backend and `Reeve.PluginHost` carry a protocol that nothing else speaks and that is not a
-contract: it has no version negotiation and may change in any release. The hello carries each side's build, compared
-ordinally, and a different build is refused. The pool executable therefore ships in the same artefact as the backend,
-and nothing outside the repository may launch it or talk to it. A change to a frame or message needs no
+The protocol between the backend and `Reeve.PluginHost` is one that nothing else speaks and that is not a
+contract: it has no version negotiation and may change in any release. It travels over two carriers: the pipes of a
+child the backend launches, and the WebSocket of a pool process an operator starts from the backend's image and that
+connects with a token. The hello carries each side's build, compared ordinally, and a different build is refused. The
+pool executable therefore ships in the same artefact as the backend, and nothing but that image and the backend's own
+launcher may start it or talk to it. A change to a frame or message needs no
 compatibility shim, because the two sides are never different builds.
 
 One part of what the protocol carries is a contract. The records `PluginDeclaration` holds, the factory descriptor, the

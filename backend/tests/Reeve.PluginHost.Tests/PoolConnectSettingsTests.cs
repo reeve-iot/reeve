@@ -22,7 +22,7 @@ public sealed class PoolConnectSettingsTests
         read.Error.Should().BeNull();
         read.Settings!.PoolId.Should().Be("garage");
         read.Settings.Url.Should().Be(new Uri("ws://backend.example:8080/base"));
-        read.Settings.Token.Should().Be(token);
+        (read.Settings.Token == token).Should().BeTrue("the token is read unchanged");
     }
 
     [Fact]
@@ -38,7 +38,7 @@ public sealed class PoolConnectSettingsTests
         });
 
         read.Error.Should().BeNull();
-        read.Settings!.Token.Should().Be(token);
+        (read.Settings!.Token == token).Should().BeTrue("the token is read unchanged");
         reads.Should().Equal("/run/secrets/pool-token");
     }
 
@@ -47,7 +47,7 @@ public sealed class PoolConnectSettingsTests
     {
         var read = Read(Environment_(tokenFile: "/run/secrets/pool-token"), _ => token + "\r\n");
 
-        read.Settings!.Token.Should().Be(token);
+        (read.Settings!.Token == token).Should().BeTrue("the token is read unchanged");
     }
 
     [Fact]
@@ -56,7 +56,8 @@ public sealed class PoolConnectSettingsTests
         var read = Read(Environment_(tokenFile: "/run/secrets/pool-token"), _ => token + "\n\n");
 
         read.Settings.Should().BeNull();
-        read.Error.Should().Contain(TokenFileVariable).And.NotContain(token);
+        read.Error.Should().Contain(TokenFileVariable);
+        read.Error!.Contains(token, StringComparison.Ordinal).Should().BeFalse("the refusal names the variable and no value");
     }
 
     [Theory]
@@ -77,7 +78,8 @@ public sealed class PoolConnectSettingsTests
         var read = Read(Environment_(token: token, tokenFile: "/run/secrets/pool-token"), _ => token);
 
         read.Settings.Should().BeNull();
-        read.Error.Should().Contain(TokenVariable).And.Contain(TokenFileVariable).And.NotContain(token);
+        read.Error.Should().Contain(TokenVariable).And.Contain(TokenFileVariable);
+        read.Error!.Contains(token, StringComparison.Ordinal).Should().BeFalse("the refusal names the variables and no value");
     }
 
     [Fact]
@@ -110,7 +112,8 @@ public sealed class PoolConnectSettingsTests
         var read = Read(Environment_(token: unusable));
 
         read.Settings.Should().BeNull();
-        read.Error.Should().Contain(TokenVariable).And.NotContain(token).And.NotContain(unusable);
+        read.Error.Should().Contain(TokenVariable);
+        (read.Error!.Contains(token, StringComparison.Ordinal) || read.Error.Contains(unusable, StringComparison.Ordinal)).Should().BeFalse("the refusal names the variable and no value");
     }
 
     [Theory]
@@ -132,7 +135,8 @@ public sealed class PoolConnectSettingsTests
         var read = Read(variables);
 
         read.Settings.Should().BeNull();
-        read.Error.Should().Contain(PoolIdVariable).And.NotContain(token);
+        read.Error.Should().Contain(PoolIdVariable);
+        read.Error!.Contains(token, StringComparison.Ordinal).Should().BeFalse("the refusal names the variable and no value");
     }
 
     [Fact]
@@ -166,7 +170,8 @@ public sealed class PoolConnectSettingsTests
         var read = Read(variables);
 
         read.Settings.Should().BeNull();
-        read.Error.Should().Contain(UrlVariable).And.NotContain(token);
+        read.Error.Should().Contain(UrlVariable);
+        read.Error!.Contains(token, StringComparison.Ordinal).Should().BeFalse("the refusal names the variable and no value");
     }
 
     [Theory]
@@ -187,7 +192,7 @@ public sealed class PoolConnectSettingsTests
     {
         var read = Read(Environment_(token: token));
 
-        read.Settings!.ToString().Should().NotContain(token);
+        read.Settings!.ToString().Contains(token, StringComparison.Ordinal).Should().BeFalse("the settings print no secret");
     }
 
     [Fact]
@@ -201,7 +206,7 @@ public sealed class PoolConnectSettingsTests
             refusals.Add(Read(variables, _ => token).Error);
         }
 
-        refusals.Should().OnlyContain(error => error != null && !error.Contains(token));
+        refusals.Any(error => error is null || error.Contains(token, StringComparison.Ordinal)).Should().BeFalse("every refusal is a text without a secret");
     }
 
     private static string NewToken() => Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));

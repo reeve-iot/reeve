@@ -70,9 +70,14 @@ internal sealed partial class ConnectedPoolHost
 
         await using var stream = WebSocketStream.Create(socket, WebSocketMessageType.Binary, PoolDeadlines.SocketClose);
         var run = await runner.RunOnceAsync(stream, stream, settings.PoolId, ReplicaId, cancellationToken).ConfigureAwait(false);
-        if (run.SessionAccepted || cancellationToken.IsCancellationRequested)
+        if (run.SessionAccepted)
         {
             return new Attempt(run.ExitCode, null);
+        }
+
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return new Attempt(PoolHostExitCodes.Ok, null);
         }
 
         return new Attempt(
@@ -89,10 +94,24 @@ internal sealed partial class ConnectedPoolHost
             return $"the backend answered HTTP {(int)socket.HttpStatusCode} to the upgrade";
         }
 
-        var cause = exception as SocketException ?? exception.InnerException as SocketException;
-        return cause is null
-            ? $"the connection failed with {exception.GetType().Name}"
-            : $"the connection failed with {cause.SocketErrorCode}";
+        SocketError? socketError = null;
+        HttpRequestError? requestError = null;
+        var innermost = exception;
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            innermost = current;
+            socketError ??= (current as SocketException)?.SocketErrorCode;
+            if (requestError is null && current is HttpRequestException { HttpRequestError: not HttpRequestError.Unknown } request)
+            {
+                requestError = request.HttpRequestError;
+            }
+        }
+
+        return socketError is not null
+            ? $"the connection failed with {socketError}"
+            : requestError is not null
+                ? $"the connection failed with {requestError}"
+                : $"the connection failed with {innermost.GetType().Name}";
     }
 
     private async Task<bool> WaitAsync(string reason, CancellationToken cancellationToken)

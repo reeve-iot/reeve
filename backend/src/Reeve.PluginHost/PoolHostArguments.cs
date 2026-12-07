@@ -6,6 +6,7 @@ namespace Reeve.PluginHost;
 public sealed partial record PoolHostArguments(string PoolId, Guid PoolReplicaId, string InHandle, string OutHandle)
 {
     internal const string DefaultPoolId = "default";
+    internal const string PoolIdShape = "^[a-z0-9-]{1,63}$";
 
     private const string PoolOption = "--pool";
     private const string ReplicaOption = "--replica";
@@ -65,7 +66,7 @@ public sealed partial record PoolHostArguments(string PoolId, Guid PoolReplicaId
 
         if (!IsPoolId(values[PoolOption]))
         {
-            error = $"The option {PoolOption} must match ^[a-z0-9-]{{1,63}}$.";
+            error = $"The option {PoolOption} must match {PoolIdShape}.";
             return false;
         }
 

@@ -463,7 +463,7 @@ public sealed class PoolHostRunnerTests
         var runner = new PoolHostRunner(new FakeTimeProvider(), logs, new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null));
         var run = runner.RunAsync(streams.AInput, streams.AOutput, Arguments, CancellationToken.None);
 
-        await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, "another-build", HeartbeatSeconds, _ => null, new FakeTimeProvider(), CancellationToken.None);
+        await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, "another-build", HeartbeatSeconds, _ => null, new FakeTimeProvider(), CancellationToken.None).WaitAsync(HangGuard);
 
         (await run.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.HandshakeRefused);
         logs.Entries.Should().ContainSingle(entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Error)
@@ -493,7 +493,7 @@ public sealed class PoolHostRunnerTests
         var runner = new PoolHostRunner(new FakeTimeProvider(), logs, new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null));
         var run = runner.RunOnceAsync(streams.AInput, streams.AOutput, "garage", ReplicaId, CancellationToken.None);
 
-        await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, PoolBuild.Current, HeartbeatSeconds, _ => "pool_already_connected", new FakeTimeProvider(), CancellationToken.None);
+        await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, PoolBuild.Current, HeartbeatSeconds, _ => "pool_already_connected", new FakeTimeProvider(), CancellationToken.None).WaitAsync(HangGuard);
 
         var result = await run.WaitAsync(HangGuard);
         result.Should().Be(new PoolHostRun(PoolHostExitCodes.HandshakeRefused, false, "pool_already_connected", PoolBuild.Current));
@@ -507,7 +507,7 @@ public sealed class PoolHostRunnerTests
         var logs = new RecordingLoggerFactory();
         var runner = new PoolHostRunner(new FakeTimeProvider(), logs, new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null));
         var run = runner.RunOnceAsync(streams.AInput, streams.AOutput, "garage", ReplicaId, CancellationToken.None);
-        await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, PoolBuild.Current, HeartbeatSeconds, _ => null, new FakeTimeProvider(), CancellationToken.None);
+        await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, PoolBuild.Current, HeartbeatSeconds, _ => null, new FakeTimeProvider(), CancellationToken.None).WaitAsync(HangGuard);
 
         await streams.BOutput.DisposeAsync();
 

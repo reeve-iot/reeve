@@ -80,6 +80,8 @@ public sealed class LoopbackPoolGateway : IAsyncDisposable
 
 public sealed class LoopbackPoolConnection
 {
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
     private readonly HttpContext context;
     private readonly TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -93,9 +95,18 @@ public sealed class LoopbackPoolConnection
 
     public async Task<WebSocketStream> AcceptAsync()
     {
-        var socket = await context.WebSockets.AcceptWebSocketAsync();
+        var socket = await context.WebSockets.AcceptWebSocketAsync().WaitAsync(HangGuard);
         return WebSocketStream.Create(socket, WebSocketMessageType.Binary, PoolDeadlines.SocketClose);
     }
+
+    public async Task AcceptAndAbortAsync()
+    {
+        await context.WebSockets.AcceptWebSocketAsync().WaitAsync(HangGuard);
+        Abort();
+        Release();
+    }
+
+    public void Abort() => context.Abort();
 
     public Task RefuseAsync(int status)
     {

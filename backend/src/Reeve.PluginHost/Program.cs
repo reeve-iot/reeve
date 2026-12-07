@@ -10,18 +10,47 @@ return 0;
 static async Task<int> RunHostAsync(string[] args)
 {
     using var exitBound = new PoolExitBound(TimeProvider.System, Environment.Exit, Console.Error);
-    PoolHostArguments? arguments = null;
-    PoolConnectSettings? settings = null;
-    string? error;
-    var connects = args.Length == 0 && Environment.GetEnvironmentVariable(PoolConnectSettings.PoolIdVariable) is not null;
-    if (connects
-        ? !PoolConnectSettings.TryRead(Environment.GetEnvironmentVariable, ReadTokenFile, out settings, out error)
-        : !PoolHostArguments.TryParse(args, out arguments, out error))
+    if (args.Length == 0 && Environment.GetEnvironmentVariable(PoolConnectSettings.PoolIdVariable) is not null)
+    {
+        if (!PoolConnectSettings.TryRead(Environment.GetEnvironmentVariable, ReadTokenFile, out var settings, out var settingsError))
+        {
+            await Console.Error.WriteLineAsync(settingsError);
+            return PoolHostExitCodes.BadArguments;
+        }
+
+        return await RunUntilStoppedAsync((loggerFactory, stop) =>
+        {
+            var runner = new PoolHostRunner(TimeProvider.System, loggerFactory, exitBound);
+            return new ConnectedPoolHost(settings, TimeProvider.System, loggerFactory, runner, new ReconnectBackoff()).RunAsync(stop);
+        });
+    }
+
+    if (!PoolHostArguments.TryParse(args, out var arguments, out var error))
     {
         await Console.Error.WriteLineAsync(error);
         return PoolHostExitCodes.BadArguments;
     }
 
+    return await RunUntilStoppedAsync(async (loggerFactory, stop) =>
+    {
+        await using var input = await OpenAsync(PipeDirection.In, arguments.InHandle, "--in");
+        if (input is null)
+        {
+            return PoolHostExitCodes.BadArguments;
+        }
+
+        await using var output = await OpenAsync(PipeDirection.Out, arguments.OutHandle, "--out");
+        if (output is null)
+        {
+            return PoolHostExitCodes.BadArguments;
+        }
+
+        return await new PoolHostRunner(TimeProvider.System, loggerFactory, exitBound).RunAsync(input, output, arguments, stop);
+    });
+}
+
+static async Task<int> RunUntilStoppedAsync(Func<ILoggerFactory, CancellationToken, Task<int>> run)
+{
     using var shutdown = new CancellationTokenSource();
     using var terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
     {
@@ -40,25 +69,7 @@ static async Task<int> RunHostAsync(string[] args)
 
     try
     {
-        if (settings is not null)
-        {
-            var connectedRunner = new PoolHostRunner(TimeProvider.System, loggerFactory, exitBound);
-            return await new ConnectedPoolHost(settings, TimeProvider.System, loggerFactory, connectedRunner, new ReconnectBackoff()).RunAsync(shutdown.Token);
-        }
-
-        await using var input = await OpenAsync(PipeDirection.In, arguments.InHandle, "--in");
-        if (input is null)
-        {
-            return PoolHostExitCodes.BadArguments;
-        }
-
-        await using var output = await OpenAsync(PipeDirection.Out, arguments.OutHandle, "--out");
-        if (output is null)
-        {
-            return PoolHostExitCodes.BadArguments;
-        }
-
-        return await new PoolHostRunner(TimeProvider.System, loggerFactory, exitBound).RunAsync(input, output, arguments!, shutdown.Token);
+        return await run(loggerFactory, shutdown.Token);
     }
     catch (Exception exception)
     {

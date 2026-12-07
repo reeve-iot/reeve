@@ -92,7 +92,7 @@ public sealed class ConnectedPoolHostTests
         var accepted = await rig.AcceptAsync(connection, _ => null);
 
         connection.Path.Should().Be("/ws/pools/garage");
-        connection.Authorization.Should().Be("Bearer " + rig.Token);
+        (connection.Authorization == "Bearer " + rig.Token).Should().BeTrue("the dial carries the bearer token");
         accepted.Result.Accepted.Should().BeTrue();
         accepted.Result.Hello!.PoolId.Should().Be("garage");
         accepted.Result.Hello.Build.Should().Be(PoolBuild.Current);
@@ -125,7 +125,7 @@ public sealed class ConnectedPoolHostTests
         var second = await rig.Gateway.NextAsync();
         var accepted = await rig.AcceptAsync(second, _ => null);
         await using var host = rig.StartServerSession(accepted.Stream);
-        var response = await host.Session.CallAsync(PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse);
+        var response = await host.Session.CallAsync(PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse).WaitAsync(HangGuard);
 
         refused.Result.Refusal.Should().Be("pool_already_connected");
         accepted.Result.Hello!.PoolReplicaId.Should().Be(refused.Result.Hello!.PoolReplicaId);
@@ -254,7 +254,7 @@ public sealed class ConnectedPoolHostTests
         rig.Time.Advance(Rig.SecondDelay);
         var accepted = await rig.AcceptAsync(await rig.Gateway.NextAsync(), _ => null);
         await using var host = rig.StartServerSession(accepted.Stream);
-        await host.Session.CallAsync(PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse);
+        await host.Session.CallAsync(PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse).WaitAsync(HangGuard);
         await host.EndAsync();
         await rig.Run!.WaitAsync(HangGuard);
 
@@ -262,7 +262,74 @@ public sealed class ConnectedPoolHostTests
 
         refused.Result.Accepted.Should().BeFalse();
         lines.Should().NotBeEmpty();
-        lines.Should().OnlyContain(line => !line.Contains(rig.Token, StringComparison.Ordinal));
+        lines.Any(line => line.Contains(rig.Token, StringComparison.Ordinal)).Should().BeFalse("no log line holds a secret");
+    }
+
+    [Fact]
+    public async Task A_connection_aborted_before_the_hello_is_answered_is_retried_with_one_warning_and_a_second_dial()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Start();
+        var first = await rig.Gateway.NextAsync();
+        await first.AcceptAndAbortAsync();
+        await rig.Logs.WaitForAsync(entry => entry.Level == LogLevel.Warning && entry.Message.Contains("250 ms", StringComparison.Ordinal)).WaitAsync(HangGuard);
+        await rig.Time.WhenTimerCreated(Rig.FirstDelay).WaitAsync(HangGuard);
+        var beforeRetry = rig.Logs.Entries;
+
+        rig.Time.Advance(Rig.FirstDelay);
+        var second = await rig.Gateway.NextAsync();
+        var accepted = await rig.AcceptAsync(second, _ => null);
+        await accepted.Stream.DisposeAsync();
+        var exitCode = await rig.Run!.WaitAsync(HangGuard);
+
+        beforeRetry.Count(entry => entry.Level == LogLevel.Warning).Should().Be(1);
+        beforeRetry.Should().NotContain(entry => entry.Level >= LogLevel.Error);
+        accepted.Result.Accepted.Should().BeTrue();
+        exitCode.Should().Be(PoolHostExitCodes.SessionLost);
+    }
+
+    [Fact]
+    public async Task A_session_over_a_socket_whose_peer_aborts_ends_as_a_lost_peer_without_an_error_line()
+    {
+        await using var gateway = await LoopbackPoolGateway.StartAsync();
+        using var client = new ClientWebSocket();
+        var dial = client.ConnectAsync(new Uri(gateway.Address, "/ws/pools/garage"), CancellationToken.None);
+        var connection = await gateway.NextAsync();
+        var server = await connection.AcceptAsync();
+        await dial.WaitAsync(HangGuard);
+        await using var pool = WebSocketStream.Create(client, WebSocketMessageType.Binary, PoolDeadlines.SocketClose);
+        var logs = new RecordingLoggerFactory();
+        await using var session = new PoolSession(pool, pool, new PoolSessionOptions(), new FakeTimeProvider(), logs.CreateLogger("session"));
+        var run = session.RunAsync(CancellationToken.None);
+
+        connection.Abort();
+
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolSessionEnd.PeerClosed);
+        logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Error);
+        await server.DisposeAsync();
+        connection.Release();
+    }
+
+    [Fact]
+    public async Task A_token_with_a_quote_and_a_comma_is_dialled_and_appears_in_no_exception_text_and_no_log_line()
+    {
+        var token = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16)) + "\"," + Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16));
+        await using var rig = await Rig.StartAsync(token: token);
+        rig.Start();
+        var next = rig.Gateway.NextAsync();
+        var first = await Task.WhenAny(next, rig.Run!).WaitAsync(HangGuard);
+        var fault = rig.Run!.IsFaulted ? rig.Run.Exception!.ToString() : string.Empty;
+
+        first.Should().BeSameAs(next, "the dial reaches the gateway");
+        fault.Contains(rig.Token, StringComparison.Ordinal).Should().BeFalse("no exception text holds a secret");
+        var connection = await next;
+        var accepted = await rig.AcceptAsync(connection, _ => null);
+        await accepted.Stream.DisposeAsync();
+        await rig.Run.WaitAsync(HangGuard);
+
+        accepted.Result.Accepted.Should().BeTrue();
+        (connection.Authorization == "Bearer " + rig.Token).Should().BeTrue("the dial carries the bearer token");
+        rig.Logs.Entries.Any(entry => (entry.Message + entry.Exception).Contains(rig.Token, StringComparison.Ordinal)).Should().BeFalse("no log line holds a secret");
     }
 
     private const int Unauthorized = 401;
@@ -290,7 +357,7 @@ public sealed class ConnectedPoolHostTests
         public ConnectedPoolHost? Host { get; private set; }
         public Task<int>? Run { get; private set; }
 
-        public static async Task<Rig> StartAsync(string scheme = "ws", string basePath = "", bool listening = true)
+        public static async Task<Rig> StartAsync(string scheme = "ws", string basePath = "", bool listening = true, string? token = null)
         {
             var gateway = await LoopbackPoolGateway.StartAsync();
             var url = $"{scheme}://127.0.0.1:{gateway.Address.Port}{basePath}";
@@ -299,7 +366,7 @@ public sealed class ConnectedPoolHostTests
                 await gateway.DisposeAsync();
             }
 
-            var token = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
+            token ??= Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
             var variables = new Dictionary<string, string>
             {
                 [PoolConnectSettings.PoolIdVariable] = "garage",

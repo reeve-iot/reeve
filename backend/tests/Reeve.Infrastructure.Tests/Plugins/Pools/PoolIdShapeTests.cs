@@ -28,4 +28,21 @@ public sealed class PoolIdShapeTests
         PoolHostArguments.IsPoolId(id).Should().Be(valid);
         PluginPool.HasShape(id).Should().Be(valid);
     }
+
+    [Fact]
+    public void The_connect_settings_refuse_the_pool_id_the_domain_reserves()
+    {
+        var variables = new Dictionary<string, string>
+        {
+            [PoolConnectSettings.PoolIdVariable] = PluginPool.ReservedId,
+            [PoolConnectSettings.UrlVariable] = "ws://backend.example:8080",
+            [PoolConnectSettings.TokenVariable] = "a-token",
+        };
+
+        var read = PoolConnectSettings.TryRead(name => variables.GetValueOrDefault(name), _ => null, out var settings, out var error);
+
+        read.Should().BeFalse();
+        settings.Should().BeNull();
+        error.Should().Contain(PoolConnectSettings.PoolIdVariable);
+    }
 }

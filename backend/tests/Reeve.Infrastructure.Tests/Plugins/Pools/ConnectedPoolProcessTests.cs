@@ -38,7 +38,7 @@ public sealed class ConnectedPoolProcessTests
         await stream.DisposeAsync();
 
         connection.Path.Should().Be("/ws/pools/garage");
-        connection.Authorization.Should().Be("Bearer " + token);
+        (connection.Authorization == "Bearer " + token).Should().BeTrue("the dial carries the bearer token");
         result.Hello!.ProcessId.Should().Be(process.ProcessId);
         response.ProcessId.Should().Be(process.ProcessId);
         response.Build.Should().Be(PoolBuild.Current);
@@ -72,7 +72,8 @@ public sealed class ConnectedPoolProcessTests
         var exitCode = await process.ExitCodeAsync();
 
         exitCode.Should().Be(2);
-        process.ErrorText.Should().Contain("REEVE_POOL_URL").And.NotContain(token);
+        process.ErrorText.Should().Contain("REEVE_POOL_URL");
+        process.ErrorText.Contains(token, StringComparison.Ordinal).Should().BeFalse("the error text holds no secret");
     }
 
     private Dictionary<string, string> Variables(LoopbackPoolGateway gateway) => new()

@@ -31,7 +31,7 @@ internal sealed class PoolConnectSettings
         var poolId = lookup(PoolIdVariable);
         if (poolId is null || !PoolHostArguments.IsPoolId(poolId) || poolId == PoolHostArguments.DefaultPoolId)
         {
-            error = $"{PoolIdVariable} must match ^[a-z0-9-]{{1,63}}$ and must not be '{PoolHostArguments.DefaultPoolId}'.";
+            error = $"{PoolIdVariable} must match {PoolHostArguments.PoolIdShape} and must not be '{PoolHostArguments.DefaultPoolId}'.";
             return false;
         }
 
