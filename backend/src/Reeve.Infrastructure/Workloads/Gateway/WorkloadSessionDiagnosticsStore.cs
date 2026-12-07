@@ -8,7 +8,7 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Workloads.Gateway;
 
-public sealed class WorkloadSessionDiagnosticsStore : IWorkloadSessionDiagnosticsRecorder, IWorkloadSessionDiagnosticsReader
+public sealed partial class WorkloadSessionDiagnosticsStore : IWorkloadSessionDiagnosticsRecorder, IWorkloadSessionDiagnosticsReader
 {
     private readonly IServiceScopeFactory scopeFactory;
     private readonly ILogger<WorkloadSessionDiagnosticsStore> logger;
@@ -105,9 +105,8 @@ public sealed class WorkloadSessionDiagnosticsStore : IWorkloadSessionDiagnostic
             return;
         }
 
-        logger.LogInformation(
-            "Gateway dial for instance {InstanceId}, which is neither a workload instance nor the Matter bridge, left no diagnostics row ({Count} since the last report).",
-            instanceId, Interlocked.Exchange(ref unknownSinceLastLog, 0));
+        var unknownCount = Interlocked.Exchange(ref unknownSinceLastLog, 0);
+        LogUnknownDialWithoutRow(logger, instanceId, unknownCount);
     }
 
     private async Task UpsertBestEffortAsync(
@@ -142,7 +141,13 @@ public sealed class WorkloadSessionDiagnosticsStore : IWorkloadSessionDiagnostic
         }
         catch (Exception ex)
         {
-            logger.LogDebug(ex, "Failed to record workload session diagnostics ({What}) for instance {InstanceId} (non-fatal).", what, instanceId);
+            LogDiagnosticsRecordFailed(logger, ex, what, instanceId);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Gateway dial for instance {InstanceId}, which is neither a workload instance nor the Matter bridge, left no diagnostics row ({Count} since the last report).")]
+    private static partial void LogUnknownDialWithoutRow(ILogger logger, Guid instanceId, int count);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Failed to record workload session diagnostics ({What}) for instance {InstanceId} (non-fatal).")]
+    private static partial void LogDiagnosticsRecordFailed(ILogger logger, Exception exception, string what, Guid instanceId);
 }

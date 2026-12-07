@@ -44,7 +44,7 @@ public sealed class AdapterSessionManifestMemo
         _sessionIds[(group, sourceKey, version)] = ids;
 }
 
-public sealed class AdapterSessionPresence(
+public sealed partial class AdapterSessionPresence(
     IWorkloadInstanceRepository instances,
     IWorkloadGroupRepository groups,
     IWorkloadGroupManifestSource manifests,
@@ -100,7 +100,7 @@ public sealed class AdapterSessionPresence(
             }
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
-                logger.LogDebug(exception, "The adapter session of plugin instance {InstanceId} could not be read.", pluginInstanceId);
+                LogAdapterSessionReadFailed(logger, exception, pluginInstanceId);
                 result[pluginInstanceId] = AdapterSessionReading.Unknown;
             }
         }
@@ -158,7 +158,7 @@ public sealed class AdapterSessionPresence(
         var sessionWorkloadIds = await InstalledSessionWorkloadIdsAsync(rows[0].GroupId, cancellationToken).ConfigureAwait(false);
         if (sessionWorkloadIds is null)
         {
-            logger.LogDebug("The installed manifest of module {GroupId} cannot be read; its session reads as unknown.", rows[0].GroupId);
+            LogManifestUnreadable(logger, rows[0].GroupId);
             return null;
         }
 
@@ -216,4 +216,10 @@ public sealed class AdapterSessionPresence(
             .Where(workload => workload.Health.Mode == ReeveHealthModes.AdapterSession)
             .Select(workload => workload.Id)
             .ToHashSet(StringComparer.Ordinal);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The adapter session of plugin instance {InstanceId} could not be read.")]
+    private static partial void LogAdapterSessionReadFailed(ILogger logger, Exception exception, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The installed manifest of module {GroupId} cannot be read; its session reads as unknown.")]
+    private static partial void LogManifestUnreadable(ILogger logger, string groupId);
 }

@@ -8,7 +8,7 @@ using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Workloads.Gateway;
 
-internal sealed class WorkloadSessionReloadGuard(
+internal sealed partial class WorkloadSessionReloadGuard(
     WorkloadRegistrationFence fence,
     IWorkloadLocalSessionEvacuator evacuator,
     ObservationLocalSessions localSessions,
@@ -47,9 +47,7 @@ internal sealed class WorkloadSessionReloadGuard(
             throw;
         }
 
-        logger.LogInformation(
-            "Fenced {WorkloadCount} workload instance(s) of plugin instance {InstanceId} for its reload.",
-            workloads.Count, instanceId);
+        LogInstancesFenced(logger, workloads.Count, instanceId);
         return new Bracket(hold, instanceId, logger);
     }
 
@@ -110,4 +108,7 @@ internal sealed class WorkloadSessionReloadGuard(
             return ValueTask.CompletedTask;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Fenced {WorkloadCount} workload instance(s) of plugin instance {InstanceId} for its reload.")]
+    private static partial void LogInstancesFenced(ILogger logger, int workloadCount, Guid instanceId);
 }

@@ -8,7 +8,7 @@ namespace Reeve.Infrastructure.Cameras.MediaPlane;
 
 public sealed record MediaPlaneWhepAnswer(string Sdp, Uri? Resource);
 
-public sealed class MediaPlaneWhepClient(
+public sealed partial class MediaPlaneWhepClient(
     HttpClient http,
     IOptions<CameraMediaPlaneOptions> options,
     ILogger<MediaPlaneWhepClient> logger,
@@ -114,7 +114,7 @@ public sealed class MediaPlaneWhepClient(
                     continue;
                 }
 
-                logger.LogDebug("The media plane declined a viewer candidate with {Status}.", (int)response.StatusCode);
+                LogCandidateDeclined(logger, (int)response.StatusCode);
                 return false;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -136,4 +136,7 @@ public sealed class MediaPlaneWhepClient(
 
         return false;
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The media plane declined a viewer candidate with {Status}.")]
+    private static partial void LogCandidateDeclined(ILogger logger, int status);
 }

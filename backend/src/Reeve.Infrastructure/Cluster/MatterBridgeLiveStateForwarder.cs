@@ -17,7 +17,7 @@ using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Cluster;
 
-public sealed class MatterBridgeLiveStateForwarder : IHostedService, IAsyncDisposable
+public sealed partial class MatterBridgeLiveStateForwarder : IHostedService, IAsyncDisposable
 {
     private static readonly PluginManifestPermissions ReadPermissions = new(
         Codes: [PluginPermissions.DevicesRead], RequiredCodes: [], DeviceTypeNames: [], Hosts: []);
@@ -242,7 +242,7 @@ public sealed class MatterBridgeLiveStateForwarder : IHostedService, IAsyncDispo
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
                 catch (Exception ex)
                 {
-                    logger.LogDebug(ex, "A Matter bridge button press for device {DeviceId} could not be forwarded.", press.LogicalDeviceId);
+                    LogButtonPressForwardFailed(logger, ex, press.LogicalDeviceId);
                 }
             }
             Volatile.Write(ref pressPassesHandled, requestsSeen);
@@ -259,7 +259,7 @@ public sealed class MatterBridgeLiveStateForwarder : IHostedService, IAsyncDispo
         if (timeProvider.GetElapsedTime(press.EnqueuedAt) > PressForwardBudget)
         {
             metrics.RecordMatterBridgeButtonPress("stale");
-            logger.LogDebug("A Matter bridge button press for device {DeviceId} waited past the forward budget and was dropped.", press.LogicalDeviceId);
+            LogButtonPressDropped(logger, press.LogicalDeviceId);
             return;
         }
         if (!HolderMayBeElsewhere || !exposedSceneControllers.Contains(press.LogicalDeviceId))
@@ -272,7 +272,7 @@ public sealed class MatterBridgeLiveStateForwarder : IHostedService, IAsyncDispo
             .ConfigureAwait(false);
         metrics.RecordMatterBridgeButtonPress(delivered ? "forwarded" : "no_receiver");
         if (!delivered)
-            logger.LogDebug("No replica held a subscription for a Matter bridge button press for device {DeviceId}.", press.LogicalDeviceId);
+            LogButtonPressNoSubscriber(logger, press.LogicalDeviceId);
     }
 
     private async Task DrainAsync(CancellationToken ct)
@@ -489,4 +489,13 @@ public sealed class MatterBridgeLiveStateForwarder : IHostedService, IAsyncDispo
         signal.Dispose();
         pressSignal.Dispose();
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A Matter bridge button press for device {DeviceId} could not be forwarded.")]
+    private static partial void LogButtonPressForwardFailed(ILogger logger, Exception exception, Guid deviceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A Matter bridge button press for device {DeviceId} waited past the forward budget and was dropped.")]
+    private static partial void LogButtonPressDropped(ILogger logger, Guid deviceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "No replica held a subscription for a Matter bridge button press for device {DeviceId}.")]
+    private static partial void LogButtonPressNoSubscriber(ILogger logger, Guid deviceId);
 }

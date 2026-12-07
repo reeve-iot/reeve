@@ -8,7 +8,7 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Automations;
 
-public sealed class AutomationTriggerMatchGate(
+public sealed partial class AutomationTriggerMatchGate(
     IServiceScopeFactory scopeFactory,
     TriggerStateConditionRegistry conditions,
     IRemovedDeviceRunCheck removedDevices,
@@ -41,26 +41,19 @@ public sealed class AutomationTriggerMatchGate(
         var firing = subject?.Triggers.FirstOrDefault(trigger => trigger.Id == firingTriggerId);
         if (subject is not { AutomationEnabled: true } || firing is not { IsEnabled: true })
         {
-            logger.LogInformation(
-                "Automation {AutomationId} did not run: it or its trigger {FiringTriggerId} was disabled or deleted "
-                + "after the trigger fired.",
-                automationId, firingTriggerId);
+            LogTriggerDisabledOrDeleted(logger, automationId, firingTriggerId);
             return null;
         }
 
         if (firing.Identity != armedWith)
         {
-            logger.LogInformation(
-                "Automation {AutomationId} did not run: trigger {FiringTriggerId} fired under a type or configuration "
-                + "it no longer has; it is re-armed with the current one.",
-                automationId, firingTriggerId);
+            LogTriggerConfigurationChanged(logger, automationId, firingTriggerId);
             return null;
         }
 
         if (await StoppedForRemovedDeviceAsync(automationId, cancellationToken).ConfigureAwait(false))
         {
-            logger.LogInformation(
-                "Automation {AutomationId} did not run: it uses a device that was removed, so it was stopped.", automationId);
+            LogStoppedForRemovedDevice(logger, automationId);
             return null;
         }
 
@@ -81,10 +74,7 @@ public sealed class AutomationTriggerMatchGate(
                 continue;
             }
 
-            logger.LogInformation(
-                "Automation {AutomationId} did not run: trigger {FiringTriggerId} fired, but its all-match sibling "
-                + "{SiblingTriggerId} ({SiblingTriggerTypeId}) {Reason}.",
-                automationId, firingTriggerId, sibling.Id, sibling.TriggerTypeId, reason);
+            LogSiblingBlocksRun(logger, automationId, firingTriggerId, sibling.Id, sibling.TriggerTypeId, reason);
 
             return null;
         }
@@ -121,10 +111,7 @@ public sealed class AutomationTriggerMatchGate(
             return true;
         }
 
-        logger.LogInformation(
-            "Trigger {TriggerId} fired under a type or configuration it no longer has, or was disabled or deleted; "
-            + "its fire woke no parked run.",
-            firingTriggerId);
+        LogFireWokeNoParkedRun(logger, firingTriggerId);
         return false;
     }
 
@@ -247,4 +234,25 @@ public sealed class AutomationTriggerMatchGate(
     }
 
     private sealed record WakeSubject(bool Enabled, string TriggerTypeId, string ConfigurationJson);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Automation {AutomationId} did not run: it or its trigger {FiringTriggerId} was disabled or deleted after the trigger fired.")]
+    private static partial void LogTriggerDisabledOrDeleted(ILogger logger, Guid automationId, Guid firingTriggerId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Automation {AutomationId} did not run: trigger {FiringTriggerId} fired under a type or configuration it no longer has; it is re-armed with the current one.")]
+    private static partial void LogTriggerConfigurationChanged(ILogger logger, Guid automationId, Guid firingTriggerId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Automation {AutomationId} did not run: it uses a device that was removed, so it was stopped.")]
+    private static partial void LogStoppedForRemovedDevice(ILogger logger, Guid automationId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Automation {AutomationId} did not run: trigger {FiringTriggerId} fired, but its all-match sibling {SiblingTriggerId} ({SiblingTriggerTypeId}) {Reason}.")]
+    private static partial void LogSiblingBlocksRun(
+        ILogger logger,
+        Guid automationId,
+        Guid firingTriggerId,
+        Guid siblingTriggerId,
+        string siblingTriggerTypeId,
+        string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Trigger {TriggerId} fired under a type or configuration it no longer has, or was disabled or deleted; its fire woke no parked run.")]
+    private static partial void LogFireWokeNoParkedRun(ILogger logger, Guid triggerId);
 }

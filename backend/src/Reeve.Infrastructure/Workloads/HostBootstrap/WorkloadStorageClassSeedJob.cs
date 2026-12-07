@@ -19,7 +19,7 @@ public sealed class WorkloadStorageClassSeedOptions
     public string? DefaultStorageClassName { get; set; }
 }
 
-public sealed class WorkloadStorageClassSeedJob(
+public sealed partial class WorkloadStorageClassSeedJob(
     IServiceScopeFactory scopeFactory,
     IOptions<WorkloadStorageClassSeedOptions> options,
     IFeatureConfig<WorkloadProvidersConfig> providers,
@@ -42,11 +42,12 @@ public sealed class WorkloadStorageClassSeedJob(
 
         if (seeded)
         {
-            logger.LogInformation(
-                "Seeded the default workload StorageClass '{StorageClass}' from configuration; the workload settings own it from now on.",
-                storageClassName);
+            LogStorageClassSeeded(logger, storageClassName);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Seeded the default workload StorageClass '{StorageClass}' from configuration; the workload settings own it from now on.")]
+    private static partial void LogStorageClassSeeded(ILogger logger, string storageClass);
 }
 
 internal static class WorkloadStorageClassSeed

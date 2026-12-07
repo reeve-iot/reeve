@@ -9,7 +9,7 @@ using ReeveWorkflow.Core.Model;
 
 namespace Reeve.Infrastructure.Automations.Seams;
 
-public sealed class ReeveWorkflowWakeSource(
+public sealed partial class ReeveWorkflowWakeSource(
     IWorkflowSuspensionResumeStore store,
     ILogger<ReeveWorkflowWakeSource> logger) : IWorkflowSuspensionWakeSource
 {
@@ -117,7 +117,7 @@ public sealed class ReeveWorkflowWakeSource(
 
         if (subscribers.IsEmpty)
         {
-            logger.LogDebug("No waker is listening, so the report of device {DeviceId} woke nobody.", deviceId);
+            LogNoWakerListening(logger, deviceId);
             return 0;
         }
 
@@ -175,9 +175,7 @@ public sealed class ReeveWorkflowWakeSource(
         }
 
         if (published < satisfiable.Count)
-            logger.LogDebug(
-                "{Skipped} run(s) parked on device {DeviceId} were not woken: their workflow's owner may not view the device.",
-                satisfiable.Count - published, deviceId);
+            LogRunsNotWoken(logger, satisfiable.Count - published, deviceId);
 
         return published;
     }
@@ -240,4 +238,10 @@ public sealed class ReeveWorkflowWakeSource(
     {
         public void Dispose() => source.subscribers.TryRemove(id, out _);
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "No waker is listening, so the report of device {DeviceId} woke nobody.")]
+    private static partial void LogNoWakerListening(ILogger logger, Guid deviceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "{Skipped} run(s) parked on device {DeviceId} were not woken: their workflow's owner may not view the device.")]
+    private static partial void LogRunsNotWoken(ILogger logger, int skipped, Guid deviceId);
 }

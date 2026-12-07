@@ -7,7 +7,7 @@ using Reeve.Workloads.EntityFrameworkCore.Persistence;
 
 namespace Reeve.Infrastructure.Workloads.Gateway;
 
-public sealed class WorkloadSessionResyncRequester(
+public sealed partial class WorkloadSessionResyncRequester(
     WorkloadsDbContext dbContext,
     IWorkloadSessionRegistry sessionRegistry,
     ILogger<WorkloadSessionResyncRequester> logger) : IWorkloadSessionResyncRequester
@@ -47,21 +47,21 @@ public sealed class WorkloadSessionResyncRequester(
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                logger.LogDebug(ex,
-                    "Resync nudge to workload instance {WorkloadInstanceId} failed; its devices will re-assert on the "
-                    + "next natural reconnect.",
-                    workloadInstanceId);
+                LogResyncNudgeFailed(logger, ex, workloadInstanceId);
             }
         }
 
         if (accepted > 0)
         {
-            logger.LogInformation(
-                "Plugin instance {ModuleInstanceId} started: asked {Accepted} of {Total} owned workload session(s) to "
-                + "reconnect and resend their full device state.",
-                pluginInstanceId, accepted, workloadInstanceIds.Count);
+            LogResyncRequested(logger, pluginInstanceId, accepted, workloadInstanceIds.Count);
         }
 
         return accepted;
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Resync nudge to workload instance {WorkloadInstanceId} failed; its devices will re-assert on the next natural reconnect.")]
+    private static partial void LogResyncNudgeFailed(ILogger logger, Exception exception, Guid workloadInstanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {ModuleInstanceId} started: asked {Accepted} of {Total} owned workload session(s) to reconnect and resend their full device state.")]
+    private static partial void LogResyncRequested(ILogger logger, Guid moduleInstanceId, int accepted, int total);
 }

@@ -3,39 +3,52 @@ using Reeve.Adapters.Protocol;
 
 namespace Reeve.Infrastructure.Workloads.Gateway;
 
-public sealed class LoggingWorkloadSessionSink(ILogger<LoggingWorkloadSessionSink> logger) : IWorkloadSessionSink
+public sealed partial class LoggingWorkloadSessionSink(ILogger<LoggingWorkloadSessionSink> logger) : IWorkloadSessionSink
 {
     private readonly ILogger<LoggingWorkloadSessionSink> logger = logger;
 
     public ValueTask OnSnapshotAsync(Guid instanceId, SnapshotPayloadEnvelope snapshot, CancellationToken cancellationToken = default)
     {
-        logger.LogDebug(
-            "Workload {InstanceId} snapshot: {DeviceCount} devices, {StateCount} states (no-op sink).",
-            instanceId, snapshot.Devices.Count, snapshot.States.Count);
+        LogSnapshot(logger, instanceId, snapshot.Devices.Count, snapshot.States.Count);
         return ValueTask.CompletedTask;
     }
 
     public ValueTask OnDeviceStateAsync(Guid instanceId, DeviceStateMessage state, CancellationToken cancellationToken = default)
     {
-        logger.LogDebug("Workload {InstanceId} state for {ExternalId} (no-op sink).", instanceId, state.ExternalId);
+        LogState(logger, instanceId, state.ExternalId);
         return ValueTask.CompletedTask;
     }
 
     public ValueTask OnDiscoveredDeviceAsync(Guid instanceId, DiscoveredDeviceMessage discovered, CancellationToken cancellationToken = default)
     {
-        logger.LogDebug("Workload {InstanceId} discovered {ExternalId} (no-op sink).", instanceId, discovered.ExternalId);
+        LogDiscovered(logger, instanceId, discovered.ExternalId);
         return ValueTask.CompletedTask;
     }
 
     public ValueTask OnHealthAsync(Guid instanceId, AdapterHealthMessage health, CancellationToken cancellationToken = default)
     {
-        logger.LogDebug("Workload {InstanceId} health {Status} (no-op sink).", instanceId, health.Status);
+        LogHealth(logger, instanceId, health.Status);
         return ValueTask.CompletedTask;
     }
 
     public ValueTask OnCommandResponseAsync(Guid instanceId, AdapterCommandResponse response, CancellationToken cancellationToken = default)
     {
-        logger.LogDebug("Workload {InstanceId} command response for {CorrelationId} (no-op sink).", instanceId, response.CorrelationId);
+        LogCommandResponse(logger, instanceId, response.CorrelationId);
         return ValueTask.CompletedTask;
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Workload {InstanceId} snapshot: {DeviceCount} devices, {StateCount} states (no-op sink).")]
+    private static partial void LogSnapshot(ILogger logger, Guid instanceId, int deviceCount, int stateCount);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Workload {InstanceId} state for {ExternalId} (no-op sink).")]
+    private static partial void LogState(ILogger logger, Guid instanceId, string externalId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Workload {InstanceId} discovered {ExternalId} (no-op sink).")]
+    private static partial void LogDiscovered(ILogger logger, Guid instanceId, string externalId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Workload {InstanceId} health {Status} (no-op sink).")]
+    private static partial void LogHealth(ILogger logger, Guid instanceId, AdapterStatus status);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Workload {InstanceId} command response for {CorrelationId} (no-op sink).")]
+    private static partial void LogCommandResponse(ILogger logger, Guid instanceId, Guid correlationId);
 }

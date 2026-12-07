@@ -6,7 +6,7 @@ using Reeve.Infrastructure.Cluster.Units;
 
 namespace Reeve.Infrastructure.Devices;
 
-public sealed class DeviceHistoryOrphanSweepJob(
+public sealed partial class DeviceHistoryOrphanSweepJob(
     IServiceScopeFactory scopeFactory,
     IDeviceHistorySweepSignal signal,
     TimeProvider time,
@@ -61,7 +61,7 @@ public sealed class DeviceHistoryOrphanSweepJob(
 
             if (deleted > 0)
             {
-                logger.LogInformation("Deleted {Count} history rows of removed devices.", deleted);
+                LogOrphanHistoryDeleted(logger, deleted);
             }
 
             return deleted;
@@ -72,4 +72,7 @@ public sealed class DeviceHistoryOrphanSweepJob(
             return 0;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Deleted {Count} history rows of removed devices.")]
+    private static partial void LogOrphanHistoryDeleted(ILogger logger, long count);
 }
