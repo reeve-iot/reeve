@@ -14,6 +14,7 @@ using Reeve.Workloads.Providers.Manual;
 using Reeve.Infrastructure.Workloads;
 
 using Reeve.Workloads.Domain.DesiredSpec;
+using Reeve.PluginDeployment;
 namespace Reeve.Infrastructure.Tests.Workloads.Preview;
 
 public sealed class ReservedParameterLockstepGuardTests

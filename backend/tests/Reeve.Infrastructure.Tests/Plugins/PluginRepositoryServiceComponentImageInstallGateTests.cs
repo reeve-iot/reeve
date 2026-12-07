@@ -243,7 +243,7 @@ public sealed class PluginRepositoryServiceComponentImageInstallGateTests : IDis
     [Fact]
     public async Task An_install_of_a_manifest_over_one_mebibyte_is_refused()
     {
-        var padding = new string('p', (int)PluginManifestLimits.MaxManifestBytes + 1);
+        var padding = new string('p', (int)Reeve.PluginPackaging.PluginManifestLimits.MaxManifestBytes + 1);
         SeedExternalRelease(ExternalRefManifestJson.Replace("\"pluginTypeId\"", $"\"padding\": \"{padding}\", \"pluginTypeId\""));
 
         var act = () => CreateService().InstallAsync(actorId, externalRepoId, Request(), cancellationToken: CancellationToken.None);

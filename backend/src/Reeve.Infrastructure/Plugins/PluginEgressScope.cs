@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Security;
 using Reeve.PluginAbstractions;
+using Reeve.PluginPackaging.Hosts;
 
 namespace Reeve.Infrastructure.Plugins;
 

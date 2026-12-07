@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json.Serialization;
 using Reeve.PluginAbstractions.Onboarding;
+using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.PluginHost.Protocol.Plugins;
 

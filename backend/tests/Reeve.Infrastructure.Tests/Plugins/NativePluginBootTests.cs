@@ -22,7 +22,8 @@ using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Plugins.Declarations;
+using Reeve.PluginPackaging.Declarations;
+using Reeve.PluginPackaging.Loading;
 using ReeveWorkflow.Core.Hosting;
 using StackExchange.Redis;
 using Reeve.Infrastructure.Plugins;
@@ -60,8 +61,7 @@ public sealed class NativePluginBootTests : IDisposable
         var registry = provider.GetRequiredService<PluginRegistry>();
 
         var factory = registry.Find(PoolType).Should().BeOfType<PooledPluginFactory>().Subject;
-        var declared = PluginDeclarations.Of(new PluginTypeDescriber().Describe(
-            new DescribeTypeRequest(PoolFixtureAssemblies.PathOf("PluginForPool"), PoolType)));
+        var declared = PluginDeclarations.Of(new PluginTypeDescriber().Describe(PoolFixtureAssemblies.PathOf("PluginForPool"), PoolType));
         PluginDeclarations.FirstDifference(declared, factory.Declared).Should().BeNull();
         factory.DisplayName.Should().Be(declared.Factory!.DisplayName);
         factory.ConfigurationSchema.Should().BeEquivalentTo(declared.Factory.ConfigurationSchema);
@@ -103,7 +103,7 @@ public sealed class NativePluginBootTests : IDisposable
         var occurrence = records.Read(PoolType).Occurrences.Should().ContainSingle().Subject;
         occurrence.Key.Version.Should().Be("1.0.0");
         occurrence.LatestReason.Should().Be(
-            $"{NativePluginRefusals.DeclarationMissing}: {NativePluginRefusals.DeclarationMissingProblem(PoolType, "1.0.0")}");
+            $"{Reeve.PluginPackaging.PluginManifestReasons.DeclarationMissing}: {Reeve.PluginPackaging.PluginManifestReasons.DeclarationMissingProblem(PoolType, "1.0.0")}");
         registry.IsInstanceless(BlocksType, "1.0.0").Should().BeTrue("the other plugins still boot");
         records.Read(BlocksType).Occurrences.Should().BeEmpty();
     }
@@ -192,7 +192,7 @@ public sealed class NativePluginBootTests : IDisposable
             .Single(candidate => candidate.Action == "plugin.load.rejected");
         entry.EntityType.Should().Be("PluginType");
         System.Text.Json.JsonSerializer.Serialize(entry.Metadata).Should()
-            .Contain(PoolType).And.Contain(NativePluginRefusals.DeclarationMissing);
+            .Contain(PoolType).And.Contain(Reeve.PluginPackaging.PluginManifestReasons.DeclarationMissing);
     }
 
     [Fact]

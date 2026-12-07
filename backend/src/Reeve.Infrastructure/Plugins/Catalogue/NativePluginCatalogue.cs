@@ -79,13 +79,13 @@ internal sealed partial class NativePluginCatalogue(
             throw new ArgumentException("Only a native manifest has a catalogue entry.", nameof(manifest));
 
         if (manifest.DeclaredProblem is { } problem)
-            return Refuse(manifest, NativePluginRefusals.InvalidDeclaration, problem);
+            return Refuse(manifest, Reeve.PluginPackaging.PluginManifestReasons.InvalidDeclaration, problem);
 
         if (manifest.Declared is not { } declared)
             return Refuse(
                 manifest,
-                NativePluginRefusals.DeclarationMissing,
-                NativePluginRefusals.DeclarationMissingProblem(manifest.PluginTypeId, manifest.Version));
+                Reeve.PluginPackaging.PluginManifestReasons.DeclarationMissing,
+                Reeve.PluginPackaging.PluginManifestReasons.DeclarationMissingProblem(manifest.PluginTypeId, manifest.Version));
 
         switch (manifest.ResolveEntry(hostRuntime).Entry)
         {

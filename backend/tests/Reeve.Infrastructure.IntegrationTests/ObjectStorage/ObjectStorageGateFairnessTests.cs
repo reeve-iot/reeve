@@ -25,7 +25,7 @@ public sealed class ObjectStorageGateFairnessTests
             {
                 db.ObjectStorageMigrations.Add(ObjectStorageReplica.NewMigration(ObjectStorageMigrationStatus.Pending));
                 await db.SaveChangesAsync();
-                throw new ObjectStorageMigrationInProgressException();
+                throw ActiveMigrationRefusals.Create();
             });
 
         var result = await ObjectStorageAdministrationService.ProbeAsync(provider, db, CancellationToken.None);
@@ -62,7 +62,7 @@ public sealed class ObjectStorageGateFairnessTests
         var provider = Substitute.For<IObjectStorageProvider>();
         provider.ForCore(Arg.Any<string>()).Returns(store);
         store.PutBytesAsync(Arg.Any<string>(), Arg.Any<ReadOnlyMemory<byte>>(), Arg.Any<PutOptions?>(), Arg.Any<CancellationToken>())
-            .Returns(_ => throw new ObjectStorageMigrationInProgressException());
+            .Returns(_ => throw ActiveMigrationRefusals.Create());
         store.GetMetadataAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromException<ObjectMetadata?>(new IOException("source backend unavailable")));
 

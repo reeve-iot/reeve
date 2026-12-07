@@ -16,6 +16,7 @@
     <ProjectReference Include="..\Reeve.PluginHost.Protocol\Reeve.PluginHost.Protocol.csproj" />
     <ProjectReference Include="..\Reeve.Egress\Reeve.Egress.csproj" />
     <ProjectReference Include="..\Reeve.PluginAbstractions\Reeve.PluginAbstractions.csproj" />
+    <ProjectReference Include="..\Reeve.PluginPackaging\Reeve.PluginPackaging.csproj" />
   </ItemGroup>
 
   <ItemGroup>

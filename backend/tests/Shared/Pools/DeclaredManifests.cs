@@ -1,9 +1,10 @@
+using Reeve.PluginPackaging.Loading;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Plugins.Declarations;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.Tests.Shared;
 
@@ -12,7 +13,7 @@ internal static class DeclaredManifests
     public static JsonNode Section(
         string assemblyPath, string exportedTypeId, Func<PluginTypeDescriptor, PluginTypeDescriptor>? adjust = null)
     {
-        var descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(assemblyPath, exportedTypeId));
+        var descriptor = new PluginTypeDescriber().Describe(assemblyPath, exportedTypeId);
         if (adjust is not null)
         {
             descriptor = adjust(descriptor);
@@ -50,7 +51,7 @@ internal static class DeclaredManifests
     public static void Declare(string manifestPath, Func<PluginTypeDescriptor, PluginTypeDescriptor>? adjust = null)
     {
         var (manifest, pluginTypeId, assemblyPath) = Read(manifestPath);
-        var descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(assemblyPath, pluginTypeId));
+        var descriptor = new PluginTypeDescriber().Describe(assemblyPath, pluginTypeId);
         Write(manifestPath, manifest, adjust is null ? descriptor : adjust(descriptor));
     }
 

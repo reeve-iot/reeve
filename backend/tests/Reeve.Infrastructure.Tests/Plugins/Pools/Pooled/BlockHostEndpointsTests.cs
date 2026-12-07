@@ -4,6 +4,7 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginPackaging.Declarations;
 using ReeveWorkflow.Abstractions;
 using Xunit;
 

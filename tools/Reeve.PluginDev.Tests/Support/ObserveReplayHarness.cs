@@ -27,8 +27,7 @@ internal sealed class ObserveReplayHarness : IDisposable
         return string.Join('\n', lines) + "\n";
     }
 
-    public async Task<(int ExitCode, string Output)> ReplayAsync(string fixtureProject, string frames, string redisEndpoint,
-        params string[] extra)
+    public async Task<(int ExitCode, string Output)> ReplayAsync(string fixtureProject, string frames, params string[] extra)
     {
         Directory.CreateDirectory(dir);
         var framesPath = Path.Combine(dir, "frames.jsonl");
@@ -42,7 +41,7 @@ internal sealed class ObserveReplayHarness : IDisposable
         try
         {
             var exitCode = await ObserveCommand.RunAsync(
-                ["replay", "--plugin", FixtureDll(fixtureProject), "--frames", framesPath, "--redis", redisEndpoint, .. extra],
+                ["replay", "--plugin", FixtureDll(fixtureProject), "--frames", framesPath, .. extra],
                 NullLogger.Instance);
             return (exitCode, captured.ToString());
         }

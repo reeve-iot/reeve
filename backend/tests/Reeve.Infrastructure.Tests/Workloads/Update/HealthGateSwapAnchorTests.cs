@@ -8,6 +8,7 @@ using Reeve.Infrastructure.Workloads.Gateway.Cluster;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Core.HealthGate;
 using Xunit;
+using Reeve.PluginDeployment;
 
 namespace Reeve.Infrastructure.Tests.Workloads.Update;
 

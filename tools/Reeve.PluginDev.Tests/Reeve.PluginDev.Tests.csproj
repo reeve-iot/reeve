@@ -30,8 +30,16 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Reeve.PluginDev\Reeve.PluginDev.csproj" />
+    <ProjectReference Include="..\..\backend\src\Reeve.Infrastructure\Reeve.Infrastructure.csproj" />
     <ProjectReference Include="..\..\backend\tests\Fixtures\PluginWithObserver\PluginWithObserver.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\backend\tests\Fixtures\PluginWithObserverNoCheckpoint\PluginWithObserverNoCheckpoint.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\backend\tests\Fixtures\PluginWithObserverEffectful\PluginWithObserverEffectful.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\backend\tests\Fixtures\PluginWithObserverDrifting\PluginWithObserverDrifting.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\backend\tests\Fixtures\PluginWithObserverStateDrifting\PluginWithObserverStateDrifting.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\backend\tests\Fixtures\PluginWithObserverGapEffectful\PluginWithObserverGapEffectful.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\backend\tests\Fixtures\PluginWithObserverConstantCheckpoint\PluginWithObserverConstantCheckpoint.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\backend\tests\Fixtures\PluginWithObserverSlow\PluginWithObserverSlow.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\backend\tests\Fixtures\PluginWithObserverFaulting\PluginWithObserverFaulting.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\backend\tests\Fixtures\PluginForPool\PluginForPool.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\backend\tests\Fixtures\PluginWithBlocksOnly\PluginWithBlocksOnly.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\backend\tests\Fixtures\PluginWithConfigSchema\PluginWithConfigSchema.csproj" ReferenceOutputAssembly="false" />
@@ -46,7 +54,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="..\..\backend\tests\Reeve.Infrastructure.Tests\Plugins\Workloads\fixtures\*.json"
+    <None Include="..\..\backend\tests\Reeve.PluginDeployment.Tests\Plugins\Workloads\fixtures\*.json"
           CopyToOutputDirectory="PreserveNewest"
           Link="fixtures\%(Filename)%(Extension)" />
     <None Include="Declared\*.json"

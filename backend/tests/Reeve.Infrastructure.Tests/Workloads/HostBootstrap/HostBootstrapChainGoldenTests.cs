@@ -33,6 +33,7 @@ using Reeve.Workloads.Providers.Docker;
 using Reeve.Workloads.Providers.Docker.Rendering;
 using Reeve.Workloads.Providers.Kubernetes.Rendering;
 using Xunit;
+using Reeve.PluginDeployment;
 
 namespace Reeve.Infrastructure.Tests.Workloads.HostBootstrap;
 

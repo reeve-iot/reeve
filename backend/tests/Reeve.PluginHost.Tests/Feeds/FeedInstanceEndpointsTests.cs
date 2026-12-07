@@ -1,3 +1,4 @@
+using Reeve.PluginPackaging.Loading;
 using System.Text.Json;
 using AwesomeAssertions;
 using Reeve.PluginAbstractions;
@@ -13,7 +14,7 @@ public sealed class FeedInstanceEndpointsTests
 {
     private static readonly TimeSpan Guard = TimeSpan.FromSeconds(30);
 
-    private static Task<PoolRig> StartRigAsync(TaskCompletionSource<FeedSubscribeRequest>? subscribed = null, Action<Reeve.PluginHost.Loading.PoolPluginLoadContext>? contextCreated = null) =>
+    private static Task<PoolRig> StartRigAsync(TaskCompletionSource<FeedSubscribeRequest>? subscribed = null, Action<Reeve.PluginPackaging.Loading.PluginLoadContext>? contextCreated = null) =>
         PoolRig.StartAsync(
             contextCreated,
             beforeStart: rig =>

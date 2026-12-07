@@ -7,7 +7,7 @@ using Reeve.PluginAbstractions.Alerts;
 using Reeve.PluginAbstractions.Repairs;
 using Reeve.PluginAbstractions.Views;
 using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Plugins.Declarations;
+using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.PluginHost.Protocol.Tests.Plugins;
 

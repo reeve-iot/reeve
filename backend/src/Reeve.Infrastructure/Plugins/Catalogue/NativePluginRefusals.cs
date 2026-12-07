@@ -3,8 +3,6 @@ namespace Reeve.Infrastructure.Plugins.Catalogue;
 internal static class NativePluginRefusals
 {
     public const string ManifestMissing = "manifest_missing";
-    public const string DeclarationMissing = "declaration_missing";
-    public const string InvalidDeclaration = "invalid_declaration";
     public const string DeclarationMismatch = "declaration_mismatch";
     public const string AssemblyMissing = "assembly_missing";
     public const string NothingDeclared = "nothing_declared";
@@ -23,9 +21,6 @@ internal static class NativePluginRefusals
 
     public static string ManifestNotFoundProblem(string fileName) =>
         $"The plugin assembly '{fileName}' belongs to no installed plugin version: no reeve-plugin.json owns it, so it is not loaded. Reinstall the plugin.";
-
-    public static string DeclarationMissingProblem(string pluginTypeId, string? version) =>
-        $"The plugin {Named(pluginTypeId, version)} was packed without its declaration. Update it to a release packed with Reeve.PluginDev 1.3.0 or later.";
 
     public static string DeclarationMismatchProblem(string pluginTypeId, string? version, string memberPath) =>
         $"The plugin {Named(pluginTypeId, version)} does not match its manifest at {memberPath}. Reinstall or update the plugin.";

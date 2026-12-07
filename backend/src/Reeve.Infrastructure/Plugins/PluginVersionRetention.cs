@@ -1,5 +1,6 @@
 using Reeve.Application.Versioning;
 using Reeve.Infrastructure.Plugins.Runtime;
+using Reeve.PluginPackaging;
 
 namespace Reeve.Infrastructure.Plugins;
 

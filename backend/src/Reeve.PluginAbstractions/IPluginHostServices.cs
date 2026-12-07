@@ -30,8 +30,3 @@ public interface IPluginHostServices
     /// <summary>Convenience: true iff <see cref="TryGet{T}"/> would return non-null.</summary>
     bool Has<T>() where T : class => TryGet<T>() is not null;
 }
-
-internal static class HostProcessIdentity
-{
-    public static readonly string ReplicaId = $"{Environment.MachineName}-{Guid.NewGuid():N}";
-}

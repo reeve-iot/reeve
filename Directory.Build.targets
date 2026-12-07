@@ -18,26 +18,98 @@
     <EditorConfigFiles Include="$(MSBuildThisFileDirectory)tools/analyzers/published-library.globalconfig" />
   </ItemGroup>
 
-  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.PluginAbstractions'">
-    <ReevePackageInternalsVisibleTo Include="Reeve.Infrastructure" />
-    <ReevePackageInternalsVisibleTo Include="Reeve.PluginHost" />
+  <PropertyGroup>
+    <ReeveSdkRulePage>docs/architecture/constraints.md, "The plugin reference set"</ReeveSdkRulePage>
+    <ReeveSdkInternalsRulePage>docs/architecture/constraints.md, "SDK projects grant their internals to nobody"</ReeveSdkInternalsRulePage>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ReeveSdkAllowedPackage Include="ReeveWorkflow.Abstractions" />
   </ItemGroup>
 
-  <Target Name="ReeveRefuseUndeclaredInternalsVisibleToInPackage"
-          BeforeTargets="GenerateNuspec"
-          Condition="'$(PackAsTool)' != 'true'">
+  <ItemGroup>
+    <ReeveSdkWorkloadsPackage Include="Reeve.Workloads.Abstractions" />
+    <ReeveSdkWorkloadsPackage Include="Reeve.Workloads.Core" />
+    <ReeveSdkWorkloadsPackage Include="Reeve.Workloads.Domain" />
+    <ReeveSdkWorkloadsPackage Include="Reeve.Workloads.Manifest" />
+    <ReeveSdkWorkloadsPackage Include="Reeve.Workloads.Providers.Docker" />
+    <ReeveSdkWorkloadsPackage Include="Reeve.Workloads.Providers.Kubernetes" />
+    <ReeveSdkWorkloadsPackage Include="Reeve.Workloads.Providers.Manual" />
+  </ItemGroup>
+
+  <Target Name="ReeveReportSdkProject" Returns="@(_ReeveSdkProjectReport)">
+    <ItemGroup>
+      <_ReeveSdkProjectReport Include="$(MSBuildProjectName)" IsSdk="$(ReeveSdkProject)" UsesWorkloads="$(ReeveSdkWorkloads)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="ReeveEnforceSdkBoundary"
+          BeforeTargets="BeforeBuild"
+          Condition="'$(ReeveSdkProject)' == 'true'">
+
+    <MSBuild Projects="@(ProjectReference)"
+             Targets="ReeveReportSdkProject"
+             SkipNonexistentTargets="false">
+      <Output TaskParameter="TargetOutputs" ItemName="_ReeveReferencedProjectReport" />
+    </MSBuild>
 
     <ItemGroup>
-      <_ReeveGrantAttribute Include="@(AssemblyAttribute)"
-                            Condition="'%(Identity)' == 'System.Runtime.CompilerServices.InternalsVisibleTo' or '%(Identity)' == 'System.Runtime.CompilerServices.InternalsVisibleToAttribute'" />
-      <_ReevePackageGrant Include="@(_ReeveGrantAttribute->'%(_Parameter1)')" />
-      <_ReevePackageGrant Include="@(InternalsVisibleTo)" />
-      <_ReevePackageUndeclaredGrant Include="@(_ReevePackageGrant)"
-                                    Exclude="@(ReevePackageInternalsVisibleTo)" />
+      <_ReeveSdkViolation Include="@(_ReeveReferencedProjectReport)" Condition="'%(IsSdk)' != 'true'" />
+      <_ReeveSdkViolation Include="@(_ReeveReferencedProjectReport)" Condition="'%(IsSdk)' == 'true' and '%(UsesWorkloads)' == 'true' and '$(ReeveSdkWorkloads)' != 'true'" />
+      <_ReeveReeveStylePackage Include="@(PackageReference->'%(Identity)')"
+                               Condition="$([System.String]::Copy('%(Identity)').StartsWith('Reeve.', System.StringComparison.OrdinalIgnoreCase)) or $([System.String]::Copy('%(Identity)').StartsWith('ReeveWorkflow.', System.StringComparison.OrdinalIgnoreCase))" />
+      <_ReeveSdkPermittedPackage Include="@(ReeveSdkAllowedPackage)" />
+      <_ReeveSdkPermittedPackage Include="@(ReeveSdkWorkloadsPackage)" Condition="'$(ReeveSdkWorkloads)' == 'true'" />
+      <_ReeveSdkViolation Include="@(_ReeveReeveStylePackage)" Exclude="@(_ReeveSdkPermittedPackage)" />
+      <_ReeveSdkProjectExemption Include="@(ReeveSdkBoundaryExemption)" Condition="'%(Project)' == '$(MSBuildProjectName)'" />
+      <_ReeveSdkUnexempted Include="@(_ReeveSdkViolation)" Exclude="@(_ReeveSdkProjectExemption)" />
+      <_ReeveSdkStaleExemption Include="@(_ReeveSdkProjectExemption)" Exclude="@(_ReeveSdkViolation)" />
     </ItemGroup>
 
-    <Error Condition="'@(_ReevePackageUndeclaredGrant)' != ''"
+    <Error Condition="'@(_ReeveSdkUnexempted)' != ''"
+           Code="REEVE0007"
+           Text="SDK boundary violation: $(MSBuildProjectName) is an SDK project (ReeveSdkProject) and has a project or package reference to @(_ReeveSdkUnexempted->Distinct(), ', '). An SDK project may reference only other SDK projects and the packages listed in ReeveSdkAllowedPackage (@(ReeveSdkAllowedPackage, ', ')) plus the packages in ReeveSdkWorkloadsPackage (@(ReeveSdkWorkloadsPackage, ', ')) in the projects that read or render a deployment section, plus NuGet packages outside the Reeve and ReeveWorkflow families. Remove the reference, or mark the referenced project ReeveSdkProject if it belongs to the SDK. A reference that has to stay is named in ReeveSdkBoundaryExemption in Directory.Build.targets at the repository root. See $(ReeveSdkRulePage)." />
+
+    <Error Condition="'$(ReeveSdkWorkloads)' == 'true' and '$(IsPackable)' != 'false' and '$(PackAsTool)' != 'true'"
+           Code="REEVE0007"
+           Text="SDK boundary violation: $(MSBuildProjectName) is packable as a library and sets ReeveSdkWorkloads. A published library never carries a Workloads dependency, so a plugin cannot receive one through it." />
+
+    <Error Condition="'@(_ReeveSdkStaleExemption)' != ''"
+           Code="REEVE0007"
+           Text="SDK boundary exemption is stale: ReeveSdkBoundaryExemption names @(_ReeveSdkStaleExemption->Distinct(), ', ') for $(MSBuildProjectName), but the exemption no longer matches a violation (the reference is gone, the referenced project became an SDK project, or the package became allowed). Delete the item from Directory.Build.targets at the repository root." />
+  </Target>
+
+  <Target Name="ReeveRefuseInternalsVisibleToInSdkProject"
+          BeforeTargets="CoreCompile"
+          Condition="'$(ReeveSdkProject)' == 'true'">
+
+    <ItemGroup>
+      <_ReeveSdkGrantAttribute Include="@(AssemblyAttribute)"
+                               Condition="'%(Identity)' == 'System.Runtime.CompilerServices.InternalsVisibleTo' or '%(Identity)' == 'System.Runtime.CompilerServices.InternalsVisibleToAttribute'" />
+      <_ReeveSdkGrant Include="@(_ReeveSdkGrantAttribute->'%(_Parameter1)')" />
+      <_ReeveSdkGrant Include="@(InternalsVisibleTo)" />
+      <_ReeveSdkGrantingSource Include="@(Compile)"
+                               Condition="!$([System.String]::Copy('%(Compile.FullPath)').StartsWith('$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)'))')) and $([System.IO.File]::ReadAllText('%(Compile.FullPath)').Contains('InternalsVisibleTo'))" />
+    </ItemGroup>
+
+    <Error Condition="'@(_ReeveSdkGrant)' != '' or '@(_ReeveSdkGrantingSource)' != ''"
            Code="REEVE0006"
-           Text="Package violation: $(MSBuildProjectName) is packed for code outside this repository, and its assembly grants InternalsVisibleTo to @(_ReevePackageUndeclaredGrant->Distinct(), ', '), which is not in its declared set (@(ReevePackageInternalsVisibleTo, ', ')). Any assembly that takes one of those names reaches the package's internals, so a test assembly never belongs here: reach the member through the host's own internals, or make it public. Only a grant the host needs at run time is declared, in ReevePackageInternalsVisibleTo in Directory.Build.targets at the repository root." />
+           Text="SDK violation: $(MSBuildProjectName) is an SDK project (ReeveSdkProject) and grants InternalsVisibleTo (names: @(_ReeveSdkGrant->Distinct(), ', '); source files: @(_ReeveSdkGrantingSource->'%(Identity)', ', ')). The SDK grants its internals to no assembly, so what the host or a test needs from an SDK project is either public API a plugin author could use or code that lives in the host. See $(ReeveSdkInternalsRulePage)." />
+  </Target>
+
+  <Target Name="ReeveRefuseInternalsVisibleToInPackage"
+          BeforeTargets="GenerateNuspec"
+          Condition="'$(PackAsTool)' != 'true' and '$(ReeveSdkProject)' != 'true'">
+
+    <ItemGroup>
+      <_ReevePackageGrantAttribute Include="@(AssemblyAttribute)"
+                                   Condition="'%(Identity)' == 'System.Runtime.CompilerServices.InternalsVisibleTo' or '%(Identity)' == 'System.Runtime.CompilerServices.InternalsVisibleToAttribute'" />
+      <_ReevePackageGrant Include="@(_ReevePackageGrantAttribute->'%(_Parameter1)')" />
+      <_ReevePackageGrant Include="@(InternalsVisibleTo)" />
+    </ItemGroup>
+
+    <Error Condition="'@(_ReevePackageGrant)' != ''"
+           Code="REEVE0006"
+           Text="Package violation: $(MSBuildProjectName) is packed for code outside this repository, and its assembly grants InternalsVisibleTo to @(_ReevePackageGrant->Distinct(), ', '). Any assembly that takes one of those names reaches the package's internals, so a package grants none: make the member public or keep it in the host." />
   </Target>
 </Project>

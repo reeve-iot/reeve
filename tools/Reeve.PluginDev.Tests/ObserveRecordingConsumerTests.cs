@@ -1,6 +1,6 @@
 using AwesomeAssertions;
 using Reeve.PluginAbstractions;
-using Reeve.PluginDev.Observe;
+using Reeve.PluginObservation;
 
 namespace Reeve.PluginDev.Tests;
 

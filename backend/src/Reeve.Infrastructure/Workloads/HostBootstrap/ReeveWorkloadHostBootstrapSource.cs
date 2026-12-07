@@ -2,6 +2,7 @@ using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
+using Reeve.PluginDeployment;
 
 namespace Reeve.Infrastructure.Workloads.HostBootstrap;
 

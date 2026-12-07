@@ -20,9 +20,11 @@ and compiles with runtime async.
 | `backend/src/Reeve.Application` | Use cases and interfaces. No infrastructure |
 | `backend/src/Reeve.Infrastructure` | EF Core over TimescaleDB, MQTT, authentication, plugin host, workflow engine |
 | `backend/src/Reeve.Api` | Controllers, SignalR hubs, composition root |
-| `backend/src/Reeve.Contracts` | DTOs shared across the backend and mirrored in the SPA |
+| `backend/src/Reeve.Contracts` | The canonical device model, device events and the DTOs plugins can reach; published as an SDK package |
+| `backend/src/Reeve.Api.Contracts` | The other DTOs shared across the backend and the mobile core and mirrored in the SPA; not published |
 | `backend/src/Reeve.PluginAbstractions` | Plugin interfaces and shared plugin models |
 | `backend/src/Reeve.PluginAuthoring` | Driver conveniences: canonical value maps, unit converters, typed device builders |
+| `backend/src/Reeve.PluginPackaging` | The packaging contract `pack` writes and the host reads: the `declared` section, build digest, builds reader, `SemVer`; not published |
 | `frontend/src` | `features/` (domain slices), `lib/` (HTTP, query, stores), `contracts/` (DTO mirrors), `test/` (fixtures, handlers, render helpers) |
 | `mobile/Reeve.Mobile.Core` | Pure MVVM. No MAUI dependency, fully testable |
 | `mobile/Reeve.Mobile` | MAUI UI bound to Core view models. Android |

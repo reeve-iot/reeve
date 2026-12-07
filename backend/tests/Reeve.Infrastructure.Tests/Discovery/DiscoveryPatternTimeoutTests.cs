@@ -6,6 +6,7 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginPackaging.Declarations;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Discovery;
@@ -82,7 +83,7 @@ public sealed class DiscoveryPatternTimeoutTests
         factory.DisplayName.Returns("Acme");
         factory.DiscoveryMatchers.Returns([new PluginDiscoveryMatcher("ble", Criteria("namePattern", "(unclosed"))]);
 
-        PluginManifestValidator.ValidateDeclared("acme.plugin", Describe(factory))
+        PluginFactoryRules.ValidateDeclared("acme.plugin", Describe(factory))
             .Should().Contain(error => error.Contains("namePattern"));
     }
 
@@ -94,7 +95,7 @@ public sealed class DiscoveryPatternTimeoutTests
         factory.DisplayName.Returns("Acme");
         factory.DiscoveryMatchers.Returns([new PluginDiscoveryMatcher("ble", Criteria("namePattern", "^sensor"))]);
 
-        PluginManifestValidator.ValidateDeclared("acme.plugin", Describe(factory)).Should().BeEmpty();
+        PluginFactoryRules.ValidateDeclared("acme.plugin", Describe(factory)).Should().BeEmpty();
     }
 
     private static PluginFactoryDescriptor Describe(IPluginFactory factory) => new(

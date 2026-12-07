@@ -8,8 +8,9 @@
     <NoWarn>$(NoWarn);1591;1573</NoWarn>
     <IsPackable>true</IsPackable>
     <ReevePublishedLibrary>true</ReevePublishedLibrary>
+    <ReeveSdkProject>true</ReeveSdkProject>
     <PackageId>Reeve.Contracts</PackageId>
-    <Description>Shared DTOs and contract types of the Reeve platform, for plugin authors, frontends and integrations.</Description>
+    <Description>The data contracts a Reeve plugin shares with the host: the canonical device model, the device events and the DTOs the plugin host services exchange.</Description>
     <PackageTags>reeve plugin contracts dto home-automation iot</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <IsAotCompatible>true</IsAotCompatible>
@@ -18,7 +19,6 @@
 
   <ItemGroup>
     <PackageReference Include="ReeveWorkflow.Abstractions" />
-    <PackageReference Include="Reeve.Workloads.Abstractions" />
   </ItemGroup>
 
   <ItemGroup>

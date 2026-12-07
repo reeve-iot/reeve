@@ -35,7 +35,7 @@ public sealed class PluginPreflightValidatorTests
             "Reeve.Plugins.RemovedHostTypeFixture.dll"));
 
     private readonly PluginPreflightValidator sut =
-        new(NullLogger<PluginPreflightValidator>.Instance, hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current);
+        new(NullLogger<PluginPreflightValidator>.Instance, runtimeMajor: Environment.Version.Major);
 
     private static string HostVersion => "0.2.0";
 
@@ -435,7 +435,7 @@ public sealed class PluginPreflightValidatorTests
         try
         {
             var logger = new RecordingLogger();
-            var validator = new PluginPreflightValidator(logger, Reeve.Application.Versioning.HostRuntimeVersion.Current);
+            var validator = new PluginPreflightValidator(logger, Environment.Version.Major);
 
             var result = await validator.ValidateAsync(dll, new PreflightManifest("another-id", [], null), HostVersion, CancellationToken.None);
 

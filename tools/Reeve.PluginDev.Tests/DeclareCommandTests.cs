@@ -3,10 +3,9 @@ using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Reeve.PluginDev.Declare;
 using Reeve.PluginDev.TestSupport;
-using Reeve.PluginHost.Loading;
-using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Plugins.Declarations;
+using Reeve.PluginPackaging.Loading;
 using Microsoft.Extensions.Logging.Abstractions;
+using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.PluginDev.Tests;
 
@@ -33,8 +32,8 @@ public sealed class DeclareCommandTests : IDisposable
         var written = JsonNode.Parse(File.ReadAllText(manifest))!.AsObject();
         var reading = PluginDeclarations.Read(JsonSerializer.SerializeToElement(written["declared"]));
         reading.Problem.Should().BeNull();
-        var described = new PluginTypeDescriber().Describe(new DescribeTypeRequest(
-            Path.Combine(Path.GetDirectoryName(manifest)!, "PluginWithObserver.dll"), "observer-fixture"));
+        var described = new PluginTypeDescriber().Describe(
+            Path.Combine(Path.GetDirectoryName(manifest)!, "PluginWithObserver.dll"), "observer-fixture");
         PluginDeclarations.FirstDifference(PluginDeclarations.Of(described), reading.Declaration!).Should().BeNull();
         written.Remove("declared");
         written.ToJsonString().Should().Be(before.ToJsonString());

@@ -2,11 +2,11 @@ using System.Text.Json;
 
 namespace Reeve.PluginDev;
 
-internal static class DeployManifestLoader
+public static class DeployManifestLoader
 {
-    internal readonly record struct DeploymentSection(JsonElement Element, bool WasNested, string Description);
+    public readonly record struct DeploymentSection(JsonElement Element, bool WasNested, string Description);
 
-    internal static DeploymentSection Load(string manifestPath)
+    public static DeploymentSection Load(string manifestPath)
     {
         if (!File.Exists(manifestPath))
         {

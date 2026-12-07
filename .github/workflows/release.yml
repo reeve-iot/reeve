@@ -136,7 +136,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
-          version: v4.3.2
+          version: v4.3.3
           token: ''
           checksum-policy: required
       - name: Package
@@ -171,7 +171,6 @@ jobs:
             backend/src/Reeve.Discovery.Contracts/Reeve.Discovery.Contracts.csproj \
             backend/src/Reeve.Ble.Decoding/Reeve.Ble.Decoding.csproj \
             services/adapter-protocol/Reeve.Adapters.Protocol/Reeve.Adapters.Protocol.csproj \
-            services/adapter-protocol/Reeve.MatterBridge.Protocol/Reeve.MatterBridge.Protocol.csproj \
             services/adapter-protocol/Reeve.Adapters.Protocol.MockGateway/Reeve.Adapters.Protocol.MockGateway.csproj \
             tools/Reeve.PluginDev/Reeve.PluginDev.csproj
           do
@@ -402,7 +401,7 @@ jobs:
           path: chart
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
-          version: v4.3.2
+          version: v4.3.3
           token: ''
           checksum-policy: required
       - name: Push

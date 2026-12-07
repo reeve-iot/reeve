@@ -1,2 +1,9 @@
 #nullable enable
 Reeve.PluginAbstractions.PluginPermissionDeniedException.Detail.get -> string?
+const Reeve.PluginAbstractions.PluginHostTokens.ConfigPrefix = "config:" -> string!
+static Reeve.PluginAbstractions.PluginHostTokens.IsValidConfigKey(string! key) -> bool
+static Reeve.PluginAbstractions.PluginHostTokens.TryParseMode(string! text, out Reeve.PluginAbstractions.PluginConfigHostMode mode) -> bool
+Reeve.PluginAbstractions.IOAuthRefreshContextSink
+Reeve.PluginAbstractions.IOAuthRefreshContextSink.Register(System.Guid pluginInstanceId, Reeve.PluginAbstractions.OAuthRefreshContext! context) -> void
+Reeve.PluginAbstractions.IOAuthRefreshContextSink.Remove(System.Guid pluginInstanceId) -> void
+static Reeve.PluginAbstractions.OAuthRefreshContextRegistry.EnterOwnerScope(System.Guid pluginInstanceId, Reeve.PluginAbstractions.IOAuthRefreshContextSink! sink) -> System.IDisposable!

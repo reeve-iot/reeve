@@ -15,6 +15,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Security;
 using Reeve.PluginAbstractions.ObjectStorage;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
+using Reeve.PluginPackaging;
 
 namespace Reeve.Infrastructure.Widgets;
 
@@ -633,7 +634,7 @@ internal sealed class WidgetRepositoryService(
                     ?? throw new InvalidWidgetManifestException(
                         $"The owning index lists {listed}; the registry has no tag for it, so nothing is pulled.")
                 : tags
-                    .Select(t => (Tag: t, Ver: Reeve.Application.Versioning.SemVer.TryParse(t.TrimStart('v', 'V'), out var sv) ? sv : (Reeve.Application.Versioning.SemVer?)null))
+                    .Select(t => (Tag: t, Ver: Reeve.PluginPackaging.SemVer.TryParse(t.TrimStart('v', 'V'), out var sv) ? sv : (Reeve.PluginPackaging.SemVer?)null))
                     .OrderByDescending(x => x.Ver.HasValue).ThenByDescending(x => x.Ver ?? default)
                     .Select(x => x.Tag)
                     .FirstOrDefault();
@@ -741,7 +742,7 @@ internal sealed class WidgetRepositoryService(
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
         if (doc.RootElement.ValueKind != JsonValueKind.Array) return (null, null);
 
-        (string Tag, Reeve.Application.Versioning.SemVer? Ver, string Url)? best = null;
+        (string Tag, Reeve.PluginPackaging.SemVer? Ver, string Url)? best = null;
         foreach (var rel in doc.RootElement.EnumerateArray())
         {
             var tag = rel.TryGetProperty("tag_name", out var t) ? t.GetString() : null;
@@ -763,7 +764,7 @@ internal sealed class WidgetRepositoryService(
             }
             if (assetUrl == null) continue;
 
-            var ver = Reeve.Application.Versioning.SemVer.TryParse(tag.TrimStart('v', 'V'), out var sv) ? sv : (Reeve.Application.Versioning.SemVer?)null;
+            var ver = Reeve.PluginPackaging.SemVer.TryParse(tag.TrimStart('v', 'V'), out var sv) ? sv : (Reeve.PluginPackaging.SemVer?)null;
             if (best == null || (ver.HasValue && (!best.Value.Ver.HasValue || ver.Value.CompareTo(best.Value.Ver.Value) > 0)))
                 best = (tag, ver, assetUrl);
         }

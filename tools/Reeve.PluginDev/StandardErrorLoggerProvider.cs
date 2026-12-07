@@ -2,7 +2,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Reeve.PluginDev;
 
-internal sealed class StandardErrorLoggerProvider : ILoggerProvider
+public sealed class StandardErrorLoggerProvider : ILoggerProvider
 {
     public ILogger CreateLogger(string categoryName) => new StandardErrorLogger();
 

@@ -76,8 +76,8 @@ Every SDK package a plugin or workload ships with is `IsAotCompatible`: `Reeve.C
 `Reeve.Discovery.Contracts`, `Reeve.Ble.Decoding` and the adapter-protocol packages. A trim or AOT warning in
 one of them fails its build. So with the analyzers on, a plugin's warnings come only from its own code. An
 out-of-process .NET workload can use `Reeve.Discovery.Contracts`, `Reeve.Ble.Decoding` and the adapter-protocol
-packages under `PublishAot`. So can it use `Reeve.Contracts`: its dependencies `Reeve.Workloads.Abstractions` and
-`ReeveWorkflow.Abstractions` are `IsAotCompatible` in their own repositories.
+packages under `PublishAot`. So can it use `Reeve.Contracts`: its dependency `ReeveWorkflow.Abstractions` is
+`IsAotCompatible` in its own repository.
 
 In this repository, a project that sets `IsAotCompatible` adds `$(ReeveAotAnalyzerErrors)` from the root
 `Directory.Build.props` to its `WarningsAsErrors`.
@@ -92,5 +92,5 @@ parameter, which is where every contract declares it.
 
 An app that trims in partial mode, as the Android release build does, trims every assembly marked trimmable,
 and `IsAotCompatible` marks these packages trimmable. If such an app still binds contracts by reflection, it
-lists them as a `TrimmerRootAssembly`. `Reeve.Mobile` does that for `Reeve.Contracts`, `Reeve.Workloads.Abstractions`
-and `ReeveWorkflow.Abstractions`.
+lists them as a `TrimmerRootAssembly`. `Reeve.Mobile` does that for `Reeve.Contracts`, `Reeve.Api.Contracts`,
+`Reeve.Workloads.Abstractions` and `ReeveWorkflow.Abstractions`.

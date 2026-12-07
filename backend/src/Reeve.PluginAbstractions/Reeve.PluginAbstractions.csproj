@@ -8,6 +8,7 @@
     <NoWarn>$(NoWarn);1591</NoWarn>
     <IsPackable>true</IsPackable>
     <ReevePublishedLibrary>true</ReevePublishedLibrary>
+    <ReeveSdkProject>true</ReeveSdkProject>
     <PackageId>Reeve.PluginAbstractions</PackageId>
     <Description>Plugin authoring SDK for Reeve: the interfaces, attributes and base types a first- or third-party plugin is built on.</Description>
     <PackageTags>reeve plugin sdk home-automation iot</PackageTags>
@@ -23,7 +24,8 @@
   <ItemGroup>
     <None Include="buildTransitive/Reeve.PluginAbstractions.targets"
           Pack="true" PackagePath="buildTransitive/$(TargetFramework)/" />
-    <None Include="HostSharedAssemblies.txt"
+    <None Include="..\Reeve.PluginPackaging\HostSharedAssemblies.txt"
+          Link="HostSharedAssemblies.txt"
           Pack="true" PackagePath="buildTransitive/$(TargetFramework)/" />
   </ItemGroup>
 
@@ -44,15 +46,6 @@
     <PackageReference Include="ReeveWorkflow.Abstractions" />
     <ProjectReference Include="..\Reeve.Contracts\Reeve.Contracts.csproj" />
     <ProjectReference Include="..\..\..\services\adapter-protocol\Reeve.Adapters.Protocol\Reeve.Adapters.Protocol.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
-      <_Parameter1>Reeve.Infrastructure</_Parameter1>
-    </AssemblyAttribute>
-    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
-      <_Parameter1>Reeve.PluginHost</_Parameter1>
-    </AssemblyAttribute>
   </ItemGroup>
 
   <ItemGroup>

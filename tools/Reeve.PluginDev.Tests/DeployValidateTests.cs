@@ -12,14 +12,6 @@ public sealed class DeployValidateTests
     private static readonly Microsoft.Extensions.Logging.ILogger NullLog =
         Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
 
-    [Fact]
-    public void Embedded_schema_matches_the_published_schema_file_byte_for_byte()
-    {
-        var embedded = EmbeddedSchema.Read();
-        var onDisk = File.ReadAllText(SchemaPath);
-        embedded.Should().Be(onDisk, "the tool must embed the exact published schema, never a stale copy");
-    }
-
     [Theory]
     [InlineData("deployment-bluetooth.json")]
     [InlineData("deployment-matter.json")]

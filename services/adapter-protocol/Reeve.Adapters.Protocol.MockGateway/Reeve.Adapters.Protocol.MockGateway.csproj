@@ -8,6 +8,7 @@
     <NoWarn>$(NoWarn);1591</NoWarn>
     <IsPackable>true</IsPackable>
     <ReevePublishedLibrary>true</ReevePublishedLibrary>
+    <ReeveSdkProject>true</ReeveSdkProject>
     <PackageId>Reeve.Adapters.Protocol.MockGateway</PackageId>
     <Description>Mock workload-gateway conformance fixtures for Reeve adapter and sidecar session clients, for plugin repositories' tests.</Description>
     <PackageTags>reeve adapter protocol testing mock gateway</PackageTags>

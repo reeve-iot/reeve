@@ -5,6 +5,7 @@ using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
+using Reeve.PluginPackaging;
 using Reeve.Tests.Shared;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -379,13 +380,13 @@ public sealed class PooledPluginTypesFactoryAtTests : IDisposable
         string assemblyPath, string pluginTypeId, string version, bool tampered = false, Reeve.Application.Auditing.IAuditWriter? audit = null)
     {
         var scopes = EmptyInstallRecords.Scopes(pluginTypeId, version, Guid.NewGuid(), audit);
-        var build = Reeve.Application.Versioning.PluginBuildDigest.Compute(Path.GetDirectoryName(assemblyPath)!, Path.GetFileName(assemblyPath));
+        var build = Reeve.PluginPackaging.PluginBuildDigest.Compute(Path.GetDirectoryName(assemblyPath)!, Path.GetFileName(assemblyPath));
         using var key = NSec.Cryptography.Key.Create(
             NSec.Cryptography.SignatureAlgorithm.Ed25519,
             new NSec.Cryptography.KeyCreationParameters { ExportPolicy = NSec.Cryptography.KeyExportPolicies.AllowPlaintextExport });
         var publicKey = Convert.ToBase64String(key.PublicKey.Export(NSec.Cryptography.KeyBlobFormat.RawPublicKey));
         var signature = Convert.ToBase64String(NSec.Cryptography.SignatureAlgorithm.Ed25519.Sign(
-            key, Reeve.Application.Versioning.PluginBuildDigest.Payload(tampered ? new string('0', build.Digest.Length) : build.Digest)));
+            key, Reeve.PluginPackaging.PluginBuildDigest.Payload(tampered ? new string('0', build.Digest.Length) : build.Digest)));
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Persistence.ReeveDbContext>();
         var installation = db.PluginInstallations.Single();

@@ -13,11 +13,12 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins.Flows;
 using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.PluginAbstractions.Configuration;
-using Reeve.PluginHost.Protocol.Plugins.Declarations;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginPackaging;
+using Reeve.PluginPackaging.Declarations;
 using Reeve.Tests.Shared;
 using Xunit;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
@@ -1015,14 +1016,14 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     private void RecordInstallationSigned(bool wrong)
     {
         var assemblyPath = Directory.GetFiles(_root, "PluginForPool.dll", SearchOption.AllDirectories).Single();
-        var build = Reeve.Application.Versioning.PluginBuildDigest.Compute(Path.GetDirectoryName(assemblyPath)!, Path.GetFileName(assemblyPath));
+        var build = Reeve.PluginPackaging.PluginBuildDigest.Compute(Path.GetDirectoryName(assemblyPath)!, Path.GetFileName(assemblyPath));
         using var key = NSec.Cryptography.Key.Create(
             NSec.Cryptography.SignatureAlgorithm.Ed25519,
             new NSec.Cryptography.KeyCreationParameters { ExportPolicy = NSec.Cryptography.KeyExportPolicies.AllowPlaintextExport });
         var publicKey = Convert.ToBase64String(key.PublicKey.Export(NSec.Cryptography.KeyBlobFormat.RawPublicKey));
         var signed = wrong
             ? System.Text.Encoding.UTF8.GetBytes("not the digest of the build")
-            : Reeve.Application.Versioning.PluginBuildDigest.Payload(build.Digest);
+            : Reeve.PluginPackaging.PluginBuildDigest.Payload(build.Digest);
         var signature = Convert.ToBase64String(NSec.Cryptography.SignatureAlgorithm.Ed25519.Sign(key, signed));
         using var db = NewDb();
         var installation = db.PluginInstallations.Single(row => row.PluginTypeId == FixtureTypeId);

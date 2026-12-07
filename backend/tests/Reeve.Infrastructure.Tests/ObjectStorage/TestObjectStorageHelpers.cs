@@ -47,7 +47,7 @@ internal static class TestObjectStorageHelpers
         {
             if (mutating && MigrationActive)
             {
-                throw new ObjectStorageMigrationInProgressException();
+                throw ActiveMigrationRefusals.Create();
             }
 
             return Task.FromResult(new ObjectStorageLease(_backend, owned: null, ownedContext: null, mutating));

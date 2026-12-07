@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
              xmlns:vm="clr-namespace:Reeve.Mobile.Core.ViewModels;assembly=Reeve.Mobile.Core"
-             xmlns:contracts="clr-namespace:Reeve.Contracts;assembly=Reeve.Contracts"
+             xmlns:contracts="clr-namespace:Reeve.Contracts;assembly=Reeve.Api.Contracts"
              x:Class="Reeve.Mobile.Pages.LoginPage"
              x:Name="Page"
              x:DataType="vm:LoginViewModel"

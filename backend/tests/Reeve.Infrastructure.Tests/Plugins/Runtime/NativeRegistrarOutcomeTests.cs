@@ -15,6 +15,7 @@ using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Workloads.PluginRoll;
 using Reeve.PluginAbstractions;
+using Reeve.PluginPackaging.Declarations;
 using Reeve.Tests.Shared.Fakes;
 using Xunit;
 
@@ -105,7 +106,7 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
         var dir = StageFixture("PluginWithLazyDependency", FixtureDll, FixtureTypeId);
         var manifestPath = Path.Combine(dir, InstalledPluginManifest.FileName);
         var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(manifestPath))!.AsObject();
-        manifest.Remove(Reeve.PluginHost.Protocol.Plugins.Declarations.PluginDeclarationSchema.Member);
+        manifest.Remove(Reeve.PluginPackaging.Declarations.PluginDeclarationSchema.Member);
         File.WriteAllText(manifestPath, manifest.ToJsonString());
 
         var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
@@ -488,7 +489,7 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
 
     private string StageFixture(
         string fixture, string entryDll, string pluginTypeId, string permissions = "", bool describable = true,
-        Func<Reeve.PluginHost.Protocol.Plugins.PluginTypeDescriptor, Reeve.PluginHost.Protocol.Plugins.PluginTypeDescriptor>? adjust = null)
+        Func<Reeve.PluginPackaging.Declarations.PluginTypeDescriptor, Reeve.PluginPackaging.Declarations.PluginTypeDescriptor>? adjust = null)
     {
 #if DEBUG
         const string config = "Debug";
@@ -526,7 +527,7 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
 
     private void WriteManifest(
         string dir, string pluginTypeId, string entryDll, string permissions = "", bool describable = true,
-        Func<Reeve.PluginHost.Protocol.Plugins.PluginTypeDescriptor, Reeve.PluginHost.Protocol.Plugins.PluginTypeDescriptor>? adjust = null)
+        Func<Reeve.PluginPackaging.Declarations.PluginTypeDescriptor, Reeve.PluginPackaging.Declarations.PluginTypeDescriptor>? adjust = null)
     {
         _paths.Select(pluginTypeId, new PluginAssemblyPathSelection.Resolved(
             Path.GetFullPath(Path.Combine(dir, entryDll)), Version, false));

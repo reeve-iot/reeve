@@ -9,11 +9,11 @@ using JsonSchemaResultsLevel = Corvus.Text.Json.JsonSchemaResultsLevel;
 
 namespace Reeve.PluginDev;
 
-internal static class SchemaEvaluator
+public static class SchemaEvaluator
 {
-    internal readonly record struct Failure(string InstanceLocation, string Keyword, string Message);
+    public readonly record struct Failure(string InstanceLocation, string Keyword, string Message);
 
-    internal sealed record Evaluation(bool IsValid, IReadOnlyList<Failure> Failures);
+    public sealed record Evaluation(bool IsValid, IReadOnlyList<Failure> Failures);
 
     internal const int LargestExactExponent = 1_000_000_000;
 
@@ -24,12 +24,12 @@ internal static class SchemaEvaluator
         alwaysAssertFormat: false,
         additionalDocumentResolver: null!);
 
-    internal static CorvusSchema Build(string schemaText)
+    public static CorvusSchema Build(string schemaText)
         => CorvusSchema.FromText(schemaText, CanonicalUri(schemaText), Options, refreshCache: true);
 
     internal static CorvusSchema BuildFromFile(string path) => Build(File.ReadAllText(path));
 
-    internal static Evaluation Evaluate(this CorvusSchema schema, JsonElement instance)
+    public static Evaluation Evaluate(this CorvusSchema schema, JsonElement instance)
     {
         using var collector = JsonSchemaResultsCollector.Create(JsonSchemaResultsLevel.Detailed);
         if (schema.Validate(WithExponentsInRange(instance.GetRawText()), collector))
@@ -61,7 +61,7 @@ internal static class SchemaEvaluator
         return new Evaluation(false, leaves);
     }
 
-    internal static string WithExponentsInRange(string json)
+    public static string WithExponentsInRange(string json)
     {
         var utf8 = Encoding.UTF8.GetBytes(json);
         var reader = new Utf8JsonReader(utf8, new JsonReaderOptions { AllowMultipleValues = false });
