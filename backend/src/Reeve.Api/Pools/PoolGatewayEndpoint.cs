@@ -15,8 +15,6 @@ public static partial class PoolGatewayEndpoint
 {
     public const string Route = PoolGatewayRoute.Prefix + "{poolId}";
 
-    internal const string ClusteredText = "Extra pools are not available on a clustered host.";
-
     public static void MapPoolGateway(this WebApplication app)
     {
         app.Map(Route, HandleAsync)
@@ -44,7 +42,7 @@ public static partial class PoolGatewayEndpoint
 
         if (context.RequestServices.GetRequiredService<IOwnershipCoordinationMode>().IsClustered)
         {
-            await RejectAsync(context, StatusCodes.Status409Conflict, ClusteredText);
+            await RejectAsync(context, StatusCodes.Status409Conflict, PoolRequestRefusals.PoolsClusteredText);
             return;
         }
 

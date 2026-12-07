@@ -1,0 +1,44 @@
+using Reeve.Application.Plugins;
+
+namespace Reeve.Infrastructure.Plugins.Pools;
+
+public static class PoolRequestRefusals
+{
+    public const string PoolsClusteredCode = "pools_clustered";
+    public const string PoolIdInvalidCode = "pool_id_invalid";
+    public const string PoolReservedCode = "pool_reserved";
+    public const string PoolNameInvalidCode = "pool_name_invalid";
+    public const string PoolExistsCode = "pool_exists";
+    public const string PoolUnknownCode = "pool_unknown";
+    public const string PoolHasTypesCode = "pool_has_types";
+
+    public const int NameMaxLength = 100;
+    public const int NamedTypesMax = 10;
+
+    public const string PoolsClusteredText = "Extra pools are not available on a clustered host.";
+
+    public static PluginPoolRefusedException PoolsClustered() => new(PoolsClusteredCode, PoolsClusteredText);
+
+    public static PluginPoolRefusedException PoolIdInvalid() =>
+        new(PoolIdInvalidCode, "A pool id is 1 to 63 characters of lowercase letters, digits and hyphens.");
+
+    public static PluginPoolRefusedException PoolReserved() =>
+        new(PoolReservedCode, $"The pool id '{PoolIds.Default}' is reserved for the default pool.");
+
+    public static PluginPoolRefusedException PoolNameInvalid() =>
+        new(PoolNameInvalidCode, $"A pool name is 1 to {NameMaxLength} characters and not blank.");
+
+    public static PluginPoolRefusedException PoolExists(string poolId) =>
+        new(PoolExistsCode, $"The pool '{poolId}' already exists.");
+
+    public static PluginPoolRefusedException PoolUnknown(string poolId) =>
+        new(PoolUnknownCode, $"The pool '{poolId}' does not exist.");
+
+    public static PluginPoolRefusedException PoolHasTypes(string poolId, IReadOnlyList<string> sortedTypeIds)
+    {
+        var named = string.Join(", ", sortedTypeIds.Take(NamedTypesMax));
+        var rest = sortedTypeIds.Count - NamedTypesMax;
+        var list = rest > 0 ? $"{named} and {rest} more" : named;
+        return new(PoolHasTypesCode, $"The pool '{poolId}' still has plugin types assigned: {list}.");
+    }
+}

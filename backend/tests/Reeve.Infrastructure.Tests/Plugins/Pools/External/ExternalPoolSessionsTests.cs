@@ -1,5 +1,19 @@
 using System.Diagnostics.Metrics;
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
+using NSubstitute;
+using Reeve.Application.Abstractions;
+using Reeve.Application.Configuration;
+using Reeve.Application.Generations;
+using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Configuration.Managed;
+using Reeve.Infrastructure.Discovery.Matchers;
+using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.PluginAbstractions;
+using Reeve.Application.Authorization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -517,6 +531,68 @@ public sealed class ExternalPoolSessionsTests
         ack.Accepted.Should().BeFalse();
         ack.Refusal.Should().Be(PoolRefusals.PoolUnexpected);
         rig.Directory.Published.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_dial_that_took_its_stamp_and_resolved_the_old_hash_is_refused_when_the_rotation_runs_to_its_end_before_its_hello()
+    {
+        await using var rig = new Rig();
+        var options = new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase($"pool-rotation-{Guid.NewGuid():N}").Options;
+        await using var db = new ReeveDbContext(options);
+        var current = PoolTokens.Generate();
+        db.PluginPools.Add(new PluginPool("garage", "Garage", current.Hash, DateTimeOffset.UnixEpoch));
+        await db.SaveChangesAsync();
+        var clock = Substitute.For<ISystemClock>();
+        clock.UtcNow.Returns(DateTimeOffset.UnixEpoch);
+        var service = new PluginPoolService(
+            db, Substitute.For<IAuthorizationService>(), clock, new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
+            rig.Directory, Substitute.For<IConfigView<PluginTypeState>>(), DeploymentCapabilities.All, rig.Directory, rig.Sessions,
+            Substitute.For<IOwnershipCoordinationMode>());
+        var stamp = rig.Sessions.CloseStamp("garage");
+        var currentHash = PoolTokens.Hash(current.Raw);
+        var resolvedBeforeRotation = await db.PluginPools.AsNoTracking()
+            .Where(pool => pool.TokenHash == currentHash).Select(pool => pool.Id).SingleOrDefaultAsync();
+        var dial = rig.Open("garage", closeStamp: stamp);
+
+        await service.RotateTokenAsync(Guid.NewGuid(), "garage").WaitAsync(HangGuard);
+        var ack = await dial.HelloAsync().WaitAsync(HangGuard);
+        await dial.Accept.WaitAsync(HangGuard);
+
+        resolvedBeforeRotation.Should().Be("garage", "the dial resolved the old token before the rotation");
+        ack.Accepted.Should().BeFalse();
+        ack.Refusal.Should().Be(PoolRefusals.PoolUnexpected);
+        rig.Directory.Published.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_dial_that_reads_the_hash_at_the_moment_the_close_begins_finds_the_old_token_already_revoked()
+    {
+        await using var rig = new Rig();
+        var options = new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase($"pool-rotation-{Guid.NewGuid():N}").Options;
+        await using var db = new ReeveDbContext(options);
+        await using var reader = new ReeveDbContext(options);
+        var current = PoolTokens.Generate();
+        db.PluginPools.Add(new PluginPool("garage", "Garage", current.Hash, DateTimeOffset.UnixEpoch));
+        await db.SaveChangesAsync();
+        var clock = Substitute.For<ISystemClock>();
+        clock.UtcNow.Returns(DateTimeOffset.UnixEpoch);
+        var currentHash = PoolTokens.Hash(current.Raw);
+        string? resolvedAtClose = "not read";
+        var sessions = Substitute.For<IExternalPoolSessions>();
+        sessions.CloseAsync("garage", Arg.Any<string>()).Returns(async _ =>
+        {
+            resolvedAtClose = await reader.PluginPools.AsNoTracking()
+                .Where(pool => pool.TokenHash == currentHash).Select(pool => pool.Id).SingleOrDefaultAsync();
+            return await rig.Sessions.CloseAsync("garage", "its token was rotated");
+        });
+        var service = new PluginPoolService(
+            db, Substitute.For<IAuthorizationService>(), clock, new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
+            rig.Directory, Substitute.For<IConfigView<PluginTypeState>>(), DeploymentCapabilities.All, rig.Directory, sessions,
+            Substitute.For<IOwnershipCoordinationMode>());
+
+        await service.RotateTokenAsync(Guid.NewGuid(), "garage").WaitAsync(HangGuard);
+
+        resolvedAtClose.Should().BeNull("a dial that takes its stamp once the close has begun must find the old token already revoked");
     }
 
     [Fact]

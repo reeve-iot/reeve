@@ -899,6 +899,8 @@ try
 
     await Reeve.Infrastructure.Workloads.DockerSingleInstanceBootCheck.EnforceAsync(app.Services);
 
+    await Reeve.Infrastructure.Plugins.Pools.External.ExtraPoolsBootCheck.EnforceAsync(app.Services);
+
     await Reeve.Infrastructure.ObjectStorage.Providers.ObjectStorageProviderBootCheck.EnforceAsync(app.Services);
 
     await app.Services.RunReeveWorkloadsAsync(runMigrations: false);
