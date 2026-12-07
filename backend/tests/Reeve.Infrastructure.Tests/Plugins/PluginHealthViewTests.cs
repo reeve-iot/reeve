@@ -353,11 +353,11 @@ public sealed class PluginHealthViewTests
     {
         RegisterPooledType();
         Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "backend-1", AdapterSessionReading.Present);
-        Publish("backend-1", PluginHealthStatus.Healthy, "Ready.");
+        Publish("backend-1", PluginHealthStatus.Faulted, "The pool process that ran this plugin is not running.");
 
         var health = await ReadAsync("backend-0", PluginHealthStatus.Faulted, "The pool process that ran this plugin is not running.");
 
-        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Healthy, "Ready.", "backend-1"));
+        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Faulted, "The pool process that ran this plugin is not running.", "backend-1"));
     }
 
     private void RegisterPooledType()

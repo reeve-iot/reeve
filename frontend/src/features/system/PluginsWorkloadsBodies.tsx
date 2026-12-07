@@ -46,6 +46,7 @@ export function PluginsBody({ detail, alerts = [] }: { detail: PluginsDetail; al
               <Link component={RouterLink} variant="body2" to={`/app/admin/plugins/${issue.instanceId}/${issue.cause === 'Workload' || issue.cause === 'Session' ? 'deployment' : 'diagnostics'}`} sx={{ fontWeight: 600 }}>{nameOf(issue.instanceId)}</Link>
               <Chip size="small" color={issue.healthStatus === 'Degraded' || issue.healthStatus === 'NotConfigured' ? 'warning' : 'error'} variant="outlined" label={issue.healthStatus} />
               {issue.message ? <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{issue.message}</Typography> : null}
+              {issue.cause === 'Pool' ? <NativeAlertMarks alerts={fresh(alertsOfFault(alerts, issue.instanceId))} boxId="plugins" /> : null}
             </Stack>
           ))}
         </Stack>

@@ -114,8 +114,13 @@ internal static class SystemStatusDecisions
             .Select(pair => new SystemPluginHealthIssue(pair.Value.ReplicaId, pair.Key, pair.Value.Status.ToString(), pair.Value.Message, pair.Value.Cause.ToString()))
             .ToArray();
 
-    public static bool IsListedAsFault(IReadOnlyDictionary<Guid, ComposedPluginHealth> health, Guid instanceId) =>
-        !(health.TryGetValue(instanceId, out var composed) && composed.Cause == PluginHealthCause.Pool);
+    public static (TFault[] Faults, SystemPluginHealthIssue[] Unhealthy) PluginLists<TFault>(
+        IReadOnlyCollection<TFault> faults, IReadOnlyCollection<Guid> waiting, IReadOnlyDictionary<Guid, ComposedPluginHealth> health, Func<TFault, Guid> instanceOf)
+    {
+        var kept = faults.Where(fault => !(health.TryGetValue(instanceOf(fault), out var composed) && composed.Cause == PluginHealthCause.Pool)).ToArray();
+        var listed = kept.Select(instanceOf).Concat(waiting).ToHashSet();
+        return (kept, UnhealthyPlugins(health, listed));
+    }
 
     public static string AttentionPhrase(int count) => count == 1 ? "1 item needs attention" : $"{count} items need attention";
 

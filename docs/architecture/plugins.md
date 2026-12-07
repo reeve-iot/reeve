@@ -3146,15 +3146,7 @@ is not running." and are restarted once the replica's `Lost` token is signalled,
 abandoned replica is after the process has exited or the 5 s exit wait has passed. Stopping or disposing such an
 instance completes without a call. A recovery service observes every published pool replica, also one published before
 it started, and waits for the loss of each; it then restarts each instance that was bound to the lost replica, four at
-a time. The loss of one pool leaves the instances of another pool alone.
-
-While the pool a pooled instance is assigned to has no published replica, the health this replica composes for the
-instance is `Faulted` with the cause `Pool` and the text "The pool '{id}' that runs this plugin is not running.", whatever
-the plugin's own report or a failed workload says, and a fault the replica reports for the instance is listed in the
-system status's plugins box as an unhealthy instance with that cause, not as a fault. The cause is composed only from the
-live report of the replica that answers: the report a replica publishes to its peers carries a status and a text and no
-cause, so on a clustered host a peer composes the instance from that report as for any other plugin. The other causes
-are `Plugin`, `Workload` and `Session`. The `Lost` callback only schedules the
+a time. The loss of one pool leaves the instances of another pool alone. The `Lost` callback only schedules the
 restart, because the supervisor awaits the callbacks before it relaunches the process. The recovery service removes the
 bindings of the lost replica when it observes the loss, before any restart, and everything bound to a binding is
 released then: each binding of either kind is removed once, its `Ended` token is cancelled before its cleanups run, and
@@ -3171,6 +3163,14 @@ again at every sweep, without backing off, until the pool is back. The service s
 requests no restart once the host is stopping. Pool loss recovery starts before any instance binds: hosted services
 start in order, and the boot of instances waits for a serving replica. A replica that was published and lost before the
 service started is not recovered. Tests start the recovery before they bind instances.
+
+While the pool a pooled instance is assigned to has no published replica, the health this replica composes for the
+instance is `Faulted` with the cause `Pool` and the text "The pool '{id}' that runs this plugin is not running.", whatever
+the plugin's own report or a failed workload says, and a fault the replica reports for the instance is listed in the
+system status's plugins box as an unhealthy instance with that cause, not as a fault. The cause is composed only from the
+live report of the replica that answers: the report a replica publishes to its peers carries a status and a text and no
+cause, so on a clustered host a peer composes the instance from that report as for any other plugin. The other causes
+are `Plugin`, `Workload` and `Session`.
 
 ### The pool process reports why it ended in its exit code
 

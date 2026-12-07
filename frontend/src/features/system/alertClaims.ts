@@ -38,6 +38,7 @@ export const unclaimedByReplicas = (alerts: readonly Alert[], replicas: readonly
 export const unclaimedByPlugins = (alerts: readonly Alert[], detail: PluginsDetail | null) =>
   alerts.filter((alert) => !detail || !(
     detail.faults.some((fault) => alertsOfFault([alert], fault.instanceId).length > 0)
+    || (detail.unhealthy ?? []).some((issue) => issue.cause === 'Pool' && alertsOfFault([alert], issue.instanceId).length > 0)
     || detail.waitingForSecrets.some((wait) => alertsOfSecretWait([alert], wait.instanceId).length > 0)))
 
 export const unclaimedBySecrets = (alerts: readonly Alert[], detail: SecretsDetail | null) =>

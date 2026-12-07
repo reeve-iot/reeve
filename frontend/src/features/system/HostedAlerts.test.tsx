@@ -85,6 +85,14 @@ const NATIVE_LINES = [
     detail: (present: boolean) => ({ faults: present ? [{ replicaId: 'reeve-1', instanceId: INSTANCE_A, pluginTypeId: 'matter', message: 'Assembly failed to load' }] : [], waitingForSecrets: [] }),
   },
   {
+    name: 'a plugin instance whose pool is not running', path: 'plugins', permissions: PLUGINS, box: 'plugins', kind: 'plugin.load_fault', parameters: { pluginInstanceId: INSTANCE_A },
+    detail: (present: boolean) => ({
+      faults: [],
+      waitingForSecrets: [],
+      unhealthy: present ? [{ replicaId: null, instanceId: INSTANCE_A, healthStatus: 'Faulted', message: "The pool 'default' that runs this plugin is not running.", cause: 'Pool' }] : [],
+    }),
+  },
+  {
     name: 'a plugin instance waiting for a secret', path: 'plugins', permissions: PLUGINS, box: 'plugins', kind: 'plugin.secret_unreadable', parameters: { pluginInstanceId: INSTANCE_A },
     detail: (present: boolean) => ({ faults: [], waitingForSecrets: present ? [{ replicaId: 'reeve-1', instanceId: INSTANCE_A, reason: 'vault is down' }] : [] }),
   },
