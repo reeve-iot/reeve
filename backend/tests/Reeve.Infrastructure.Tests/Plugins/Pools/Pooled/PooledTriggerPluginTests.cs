@@ -541,4 +541,28 @@ public sealed class PooledTriggerPluginTests
         var defaultWaiter = rig.Scopes.ReplicaWaits.ReturnedFor(PoolIds.Default).Should().ContainSingle().Subject;
         defaultWaiter.IsCompleted.Should().BeFalse();
     }
+
+    [Fact]
+    public async Task A_trigger_arm_open_in_default_whose_type_moved_is_lost_after_the_misplaced_scopes_ended_and_is_armed_again_in_the_second_pool_by_the_next_sync()
+    {
+        await using var rig = await PooledTriggerRig.StartAsync();
+        var second = rig.Scopes.AddPool(SecondPool);
+        await second.PublishAsync();
+        using var requests = rig.Scopes.Reloader.SubscribeSyncRequests();
+        var arm = rig.NewPlugin(Guid.NewGuid());
+        await StartAsync(arm, rig);
+        ((ILosableTrigger)arm).IsLost.Should().BeFalse();
+        rig.Scopes.Assignments.Assign(ScopeRig.TypeId, SecondPool);
+
+        var ended = await rig.Scopes.Scopes.EndMisplacedAsync(CancellationToken.None).WaitAsync(Guard);
+
+        ended.Should().Be(1);
+        ((ILosableTrigger)arm).IsLost.Should().BeTrue();
+        (await requests.WaitAsync(Guard, CancellationToken.None)).Should().BeTrue("the lost arm asks for a sync, and the pool it waits for is published");
+        var replacement = rig.NewPlugin(Guid.NewGuid());
+        await StartAsync(replacement, rig);
+        ((ILosableTrigger)replacement).IsLost.Should().BeFalse();
+        rig.Scopes.OpenedIn.Select(entry => entry.PoolId).Should().Equal(PoolIds.Default, SecondPool);
+        rig.Armed.Should().HaveCount(2);
+    }
 }

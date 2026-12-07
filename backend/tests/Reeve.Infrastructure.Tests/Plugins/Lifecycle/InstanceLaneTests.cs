@@ -33,6 +33,19 @@ public sealed class InstanceLaneTests
     }
 
     [Fact]
+    public void A_pending_reload_for_a_pool_counts_as_a_start_read_and_is_not_joined_by_a_start()
+    {
+        var lane = new PluginInstanceManager.InstanceLane();
+        var reload = new PluginInstanceManager.LaneOperation(PluginInstanceManager.LaneRequestKind.ReloadForPool, poolId: "second") { ReadSeq = 3 };
+        lane.Pending.Add(reload);
+
+        lane.JoinableStart().Should().BeNull();
+        lane.HasStartReadOlderThan(5, 5).Should().BeTrue();
+        lane.HasStartReadBefore(5).Should().BeTrue();
+        reload.PoolId.Should().Be("second");
+    }
+
+    [Fact]
     public void SupersedeAll_marks_pending_operations_and_does_not_mark_later_operations()
     {
         var lane = new PluginInstanceManager.InstanceLane();

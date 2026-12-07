@@ -13,6 +13,7 @@ using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Tests.Automations;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Tests.Plugins.Runtime;
 using Reeve.PluginAbstractions;
 using Reeve.Tests.Shared;
@@ -705,6 +706,73 @@ public sealed class PluginInstanceLaneTests : PluginInstanceManagerExitTestBase
 
         plugin.ReleaseStop.TrySetResult();
         await stop.WaitAsync(ScriptedRowStore.Guard);
+        await manager.SettledAsync(id).WaitAsync(ScriptedRowStore.Guard);
+    }
+
+    [Fact]
+    public async Task A_duplicate_pool_reload_for_the_same_pool_is_not_scheduled_again_and_one_for_another_pool_is()
+    {
+        var manager = Manager(); var id = Guid.NewGuid();
+        var plugin = new BlockingPlugin();
+        LaneHarness.RegisterRunning(manager, id, plugin, 1);
+        var stop = manager.StopInstanceAsync(id, default);
+        await plugin.StopEntered.Task.WaitAsync(ScriptedRowStore.Guard);
+
+        manager.RequestReloadForPool(id, "second").Scheduled.Should().BeTrue();
+        manager.RequestReloadForPool(id, "second").Scheduled.Should().BeFalse();
+        manager.RequestReloadForPool(id, "third").Scheduled.Should().BeTrue();
+
+        plugin.ReleaseStop.TrySetResult();
+        await stop.WaitAsync(ScriptedRowStore.Guard);
+        await manager.SettledAsync(id).WaitAsync(ScriptedRowStore.Guard);
+    }
+
+    [Fact]
+    public async Task A_pool_reload_for_an_instance_that_is_not_running_and_has_no_pending_work_is_not_scheduled()
+    {
+        var manager = Manager(); var id = Guid.NewGuid();
+
+        var (scheduled, completion) = manager.RequestReloadForPool(id, "second");
+
+        scheduled.Should().BeFalse();
+        (await completion.WaitAsync(ScriptedRowStore.Guard)).Result.Should().BeOfType<CallResult.NotApplicable>();
+    }
+
+    [Fact]
+    public async Task A_pool_reload_for_a_plugin_that_runs_in_its_assigned_pool_answers_not_applicable_and_leaves_it_running()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        await rig.AddPoolAsync("second");
+        var instance = rig.NewInstance();
+        await instance.Plugin.StartAsync(default).WaitAsync(ScriptedRowStore.Guard);
+        var manager = Manager();
+        LaneHarness.RegisterRunning(manager, instance.InstanceId, instance.Plugin, 1);
+
+        var (scheduled, completion) = manager.RequestReloadForPool(instance.InstanceId, "second");
+
+        scheduled.Should().BeTrue("the instance is running");
+        (await completion.WaitAsync(ScriptedRowStore.Guard)).Result.Should().BeOfType<CallResult.NotApplicable>("its type is assigned to the pool it runs in");
+        manager.IsInstanceRunning(instance.InstanceId).Should().BeTrue();
+        rig.Calls.CountOf(Reeve.PluginHost.Protocol.Plugins.LifecycleTargets.Stop).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_stop_supersedes_a_pending_pool_reload()
+    {
+        var manager = Manager(); var id = Guid.NewGuid();
+        var plugin = new BlockingPlugin();
+        LaneHarness.RegisterRunning(manager, id, plugin, 1);
+        var firstStop = manager.StopInstanceAsync(id, default);
+        await plugin.StopEntered.Task.WaitAsync(ScriptedRowStore.Guard);
+        var (scheduled, reload) = manager.RequestReloadForPool(id, "second");
+        scheduled.Should().BeTrue();
+
+        var secondStop = manager.StopInstanceAsync(id, default);
+        plugin.ReleaseStop.TrySetResult();
+        await Task.WhenAll(firstStop, secondStop).WaitAsync(ScriptedRowStore.Guard);
+
+        (await reload.WaitAsync(ScriptedRowStore.Guard)).Result.Should().BeOfType<CallResult.Cancelled>("the stop superseded it before it ran");
+        manager.IsInstanceRunning(id).Should().BeFalse();
         await manager.SettledAsync(id).WaitAsync(ScriptedRowStore.Guard);
     }
 

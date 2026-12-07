@@ -1129,7 +1129,9 @@ session cancels the handler's token when the backend cancels the call or its dea
 that follows, because a call that ends cancelled or timed out has its request either never written or followed by its
 cancel before any frame the caller sends after it learned the end ([a lost
 session](#a-lost-session-ends-the-process-and-the-backend-restarts-it)). The returned `PooledScope` holds the binding
-id, the replica it was opened on, the SHA-256 it sent, and `Ended`, which is cancelled when the scope is unbound.
+id, the replica it was opened on, the SHA-256 it sent, and `Ended`, which is cancelled when the scope is unbound. The open
+does not return a scope whose pool is not the pool its type is assigned to at that moment, read again: it closes the scope
+and opens another ([moving a type](#moving-a-type)).
 
 `PooledScope.CallAsync` sends a normal call to the replica the scope was opened on, with the scope's binding in the meta
 and, as its owner, `PoolOwners.Type` of the plugin type. A caller may pass a work (`PoolWork.Blocks` or
@@ -1702,6 +1704,44 @@ it. `IPoolAssignments.PoolOf` answers the pool of a type: the row's pool, or `de
 the generation guard reads the grants, so a replica answers from the assignments it has applied. The assignment is
 captured for the cluster by its type id; the pool rows are not captured, because the backend that owns them reads them
 from the database.
+
+#### Moving a type
+
+A change of the assignment moves what runs in the old pool. The deferred work of the `plugin_pool_assignment`
+generation runs `PluginPoolAssignmentConvergence`, shaped as the grant's: safe mode applies nothing, it waits for the
+boot, and a walk repeats (`DeferredWorkRetry`: 15 s, doubling to 5 min) until it is settled or a newer generation
+supersedes it. A walk catches its exceptions and counts itself unsettled. It runs in two halves.
+
+The first half runs under one pass lock. It ends every held scope whose pool is not the pool its type is assigned to
+(`IMisplacedScopes`, implemented by `PooledScopes`): the close is sent, the binding is unbound and `Ended` fires, and
+then `plugin.type.release` goes to the published replica of each pool it ended scopes in, once per type and pool, after
+every close has finished, so that the release finds no scope left. A release alone stops nothing that runs, which is why
+the scopes end first. Whoever holds a scope already handles an ended scope: a trigger arm becomes lost and the next sync
+arms it again, now in the assigned pool; an alert subscriber opens a new scope at its next alert; a workflow run reopens
+its block scope once per call. What is in flight while its type moves is cut: a block execution fails with the retryable
+`plugin-pool-lost`, an alert in delivery is dropped and logged, and a flow call answers `Retry`. A scope open that read
+the old assignment and finishes after it changed is not returned: `OpenAsync` compares the pool of the scope it made with
+the assignment, read again, and closes the scope and opens another until the two agree. The walk then requests a reload of
+every running instance whose plugin runs in another pool than its type's (`IRunningPluginPools`).
+
+The second half runs outside the lock and waits for the reloads the first half requested, bounded by the supersession of
+its generation, and then asks which instances are still misplaced. A walk that leaves some logs one Warning naming the
+type, the instance and both pools and is unsettled; a walk that moved an instance logs one Information line for it.
+
+The request is a lane operation of its own, `ReloadForPool`, beside the grant's. It is not scheduled twice for one pool:
+a request for a pool that a pending one names joins that one, and none is scheduled for an instance that is not running and
+has nothing pending. A stop supersedes it. On the lane the operation reloads the instance only when its plugin still runs
+in another pool than the one its type is assigned to, and answers "not applicable" otherwise. The reload is the reload of
+an operator: the judgement verifies the type in the assigned pool before anything stops, a verdict of that pool keeps the
+old copy running and records the refusal as every refusal of a verification is recorded, and any other failure of the
+judgement lets the reload go on. The old copy then stops, and the start binds in the assigned pool. A start that meets no
+pool records no failure and backs off nothing: the instance stays stopped and the recovery sweep starts it in the pool
+once the pool is published.
+
+A start can finish after the assignment moved and after the walk. After its publish, which holds neither the lane's gate
+nor the generation's activation, the start asks its plugin whether the type is assigned elsewhere and requests the move
+itself, without waiting for it, because the wait would be for the operation that asks. The start's check and the walk
+cover both orders: whichever finds the instance published and misplaced requests the reload, and the other joins it.
 
 ### A pooled type starts through the pool
 

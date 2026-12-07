@@ -157,7 +157,7 @@ public sealed class PluginGenerationStateTests(ReeveApiFactory factory)
         await SeedPoolAssignmentAsync("State.Pool.Type", "state-pool");
 
         var state = (PluginPoolAssignmentState)await ReconcileAsync(
-            new PluginPoolAssignmentStateReconciler(Db()), PluginPoolAssignmentState.AggregateType, previous: null);
+            new PluginPoolAssignmentStateReconciler(Db(), factory.Services), PluginPoolAssignmentState.AggregateType, previous: null);
 
         state.TryPoolOf("state.pool.type").Should().Be("state-pool");
         state.TryPoolOf("state.pool.other").Should().BeNull();

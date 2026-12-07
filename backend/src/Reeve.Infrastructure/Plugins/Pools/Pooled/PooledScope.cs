@@ -13,6 +13,7 @@ internal sealed partial class PooledScope : IAsyncDisposable
     private readonly PoolCalls calls;
     private readonly PooledBindings bindings;
     private readonly ILogger logger;
+    private readonly TaskCompletionSource closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int disposed;
 
     internal PooledScope(PooledBinding binding, string poolId, string assemblySha256, PoolCalls calls, PooledBindings bindings, ILogger logger)
@@ -36,6 +37,8 @@ internal sealed partial class PooledScope : IAsyncDisposable
     public CancellationToken Ended => binding.Ended;
 
     public string AssemblySha256 { get; }
+
+    internal Task Closed => closed.Task;
 
     public bool IsRunning => !Ended.IsCancellationRequested && calls.IsPublished(ReplicaId);
 
@@ -92,6 +95,7 @@ internal sealed partial class PooledScope : IAsyncDisposable
         finally
         {
             bindings.Unbind(binding);
+            closed.TrySetResult();
         }
     }
 

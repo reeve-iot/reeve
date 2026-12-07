@@ -1,10 +1,11 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster.Generations;
 
 namespace Reeve.Infrastructure.Plugins.Cluster;
 
-public sealed class PluginPoolAssignmentStateReconciler(ReconcileDbContextFactory dbFactory) : IReconciler
+public sealed class PluginPoolAssignmentStateReconciler(ReconcileDbContextFactory dbFactory, IServiceProvider services) : IReconciler
 {
     public string AggregateType => PluginPoolAssignmentState.AggregateType;
 
@@ -12,9 +13,11 @@ public sealed class PluginPoolAssignmentStateReconciler(ReconcileDbContextFactor
     {
         await using var db = dbFactory.Create(context);
         var assignments = await db.PluginPoolAssignments.ToListAsync(cancellationToken).ConfigureAwait(false);
-        return new ReconcileResult(PluginPoolAssignmentState.Build(assignments, context.Previous as PluginPoolAssignmentState))
-        {
-            Deferred = (_, _) => Task.CompletedTask,
-        };
+        return ResultOf(PluginPoolAssignmentState.Build(assignments, context.Previous as PluginPoolAssignmentState));
     }
+
+    internal ReconcileResult ResultOf(PluginPoolAssignmentState state) => new(state)
+    {
+        Deferred = (_, superseded) => services.GetRequiredService<IPluginPoolAssignmentConvergence>().RunAsync(superseded),
+    };
 }

@@ -32,15 +32,60 @@ internal sealed partial class PooledScopes(
     PooledBindings bindings,
     PoolEgressAccess egress,
     IOptions<PluginsOptions> pluginsOptions,
-    ILogger<PooledScopes> logger) : IPooledScopes
+    ILogger<PooledScopes> logger) : IPooledScopes, IMisplacedScopes
 {
     [SingleNodeState("The scopes this process holds open in the pool replicas it opened them on, with the assembly each one runs. A peer replica holds its own, and a restarted process starts with none because its pools ended with it.")]
     private readonly ConcurrentDictionary<Guid, (PooledBinding Binding, string AssemblyPath)> held = new();
+
+    [SingleNodeState("The scopes this process holds open, by binding, once the pool answered the open. A peer replica holds its own, and a restarted process starts with none because its pools ended with it.")]
+    private readonly ConcurrentDictionary<Guid, PooledScope> live = new();
 
     public IReadOnlyCollection<string> OpenAssemblyPaths() =>
         [.. held.Values.Where(entry => !entry.Binding.Ended.IsCancellationRequested).Select(entry => entry.AssemblyPath)];
 
     public async Task<PooledScope> OpenAsync(PooledScopeRequest request, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            var scope = await OpenOnceAsync(request, cancellationToken).ConfigureAwait(false);
+            if (!IsMisplaced(scope))
+            {
+                return scope;
+            }
+
+            await scope.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    public async Task<int> EndMisplacedAsync(CancellationToken cancellationToken)
+    {
+        var misplaced = live.Values.Where(IsMisplaced).ToArray();
+        if (misplaced.Length == 0)
+        {
+            return 0;
+        }
+
+        await Task.WhenAll(misplaced.Select(scope => EndAsync(scope, cancellationToken))).ConfigureAwait(false);
+        await Task.WhenAll(misplaced
+            .Select(scope => (scope.PluginTypeId, scope.PoolId))
+            .Distinct()
+            .Select(entry => ReleaseInPoolAsync(entry.PoolId, entry.PluginTypeId, cancellationToken))).ConfigureAwait(false);
+        return misplaced.Length;
+    }
+
+    private static async Task EndAsync(PooledScope scope, CancellationToken cancellationToken)
+    {
+        await scope.DisposeAsync().ConfigureAwait(false);
+        await scope.Closed.WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private bool IsMisplaced(PooledScope scope) =>
+        !string.Equals(assignments.PoolOf(scope.PluginTypeId), scope.PoolId, StringComparison.Ordinal);
+
+    private Task ReleaseInPoolAsync(string poolId, string pluginTypeId, CancellationToken cancellationToken) =>
+        replicas.TryGetLocal(poolId) is { } replica ? ReleaseInAsync(replica, pluginTypeId, cancellationToken) : Task.CompletedTask;
+
+    private async Task<PooledScope> OpenOnceAsync(PooledScopeRequest request, CancellationToken cancellationToken)
     {
         var replica = await ReplicaFor(request.PluginTypeId, cancellationToken).ConfigureAwait(false);
         var hash = await hashes.OfAsync(request.AssemblyPath, cancellationToken).ConfigureAwait(false);
@@ -105,7 +150,10 @@ internal sealed partial class PooledScopes(
             throw;
         }
 
-        return new PooledScope(bound, replica.PoolId, hash, calls, bindings, logger);
+        var opened = new PooledScope(bound, replica.PoolId, hash, calls, bindings, logger);
+        live[bound.BindingId] = opened;
+        _ = bound.Ended.Register(() => live.TryRemove(bound.BindingId, out _));
+        return opened;
     }
 
     public Task ReleaseTypeAsync(string pluginTypeId, CancellationToken cancellationToken) =>

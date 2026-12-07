@@ -1,0 +1,240 @@
+using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using NSubstitute;
+using Reeve.Application.Abstractions;
+using Reeve.Application.Bootstrap;
+using Reeve.Cluster;
+using Reeve.Infrastructure.Cluster.Generations;
+using Reeve.Infrastructure.Discovery.Matchers;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Plugins.Runtime;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
+using Reeve.PluginAbstractions;
+using Xunit;
+
+namespace Reeve.Infrastructure.Tests.Plugins.Cluster;
+
+public sealed class PluginPoolAssignmentConvergenceTests : IDisposable
+{
+    private const string TypeT = "acme-type-t";
+    private static readonly TimeSpan Bound = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(15);
+
+    private readonly FakeRunningPools _running = new();
+    private readonly FakeMisplacedScopes _scopes = new();
+    private readonly TimerLog _time = new();
+    private readonly CancellationTokenSource _stopping = new();
+    private readonly RecordingLog<PluginPoolAssignmentConvergence> _log = new();
+    private readonly PluginRegistry _registry = new(
+        new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
+    private readonly PluginRuntimeRecords _records;
+
+    public PluginPoolAssignmentConvergenceTests()
+    {
+        _records = Records();
+        _running.Order = _scopes.Order;
+    }
+
+    public void Dispose() => _stopping.Dispose();
+
+    private PluginPoolAssignmentConvergence Convergence(bool safeMode = false)
+    {
+        var lifetime = Substitute.For<IHostApplicationLifetime>();
+        lifetime.ApplicationStopping.Returns(_stopping.Token);
+        return new PluginPoolAssignmentConvergence(
+            _scopes, _running, _records, new SafeModeState(safeMode, safeMode ? "test" : null), Options.Create(new PluginsOptions()), _time,
+            _log, lifetime);
+    }
+
+    private PluginRuntimeRecords Records()
+    {
+        var identity = Substitute.For<IReplicaIdentity>();
+        identity.ReplicaId.Returns("replica-a");
+        var membership = new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>());
+        var lifetime = Substitute.For<IHostApplicationLifetime>();
+        lifetime.ApplicationStopping.Returns(_stopping.Token);
+        return new PluginRuntimeRecords(
+            _registry, new NativeBootLedger(), new SafeModeState(false, null), identity, membership,
+            Substitute.For<ISystemClock>(), lifetime);
+    }
+
+    private static MisplacedInstance Misplaced(Guid instanceId) => new(instanceId, TypeT, "default", "second");
+
+    [Fact]
+    public async Task Safe_mode_applies_nothing()
+    {
+        _records.MarkBootFinished();
+        _running.Misplaced.Add(Misplaced(Guid.NewGuid()));
+
+        await Convergence(safeMode: true).RunAsync(CancellationToken.None).WaitAsync(Bound);
+
+        _scopes.Walks.Should().Be(0);
+        _running.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_run_waits_for_the_boot_before_it_walks()
+    {
+        _running.Misplaced.Add(Misplaced(Guid.NewGuid()));
+
+        var run = Convergence().RunAsync(CancellationToken.None);
+        run.IsCompleted.Should().BeFalse();
+        _scopes.Walks.Should().Be(0);
+        _records.MarkBootFinished();
+        await run.WaitAsync(Bound);
+
+        _scopes.Walks.Should().Be(1);
+        _running.Requests.Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task A_walk_ends_the_misplaced_scopes_before_it_requests_any_reload_and_a_walk_that_moves_every_instance_is_settled_at_once()
+    {
+        _records.MarkBootFinished();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        _running.Misplaced.AddRange([Misplaced(first), Misplaced(second)]);
+
+        await Convergence().RunAsync(CancellationToken.None).WaitAsync(Bound);
+
+        _running.Order.Should().Equal("scopes", "reload", "reload");
+        _running.Requests.Select(request => request.InstanceId).Should().BeEquivalentTo([first, second]);
+        _running.Requests.Should().OnlyContain(request => request.AssignedPoolId == "second");
+        _log.At(LogLevel.Information).Should().HaveCount(2).And.OnlyContain(line =>
+            line.Contains(TypeT, StringComparison.Ordinal) && line.Contains("'default'", StringComparison.Ordinal) && line.Contains("'second'", StringComparison.Ordinal));
+        _log.At(LogLevel.Information).Should().Contain(line => line.Contains(first.ToString(), StringComparison.Ordinal));
+        _log.At(LogLevel.Information).Should().Contain(line => line.Contains(second.ToString(), StringComparison.Ordinal));
+        _log.At(LogLevel.Warning).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_walk_that_leaves_an_instance_misplaced_warns_once_naming_type_instance_and_both_pools_and_the_next_walk_after_the_retry_delay_settles()
+    {
+        _records.MarkBootFinished();
+        var instance = Guid.NewGuid();
+        _running.Misplaced.Add(Misplaced(instance));
+        _running.Refusals = 1;
+
+        var run = Convergence().RunAsync(CancellationToken.None);
+        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
+
+        run.IsCompleted.Should().BeFalse("the instance is still in another pool than the one its type is assigned to");
+        var warning = _log.At(LogLevel.Warning).Should().ContainSingle().Subject;
+        warning.Should().Contain(TypeT).And.Contain(instance.ToString()).And.Contain("'default'").And.Contain("'second'");
+        _log.At(LogLevel.Information).Should().BeEmpty();
+        _time.Advance(RetryDelay);
+        await run.WaitAsync(Bound);
+
+        _running.Requests.Should().HaveCount(2);
+        _log.At(LogLevel.Warning).Should().ContainSingle("the second walk moved it");
+        _log.At(LogLevel.Information).Should().ContainSingle().Which.Should().Contain(instance.ToString());
+    }
+
+    [Fact]
+    public async Task A_walk_whose_scope_ending_throws_is_unsettled_and_tried_again()
+    {
+        _records.MarkBootFinished();
+        _scopes.ThrowOnce = true;
+        _running.Misplaced.Add(Misplaced(Guid.NewGuid()));
+
+        var run = Convergence().RunAsync(CancellationToken.None);
+        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
+
+        run.IsCompleted.Should().BeFalse();
+        _running.Requests.Should().BeEmpty("the walk stopped before it requested anything");
+        _log.At(LogLevel.Warning).Should().ContainSingle();
+        _time.Advance(RetryDelay);
+        await run.WaitAsync(Bound);
+
+        _running.Requests.Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task A_run_whose_generation_was_superseded_ends_without_walking_again()
+    {
+        _records.MarkBootFinished();
+        _running.Misplaced.Add(Misplaced(Guid.NewGuid()));
+        _running.Refusals = 100;
+        using var superseded = new CancellationTokenSource();
+
+        var run = Convergence().RunAsync(superseded.Token);
+        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
+        await superseded.CancelAsync();
+        await run.WaitAsync(Bound);
+
+        _running.Requests.Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task Every_assignment_generation_runs_the_convergence_with_the_token_of_its_supersession()
+    {
+        var convergence = Substitute.For<IPluginPoolAssignmentConvergence>();
+        convergence.RunAsync(Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+        var services = new ServiceCollection().AddSingleton(convergence).BuildServiceProvider();
+        var factory = new ReconcileDbContextFactory(Options.Create(new ClusterOptions()), Substitute.For<IServiceProvider>());
+        var reconciler = new PluginPoolAssignmentStateReconciler(factory, services);
+        using var superseded = new CancellationTokenSource();
+
+        await reconciler.ResultOf(PluginPoolAssignmentState.Build([], null)).Deferred!(Substitute.For<IGeneration>(), superseded.Token);
+
+        await convergence.Received(1).RunAsync(superseded.Token);
+    }
+
+    private sealed class FakeMisplacedScopes : IMisplacedScopes
+    {
+        public List<string> Order { get; } = [];
+
+        public int Walks { get; private set; }
+
+        public bool ThrowOnce { get; set; }
+
+        public Task<int> EndMisplacedAsync(CancellationToken cancellationToken)
+        {
+            Walks++;
+            Order.Add("scopes");
+            if (ThrowOnce)
+            {
+                ThrowOnce = false;
+                throw new InvalidOperationException("the scopes cannot be ended");
+            }
+
+            return Task.FromResult(0);
+        }
+    }
+
+    private sealed class FakeRunningPools : IRunningPluginPools
+    {
+        public List<string> Order { get; set; } = [];
+
+        public List<MisplacedInstance> Misplaced { get; } = [];
+
+        public List<MisplacedInstance> Requests { get; } = [];
+
+        public int Refusals { get; set; }
+
+        IReadOnlyList<MisplacedInstance> IRunningPluginPools.Misplaced() => [.. Misplaced];
+
+        bool IRunningPluginPools.TryRequestReloadForPool(Guid instanceId, string assignedPoolId, out Task<PluginInstanceManager.LaneAnswer> completion)
+        {
+            var instance = Misplaced.Single(each => each.InstanceId == instanceId);
+            Requests.Add(instance);
+            Order.Add("reload");
+            if (Refusals > 0)
+            {
+                Refusals--;
+                completion = Task.FromResult(new PluginInstanceManager.LaneAnswer(new CallResult.Failed("the target pool refused the type", null), PluginInstanceManager.AnswerThrow.None, null));
+                return true;
+            }
+
+            Misplaced.Remove(instance);
+            completion = Task.FromResult(new PluginInstanceManager.LaneAnswer(new CallResult.Ok("1.0.0"), PluginInstanceManager.AnswerThrow.None, null));
+            return true;
+        }
+    }
+}
