@@ -30,7 +30,10 @@ public sealed class ExternalPoolSessionsTests
         replica.ReplicaId.Value.Should().Be(minted);
         replica.ProcessId.Should().Be(4242);
         rig.Directory.TryGetLocal("default").Should().BeNull();
+        await dial.ClosePeerAsync();
+        await dial.Accept.WaitAsync(HangGuard);
         rig.Logs.Entries.Should().Contain(entry => entry.Level == LogLevel.Information && entry.Message == $"Pool garage replica {minted} connected.");
+        rig.Logs.Entries.Should().NotContain(entry => entry.Message.Contains("is running as process", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -87,9 +90,12 @@ public sealed class ExternalPoolSessionsTests
         go.SetResult();
         var acks = await Task.WhenAll(firstAck, secondAck).WaitAsync(HangGuard);
 
+        var admitted = await rig.Directory.WaitForLocalAsync("garage", CancellationToken.None).WaitAsync(HangGuard);
+        var refused = first.Ack.Accepted ? second : first;
+        await refused.Accept.WaitAsync(HangGuard);
         acks.Count(ack => ack.Accepted).Should().Be(1);
         acks.Single(ack => !ack.Accepted).Refusal.Should().Be(PoolRefusals.PoolAlreadyConnected);
-        rig.Directory.Published.Should().ContainSingle();
+        rig.Directory.Published.Should().ContainSingle().Which.Should().BeSameAs(admitted);
     }
 
     [Fact]
@@ -164,7 +170,8 @@ public sealed class ExternalPoolSessionsTests
         during.Ack.Accepted.Should().BeFalse();
         during.Ack.Refusal.Should().Be(PoolRefusals.PoolAlreadyConnected);
         after.Ack.Accepted.Should().BeTrue();
-        rig.Directory.TryGetLocal("garage").Should().NotBeNull();
+        var admitted = await rig.Directory.WaitForLocalAsync("garage", CancellationToken.None).WaitAsync(HangGuard);
+        admitted.Should().NotBeSameAs(replica);
     }
 
     [Fact]
@@ -427,17 +434,106 @@ public sealed class ExternalPoolSessionsTests
         (ack.Accepted || ack.Refusal == PoolRefusals.BackendStopping).Should().BeTrue("a hello is admitted before the signal or refused after it");
         rig.Directory.Published.Should().BeEmpty();
         (await rig.Sessions.CloseAsync("garage", "its token was rotated")).Should().BeFalse();
+        rig.Restarts("garage").Should().Be(0);
+        rig.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning && entry.Message.Contains("is not connected", StringComparison.Ordinal));
     }
 
     [Fact]
-    public async Task A_log_line_of_a_refused_and_of_an_accepted_session_names_no_token()
+    public async Task A_close_during_an_admitted_handshake_answers_true_and_the_session_never_goes_live()
     {
         await using var rig = new Rig();
-        await rig.ConnectAsync("garage");
-        await (await rig.ConnectAsync("garage")).Accept.WaitAsync(HangGuard);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var dial = rig.Open("garage", handshakeAccepted: async () =>
+        {
+            entered.TrySetResult();
+            await release.Task;
+        });
 
-        rig.Logs.Entries.Should().NotBeEmpty();
-        rig.Logs.Entries.Any(entry => entry.Message.Contains(PoolTokens.Prefix, StringComparison.Ordinal)).Should().BeFalse("no log line holds a token");
+        var ack = dial.HelloAsync();
+        await entered.Task.WaitAsync(HangGuard);
+        var closed = await rig.Sessions.CloseAsync("garage", "its token was rotated");
+        release.SetResult();
+        await dial.Accept.WaitAsync(HangGuard);
+        await ack.WaitAsync(HangGuard);
+
+        closed.Should().BeTrue("an admitted hello is a session to close");
+        rig.Directory.Published.Should().BeEmpty();
+        rig.Restarts("garage").Should().Be(0);
+        rig.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
+        (await rig.ConnectAsync("garage")).Ack.Accepted.Should().BeTrue("the slot of the closed handshake is free");
+    }
+
+    [Fact]
+    public async Task A_hello_for_a_pool_that_was_closed_after_its_dial_began_is_refused_pool_unexpected()
+    {
+        await using var rig = new Rig();
+        var dial = rig.Open("garage");
+
+        var closed = await rig.Sessions.CloseAsync("garage", "its token was rotated");
+        var ack = await dial.HelloAsync().WaitAsync(HangGuard);
+        await dial.Accept.WaitAsync(HangGuard);
+
+        closed.Should().BeFalse("there was no session to close");
+        ack.Accepted.Should().BeFalse();
+        ack.Refusal.Should().Be(PoolRefusals.PoolUnexpected);
+        rig.Directory.Published.Should().BeEmpty();
+        (await rig.ConnectAsync("garage")).Ack.Accepted.Should().BeTrue("a dial that began after the close is admitted");
+    }
+
+    [Fact]
+    public async Task A_stop_during_an_admitted_handshake_ends_it_without_a_restart_and_without_a_live_session()
+    {
+        await using var rig = new Rig();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var dial = rig.Open("garage", handshakeAccepted: async () =>
+        {
+            entered.TrySetResult();
+            await release.Task;
+        });
+
+        var ack = dial.HelloAsync();
+        await entered.Task.WaitAsync(HangGuard);
+        var stopped = rig.Sessions.StopAsync(CancellationToken.None);
+        release.SetResult();
+        await stopped.WaitAsync(HangGuard);
+        await dial.Accept.WaitAsync(HangGuard);
+        await ack.WaitAsync(HangGuard);
+
+        rig.Directory.Published.Should().BeEmpty();
+        rig.Restarts("garage").Should().Be(0);
+        rig.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task A_callback_after_the_acknowledgement_that_throws_frees_the_slot()
+    {
+        await using var rig = new Rig();
+        var dial = rig.Open("garage", handshakeAccepted: () => throw new InvalidOperationException("the permit could not be refunded"));
+
+        await dial.HelloAsync().WaitAsync(HangGuard);
+        var failure = await Record.ExceptionAsync(() => dial.Accept.WaitAsync(HangGuard));
+
+        failure.Should().BeOfType<InvalidOperationException>();
+        rig.Directory.Published.Should().BeEmpty();
+        (await rig.ConnectAsync("garage")).Ack.Accepted.Should().BeTrue("the slot of the failed callback is free");
+    }
+
+    [Fact]
+    public async Task A_lost_session_logs_one_warning_for_its_end()
+    {
+        await using var rig = new Rig();
+        var dial = await rig.ConnectAsync("garage");
+        await rig.Directory.WaitForLocalAsync("garage", CancellationToken.None).WaitAsync(HangGuard);
+
+        await dial.ClosePeerAsync();
+        await dial.Accept.WaitAsync(HangGuard);
+        await rig.Sessions.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
+
+        var warnings = rig.Logs.Entries.Where(entry => entry.Level >= LogLevel.Warning).ToArray();
+        warnings.Should().HaveCount(1);
+        warnings[0].Message.Should().EndWith("is not connected: its session ended (PeerClosed).");
     }
 
     private sealed class Dial
@@ -583,11 +679,11 @@ public sealed class ExternalPoolSessionsTests
             return signal.Task;
         }
 
-        internal Dial Open(string route, string? helloPoolId = null, Guid? replicaId = null, string? build = null, bool answersShutdown = true, bool unwritable = false)
+        internal Dial Open(string route, string? helloPoolId = null, Guid? replicaId = null, string? build = null, bool answersShutdown = true, bool unwritable = false, Func<Task>? handshakeAccepted = null)
         {
             var streams = new DuplexStreams();
             Stream server = new DuplexStream(streams.AInput, unwritable ? new UnwritableStream() : streams.AOutput);
-            var accept = Sessions.AcceptAsync(route, server, CancellationToken.None);
+            var accept = Sessions.AcceptAsync(route, server, CancellationToken.None, handshakeAccepted);
             var hello = new PoolHello(build ?? PoolBuild.Current, helloPoolId ?? route, replicaId ?? Guid.NewGuid(), 4242);
             Dial? dial = null;
             dial = new Dial(

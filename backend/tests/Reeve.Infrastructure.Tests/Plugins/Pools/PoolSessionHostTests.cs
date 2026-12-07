@@ -140,9 +140,8 @@ public sealed class PoolSessionHostTests
     public async Task A_failure_right_after_the_publish_still_unpublishes_waits_for_the_copies_and_cancels_lost()
     {
         await using var rig = new Rig();
-        rig.Logs.ThrowWhen = message => message.Contains("is running as process", StringComparison.Ordinal);
         var waiting = rig.Directory.WaitForLocalAsync("garage", CancellationToken.None);
-        var running = rig.Start("garage");
+        var running = rig.Start("garage", published: _ => throw new InvalidOperationException("the step right after the publish failed"));
         var replica = await waiting.WaitAsync(HangGuard);
 
         await rig.CopiesGoneCalled.WaitAsync(HangGuard);
@@ -193,7 +192,7 @@ public sealed class PoolSessionHostTests
 
         public PoolReplica? Replica { get; set; }
 
-        public Task<PoolSessionResult> Start(string poolId)
+        public Task<PoolSessionResult> Start(string poolId, Action<PoolReplica>? published = null)
         {
             var replicaId = PoolReplicaId.New();
             running = host.RunAsync(
@@ -219,7 +218,8 @@ public sealed class PoolSessionHostTests
                         await ReleaseStop.Task;
                         await stop.CancelSession();
                         await stop.Run;
-                    }),
+                    },
+                    Published: published),
                 Stopping.Token);
             return running;
         }

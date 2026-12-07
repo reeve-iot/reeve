@@ -56,6 +56,7 @@ internal sealed partial class ExternalPoolSessions(
 
     private readonly Lock gate = new();
     private readonly Dictionary<string, Slot> slots = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, long> closeStamps = new(StringComparer.Ordinal);
     private readonly List<Task> background = [];
     private readonly List<Task> stoppingWork = [];
     private CancellationTokenRegistration stoppingRegistration;
@@ -66,6 +67,12 @@ internal sealed partial class ExternalPoolSessions(
     public async Task AcceptAsync(string poolId, Stream socket, CancellationToken aborted, Func<Task>? handshakeAccepted = null)
     {
         var slot = new Slot(poolId);
+        long closeStamp;
+        lock (gate)
+        {
+            closeStamp = closeStamps.GetValueOrDefault(poolId);
+        }
+
         PoolHandshakeResult result;
         try
         {
@@ -75,7 +82,7 @@ internal sealed partial class ExternalPoolSessions(
                 socket,
                 PoolBuild.Current,
                 PoolLiveness.DefaultHeartbeatSeconds,
-                hello => Admit(slot, hello),
+                hello => Admit(slot, hello, closeStamp),
                 PoolHandshake.Timeout,
                 timeProvider,
                 handshakeStop.Token).ConfigureAwait(false);
@@ -102,20 +109,37 @@ internal sealed partial class ExternalPoolSessions(
             return;
         }
 
-        if (handshakeAccepted is not null)
+        try
         {
-            await handshakeAccepted().ConfigureAwait(false);
+            if (handshakeAccepted is not null)
+            {
+                await handshakeAccepted().ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            Free(slot);
+            throw;
         }
 
         var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool closedBeforeLive;
         lock (gate)
         {
-            slot.Phase = Phase.Live;
+            closedBeforeLive = slot.CloseReason is not null;
+            if (!closedBeforeLive)
+            {
+                slot.Phase = Phase.Live;
+            }
+        }
+
+        if (closedBeforeLive)
+        {
+            Free(slot);
+            return;
         }
 
         var run = RunSessionAsync(slot, result.Hello!, socket, ended);
-
-        LogConnected(logger, poolId, slot.ReplicaId);
         await Task.WhenAny(ended.Task, run).ConfigureAwait(false);
     }
 
@@ -124,7 +148,8 @@ internal sealed partial class ExternalPoolSessions(
         Slot slot;
         lock (gate)
         {
-            if (!slots.TryGetValue(poolId, out var found) || found.Phase != Phase.Live)
+            closeStamps[poolId] = closeStamps.GetValueOrDefault(poolId) + 1;
+            if (!slots.TryGetValue(poolId, out var found) || found.Phase == Phase.Grace)
             {
                 return false;
             }
@@ -151,7 +176,7 @@ internal sealed partial class ExternalPoolSessions(
         {
             stopping = true;
             all = [.. slots.Values];
-            foreach (var slot in all.Where(slot => slot.Phase == Phase.Live))
+            foreach (var slot in all.Where(slot => slot.Phase != Phase.Grace))
             {
                 slot.CloseReason ??= StoppingReason;
             }
@@ -170,7 +195,7 @@ internal sealed partial class ExternalPoolSessions(
 
     public void Dispose() => stoppingRegistration.Dispose();
 
-    private string? Admit(Slot slot, PoolHello hello)
+    private string? Admit(Slot slot, PoolHello hello, long closeStamp)
     {
         lock (gate)
         {
@@ -179,7 +204,7 @@ internal sealed partial class ExternalPoolSessions(
                 return PoolRefusals.BackendStopping;
             }
 
-            if (!string.Equals(hello.PoolId, slot.PoolId, StringComparison.Ordinal))
+            if (!string.Equals(hello.PoolId, slot.PoolId, StringComparison.Ordinal) || closeStamps.GetValueOrDefault(slot.PoolId) != closeStamp)
             {
                 return PoolRefusals.PoolUnexpected;
             }
@@ -238,6 +263,8 @@ internal sealed partial class ExternalPoolSessions(
                         {
                             slot.Replica = replica;
                         }
+
+                        LogConnected(logger, slot.PoolId, slot.ReplicaId);
                     }),
                 CancellationToken.None).ConfigureAwait(false);
         }
@@ -289,7 +316,7 @@ internal sealed partial class ExternalPoolSessions(
         {
             stopping = true;
             all = [.. slots.Values];
-            foreach (var slot in all.Where(slot => slot.Phase == Phase.Live))
+            foreach (var slot in all.Where(slot => slot.Phase != Phase.Grace))
             {
                 slot.CloseReason ??= StoppingReason;
             }
@@ -327,8 +354,9 @@ internal sealed partial class ExternalPoolSessions(
                         new PoolCallOptions(ShutdownBound, Class: PoolCallClass.Reserved),
                         CancellationToken.None).ConfigureAwait(false);
                 }
-                catch (Exception)
+                catch (Exception exception)
                 {
+                    LogShutdownFailed(logger, slot.PoolId, exception.GetType().Name, PoolCallLimits.CutMessage((exception as PoolCallException)?.Code ?? "none"));
                 }
             }
         }
@@ -350,6 +378,9 @@ internal sealed partial class ExternalPoolSessions(
     [LoggerMessage(Level = LogLevel.Warning, Message = "Pool {PoolId} refused a session: {Refusal}.")]
     private static partial void LogRefused(ILogger logger, string poolId, string refusal);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Pool {PoolId} could not be run.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Pool {PoolId} session failed.")]
     private static partial void LogSessionFailed(ILogger logger, Exception exception, string poolId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Pool {PoolId} did not take the shutdown request ({ExceptionType}, {Code}): its session is ended at once.")]
+    private static partial void LogShutdownFailed(ILogger logger, string poolId, string exceptionType, string code);
 }

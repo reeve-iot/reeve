@@ -1,10 +1,11 @@
+using System.Collections.Concurrent;
+using System.Globalization;
 using System.Net.WebSockets;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
@@ -14,6 +15,8 @@ using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Handshake;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Session;
+using Serilog.Core;
+using Serilog.Events;
 using Xunit;
 
 namespace Reeve.Api.IntegrationTests;
@@ -155,8 +158,8 @@ public sealed class PoolGatewayWebSocketTests
     [Fact]
     public async Task No_log_line_of_a_refused_and_an_accepted_dial_holds_the_token_or_its_hash()
     {
-        var logs = new CapturedLogs();
-        await using var host = factory.WithWebHostBuilder(builder => builder.ConfigureLogging(logging => logging.AddProvider(logs).SetMinimumLevel(LogLevel.Trace)));
+        var logs = new CapturedLogEvents();
+        await using var host = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddSingleton<ILogEventSink>(logs)));
         var garage = NewPoolId();
         var orchard = NewPoolId();
         var garageToken = await InsertPoolAsync(host, garage);
@@ -171,13 +174,19 @@ public sealed class PoolGatewayWebSocketTests
         var ack = await PoolHandshake.SendHelloAsync(stream, stream, new PoolHello(PoolBuild.Current, garage, Guid.NewGuid(), 4242), TimeProvider.System, CancellationToken.None).WaitAsync(HangGuard);
 
         ack.Accepted.Should().BeTrue();
-        var lines = logs.Lines;
-        lines.Should().NotBeEmpty();
+        var events = logs.Events;
         foreach (var secret in new[] { garageToken, orchardToken, unknownToken })
         {
-            lines.Any(line => line.Contains(secret, StringComparison.Ordinal)).Should().BeFalse("no log line holds a token");
-            lines.Any(line => line.Contains(PoolTokens.Hash(secret), StringComparison.Ordinal)).Should().BeFalse("no log line holds the hash of a token");
+            events.Any(entry => entry.Text.Contains(secret, StringComparison.Ordinal)).Should().BeFalse("no log event holds a token");
+            events.Any(entry => entry.Text.Contains(PoolTokens.Hash(secret), StringComparison.Ordinal)).Should().BeFalse("no log event holds the hash of a token");
         }
+
+        var capturedAnything = events.Count > 0;
+        var capturedUnknown = events.Any(entry => entry.Level == LogEventLevel.Warning && entry.Rendered == $"A pool gateway credential for '{garage}' is not valid.");
+        var capturedAnotherPool = events.Any(entry => entry.Level == LogEventLevel.Warning && entry.Rendered.StartsWith($"The pool gateway credential presented for '{garage}' belongs to another pool", StringComparison.Ordinal));
+        capturedAnything.Should().BeTrue("the sink received the host's events");
+        capturedUnknown.Should().BeTrue("the refusal of an unknown credential was logged and captured");
+        capturedAnotherPool.Should().BeTrue("the refusal of another pool's credential was logged and captured");
     }
 
     [Fact]
@@ -255,43 +264,19 @@ public sealed class PoolGatewayWebSocketTests
         return "the dial was accepted";
     }
 
-    private sealed class CapturedLogs : ILoggerProvider
+    private sealed record CapturedEvent(LogEventLevel Level, string Rendered, string Text);
+
+    private sealed class CapturedLogEvents : ILogEventSink
     {
-        private readonly object gate = new();
-        private readonly List<string> lines = [];
+        private readonly ConcurrentQueue<CapturedEvent> events = new();
 
-        internal IReadOnlyList<string> Lines
+        internal IReadOnlyList<CapturedEvent> Events => [.. events];
+
+        public void Emit(LogEvent logEvent)
         {
-            get
-            {
-                lock (gate)
-                {
-                    return [.. lines];
-                }
-            }
-        }
-
-        public ILogger CreateLogger(string categoryName) => new CapturedLogger(this);
-
-        public void Dispose()
-        {
-        }
-
-        private sealed class CapturedLogger(CapturedLogs owner) : ILogger
-        {
-            public IDisposable? BeginScope<TState>(TState state)
-                where TState : notnull => null;
-
-            public bool IsEnabled(LogLevel logLevel) => true;
-
-            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-            {
-                var text = formatter(state, exception) + (exception is null ? string.Empty : exception.ToString());
-                lock (owner.gate)
-                {
-                    owner.lines.Add(text);
-                }
-            }
+            var rendered = logEvent.RenderMessage(CultureInfo.InvariantCulture);
+            var text = string.Join('\n', [rendered, .. logEvent.Properties.Select(property => property.Value.ToString()), logEvent.Exception?.ToString() ?? string.Empty]);
+            events.Enqueue(new CapturedEvent(logEvent.Level, rendered, text));
         }
     }
 }

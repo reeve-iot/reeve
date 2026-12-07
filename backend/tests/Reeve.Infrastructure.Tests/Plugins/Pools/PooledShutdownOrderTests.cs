@@ -142,11 +142,10 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
             directory, new PoolCalls(() => directory), instances, TimeProvider.System, options: new PluginsOptions { PluginsDirectory = _root });
         var manager = NewManager(pooledTypes: types);
         var spy = Substitute.For<IPluginInstanceManager>();
-        spy.StopAllAsync(Arg.Any<CancellationToken>()).Returns(call =>
+        spy.StopAllAsync(Arg.Any<CancellationToken>()).Returns(async call =>
         {
-            var stopped = manager.StopAllAsync(call.Arg<CancellationToken>());
+            await manager.StopAllAsync(call.Arg<CancellationToken>());
             onStopAll?.Invoke();
-            return stopped;
         });
         host = new HostBuilder().ConfigureServices(services => Register(services, spy)).Build();
         await host.StartAsync();

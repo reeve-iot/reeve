@@ -13,6 +13,7 @@ using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 using Serilog;
 using Reeve.Api;
+using Reeve.Api.Pools;
 using Reeve.Api.Workloads;
 using Reeve.Api.Hubs;
 using Reeve.Api.Realtime;
@@ -757,7 +758,7 @@ app.MapHub<WorkflowExecutionHub>(WorkflowExecutionHub.Route, options => options.
 app.MapHub<AdminUpdatesHub>(AdminUpdatesHub.Route, options => options.Transports = HttpTransportType.WebSockets)
     .DisableRateLimiting();
 app.MapWorkloadGateway();
-Reeve.Api.Pools.PoolGatewayEndpoint.MapPoolGateway(app);
+app.MapPoolGateway();
 app.MapMatterBridgeMedia();
 app.MapHub<WorkflowDebugHub>(WorkflowDebugHub.Route, options => options.Transports = HttpTransportType.WebSockets)
     .DisableRateLimiting();

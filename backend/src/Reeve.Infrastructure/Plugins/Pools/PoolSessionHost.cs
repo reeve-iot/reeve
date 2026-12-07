@@ -51,7 +51,6 @@ internal sealed partial class PoolSessionHost(
         var abandonment = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         PoolPublication? publication = null;
         var asked = false;
-        var closed = false;
         PoolSessionEnd? sessionEnd = null;
         TimeSpan publishedFor;
         try
@@ -65,7 +64,6 @@ internal sealed partial class PoolSessionHost(
                 },
                 session.Ended);
             request.Published?.Invoke(replica);
-            LogPublished(logger, request.PoolId, request.ReplicaId.Value, request.ProcessId);
             var stopRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             await using var registration = stopping.Register(() => stopRequested.TrySetResult());
             var closeRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -81,7 +79,6 @@ internal sealed partial class PoolSessionHost(
             }
             else
             {
-                closed = first == closeRequested.Task;
                 await sessionStop.CancelAsync().ConfigureAwait(false);
                 sessionEnd = await AwaitEndAsync(run, request.PoolId).ConfigureAwait(false);
             }
@@ -113,11 +110,6 @@ internal sealed partial class PoolSessionHost(
             return new PoolSessionResult(true, null, publishedFor);
         }
 
-        if (!closed)
-        {
-            LogSessionEnded(logger, request.PoolId, sessionEnd!.Value);
-        }
-
         return new PoolSessionResult(false, sessionEnd, publishedFor);
     }
 
@@ -145,12 +137,6 @@ internal sealed partial class PoolSessionHost(
             LogSessionFailed(logger, exception, poolId);
         }
     }
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Pool {PoolId} replica {ReplicaId} is running as process {ProcessId}.")]
-    private static partial void LogPublished(ILogger logger, string poolId, Guid replicaId, int processId);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Pool {PoolId} ended its session with {End}.")]
-    private static partial void LogSessionEnded(ILogger logger, string poolId, PoolSessionEnd end);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Pool {PoolId} could not be run.")]
     private static partial void LogSessionFailed(ILogger logger, Exception exception, string poolId);

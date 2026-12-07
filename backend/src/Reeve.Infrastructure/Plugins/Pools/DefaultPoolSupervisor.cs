@@ -211,9 +211,16 @@ internal sealed partial class DefaultPoolSupervisor(
                 {
                     replicaEnd.AskedToStop = true;
                     return ShutDownAsync(process, stop.Caller, replicaEnd, stop.CancelSession, stop.Run);
-                }),
+                },
+                Published: _ => LogPublished(logger, PoolIds.Default, replicaId.Value, process.ProcessId)),
             stoppingToken).ConfigureAwait(false);
-        return result.AskedToStop ? null : result.PublishedFor;
+        if (result.AskedToStop)
+        {
+            return null;
+        }
+
+        LogSessionEnded(logger, PoolIds.Default, result.End!.Value);
+        return result.PublishedFor;
     }
 
     private async Task WaitForExitAsync(IPoolProcess process, ReplicaEnd replicaEnd)
@@ -320,6 +327,12 @@ internal sealed partial class DefaultPoolSupervisor(
 
         await exitWindow.CancelAsync().ConfigureAwait(false);
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Pool {PoolId} replica {ReplicaId} is running as process {ProcessId}.")]
+    private static partial void LogPublished(ILogger logger, string poolId, Guid replicaId, int processId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Pool {PoolId} ended its session with {End}.")]
+    private static partial void LogSessionEnded(ILogger logger, string poolId, PoolSessionEnd end);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Pool {PoolId}: {Line}")]
     private static partial void LogOutput(ILogger logger, string poolId, string line);
