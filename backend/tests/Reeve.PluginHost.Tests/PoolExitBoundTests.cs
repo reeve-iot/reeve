@@ -51,7 +51,7 @@ public sealed class PoolExitBoundTests
         time.Advance(PoolDeadlines.SessionEndExit);
 
         seen.Should().ContainSingle().Which.Should().Be(
-            "The pool did not finish its teardown within 15 s after its session ended; the process ends." + Environment.NewLine);
+            $"The pool did not finish its teardown within {(int)PoolDeadlines.SessionEndExit.TotalSeconds} s after its session ended; the process ends." + Environment.NewLine);
     }
 
     [Fact]
@@ -69,6 +69,22 @@ public sealed class PoolExitBoundTests
     }
 
     [Fact]
+    public void A_timer_callback_that_runs_after_the_dispose_never_calls_the_exit()
+    {
+        var time = new CapturingTimeProvider();
+        var exits = new List<int>();
+        var error = new StringWriter();
+        var bound = new PoolExitBound(time, exits.Add, error);
+        bound.Arm(4);
+
+        bound.Dispose();
+        time.Callback!(time.State);
+
+        exits.Should().BeEmpty();
+        error.ToString().Should().BeEmpty();
+    }
+
+    [Fact]
     public void A_bound_that_was_never_armed_never_calls_the_exit()
     {
         var time = new FakeTimeProvider();
@@ -78,5 +94,19 @@ public sealed class PoolExitBoundTests
         time.Advance(PoolDeadlines.SessionEndExit * 2);
 
         exits.Should().BeEmpty();
+    }
+
+    private sealed class CapturingTimeProvider : TimeProvider
+    {
+        public TimerCallback? Callback { get; private set; }
+
+        public object? State { get; private set; }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Callback = callback;
+            State = state;
+            return new FakeTimeProvider().CreateTimer(callback, state, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        }
     }
 }

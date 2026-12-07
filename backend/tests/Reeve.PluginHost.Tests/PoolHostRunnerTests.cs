@@ -181,11 +181,12 @@ public sealed class PoolHostRunnerTests
         var run = rig.Start(CancellationToken.None);
         await rig.AcceptAsync(PoolBuild.Current, _ => null);
         await using var host = rig.StartHostSession(CancellationToken.None);
-        await StartFixtureInstanceAsync(host, probe, ("stop", "hang"), ("dispose", "wait:" + release));
+        await StartFixtureInstanceAsync(host, probe, ("stop", "ok"), ("dispose", "wait:" + release));
 
         try
         {
             await rig.CloseHostAsync();
+            await probe.WaitForLineAsync("disposing").WaitAsync(HangGuard);
             await rig.BoundTime.WhenTimerCreated(PoolDeadlines.SessionEndExit).WaitAsync(HangGuard);
             rig.BoundTime.Advance(PoolDeadlines.SessionEndExit - TimeSpan.FromMilliseconds(1));
 
@@ -199,7 +200,6 @@ public sealed class PoolHostRunnerTests
         finally
         {
             await File.WriteAllTextAsync(release, "go");
-            rig.PoolTime.Advance(PoolInstanceHost.ShutdownBudget);
         }
 
         await run.WaitAsync(HangGuard);
@@ -228,7 +228,7 @@ public sealed class PoolHostRunnerTests
         {
             await rig.PoolTime.WhenPeriodicTimerCreated().WaitAsync(HangGuard);
             tick = Task.Run(() => rig.PoolTime.Advance(MetricsWireLimits.FlushInterval));
-            await Task.Run(() => entered.Wait(HangGuard)).WaitAsync(HangGuard);
+            (await Task.Run(() => entered.Wait(HangGuard)).WaitAsync(HangGuard)).Should().BeTrue("the observable callback was entered");
             await rig.CloseHostAsync();
             await rig.BoundTime.WhenTimerCreated(PoolDeadlines.SessionEndExit).WaitAsync(HangGuard);
 
