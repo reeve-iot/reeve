@@ -225,7 +225,7 @@ public sealed partial class PluginInstanceManager
                 return (false, pending.Completion.Task);
             if (lane.Pending.Count == 0 && !runningPlugins.ContainsKey(id))
                 return (false, Task.FromResult(DirectOutcome(LaneRequestKind.ReloadForPool, new CallResult.NotApplicable())));
-            operation = new LaneOperation(LaneRequestKind.ReloadForPool, hostStopping: StoppingToken, poolId: assignedPoolId);
+            operation = new LaneOperation(LaneRequestKind.ReloadForPool, poolId: assignedPoolId, hostStopping: StoppingToken);
             completion = Enqueue(id, lane, operation);
         }
         return (true, completion);
