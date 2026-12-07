@@ -2420,8 +2420,8 @@ be retried. Every attempt opens the run's scope for the plugin type, or reuses i
   others, and an open that failed is not kept: the next execution opens again. An execution waits for the open under
   its own token, and for the replica as the open does. For the default pool an attempt that meets a pool still
   relaunching therefore waits for it inside the node's timeout instead of spending its attempts; the open for a pool
-  that connects from outside is bounded, as the paragraph on the bounded scope open describes. A scope that has ended, or whose replica is no longer
-  published, is closed in the background and replaced at the next execution.
+  that connects from outside is bounded, as the paragraph on the bounded scope open describes. A scope that has ended,
+  or whose replica is no longer published, is closed in the background and replaced at the next execution.
 - The open is made from the assembly the backend chose for the plugin type. The proxy does not choose a path. A block
   carries the path it was registered with, so a run compiled before an update runs its blocks on the old assembly. If
   that run loses its pool after the update and reopens its scope, the open uses the old path, which is left as built:
@@ -3489,9 +3489,9 @@ A call made through a scope carries the owner `PoolOwners.TypeWork(<type>, "flow
 at most 32 of the pool's 48 places. The calls on an instance carry the instance's owner. The deadlines are
 `PoolDeadlines.Call` (30 s) for the starts and the ended calls, and `PooledDeadlines.Over` of the orchestrator's bound
 for a submit: the larger of `PoolDeadlines.Call` and the bound plus `PooledDeadlines.Slack` (10 s), so that the
-orchestrator's own timeout answers first. `IPooledScopes.OpenAsync` waits for a replica of the default pool under the caller's token only (the open for a pool
-that connects from outside is bounded, as the paragraph on the bounded scope open describes), so the flows run the open under a token that is also cancelled at the member's
-deadline, and the call that follows carries the same deadline. When that token fires during the open and the caller's
+orchestrator's own timeout answers first. `IPooledScopes.OpenAsync` waits for a replica of the default pool under the
+caller's token only (the open for a pool that connects from outside is bounded, as the paragraph on the bounded scope
+open describes), so the flows run the open under a token that is also cancelled at the member's deadline, and the call that follows carries the same deadline. When that token fires during the open and the caller's
 own has not, a start or an ended call fails with the pool-not-running failure and a submit answers `Retry`, because
 nothing ran. The caller's token cancels the open and the call, and a cancelled call closes its scope in the background.
 A call that reaches its deadline fails with a `TimeoutException`, never with a cancellation the caller did not make.
