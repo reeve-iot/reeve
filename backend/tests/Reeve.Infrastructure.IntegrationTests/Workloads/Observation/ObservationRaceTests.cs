@@ -257,7 +257,7 @@ public sealed class ObservationRaceTests(RedisContainerFixture redis, ITestOutpu
             {
                 wrote.TrySetException(new InvalidOperationException("The competing loop stopped before its first write."));
             }
-        });
+        }, TestContext.Current.CancellationToken);
         return (wrote.Task, done);
     }
 

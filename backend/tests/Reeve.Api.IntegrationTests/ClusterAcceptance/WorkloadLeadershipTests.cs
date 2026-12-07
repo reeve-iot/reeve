@@ -168,7 +168,7 @@ public sealed class WorkloadLeadershipTests(ClusterAcceptanceFactory factory) : 
     {
         var fired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var registration = lost.UnsafeRegister(_ => fired.TrySetResult(), null);
-        await fired.Task.WaitAsync(bound);
+        await fired.Task.WaitAsync(bound, TestContext.Current.CancellationToken);
     }
 
     private async Task RunAsync(string name, Func<FencedReplica, Task> history)
