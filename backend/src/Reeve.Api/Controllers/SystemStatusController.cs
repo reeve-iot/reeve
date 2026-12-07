@@ -496,6 +496,7 @@ public sealed class SystemStatusController(
         {
             var fleet = await ReadEnabledPluginHealthAsync(cancellationToken);
             enabledInstances = fleet.Health.Count;
+            faults = faults.Where(fault => SystemStatusDecisions.IsListedAsFault(fleet.Health, fault.InstanceId)).ToArray();
             var listed = faults.Select(fault => fault.InstanceId).Concat(waiting.Select(item => item.InstanceId)).ToHashSet();
             unhealthy = SystemStatusDecisions.UnhealthyPlugins(fleet.Health, listed);
         }

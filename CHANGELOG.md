@@ -6,6 +6,12 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+### Changed
+
+- A pooled plugin instance whose pool is not running now reads `Faulted` with the cause `Pool` and the text "The pool
+  '…' that runs this plugin is not running." in the system status and on the plugin page, instead of a fault with
+  the pool process's message, and the status page links it to the plugin's diagnostics.
+
 ## [1.3.0] - 2026-12-06
 
 Upgrading from 1.2.0:

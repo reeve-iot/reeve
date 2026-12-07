@@ -125,6 +125,58 @@ public sealed class SystemStatusDecisionsTests
         });
     }
 
+    [Fact]
+    public void An_issue_whose_cause_is_the_pool_carries_the_string_Pool()
+    {
+        var instance = Guid.NewGuid();
+        var health = new Dictionary<Guid, ComposedPluginHealth>
+        {
+            [instance] = new(PluginHealthStatus.Faulted, "The pool 'default' that runs this plugin is not running.", null, PluginHealthCause.Pool),
+        };
+
+        SystemStatusDecisions.UnhealthyPlugins(health, new HashSet<Guid>()).Should().ContainSingle()
+            .Which.Cause.Should().Be("Pool");
+    }
+
+    [Fact]
+    public void A_fault_of_an_instance_whose_cause_is_the_pool_is_listed_once_as_unhealthy_with_that_cause()
+    {
+        var pooled = Guid.NewGuid();
+        var health = new Dictionary<Guid, ComposedPluginHealth>
+        {
+            [pooled] = new(PluginHealthStatus.Faulted, "The pool 'default' that runs this plugin is not running.", null, PluginHealthCause.Pool),
+        };
+        var faults = new[] { pooled };
+
+        var remaining = faults.Where(fault => SystemStatusDecisions.IsListedAsFault(health, fault)).ToArray();
+        var unhealthy = SystemStatusDecisions.UnhealthyPlugins(health, remaining.ToHashSet());
+
+        remaining.Should().BeEmpty();
+        unhealthy.Should().Equal(new SystemPluginHealthIssue(null, pooled, "Faulted", "The pool 'default' that runs this plugin is not running.", "Pool"));
+    }
+
+    [Fact]
+    public void A_fault_of_an_instance_with_another_cause_stays_a_fault_and_hides_the_unhealthy_entry()
+    {
+        var failed = Guid.NewGuid();
+        var health = new Dictionary<Guid, ComposedPluginHealth>
+        {
+            [failed] = new(PluginHealthStatus.Faulted, "load failed", "backend-1"),
+        };
+        var faults = new[] { failed };
+
+        var remaining = faults.Where(fault => SystemStatusDecisions.IsListedAsFault(health, fault)).ToArray();
+
+        remaining.Should().Equal(failed);
+        SystemStatusDecisions.UnhealthyPlugins(health, remaining.ToHashSet()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_fault_of_an_instance_the_health_read_does_not_cover_stays_a_fault()
+    {
+        SystemStatusDecisions.IsListedAsFault(new Dictionary<Guid, ComposedPluginHealth>(), Guid.NewGuid()).Should().BeTrue();
+    }
+
     private static SystemStatusBox SafeModeCluster() =>
         new("cluster", SystemStatusDecisions.ClusterState(safeModeReplicas: 1, failingBoots: 0, attentionAlerts: 0, recentRefusals: 0), "1 replica in safe mode");
 

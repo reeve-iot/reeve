@@ -114,6 +114,9 @@ internal static class SystemStatusDecisions
             .Select(pair => new SystemPluginHealthIssue(pair.Value.ReplicaId, pair.Key, pair.Value.Status.ToString(), pair.Value.Message, pair.Value.Cause.ToString()))
             .ToArray();
 
+    public static bool IsListedAsFault(IReadOnlyDictionary<Guid, ComposedPluginHealth> health, Guid instanceId) =>
+        !(health.TryGetValue(instanceId, out var composed) && composed.Cause == PluginHealthCause.Pool);
+
     public static string AttentionPhrase(int count) => count == 1 ? "1 item needs attention" : $"{count} items need attention";
 
     public static string ReplicaCount(int count) => Count(count, "replica");
