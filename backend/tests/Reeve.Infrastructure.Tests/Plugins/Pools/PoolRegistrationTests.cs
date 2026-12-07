@@ -147,7 +147,10 @@ public sealed class PoolRegistrationTests
         directoriesInUse.Snapshot().Should().Contain(Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(Path.GetFullPath(WiredAssemblyPath))!));
         var describing = new DescribingPool(new PluginTypeDescriptor(WiredTypeId, declared.Factory! with { DisplayName = "Another plugin" }, declared.Parts));
         var source = new PooledTypeSource(WiredTypeId, "1.0.0", WiredAssemblyPath, "a1b2c3", declared);
-        await Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(describing.Publish(), source, CancellationToken.None)).WaitAsync(TimeSpan.FromSeconds(60));
+        var replica = describing.Publish();
+        using var publication = provider.GetRequiredService<PoolReplicaDirectory>().Publish(replica, _ => { }, CancellationToken.None);
+        var refused = await Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(replica, source, CancellationToken.None)).WaitAsync(TimeSpan.FromSeconds(60));
+        refused.Code.Should().Be(PluginCallCodes.DeclarationMismatch);
         await registrar.Withdrawn(WiredTypeId).WaitAsync(TimeSpan.FromSeconds(60));
 
         var outcome = records.Read(WiredTypeId).Blocks!;

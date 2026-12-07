@@ -514,13 +514,35 @@ public sealed class PooledTriggerPluginTests
         rig.Scopes.Time.Advance(PooledPlugin.PoolComesUp);
 
         var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => starting);
-        failure.Code.Should().Be(PluginCallCodes.PoolNotRunning);
+        failure.Code.Should().Be(PoolCallCodes.SessionEnded);
         await rig.Scopes.ReplicaWaits.WaitedAsync(1);
         requests.TryTake().Should().BeFalse("the pool is not published yet");
         await rig.Scopes.AddPool(SecondPool).PublishAsync();
 
         (await requests.WaitAsync(Guard, CancellationToken.None)).Should().BeTrue();
         rig.Scopes.ReplicaWaits.ReturnedFor(SecondPool).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_start_of_a_type_in_the_default_pool_whose_verification_met_no_pool_fails_with_it_and_is_not_armed_again()
+    {
+        await using var rig = await PooledTriggerRig.StartAsync();
+        var second = rig.Scopes.AddPool(SecondPool);
+        rig.Scopes.Assignments.Assign(SecondType, SecondPool);
+        rig.Scopes.Verification.FailWith(PooledCallFailures.PoolNotRunningForVerification(ScopeRig.TypeId, PoolIds.Default, "the pool process ended"));
+        using var requests = rig.Scopes.Reloader.SubscribeSyncRequests();
+
+        var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => StartAsync(rig.NewPlugin(Guid.NewGuid()), rig));
+        failure.Code.Should().Be(PluginCallCodes.PoolNotRunning);
+        failure.VerificationProblem.Should().NotBeNull();
+        await FailStartAsync(rig, SecondType);
+        await rig.Scopes.ReplicaWaits.WaitedAsync(1);
+        await second.PublishAsync();
+
+        (await requests.WaitAsync(Guard, CancellationToken.None)).Should().BeTrue();
+        requests.TryTake().Should().BeFalse("only the second pool was awaited");
+        rig.Scopes.ReplicaWaits.ReturnedFor(SecondPool).Should().ContainSingle();
+        rig.Scopes.ReplicaWaits.ReturnedFor(PoolIds.Default).Should().BeEmpty();
     }
 
     [Fact]

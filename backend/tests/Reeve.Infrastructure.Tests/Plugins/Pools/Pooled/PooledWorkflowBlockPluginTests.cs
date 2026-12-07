@@ -815,6 +815,28 @@ public sealed class PooledWorkflowBlockPluginTests
     }
 
     [Fact]
+    public async Task A_later_execution_of_the_run_opens_again_and_runs_once_the_pool_is_published_after_the_bound()
+    {
+        await using var rig = await PooledBlockRig.StartAsync();
+        var second = rig.Scopes.AddPool("second");
+        rig.Scopes.Assignments.Assign(ScopeRig.TypeId, "second");
+        var factory = rig.Factory();
+        await using var run = rig.NewRun();
+        var first = ExecuteAsync(rig, factory, run);
+        await rig.Scopes.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp);
+        rig.Scopes.Time.Advance(PooledPlugin.PoolComesUp);
+        (await FailureAsync(() => first)).Should().BeOfType<PooledBlockPoolLostException>();
+        rig.Scopes.Opened.Should().BeEmpty();
+
+        await second.PublishAsync();
+        await ExecuteAsync(rig, factory, run);
+
+        rig.Scopes.OpenedIn.Should().ContainSingle().Which.PoolId.Should().Be("second");
+        second.Calls.CountOf(BlockTargets.Execute).Should().Be(1);
+        rig.Scopes.Calls.CountOf(BlockTargets.Execute).Should().Be(0);
+    }
+
+    [Fact]
     public async Task A_block_waiting_for_the_second_pool_ends_with_the_nodes_token()
     {
         await using var rig = await PooledBlockRig.StartAsync();

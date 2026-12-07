@@ -266,11 +266,8 @@ update refused at the gate answers 422 with the code. What to do for each:
   the type. The text is the pool's, names a file, never a directory, and ends with the pool that refused; for
   `preflight_host_type_missing` it names the host types the plugin lacks and needs a release built for this host.
   Reinstall or update the plugin.
-- `pool_not_running`: the pool was not up (default) or not connected (a pool that connects from outside) for the
-  start, the verification or the open of a scope. It is not a refusal of the
-  plugin: nothing is kept, a workflow block of a type in the default pool waits for the pool inside the node's
-  timeout, a block of a type in a pool that is not connected fails after 20 s with the retryable `plugin-pool-lost`
-  and a text that names the pool, and the
+- `pool_not_running`: the default pool was not up for the start or the verification. It is not a refusal of the
+  plugin: nothing is kept, a workflow block waits for the pool inside the node's timeout, and the
   recovery retries the start at every sweep without backing off, so the instance starts at the first sweep after the
   pool is back. The start is logged at Error once per stretch of such failures of an instance and at Debug while it
   repeats, and the sweep's "re-attempting start" line is Debug as well after the first. A start whose own create or

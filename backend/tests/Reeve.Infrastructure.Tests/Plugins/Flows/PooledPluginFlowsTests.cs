@@ -441,6 +441,19 @@ public sealed class PooledPluginFlowsTests
     }
 
     [Fact]
+    public async Task A_submit_whose_verification_met_no_pool_fails_with_the_verification_failure_for_the_default_pool()
+    {
+        await using var rig = await FlowRig.StartAsync();
+        rig.Scope.Verification.FailWith(PooledCallFailures.PoolNotRunningForVerification(TypeId, PoolIds.Default, "the pool process ended"));
+
+        var submit = rig.ConfigSubmitAsync(ConfigContext());
+
+        var failure = await submit.Awaiting(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<PooledPluginCallException>();
+        failure.Which.Code.Should().Be(PluginCallCodes.PoolNotRunning);
+        failure.Which.VerificationProblem.Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task A_start_with_no_step_answers_no_start_step()
     {
         await using var rig = await FlowRig.StartAsync();

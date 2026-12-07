@@ -16,6 +16,9 @@ internal static class PooledCallFailures
     public static bool MetNoPool(Exception exception) =>
         exception is PooledPluginCallException { Code: PluginCallCodes.PoolNotRunning };
 
+    public static bool MetNoPoolAtOpen(Exception exception) =>
+        MetNoPool(exception) && exception is PooledPluginCallException { VerificationProblem: null };
+
     public static Exception Map(PoolCallException exception, string poolId) => exception.Code switch
     {
         PluginCallCodes.PluginNotSupported => new NotSupportedException(exception.Message),
