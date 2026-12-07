@@ -35,11 +35,12 @@ public sealed class PluginPoolCreateRaceTests(ClusterCaptureWorld world) : IClas
     public async Task Two_creates_of_one_pool_id_that_both_passed_the_existence_check_answer_one_token_and_one_pool_exists()
     {
         var poolId = $"race-{Guid.NewGuid():N}"[..20];
+        var actor = Guid.NewGuid();
         using var bothChecked = new Barrier(2);
         try
         {
-            var first = CreateAsync(poolId, bothChecked);
-            var second = CreateAsync(poolId, bothChecked);
+            var first = CreateAsync(actor, poolId, bothChecked);
+            var second = CreateAsync(actor, poolId, bothChecked);
 
             var outcomes = await Task.WhenAll(first, second).WaitAsync(HangGuard);
 
@@ -50,7 +51,7 @@ public sealed class PluginPoolCreateRaceTests(ClusterCaptureWorld world) : IClas
             await using var scope = world.Scope();
             var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
             (await db.PluginPools.AsNoTracking().CountAsync(pool => pool.Id == poolId)).Should().Be(1);
-            (await db.AuditEntries.AsNoTracking().CountAsync(entry => entry.EventType == PluginPoolService.CreatedAuditEvent && entry.MetadataJson!.Contains(poolId)))
+            (await db.AuditEntries.AsNoTracking().CountAsync(entry => entry.EventType == PluginPoolService.CreatedAuditEvent && entry.UserId == actor))
                 .Should().Be(1, "only the create that was answered left an audit entry");
         }
         finally
@@ -58,11 +59,11 @@ public sealed class PluginPoolCreateRaceTests(ClusterCaptureWorld world) : IClas
             await using var scope = world.Scope();
             var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
             await db.PluginPools.Where(pool => pool.Id == poolId).ExecuteDeleteAsync();
-            await db.AuditEntries.Where(entry => entry.MetadataJson!.Contains(poolId)).ExecuteDeleteAsync();
+            await db.AuditEntries.Where(entry => entry.EventType == PluginPoolService.CreatedAuditEvent && entry.UserId == actor).ExecuteDeleteAsync();
         }
     }
 
-    private Task<PluginPoolRefusedException?> CreateAsync(string poolId, Barrier bothChecked) =>
+    private Task<PluginPoolRefusedException?> CreateAsync(Guid actor, string poolId, Barrier bothChecked) =>
         Task.Run(async () =>
         {
             await using var scope = world.Scope();
@@ -74,7 +75,7 @@ public sealed class PluginPoolCreateRaceTests(ClusterCaptureWorld world) : IClas
                 Substitute.For<IExternalPoolSessions>(), Substitute.For<IOwnershipCoordinationMode>());
             try
             {
-                await service.CreateAsync(Guid.NewGuid(), poolId, "Race");
+                await service.CreateAsync(actor, poolId, "Race");
                 return null;
             }
             catch (PluginPoolRefusedException refused)
