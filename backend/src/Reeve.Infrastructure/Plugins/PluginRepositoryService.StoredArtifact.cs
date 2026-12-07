@@ -50,9 +50,7 @@ public sealed partial class PluginRepositoryService : IPluginStoredArtifactPopul
 
         if (installLock is null)
         {
-            logger.LogInformation(
-                "Plugin artifact store: the install lock for repository {RepositoryId} version {Version} is held, so the cluster's copy waits for the next reconcile cycle.",
-                repositoryId, version);
+            LogArtifactStoreInstallLockHeld(logger, repositoryId, version);
             return false;
         }
 
@@ -67,9 +65,7 @@ public sealed partial class PluginRepositoryService : IPluginStoredArtifactPopul
         }
 
         await artifactStore.PutAsync(digest, content, cancellationToken);
-        logger.LogInformation(
-            "Plugin artifact store: stored the cluster's copy of plugin '{PluginTypeId}' version {Version} ({Digest}), which its installation record named and no backend held.",
-            installation.PluginTypeId, version, digest);
+        LogArtifactStoreStoredClusterCopy(logger, installation.PluginTypeId, version, digest);
         return true;
     }
 
@@ -158,4 +154,10 @@ public sealed partial class PluginRepositoryService : IPluginStoredArtifactPopul
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin artifact store: the install lock for repository {RepositoryId} version {Version} is held, so the cluster's copy waits for the next reconcile cycle.")]
+    private static partial void LogArtifactStoreInstallLockHeld(ILogger logger, Guid repositoryId, string version);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin artifact store: stored the cluster's copy of plugin '{PluginTypeId}' version {Version} ({Digest}), which its installation record named and no backend held.")]
+    private static partial void LogArtifactStoreStoredClusterCopy(ILogger logger, string pluginTypeId, string version, string digest);
 }

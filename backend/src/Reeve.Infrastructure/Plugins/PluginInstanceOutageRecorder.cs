@@ -14,7 +14,7 @@ public interface IPluginInstanceOutageDrain
     Task WhenAppliedAsync(CancellationToken cancellationToken);
 }
 
-public sealed class PluginInstanceOutageRecorder : BackgroundService, IPluginInstanceOutageDrain
+public sealed partial class PluginInstanceOutageRecorder : BackgroundService, IPluginInstanceOutageDrain
 {
     private readonly Channel<Change> _changes =
         Channel.CreateUnbounded<Change>(new UnboundedChannelOptions { SingleReader = true });
@@ -111,8 +111,9 @@ public sealed class PluginInstanceOutageRecorder : BackgroundService, IPluginIns
             return;
         }
 
-        _logger.LogInformation(
-            "Plugin instance {InstanceId} started without a confirmed adapter session ({Reading}); its Offline sources stay until the driver reports.",
-            change.InstanceId, reading);
+        LogStartedWithoutConfirmedSession(_logger, change.InstanceId, reading);
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} started without a confirmed adapter session ({Reading}); its Offline sources stay until the driver reports.")]
+    private static partial void LogStartedWithoutConfirmedSession(ILogger logger, Guid instanceId, AdapterSessionReading reading);
 }

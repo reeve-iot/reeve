@@ -19,7 +19,7 @@ using IAuditWriter = Reeve.Application.Auditing.IAuditWriter;
 
 namespace Reeve.Infrastructure.Plugins.Repairs;
 
-public sealed class RepairFlowOrchestrator(
+public sealed partial class RepairFlowOrchestrator(
     IPluginFlows flows,
     IServiceScopeFactory scopeFactory,
     ISystemClock clock,
@@ -88,9 +88,14 @@ public sealed class RepairFlowOrchestrator(
         };
         await store.CreateAsync(session, cancellationToken);
 
-        logger.LogInformation(
-            "Repair flow {FlowId} started for issue {IssueId} (plugin {PluginTypeId}, instance {PluginInstanceId}) by user {UserId} on replica {ReplicaId}.",
-            flowId, issueId, pluginInstance.PluginTypeId, issuePluginInstanceId, userId, replicaRelay.Local.ReplicaId);
+        LogRepairFlowStarted(
+            logger,
+            flowId,
+            issueId,
+            pluginInstance.PluginTypeId,
+            issuePluginInstanceId,
+            userId,
+            replicaRelay.Local.ReplicaId);
 
         return new RepairFlowStartResult(flowId, startStep);
     }
@@ -277,8 +282,12 @@ public sealed class RepairFlowOrchestrator(
         var change = await store.ChangeOwnerAsync(flowId, from, local, cancellationToken);
         if (change == FlowOwnerChange.Changed)
         {
-            logger.LogInformation("Repair flow {FlowId} adopted by {ReplicaId} from {PreviousOwner}.",
-                LogValue.Safe(flowId), local.ReplicaId, from?.ReplicaId ?? "no recorded owner");
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                var loggedFlowId = LogValue.Safe(flowId);
+                var previousOwner = from?.ReplicaId ?? "no recorded owner";
+                LogRepairFlowAdopted(logger, loggedFlowId, local.ReplicaId, previousOwner);
+            }
         }
 
         return change != FlowOwnerChange.OwnedByAnother;
@@ -310,6 +319,12 @@ public sealed class RepairFlowOrchestrator(
             .Replace('/', '_')
             .TrimEnd('=');
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Repair flow {FlowId} started for issue {IssueId} (plugin {PluginTypeId}, instance {PluginInstanceId}) by user {UserId} on replica {ReplicaId}.")]
+    private static partial void LogRepairFlowStarted(ILogger logger, string flowId, Guid issueId, string pluginTypeId, Guid pluginInstanceId, Guid userId, string replicaId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Repair flow {FlowId} adopted by {ReplicaId} from {PreviousOwner}.")]
+    private static partial void LogRepairFlowAdopted(ILogger logger, string flowId, string replicaId, string previousOwner);
 }
 
 public interface IRepairFlowHostServicesFactory

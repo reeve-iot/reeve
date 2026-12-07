@@ -163,10 +163,14 @@ public sealed partial class PluginInstanceManager(
             var noPoolReported = recoveryBackoff.IsNoPoolReported(instanceId);
             if (!TryRequestStart(instanceId, out var completion))
                 continue;
-            logger.Log(
-                noPoolReported ? LogLevel.Debug : LogLevel.Warning,
-                "Enabled plugin instance {InstanceId} is not running on this replica (reason: {Reason}); re-attempting start.",
-                instanceId, previousReason ?? "never registered");
+            var reattemptLevel = noPoolReported ? LogLevel.Debug : LogLevel.Warning;
+            if (logger.IsEnabled(reattemptLevel))
+            {
+                logger.Log(
+                    reattemptLevel,
+                    "Enabled plugin instance {InstanceId} is not running on this replica (reason: {Reason}); re-attempting start.",
+                    instanceId, previousReason ?? "never registered");
+            }
             requested++;
             _ = ObserveRecoveryAsync(instanceId, completion);
         }
@@ -182,7 +186,7 @@ public sealed partial class PluginInstanceManager(
             switch (answer.Result)
             {
                 case CallResult.Ok:
-                    logger.LogInformation("Recovered previously-stranded plugin instance {InstanceId}.", instanceId);
+                    LogRecoveredPreviouslyStrandedPluginInstance(logger, instanceId);
                     break;
                 case CallResult.Failed:
                     LogRecoveryFailedAgain(instanceId, answer.Failure?.SourceException);
@@ -191,7 +195,7 @@ public sealed partial class PluginInstanceManager(
                 case CallResult.Refused { Kind: RefusalKind.Stopping }:
                 case CallResult.NotStarted:
                 case CallResult.NotApplicable:
-                    logger.LogDebug("Recovery start for plugin instance {InstanceId} ended without starting.", instanceId);
+                    LogRecoveryStartEndedWithoutStart(logger, instanceId);
                     break;
             }
         }
@@ -205,7 +209,7 @@ public sealed partial class PluginInstanceManager(
     {
         if (failure is not null && Pools.Pooled.PooledCallFailures.MetNoPool(failure))
         {
-            logger.LogDebug(failure, "Recovery start for plugin instance {InstanceId} met no pool; the next sweep retries it.", instanceId);
+            LogRecoveryStartMetNoPool(logger, failure, instanceId);
             return;
         }
 
@@ -364,11 +368,16 @@ public sealed partial class PluginInstanceManager(
 
                 if (PluginRepositoryService.IsReservedPluginTypeId(pluginTypeId))
                 {
-                    logger.Log(recoveryBackoff.IsNewRefusal(instanceId, "reserved_plugin_type_id") ? LogLevel.Error : LogLevel.Debug,
-                        "Plugin instance {InstanceId} NOT started: its plugin type '{PluginTypeId}' is reserved "
-                        + "(an api/plugins route segment or the platform's own plugin type id). Uninstall it and "
-                        + "re-install the plugin under a different plugin type id.",
-                        instanceId, pluginTypeId);
+                    var reservedLevel = recoveryBackoff.IsNewRefusal(instanceId, "reserved_plugin_type_id") ? LogLevel.Error : LogLevel.Debug;
+                    if (logger.IsEnabled(reservedLevel))
+                    {
+                        logger.Log(reservedLevel,
+                            "Plugin instance {InstanceId} NOT started: its plugin type '{PluginTypeId}' is reserved "
+                            + "(an api/plugins route segment or the platform's own plugin type id). Uninstall it and "
+                            + "re-install the plugin under a different plugin type id.",
+                            instanceId, pluginTypeId);
+                    }
+
                     faultedPlugins[instanceId] = (pluginTypeId, "reserved_plugin_type_id");
                     return Faulted(instanceId, pluginTypeId, recordVersion: null, occurrenceVersion: null, "reserved_plugin_type_id");
                 }
@@ -602,10 +611,15 @@ public sealed partial class PluginInstanceManager(
                 && PluginConfigRequiredFields.Missing(factory.ConfigurationSchema, config) is { Count: > 0 } missingFields)
             {
                 var missingReason = new PluginRequiredFieldsMissingException(missingFields).Message;
-                logger.Log(
-                    missingReason == priorFaultMessage ? LogLevel.Debug : LogLevel.Warning,
-                    "Plugin instance {InstanceId} ({PluginTypeId}) was not started at {Version}: {Reason}",
-                    instanceId, pluginTypeId, loadedVersion, missingReason);
+                var missingLevel = missingReason == priorFaultMessage ? LogLevel.Debug : LogLevel.Warning;
+                if (logger.IsEnabled(missingLevel))
+                {
+                    logger.Log(
+                        missingLevel,
+                        "Plugin instance {InstanceId} ({PluginTypeId}) was not started at {Version}: {Reason}",
+                        instanceId, pluginTypeId, loadedVersion, missingReason);
+                }
+
                 faultedPlugins[instanceId] = (pluginTypeId, missingReason);
                 return Faulted(instanceId, pluginTypeId, recordVersion: loadedVersion, occurrenceVersion: loadedVersion, missingReason);
             }
@@ -687,11 +701,11 @@ public sealed partial class PluginInstanceManager(
             runtimeRecords.SetFinal(instanceId, pluginTypeId, loadedVersion, InstanceStatus.Running);
             if (factory is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory)
             {
-                logger.LogInformation("Plugin instance {InstanceId} ({PluginTypeId}) started in the default pool.", instanceId, pluginTypeId);
+                LogPluginInstanceStartedDefaultPool(logger, instanceId, pluginTypeId);
             }
             else
             {
-                logger.LogInformation("Plugin instance {InstanceId} ({PluginTypeId}) started in place.", instanceId, pluginTypeId);
+                LogPluginInstanceStartedInPlace(logger, instanceId, pluginTypeId);
             }
             _ = RequestSessionResyncAsync(instanceId);
 
@@ -701,7 +715,7 @@ public sealed partial class PluginInstanceManager(
                 {
                     var sha = await assemblyHashes.OfAsync(assemblyPath, StoppingToken);
                     loadedAssemblyShas[assemblyPath] = sha;
-                    logger.LogDebug("Hashed {AssemblyPath}: {Sha}", assemblyPath, sha);
+                    LogAssemblyHashed(logger, assemblyPath, sha);
                 }
                 catch (Exception shaEx)
                 {
@@ -733,7 +747,7 @@ public sealed partial class PluginInstanceManager(
             if (IsCallerCancellation(ex, cancellationToken)
                 || (abandonedStart is not null && (cancellationToken.IsCancellationRequested || IsStopping)))
             {
-                logger.LogInformation("Start of plugin instance {InstanceId} ({PluginTypeId}) was cancelled.", instanceId, pluginTypeId);
+                LogStartPluginInstanceCancelled(logger, instanceId, pluginTypeId);
                 if (priorFaultRecord is { } before)
                 {
                     faultedPlugins[instanceId] = priorFault;
@@ -752,10 +766,14 @@ public sealed partial class PluginInstanceManager(
             var startFailureLevel = Pools.Pooled.PooledCallFailures.MetNoPool(ex) && !recoveryBackoff.ReportNoPool(instanceId)
                 ? LogLevel.Debug
                 : LogLevel.Error;
-            if (compatibilityWarning is null)
-                logger.Log(startFailureLevel, ex, "Failed to start plugin instance {InstanceId} ({PluginTypeId}).", instanceId, pluginTypeId);
-            else
-                logger.Log(startFailureLevel, ex, "Failed to start plugin instance {InstanceId} ({PluginTypeId}): {Failure}", instanceId, pluginTypeId, failure);
+            if (logger.IsEnabled(startFailureLevel))
+            {
+                if (compatibilityWarning is null)
+                    logger.Log(startFailureLevel, ex, "Failed to start plugin instance {InstanceId} ({PluginTypeId}).", instanceId, pluginTypeId);
+                else
+                    logger.Log(startFailureLevel, ex, "Failed to start plugin instance {InstanceId} ({PluginTypeId}): {Failure}", instanceId, pluginTypeId, failure);
+            }
+
             if (!string.IsNullOrEmpty(pluginTypeId))
                 domainMetrics.RecordPluginError(pluginTypeId, ex.GetType().Name);
             faultedPlugins[instanceId] = (pluginTypeId, failure);
@@ -775,9 +793,7 @@ public sealed partial class PluginInstanceManager(
 
     private CallExit SkipInstanceless(Guid instanceId, string pluginTypeId)
     {
-        logger.LogInformation(
-            "Plugin instance {InstanceId}: type '{PluginTypeId}' is registration-only (e.g. a workflow-block or trigger provider) and has no runnable instance; skipping start.",
-            instanceId, pluginTypeId);
+        LogSkippedRegistrationOnlyType(logger, instanceId, pluginTypeId);
         runtimeRecords.Remove(instanceId);
         return new CallExit(new CallResult.NotApplicable(), null);
     }
@@ -796,9 +812,11 @@ public sealed partial class PluginInstanceManager(
             runtimeRecords.Remove(instanceId);
         }
 
-        logger.LogInformation(
-            "Plugin instance {InstanceId} ({PluginTypeId}) was not started: its row is {Row}.",
-            instanceId, pluginTypeId ?? "unknown", reason == NotStartedReason.RowGone ? "gone" : "disabled");
+        LogPluginInstanceNotStartedRow(
+            logger,
+            instanceId,
+            pluginTypeId ?? "unknown",
+            reason == NotStartedReason.RowGone ? "gone" : "disabled");
         return new CallExit(new CallResult.NotStarted(reason), null);
     }
 
@@ -839,10 +857,14 @@ public sealed partial class PluginInstanceManager(
         }
 
         var newRefusal = recoveryBackoff.IsNewRefusal(instanceId, $"compatibility.{decision}: {compatReason}");
-        logger.Log(
-            !newRefusal ? LogLevel.Debug : decision == CompatibilityDecision.Blocked ? LogLevel.Error : LogLevel.Warning,
-            "Plugin instance {InstanceId} ({PluginTypeId}) compatibility: {Reason}",
-            instanceId, pluginTypeId, compatReason);
+        var compatibilityLevel = !newRefusal ? LogLevel.Debug : decision == CompatibilityDecision.Blocked ? LogLevel.Error : LogLevel.Warning;
+        if (logger.IsEnabled(compatibilityLevel))
+        {
+            logger.Log(
+                compatibilityLevel,
+                "Plugin instance {InstanceId} ({PluginTypeId}) compatibility: {Reason}",
+                instanceId, pluginTypeId, compatReason);
+        }
 
         if (newRefusal)
         {
@@ -867,10 +889,14 @@ public sealed partial class PluginInstanceManager(
         var selection = pooledTypes.FactoryAt(pluginTypeId, assemblyPath);
         if (selection is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Refused typeRefusal)
         {
-            logger.Log(
-                recoveryBackoff.IsNewRefusal(instanceId, typeRefusal.Occurrence) ? LogLevel.Error : LogLevel.Debug,
-                "Plugin instance {InstanceId} ({PluginTypeId}) NOT started ({Code}): {Problem}",
-                instanceId, pluginTypeId, typeRefusal.Code, typeRefusal.Problem);
+            var refusalLevel = recoveryBackoff.IsNewRefusal(instanceId, typeRefusal.Occurrence) ? LogLevel.Error : LogLevel.Debug;
+            if (logger.IsEnabled(refusalLevel))
+            {
+                logger.Log(
+                    refusalLevel,
+                    "Plugin instance {InstanceId} ({PluginTypeId}) NOT started ({Code}): {Problem}",
+                    instanceId, pluginTypeId, typeRefusal.Code, typeRefusal.Problem);
+            }
         }
 
         return selection;
@@ -1245,7 +1271,7 @@ public sealed partial class PluginInstanceManager(
         {
             await CallPluginAsync(instanceId, nameof(IReevePlugin.StopAsync), deadline, entry.Plugin.StopAsync, cancellationToken)
                 .ConfigureAwait(false);
-            logger.LogInformation("Plugin instance {InstanceId} stopped.", instanceId);
+            LogPluginInstanceStopped(logger, instanceId);
         }
         catch (Exception ex) when (IsCallerCancellation(ex, cancellationToken))
         {
@@ -1359,7 +1385,7 @@ public sealed partial class PluginInstanceManager(
         }
         catch (Exception ex)
         {
-            logger.LogDebug(ex, "Asking the sessions of plugin instance {InstanceId} to resend their state failed.", instanceId);
+            LogSessionResyncFailed(logger, ex, instanceId);
         }
     }
 
@@ -1402,7 +1428,7 @@ public sealed partial class PluginInstanceManager(
         {
             if (IsCallerCancellation(ex, op.StopToken) || IsCallerCancellation(ex, op.StartToken))
             {
-                logger.LogInformation("Reload of plugin instance {InstanceId} was cancelled.", instanceId);
+                LogReloadPluginInstanceCancelled(logger, instanceId);
                 return CallExit.Abandon();
             }
 
@@ -1421,7 +1447,7 @@ public sealed partial class PluginInstanceManager(
         await using var guarded = await (reloadGuard ?? IPluginReloadGuard.None)
             .BeginAsync(instanceId, op.StopToken).ConfigureAwait(false);
 
-        logger.LogInformation("Starting reload of plugin instance {InstanceId}.", instanceId);
+        LogStartingReloadPluginInstance(logger, instanceId);
 
         var oldVersion = RunningVersionOf(instanceId);
         var target = ResolveAssemblyPathAndPin(pluginTypeId);
@@ -1484,7 +1510,7 @@ public sealed partial class PluginInstanceManager(
                 cancellationToken).ConfigureAwait(false);
         }
 
-        logger.LogInformation("Plugin instance {InstanceId} reloaded successfully.", instanceId);
+        LogPluginInstanceReloadedSuccessfully(logger, instanceId);
         return new CallExit(ok, null);
     }
 
@@ -1531,9 +1557,7 @@ public sealed partial class PluginInstanceManager(
                 }
                 catch (Exception ex) when (!IsCallerCancellation(ex, cancellationToken))
                 {
-                    logger.LogInformation(
-                        ex, "Reload of plugin instance {InstanceId} ({PluginTypeId}) could not verify its target before the stop; the start verifies it again.",
-                        instanceId, pluginTypeId);
+                    LogReloadTargetUnverified(logger, ex, instanceId, pluginTypeId);
                 }
 
                 break;
@@ -1697,7 +1721,7 @@ public sealed partial class PluginInstanceManager(
         }
         catch (Exception ex)
         {
-            logger.LogDebug(ex, "Could not resolve compatibility for plugin type {PluginTypeId}; treating as unconstrained.", pluginTypeId);
+            LogCompatibilityUnresolved(logger, ex, pluginTypeId);
             return (new CompatibilityRange(null, null), null);
         }
     }
@@ -2164,9 +2188,57 @@ public sealed partial class PluginInstanceManager(
     private string? ReasonOf(Guid instanceId, ActivationRemedy remedy) =>
         remedies.TryGetValue(instanceId, out var slot) && slot.Remedy == remedy ? slot.Reason : null;
 
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Recovered previously-stranded plugin instance {InstanceId}.")]
+    private static partial void LogRecoveredPreviouslyStrandedPluginInstance(ILogger logger, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Recovery start for plugin instance {InstanceId} ended without starting.")]
+    private static partial void LogRecoveryStartEndedWithoutStart(ILogger logger, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Recovery start for plugin instance {InstanceId} met no pool; the next sweep retries it.")]
+    private static partial void LogRecoveryStartMetNoPool(ILogger logger, Exception exception, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} ({PluginTypeId}) started in the default pool.")]
+    private static partial void LogPluginInstanceStartedDefaultPool(ILogger logger, Guid instanceId, string pluginTypeId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} ({PluginTypeId}) started in place.")]
+    private static partial void LogPluginInstanceStartedInPlace(ILogger logger, Guid instanceId, string pluginTypeId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Hashed {AssemblyPath}: {Sha}")]
+    private static partial void LogAssemblyHashed(ILogger logger, string assemblyPath, string sha);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Start of plugin instance {InstanceId} ({PluginTypeId}) was cancelled.")]
+    private static partial void LogStartPluginInstanceCancelled(ILogger logger, Guid instanceId, string pluginTypeId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId}: type '{PluginTypeId}' is registration-only (e.g. a workflow-block or trigger provider) and has no runnable instance; skipping start.")]
+    private static partial void LogSkippedRegistrationOnlyType(ILogger logger, Guid instanceId, string pluginTypeId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} ({PluginTypeId}) was not started: its row is {Row}.")]
+    private static partial void LogPluginInstanceNotStartedRow(ILogger logger, Guid instanceId, string pluginTypeId, string row);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} stopped.")]
+    private static partial void LogPluginInstanceStopped(ILogger logger, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Asking the sessions of plugin instance {InstanceId} to resend their state failed.")]
+    private static partial void LogSessionResyncFailed(ILogger logger, Exception exception, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Reload of plugin instance {InstanceId} was cancelled.")]
+    private static partial void LogReloadPluginInstanceCancelled(ILogger logger, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Starting reload of plugin instance {InstanceId}.")]
+    private static partial void LogStartingReloadPluginInstance(ILogger logger, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} reloaded successfully.")]
+    private static partial void LogPluginInstanceReloadedSuccessfully(ILogger logger, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Reload of plugin instance {InstanceId} ({PluginTypeId}) could not verify its target before the stop; the start verifies it again.")]
+    private static partial void LogReloadTargetUnverified(ILogger logger, Exception exception, Guid instanceId, string pluginTypeId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Could not resolve compatibility for plugin type {PluginTypeId}; treating as unconstrained.")]
+    private static partial void LogCompatibilityUnresolved(ILogger logger, Exception exception, string pluginTypeId);
 }
 
-public sealed class PluginInstanceRecoveryHostedService(
+public sealed partial class PluginInstanceRecoveryHostedService(
     PluginInstanceManager pluginInstanceManager,
     Reeve.Application.Bootstrap.ISafeModeState safeModeState,
     IOptions<PluginsOptions> options,
@@ -2205,7 +2277,7 @@ public sealed class PluginInstanceRecoveryHostedService(
                     var recovered = await pluginInstanceManager.RecoverEnabledInstancesAsync(stoppingToken).ConfigureAwait(false);
                     if (recovered > 0)
                     {
-                        logger.LogInformation("Recovery sweep requested {Count} previously-stranded plugin start(s).", recovered);
+                        LogRecoverySweepRequestedPreviouslyStranded(logger, recovered);
                     }
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -2225,6 +2297,9 @@ public sealed class PluginInstanceRecoveryHostedService(
         {
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Recovery sweep requested {Count} previously-stranded plugin start(s).")]
+    private static partial void LogRecoverySweepRequestedPreviouslyStranded(ILogger logger, int count);
 }
 
 internal sealed record SecretWaitState(string Reference, string Reason, int Attempt, DateTimeOffset RetryAtUtc);

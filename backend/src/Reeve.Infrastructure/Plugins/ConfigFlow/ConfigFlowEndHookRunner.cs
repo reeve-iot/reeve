@@ -13,7 +13,7 @@ using StackExchange.Redis;
 
 namespace Reeve.Infrastructure.Plugins.ConfigFlow;
 
-public sealed class ConfigFlowEndHookRunner(
+public sealed partial class ConfigFlowEndHookRunner(
     IConnectionMultiplexer redis,
     IReplicaRequestRelay relay,
     IPluginFlows flows,
@@ -92,13 +92,11 @@ public sealed class ConfigFlowEndHookRunner(
 
             if (outcome is ReplicaRelayOutcome.Answered)
             {
-                logger.LogInformation("Flow {FlowId}: its owner {ReplicaId} is fenced and left its end to this replica; telling the plugin here.",
-                    target.FlowId, owner.ReplicaId);
+                LogFlowOwnerFencedLeftEnd(logger, target.FlowId, owner.ReplicaId);
             }
             else
             {
-                logger.LogInformation("Flow {FlowId}: its owner {ReplicaId} did not answer its end ({Outcome}); telling the plugin here, unless the owner already did.",
-                    target.FlowId, owner.ReplicaId, outcome.GetType().Name);
+                LogFlowOwnerDidNotAnswer(logger, target.FlowId, owner.ReplicaId, outcome.GetType().Name);
             }
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)
@@ -198,4 +196,10 @@ public sealed class ConfigFlowEndHookRunner(
             return null;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Flow {FlowId}: its owner {ReplicaId} is fenced and left its end to this replica; telling the plugin here.")]
+    private static partial void LogFlowOwnerFencedLeftEnd(ILogger logger, string flowId, string replicaId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Flow {FlowId}: its owner {ReplicaId} did not answer its end ({Outcome}); telling the plugin here, unless the owner already did.")]
+    private static partial void LogFlowOwnerDidNotAnswer(ILogger logger, string flowId, string replicaId, string outcome);
 }

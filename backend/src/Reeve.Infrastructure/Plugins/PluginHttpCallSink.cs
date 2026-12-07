@@ -4,7 +4,7 @@ using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Plugins;
 
-public sealed class PluginHttpCallSink : IHttpCallSink
+public sealed partial class PluginHttpCallSink : IHttpCallSink
 {
     public const string PluginHostNotAllowlistedReason = "PluginHostNotAllowlisted";
 
@@ -36,8 +36,7 @@ public sealed class PluginHttpCallSink : IHttpCallSink
     {
         if (call.Error is null && call.StatusCode is int status)
         {
-            _logger.LogInformation("Plugin HTTP {Method} {Host}{Path} -> {Status} in {DurationMs}ms",
-                call.Method, call.Host, call.Path, status, call.DurationMs);
+            LogPluginHttpCall(_logger, call.Method, call.Host, call.Path, status, call.DurationMs);
             _openAlerts.CallAllowed(_alertSubject, _instanceId, call.Host, call.Port);
             return;
         }
@@ -61,4 +60,7 @@ public sealed class PluginHttpCallSink : IHttpCallSink
             Reason: reason, Subsystem: Subsystem,
             PluginTypeId: _pluginTypeId, PluginInstanceId: _instanceId,
             WorkflowExecutionId: null, ActorUserId: null));
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin HTTP {Method} {Host}{Path} -> {Status} in {DurationMs}ms")]
+    private static partial void LogPluginHttpCall(ILogger logger, string method, string host, string path, int status, long durationMs);
 }

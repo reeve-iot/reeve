@@ -5,7 +5,7 @@ using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Plugins;
 
-internal sealed class BoundedHealthReads(
+internal sealed partial class BoundedHealthReads(
     Func<Guid, PluginHealthReport> read, Func<Guid, long> incarnationOf, TimeProvider time, ILogger logger)
 {
     internal static readonly TimeSpan Budget = TimeSpan.FromSeconds(2);
@@ -84,7 +84,11 @@ internal sealed class BoundedHealthReads(
         if (task.IsFaulted)
         {
             var thrown = task.Exception.InnerException ?? task.Exception;
-            logger.LogDebug("The health getter of plugin instance {InstanceId} threw {ExceptionType}.", instanceId, thrown.GetType().Name);
+            if (logger.IsEnabled(LogLevel.Debug))
+            {
+                var exceptionType = thrown.GetType().Name;
+                LogHealthGetterThrew(logger, instanceId, exceptionType);
+            }
             return new PluginHealthReport(PluginHealthStatus.Unhealthy, $"The plugin's health getter threw {thrown.GetType().Name}.", time.GetUtcNow());
         }
 
@@ -93,4 +97,7 @@ internal sealed class BoundedHealthReads(
         return new PluginHealthReport(PluginHealthStatus.Unhealthy,
             $"The plugin's health getter did not answer within {Budget.TotalSeconds:0} s.", time.GetUtcNow());
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The health getter of plugin instance {InstanceId} threw {ExceptionType}.")]
+    private static partial void LogHealthGetterThrew(ILogger logger, Guid instanceId, string exceptionType);
 }
