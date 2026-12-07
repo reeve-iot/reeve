@@ -1,5 +1,3 @@
-using System.Collections.Concurrent;
-using System.Globalization;
 using System.Net.WebSockets;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Hosting;
@@ -118,10 +116,7 @@ public sealed class PoolGatewayWebSocketTests
 
         await FailureOfAsync(host, poolId, bearer: null);
 
-        var expected = $"No pool gateway credential was presented for '{poolId}'.";
-        var lines = logs.Events.Where(entry => entry.Rendered == expected).ToList();
-        lines.Should().ContainSingle();
-        lines[0].Level.Should().Be(LogEventLevel.Warning);
+        logs.Count(LogEventLevel.Warning, "No pool gateway credential was presented for '{PoolId}'.", poolId).Should().Be(1);
     }
 
     [Fact]
@@ -197,8 +192,8 @@ public sealed class PoolGatewayWebSocketTests
         }
 
         var capturedAnything = events.Count > 0;
-        var capturedUnknown = events.Any(entry => entry.Level == LogEventLevel.Warning && entry.Rendered == $"A pool gateway credential for '{garage}' is not valid.");
-        var capturedAnotherPool = events.Any(entry => entry.Level == LogEventLevel.Warning && entry.Rendered.StartsWith($"The pool gateway credential presented for '{garage}' belongs to another pool", StringComparison.Ordinal));
+        var capturedUnknown = logs.Count(LogEventLevel.Warning, "A pool gateway credential for '{PoolId}' is not valid.", garage) == 1;
+        var capturedAnotherPool = logs.Count(LogEventLevel.Warning, "The pool gateway credential presented for '{PoolId}' belongs to another pool, '{OwnerPoolId}'.", garage, orchard) == 1;
         capturedAnything.Should().BeTrue("the sink received the host's events");
         capturedUnknown.Should().BeTrue("the refusal of an unknown credential was logged and captured");
         capturedAnotherPool.Should().BeTrue("the refusal of another pool's credential was logged and captured");
@@ -277,21 +272,5 @@ public sealed class PoolGatewayWebSocketTests
         }
 
         return "the dial was accepted";
-    }
-
-    private sealed record CapturedEvent(LogEventLevel Level, string Rendered, string Text);
-
-    private sealed class CapturedLogEvents : ILogEventSink
-    {
-        private readonly ConcurrentQueue<CapturedEvent> events = new();
-
-        internal IReadOnlyList<CapturedEvent> Events => [.. events];
-
-        public void Emit(LogEvent logEvent)
-        {
-            var rendered = logEvent.RenderMessage(CultureInfo.InvariantCulture);
-            var text = string.Join('\n', [rendered, .. logEvent.Properties.Select(property => property.Value.ToString()), logEvent.Exception?.ToString() ?? string.Empty]);
-            events.Enqueue(new CapturedEvent(logEvent.Level, rendered, text));
-        }
     }
 }

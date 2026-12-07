@@ -465,6 +465,28 @@ public sealed class ExternalPoolSessionsTests
     }
 
     [Fact]
+    public async Task A_close_during_an_admitted_handshake_logs_the_close_once()
+    {
+        await using var rig = new Rig();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var dial = rig.Open("garage", handshakeAccepted: async () =>
+        {
+            entered.TrySetResult();
+            await release.Task;
+        });
+
+        var ack = dial.HelloAsync();
+        await entered.Task.WaitAsync(HangGuard);
+        await rig.Sessions.CloseAsync("garage", "its token was rotated");
+        release.SetResult();
+        await dial.Accept.WaitAsync(HangGuard);
+        await ack.WaitAsync(HangGuard);
+
+        rig.Logs.Entries.Count(entry => entry.Level == LogLevel.Information && entry.Message.StartsWith("Pool garage replica ", StringComparison.Ordinal) && entry.Message.EndsWith(" is closed: its token was rotated.", StringComparison.Ordinal)).Should().Be(1);
+    }
+
+    [Fact]
     public async Task A_hello_for_a_pool_that_was_closed_after_its_dial_began_is_refused_pool_unexpected()
     {
         await using var rig = new Rig();

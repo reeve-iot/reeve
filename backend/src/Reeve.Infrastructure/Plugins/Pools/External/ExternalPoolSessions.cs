@@ -128,18 +128,19 @@ internal sealed partial class ExternalPoolSessions(
         }
 
         var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        bool closedBeforeLive;
+        string? closedBeforeLive;
         lock (gate)
         {
-            closedBeforeLive = slot.CloseReason is not null;
-            if (!closedBeforeLive)
+            closedBeforeLive = slot.CloseReason;
+            if (closedBeforeLive is null)
             {
                 slot.Phase = Phase.Live;
             }
         }
 
-        if (closedBeforeLive)
+        if (closedBeforeLive is not null)
         {
+            LogClosed(logger, slot.PoolId, slot.ReplicaId, closedBeforeLive);
             Free(slot);
             return;
         }
@@ -361,7 +362,7 @@ internal sealed partial class ExternalPoolSessions(
                 }
                 catch (Exception exception)
                 {
-                    LogShutdownFailed(logger, slot.PoolId, exception.GetType().Name, PoolCallLimits.CutMessage((exception as PoolCallException)?.Code ?? "none"));
+                    LogShutdownFailed(logger, slot.PoolId, exception.GetType().Name, (exception as PoolCallException)?.Code ?? "none");
                 }
             }
         }
