@@ -21,6 +21,7 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Providers;
 using Reeve.Infrastructure.Repositories;
 using Reeve.Infrastructure.Versioning;
+using Reeve.PluginPackaging;
 using Xunit;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 
@@ -186,7 +187,7 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
           "displayName": "Wasm Plugin",
           "loader": "wasm",
           "moduleAssetName": "{{ModuleAssetName}}",
-          "abiVersion": "{{Reeve.Infrastructure.Plugins.Wasm.WasmAbi.CurrentAbiVersion}}",
+          "abiVersion": "{{Reeve.PluginPackaging.PluginWasmAbi.CurrentAbiVersion}}",
           "sha256": "{{LayerDigest}}"{{(signed ? $",\n  \"signature\": \"{signature}\",\n  \"signedBy\": \"reeve\"" : "")}}{{(minBackendVersion is null ? "" : $",\n  \"minBackendVersion\": \"{minBackendVersion}\"")}}
         }
         """;

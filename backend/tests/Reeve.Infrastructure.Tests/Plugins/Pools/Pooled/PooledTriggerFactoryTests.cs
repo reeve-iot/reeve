@@ -6,6 +6,7 @@ using Reeve.Infrastructure.Observability;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginPackaging.Declarations;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;

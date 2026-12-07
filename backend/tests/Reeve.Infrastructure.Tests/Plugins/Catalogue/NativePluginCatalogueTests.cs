@@ -11,8 +11,10 @@ using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Plugins.Declarations;
 using System.Text.Json.Nodes;
+using Reeve.PluginPackaging;
+using Reeve.PluginPackaging.Declarations;
+using Reeve.PluginPackaging.Loading;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Catalogue;
 
@@ -113,8 +115,7 @@ public sealed class NativePluginCatalogueTests : IDisposable
         entry.PluginTypeId.Should().Be(PoolType);
         entry.Version.Should().Be("1.0.0");
         Path.GetFileName(entry.AssemblyPath).Should().Be("PluginForPool.dll");
-        var described = new PluginTypeDescriber().Describe(
-            new DescribeTypeRequest(PoolFixtureAssemblies.PathOf("PluginForPool"), PoolType));
+        var described = new PluginTypeDescriber().Describe(PoolFixtureAssemblies.PathOf("PluginForPool"), PoolType);
         PluginDeclarations.FirstDifference(PluginDeclarations.Of(described), entry.Declared).Should().BeNull();
     }
 
@@ -141,7 +142,7 @@ public sealed class NativePluginCatalogueTests : IDisposable
 
         scan.Entries.Should().BeEmpty();
         var refusal = scan.Refusals.Should().ContainSingle().Subject;
-        refusal.Code.Should().Be(NativePluginRefusals.DeclarationMissing);
+        refusal.Code.Should().Be(PluginManifestReasons.DeclarationMissing);
         refusal.PluginTypeId.Should().Be(PoolType);
         refusal.Problem.Should().Be(
             $"The plugin '{PoolType}' 1.0.0 was packed without its declaration. Update it to a release packed with Reeve.PluginDev 1.3.0 or later.");
@@ -157,7 +158,7 @@ public sealed class NativePluginCatalogueTests : IDisposable
 
         scan.Entries.Should().BeEmpty();
         var refusal = scan.Refusals.Should().ContainSingle().Subject;
-        refusal.Code.Should().Be(NativePluginRefusals.InvalidDeclaration);
+        refusal.Code.Should().Be(PluginManifestReasons.InvalidDeclaration);
         refusal.PluginTypeId.Should().Be(PoolType);
         refusal.Problem.Should().Contain("declared.factory.displayName").And.NotContain(new string('x', 100));
     }

@@ -4,7 +4,7 @@
 #   sign-plugin.sh <build-directory> <private-key.pem>
 #       A native build (an OCI layer's netN.0/ directory, or the top of a flat layer): signs the canonical
 #       listing of every file in it, the scheme the host requires once a build holds more than its entry
-#       assembly. See PluginBuildDigest in backend/src/Reeve.Application/Versioning.
+#       assembly. See PluginBuildDigest in backend/src/Reeve.PluginPackaging.
 #
 #   sign-plugin.sh <plugin.dll | module.wasm> <private-key.pem>
 #       A single-file artefact (a WASM module, or a GitHub or GitLab release's one assembly): signs the

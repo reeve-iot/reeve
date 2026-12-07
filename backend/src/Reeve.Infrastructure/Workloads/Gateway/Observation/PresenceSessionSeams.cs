@@ -9,6 +9,7 @@ using Reeve.Workloads.Core.HealthGate;
 using Reeve.Workloads.Core.Session;
 using Reeve.Workloads.Core.Update;
 using Reeve.Workloads.Domain;
+using Reeve.PluginDeployment;
 
 namespace Reeve.Infrastructure.Workloads.Gateway.Observation;
 

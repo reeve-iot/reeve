@@ -1,5 +1,6 @@
 using System.Net;
 using Reeve.Infrastructure.Security;
+using Reeve.PluginPackaging.Hosts;
 
 namespace Reeve.Infrastructure.Tests.Security;
 

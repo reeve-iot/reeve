@@ -80,7 +80,7 @@ The scripts read the release from the registry that hosts the plugin repository.
 
 `declare-artifact.sh` needs `oras` (or Docker), `jq`, `tar` and the .NET SDK, because it builds and runs
 `tools/Reeve.PluginDev` from this repository once per run. It stops with the tool's message when `declare` refuses the
-artifact. The backend image carries `Reeve.PluginHost.deps.json`, and the image build fails without it.
+artifact. The backend image carries `Reeve.PluginHost.deps.json`, which the pool process resolves its assemblies from, and the image build fails without it.
 
 The mirror step hands the credentials to `oras` through a temporary registry configuration with mode 600 that is removed
 on exit, never on the command line.

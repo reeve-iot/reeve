@@ -8,6 +8,7 @@ using Reeve.Application.Plugins;
 using Reeve.Application.Versioning;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
+using Reeve.PluginPackaging;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
@@ -397,23 +398,5 @@ public sealed class PluginBuildVerifierTests : IDisposable
 
         result.Status.Should().Be(SignatureStatus.VerificationFailed);
         result.Reason.Should().Be(PluginSignatureVerifier.BuildUnhashable);
-    }
-
-    [Fact]
-    public void The_listing_is_the_one_sha256sum_prints_ordered_by_path_bytes()
-    {
-        var dir = Path.Combine(_layer, "listing");
-        Directory.CreateDirectory(Path.Combine(dir, "b"));
-        File.WriteAllText(Path.Combine(dir, "a.dll"), "a");
-        File.WriteAllText(Path.Combine(dir, "B.dll"), "B");
-        File.WriteAllText(Path.Combine(dir, "b", "c.so"), "c");
-        string Line(string content, string path) => $"{Hash(Encoding.UTF8.GetBytes(content))}  {path}\n";
-        var expected = Hash(Encoding.UTF8.GetBytes(Line("B", "B.dll") + Line("a", "a.dll") + Line("c", "b/c.so")));
-
-        var listing = PluginBuildDigest.Compute(dir, "a.dll");
-
-        listing.Digest.Should().Be(expected);
-        listing.FileCount.Should().Be(3);
-        listing.EntryOnly.Should().BeFalse();
     }
 }

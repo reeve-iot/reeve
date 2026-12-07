@@ -1,3 +1,5 @@
+using Reeve.PluginPackaging;
+
 namespace Reeve.Application.Versioning;
 
 public interface IAppVersionProvider

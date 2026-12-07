@@ -18,6 +18,7 @@ using Reeve.Infrastructure.Tests.Cluster;
 using Reeve.Infrastructure.Workloads.ModuleSwap;
 using Reeve.Infrastructure.Tests.Plugins;
 using Reeve.PluginAbstractions;
+using Reeve.PluginPackaging;
 using Reeve.Tests.Shared.Fakes;
 using Reeve.Workloads.Abstractions;
 using Xunit;

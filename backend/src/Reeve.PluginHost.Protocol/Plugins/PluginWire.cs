@@ -6,19 +6,6 @@ namespace Reeve.PluginHost.Protocol.Plugins;
 
 public sealed record DescribeTypeRequest(string AssemblyPath, string PluginTypeId);
 
-public sealed record PluginTypeDescriptor(string PluginTypeId, PluginFactoryDescriptor? Factory, PluginPartsDescriptor Parts);
-
-public sealed record PluginFactoryDescriptor(
-    string DisplayName,
-    string Description,
-    PluginCategory Category,
-    IReadOnlyList<PluginConfigField> ConfigurationSchema,
-    IReadOnlyList<PluginDiscoveryMatcher> DiscoveryMatchers,
-    IReadOnlyList<string> RequestedPermissions,
-    IReadOnlyList<string> RequestedDeviceTypes,
-    IReadOnlyList<string> RequestedHosts,
-    bool SupportsConfigFlow);
-
 public sealed record ScopeGrant(
     string PluginTypeId,
     string AssemblyPath,

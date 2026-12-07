@@ -4,6 +4,7 @@ using Reeve.Infrastructure.Workloads.Extension;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain.Entities;
+using Reeve.PluginDeployment;
 
 namespace Reeve.Infrastructure.Workloads.Gateway;
 

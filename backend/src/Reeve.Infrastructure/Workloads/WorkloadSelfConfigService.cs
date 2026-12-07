@@ -11,6 +11,7 @@ using Reeve.Workloads.Core;
 using Reeve.Workloads.Abstractions.Providers;
 
 using Reeve.Workloads.Domain;
+using Reeve.PluginDeployment;
 namespace Reeve.Infrastructure.Workloads;
 
 public sealed class WorkloadSelfConfigService(

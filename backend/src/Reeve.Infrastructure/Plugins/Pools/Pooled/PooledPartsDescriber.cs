@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginPackaging.Declarations;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 
@@ -193,11 +194,11 @@ public sealed class PooledPartsDescriber(IWorkflowTypeRegistry typeRegistry, ILo
                 return new TextFault(PartRefusalReasons.TextMissing, "a text of the description is missing");
             }
 
-            if (text.Length > PoolCallLimits.MaxErrorMessageLength)
+            if (text.Length > PluginDeclarationRules.MaxTextLength)
             {
                 return new TextFault(
                     PartRefusalReasons.TextTooLong,
-                    $"the text '{Cut(text)}' is longer than {PoolCallLimits.MaxErrorMessageLength} characters");
+                    $"the text '{Cut(text)}' is longer than {PluginDeclarationRules.MaxTextLength} characters");
             }
         }
 

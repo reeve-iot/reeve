@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Security;
 using Reeve.PluginAbstractions;
+using Reeve.PluginPackaging.Hosts;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Security;

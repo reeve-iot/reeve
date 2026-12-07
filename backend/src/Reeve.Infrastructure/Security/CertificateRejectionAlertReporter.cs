@@ -3,6 +3,7 @@ using System.Security.Cryptography.X509Certificates;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Egress;
+using Reeve.PluginPackaging.Hosts;
 
 namespace Reeve.Infrastructure.Security;
 
@@ -58,6 +59,6 @@ public sealed class CertificateRejectionAlertReporter(ITlsRejectionSink sink, IL
             string name => name,
             _ => null,
         };
-        return string.IsNullOrWhiteSpace(host) ? "unknown" : EgressHostName.Normalize(host);
+        return string.IsNullOrWhiteSpace(host) ? "unknown" : DnsHostName.Normalize(host);
     }
 }

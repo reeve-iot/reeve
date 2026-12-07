@@ -1,4 +1,5 @@
 using Reeve.Application.Versioning;
+using Reeve.PluginPackaging;
 
 namespace Reeve.Infrastructure.IntegrationTests;
 

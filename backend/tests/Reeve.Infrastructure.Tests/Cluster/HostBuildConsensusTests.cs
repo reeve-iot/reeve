@@ -7,6 +7,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Versioning;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster;
+using Reeve.PluginPackaging;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Cluster;

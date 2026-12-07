@@ -171,7 +171,6 @@ jobs:
             backend/src/Reeve.Discovery.Contracts/Reeve.Discovery.Contracts.csproj \
             backend/src/Reeve.Ble.Decoding/Reeve.Ble.Decoding.csproj \
             services/adapter-protocol/Reeve.Adapters.Protocol/Reeve.Adapters.Protocol.csproj \
-            services/adapter-protocol/Reeve.MatterBridge.Protocol/Reeve.MatterBridge.Protocol.csproj \
             services/adapter-protocol/Reeve.Adapters.Protocol.MockGateway/Reeve.Adapters.Protocol.MockGateway.csproj \
             tools/Reeve.PluginDev/Reeve.PluginDev.csproj
           do

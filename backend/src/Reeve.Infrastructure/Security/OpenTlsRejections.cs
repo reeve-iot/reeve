@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Threading.Channels;
+using Reeve.PluginPackaging.Hosts;
 
 namespace Reeve.Infrastructure.Security;
 
@@ -23,10 +24,10 @@ public sealed class OpenTlsRejections
     internal ChannelReader<ClearRequest> Clears => _clears.Reader;
 
     internal bool Contains(string subsystem, string host, string fingerprint) =>
-        _open.TryGetValue(new TlsKey(subsystem, EgressHostName.Normalize(host)), out var entry) && entry.Fingerprints.Contains(fingerprint);
+        _open.TryGetValue(new TlsKey(subsystem, DnsHostName.Normalize(host)), out var entry) && entry.Fingerprints.Contains(fingerprint);
 
     internal void MarkOpen(string subsystem, string host, string fingerprint) =>
-        Mark(new TlsKey(subsystem, EgressHostName.Normalize(host)), fingerprint);
+        Mark(new TlsKey(subsystem, DnsHostName.Normalize(host)), fingerprint);
 
     internal static long BeginRefresh() => Stopwatch.GetTimestamp();
 
@@ -51,7 +52,7 @@ public sealed class OpenTlsRejections
     internal void HandshakeAccepted(string subsystem, string host, DateTimeOffset now)
     {
         if (!Any) return;
-        var key = new TlsKey(subsystem, EgressHostName.Normalize(host));
+        var key = new TlsKey(subsystem, DnsHostName.Normalize(host));
         if (!_open.ContainsKey(key)) return;
         Entry? taken;
         lock (_gate)

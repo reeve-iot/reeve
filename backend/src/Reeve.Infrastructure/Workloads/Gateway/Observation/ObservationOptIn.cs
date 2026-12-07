@@ -1,22 +1,17 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
-using Reeve.Adapters.Protocol.Session;
 using Reeve.PluginAbstractions;
+using Reeve.PluginObservation;
 
 namespace Reeve.Infrastructure.Workloads.Gateway.Observation;
 
 internal sealed record ObservationOptIn(IReadOnlySet<string> DataKinds, ObservedTelemetry Telemetry, string Opt)
 {
     public const string OffOpt = "off";
-    public const string SnapshotKind = "snapshot";
+    public const string SnapshotKind = ObservedFrameRule.SnapshotKind;
 
     private const string FormatVersion = "obs-v1";
-
-    private static readonly HashSet<string> ReservedKinds = new(StringComparer.Ordinal)
-    {
-        SessionDataKinds.State, SessionDataKinds.Discovered, SessionDataKinds.Health, SnapshotKind,
-    };
 
     public static readonly ObservationOptIn Off = new(new HashSet<string>(StringComparer.Ordinal), ObservedTelemetry.None, OffOpt);
 
@@ -25,8 +20,7 @@ internal sealed record ObservationOptIn(IReadOnlySet<string> DataKinds, Observed
     public static ObservationOptIn From(IReadOnlySet<string> dataKinds, ObservedTelemetry telemetry, string pluginTypeId,
         string? pluginVersion)
     {
-        var kinds = dataKinds.Where(k => !string.IsNullOrWhiteSpace(k) && !ReservedKinds.Contains(k))
-            .ToHashSet(StringComparer.Ordinal);
+        var kinds = ObservedFrameRule.DataKindsOf(dataKinds);
         if (kinds.Count == 0 && telemetry == ObservedTelemetry.None) return Off;
 
         var canonical = new StringBuilder();

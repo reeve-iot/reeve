@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json.Serialization;
 using Reeve.PluginAbstractions.Cameras;
+using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.PluginHost.Protocol.Plugins;
 

@@ -24,6 +24,7 @@ using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginAbstractions.Alerts;
 using Reeve.Infrastructure.Tests.DependencyInjection;
+using Reeve.PluginPackaging.Declarations;
 using Reeve.Tests.Shared;
 using StackExchange.Redis;
 using Xunit;

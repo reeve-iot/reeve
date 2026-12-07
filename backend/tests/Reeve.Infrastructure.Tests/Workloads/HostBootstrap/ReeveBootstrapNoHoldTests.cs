@@ -14,6 +14,7 @@ using Reeve.Workloads.Providers.Kubernetes;
 using Reeve.Workloads.Providers.Manual;
 using Xunit;
 using static Reeve.Infrastructure.Tests.Workloads.HostBootstrap.ReeveBootstrapComposition;
+using Reeve.PluginDeployment;
 
 namespace Reeve.Infrastructure.Tests.Workloads.HostBootstrap;
 

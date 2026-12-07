@@ -19,6 +19,7 @@ using Reeve.Workloads.Abstractions.Providers;
 using Xunit;
 using Reeve.Workloads.Providers.Kubernetes;
 using Reeve.Workloads.Domain;
+using Reeve.PluginDeployment;
 
 namespace Reeve.Infrastructure.Tests.Workloads;
 

@@ -26,6 +26,7 @@ using Reeve.Workloads.Core;
 
 using Reeve.Workloads.Domain.DesiredSpec;
 using Reeve.Workloads.Domain.Network;
+using Reeve.PluginDeployment;
 namespace Reeve.Infrastructure.Tests.Workloads.Preview;
 
 public sealed class WorkloadInstallPreviewServiceTests

@@ -10,6 +10,7 @@ using Reeve.Application.Telemetry;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Reload;
+using Reeve.PluginPackaging;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Reload;
 
@@ -128,7 +129,7 @@ public sealed class DrainModeTests
             => Reeve.Application.Versioning.CompatibilityEnforcementMode.Warn;
 
         public Reeve.Application.Versioning.CompatibilityDecision Evaluate(
-            Reeve.Application.Versioning.CompatibilityRange range, out string? reason)
+            Reeve.PluginPackaging.CompatibilityRange range, out string? reason)
         {
             reason = null;
             return Reeve.Application.Versioning.CompatibilityDecision.Allowed;

@@ -162,7 +162,7 @@ internal static class ObjectStorageAuthority
                 var current = await ReadAsync(db, ct).ConfigureAwait(false);
                 if (current.IsMigrationActive)
                 {
-                    throw new ObjectStorageMigrationInProgressException();
+                    throw ActiveMigrationRefusals.Create();
                 }
             }
 
@@ -437,7 +437,7 @@ internal sealed class ObjectStorageGate : IObjectStorageGate
 
         if (mutating && state.IsMigrationActive)
         {
-            throw new ObjectStorageMigrationInProgressException();
+            throw ActiveMigrationRefusals.Create();
         }
 
         var backend = _resolver.ResolveByName(state.ActiveBackend)

@@ -12,6 +12,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../src/Reeve.Contracts/Reeve.Contracts.csproj" />
+    <ProjectReference Include="../src/Reeve.Api.Contracts/Reeve.Api.Contracts.csproj" />
     <PackageReference Include="Reeve.Workloads.Abstractions" />
     <PackageReference Include="ReeveWorkflow.Abstractions" />
     <PackageReference Include="ReeveWorkflow.Editor" />

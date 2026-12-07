@@ -1,3 +1,5 @@
+using Reeve.PluginDeployment;
+
 namespace Reeve.Infrastructure.Workloads.HostBootstrap;
 
 public sealed record ExternalGatewayUrlVerdict
@@ -25,18 +27,15 @@ public static class ExternalGatewayUrlValidation
         }
 
         var trimmed = externalGatewayUrl.Trim();
-        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri))
+        if (!WorkloadGatewayRoute.TryParseBase(trimmed, out var uri))
         {
-            return Refused(
-                $"externalGatewayUrl '{trimmed}' is not a valid absolute URL — it must be a full URL such as " +
-                "'wss://gateway.example.com' (scheme + host, no path — the /ws/workloads/{id} endpoint path is appended for you) (scheme + host).");
-        }
-
-        if (string.IsNullOrEmpty(uri.Host))
-        {
-            return Refused(
-                $"externalGatewayUrl '{trimmed}' has no host — it must be a full URL such as " +
-                "'wss://gateway.example.com' (scheme + host, no path — the /ws/workloads/{id} endpoint path is appended for you).");
+            return Uri.TryCreate(trimmed, UriKind.Absolute, out _)
+                ? Refused(
+                    $"externalGatewayUrl '{trimmed}' has no host — it must be a full URL such as " +
+                    "'wss://gateway.example.com' (scheme + host, no path — the /ws/workloads/{id} endpoint path is appended for you).")
+                : Refused(
+                    $"externalGatewayUrl '{trimmed}' is not a valid absolute URL — it must be a full URL such as " +
+                    "'wss://gateway.example.com' (scheme + host, no path — the /ws/workloads/{id} endpoint path is appended for you) (scheme + host).");
         }
 
         var errors = new List<string>();

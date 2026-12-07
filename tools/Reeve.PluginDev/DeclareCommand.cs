@@ -3,12 +3,11 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginDev.Declare;
-using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Plugins.Declarations;
+using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.PluginDev;
 
-internal static class DeclareCommand
+public static class DeclareCommand
 {
     internal const string Usage = "reeve-plugindev declare --manifest <path>";
 

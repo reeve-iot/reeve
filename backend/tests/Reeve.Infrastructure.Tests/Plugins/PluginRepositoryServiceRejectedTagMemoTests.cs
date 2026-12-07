@@ -481,7 +481,7 @@ public sealed class PluginRepositoryServiceRejectedTagMemoTests : IDisposable
     [Fact]
     public async Task An_oci_sync_skips_a_tag_whose_manifest_is_over_one_mebibyte()
     {
-        var padding = new string('p', (int)PluginManifestLimits.MaxManifestBytes + 1);
+        var padding = new string('p', (int)Reeve.PluginPackaging.PluginManifestLimits.MaxManifestBytes + 1);
         RegistryServes(ValidManifest.Replace("\"displayName\"", $"\"padding\": \"{padding}\", \"displayName\"", StringComparison.Ordinal), DigestA);
 
         await SyncAsync();
@@ -496,7 +496,7 @@ public sealed class PluginRepositoryServiceRejectedTagMemoTests : IDisposable
     public async Task An_oci_sync_skips_a_tag_whose_config_blob_the_client_stopped_reading_at_the_cap()
     {
         ociClient.GetPluginDescriptorAsync($"{Slug}:{Tag}", Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns<Task<OciPluginDescriptor>>(_ => throw new OciBlobTooLargeException(PluginManifestLimits.MaxManifestBytes + 1, PluginManifestLimits.MaxManifestBytes));
+            .Returns<Task<OciPluginDescriptor>>(_ => throw new OciBlobTooLargeException(Reeve.PluginPackaging.PluginManifestLimits.MaxManifestBytes + 1, Reeve.PluginPackaging.PluginManifestLimits.MaxManifestBytes));
 
         await SyncAsync();
 

@@ -7,12 +7,13 @@ using Reeve.Infrastructure.Plugins.Repairs;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Alerts;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.Tests.Shared;
 
 internal sealed class InProcessAlertSubscribers(IServiceProvider root) : IPooledAlertSubscribers
 {
-    private static readonly PooledPartsOwner NoOwner = new("in-process", "in-process.dll", "1.0.0", PluginManifestPermissions.Empty, new PluginDeclaration(Reeve.PluginHost.Protocol.Plugins.Declarations.PluginDeclarationSchema.Current, null, new PluginPartsDescriptor([], [], [])));
+    private static readonly PooledPartsOwner NoOwner = new("in-process", "in-process.dll", "1.0.0", PluginManifestPermissions.Empty, new PluginDeclaration(Reeve.PluginPackaging.Declarations.PluginDeclarationSchema.Current, null, new PluginPartsDescriptor([], [], [])));
 
     public ISystemAlertSubscriber Create(PluginAlertSubscriberType entry, IPluginHostServices hostServices) =>
         (ISystemAlertSubscriber)ActivatorUtilities.CreateInstance(new HostOnly(hostServices, root), entry.Type);

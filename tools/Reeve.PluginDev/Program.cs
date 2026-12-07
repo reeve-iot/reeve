@@ -69,14 +69,15 @@ Usage:
                                Rebuild on change; POST to <backend>/api/plugins/instances/{instance}/reload.
   reeve-plugindev test     --project <path>
                                Run `dotnet test` against the project's tests/ subfolder using the TestKit harness.
-  reeve-plugindev validate --manifest <path> --dll <path> [--host-version <semver>] [--metadata-only]
+  reeve-plugindev validate --manifest <path> --dll <path> [--sdk-version <semver>] [--metadata-only]
                                Run the host's pre-flight validator (MetadataLoadContext only — no code execution),
                                then load the plugin's code in this process, describe it and compare it with the
                                manifest's `declared` section. --metadata-only skips the second step and runs no
                                plugin code. Prints the structured result without uploading anything.
   reeve-plugindev deploy validate <manifest> [--schema <path>]
                                Validate the manifest's `deployment` section OFFLINE against the published
-                               deployment.schema.json (embedded; --schema overrides) + the strict backend parser.
+                               deployment.schema.json (embedded; --schema overrides), the strict parser of the reeve-workloads
+                               library and the Reeve extension validator.
                                Clear PASS/FAIL with pointer-path errors. Exit 0 = valid, 1 = invalid.
   reeve-plugindev deploy render <manifest> --provider kubernetes|compose|manual [--out <dir>]
                                [--gateway-url <url>] [--reveal-token] [--params <json>] [--plugin-type-id <id>]
@@ -90,17 +91,19 @@ Usage:
   reeve-plugindev declare --manifest <path>
                                Describe the plugin build beside the manifest (or every build under builds) the way the
                                plugin host would and write the result into the manifest's declared section.
-  reeve-plugindev observe replay --plugin <dll> --frames <frames.jsonl> --redis <host:port>
-                               [--instance <guid>] [--timeout-seconds 30] [--batch-interval-ms 5] [--poll-ms 20]
-                               [--allow-shared-redis]
-                               Replay a frame file into TWO copies of the plugin over a real Redis: the owner's
-                               ingestor writes the stream, a second copy's observer reads it back. Exit 3 if the
-                               observer calls an effect-causing host facade, if its state ends up different from
-                               the owner's, or if it never received what the owner assigned. Exit 2 if the run
-                               could not certify anything — no frame of a replicated kind, an owner checkpoint
-                               that never moved, or a Redis that is not the replay's to write into and wipe
-                               (--allow-shared-redis overrides that last one). It compares a replica with the
-                               owner; it cannot tell whether the owner itself is whole.
+  reeve-plugindev observe replay --plugin <dll> --frames <frames.jsonl>
+                               [--instance <guid>] [--timeout-seconds 30]
+                               Replay a frame file into TWO copies of the plugin in memory. The owner receives every
+                               frame the way the host delivers it: a private kind through the data-frame ingestor,
+                               state, discovered and snapshot frames through the telemetry ingestor, health nowhere.
+                               The frames of the kinds the plugin replicates are then handed to a second copy's
+                               observer. Exit 3 if the observer calls an effect-causing host facade, if its state ends
+                               up different from the owner's, if it fails to apply what the owner ingested, or if the
+                               owner's checkpoint is empty, unchanged by the replay, or the follower's is empty.
+                               Exit 2 if the run could not certify anything: no frame of a replicated kind, no
+                               checkpoint source, or no checkpoint from either copy. It compares a replica with the
+                               owner; it cannot tell whether the owner itself is whole, and it does not cover the
+                               transport between replicas, which is the host's.
 ";
 
     private static int UnknownCommand(string command)

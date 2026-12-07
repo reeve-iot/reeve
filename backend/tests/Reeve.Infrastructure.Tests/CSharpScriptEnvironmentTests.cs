@@ -48,6 +48,7 @@ public sealed class CSharpScriptEnvironmentTests
             "System.Text.Json",
             "Microsoft.CSharp",
             "Reeve.Contracts",
+            "Reeve.Api.Contracts",
         };
 
         var actualAssemblies = CSharpScriptEnvironment.ReferencedAssemblies

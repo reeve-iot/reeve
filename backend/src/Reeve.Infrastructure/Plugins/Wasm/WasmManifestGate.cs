@@ -2,6 +2,8 @@ using Microsoft.Extensions.Logging;
 using Reeve.Application.Plugins;
 using Reeve.Domain.Entities;
 using Reeve.PluginAbstractions;
+using Reeve.PluginPackaging;
+using Reeve.PluginPackaging.Hosts;
 
 namespace Reeve.Infrastructure.Plugins.Wasm;
 
@@ -28,7 +30,7 @@ internal static partial class WasmManifestGate
             return WasmGateResult.Decline("reserved_plugin_type_id", repeatsOnBoot: true);
         }
 
-        if (Reeve.Application.Plugins.PluginTypeIdRule.ClaimsReservedStorageNamespace(manifest.PluginTypeId))
+        if (Reeve.PluginPackaging.PluginTypeIdRule.ClaimsReservedStorageNamespace(manifest.PluginTypeId))
         {
             logger.LogError(
                 "WASM registration REFUSED for the install in '{Directory}': pluginTypeId '{PluginTypeId}' contains ':' "
@@ -46,11 +48,11 @@ internal static partial class WasmManifestGate
             return WasmGateResult.Decline("missing_module_asset_name", repeatsOnBoot: true);
         }
 
-        if (!WasmAbi.IsSupportedAbiVersion(manifest.AbiVersion))
+        if (!Reeve.PluginPackaging.PluginWasmAbi.IsSupportedAbiVersion(manifest.AbiVersion))
         {
             logger.LogWarning(
                 "Skipping WASM plugin '{PluginTypeId}' in '{Directory}': abiVersion '{Abi}' is not supported (host ABI {Host}).",
-                manifest.PluginTypeId, manifest.DirectoryPath, manifest.AbiVersion, WasmAbi.CurrentAbiVersion);
+                manifest.PluginTypeId, manifest.DirectoryPath, manifest.AbiVersion, Reeve.PluginPackaging.PluginWasmAbi.CurrentAbiVersion);
             return WasmGateResult.Decline("unsupported_abi_version", judgesArtifact: true);
         }
 
@@ -114,7 +116,7 @@ internal static partial class WasmManifestGate
             Release(runtime, loaded);
             throw;
         }
-        catch (Exception ex) when (PluginInstanceManager.IsReadFailure(ex))
+        catch (Exception ex) when (Reeve.PluginPackaging.Loading.PluginReadFailure.Is(ex))
         {
             logger.LogWarning(ex, "Could not read WASM plugin module '{Module}'.", wasmPath);
             Release(runtime, loaded);
@@ -167,7 +169,9 @@ internal static partial class WasmManifestGate
             logger.LogWarning(ex,
                 "Install gate: could not describe WASM module '{Module}' for the config fields its host tokens name; the install is refused.",
                 modulePath);
-            return [PluginConfigHostFault.UninspectableArtifact(ex)];
+            return [new PluginConfigHostFault(
+                PluginConfigHostTokenFault.Uninspectable,
+                $"the artifact could not be inspected for the fields its host tokens name: {ex.Message}")];
         }
         finally
         {

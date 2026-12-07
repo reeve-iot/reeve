@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using Reeve.Application.Versioning;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Runtime;
+using Reeve.PluginPackaging;
 using Reeve.Plugins.Testing;
 using Xunit;
 

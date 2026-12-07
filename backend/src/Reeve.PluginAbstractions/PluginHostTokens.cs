@@ -15,7 +15,8 @@ public enum PluginConfigHostMode
 /// <summary>Builds host tokens for <see cref="IPluginFactory.RequestedHosts"/> and the manifest's <c>hosts</c> list.</summary>
 public static class PluginHostTokens
 {
-    internal const string ConfigPrefix = "config:";
+    /// <summary>The prefix every config host token starts with.</summary>
+    public const string ConfigPrefix = "config:";
 
     /// <summary>The token <c>config:{key}:{mode}</c>: "the host the owner typed into config field
     /// <paramref name="key"/>". The host resolves it per instance: each plugin instance may reach only
@@ -36,7 +37,8 @@ public static class PluginHostTokens
         return ConfigPrefix + key + ":" + ModeName(mode);
     }
 
-    internal static bool IsValidConfigKey(string key) =>
+    /// <summary>Whether <paramref name="key"/> may name a config field in a host token.</summary>
+    public static bool IsValidConfigKey(string key) =>
         key.Length > 0 && key.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.');
 
     internal static string ModeName(PluginConfigHostMode mode) => mode switch
@@ -46,7 +48,8 @@ public static class PluginHostTokens
         _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unknown config host mode."),
     };
 
-    internal static bool TryParseMode(string text, out PluginConfigHostMode mode)
+    /// <summary>Reads the mode segment of a config host token.</summary>
+    public static bool TryParseMode(string text, out PluginConfigHostMode mode)
     {
         foreach (var candidate in Enum.GetValues<PluginConfigHostMode>())
         {

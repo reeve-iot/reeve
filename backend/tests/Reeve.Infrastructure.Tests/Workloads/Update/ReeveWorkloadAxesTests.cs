@@ -5,6 +5,7 @@ using Reeve.Infrastructure.Workloads.Update;
 using Reeve.Workloads.Abstractions.Domain;
 using Reeve.Infrastructure.Workloads.Extension;
 using Reeve.Workloads.DeploymentFixtures;
+using Reeve.PluginDeployment;
 namespace Reeve.Infrastructure.Tests.Workloads.Update;
 
 public sealed class ReeveWorkloadAxesTests

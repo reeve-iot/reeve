@@ -347,7 +347,6 @@ jobs:
             backend/src/Reeve.Discovery.Contracts/Reeve.Discovery.Contracts.csproj \
             backend/src/Reeve.Ble.Decoding/Reeve.Ble.Decoding.csproj \
             services/adapter-protocol/Reeve.Adapters.Protocol/Reeve.Adapters.Protocol.csproj \
-            services/adapter-protocol/Reeve.MatterBridge.Protocol/Reeve.MatterBridge.Protocol.csproj \
             services/adapter-protocol/Reeve.Adapters.Protocol.MockGateway/Reeve.Adapters.Protocol.MockGateway.csproj
           do
             echo "--- Packing $proj ---"
@@ -384,7 +383,6 @@ jobs:
                 <package pattern="Reeve.Ble.Decoding" />
                 <package pattern="Reeve.Adapters.Protocol" />
                 <package pattern="Reeve.Adapters.Protocol.MockGateway" />
-                <package pattern="Reeve.MatterBridge.Protocol" />
                 <package pattern="Reeve.PluginDev" />
               </packageSource>
               <packageSource key="nuget.org">
@@ -573,6 +571,7 @@ jobs:
               - 'mobile/**'
               - 'backend/Directory.Build.*'
               - 'backend/src/Reeve.Contracts/**'
+              - 'backend/src/Reeve.Api.Contracts/**'
             protocol:
               - *workflows
               - *dotnet
@@ -617,6 +616,7 @@ jobs:
               - 'backend/contracts-codegen/**'
               - 'backend/contracts-codegen.Tests/**'
               - 'backend/src/Reeve.Contracts/**'
+              - 'backend/src/Reeve.Api.Contracts/**'
               - 'frontend/src/contracts/generated/**'
             helm:
               - *workflows

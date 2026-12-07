@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Text;
 
 namespace Reeve.PluginAbstractions;
@@ -17,30 +16,36 @@ public sealed record OAuthRefreshContext(string TokenEndpoint, string ClientId, 
     }
 }
 
-/// <summary>Where an OAuth-client plugin instance registers the refresh context the host uses to refresh its tokens.
-/// <see cref="Register"/> and <see cref="Remove"/> act only on the calling instance's own entry, and the SDK exposes no
-/// read of the entries.</summary>
+/// <summary>Receives the refresh context a plugin instance registers or removes while an owner scope is entered. The
+/// host supplies the sink that stores them; a plugin's own test may supply one to capture them. It exposes no read.</summary>
+public interface IOAuthRefreshContextSink
+{
+    /// <summary>Stores the refresh context the owning instance registered.</summary>
+    void Register(Guid pluginInstanceId, OAuthRefreshContext context);
+
+    /// <summary>Drops the refresh context the owning instance removed.</summary>
+    void Remove(Guid pluginInstanceId);
+}
+
+/// <summary>Where an OAuth-client plugin instance registers the refresh context its tokens are refreshed with.
+/// The host enters the owner scope around the instance's lifecycle calls, and <see cref="Register"/> and
+/// <see cref="Remove"/> then act only on that instance's own entry. The SDK exposes no read of the entries.</summary>
 public static class OAuthRefreshContextRegistry
 {
-    private static readonly ConcurrentDictionary<Guid, OAuthRefreshContext> entries = new();
-
     private static readonly AsyncLocal<Ambient?> ambient = new();
 
-    internal static IDisposable EnterOwnerScope(Guid pluginInstanceId) => Enter(new Ambient(pluginInstanceId, null));
-
-    internal static IDisposable EnterOwnerScope(Guid pluginInstanceId, Action<OAuthRefreshContext?> forward)
+    /// <summary>Makes <paramref name="sink"/> receive the registrations made on this call context for the plugin
+    /// instance until the returned scope is disposed. The host enters this scope around an instance's lifecycle calls;
+    /// other code, such as a plugin's own test, enters it only to capture what that flow registers.</summary>
+    public static IDisposable EnterOwnerScope(Guid pluginInstanceId, IOAuthRefreshContextSink sink)
     {
-        ArgumentNullException.ThrowIfNull(forward);
-        return Enter(new Ambient(pluginInstanceId, forward));
-    }
-
-    private static OwnerScope Enter(Ambient entered)
-    {
+        ArgumentNullException.ThrowIfNull(sink);
         var previous = ambient.Value;
-        ambient.Value = entered;
+        ambient.Value = new Ambient(pluginInstanceId, sink);
         return new OwnerScope(previous);
     }
 
+    /// <summary>Registers the refresh context of the calling plugin instance.</summary>
     public static void Register(Guid pluginInstanceId, OAuthRefreshContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -52,20 +57,10 @@ public static class OAuthRefreshContextRegistry
                 "(call it from the plugin's StartAsync). Cross-instance registration is not permitted.");
         }
 
-        if (owner.Forward is { } forward)
-        {
-            forward(context);
-            return;
-        }
-
-        entries[pluginInstanceId] = context;
+        owner.Sink.Register(pluginInstanceId, context);
     }
 
-    internal static bool TryGet(Guid pluginInstanceId, out OAuthRefreshContext context)
-    {
-        return entries.TryGetValue(pluginInstanceId, out context!);
-    }
-
+    /// <summary>Removes the refresh context of the calling plugin instance; a call for another instance does nothing.</summary>
     public static void Remove(Guid pluginInstanceId)
     {
         var owner = ambient.Value;
@@ -74,23 +69,16 @@ public static class OAuthRefreshContextRegistry
             return;
         }
 
-        if (owner.Forward is { } forward)
+        try
         {
-            try
-            {
-                forward(null);
-            }
-            catch (Exception)
-            {
-            }
-
-            return;
+            owner.Sink.Remove(pluginInstanceId);
         }
-
-        entries.TryRemove(pluginInstanceId, out _);
+        catch (Exception)
+        {
+        }
     }
 
-    private sealed record Ambient(Guid Owner, Action<OAuthRefreshContext?>? Forward);
+    private sealed record Ambient(Guid Owner, IOAuthRefreshContextSink Sink);
 
     private sealed class OwnerScope(Ambient? previous) : IDisposable
     {

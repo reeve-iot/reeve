@@ -1,7 +1,5 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
-using Reeve.Contracts.Workloads;
-using Reeve.Infrastructure.Plugins.Workloads;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Rendering;
 using Reeve.Workloads.Core.Rendering;
@@ -11,12 +9,13 @@ using Reeve.Workloads.Providers.Docker.Rendering;
 using Reeve.Workloads.Providers.Kubernetes;
 using Reeve.Workloads.Providers.Kubernetes.Rendering;
 using Reeve.Workloads.Providers.Manual;
+using Reeve.PluginDeployment;
 
 namespace Reeve.PluginDev;
 
-internal static class DeployCommand
+public static class DeployCommand
 {
-    internal const string PlaceholderToken = "rwt_PLACEHOLDER";
+    public const string PlaceholderToken = "rwt_PLACEHOLDER";
 
     public static Task<int> RunAsync(string[] args, ILogger log)
     {
@@ -64,7 +63,7 @@ internal static class DeployCommand
             return 1;
         }
 
-        DeploymentManifestParser.Parse(section.Element, Reeve.Infrastructure.Workloads.Extension.ReeveManifestExtensionValidator.Registered, out var parserErrors);
+        DeploymentManifestParser.Parse(section.Element, ReeveManifestExtensionValidator.Registered, out var parserErrors);
 
         var schemaPath = parsed.GetValueOrDefault("schema");
         SchemaOutcome schema;
@@ -114,9 +113,9 @@ internal static class DeployCommand
         return 1;
     }
 
-    internal readonly record struct SchemaOutcome(bool IsValid, IReadOnlyList<string> Failures, string SchemaSource);
+    public readonly record struct SchemaOutcome(bool IsValid, IReadOnlyList<string> Failures, string SchemaSource);
 
-    internal static SchemaOutcome ValidateDeploymentAgainstSchema(JsonElement deployment, string? schemaPathOverride = null)
+    public static SchemaOutcome ValidateDeploymentAgainstSchema(JsonElement deployment, string? schemaPathOverride = null)
         => ValidateAgainstSchema(deployment, schemaPathOverride);
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Corvus.Text.Json.Validator.JsonSchema> SchemaCache = new();
@@ -138,7 +137,7 @@ internal static class DeployCommand
         }
         else
         {
-            schemaText = EmbeddedSchema.Read();
+            schemaText = DeploymentSchemas.Deployment;
             source = "embedded deployment.schema.json (published)";
         }
 
@@ -188,7 +187,7 @@ internal static class DeployCommand
             return 1;
         }
 
-        var deployment = DeploymentManifestParser.Parse(section.Element, Reeve.Infrastructure.Workloads.Extension.ReeveManifestExtensionValidator.Registered, out var parserErrors);
+        var deployment = DeploymentManifestParser.Parse(section.Element, ReeveManifestExtensionValidator.Registered, out var parserErrors);
         if (parserErrors.Count > 0 || deployment is null)
         {
             Console.Error.WriteLine("FAIL — the deployment section is invalid; run 'deploy validate' for details. Problems:");
@@ -201,7 +200,7 @@ internal static class DeployCommand
         }
 
         var rawGatewayUrl = parsed.GetValueOrDefault("gateway-url") ?? DeploySpecBuilder.PlaceholderGatewayUrl;
-        var gatewayUrl = Reeve.Infrastructure.Workloads.HostBootstrap.ArtifactGatewayUrl.Normalize(rawGatewayUrl) ?? rawGatewayUrl;
+        var gatewayUrl = WorkloadGatewayRoute.TryParseBase(rawGatewayUrl, out var parsedGatewayUrl) ? parsedGatewayUrl.ToString() : rawGatewayUrl;
         var pluginTypeId = parsed.GetValueOrDefault("plugin-type-id") ?? DeploySpecBuilder.DefaultPluginTypeId;
         var revealToken = parsed.ContainsKey("reveal-token");
 
@@ -221,7 +220,7 @@ internal static class DeployCommand
             RevealedCredentials = revealToken
                 ? new Dictionary<string, string>(StringComparer.Ordinal)
                 {
-                    [Reeve.Infrastructure.Workloads.HostBootstrap.ReeveCredentials.GatewayToken] = PlaceholderToken,
+                    [ReeveCredentials.GatewayToken] = PlaceholderToken,
                 }
                 : new Dictionary<string, string>(StringComparer.Ordinal),
             ExternalSecretMode = !revealToken,
@@ -240,7 +239,7 @@ internal static class DeployCommand
         Console.WriteLine($"  token:       {(revealToken ? $"{PlaceholderToken} (author placeholder — NOT a real token)" : "external-secret mode (no token emitted)")}");
         Console.WriteLine();
 
-        var trustedCaCertificates = Reeve.Infrastructure.Configuration.TlsOptions.Normalize(
+        var trustedCaCertificates = TrustedCaBundle.Normalize(
             Environment.GetEnvironmentVariable("Tls__TrustedCaCertificates"));
         foreach (var workload in deployment.Workloads.OrderBy(w => w.Id, StringComparer.Ordinal))
         {
@@ -289,7 +288,7 @@ internal static class DeployCommand
         return 0;
     }
 
-    internal static IWorkloadArtifactRendererRegistry BuildRendererRegistry()
+    public static IWorkloadArtifactRendererRegistry BuildRendererRegistry()
     {
         var renderers = new IWorkloadArtifactRenderer[]
         {
@@ -301,7 +300,7 @@ internal static class DeployCommand
         return new WorkloadArtifactRendererRegistry(renderers);
     }
 
-    internal static bool TryMapProvider(
+    public static bool TryMapProvider(
         string arg, out WorkloadArtifactFormatId format, out WorkloadProviderId provider, out string label)
     {
         switch (arg.Trim().ToLowerInvariant())

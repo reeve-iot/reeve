@@ -416,7 +416,7 @@ public class OciArtifactClientTests
     [Fact]
     public async Task GetPluginDescriptor_refuses_a_config_blob_over_the_manifest_cap()
     {
-        var configBlob = new byte[(int)PluginManifestLimits.MaxManifestBytes + 1];
+        var configBlob = new byte[(int)Reeve.PluginPackaging.PluginManifestLimits.MaxManifestBytes + 1];
         var configDigest = Digest(configBlob);
         var tar = Encoding.UTF8.GetBytes("TAR-BYTES");
         var manifestJson = ManifestWithConfig(configDigest, configBlob.Length, Digest(tar), tar.Length);
@@ -425,7 +425,7 @@ public class OciArtifactClientTests
             .GetPluginDescriptorAsync("ghcr.io/acme/plugin:1.0.0", "t");
 
         var refusal = (await act.Should().ThrowAsync<OciBlobTooLargeException>()).Which;
-        refusal.MaxBytes.Should().Be(PluginManifestLimits.MaxManifestBytes);
+        refusal.MaxBytes.Should().Be(Reeve.PluginPackaging.PluginManifestLimits.MaxManifestBytes);
         refusal.SizeBytes.Should().Be(configBlob.Length);
     }
 

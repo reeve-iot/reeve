@@ -1,25 +1,25 @@
 namespace Reeve.PluginDev.Preflight;
 
-internal sealed record PreflightManifest(
+public sealed record PreflightManifest(
     string PluginTypeId,
     IReadOnlyCollection<string> Capabilities,
     string? MinBackendVersion);
 
-internal abstract record PreflightValidationResult
+public abstract record PreflightValidationResult
 {
     private PreflightValidationResult() { }
 
-    internal sealed record Success : PreflightValidationResult
+    public sealed record Success : PreflightValidationResult
     {
         public static readonly Success Instance = new();
     }
 
-    internal sealed record Failure(PreflightValidationFailure Reason) : PreflightValidationResult;
+    public sealed record Failure(PreflightValidationFailure Reason) : PreflightValidationResult;
 }
 
-internal sealed record PreflightValidationFailure(string Code, IReadOnlyList<string> Details)
+public sealed record PreflightValidationFailure(string Code, IReadOnlyList<string> Details)
 {
-    internal static class Codes
+    public static class Codes
     {
         public const string FactoryMissing = "preflight_factory_missing";
 

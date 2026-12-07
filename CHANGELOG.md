@@ -19,12 +19,37 @@ Upgrading:
   `VerificationFailed` on every host, and stays so. Pack it with this release's Reeve.PluginDev and publish it again
   under a new version. A host needs no upgrade to verify the new release.
 
+### Breaking changes for plugins
+
+- **Breaking (plugin tooling):** `reeve-plugindev observe replay` is an in-memory simulation of an owner and a follower and
+  no longer needs a Redis. `--redis`, `--allow-shared-redis`, `--batch-interval-ms` and `--poll-ms` are gone, and passing
+  one exits 2. The replay does not cover the transport between replicas, which is the host's.
+- **Breaking (plugin tooling):** `reeve-plugindev validate --host-version` is now `--sdk-version`, and the old flag is
+  refused. It defaults to the version of the `Reeve.PluginAbstractions` the tool carries, and `minBackendVersion` is
+  compared with that SDK. `pack` and `validate` run the manifest checks that read only the document (WASM ABI, `hosts`
+  tokens, the `declared` factory rules) through the SDK's manifest reader, the code the install uses.
+- **Breaking (plugin SDK):** the `Reeve.Contracts` package no longer carries the SPA and mobile DTOs, which are
+  host-internal and now live in the unpublished `Reeve.Api.Contracts`, and no longer depends on
+  `Reeve.Workloads.Abstractions`. The plugin-facing types are unchanged: the canonical device model, the device events
+  and the DTOs the plugin host services exchange. A consumer outside a plugin that used the REST DTOs from the package
+  has to define its own.
+- **Breaking:** the plugin host no longer provides `Reeve.Workloads.Abstractions` or `Reeve.Pipeline` to plugins. A
+  plugin that uses either must reference it itself and ship it.
+
+### Added
+
+- `IOAuthRefreshContextSink` and `OAuthRefreshContextRegistry.EnterOwnerScope(Guid, IOAuthRefreshContextSink)` in
+  `Reeve.PluginAbstractions`. The host enters the owner scope around an instance's lifecycle calls; a plugin's own test
+  can enter it to capture the refresh context its `StartAsync` registers.
+
 ### Changed
 
 - The frontend image no longer runs as root. nginx keeps its PID file in `/tmp`, so the chart drops the `/var/run`
   volume of the frontend pod, and redirects carry a relative `Location`.
 - The Python plugin toolchain image (`sdk/python/tools/Dockerfile.extism-py`) runs as uid 65532 and installs pytest
   from hash-pinned wheels. Run it with `--user "$(id -u):$(id -g)"` so it can write into a mounted directory.
+- `Reeve.MatterBridge.Protocol` is no longer published to nuget.org. It is the host's wire contract with the Matter
+  bridge sidecar, and no plugin references it.
 
 ### Fixed
 

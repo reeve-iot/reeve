@@ -56,15 +56,4 @@ public sealed class PluginInstanceManagerStartOutcomeTests : PluginInstanceManag
         PluginInstanceManager.InstalledSnapshotFor(record, null).Should().BeNull();
         PluginInstanceManager.InstalledSnapshotFor(null, "1.0.0").Should().BeNull();
     }
-
-    [Theory]
-    [InlineData(typeof(IOException), true)]
-    [InlineData(typeof(FileNotFoundException), true)]
-    [InlineData(typeof(UnauthorizedAccessException), true)]
-    [InlineData(typeof(FileLoadException), false)]
-    [InlineData(typeof(BadImageFormatException), false)]
-    public void A_file_the_host_could_not_read_names_no_version_and_a_bad_one_names_its_pin(Type exceptionType, bool isRead)
-    {
-        PluginInstanceManager.IsReadFailure((Exception)Activator.CreateInstance(exceptionType)!).Should().Be(isRead);
-    }
 }

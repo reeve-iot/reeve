@@ -13,6 +13,7 @@ using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Persistence;
+using Reeve.PluginDeployment;
 
 namespace Reeve.Infrastructure.Plugins;
 
@@ -848,7 +849,7 @@ public sealed class PluginMarketplaceService(
             if (!root.TryGetProperty("deployment", out var dep) || dep.ValueKind != JsonValueKind.Object)
                 return null;
 
-            var model = Reeve.Workloads.Manifest.DeploymentManifestParser.Parse(dep, Reeve.Infrastructure.Workloads.Extension.ReeveManifestExtensionValidator.Registered, out _);
+            var model = Reeve.Workloads.Manifest.DeploymentManifestParser.Parse(dep, Reeve.PluginDeployment.ReeveManifestExtensionValidator.Registered, out _);
             return Reeve.Infrastructure.Plugins.Workloads.WorkloadDeploymentSummaryBuilder.Build(model);
         }
         catch (JsonException)

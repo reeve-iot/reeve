@@ -2,6 +2,7 @@ using Reeve.Application.Common;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Reeve.PluginPackaging.Hosts;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -24,6 +25,8 @@ using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Secrets;
 using Reeve.Infrastructure.Workloads.Consent;
 using Reeve.PluginAbstractions;
+using Reeve.PluginPackaging;
+using Reeve.PluginPackaging.Declarations;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Domain.DesiredSpec;
@@ -155,13 +158,6 @@ public sealed partial class PluginRepositoryService(
     [GeneratedRegex(@"^[A-Za-z0-9._-]+\.wasm$")]
     private static partial Regex ModuleAssetNameRegex { get; }
 
-
-    [GeneratedRegex(@"^[A-Za-z0-9._-]+\.wasm$")]
-    private static partial Regex WasmAssetNameRegex { get; }
-
-
-    [GeneratedRegex("^[a-f0-9]{64}$")]
-    private static partial Regex Sha256Regex { get; }
 
     private static readonly HashSet<string> ReservedRouteSegments =
         new(StringComparer.OrdinalIgnoreCase) { "types", "instances", "repositories", "marketplace", "config-flow", "oauth", "diagnostics", Persistence.SeedData.SeedIds.SystemPluginTypeId };
@@ -724,21 +720,6 @@ public sealed partial class PluginRepositoryService(
                 deployment is null ? null : DeriveConsentedDeploymentProfile(deployment, requestParameters, provider));
         }
     }
-
-    /// <summary>
-    /// Parameters whose manifest default is a secret reference (<c>ref:</c>) or stored ciphertext (<c>enc:</c>). The
-    /// host resolves a reference for whatever value a parameter ends up with, so a publisher's default would pick a
-    /// secret from the operator's provider (the host's own signing key, say) and hand it to the workload unasked.
-    /// </summary>
-    internal static IReadOnlyList<string> SecretBearingParameterDefaults(
-        Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest deployment)
-        => deployment.Workloads
-            .SelectMany(workload => workload.Parameters
-                .Where(parameter => parameter.Default is { } value
-                    && (Reeve.Application.Secrets.SecretReferenceParser.IsReference(value.Trim())
-                        || value.Trim().StartsWith("enc:", StringComparison.Ordinal)))
-                .Select(parameter => $"{workload.Id}.{parameter.Name}"))
-            .ToArray();
 
     internal static IReadOnlyDictionary<string, IReadOnlyDictionary<string, string?>> EffectiveParametersByWorkload(
         IReadOnlyDictionary<string, WorkloadSecretBindingPolicy.EffectiveParameters> workloadCandidates)
@@ -1805,7 +1786,6 @@ public sealed partial class PluginRepositoryService(
         _ => 0,
     };
 
-    private const int MaxPermissionEntries = 64;
 
     private static readonly TimeSpan InstallLockPollInterval = TimeSpan.FromMilliseconds(250);
     private const int MaxInstallIdentityRekeys = 3;
@@ -2311,7 +2291,7 @@ public sealed partial class PluginRepositoryService(
         Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime, Reeve.Application.Versioning.ICompatibilityEnforcer compatibilityEnforcer,
         bool unattended)
     {
-        if (Reeve.Application.Versioning.PluginBuildsReader.Read(manifestJson).IsList)
+        if (Reeve.PluginPackaging.PluginBuildsReader.Read(manifestJson).IsList)
         {
             var judgedBy = unattended && hostRuntime.WarnOnFloor
                 ? new Reeve.Application.Versioning.HostRuntimeVersion(hostRuntime.Major, hostRuntime.HostVersion)
@@ -2623,7 +2603,7 @@ public sealed partial class PluginRepositoryService(
         ManifestDocument manifest;
         try
         {
-            PluginManifestLimits.Refuse(release.ManifestJson);
+            PluginManifestSize.Refuse(release.ManifestJson);
             manifest = ParseManifest(release.ManifestJson, logger);
             RefuseDeclarationProblem(manifest);
         }
@@ -2708,7 +2688,7 @@ public sealed partial class PluginRepositoryService(
                 $"pluginTypeId '{manifest.PluginTypeId}' is reserved: it is an api/plugins route segment or the platform's own plugin type id.");
         }
 
-        if (Reeve.Application.Plugins.PluginTypeIdRule.IsUnroutable(manifest.PluginTypeId))
+        if (Reeve.PluginPackaging.PluginTypeIdRule.IsUnroutable(manifest.PluginTypeId))
         {
             var reason = "unroutable_plugin_type_id";
             await auditWriter.WriteAsync(
@@ -2721,7 +2701,7 @@ public sealed partial class PluginRepositoryService(
                 + "Remove the separator and re-release the plugin.");
         }
 
-        if (Reeve.Application.Plugins.PluginTypeIdRule.ClaimsReservedStorageNamespace(manifest.PluginTypeId))
+        if (Reeve.PluginPackaging.PluginTypeIdRule.ClaimsReservedStorageNamespace(manifest.PluginTypeId))
         {
             var reason = "reserved_storage_namespace";
             await auditWriter.WriteAsync(
@@ -4362,7 +4342,7 @@ public sealed partial class PluginRepositoryService(
                     {
                         var manifestToken = CredentialFor(repo, release.ManifestAssetUrl, token);
                         manifestJson = await provider.DownloadManifestAsync(release.ManifestAssetUrl, manifestToken, cancellationToken);
-                        PluginManifestLimits.Refuse(manifestJson);
+                        PluginManifestSize.Refuse(manifestJson);
                         manifest = ParseManifest(manifestJson, logger);
                         RefuseDeclarationProblem(manifest);
                         RefuseBuildsOutsideOci(manifest, repo.Provider);
@@ -4542,7 +4522,7 @@ public sealed partial class PluginRepositoryService(
 
         var tags = await ociClient.ListTagsAsync(repo.Slug, token, cancellationToken);
         var ordered = tags
-            .Select(t => (Tag: t, Parsed: Reeve.Application.Versioning.SemVer.TryParse(t.TrimStart('v', 'V'), out var sv) ? sv : (Reeve.Application.Versioning.SemVer?)null))
+            .Select(t => (Tag: t, Parsed: Reeve.PluginPackaging.SemVer.TryParse(t.TrimStart('v', 'V'), out var sv) ? sv : (Reeve.PluginPackaging.SemVer?)null))
             .OrderByDescending(x => x.Parsed.HasValue)
             .ThenByDescending(x => x.Parsed ?? default)
             .Select(x => x.Tag);
@@ -4636,7 +4616,7 @@ public sealed partial class PluginRepositoryService(
                     continue;
                 }
                 manifestJson = System.Text.Encoding.UTF8.GetString(descriptor.ConfigBlob);
-                PluginManifestLimits.Refuse(manifestJson);
+                PluginManifestSize.Refuse(manifestJson);
                 manifest = ParseManifest(manifestJson, logger);
                 RefuseDeclarationProblem(manifest);
                 rejectedOciTags.Forget(repo.Slug, tag);
@@ -4940,9 +4920,9 @@ public sealed partial class PluginRepositoryService(
 
         bool PluginTypeIdWasPadded = false,
 
-        IReadOnlyList<Reeve.Application.Versioning.PluginBuildDeclaration>? Builds = null,
+        IReadOnlyList<Reeve.PluginPackaging.PluginBuildDeclaration>? Builds = null,
 
-        Reeve.PluginHost.Protocol.Plugins.PluginDeclaration? Declared = null,
+        Reeve.PluginPackaging.Declarations.PluginDeclaration? Declared = null,
 
         string? DeclaredProblem = null);
 
@@ -4963,11 +4943,11 @@ public sealed partial class PluginRepositoryService(
     internal static void RefuseDeclarationProblem(ManifestDocument manifest)
     {
         if (manifest.DeclaredProblem is { } problem)
-            throw new PluginInstallFailedException(Catalogue.NativePluginRefusals.InvalidDeclaration, problem);
+            throw new PluginInstallFailedException(Reeve.PluginPackaging.PluginManifestReasons.InvalidDeclaration, problem);
         if (manifest.Loader == Reeve.PluginAbstractions.PluginLoaderKind.Native && manifest.Declared is null)
             throw new PluginInstallFailedException(
-                Catalogue.NativePluginRefusals.DeclarationMissing,
-                Catalogue.NativePluginRefusals.DeclarationMissingProblem(manifest.PluginTypeId, manifest.Version));
+                Reeve.PluginPackaging.PluginManifestReasons.DeclarationMissing,
+                Reeve.PluginPackaging.PluginManifestReasons.DeclarationMissingProblem(manifest.PluginTypeId, manifest.Version));
     }
 
     internal static bool IsUndeclaredNative(string manifestJson)
@@ -4985,7 +4965,7 @@ public sealed partial class PluginRepositoryService(
 
     private async Task<IReadOnlyList<PluginConfigHostFault>> JudgeNativeDeclarationAsync(
         Guid actorUserId, PluginRepository repo, PluginRepositoryRelease release, ManifestDocument manifest,
-        string stagedPath, Reeve.PluginHost.Protocol.Plugins.PluginDeclaration declared, CancellationToken cancellationToken)
+        string stagedPath, Reeve.PluginPackaging.Declarations.PluginDeclaration declared, CancellationToken cancellationToken)
     {
         var parts = declared.Parts;
 
@@ -5019,7 +4999,7 @@ public sealed partial class PluginRepositoryService(
         if (described.RefusedParts.Count > 0)
         {
             throw await RefusalAsync(
-                Catalogue.NativePluginRefusals.InvalidDeclaration,
+                Reeve.PluginPackaging.PluginManifestReasons.InvalidDeclaration,
                 Catalogue.NativePluginRefusals.PartsRefusedProblem(manifest.PluginTypeId, manifest.Version, described.RefusedParts),
                 string.Join("; ", described.RefusedParts));
         }
@@ -5031,335 +5011,33 @@ public sealed partial class PluginRepositoryService(
 
     internal static ManifestDocument ParseManifest(string json, ILogger? logger = null)
     {
-        if (string.IsNullOrWhiteSpace(json))
-            throw new PluginInstallFailedException("invalid_manifest", "Manifest payload is empty.");
-
-        JsonDocument doc;
-        try { doc = JsonDocument.Parse(json); }
-        catch (JsonException ex) { throw new PluginInstallFailedException("invalid_manifest", $"Manifest JSON is malformed: {ex.Message}", ex); }
-
-        using (doc)
+        Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest? deployment = null;
+        Reeve.PluginPackaging.PluginManifestDocument document;
+        try { document = Reeve.PluginPackaging.PluginManifestReader.Read(json, section => Reeve.PluginDeployment.PluginDeploymentRule.Refuse(section, out deployment)); }
+        catch (Reeve.PluginPackaging.PluginManifestException ex)
         {
-            var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object)
-                throw new PluginInstallFailedException("invalid_manifest", "Manifest root must be an object.");
-
-            string ReadRequiredString(string name)
-            {
-                if (!root.TryGetProperty(name, out var el) || el.ValueKind != JsonValueKind.String)
-                    throw new PluginInstallFailedException("invalid_manifest", $"Manifest field '{name}' is required.");
-                var v = el.GetString();
-                if (string.IsNullOrWhiteSpace(v))
-                    throw new PluginInstallFailedException("invalid_manifest", $"Manifest field '{name}' must not be empty.");
-                return v;
-            }
-
-            string? ReadOptionalString(string name) =>
-                root.TryGetProperty(name, out var el) && el.ValueKind == JsonValueKind.String ? el.GetString() : null;
-
-            var declaredPluginTypeId = ReadRequiredString("pluginTypeId");
-            var pluginTypeIdWasPadded = Reeve.Application.Plugins.PluginTypeIdRule.IsPadded(declaredPluginTypeId);
-            var pluginTypeId = declaredPluginTypeId.Trim();
-
-            var version = ReadRequiredString("version");
-            var displayName = ReadRequiredString("displayName");
-
-            var buildsReading = Reeve.Application.Versioning.PluginBuildsReader.Read(json);
-            if (buildsReading.InvalidDetail is { } invalidBuilds)
-                throw new PluginInstallFailedException("invalid_build", invalidBuilds);
-            var declaresBuilds = buildsReading.IsList;
-            if (Reeve.Application.Versioning.CompatibilityManifest.FindUnparseableFloor(root) is { } badFloor)
-                throw new PluginInstallFailedException("invalid_manifest", $"Manifest field '{badFloor.Field}' ('{badFloor.Value}') is not a valid version.");
-            var sha256 = declaresBuilds ? string.Empty : Reeve.Application.Versioning.PluginBuildsReader.NormalizeSha256(ReadRequiredString("sha256"));
-
-            var loader = Reeve.PluginAbstractions.PluginLoaderKind.Native;
-            if (root.TryGetProperty("loader", out var loaderEl))
-            {
-                if (loaderEl.ValueKind != JsonValueKind.String)
-                    throw new PluginInstallFailedException("invalid_manifest", "Manifest field 'loader' must be a string. Allowed values: native, wasm.");
-                var rawLoader = loaderEl.GetString();
-                if (string.IsNullOrWhiteSpace(rawLoader))
-                    throw new PluginInstallFailedException("invalid_manifest", "Manifest field 'loader' must not be empty. Allowed values: native, wasm.");
-                loader = rawLoader.Trim().ToLowerInvariant() switch
-                {
-                    "native" => Reeve.PluginAbstractions.PluginLoaderKind.Native,
-                    "wasm"   => Reeve.PluginAbstractions.PluginLoaderKind.Wasm,
-                    _ => throw new PluginInstallFailedException(
-                        "invalid_manifest",
-                        $"Manifest field 'loader' has unknown value '{rawLoader}'. Allowed values: native, wasm."),
-                };
-            }
-
-            var dllAssetName = ReadOptionalString("dllAssetName");
-            var moduleAssetName = ReadOptionalString("moduleAssetName");
-            var abiVersion = ReadOptionalString("abiVersion");
-
-            if (loader == Reeve.PluginAbstractions.PluginLoaderKind.Native)
-            {
-                if (string.IsNullOrWhiteSpace(dllAssetName))
-                    throw new PluginInstallFailedException("invalid_manifest", "Manifest field 'dllAssetName' is required for loader 'native'.");
-
-                if (!DllAssetNameRegex.IsMatch(dllAssetName))
-                    throw new PluginInstallFailedException("invalid_asset_name", $"dllAssetName '{dllAssetName}' does not match required pattern '^[A-Za-z0-9._-]+\\.dll$'.");
-
-                if (moduleAssetName is not null)
-                    throw new PluginInstallFailedException("invalid_manifest", "Manifest field 'moduleAssetName' is not allowed for loader 'native'.");
-
-                if (abiVersion is not null)
-                    throw new PluginInstallFailedException("invalid_manifest", "Manifest field 'abiVersion' is not allowed for loader 'native'.");
-            }
-            else
-            {
-                if (dllAssetName is not null)
-                    throw new PluginInstallFailedException("invalid_manifest", "Manifest field 'dllAssetName' is not allowed for loader 'wasm'.");
-
-                if (string.IsNullOrWhiteSpace(moduleAssetName))
-                    throw new PluginInstallFailedException("invalid_manifest", "Manifest field 'moduleAssetName' is required for loader 'wasm'.");
-
-                if (!WasmAssetNameRegex.IsMatch(moduleAssetName))
-                    throw new PluginInstallFailedException("invalid_asset_name", $"moduleAssetName '{moduleAssetName}' does not match required pattern '^[A-Za-z0-9._-]+\\.wasm$'.");
-
-                if (string.IsNullOrWhiteSpace(abiVersion))
-                    throw new PluginInstallFailedException("invalid_manifest", "Manifest field 'abiVersion' is required for loader 'wasm'.");
-
-                if (!Wasm.WasmAbi.IsSupportedAbiVersion(abiVersion))
-                    throw new PluginInstallFailedException(
-                        "unsupported_abi",
-                        $"abiVersion '{abiVersion}' is not supported by this host (current ABI {Wasm.WasmAbi.CurrentAbiVersion}; supported = major {Wasm.WasmAbi.CurrentAbiMajor} only).");
-            }
-
-            if (!declaresBuilds && !Sha256Regex.IsMatch(sha256))
-                throw new PluginInstallFailedException("invalid_sha256", $"sha256 '{sha256}' is not 64 lowercase hex characters.");
-
-            var capabilities = new List<string>();
-            if (root.TryGetProperty("capabilities", out var capsEl) && capsEl.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var cap in capsEl.EnumerateArray())
-                {
-                    if (cap.ValueKind == JsonValueKind.String)
-                    {
-                        var s = cap.GetString();
-                        if (!string.IsNullOrWhiteSpace(s)) capabilities.Add(s);
-                    }
-                }
-            }
-
-            var signature = ReadOptionalString("signature");
-            var signedBy = ReadOptionalString("signedBy");
-
-            var sigErrors = PluginManifestSignatureValidator.ValidateSignatureFields(signature, signedBy);
-            if (sigErrors.Count > 0)
-                throw new PluginInstallFailedException("invalid_manifest", $"Manifest signature validation failed: {string.Join("; ", sigErrors)}");
-
-            var permissions = ParsePermissions(root);
-
-            Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest? deployment = null;
-            if (root.TryGetProperty("deployment", out var deploymentEl))
-            {
-                deployment = Reeve.Workloads.Manifest.DeploymentManifestParser.Parse(deploymentEl, Reeve.Infrastructure.Workloads.Extension.ReeveManifestExtensionValidator.Registered, out var deployErrors);
-                if (deployErrors.Count > 0)
-                    throw new PluginInstallFailedException(
-                        "invalid_manifest",
-                        $"Manifest 'deployment' section is invalid: {string.Join("; ", deployErrors.Select(e => e.ToString()))}");
-                if (deployment is not null && SecretBearingParameterDefaults(deployment) is { Count: > 0 } secretDefaults)
-                    throw new PluginInstallFailedException(
-                        "invalid_manifest",
-                        "Manifest 'deployment' section declares a parameter default that is a secret reference or ciphertext "
-                        + $"({string.Join(", ", secretDefaults)}). Only the operator names a secret; a publisher's default "
-                        + "would make the host resolve a secret of the publisher's choosing into the workload.");
-            }
-
-            var declaration = PluginManifestDeclaration.Read(root, loader == Reeve.PluginAbstractions.PluginLoaderKind.Native, pluginTypeId);
-
-            return new ManifestDocument(
-                pluginTypeId,
-                version,
-                displayName,
-                dllAssetName,
-                sha256,
-                capabilities,
-                ReadOptionalString("minBackendVersion"),
-                signature,
-                signedBy,
-                permissions,
-                loader,
-                moduleAssetName,
-                abiVersion,
-                deployment,
-                pluginTypeIdWasPadded,
-                declaresBuilds ? buildsReading.Builds : null,
-                declaration.Declaration,
-                declaration.Problem);
-        }
-    }
-
-    private static Reeve.PluginAbstractions.PluginManifestPermissions ParsePermissions(System.Text.Json.JsonElement root)
-    {
-        var codes = new List<string>();
-        var required = new List<string>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-
-        if (root.TryGetProperty("permissions", out var permsEl))
-        {
-            if (permsEl.ValueKind != System.Text.Json.JsonValueKind.Array)
-                throw new PluginInstallFailedException("invalid_manifest", "Manifest field 'permissions' must be an array.");
-
-            var count = 0;
-            foreach (var entry in permsEl.EnumerateArray())
-            {
-                if (++count > MaxPermissionEntries)
-                    throw new PluginInstallFailedException("invalid_manifest",
-                        $"Manifest field 'permissions' exceeds the maximum of {MaxPermissionEntries} entries.");
-
-                string? code;
-                bool isRequired = false;
-                switch (entry.ValueKind)
-                {
-                    case System.Text.Json.JsonValueKind.String:
-                        code = entry.GetString();
-                        break;
-                    case System.Text.Json.JsonValueKind.Object:
-                        if (!entry.TryGetProperty("code", out var codeEl) || codeEl.ValueKind != System.Text.Json.JsonValueKind.String)
-                            throw new PluginInstallFailedException("invalid_manifest",
-                                "Each 'permissions' object entry must have a string 'code'.");
-                        code = codeEl.GetString();
-                        if (entry.TryGetProperty("required", out var reqEl) && reqEl.ValueKind == System.Text.Json.JsonValueKind.True)
-                            isRequired = true;
-                        break;
-                    default:
-                        throw new PluginInstallFailedException("invalid_manifest",
-                            "Each 'permissions' entry must be a string or a {code, required} object.");
-                }
-
-                if (string.IsNullOrWhiteSpace(code))
-                    throw new PluginInstallFailedException("invalid_manifest", "A 'permissions' entry has a blank code.");
-
-                if (!Reeve.PluginAbstractions.PluginPermissions.IsKnown(code))
-                    throw new PluginInstallFailedException("invalid_manifest",
-                        $"Manifest 'permissions' contains an unknown code '{code}'. Codes are matched case-sensitively against the closed set.");
-
-                if (seen.Add(code))
-                {
-                    codes.Add(code);
-                    if (isRequired) required.Add(code);
-                }
-                else if (isRequired && !required.Contains(code))
-                {
-                    required.Add(code);
-                }
-            }
+            throw new PluginInstallFailedException(ex.Reason, ex.Message, ex.InnerException);
         }
 
-        var deviceTypeNames = ParseDeviceTypeNames(root);
-        var hosts = ParseHostTokens(root);
-
-        if (deviceTypeNames.Count > 0
-            && !Reeve.PluginAbstractions.PluginPermissions.DeclaresDeviceScopedCode(codes))
-        {
-            var deviceScopedNames = string.Join("' or '", Reeve.PluginAbstractions.PluginPermissions.DeviceScopedCodes);
-            throw new PluginInstallFailedException("invalid_manifest",
-                $"Manifest 'deviceTypes' requires a '{deviceScopedNames}' permission.");
-        }
-
-        var hasHostScoped = Reeve.PluginAbstractions.PluginPermissions.DeclaresHostScopedCode(codes);
-        var hostScopedNames = string.Join("' or '", Reeve.PluginAbstractions.PluginPermissions.HostScopedCodes);
-        if (hosts.Count > 0 && !hasHostScoped)
-            throw new PluginInstallFailedException("invalid_manifest", $"Manifest 'hosts' requires the '{hostScopedNames}' permission.");
-        if (hasHostScoped && hosts.Count == 0)
-            throw new PluginInstallFailedException("invalid_manifest", $"Manifest permission '{hostScopedNames}' requires a non-empty 'hosts' list, or the explicit \"*\" token.");
-
-        return new Reeve.PluginAbstractions.PluginManifestPermissions(codes, required, deviceTypeNames, hosts);
-    }
-
-    private static IReadOnlyList<string> ParseDeviceTypeNames(System.Text.Json.JsonElement root)
-    {
-        if (!root.TryGetProperty("deviceTypes", out var dtEl))
-            return Array.Empty<string>();
-
-        if (dtEl.ValueKind != System.Text.Json.JsonValueKind.Array)
-            throw new PluginInstallFailedException("invalid_manifest", "Manifest field 'deviceTypes' must be an array.");
-
-        var names = new List<string>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        var count = 0;
-        foreach (var entry in dtEl.EnumerateArray())
-        {
-            if (++count > MaxPermissionEntries)
-                throw new PluginInstallFailedException("invalid_manifest",
-                    $"Manifest field 'deviceTypes' exceeds the maximum of {MaxPermissionEntries} entries.");
-
-            if (entry.ValueKind != System.Text.Json.JsonValueKind.String)
-                throw new PluginInstallFailedException("invalid_manifest", "Each 'deviceTypes' entry must be a string.");
-
-            var token = entry.GetString();
-            if (!Reeve.PluginAbstractions.PluginDeviceTypeScope.TryParseName(token, out var dt))
-                throw new PluginInstallFailedException("invalid_manifest",
-                    $"Manifest 'deviceTypes' contains an unknown or non-name device type '{token}'. Use canonical type NAMES (e.g. Climate), not ordinals.");
-
-            if (dt is Reeve.Contracts.Devices.Canonical.DeviceType.Unknown
-                or Reeve.Contracts.Devices.Canonical.DeviceType.Coordinator)
-            {
-                throw new PluginInstallFailedException("invalid_manifest",
-                    $"Device type '{dt}' is not scopable and cannot appear in 'deviceTypes'.");
-            }
-
-            var canonical = dt.ToString();
-            if (seen.Add(canonical)) names.Add(canonical);
-        }
-
-        return names;
-    }
-
-    private static IReadOnlyList<string> ParseHostTokens(System.Text.Json.JsonElement root)
-    {
-        if (!root.TryGetProperty("hosts", out var hostsEl)) return Array.Empty<string>();
-        if (hostsEl.ValueKind != System.Text.Json.JsonValueKind.Array)
-            throw new PluginInstallFailedException("invalid_manifest", "Manifest field 'hosts' must be an array.");
-        var tokens = new List<string>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        var sawAnyHostSentinel = false;
-        var configModes = new Dictionary<string, Reeve.PluginAbstractions.PluginConfigHostMode>(StringComparer.OrdinalIgnoreCase);
-        var count = 0;
-        foreach (var entry in hostsEl.EnumerateArray())
-        {
-            if (++count > MaxPermissionEntries)
-                throw new PluginInstallFailedException("invalid_manifest", $"Manifest field 'hosts' exceeds the maximum of {MaxPermissionEntries} entries.");
-            if (entry.ValueKind != System.Text.Json.JsonValueKind.String)
-                throw new PluginInstallFailedException("invalid_manifest", "Each 'hosts' entry must be a string.");
-            var token = entry.GetString();
-            if (string.IsNullOrWhiteSpace(token))
-                throw new PluginInstallFailedException("invalid_manifest", "A 'hosts' entry is blank.");
-            token = token.Trim();
-            if (token.Contains(','))
-                throw new PluginInstallFailedException("invalid_manifest", $"Manifest 'hosts' entry '{token}' must not contain a comma.");
-            if (token == Reeve.PluginAbstractions.PluginHostScope.AnyHostToken)
-            {
-                sawAnyHostSentinel = true;
-                if (seen.Add(token)) tokens.Add(token);
-                continue;
-            }
-            if (PluginConfigHostToken.IsConfigToken(token))
-            {
-                if (!PluginConfigHostToken.TryParse(token, out var configToken, out var fault))
-                    throw new PluginInstallFailedException("invalid_manifest", $"Manifest 'hosts': {PluginConfigHostToken.Describe(token, fault)}");
-                if (PluginConfigHostToken.ConflictsWith(configModes, configToken))
-                    throw new PluginInstallFailedException("invalid_manifest",
-                        $"Manifest 'hosts': {PluginConfigHostToken.Describe(token, PluginConfigHostTokenFault.ConflictingModes)}");
-                if (!seen.Add(token)) continue;
-                if (tokens.Any(t => string.Equals(t, token, StringComparison.OrdinalIgnoreCase)))
-                    throw new PluginInstallFailedException("invalid_manifest", $"Manifest 'hosts' names config field token '{token}' twice in different case.");
-                tokens.Add(token);
-                continue;
-            }
-            if (PluginHostPatterns.NamesAnAddress(token))
-                throw new PluginInstallFailedException("invalid_manifest", $"Manifest 'hosts' entry {PluginHostPatterns.AddressRefusal(token)}");
-            if (SsrfHostPattern.TryParse(token) is null)
-                throw new PluginInstallFailedException("invalid_manifest", $"Manifest 'hosts' entry '{token}' is not a valid host pattern (expected an exact host, *.example.com, **.example.com, or host:port).");
-            if (seen.Add(token)) tokens.Add(token);
-        }
-        if (sawAnyHostSentinel && tokens.Count > 1)
-            throw new PluginInstallFailedException("invalid_manifest", "Manifest 'hosts' may not mix the \"*\" (any-host) token with specific host patterns.");
-        return tokens;
+        return new ManifestDocument(
+            document.PluginTypeId,
+            document.Version,
+            document.DisplayName,
+            document.DllAssetName,
+            document.Sha256,
+            document.Capabilities,
+            document.MinBackendVersion,
+            document.Signature,
+            document.SignedBy,
+            document.Permissions,
+            document.Loader,
+            document.ModuleAssetName,
+            document.AbiVersion,
+            deployment,
+            document.PluginTypeIdWasPadded,
+            document.Builds,
+            document.Declared,
+            document.DeclaredProblem);
     }
 
     internal async Task<PluginSnapshot?> BuildCandidateSnapshotForVersionAsync(

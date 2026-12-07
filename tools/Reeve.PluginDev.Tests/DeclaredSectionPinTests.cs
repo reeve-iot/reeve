@@ -2,9 +2,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Reeve.PluginDev.TestSupport;
-using Reeve.PluginHost.Loading;
-using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Plugins.Declarations;
+using Reeve.PluginPackaging.Loading;
+using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.PluginDev.Tests;
 
@@ -38,8 +37,7 @@ public sealed class DeclaredSectionPinTests
         reading.Problem.Should().BeNull();
         var (fixture, dll) = Builds[pluginTypeId];
 
-        var described = new PluginTypeDescriber().Describe(
-            new DescribeTypeRequest(Path.Combine(FixtureBuilds.Directory(fixture), dll), pluginTypeId));
+        var described = new PluginTypeDescriber().Describe(Path.Combine(FixtureBuilds.Directory(fixture), dll), pluginTypeId);
 
         PluginDeclarations.FirstDifference(reading.Declaration!, PluginDeclarations.Of(described)).Should().BeNull();
     }
@@ -49,8 +47,7 @@ public sealed class DeclaredSectionPinTests
     public void The_committed_text_is_what_this_build_writes_for_the_fixture(string pluginTypeId)
     {
         var (fixture, dll) = Builds[pluginTypeId];
-        var described = new PluginTypeDescriber().Describe(
-            new DescribeTypeRequest(Path.Combine(FixtureBuilds.Directory(fixture), dll), pluginTypeId));
+        var described = new PluginTypeDescriber().Describe(Path.Combine(FixtureBuilds.Directory(fixture), dll), pluginTypeId);
 
         var written = PluginDeclarations.ToNode(PluginDeclarations.Of(described));
 

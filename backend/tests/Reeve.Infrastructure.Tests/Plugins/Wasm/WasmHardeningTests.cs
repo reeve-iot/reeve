@@ -7,24 +7,6 @@ namespace Reeve.Infrastructure.Tests.Plugins.Wasm;
 
 public sealed class WasmHardeningTests
 {
-    [Theory]
-    [InlineData("1.0.0", true)]
-    [InlineData("1.4.2", true)]
-    [InlineData("1", true)]
-    [InlineData("1.0", true)]
-    [InlineData("0.9.0", false)]
-    [InlineData("0.2.0", false)]
-    [InlineData("0", false)]
-    [InlineData("2.0.0", false)]
-    [InlineData("99.0", false)]
-    [InlineData("reeve-wasm-abi@1", false)]
-    [InlineData("", false)]
-    [InlineData(null, false)]
-    public void IsSupportedAbiVersion_accepts_only_current_major(string? abi, bool expected)
-    {
-        WasmAbi.IsSupportedAbiVersion(abi).Should().Be(expected);
-    }
-
     [Fact]
     public void TryRead_rejects_wasm_manifest_with_path_traversal_module_name()
     {

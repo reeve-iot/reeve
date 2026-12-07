@@ -63,7 +63,7 @@ public sealed class OciArtifactClient(
 
         var (layerDigest, layerMediaType) = ChooseLayer(root);
 
-        var configBlob = await GetBlobAsync(oci, configDigest, token, Plugins.PluginManifestLimits.MaxManifestBytes, cancellationToken);
+        var configBlob = await GetBlobAsync(oci, configDigest, token, Reeve.PluginPackaging.PluginManifestLimits.MaxManifestBytes, cancellationToken);
         var configActual = Sha256Digest(configBlob);
         if (!string.Equals(configActual, configDigest, StringComparison.OrdinalIgnoreCase))
             throw new OciPullException($"OCI config blob digest mismatch: manifest declared {configDigest} but content hashes to {configActual}.");

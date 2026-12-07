@@ -5,6 +5,7 @@ using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.Infrastructure.Workloads.PluginRoll;
 using Reeve.PluginAbstractions;
+using Reeve.PluginPackaging.Hosts;
 
 namespace Reeve.Infrastructure.Plugins;
 

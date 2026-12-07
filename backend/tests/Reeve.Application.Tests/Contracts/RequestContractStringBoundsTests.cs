@@ -60,8 +60,9 @@ public sealed class RequestContractStringBoundsTests
     {
         RequestContractTypes().Should().HaveCountGreaterThan(50);
 
-        RequestContractTypes().Select(t => t.Assembly).Distinct().Should().HaveCount(3,
-            "three assemblies declare request contracts: this one, the workload contracts and the workflow contracts");
+        RequestContractTypes().Select(t => t.Assembly.GetName().Name).Distinct().Should().Contain(
+            ["Reeve.Contracts", "Reeve.Api.Contracts", "Reeve.Workloads.Abstractions", "ReeveWorkflow.Abstractions"],
+            "every assembly that declares request contracts is scanned");
 
         IsUnboundedString(typeof(BoundedProbe).GetProperty(nameof(BoundedProbe.Bounded))!).Should().BeFalse();
         IsUnboundedString(typeof(ParamBoundedProbe).GetProperty(nameof(ParamBoundedProbe.Bounded))!).Should().BeFalse();

@@ -5,7 +5,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginDev.TestSupport;
-using Reeve.PluginHost.Protocol.Plugins.Declarations;
+using Reeve.PluginPackaging.Declarations;
 using Reeve.Tests.Shared;
 
 namespace Reeve.PluginDev.Tests;
@@ -187,7 +187,7 @@ public sealed class ValidateDeclarationTests : IDisposable
     {
         var manifest = Stage("PluginWithObserver", "observer-fixture");
         var node = JsonNode.Parse(File.ReadAllText(manifest))!.AsObject();
-        node["padding"] = new string('x', (int)PluginManifestLimits.MaxManifestBytes);
+        node["padding"] = new string('x', (int)Reeve.PluginPackaging.PluginManifestLimits.MaxManifestBytes);
         File.WriteAllText(manifest, node.ToJsonString());
 
         var (exitCode, stdout) = await ValidateAsync(manifest, "PluginWithObserver", metadataOnly ? ["--metadata-only"] : []);
@@ -285,7 +285,7 @@ public sealed class ValidateDeclarationTests : IDisposable
 
     private async Task<(int ExitCode, string Stdout, string Stderr)> ValidateWithErrorAsync(string manifest, string fixture, params string[] extra)
     {
-        string[] args = ["--manifest", manifest, "--dll", Path.Combine(root, fixture + ".dll"), "--host-version", "1.0.0", .. extra];
+        string[] args = ["--manifest", manifest, "--dll", Path.Combine(root, fixture + ".dll"), "--sdk-version", "1.0.0", .. extra];
         using var loggerFactory = new NullLoggerFactory();
         var captured = new StringWriter();
         var capturedError = new StringWriter();

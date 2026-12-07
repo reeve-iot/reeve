@@ -47,6 +47,12 @@ public sealed class Startup
             {
                 c.IncludeXmlComments(contractsXmlPath);
             }
+
+            var apiContractsXmlPath = Path.Combine(AppContext.BaseDirectory, "Reeve.Api.Contracts.xml");
+            if (File.Exists(apiContractsXmlPath))
+            {
+                c.IncludeXmlComments(apiContractsXmlPath);
+            }
         });
     }
 

@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Reeve.PluginAbstractions;
+using Reeve.PluginPackaging.Declarations;
+using Reeve.PluginDeployment;
 
 namespace Reeve.Infrastructure.Plugins;
 
@@ -19,7 +21,7 @@ public sealed partial record InstalledPluginManifest(
     Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest? Deployment = null,
     IReadOnlyList<string>? DeploymentErrors = null,
     string? RawManifestJson = null,
-    Reeve.PluginHost.Protocol.Plugins.PluginDeclaration? Declared = null,
+    Reeve.PluginPackaging.Declarations.PluginDeclaration? Declared = null,
     string? DeclaredProblem = null)
 {
     public const string FileName = "reeve-plugin.json";
@@ -135,14 +137,14 @@ public sealed partial record InstalledPluginManifest(
             if (root.TryGetProperty("deployment", out var deploymentEl))
             {
                 var parsed = Reeve.Workloads.Manifest.DeploymentManifestParser.Parse(
-                    deploymentEl, Reeve.Infrastructure.Workloads.Extension.ReeveManifestExtensionValidator.Registered, out var deployErrors);
+                    deploymentEl, Reeve.PluginDeployment.ReeveManifestExtensionValidator.Registered, out var deployErrors);
                 if (deployErrors.Count == 0)
                     deployment = parsed;
                 else
                     deploymentErrors = deployErrors.Select(e => e.ToString()).ToList();
             }
 
-            var declaration = PluginManifestDeclaration.Read(root, loaderKind == PluginLoaderKind.Native, pluginTypeId);
+            var declaration = ManifestDeclarationReader.Read(root, loaderKind == PluginLoaderKind.Native, pluginTypeId);
 
             return new InstalledPluginManifest(
                 pluginTypeId, dllAssetName, directory, loaderKind, moduleAssetName,

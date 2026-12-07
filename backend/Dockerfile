@@ -22,6 +22,7 @@ COPY ["Directory.Build.targets", "./"]
 COPY ["tools/third-party-notices/ThirdPartyNotices.targets", "tools/third-party-notices/"]
 
 COPY ["backend/src/Reeve.Api/Reeve.Api.csproj", "backend/src/Reeve.Api/"]
+COPY ["backend/src/Reeve.Api.Contracts/Reeve.Api.Contracts.csproj", "backend/src/Reeve.Api.Contracts/"]
 COPY ["backend/src/Reeve.Application/Reeve.Application.csproj", "backend/src/Reeve.Application/"]
 COPY ["backend/src/Reeve.Contracts/Reeve.Contracts.csproj", "backend/src/Reeve.Contracts/"]
 COPY ["backend/src/Reeve.Discovery.Contracts/Reeve.Discovery.Contracts.csproj", "backend/src/Reeve.Discovery.Contracts/"]
@@ -31,8 +32,11 @@ COPY ["backend/src/Reeve.Infrastructure/Reeve.Infrastructure.csproj", "backend/s
 COPY ["backend/src/Reeve.Infrastructure/ExtismRuntime.targets", "backend/src/Reeve.Infrastructure/"]
 COPY ["backend/src/Reeve.PluginAbstractions/Reeve.PluginAbstractions.csproj", "backend/src/Reeve.PluginAbstractions/"]
 COPY ["backend/src/Reeve.PluginAuthoring/Reeve.PluginAuthoring.csproj", "backend/src/Reeve.PluginAuthoring/"]
+COPY ["backend/src/Reeve.PluginDeployment/Reeve.PluginDeployment.csproj", "backend/src/Reeve.PluginDeployment/"]
+COPY ["backend/src/Reeve.PluginObservation/Reeve.PluginObservation.csproj", "backend/src/Reeve.PluginObservation/"]
 COPY ["backend/src/Reeve.PluginHost/Reeve.PluginHost.csproj", "backend/src/Reeve.PluginHost/"]
 COPY ["backend/src/Reeve.PluginHost.Protocol/Reeve.PluginHost.Protocol.csproj", "backend/src/Reeve.PluginHost.Protocol/"]
+COPY ["backend/src/Reeve.PluginPackaging/Reeve.PluginPackaging.csproj", "backend/src/Reeve.PluginPackaging/"]
 COPY ["services/adapter-protocol/Reeve.Adapters.Protocol/Reeve.Adapters.Protocol.csproj", "services/adapter-protocol/Reeve.Adapters.Protocol/"]
 COPY ["services/adapter-protocol/Reeve.MatterBridge.Protocol/Reeve.MatterBridge.Protocol.csproj", "services/adapter-protocol/Reeve.MatterBridge.Protocol/"]
 ARG TARGETARCH
@@ -47,6 +51,7 @@ COPY backend/ backend/
 COPY tools/third-party-notices/ tools/third-party-notices/
 COPY tools/analyzers/ tools/analyzers/
 COPY services/adapter-protocol/ services/adapter-protocol/
+COPY schemas/deployment.schema.json schemas/deployment.schema.json
 ARG VERSION=""
 ARG FILE_VERSION=""
 ARG REEVE_ROLL_FROM=""
@@ -83,7 +88,7 @@ COPY --from=build --chown=app:app /app/plugins ./plugins
 RUN printf '\n## Operating system packages\n\nThe operating system packages of this image, with their licences and the written offer for their source code, are listed in `/usr/share/doc/reeve/OS-PACKAGES.md`.\n' >> /app/THIRD-PARTY-NOTICES.md
 USER app
 RUN dotnet /app/Reeve.PluginHost.dll; rc=$?; [ "$rc" -eq 2 ] || { echo "Reeve.PluginHost.dll exited with $rc instead of 2, the code for bad arguments: the published output cannot start the pool process." >&2; exit 1; }
-RUN [ -f /app/Reeve.PluginHost.deps.json ] || { echo "Reeve.PluginHost.deps.json is missing from the published output: the plugin tool and the pool process both resolve their assemblies from it." >&2; exit 1; }
+RUN [ -f /app/Reeve.PluginHost.deps.json ] || { echo "Reeve.PluginHost.deps.json is missing from the published output: the pool process resolves its assemblies from it." >&2; exit 1; }
 ENTRYPOINT ["dotnet", "Reeve.Api.dll"]
 
 FROM final AS e2e

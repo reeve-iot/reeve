@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Options;
 using Reeve.Application.Versioning;
+using Reeve.PluginPackaging;
 
 namespace Reeve.Infrastructure.Versioning;
 

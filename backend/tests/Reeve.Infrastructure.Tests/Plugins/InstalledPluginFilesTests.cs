@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins;
+using Reeve.PluginPackaging;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 
