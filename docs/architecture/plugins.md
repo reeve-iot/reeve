@@ -803,7 +803,14 @@ is the raw command (as `plugin.input.command`), `host.holder.typed-command` the 
 Both sides send a heartbeat every `HeartbeatSeconds` and end the session when nothing arrives for three intervals, when
 a pipe closes or when a write to the pipe fails (a heartbeat, a request, a response or a cancel). The pool process exits
 as soon as its session ends, so it never keeps running detached from a backend, and it ends through `Environment.Exit`,
-so a thread of a plugin that never ends does not keep it alive. When the backend sees the session end it removes the
+so a thread of a plugin that never ends does not keep it alive. The teardown that follows the session's end (the scopes,
+the instances, the meter forwarder and the disposals `Program` still owes) shares a budget of 5 s
+(`PoolDeadlines.SessionEndTeardown`), which ends the wait for plugin code and never the code. One hard bound,
+`PoolDeadlines.SessionEndExit` (15 s), covers every wait from the session's end to the last disposal: `PoolHostRunner`
+arms the `PoolExitBound` that `Program` owns with the exit code it will return, and `Program` disposes the bound as its
+last statement. When it fires before the process has ended, it writes one line to the standard error stream and ends
+the process with that code, which is what the backend's kill does to a pool it launched. A `ProcessExit` handler of a
+plugin runs inside `Environment.Exit` and is not covered. When the backend sees the session end it removes the
 replica from the published set and kills the process. A replica counts as published only while its session has not
 ended: from the moment the session ends, no lookup finds it and no call is sent to it, even before the supervisor has
 finished unpublishing it, so a caller that sees `session_ended` from a pending call also sees the replica as not

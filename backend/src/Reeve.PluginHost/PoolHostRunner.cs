@@ -15,19 +15,16 @@ public sealed partial class PoolHostRunner
     private const int MaximumHeartbeatSeconds = 30;
 
     private readonly TimeProvider timeProvider;
+    private readonly PoolExitBound exitBound;
     private readonly ILoggerFactory loggerFactory;
     private readonly IReadOnlyList<IPoolInstanceEndpoints> endpointSets;
     private readonly IReadOnlyList<IPoolTypeEndpoints> typeEndpointSets;
     private readonly ILogger logger;
 
-    public PoolHostRunner(TimeProvider timeProvider, ILoggerFactory loggerFactory)
-        : this(timeProvider, loggerFactory, null)
-    {
-    }
-
-    internal PoolHostRunner(TimeProvider timeProvider, ILoggerFactory loggerFactory, IReadOnlyList<IPoolInstanceEndpoints>? endpointSets, IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null)
+    internal PoolHostRunner(TimeProvider timeProvider, ILoggerFactory loggerFactory, PoolExitBound exitBound, IReadOnlyList<IPoolInstanceEndpoints>? endpointSets = null, IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null)
     {
         this.timeProvider = timeProvider;
+        this.exitBound = exitBound;
         this.loggerFactory = loggerFactory;
         this.endpointSets = endpointSets ?? PoolEndpointSets.All;
         this.typeEndpointSets = typeEndpointSets ?? PoolEndpointSets.Types;
@@ -101,16 +98,19 @@ public sealed partial class PoolHostRunner
 
         meters.Start();
         var end = await session.RunAsync(cancellationToken).ConfigureAwait(false);
+        var exitCode = end == PoolSessionEnd.Closed || Volatile.Read(ref shutdownRequested)
+            ? PoolHostExitCodes.Ok
+            : PoolHostExitCodes.SessionLost;
+        exitBound.Arm(exitCode);
         var sessionEnd = new TeardownClock(PoolInstanceHost.ShutdownBudget, timeProvider);
         await types.CloseAllAsync(sessionEnd).ConfigureAwait(false);
         await instances.StopAllAsync(sessionEnd).ConfigureAwait(false);
-        if (end == PoolSessionEnd.Closed || Volatile.Read(ref shutdownRequested))
+        if (exitCode == PoolHostExitCodes.SessionLost)
         {
-            return PoolHostExitCodes.Ok;
+            LogSessionLost(logger, end);
         }
 
-        LogSessionLost(logger, end);
-        return PoolHostExitCodes.SessionLost;
+        return exitCode;
     }
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The handshake failed with {Code}.")]

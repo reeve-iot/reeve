@@ -15,7 +15,7 @@ namespace Reeve.PluginHost.Instances;
 
 public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider timeProvider, ILoggerFactory loggerFactory) : IAsyncDisposable
 {
-    public static readonly TimeSpan ShutdownBudget = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan ShutdownBudget = PoolDeadlines.SessionEndTeardown;
 
     public static readonly TimeSpan LateStopBudget = TimeSpan.FromSeconds(30);
 

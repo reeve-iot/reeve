@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Diagnostics.Metrics;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -170,10 +172,136 @@ public sealed class PoolHostRunnerTests
         probe.Lines().Should().Contain(["stopped", "disposed"]);
     }
 
-    private static async Task StartFixtureInstanceAsync(PoolSession host, ProbeFile probe)
+    [Fact]
+    public async Task A_teardown_that_never_returns_ends_the_process_at_the_exit_bound_with_the_session_lost_code()
     {
+        await using var rig = new Rig();
+        var probe = rig.NewProbe();
+        var release = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-dispose");
+        var run = rig.Start(CancellationToken.None);
+        await rig.AcceptAsync(PoolBuild.Current, _ => null);
+        await using var host = rig.StartHostSession(CancellationToken.None);
+        await StartFixtureInstanceAsync(host, probe, ("stop", "hang"), ("dispose", "wait:" + release));
+
+        try
+        {
+            await rig.CloseHostAsync();
+            await rig.BoundTime.WhenTimerCreated(PoolDeadlines.SessionEndExit).WaitAsync(HangGuard);
+            rig.BoundTime.Advance(PoolDeadlines.SessionEndExit - TimeSpan.FromMilliseconds(1));
+
+            rig.Exits.Should().BeEmpty();
+
+            rig.BoundTime.Advance(TimeSpan.FromMilliseconds(1));
+
+            rig.Exits.Should().Equal(PoolHostExitCodes.SessionLost);
+            run.IsCompleted.Should().BeFalse();
+        }
+        finally
+        {
+            await File.WriteAllTextAsync(release, "go");
+            rig.PoolTime.Advance(PoolInstanceHost.ShutdownBudget);
+        }
+
+        await run.WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task A_blocked_observable_callback_does_not_keep_the_process_past_the_exit_bound()
+    {
+        await using var rig = new Rig();
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var meter = new Meter("Reeve.Plugins.Test." + Guid.NewGuid().ToString("N"));
+        var gauge = meter.CreateObservableGauge("blocked", () =>
+        {
+            entered.Set();
+            release.Wait();
+            return 1;
+        });
+        var run = rig.Start(CancellationToken.None);
+        await rig.AcceptAsync(PoolBuild.Current, _ => null);
+        await using var host = rig.StartHostSession(CancellationToken.None);
+        await host.CallAsync(PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse);
+
+        var tick = Task.CompletedTask;
+        try
+        {
+            await rig.PoolTime.WhenPeriodicTimerCreated().WaitAsync(HangGuard);
+            tick = Task.Run(() => rig.PoolTime.Advance(MetricsWireLimits.FlushInterval));
+            await Task.Run(() => entered.Wait(HangGuard)).WaitAsync(HangGuard);
+            await rig.CloseHostAsync();
+            await rig.BoundTime.WhenTimerCreated(PoolDeadlines.SessionEndExit).WaitAsync(HangGuard);
+
+            rig.Exits.Should().BeEmpty();
+
+            rig.BoundTime.Advance(PoolDeadlines.SessionEndExit);
+
+            rig.Exits.Should().Equal(PoolHostExitCodes.SessionLost);
+            run.IsCompleted.Should().BeFalse();
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await tick.WaitAsync(HangGuard);
+        await run.WaitAsync(HangGuard);
+        GC.KeepAlive(gauge);
+    }
+
+    [Fact]
+    public async Task After_a_requested_shutdown_the_exit_bound_ends_the_process_with_zero()
+    {
+        await using var rig = new Rig();
+        var run = rig.Start(CancellationToken.None);
+        await rig.AcceptAsync(PoolBuild.Current, _ => null);
+        await using var host = rig.StartHostSession(CancellationToken.None);
+        await host.CallAsync(PoolTargets.Shutdown, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty);
+        await rig.CloseHostAsync();
+        await run.WaitAsync(HangGuard);
+
+        rig.BoundTime.Advance(PoolDeadlines.SessionEndExit);
+
+        rig.Exits.Should().Equal(PoolHostExitCodes.Ok);
+    }
+
+    [Fact]
+    public async Task A_runner_that_returned_leaves_the_bound_armed_for_what_its_owner_still_disposes()
+    {
+        await using (var armed = new Rig())
+        {
+            var run = armed.Start(CancellationToken.None);
+            await armed.AcceptAsync(PoolBuild.Current, _ => null);
+            await armed.CloseHostAsync();
+            await run.WaitAsync(HangGuard);
+
+            armed.BoundTime.Advance(PoolDeadlines.SessionEndExit);
+
+            armed.Exits.Should().Equal(PoolHostExitCodes.SessionLost);
+        }
+
+        await using var disposed = new Rig();
+        var disposedRun = disposed.Start(CancellationToken.None);
+        await disposed.AcceptAsync(PoolBuild.Current, _ => null);
+        await disposed.CloseHostAsync();
+        await disposedRun.WaitAsync(HangGuard);
+        disposed.Bound.Dispose();
+
+        disposed.BoundTime.Advance(PoolDeadlines.SessionEndExit);
+
+        disposed.Exits.Should().BeEmpty();
+    }
+
+    private static async Task StartFixtureInstanceAsync(PoolSession host, ProbeFile probe, params (string Key, string Value)[] settings)
+    {
+        var config = new Dictionary<string, string> { ["probe"] = probe.Path };
+        foreach (var (key, value) in settings)
+        {
+            config[key] = value;
+        }
+
         var id = Guid.NewGuid();
-        var request = new CreateInstanceRequest(id, Guid.NewGuid(), new Dictionary<string, string> { ["probe"] = probe.Path }, new ScopeGrant("pool-fixture", PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", "replica-1", [], true, [], 0, [], null, 10_000));
+        var request = new CreateInstanceRequest(id, Guid.NewGuid(), config, new ScopeGrant("pool-fixture", PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", "replica-1", [], true, [], 0, [], null, 10_000));
         await host.CallAsync(LifecycleTargets.Create, request, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse);
         await host.CallAsync(LifecycleTargets.Start, new InstanceRef(id), PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.StartInstanceResponse);
     }
@@ -183,6 +311,9 @@ public sealed class PoolHostRunnerTests
         private readonly object gate = new();
         private readonly List<TimeSpan> created = [];
         private readonly List<(TimeSpan Due, TaskCompletionSource Signal)> waiting = [];
+        private readonly TaskCompletionSource periodicTimerCreated = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task WhenPeriodicTimerCreated() => periodicTimerCreated.Task;
 
         public Task WhenTimerCreated(TimeSpan dueTime)
         {
@@ -202,6 +333,11 @@ public sealed class PoolHostRunnerTests
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
             var timer = base.CreateTimer(callback, state, dueTime, period);
+            if (callback.Method.DeclaringType?.FullName?.StartsWith("System.Threading.PeriodicTimer", StringComparison.Ordinal) == true)
+            {
+                periodicTimerCreated.TrySetResult();
+            }
+
             lock (gate)
             {
                 created.Add(dueTime);
@@ -306,7 +442,7 @@ public sealed class PoolHostRunnerTests
     {
         await using var streams = new DuplexStreams();
         var input = new FailingReadStream(streams.AInput);
-        var runner = new PoolHostRunner(new FakeTimeProvider(), NullLoggerFactory.Instance);
+        var runner = new PoolHostRunner(new FakeTimeProvider(), NullLoggerFactory.Instance, new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null));
         var run = runner.RunAsync(input, streams.AOutput, Arguments, CancellationToken.None);
         await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, PoolBuild.Current, HeartbeatSeconds, _ => null, new FakeTimeProvider(), CancellationToken.None);
 
@@ -326,7 +462,16 @@ public sealed class PoolHostRunnerTests
         private readonly List<ProbeFile> probes = [];
         private Task<int>? run;
 
+        public Rig()
+        {
+            Bound = new PoolExitBound(BoundTime, Exits.Enqueue, Error);
+        }
+
         public ObservedTimeProvider PoolTime { get; } = new();
+        public ObservedTimeProvider BoundTime { get; } = new();
+        public ConcurrentQueue<int> Exits { get; } = new();
+        public StringWriter Error { get; } = new();
+        public PoolExitBound Bound { get; }
         public FakeTimeProvider HostTime { get; } = new();
 
         public ProbeFile NewProbe()
@@ -338,7 +483,7 @@ public sealed class PoolHostRunnerTests
 
         public Task<int> Start(CancellationToken cancellationToken, IReadOnlyList<IPoolInstanceEndpoints>? endpointSets = null, IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null)
         {
-            var runner = new PoolHostRunner(PoolTime, NullLoggerFactory.Instance, endpointSets, typeEndpointSets);
+            var runner = new PoolHostRunner(PoolTime, NullLoggerFactory.Instance, Bound, endpointSets, typeEndpointSets);
             run = runner.RunAsync(streams.AInput, streams.AOutput, Arguments, cancellationToken);
             return run;
         }
@@ -371,6 +516,7 @@ public sealed class PoolHostRunnerTests
                 await run.WaitAsync(HangGuard);
             }
 
+            Bound.Dispose();
             await streams.DisposeAsync();
             hostShutdown.Dispose();
             foreach (var probe in probes)

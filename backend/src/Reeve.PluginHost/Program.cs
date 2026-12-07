@@ -8,6 +8,7 @@ return 0;
 
 static async Task<int> RunHostAsync(string[] args)
 {
+    using var exitBound = new PoolExitBound(TimeProvider.System, Environment.Exit, Console.Error);
     if (!PoolHostArguments.TryParse(args, out var arguments, out var error))
     {
         await Console.Error.WriteLineAsync(error);
@@ -44,7 +45,7 @@ static async Task<int> RunHostAsync(string[] args)
             return PoolHostExitCodes.BadArguments;
         }
 
-        return await new PoolHostRunner(TimeProvider.System, loggerFactory).RunAsync(input, output, arguments, shutdown.Token);
+        return await new PoolHostRunner(TimeProvider.System, loggerFactory, exitBound).RunAsync(input, output, arguments, shutdown.Token);
     }
     catch (Exception exception)
     {
