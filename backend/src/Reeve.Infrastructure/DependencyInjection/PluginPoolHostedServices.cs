@@ -24,6 +24,7 @@ internal static class PluginPoolHostedServices
         services.AddHostedService(sp => sp.GetRequiredService<ExternalPoolSessions>());
         services.AddHostedService<PluginHostedService>();
         services.AddHostedService<PoolLossRecovery>();
+        services.AddHostedService<PoolPublishRecovery>();
         return services;
     }
 }

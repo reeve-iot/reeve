@@ -268,8 +268,9 @@ update refused at the gate answers 422 with the code. What to do for each:
   Reinstall or update the plugin.
 - `pool_not_running`: the default pool was not up for the start or the verification. It is not a refusal of the
   plugin: nothing is kept, a workflow block waits for the pool inside the node's timeout, and the
-  recovery retries the start at every sweep without backing off, so the instance starts at the first sweep after the
-  pool is back. The start is logged at Error once per stretch of such failures of an instance and at Debug while it
+  recovery retries the start at every sweep without backing off, and starts it when the pool is published, so the
+  instance starts at once when the pool is back, or at the first sweep after. The start is logged at Error once per
+  stretch of such failures of an instance and at Debug while it
   repeats, and the sweep's "re-attempting start" line is Debug as well after the first. A start whose own create or
   start call, or whose verification, was running when the pool ended (`session_ended`) is a failure of the instance and
   backs off. See the row about plugins that read `Faulted` for a pool that does not come up.

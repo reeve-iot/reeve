@@ -168,6 +168,8 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
         services.AddSingleton<ExternalPoolSessions>();
         services.AddSingleton(instances);
         services.AddSingleton(manager);
+        services.AddSingleton(Substitute.For<IWaitingInstanceStarts>());
+        services.AddSingleton(Substitute.For<IPoolAssignments>());
         services.AddSingleton(Registry);
         services.AddSingleton(new WasmBootRegistrationActivator(
             Substitute.For<IWasmRegistrar>(), Registry, options, NullLogger<WasmBootRegistrationActivator>.Instance, scopes, _records));

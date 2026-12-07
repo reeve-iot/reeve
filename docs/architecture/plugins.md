@@ -481,7 +481,7 @@ reports per running instance. The third block lists what is cut while a type mov
 | The request | The verification call to the pool failed: the pool was not running (`pool_not_running`), its session ended (`session_ended`), the describe overran its deadline, or the pool answered the call with a failure that is no verdict (such as `busy`) | `pool_not_answering`, with the failure's text | Nothing is written and nothing stops |
 | The convergence, per running instance | The assigned pool verifies the type | The instance is moved: the old copy stops and the start binds in the assigned pool | The instance's log names the pool it started in |
 | The convergence, per running instance | The assigned pool refuses the build (a verdict) | The instance is kept running in its pool | The cause is named in the instance's log, in the occurrence and in the audit `plugin.load.rejected`. As for any refusal in the pool a type is assigned to, the type's workflow blocks, trigger types and alert subscribers are withdrawn ([the pool verifies a type before its first use](#the-pool-verifies-a-type-before-its-first-use)). The walk logs a Warning and repeats until the assigned pool accepts the type or the assignment changes |
-| The convergence, per running instance | The assigned pool is not running | The old copy stops, and the start meets no pool: the instance reads `Faulted`, with the cause `Pool` on a host that reads its own live report, no failure is counted and nothing backs off | The instance starts at the recovery sweep after the pool is back (every 60 s, each attempt waiting up to 20 s for the pool) |
+| The convergence, per running instance | The assigned pool is not running | The old copy stops, and the start meets no pool: the instance reads `Faulted`, with the cause `Pool` on a host that reads its own live report, no failure is counted and nothing backs off | The instance starts when the pool is published, and otherwise at the recovery sweep after the pool is back (every 60 s, each attempt waiting up to 20 s for the pool) |
 | The convergence, per running instance | The assigned pool is running, but the verification could not be made (the describe overran its deadline) | The old copy stops, and the start verifies again with the outcomes of any start: a start that fails counts a failure, backs off and reads `Faulted` with the failure's text, not with the cause `Pool` | The instance starts at the recovery sweep once its back-off is due and the verification succeeds; the walk logs a Warning for the failed move |
 | While the type moves | A workflow block is executing in the old pool | The execution fails with the retryable `plugin-pool-lost` | The run reopens the block's scope once per call |
 | While the type moves | An alert is being delivered to a subscriber of the type | The alert is dropped and logged | The subscriber opens a new scope at its next alert |
@@ -1921,7 +1921,8 @@ reload of an operator: the judgement verifies the type in the assigned pool befo
 pool keeps the old copy running and records the refusal as every refusal of a verification is recorded, and any other
 failure of the judgement lets the reload go on. The old copy then stops, and the start binds in the
 assigned pool. A start that meets no pool records no failure and backs off nothing: the instance stays stopped and the
-recovery sweep starts it in the pool once the pool is published. The reload loads the installed target of the type, as
+pool's publication starts it, as the recovery sweep does if the publication went unobserved. The reload loads the
+installed target of the type, as
 every reload does, so a version that was installed and not yet reloaded becomes the running one with the move. A
 request for a move does not reset the instance's recovery back-off, while an operator's request resets it at once; a
 move's reload resets it when the old copy stops, so a move refused before the stop keeps it. A verdict of the
@@ -1976,7 +1977,12 @@ through the factory's `TimeProvider`), and a pool that has not come up within it
 in ("started in pool {PoolId}"). A start that met no pool (`pool_not_running`, from the wait for the pool or from a
 verification that found its replica already lost) records no failure in the recovery's backoff: the instance is due at
 every sweep while the pool is away, each sweep costs one start that waits up to `PoolComesUp`, and the instance starts
-at the first sweep after the pool is back. The instance stays faulted with the pool-not-running text meanwhile. A start
+when the pool is published (`PoolPublishRecovery`) or at the first sweep after the pool is back, whichever comes
+first. The publication starts every enabled instance that is not running and whose type is assigned to the published
+pool, resets its recovery back-off, and requests each start from the instance's lane, so a start already pending is
+joined and not doubled; it requests nothing before the boot has finished, and it logs one Information line when it
+requested at least one start. A failure of the request is logged at Error and ends nothing. The sweep stays the net
+under a publication nobody observed. The instance stays faulted with the pool-not-running text meanwhile. A start
 whose own `plugin.create` or `plugin.start` call was running when the pool ended (`session_ended`), and a start whose
 verification describe was running when the pool ended (`session_ended` as well), counts against the instance like any
 other failure and backs off, so a plugin that ends the pool in its own start or in its describe does not end it again at
@@ -3316,7 +3322,8 @@ each end in that removal; a binding that a restart's new copy replaces is cleane
 dispose of the old copy afterwards removes nothing. Bindings still held when the host shuts down are released when each
 instance is disposed. A restart waits for the next replica of the pool, so the instances come back when the supervisor
 has relaunched it. The wait is bounded by `PooledPlugin.PoolComesUp` (20 s): when the relaunch outlasts it, the restart
-fails with `pool_not_running`, and the manager's recovery sweep starts the instance again at every sweep, without
+fails with `pool_not_running`, and the instance is started again when the pool is published, or by the manager's
+recovery sweep at every sweep without
 backing off, until the pool is back. The service stops before the instances do and requests no restart once the host is
 stopping. Pool loss recovery starts before any instance binds: hosted services start in order, and the boot of instances
 waits for a serving replica. A replica that was published and lost before the service started is not recovered. Tests

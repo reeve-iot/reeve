@@ -243,6 +243,8 @@ internal sealed class PooledRig : IAsyncDisposable
 
         internal WiredPool Wired { get; }
 
+        internal Task LoseAsync() => lost.CancelAsync();
+
         internal void Dispose() => lost.Dispose();
     }
 
@@ -335,15 +337,42 @@ internal sealed class PooledRig : IAsyncDisposable
     {
         private readonly ConcurrentDictionary<string, PoolReplica> others = new(StringComparer.Ordinal);
 
-        public void Add(PoolReplica other) => others[other.PoolId] = other;
+        private readonly Lock observersGate = new();
+        private readonly List<Action<PoolReplica>> observers = [];
+        private readonly Dictionary<string, TaskCompletionSource<PoolReplica>> waiting = [];
+
+        public void Add(PoolReplica other)
+        {
+            Action<PoolReplica>[] seeing;
+            TaskCompletionSource<PoolReplica>? waiters;
+            lock (observersGate)
+            {
+                others[other.PoolId] = other;
+                seeing = [.. observers];
+                waiters = waiting.GetValueOrDefault(other.PoolId);
+                waiting.Remove(other.PoolId);
+            }
+
+            waiters?.TrySetResult(other);
+
+            foreach (var observer in seeing)
+            {
+                observer(other);
+            }
+        }
 
         private PoolReplica? Of(string poolId) =>
-            poolId == replica.PoolId ? replica : others.GetValueOrDefault(poolId);
+            poolId == replica.PoolId ? replica : others.GetValueOrDefault(poolId) is { Lost.IsCancellationRequested: false } found ? found : null;
 
-        public IReadOnlyList<PoolReplica> Published => [replica, .. others.Values];
+        public IReadOnlyList<PoolReplica> Published => [replica, .. others.Values.Where(other => !other.Lost.IsCancellationRequested)];
 
         public IDisposable Observe(Action<PoolReplica> published)
         {
+            lock (observersGate)
+            {
+                observers.Add(published);
+            }
+
             foreach (var each in Published)
             {
                 published(each);
@@ -377,9 +406,22 @@ internal sealed class PooledRig : IAsyncDisposable
             return Published.FirstOrDefault(each => each.ReplicaId == replicaId && !each.Lost.IsCancellationRequested);
         }
 
-        public Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken) =>
-            Of(poolId) is { } found
-                ? Task.FromResult(found)
-                : new TaskCompletionSource<PoolReplica>().Task.WaitAsync(cancellationToken);
+        public Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken)
+        {
+            lock (observersGate)
+            {
+                if (Of(poolId) is { } found)
+                {
+                    return Task.FromResult(found);
+                }
+
+                if (!waiting.TryGetValue(poolId, out var waiter))
+                {
+                    waiting[poolId] = waiter = new TaskCompletionSource<PoolReplica>(TaskCreationOptions.RunContinuationsAsynchronously);
+                }
+
+                return waiter.Task.WaitAsync(cancellationToken);
+            }
+        }
     }
 }
