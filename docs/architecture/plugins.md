@@ -697,8 +697,9 @@ backend log at Information.
 ## The default pool process
 
 The backend starts one child process, `Reeve.PluginHost`, and keeps it running. The process is the default pool. The
-instances of every native plugin type run in it; the backend loads no native plugin assembly. A WASM type runs as the
-rest of this page describes. Each replica starts its own pool process and none is shared between replicas.
+instances of the native plugin types assigned to it run in it, and so do those of a type with no assignment; the backend
+loads no native plugin assembly. A WASM type runs as the rest of this page describes. Each replica
+starts its own pool process and none is shared between replicas.
 
 The replica a pool publishes is held by the pool replica directory, which answers `IPoolReplicas` (the lookup by pool
 id or by replica id, the wait for a pool's next replica and `Abandon`) and `IPoolPublications` (the replicas published

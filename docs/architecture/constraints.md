@@ -368,10 +368,10 @@ the subject the request names is the binding's subject, and checks that the bind
 target accepts; the first two failures are refused `instance_unknown` and the third `facade_not_granted`, each before
 any handler runs. The lease, holder, OAuth refresh context and feed targets accept Instance bindings only, because a
 type scope holds no connection ownership, refresh context or state feed, and a new target that serves something only an
-instance owns says so with `BindingKinds.Instance`. The backend runs one pool, so the only other process that can hold a
-binding of the same subject is the pool process of another backend replica. Within one pool the backend cannot tell
-which binding's code made a call: plugin code can name any binding its pool hosts, so the unit of isolation is the pool
-process and never the instance or the scope ([the pool process is the unit of
+instance owns says so with `BindingKinds.Instance`. A type is assigned to one pool, so the only other process that can
+hold a binding of the same subject is the pool process of another backend replica. Within one pool the backend cannot
+tell which binding's code made a call: plugin code can name any binding its pool hosts, so the unit of isolation is the
+pool process and never the instance or the scope ([the pool process is the unit of
 isolation](plugins.md#the-pool-process-is-the-unit-of-isolation)). The subject id names the instance or the scope, not
 the copy of it: every `PooledBinding` has a `BindingId` that the backend issues and sends in `plugin.create` or
 `plugin.scope.open`, and a copy that outlives its replacement therefore acts on nothing of the new copy. That check is
