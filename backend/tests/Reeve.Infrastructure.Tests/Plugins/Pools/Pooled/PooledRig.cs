@@ -82,12 +82,20 @@ internal sealed class PooledRig : IAsyncDisposable
 
     public async Task<ExtraPool> AddPoolAsync(string poolId)
     {
+        var extra = await PreparePoolAsync(poolId);
+        Publish(extra);
+        return extra;
+    }
+
+    public async Task<ExtraPool> PreparePoolAsync(string poolId)
+    {
         var extra = new ExtraPool(poolId, this);
         await extra.Pair.StartAsync();
         extras.Add(extra);
-        fixedReplicas.Add(extra.Replica);
         return extra;
     }
+
+    public void Publish(ExtraPool extra) => fixedReplicas.Add(extra.Replica);
 
     public IPoolPublications Publications => fixedReplicas;
 

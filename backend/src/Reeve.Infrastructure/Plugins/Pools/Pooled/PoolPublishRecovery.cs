@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Bootstrap;
 using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -9,6 +10,7 @@ internal sealed partial class PoolPublishRecovery(
     IPoolPublications publications,
     IWaitingInstanceStarts starts,
     IPoolAssignments assignments,
+    ISafeModeState safeModeState,
     ILogger<PoolPublishRecovery> logger) : BackgroundService
 {
     [SingleNodeState("The start of the waiting instances for each pool replica this process observed. A peer replica starts the instances it holds when it observes its own publication, and a restarted process has none under way.")]
@@ -16,6 +18,11 @@ internal sealed partial class PoolPublishRecovery(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (safeModeState.IsActive)
+        {
+            return;
+        }
+
         try
         {
             using var observation = publications.Observe(replica => Track(Task.Run(() => StartWaitingAsync(replica, stoppingToken), CancellationToken.None)));

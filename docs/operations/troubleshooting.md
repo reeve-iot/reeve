@@ -266,14 +266,13 @@ update refused at the gate answers 422 with the code. What to do for each:
   the type. The text is the pool's, names a file, never a directory, and ends with the pool that refused; for
   `preflight_host_type_missing` it names the host types the plugin lacks and needs a release built for this host.
   Reinstall or update the plugin.
-- `pool_not_running`: the default pool was not up for the start or the verification. It is not a refusal of the
-  plugin: nothing is kept, a workflow block waits for the pool inside the node's timeout, and the
-  recovery retries the start at every sweep without backing off, and starts it when the pool is published, so the
-  instance starts at once when the pool is back, or at the first sweep after. The start is logged at Error once per
-  stretch of such failures of an instance and at Debug while it
-  repeats, and the sweep's "re-attempting start" line is Debug as well after the first. A start whose own create or
-  start call, or whose verification, was running when the pool ended (`session_ended`) is a failure of the instance and
-  backs off. See the row about plugins that read `Faulted` for a pool that does not come up.
+- `pool_not_running`: the default pool was not up for the start or the verification. It is not a refusal of the plugin:
+  nothing is kept, a workflow block waits for the pool inside the node's timeout, and the recovery retries the start at
+  every sweep without backing off, and starts it when the pool is published, so the instance starts at once when the
+  pool is back, or at the first sweep after. The start is logged at Error once per stretch of such failures of an
+  instance and at Debug while it repeats, and the sweep's "re-attempting start" line is Debug as well after the first. A
+  start whose own create or start call, or whose verification, was running when the pool ended (`session_ended`) is a
+  failure of the instance and backs off. See the row about plugins that read `Faulted` for a pool that does not come up.
   When the pool a type is assigned to changes, what an instance and a request report is listed in
   [a move reports](../architecture/plugins.md#a-move-reports).
 - `deadline_exceeded` in a text that says the type could not be verified: the pool did not describe the type within

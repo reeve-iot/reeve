@@ -1919,15 +1919,14 @@ and has nothing pending. A stop supersedes it. On the lane the operation reloads
 runs in another pool than the one its type is assigned to, and answers "not applicable" otherwise. The reload is the
 reload of an operator: the judgement verifies the type in the assigned pool before anything stops, a verdict of that
 pool keeps the old copy running and records the refusal as every refusal of a verification is recorded, and any other
-failure of the judgement lets the reload go on. The old copy then stops, and the start binds in the
-assigned pool. A start that meets no pool records no failure and backs off nothing: the instance stays stopped and the
-pool's publication starts it, as the recovery sweep does if the publication went unobserved. The reload loads the
-installed target of the type, as
-every reload does, so a version that was installed and not yet reloaded becomes the running one with the move. A
-request for a move does not reset the instance's recovery back-off, while an operator's request resets it at once; a
-move's reload resets it when the old copy stops, so a move refused before the stop keeps it. A verdict of the
-assigned pool records an occurrence at each attempt, and the walk repeats the request at its retry interval for as
-long as the pool refuses the type.
+failure of the judgement lets the reload go on. The old copy then stops, and the start binds in the assigned pool. A
+start that meets no pool records no failure and backs off nothing: the instance stays stopped and the pool's publication
+starts it, as the recovery sweep does if the publication went unobserved. The reload loads the installed target of the
+type, as every reload does, so a version that was installed and not yet reloaded becomes the running one with the move.
+A request for a move does not reset the instance's recovery back-off, while an operator's request resets it at once; a
+move's reload resets it when the old copy stops, so a move refused before the stop keeps it. A verdict of the assigned
+pool records an occurrence at each attempt, and the walk repeats the request at its retry interval for as long as the
+pool refuses the type.
 
 A start can finish after the assignment moved and after the walk. After its publish, which holds neither the lane's gate
 nor the generation's activation, the start asks its plugin whether the type is assigned elsewhere and requests the move
@@ -1977,28 +1976,32 @@ through the factory's `TimeProvider`), and a pool that has not come up within it
 in ("started in pool {PoolId}"). A start that met no pool (`pool_not_running`, from the wait for the pool or from a
 verification that found its replica already lost) records no failure in the recovery's backoff: the instance is due at
 every sweep while the pool is away, each sweep costs one start that waits up to `PoolComesUp`, and the instance starts
-when the pool is published (`PoolPublishRecovery`) or at the first sweep after the pool is back, whichever comes
-first. The publication starts every enabled instance that is not running and whose type is assigned to the published
-pool, resets its recovery back-off, and requests each start from the instance's lane, so a start already pending is
-joined and not doubled; it requests nothing before the boot has finished, and it logs one Information line when it
-requested at least one start. A failure of the request is logged at Error and ends nothing. The sweep stays the net
-under a publication nobody observed. The instance stays faulted with the pool-not-running text meanwhile. A start
-whose own `plugin.create` or `plugin.start` call was running when the pool ended (`session_ended`), and a start whose
-verification describe was running when the pool ended (`session_ended` as well), counts against the instance like any
-other failure and backs off, so a plugin that ends the pool in its own start or in its describe does not end it again at
-every sweep. A describe that ran past its budget (`deadline_exceeded`, with a text that says the type could not be
-verified because the pool '{id}' did not describe it within 30 s) is a failure of the instance too and backs off:
-the pool is still up, and the describe holds a pool thread until the plugin's code returns, so the backoff bounds how
-often it is repeated. `PooledCallFailures.MetNoPool` is the predicate for a start that met no pool;
-`PooledCallFailures.CarriesNoVersion` covers `pool_not_running`, `session_ended` and the overrun, the failures that no
-version is held to. The first failed start of a stretch of "met no pool" failures of an instance is logged at Error, and
-the sweep's "re-attempting start" line, the repeated failure and the sweep's outcome line are Debug while the stretch
-lasts. The stretch ends when a start of the instance succeeds or fails for another reason, when the instance is stopped
-or started explicitly, or when a plugin grant convergence resets the recovery backoffs of every instance; the next "met
-no pool" is logged at Error again. The report has its own state in `PluginRecoveryBackoff` and does not disturb the
-one-time compatibility warning of the instance. The rest of the start is the identity check, the sensitive fields and
-configuration, the host services, and the lifecycle-bounded start, in which `plugin.create` and `plugin.start` run in
-the pool. The backend holds no load context for the instance.
+when the pool is published (`PoolPublishRecovery`) or at the first sweep after the pool is back, whichever comes first.
+The publication starts every enabled instance that is not running, is due by its recovery back-off, runs in a pool and
+whose type is assigned to the published pool, for every pool, the default pool included. It resets no back-off, so an
+instance that failed for a reason of its own starts when its back-off ends and not at the publication, and a plugin that
+ends its pool in its own create, start or describe is not started again at every relaunch. "Runs in a pool" is the start
+path's own choice: an installed assembly, or a registered `PooledPluginFactory`; a type that starts in place (a WASM
+type, or a factory a host registered itself) is left to the sweep. The publication requests each start from the
+instance's lane, so a start already pending is joined and not doubled; it requests nothing before the boot has finished
+or in safe mode, and it logs one Information line when it requested at least one start. A failure of the request is
+logged at Error and ends nothing. The sweep stays the net under a publication nobody observed. The instance stays
+faulted with the pool-not-running text meanwhile. A start whose own `plugin.create` or `plugin.start` call was running
+when the pool ended (`session_ended`), and a start whose verification describe was running when the pool ended
+(`session_ended` as well), counts against the instance like any other failure and backs off, so a plugin that ends the
+pool in its own start or in its describe does not end it again at every sweep. A describe that ran past its budget
+(`deadline_exceeded`, with a text that says the type could not be verified because the pool '{id}' did not describe it
+within 30 s) is a failure of the instance too and backs off: the pool is still up, and the describe holds a pool thread
+until the plugin's code returns, so the backoff bounds how often it is repeated. `PooledCallFailures.MetNoPool` is the
+predicate for a start that met no pool; `PooledCallFailures.CarriesNoVersion` covers `pool_not_running`, `session_ended`
+and the overrun, the failures that no version is held to. The first failed start of a stretch of "met no pool" failures
+of an instance is logged at Error, and the sweep's "re-attempting start" line, the repeated failure and the sweep's
+outcome line are Debug while the stretch lasts. The stretch ends when a start of the instance succeeds or fails for
+another reason, when the instance is stopped or started explicitly, or when a plugin grant convergence resets the
+recovery backoffs of every instance; the next "met no pool" is logged at Error again. The report has its own state in
+`PluginRecoveryBackoff` and does not disturb the one-time compatibility warning of the instance. The rest of the start
+is the identity check, the sensitive fields and configuration, the host services, and the lifecycle-bounded start, in
+which `plugin.create` and `plugin.start` run in the pool. The backend holds no load context for the instance.
 
 A stop, restart, configuration change or reload stops and disposes the pooled plugin, which sends `plugin.dispose`,
 before the replacement starts, so the pool never meets a second create for an id that still has a slot. A pooled
@@ -3323,11 +3326,10 @@ dispose of the old copy afterwards removes nothing. Bindings still held when the
 instance is disposed. A restart waits for the next replica of the pool, so the instances come back when the supervisor
 has relaunched it. The wait is bounded by `PooledPlugin.PoolComesUp` (20 s): when the relaunch outlasts it, the restart
 fails with `pool_not_running`, and the instance is started again when the pool is published, or by the manager's
-recovery sweep at every sweep without
-backing off, until the pool is back. The service stops before the instances do and requests no restart once the host is
-stopping. Pool loss recovery starts before any instance binds: hosted services start in order, and the boot of instances
-waits for a serving replica. A replica that was published and lost before the service started is not recovered. Tests
-start the recovery before they bind instances.
+recovery sweep at every sweep without backing off, until the pool is back. The service stops before the instances do and
+requests no restart once the host is stopping. Pool loss recovery starts before any instance binds: hosted services
+start in order, and the boot of instances waits for a serving replica. A replica that was published and lost before the
+service started is not recovered. Tests start the recovery before they bind instances.
 
 While the pool a pooled instance is assigned to has no published replica, the health this replica composes for the
 instance is `Faulted` with the cause `Pool` and the text "The pool '{id}' that runs this plugin is not running.",

@@ -150,7 +150,7 @@ public sealed partial class PluginInstanceManager(
         var enabledInstances = await instanceRows.LoadEnabledAsync(cancellationToken).ConfigureAwait(false);
 
         var needingRecovery = SelectInstancesNeedingRecovery(enabledInstances);
-        return RequestRecoveryStarts(needingRecovery, resetBackoff: false, cancellationToken);
+        return RequestRecoveryStarts(needingRecovery, cancellationToken);
     }
 
     public async Task<int> RecoverInstancesAsync(Func<string, bool> ofPluginType, CancellationToken cancellationToken)
@@ -161,11 +161,21 @@ public sealed partial class PluginInstanceManager(
         }
 
         var enabledInstances = await instanceRows.LoadEnabledAsync(cancellationToken).ConfigureAwait(false);
-        var waiting = SelectInstancesNeedingRecovery(enabledInstances.Where(instance => ofPluginType(instance.PluginTypeId)), honourBackoff: false);
-        return RequestRecoveryStarts(waiting, resetBackoff: true, cancellationToken);
+        var ofType = enabledInstances.Where(instance => ofPluginType(instance.PluginTypeId)).ToList();
+        var due = SelectInstancesNeedingRecovery(ofType).ToHashSet();
+        var waiting = ofType
+            .Where(instance => due.Contains(instance.Id) && RunsInPool(instance.PluginTypeId))
+            .Select(instance => instance.Id)
+            .Distinct()
+            .ToList();
+        return RequestRecoveryStarts(waiting, cancellationToken);
     }
 
-    private int RequestRecoveryStarts(IReadOnlyList<Guid> instanceIds, bool resetBackoff, CancellationToken cancellationToken)
+    private bool RunsInPool(string pluginTypeId) =>
+        ResolveAssemblyPathAndPin(pluginTypeId) is not PluginAssemblyPathSelection.Missing
+        || pluginRegistry.FindRegistered(pluginTypeId)?.Factory is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory;
+
+    private int RequestRecoveryStarts(IReadOnlyList<Guid> instanceIds, CancellationToken cancellationToken)
     {
         var requested = 0;
         foreach (var instanceId in instanceIds)
@@ -173,8 +183,6 @@ public sealed partial class PluginInstanceManager(
             cancellationToken.ThrowIfCancellationRequested();
             var previousReason = faultedPlugins.TryGetValue(instanceId, out var fault) ? fault.ErrorMessage : null;
             var noPoolReported = recoveryBackoff.IsNoPoolReported(instanceId);
-            if (resetBackoff)
-                recoveryBackoff.Reset(instanceId);
             if (!TryRequestStart(instanceId, out var completion))
                 continue;
             var reattemptLevel = noPoolReported ? LogLevel.Debug : LogLevel.Warning;
@@ -250,12 +258,12 @@ public sealed partial class PluginInstanceManager(
     private static async Task<LaneAnswer> ObserveAnswerAsync(Task<LaneOutcome> completion) =>
         LaneAnswers.Answer(await completion.ConfigureAwait(false), LaneRole.Observer);
 
-    internal IReadOnlyList<Guid> SelectInstancesNeedingRecovery(IEnumerable<(Guid Id, string PluginTypeId)> enabledInstances, bool honourBackoff = true)
+    internal IReadOnlyList<Guid> SelectInstancesNeedingRecovery(IEnumerable<(Guid Id, string PluginTypeId)> enabledInstances)
         => enabledInstances
             .Where(instance => !runningPlugins.ContainsKey(instance.Id))
             .Where(instance => !abandonedCalls.IsPending(instance.Id))
             .Where(instance => secretWaits.IsRetryDue(instance.Id, systemClock.UtcNow))
-            .Where(instance => !honourBackoff || recoveryBackoff.IsRetryDue(instance.Id, systemClock.UtcNow))
+            .Where(instance => recoveryBackoff.IsRetryDue(instance.Id, systemClock.UtcNow))
             .Where(instance => !pluginRegistry.IsInstanceless(instance.PluginTypeId))
             .Select(instance => instance.Id)
             .Distinct()
