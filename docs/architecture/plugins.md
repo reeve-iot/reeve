@@ -1775,9 +1775,13 @@ and has nothing pending. A stop supersedes it. On the lane the operation reloads
 runs in another pool than the one its type is assigned to, and answers "not applicable" otherwise. The reload is the
 reload of an operator: the judgement verifies the type in the assigned pool before anything stops, a verdict of that
 pool keeps the old copy running and records the refusal as every refusal of a verification is recorded, and any other
-failure of the judgement lets the reload go on. The old copy then stops, and the start binds in the assigned pool. A
-start that meets no pool records no failure and backs off nothing: the instance stays stopped and the recovery sweep
-starts it in the pool once the pool is published.
+failure of the judgement lets the reload go on. The old copy then stops, and the start binds in the
+assigned pool. A start that meets no pool records no failure and backs off nothing: the instance stays stopped and the
+recovery sweep starts it in the pool once the pool is published. The reload loads the installed target of the type, as
+every reload does, so a version that was installed and not yet reloaded becomes the running one with the move. A
+request for a move does not reset the instance's recovery back-off, as the grant's request does not and an operator's
+reload does. A verdict of the assigned pool records an occurrence at each attempt, and the walk repeats the request at
+its retry interval for as long as the pool refuses the type.
 
 A start can finish after the assignment moved and after the walk. After its publish, which holds neither the lane's gate
 nor the generation's activation, the start asks its plugin whether the type is assigned elsewhere and requests the move

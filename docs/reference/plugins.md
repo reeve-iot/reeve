@@ -428,11 +428,11 @@ Two answers travel on every `/api/plugins/instances` response, for two kinds of 
 
 | Field | Means | Read by |
 |---|---|---|
-| `healthStatus`, `healthMessage`, `healthReplicaId` | The fleet's verdict, the same from every replica at the same moment. `healthReplicaId` names the replica whose own plugin report decided it, null when a workload or the session did. | SPA plugin card (chip, tooltip, message); System status Plugins box (the same view, server side); System status Devices box (its session-lost fact) |
+| `healthStatus`, `healthMessage`, `healthReplicaId` | The fleet's verdict, the same from every replica at the same moment. `healthReplicaId` names the replica whose own plugin report decided it, null when a workload, the session or the pool did. | SPA plugin card (chip, tooltip, message); System status Plugins box (the same view, server side); System status Devices box (its session-lost fact) |
 | `replicaHealthStatus`, `replicaHealthMessage` (with `replicaId`) | The serving replica's own live `GetHealth` report, to confirm an action taken on that replica. | SPA reload modal (success, failure); SPA starting poll (with the fleet verdict: either `Unknown` keeps it polling) |
 
-The mobile app reads neither. The fleet verdict is composed from shared inputs only, so two replicas compute it from
-the same rows:
+The mobile app reads neither. Three inputs are shared, so two replicas compute them from the same rows, and a fourth
+is read only by a host that answers with its own live report (the list ends with it):
 
 1. **The plugin's own report, from the published sections.** Each replica publishes the `GetHealth` report of every
    instance it runs, has faulted or holds for a secret in its `reeve` status section (`PluginHealth`, messages cut to
@@ -453,9 +453,18 @@ the same rows:
    parameters or adoption, suspended or terminating, or no replica reports the instance at all within two minutes
    of its last change (a plugin start and a status interval). A plugin's own Unknown explains nothing. An
    unreadable session adds nothing.
+4. **The pool of a pooled instance**, on a host that reads its own live report: a host with `Coordination:Clustered`
+   unset, and a clustered one whose roster read fails. When the instance's plugin type is pooled and the pool the type
+   is assigned to has no published replica on this replica, and the picked report is Faulted, Unhealthy or Unknown,
+   the verdict is Faulted with the text "The pool '<id>' that runs this plugin is not running.", the cause `Pool`
+   and no replica id. It replaces the verdict of the first three inputs for those reports: the workload reasons and
+   the plugin's own text are left out of the message. A Healthy, Degraded or NotConfigured
+   report keeps the verdict of the first three inputs. A clustered host whose roster is read never reads this input:
+   it shows the plugin's own report.
 
-The status is the worst of the three, and the message puts the host's reasons before the plugin's own text
-(`… Plugin: <report>`). A disabled instance reads Unknown, "The instance is disabled.", on every replica.
+Without the fourth input the status is the worst of the three, and the message puts the host's reasons before the
+plugin's own text (`… Plugin: <report>`). A disabled instance reads Unknown, "The instance is disabled.", on every
+replica.
 `RequiresRestart`, `HostUpgradeReason`, `ArtifactRejectedReason`, `WaitingForSecret` and `ReplicaId` stay per replica.
 One request reads the workload rows once for all instances and the session presence in one batch.
 
@@ -465,8 +474,13 @@ One request reads the workload rows once for all instances and the session prese
 | Degraded | The picked report is Degraded, or a workload is Degraded, VersionSkew or Unknown, or every workload is suspended. |
 | NotConfigured | The picked report says so, or a workload waits for its parameters or its adoption. |
 | Unhealthy | A workload is Failed, or the owed adapter session is not connected on any replica: its devices cannot be reached. |
-| Faulted | A replica could not load or start the plugin. |
-| Unknown | No replica reports the instance running yet (with an owed session absent, for two minutes at most), or it is disabled. |
+| Faulted | A replica could not load or start the plugin, or the pool that runs a pooled instance is not running and the host reads its own live report (cause `Pool`). |
+| Unknown | No replica reports the instance running yet (with an owed session absent, for two minutes at most), or it is disabled. On a host that reads its own live report it becomes Faulted when the instance's pool is not running. |
+
+The cause (`Plugin`, `Workload`, `Session` or `Pool`) travels in the `unhealthy` list of the System status Plugins box
+(`cause` of each entry), which links an instance with the cause `Pool` to the plugin's diagnostics and leaves it out of
+the box's list of faults. The `/api/plugins/instances` response carries the status, the text and `healthReplicaId`,
+not the cause, so the plugin card shows the text only.
 
 The System status Plugins box needs attention for every enabled instance at NotConfigured or worse. During a rolling
 upgrade a replica on another build answers with its own report, and a section without `PluginHealth` is no report from that replica.

@@ -25,10 +25,10 @@ Upgrading:
   volume of the frontend pod, and redirects carry a relative `Location`.
 - The Python plugin toolchain image (`sdk/python/tools/Dockerfile.extism-py`) runs as uid 65532 and installs pytest
   from hash-pinned wheels. Run it with `--user "$(id -u):$(id -g)"` so it can write into a mounted directory.
-- On a host with one backend replica, a pooled plugin instance whose pool is not running now reads `Faulted` with the
-  cause `Pool` and the text "The pool '…' that runs this plugin is not running." in the system status and on the
-  plugin page, instead of a fault with the pool process's message, and the status page links it to the plugin's
-  diagnostics.
+- On a host with `Coordination:Clustered` unset, and on a clustered host whose roster read fails, a pooled plugin
+  instance whose pool is not running now reads `Faulted` with the text "The pool '…' that runs this plugin is not
+  running.", instead of a fault with the pool process's message. The system status carries the cause `Pool` and links
+  the instance to the plugin's diagnostics; the plugin page shows the status and the text only.
 - The `pool_not_running` fault texts of a plugin start and of a type's verification name the pool by its id ("the pool
   'default'") instead of "the default pool", and the log line of a start reads "started in pool default".
 
