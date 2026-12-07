@@ -536,8 +536,8 @@ What a plugin notices in a pool:
 - **Isolation.** The pool process is the unit of isolation, not the instance. The backend authenticates the pool, so any
   instance in it can name any other instance of the same pool on a `host.*` call, which includes reading its tokens and
   configuration, using its egress grant, taking its leases and setting its OAuth refresh context, within that instance's
-  grant. Do not rely on another type in the pool being unable to reach your instance: the native types
-  assigned to one pool share it, and no configuration separates two pooled types of one pool from each other.
+  grant. Do not rely on another type in the pool being unable to reach your instance: the native types assigned to one
+  pool share it, and no configuration separates two pooled types of one pool from each other.
 - The client `IHttpEgress.CreateHttpClient` vends in the pool process reaches the network through the backend's SOCKS5 proxy
   and applies the same grant and address rules. A host outside the grant is a `PluginEgressNotAllowedException`,
   thrown before any connection is made. A closed address, a name that does not resolve and a refused connection are an

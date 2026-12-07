@@ -242,10 +242,11 @@ starting replica catches up before it serves.
 | A wait that runs out | `202 write_unconfirmed` |
 | A commit a fenced replica refuses | `503 write_refused` |
 
-A write waits for the slowest serving replica. A crashed replica holds it at most `AckTimeout` (51 s). A stalled one fences
-after `ReconcileTimeout` plus `ApplyStallLimit` (45 s). The web application and the companion show a notice and re-read on
-both answers. Some components converge after the answer (plugin instance starts, the pool a plugin type runs in, trigger arms,
-the Matter exposure gate, the egress allowlist), and the dispatch checks refuse a stale component meanwhile.
+A write waits for the slowest serving replica. A crashed replica holds it at most `AckTimeout` (51 s). A stalled one
+fences after `ReconcileTimeout` plus `ApplyStallLimit` (45 s). The web application and the companion show a notice and
+re-read on both answers. Some components converge after the answer (plugin instance starts, the pool a plugin type runs
+in, trigger arms, the Matter exposure gate, the egress allowlist), and the dispatch checks refuse a stale component
+meanwhile.
 
 ### Aggregate types with special rules
 

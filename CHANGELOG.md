@@ -12,6 +12,8 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   cause `Pool` and the text "The pool '…' that runs this plugin is not running." in the system status and on the
   plugin page, instead of a fault with the pool process's message, and the status page links it to the plugin's
   diagnostics.
+- The `pool_not_running` fault texts of a plugin start and of a type's verification name the pool by its id ("the pool
+  'default'") instead of "the default pool", and the log line of a start reads "started in pool default".
 
 ## [1.3.0] - 2026-12-06
 

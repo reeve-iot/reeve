@@ -257,14 +257,15 @@ update refused at the gate answers 422 with the code. What to do for each:
   instances. Update the plugin to a version that declares one.
 - `block_declaration_refused`: the release declares a workflow block this host's workflow library refuses. The text
   names the block ids and a fixed reason per block. The publisher builds against this host's workflow library.
-- `declaration_mismatch`: the assembly beside the manifest differs from the section. The text names the first
-  differing member path, for example `parts.blocks[1].inputs[0].type`, and no value. Reinstall the plugin or update it.
-  A plugin whose declared text is built from its runtime environment can differ on some hosts, so it is refused at the
-  first use on those: the publisher builds declared texts from constants.
+- `declaration_mismatch`: the assembly beside the manifest differs from the section. The text names the first differing
+  member path, for example `parts.blocks[1].inputs[0].type`, and no value, and ends with the pool that refused.
+  Reinstall the plugin or update it. A plugin whose declared text is built from its runtime environment can differ on
+  some hosts, so it is refused at the first use on those: the publisher builds declared texts from constants.
 - `type_not_found`, `assembly_not_loadable`, `factory_failed`, `preflight_host_type_missing`, `plugin_failed`,
-  `response_too_large`, `malformed_response`: the pool could not describe the assembly or the assembly does not
-  export the type. The text is the pool's and names a file, never a directory; for `preflight_host_type_missing` it
-  names the host types the plugin lacks and needs a release built for this host. Reinstall or update the plugin.
+  `response_too_large`, `malformed_response`: the pool could not describe the assembly or the assembly does not export
+  the type. The text is the pool's, names a file, never a directory, and ends with the pool that refused; for
+  `preflight_host_type_missing` it names the host types the plugin lacks and needs a release built for this host.
+  Reinstall or update the plugin.
 - `pool_not_running`: the default pool was not up for the start or the verification. It is not a refusal of the
   plugin: nothing is kept, a workflow block waits for the pool inside the node's timeout, and the
   recovery retries the start at every sweep without backing off, so the instance starts at the first sweep after the
