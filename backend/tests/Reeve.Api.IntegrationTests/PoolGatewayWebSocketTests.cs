@@ -110,6 +110,21 @@ public sealed class PoolGatewayWebSocketTests
     }
 
     [Fact]
+    public async Task A_dial_without_a_bearer_logs_one_warning_that_names_the_pool()
+    {
+        var logs = new CapturedLogEvents();
+        await using var host = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddSingleton<ILogEventSink>(logs)));
+        var poolId = NewPoolId();
+
+        await FailureOfAsync(host, poolId, bearer: null);
+
+        var expected = $"No pool gateway credential was presented for '{poolId}'.";
+        var lines = logs.Events.Where(entry => entry.Rendered == expected).ToList();
+        lines.Should().ContainSingle();
+        lines[0].Level.Should().Be(LogEventLevel.Warning);
+    }
+
+    [Fact]
     public async Task A_token_that_matches_no_pool_is_refused_with_401()
     {
         var failure = await FailureOfAsync(factory, NewPoolId(), PoolTokens.Generate().Raw);

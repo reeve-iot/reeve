@@ -9,7 +9,9 @@ namespace Reeve.Infrastructure.Plugins.Pools.External;
 
 public interface IExternalPoolSessions
 {
-    Task AcceptAsync(string poolId, Stream socket, CancellationToken aborted, Func<Task>? handshakeAccepted = null);
+    long CloseStamp(string poolId);
+
+    Task AcceptAsync(string poolId, long closeStamp, Stream socket, CancellationToken aborted, Func<Task>? handshakeAccepted = null);
 
     Task<bool> CloseAsync(string poolId, string reason);
 }
@@ -64,14 +66,17 @@ internal sealed partial class ExternalPoolSessions(
 
     internal static TimeSpan Grace => TimeSpan.FromSeconds(PoolLiveness.DefaultHeartbeatSeconds) * PoolLiveness.Multiple + PoolDeadlines.SessionEndExit;
 
-    public async Task AcceptAsync(string poolId, Stream socket, CancellationToken aborted, Func<Task>? handshakeAccepted = null)
+    public long CloseStamp(string poolId)
     {
-        var slot = new Slot(poolId);
-        long closeStamp;
         lock (gate)
         {
-            closeStamp = closeStamps.GetValueOrDefault(poolId);
+            return closeStamps.GetValueOrDefault(poolId);
         }
+    }
+
+    public async Task AcceptAsync(string poolId, long closeStamp, Stream socket, CancellationToken aborted, Func<Task>? handshakeAccepted = null)
+    {
+        var slot = new Slot(poolId);
 
         PoolHandshakeResult result;
         try

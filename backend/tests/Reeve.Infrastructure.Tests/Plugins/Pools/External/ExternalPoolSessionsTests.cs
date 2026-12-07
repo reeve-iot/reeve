@@ -482,6 +482,22 @@ public sealed class ExternalPoolSessionsTests
     }
 
     [Fact]
+    public async Task A_stamp_taken_before_a_close_refuses_the_hello_of_an_accept_that_started_after_the_close()
+    {
+        await using var rig = new Rig();
+        var stamp = rig.Sessions.CloseStamp("garage");
+
+        await rig.Sessions.CloseAsync("garage", "its token was rotated");
+        var dial = rig.Open("garage", closeStamp: stamp);
+        var ack = await dial.HelloAsync().WaitAsync(HangGuard);
+        await dial.Accept.WaitAsync(HangGuard);
+
+        ack.Accepted.Should().BeFalse();
+        ack.Refusal.Should().Be(PoolRefusals.PoolUnexpected);
+        rig.Directory.Published.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_stop_during_an_admitted_handshake_ends_it_without_a_restart_and_without_a_live_session()
     {
         await using var rig = new Rig();
@@ -679,11 +695,11 @@ public sealed class ExternalPoolSessionsTests
             return signal.Task;
         }
 
-        internal Dial Open(string route, string? helloPoolId = null, Guid? replicaId = null, string? build = null, bool answersShutdown = true, bool unwritable = false, Func<Task>? handshakeAccepted = null)
+        internal Dial Open(string route, string? helloPoolId = null, Guid? replicaId = null, string? build = null, bool answersShutdown = true, bool unwritable = false, Func<Task>? handshakeAccepted = null, long? closeStamp = null)
         {
             var streams = new DuplexStreams();
             Stream server = new DuplexStream(streams.AInput, unwritable ? new UnwritableStream() : streams.AOutput);
-            var accept = Sessions.AcceptAsync(route, server, CancellationToken.None, handshakeAccepted);
+            var accept = Sessions.AcceptAsync(route, closeStamp ?? Sessions.CloseStamp(route), server, CancellationToken.None, handshakeAccepted);
             var hello = new PoolHello(build ?? PoolBuild.Current, helloPoolId ?? route, replicaId ?? Guid.NewGuid(), 4242);
             Dial? dial = null;
             dial = new Dial(

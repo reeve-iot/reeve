@@ -777,9 +777,11 @@ concurrency limiter). The endpoint decides before the upgrade, in this order: no
 another shape than a pool id, or `default`, 404; a clustered host, 409 ("Extra pools are not available on a clustered
 host."), a host that began to stop, 503; the pool gateway's handshake limiter, 429; no bearer, 401; a token that does
 not parse or whose hash matches no pool row, 401; the token of another pool, 401. The two 401s that name a token answer
-the same text and the log names the pool id, never the token; the 401 without a bearer answers its own text and logs
-nothing. The limiter is a second `WorkloadHandshakeRateLimiter` with its own window table and the options of
-`Workloads:Gateway`; an accepted handshake refunds its permit.
+the same text and the log names the pool id, never the token; the 401 without a bearer answers its own text. The
+refusals behind the limiter (429 and the three 401) each log one Warning that names the pool; the four before it (400,
+404, 409, 503) log nothing, as anyone can reach them without a bound. The gateway takes the pool's close stamp before it
+checks the token and hands it to `AcceptAsync`. The limiter is a second `WorkloadHandshakeRateLimiter` with its own
+window table and the options of `Workloads:Gateway`; an accepted handshake refunds its permit.
 
 A token is `rpt_` and the Base64Url of 32 random bytes (`PoolTokens`). Only its lowercase hex SHA-256 is stored, in
 `plugin_pools.token_hash`, and a token is found by equality of that hash, as the workload token is. No token and no hash
@@ -787,18 +789,18 @@ of one is written to a log, an exception, an audit entry or a metric tag; the cl
 not print it.
 
 `ExternalPoolSessions` runs one session per pool, over the same handshake and session as the pipes. Its `admit` refuses
-`pool_unexpected` (the hello names another pool than the route, or the pool was closed after the dial began),
-`replica_unexpected` (the replica id the pool minted is published now), `pool_already_connected` (the pool's slot is
-taken, also during the grace below) and `backend_stopping`; otherwise it takes the slot atomically. A handshake that
-ends without an accepted session frees the slot it took, also when the callback that runs after the acknowledgement
-throws. The session runs through `PoolSessionHost`; the heartbeat is `PoolLiveness.DefaultHeartbeatSeconds` and the
-handshake timeout `PoolHandshake.Timeout`. When the session ends the replica is unpublished at once, and its `Lost`
-token is cancelled only after `ExternalPoolSessions.Grace`, the liveness timeout plus `PoolDeadlines.SessionEndExit`
-(30 s): the pool exits within that bound after it notices the end, so its copies are gone by then, and the slot is free
-again after `Lost`. `CloseAsync` ends the pool's session at the backend's request, whether it is in its handshake or
-live, and answers whether there was one; the grace follows. It also refuses a hello whose dial began before the call.
-A session that ended without that request and without the host's stop counts `reeve_pool_restarts_total{pool_id}` and
-logs one Warning; one the backend ended logs an Information line.
+`pool_unexpected` (the hello names another pool than the route, or the pool was closed after the close stamp the gateway
+took before its token check), `replica_unexpected` (the replica id the pool minted is published now),
+`pool_already_connected` (the pool's slot is taken, also during the grace below) and `backend_stopping`; otherwise it
+takes the slot atomically. A handshake that ends without an accepted session frees the slot it took, also when the
+callback that runs after the acknowledgement throws. The session runs through `PoolSessionHost`; the heartbeat is
+`PoolLiveness.DefaultHeartbeatSeconds` and the handshake timeout `PoolHandshake.Timeout`. When the session ends the
+replica is unpublished at once, and its `Lost` token is cancelled only after `ExternalPoolSessions.Grace`, the liveness
+timeout plus `PoolDeadlines.SessionEndExit` (30 s): the pool exits within that bound after it notices the end, so its
+copies are gone by then, and the slot is free again after `Lost`. `CloseAsync` ends the pool's session at the backend's
+request, whether it is in its handshake or live, and answers whether there was one; the grace follows. It also refuses a
+hello whose close stamp was taken before the call. A session that ended without that request and without the host's stop
+counts `reeve_pool_restarts_total{pool_id}` and logs one Warning; one the backend ended logs an Information line.
 
 When the host begins to stop, no hello is admitted; every session is asked `pool.shutdown` once (bounded by 5 s) and
 ended whether or not the pool answered, and the replica is unpublished. `ExternalPoolSessions` is registered directly

@@ -66,10 +66,13 @@ public static partial class PoolGatewayEndpoint
         var rawToken = WorkloadGatewayEndpoint.ExtractBearerFromHeaderOnly(context);
         if (rawToken is null)
         {
+            LogCredentialMissing(logger, poolId!);
             await RejectAsync(context, StatusCodes.Status401Unauthorized, "Missing pool gateway credential.");
             return;
         }
 
+        var sessions = context.RequestServices.GetRequiredService<IExternalPoolSessions>();
+        var closeStamp = sessions.CloseStamp(poolId!);
         var owner = await FindOwnerAsync(context, rawToken);
         if (owner is null)
         {
@@ -85,12 +88,11 @@ public static partial class PoolGatewayEndpoint
             return;
         }
 
-        var sessions = context.RequestServices.GetRequiredService<IExternalPoolSessions>();
         using var socket = await context.WebSockets.AcceptWebSocketAsync();
         await using var stream = WebSocketStream.Create(socket, WebSocketMessageType.Binary, PoolDeadlines.SocketClose);
         try
         {
-            await sessions.AcceptAsync(poolId!, stream, context.RequestAborted, () => limiter.ReleaseAsync(source, CancellationToken.None));
+            await sessions.AcceptAsync(poolId!, closeStamp, stream, context.RequestAborted, () => limiter.ReleaseAsync(source, CancellationToken.None));
         }
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
         {
@@ -121,6 +123,9 @@ public static partial class PoolGatewayEndpoint
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Pool gateway handshake rate limit exceeded for source {Source} (pool {PoolId}).")]
     private static partial void LogRateLimited(ILogger logger, string poolId, string source);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "No pool gateway credential was presented for '{PoolId}'.")]
+    private static partial void LogCredentialMissing(ILogger logger, string poolId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A pool gateway credential for '{PoolId}' is not valid.")]
     private static partial void LogCredentialInvalid(ILogger logger, string poolId);
