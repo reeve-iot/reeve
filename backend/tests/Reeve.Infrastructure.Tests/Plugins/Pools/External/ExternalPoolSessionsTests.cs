@@ -321,7 +321,7 @@ public sealed class ExternalPoolSessionsTests
 
         await rig.Sessions.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
 
-        dial.Accept.IsCompleted.Should().BeTrue();
+        await dial.Accept.WaitAsync(HangGuard);
         replica.Lost.IsCancellationRequested.Should().BeTrue();
         rig.Directory.TryGetLocal("garage").Should().BeNull();
         rig.Restarts("garage").Should().Be(0);

@@ -2,6 +2,7 @@ using System.Collections.Frozen;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
@@ -40,7 +41,8 @@ public sealed class PluginPoolServiceTests : IDisposable
     private readonly ISystemClock clock = Substitute.For<ISystemClock>();
     private readonly IConfigView<PluginTypeState> stateView = Substitute.For<IConfigView<PluginTypeState>>();
     private readonly IPooledTypeVerification verification = Substitute.For<IPooledTypeVerification>();
-    private readonly PoolReplicaDirectory directory = new(NullLogger<PoolReplicaDirectory>.Instance, TimeProvider.System);
+    private readonly FakeTimeProvider time = new(Now);
+    private readonly PoolReplicaDirectory directory;
     private readonly IOwnershipCoordinationMode coordination = Substitute.For<IOwnershipCoordinationMode>();
     private readonly RecordingSessions sessions;
     private readonly List<IDisposable> publications = [];
@@ -52,6 +54,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     {
         db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase($"pool-assign-{Guid.NewGuid():N}").Options);
+        directory = new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance, time);
         sessions = new RecordingSessions(db);
         clock.UtcNow.Returns(Now);
         stateView.TryGet().Returns((PluginTypeState?)null);
@@ -393,6 +396,20 @@ public sealed class PluginPoolServiceTests : IDisposable
         await AssertNoPoolRowAsync("garage");
     }
 
+    [Fact]
+    public async Task A_clustered_host_answers_pools_clustered_before_it_checks_the_shape_the_name_or_the_existence()
+    {
+        coordination.IsClustered.Returns(true);
+
+        var badId = await RefusedAsync(() => Sut().CreateAsync(actor, "Not Valid", "Garage"));
+        var reserved = await RefusedAsync(() => Sut().CreateAsync(actor, PoolIds.Default, "Garage"));
+        var badName = await RefusedAsync(() => Sut().CreateAsync(actor, "garage", "  "));
+        var existing = await RefusedAsync(() => Sut().CreateAsync(actor, "edge", "Again"));
+
+        new[] { badId.Code, reserved.Code, badName.Code, existing.Code }
+            .Should().OnlyContain(code => code == PoolRequestRefusals.PoolsClusteredCode);
+    }
+
     [Theory]
     [InlineData("Garage")]
     [InlineData("has space")]
@@ -452,9 +469,9 @@ public sealed class PluginPoolServiceTests : IDisposable
         var entry = await db.AuditEntries.AsNoTracking().SingleAsync();
         entry.EventType.Should().Be(PluginPoolService.CreatedAuditEvent);
         entry.UserId.Should().Be(actor);
-        entry.MetadataJson.Should().Contain("garage").And.Contain("Garage");
         (entry.MetadataJson!.Contains(created.Token, StringComparison.Ordinal) || entry.MetadataJson.Contains(row.TokenHash, StringComparison.Ordinal))
             .Should().BeFalse("the audit entry holds neither the token nor its hash");
+        entry.MetadataJson.Should().Contain("garage").And.Contain("Garage");
         (created.ToString().Contains(created.Token, StringComparison.Ordinal)).Should().BeFalse("the record does not print the token");
     }
 
@@ -471,6 +488,8 @@ public sealed class PluginPoolServiceTests : IDisposable
     [Fact]
     public async Task Rotate_replaces_the_hash_and_closes_the_live_session()
     {
+        sessions.WatchedHash = "hash";
+
         var token = await Sut().RotateTokenAsync(actor, "edge").WaitAsync(HangGuard);
 
         var stored = (await db.PluginPools.AsNoTracking().SingleAsync(pool => pool.Id == "edge")).TokenHash;
@@ -478,8 +497,8 @@ public sealed class PluginPoolServiceTests : IDisposable
         var close = sessions.Closes.Should().ContainSingle().Which;
         close.PoolId.Should().Be("edge");
         close.Reason.Should().Be(PluginPoolService.TokenRotatedCloseReason);
-        close.PoolRowAtClose.Should().NotBeNull();
-        (close.HashAtClose == PoolTokens.Hash(token)).Should().BeTrue("the new hash was saved before the session was closed");
+        close.RowPresentAtClose.Should().BeTrue("the pool's row still exists after a rotation");
+        close.HashDifferedAtClose.Should().BeTrue("the new hash was saved before the session was closed");
         var entry = await db.AuditEntries.AsNoTracking().SingleAsync();
         entry.EventType.Should().Be(PluginPoolService.TokenRotatedAuditEvent);
         (entry.MetadataJson!.Contains(token, StringComparison.Ordinal) || entry.MetadataJson.Contains(stored, StringComparison.Ordinal))
@@ -540,7 +559,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         var close = sessions.Closes.Should().ContainSingle().Which;
         close.PoolId.Should().Be("edge");
         close.Reason.Should().Be(PluginPoolService.DeletedCloseReason);
-        close.PoolRowAtClose.Should().BeNull("the deletion was saved before the session was closed");
+        close.RowPresentAtClose.Should().BeFalse("the deletion was saved before the session was closed");
         var entry = await db.AuditEntries.AsNoTracking().SingleAsync();
         entry.EventType.Should().Be(PluginPoolService.DeletedAuditEvent);
         entry.MetadataJson.Should().Contain("edge");
@@ -554,6 +573,10 @@ public sealed class PluginPoolServiceTests : IDisposable
         await db.SaveChangesAsync();
         var edge = PublishPool("edge");
         var home = PublishPool(PoolIds.Default);
+        PublishPool("zeta");
+        time.Advance(TimeSpan.FromMinutes(5));
+        publications[^1].Dispose();
+        var lostAt = time.GetUtcNow();
 
         var list = await Sut().ListAsync(actor).WaitAsync(HangGuard);
 
@@ -566,6 +589,8 @@ public sealed class PluginPoolServiceTests : IDisposable
         list[2].Should().Match<PluginPoolView>(view =>
             view.Name == "Edge" && view.ConnectsFromOutside && view.Connected && view.Since != null
             && view.ReplicaId == edge.ReplicaId.Value && view.Build == PoolBuild.Current);
+        list[3].Should().Match<PluginPoolView>(view =>
+            view.Name == "Zeta" && view.ConnectsFromOutside && !view.Connected && view.Since == lostAt && view.ReplicaId == null && view.Build == null);
     }
 
     [Fact]
@@ -606,7 +631,9 @@ public sealed class PluginPoolServiceTests : IDisposable
 
     private sealed class RecordingSessions(ReeveDbContext db) : IExternalPoolSessions
     {
-        internal sealed record Close(string PoolId, string Reason, PluginPool? PoolRowAtClose, string? HashAtClose);
+        internal sealed record Close(string PoolId, string Reason, bool RowPresentAtClose, bool HashDifferedAtClose);
+
+        internal string? WatchedHash { get; set; }
 
         internal List<Close> Closes { get; } = [];
 
@@ -618,7 +645,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         public async Task<bool> CloseAsync(string poolId, string reason)
         {
             var row = await db.PluginPools.AsNoTracking().SingleOrDefaultAsync(pool => pool.Id == poolId);
-            Closes.Add(new Close(poolId, reason, row, row?.TokenHash));
+            Closes.Add(new Close(poolId, reason, row is not null, row is not null && row.TokenHash != WatchedHash));
             return true;
         }
     }

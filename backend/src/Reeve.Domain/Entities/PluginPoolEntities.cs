@@ -30,12 +30,14 @@ public sealed partial class PluginPool
 
     public void ReplaceTokenHash(string tokenHash) => TokenHash = RequireHash(tokenHash);
 
+    public const string ShapeText = "A pool id is 1 to 63 characters of lowercase letters, digits and hyphens.";
+
     public static bool HasShape(string? id) => id is not null && PoolIdPattern().IsMatch(id);
 
     internal static string RequireShape(string id, string parameterName) =>
         HasShape(id)
             ? id
-            : throw new ArgumentException("A pool id is 1 to 63 characters of lowercase letters, digits and hyphens.", parameterName);
+            : throw new ArgumentException(ShapeText, parameterName);
 
     private static string RequireHash(string tokenHash) =>
         string.IsNullOrWhiteSpace(tokenHash)

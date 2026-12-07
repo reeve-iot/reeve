@@ -1,4 +1,5 @@
 using Reeve.Application.Plugins;
+using Reeve.Domain.Entities;
 
 namespace Reeve.Infrastructure.Plugins.Pools;
 
@@ -20,7 +21,7 @@ public static class PoolRequestRefusals
     public static PluginPoolRefusedException PoolsClustered() => new(PoolsClusteredCode, PoolsClusteredText);
 
     public static PluginPoolRefusedException PoolIdInvalid() =>
-        new(PoolIdInvalidCode, "A pool id is 1 to 63 characters of lowercase letters, digits and hyphens.");
+        new(PoolIdInvalidCode, PluginPool.ShapeText);
 
     public static PluginPoolRefusedException PoolReserved() =>
         new(PoolReservedCode, $"The pool id '{PoolIds.Default}' is reserved for the default pool.");

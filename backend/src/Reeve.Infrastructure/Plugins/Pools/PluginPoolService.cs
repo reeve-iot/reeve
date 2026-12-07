@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
@@ -73,7 +74,15 @@ public sealed class PluginPoolService(
         var row = new PluginPool(poolId, trimmed, token.Hash, clock.UtcNow);
         db.PluginPools.Add(row);
         db.AuditEntries.Add(AuditEntryOf(actorUserId, CreatedAuditEvent, new { poolId, name = row.Name }));
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            throw PoolRequestRefusals.PoolExists(poolId);
+        }
+
         return new PluginPoolCreated(ViewOf(row.Id, row.Name), token.Raw);
     }
 
@@ -153,8 +162,7 @@ public sealed class PluginPoolService(
         Guid actorUserId, string pluginTypeId, string poolId,
         CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
-        deploymentCapabilities.Ensure(CapabilitySwitches.PluginInstall, caller, "Assigning a plugin type to a pool is refused.");
-        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
+        await EnsureMayChangeAsync(actorUserId, caller, "Assigning a plugin type to a pool is refused.", cancellationToken);
         ArgumentNullException.ThrowIfNull(poolId);
 
         var factory = FindPooledFactory(pluginTypeId, poolId);

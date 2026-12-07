@@ -1827,7 +1827,7 @@ from the database.
 
 #### Creating, rotating and deleting a pool
 
-`IPluginPoolService` has four more requests, answered by `PluginPoolService`; no controller reaches them yet.
+`IPluginPoolService` has four more requests, answered by `PluginPoolService`; no controller reaches them.
 The three that change something check the capability `PluginInstall` and then the permission `IntegrationsManage`,
 as the assignment does; the list needs the permission only. The codes and texts of a refused request live in
 `PoolRequestRefusals`; the exception is `PluginPoolRefusedException`.
@@ -1842,19 +1842,19 @@ as the assignment does; the list needs the permission only. The codes and texts 
 A rotation and a deletion commit before they close the session. The gateway takes the pool's close stamp before it reads
 the token's hash and a close advances the stamp, so a dial that read the old hash either took its stamp before the
 close and is refused at its hello, or took it after the commit and found the old hash gone; closing first would let a
-dial take its stamp after the close, read the old hash and go live under a revoked token. Neither the token nor its hash
-is written to an audit entry.
+dial take its stamp after the close, read the old hash and go live under a revoked token. Neither the token nor its
+hash is written to an audit entry. Two simultaneous creates of one id answer one token and `pool_exists`.
 
 Creating a pool is refused on a clustered host (`pools_clustered`): a rolling window exists only there, and an extra
 pool's session lives in one backend. A clustered host whose database already holds a pool row fails its boot:
-`ExtraPoolsBootCheck`, called directly after `DockerSingleInstanceBootCheck`, throws, so the failure is recorded as a boot
-failure, counts toward safe mode, and ends the process with exit code 75 when the watchdog is on, and is thrown from the
-host's start otherwise. The text names the ids; the operator deletes the pools on a host that is not clustered or unsets
-`Coordination:Clustered`.
+`ExtraPoolsBootCheck`, called directly after `DockerSingleInstanceBootCheck`, throws, so the failure is recorded as a
+boot failure, counts toward safe mode, and ends the process with exit code 75 when the watchdog is on, and is thrown
+from the host's start otherwise. The text names the ids; the operator deletes the pools on a host that is not
+clustered or unsets `Coordination:Clustered`.
 
 #### Moving a type
 
-The request that assigns a type is `IPluginPoolService.AssignAsync` (`PluginPoolService`); no controller reaches it yet. It
+The request that assigns a type is `IPluginPoolService.AssignAsync` (`PluginPoolService`); no controller reaches it. It
 refuses before it writes: [a move reports](#a-move-reports) lists each refusal in the order of the checks. The one
 verification it waits for is the type's verification in the target pool, bounded by the verification's own deadline (a
 describe, 30 s). The row and the audit entry `plugin.pool.assigned` (the type, the pool it left and the pool it
