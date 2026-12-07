@@ -4,7 +4,7 @@ using Reeve.Application.Telemetry;
 
 namespace Reeve.Infrastructure.Workloads.Gateway.Observation;
 
-internal sealed class ObservationSweeper
+internal sealed partial class ObservationSweeper
 {
     public static readonly TimeSpan AliveTtl = TimeSpan.FromSeconds(120);
 
@@ -220,8 +220,7 @@ internal sealed class ObservationSweeper
         if (candidates.Count == 0) return;
         if (!scan.Complete || cursors.Count == 0)
         {
-            _logger.LogInformation("The observation scan was {Kind}; keeping {Count} members it found no cursor for.",
-                scan.Complete ? "empty" : "partial", candidates.Count);
+            LogScanKeepingMembers(_logger, scan.Complete ? "empty" : "partial", candidates.Count);
             return;
         }
 
@@ -383,4 +382,7 @@ internal sealed class ObservationSweeper
     }
 
     private readonly record struct Mismatch(Guid Session, DateTimeOffset Since, bool Tainted);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The observation scan was {Kind}; keeping {Count} members it found no cursor for.")]
+    private static partial void LogScanKeepingMembers(ILogger logger, string kind, int count);
 }

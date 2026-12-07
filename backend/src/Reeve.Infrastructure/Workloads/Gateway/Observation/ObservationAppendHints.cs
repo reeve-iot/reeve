@@ -21,7 +21,7 @@ internal sealed class NoObservationAppendHints : IObservationAppendHints
     }
 }
 
-internal sealed class ObservationAppendHints : IObservationAppendHints
+internal sealed partial class ObservationAppendHints : IObservationAppendHints
 {
     private readonly IClusterBus _bus;
     private readonly bool _publishes;
@@ -53,8 +53,10 @@ internal sealed class ObservationAppendHints : IObservationAppendHints
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Publishing the observation hint of workload instance {InstanceId} failed; readers read " +
-                                 "its entries on their next full round.", instanceId);
+            LogHintPublishFailed(_logger, ex, instanceId);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Publishing the observation hint of workload instance {InstanceId} failed; readers read its entries on their next full round.")]
+    private static partial void LogHintPublishFailed(ILogger logger, Exception exception, Guid instanceId);
 }

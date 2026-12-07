@@ -4,7 +4,7 @@ using Reeve.Infrastructure.Integrations.MatterBridge;
 
 namespace Reeve.Infrastructure.Cluster;
 
-public sealed class MatterBridgeButtonPressRelay(IClusterBus bus, ILogger<MatterBridgeButtonPressRelay> logger) : IMatterBridgeButtonPressRelay
+public sealed partial class MatterBridgeButtonPressRelay(IClusterBus bus, ILogger<MatterBridgeButtonPressRelay> logger) : IMatterBridgeButtonPressRelay
 {
     public async ValueTask<bool> TryPublishAsync(MatterBridgeButtonPress press, CancellationToken ct = default)
     {
@@ -12,7 +12,7 @@ public sealed class MatterBridgeButtonPressRelay(IClusterBus bus, ILogger<Matter
         try { return await bus.PublishCountedAsync(ClusterChannels.MatterBridgeButtonPress, press, ct).ConfigureAwait(false) > 0; }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogDebug(ex, "A Matter bridge button press for device {DeviceId} could not be relayed.", press.LogicalDeviceId);
+            LogButtonPressRelayFailed(logger, ex, press.LogicalDeviceId);
             return false;
         }
     }
@@ -29,4 +29,7 @@ public sealed class MatterBridgeButtonPressRelay(IClusterBus bus, ILogger<Matter
             }
         });
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A Matter bridge button press for device {DeviceId} could not be relayed.")]
+    private static partial void LogButtonPressRelayFailed(ILogger logger, Exception exception, Guid deviceId);
 }

@@ -5,7 +5,7 @@ using ReeveWorkflow.Abstractions;
 
 namespace Reeve.Infrastructure.Automations.Triggers;
 
-public sealed class CameraPlateRecognizedTriggerPlugin(
+public sealed partial class CameraPlateRecognizedTriggerPlugin(
     IDeviceEventFeed eventFeed,
     IReadOnlyDictionary<string, string> config,
     ILogger<CameraPlateRecognizedTriggerPlugin>? logger = null) : ITriggerPlugin
@@ -74,9 +74,10 @@ public sealed class CameraPlateRecognizedTriggerPlugin(
             return;
         }
 
-        logger?.LogDebug(
-            "Camera plate trigger: firing on a {Matched} plate from device {DeviceId} in mode {Mode}.",
-            matched ? "watched" : "unwatched", _deviceId, _mode);
+        if (logger is not null)
+        {
+            LogPlateFiring(logger, matched ? "watched" : "unwatched", _deviceId, _mode);
+        }
 
         await _context.FireAsync(
             FireDedupKey.ForEventFire(snapshot), BuildEnvelope(snapshot, matched), cancellationToken);
@@ -99,6 +100,9 @@ public sealed class CameraPlateRecognizedTriggerPlugin(
         eventFeed.Unsubscribe(OnEventAsync);
         return ValueTask.CompletedTask;
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Camera plate trigger: firing on a {Matched} plate from device {DeviceId} in mode {Mode}.")]
+    private static partial void LogPlateFiring(ILogger logger, string matched, Guid deviceId, PlateMatchMode mode);
 }
 
 public sealed class CameraPlateRecognizedTriggerPluginFactory(

@@ -6,7 +6,7 @@ using Reeve.PluginAbstractions.Cameras;
 
 namespace Reeve.Infrastructure.Cameras.MediaPlane;
 
-internal sealed class MediaPlaneWebRtcSession(
+internal sealed partial class MediaPlaneWebRtcSession(
     string path,
     MediaPlaneWhepClient whep,
     ICameraSignalSink sink,
@@ -398,7 +398,7 @@ internal sealed class MediaPlaneWebRtcSession(
             return;
         }
 
-        logger.LogDebug("Ending a media-plane viewer session on {Path}.", path);
+        LogViewerSessionEnding(logger, path);
         await whep.CloseAsync(resource, CancellationToken.None).ConfigureAwait(false);
     }
 
@@ -439,4 +439,7 @@ internal sealed class MediaPlaneWebRtcSession(
             logger.LogWarning(failure, "A camera behind {Path} failed while its viewer was leaving.", path);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Ending a media-plane viewer session on {Path}.")]
+    private static partial void LogViewerSessionEnding(ILogger logger, string path);
 }

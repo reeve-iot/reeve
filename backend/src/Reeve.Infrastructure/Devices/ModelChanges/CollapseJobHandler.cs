@@ -8,7 +8,7 @@ using Reeve.Infrastructure.Plugins.Repairs;
 
 namespace Reeve.Infrastructure.Devices.ModelChanges;
 
-public sealed class CollapseJobHandler(
+public sealed partial class CollapseJobHandler(
     IDeviceModelGate gate,
     IPluginDeviceRuntimeService runtime,
     IPluginDeviceOwnershipIndex ownership,
@@ -24,9 +24,13 @@ public sealed class CollapseJobHandler(
         }
         var collapsed = await gate.ApplyDeferredCollapseAsync(sourceId, request, cancellationToken).ConfigureAwait(false);
         if (collapsed is null) return null;
-        logger.LogInformation("Deferred collapse into {DeviceId} (event {EventId}) replaced sources {Sources} of devices {OldDevices}, retired {Retired}.",
-            collapsed.NewDeviceId, collapsed.EventId, string.Join(", ", collapsed.RemovedSources.Select(removed => removed.ExternalId)),
-            string.Join(", ", collapsed.OldDeviceIds), string.Join(", ", collapsed.RetiredDeviceIds));
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            var removedSources = string.Join(", ", collapsed.RemovedSources.Select(removed => removed.ExternalId));
+            var oldDevices = string.Join(", ", collapsed.OldDeviceIds);
+            var retiredDevices = string.Join(", ", collapsed.RetiredDeviceIds);
+            LogDeferredCollapseApplied(logger, collapsed.NewDeviceId, collapsed.EventId, removedSources, oldDevices, retiredDevices);
+        }
         foreach (var message in collapsed.Ignored)
             logger.LogWarning("Deferred collapse into {DeviceId} could not carry a mapping: {Reason}", collapsed.NewDeviceId, message);
         foreach (var removed in collapsed.RemovedSources) ownership.Remove(request.PluginInstanceId, removed.ExternalId);
@@ -45,4 +49,13 @@ public sealed class CollapseJobHandler(
             logger.LogWarning(ex, "Change for device {DeviceId} was not announced after the collapse; viewers and the bridge catch up on their next refresh.", deviceId);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Deferred collapse into {DeviceId} (event {EventId}) replaced sources {Sources} of devices {OldDevices}, retired {Retired}.")]
+    private static partial void LogDeferredCollapseApplied(
+        ILogger logger,
+        Guid deviceId,
+        Guid? eventId,
+        string sources,
+        string oldDevices,
+        string retired);
 }

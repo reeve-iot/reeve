@@ -5,7 +5,7 @@ using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Workloads.Gateway.Cluster;
 
-public sealed class WorkloadPresenceSweeper(
+public sealed partial class WorkloadPresenceSweeper(
     IWorkloadPresenceStore presence,
     IWorkloadPresenceNotifier notifier,
     IWorkloadClock clock,
@@ -56,9 +56,11 @@ public sealed class WorkloadPresenceSweeper(
                 }
 
                 evicted++;
-                logger.LogInformation(
-                    "Server-owned Offline: workload instance {InstanceId} (session {SessionId} on replica {ReplicaId}) evicted ({Reason}); marked Offline.",
-                    entry.InstanceId, entry.SessionId, entry.ReplicaId, tokenExpired ? "token expired" : $"missed heartbeats since {entry.LastHeartbeatUtc:o}");
+                if (logger.IsEnabled(LogLevel.Information))
+                {
+                    var evictionReason = tokenExpired ? "token expired" : $"missed heartbeats since {entry.LastHeartbeatUtc:o}";
+                    LogOfflineEvicted(logger, entry.InstanceId, entry.SessionId, entry.ReplicaId, evictionReason);
+                }
 
                 await notifier.EmitAsync(
                     new WorkloadPresenceEvent(
@@ -79,4 +81,7 @@ public sealed class WorkloadPresenceSweeper(
 
         return evicted;
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Server-owned Offline: workload instance {InstanceId} (session {SessionId} on replica {ReplicaId}) evicted ({Reason}); marked Offline.")]
+    private static partial void LogOfflineEvicted(ILogger logger, Guid instanceId, Guid sessionId, string replicaId, string reason);
 }

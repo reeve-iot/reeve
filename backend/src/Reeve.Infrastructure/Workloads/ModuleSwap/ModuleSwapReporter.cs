@@ -9,7 +9,7 @@ using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Workloads.ModuleSwap;
 
-public sealed class ModuleSwapReporter : IModuleSwapReporter, IPluginRuntimeState, IDisposable
+public sealed partial class ModuleSwapReporter : IModuleSwapReporter, IPluginRuntimeState, IDisposable
 {
     private readonly IClusterBus _bus;
     private readonly IReplicaIdentity _replicaIdentity;
@@ -203,9 +203,7 @@ public sealed class ModuleSwapReporter : IModuleSwapReporter, IPluginRuntimeStat
         catch (Exception ex) when (!(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
             var failures = ++_failedReads;
-            _logger.Log(failures == 1 ? LogLevel.Warning : LogLevel.Debug, ex,
-                "Module-swap reporter: could not re-read the targetable types ({Failures} in a row); keeping the set it had.",
-                failures);
+            LogTargetableTypesReadFailed(_logger, failures == 1 ? LogLevel.Warning : LogLevel.Debug, ex, failures);
             if (!_records.IsTargetableKnown)
             {
                 RetryRead(failures);
@@ -303,4 +301,7 @@ public sealed class ModuleSwapReporter : IModuleSwapReporter, IPluginRuntimeStat
         _subscription?.Dispose();
         _subscription = null;
     }
+
+    [LoggerMessage(Message = "Module-swap reporter: could not re-read the targetable types ({Failures} in a row); keeping the set it had.")]
+    private static partial void LogTargetableTypesReadFailed(ILogger logger, LogLevel level, Exception exception, int failures);
 }

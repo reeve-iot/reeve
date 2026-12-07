@@ -7,7 +7,7 @@ using ReeveWorkflow.Abstractions;
 
 namespace Reeve.Infrastructure.Automations.Triggers;
 
-public sealed class CameraMotionTriggerPlugin(
+public sealed partial class CameraMotionTriggerPlugin(
     IDeviceEventFeed eventFeed,
     IReadOnlyDictionary<string, string> config,
     ICooldownGate cooldownGate,
@@ -82,10 +82,10 @@ public sealed class CameraMotionTriggerPlugin(
         var stretchId = snapshot.Payload.EventId;
         if (!await TryClaimAsync(stretchId, cancellationToken))
         {
-            logger?.LogDebug(
-                "Camera motion trigger {TriggerId}: {Edge} of stretch {StretchId} on device {DeviceId} was "
-                + "already fired or is inside the cooldown; not firing.",
-                _triggerId, _edge, stretchId, _deviceId);
+            if (logger is not null)
+            {
+                LogMotionFireSuppressed(logger, _triggerId, _edge, stretchId, _deviceId);
+            }
             return;
         }
 
@@ -128,6 +128,9 @@ public sealed class CameraMotionTriggerPlugin(
         eventFeed.Unsubscribe(OnEventAsync);
         return ValueTask.CompletedTask;
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Camera motion trigger {TriggerId}: {Edge} of stretch {StretchId} on device {DeviceId} was already fired or is inside the cooldown; not firing.")]
+    private static partial void LogMotionFireSuppressed(ILogger logger, Guid? triggerId, string edge, string? stretchId, Guid deviceId);
 }
 
 public static class CameraMotionEdge

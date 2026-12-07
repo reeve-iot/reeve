@@ -5,7 +5,7 @@ using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Workloads.Gateway.Observation;
 
-internal sealed class ObservationCheckpointer : IDisposable
+internal sealed partial class ObservationCheckpointer : IDisposable
 {
     public static readonly TimeSpan HintInterval = TimeSpan.FromSeconds(10);
 
@@ -128,8 +128,7 @@ internal sealed class ObservationCheckpointer : IDisposable
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogDebug(ex, "Reading the cursor of workload instance {InstanceId} for its checkpoint cadence failed",
-                _instance.InstanceId);
+            LogCursorReadFailed(_logger, ex, _instance.InstanceId);
             return;
         }
 
@@ -169,8 +168,7 @@ internal sealed class ObservationCheckpointer : IDisposable
             cursor ??= await _store.ReadCursorAsync(_instance.InstanceId, ct).ConfigureAwait(false);
             if (cursor is null || cursor.SessionId != _sessionId)
             {
-                _logger.LogDebug("Workload instance {InstanceId} no longer has session {SessionId} as its observation " +
-                                 "owner; no checkpoint was published", _instance.InstanceId, _sessionId);
+                LogCheckpointNotOwner(_logger, _instance.InstanceId, _sessionId);
                 return;
             }
 
@@ -254,8 +252,7 @@ internal sealed class ObservationCheckpointer : IDisposable
         if (Interlocked.Read(ref _marks) != mark) return;
         Interlocked.Exchange(ref _ownerIncomplete, 0);
         ReportIncomplete(false);
-        _logger.LogDebug("The plugin owning workload instance {InstanceId} published a complete checkpoint after its handover was " +
-                         "reported incomplete; its owner vouches for itself again", _instance.InstanceId);
+        LogOwnerCheckpointCompleteAgain(_logger, _instance.InstanceId);
     }
 
     private void ReportIncomplete(bool holedNow)
@@ -273,8 +270,7 @@ internal sealed class ObservationCheckpointer : IDisposable
             case ObservationCheckpointStatus.Accepted:
                 _writtenQ = q;
                 Accepted++;
-                _logger.LogDebug("Published an observation checkpoint of workload instance {InstanceId} at q {Q}",
-                    _instance.InstanceId, q);
+                LogCheckpointPublished(_logger, _instance.InstanceId, q);
                 break;
             case ObservationCheckpointStatus.TooLarge:
                 if (_tooLargeLogged) break;
@@ -283,9 +279,23 @@ internal sealed class ObservationCheckpointer : IDisposable
                                    "the instance's share of Redis; nothing was stored", _instance.InstanceId);
                 break;
             default:
-                _logger.LogDebug("The observation checkpoint of workload instance {InstanceId} at q {Q} was not stored: " +
-                                 "{Status}", _instance.InstanceId, q, status);
+                LogCheckpointNotStored(_logger, _instance.InstanceId, q, status);
                 break;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Reading the cursor of workload instance {InstanceId} for its checkpoint cadence failed")]
+    private static partial void LogCursorReadFailed(ILogger logger, Exception exception, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Workload instance {InstanceId} no longer has session {SessionId} as its observation owner; no checkpoint was published")]
+    private static partial void LogCheckpointNotOwner(ILogger logger, Guid instanceId, Guid sessionId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The plugin owning workload instance {InstanceId} published a complete checkpoint after its handover was reported incomplete; its owner vouches for itself again")]
+    private static partial void LogOwnerCheckpointCompleteAgain(ILogger logger, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Published an observation checkpoint of workload instance {InstanceId} at q {Q}")]
+    private static partial void LogCheckpointPublished(ILogger logger, Guid instanceId, long q);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The observation checkpoint of workload instance {InstanceId} at q {Q} was not stored: {Status}")]
+    private static partial void LogCheckpointNotStored(ILogger logger, Guid instanceId, long q, ObservationCheckpointStatus status);
 }

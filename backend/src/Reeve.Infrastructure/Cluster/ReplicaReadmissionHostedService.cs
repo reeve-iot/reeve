@@ -4,7 +4,7 @@ using Reeve.Cluster;
 
 namespace Reeve.Infrastructure.Cluster;
 
-public sealed class ReplicaReadmissionHostedService(
+public sealed partial class ReplicaReadmissionHostedService(
     ReplicaEligibility eligibility,
     IReplicaPhase phase,
     ILogger<ReplicaReadmissionHostedService> logger) : BackgroundService
@@ -38,9 +38,12 @@ public sealed class ReplicaReadmissionHostedService(
 
             if (eligibility.TryReadmit(fences))
             {
-                logger.LogInformation("This replica serves again after fence {Fences}; its cluster work resumes.", fences);
+                LogReplicaServesAgain(logger, fences);
                 return fences;
             }
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "This replica serves again after fence {Fences}; its cluster work resumes.")]
+    private static partial void LogReplicaServesAgain(ILogger logger, long fences);
 }

@@ -17,7 +17,7 @@ internal enum ObjectStorageMigrationRunOutcome
     OwnershipLost,
 }
 
-internal sealed class ObjectStorageMigrationEngine
+internal sealed partial class ObjectStorageMigrationEngine
 {
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly MigrationStatusCache _statusCache;
@@ -70,17 +70,17 @@ internal sealed class ObjectStorageMigrationEngine
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            _logger.LogInformation("Migration {MigrationId} interrupted by a stop; the next owner resumes it.", migrationId);
+            LogInterruptedByStop(_logger, migrationId);
             throw;
         }
         catch (Exception ex) when (ex is MigrationEndedException || (aborted.IsCancellationRequested && !ct.IsCancellationRequested))
         {
-            _logger.LogInformation("Migration {MigrationId} was ended while this pass ran (an operator aborted it); the pass stops without writing.", migrationId);
+            LogEndedDuringPass(_logger, migrationId);
             return ObjectStorageMigrationRunOutcome.Completed;
         }
         catch (OwnershipLostException)
         {
-            _logger.LogInformation("Migration {MigrationId}: this replica no longer owns the kind; the pass ends and the next owner resumes it.", migrationId);
+            LogKindOwnershipLost(_logger, migrationId);
             return ObjectStorageMigrationRunOutcome.OwnershipLost;
         }
         catch (CommitOutcomeUnknownException)
@@ -144,13 +144,11 @@ internal sealed class ObjectStorageMigrationEngine
 
         if (ObjectStorageMigrationStatus.IsTerminal(migration.Status))
         {
-            _logger.LogInformation("Migration {MigrationId} already terminal ({Status}); skipping.", migrationId, migration.Status);
+            LogAlreadyTerminal(_logger, migrationId, migration.Status);
             return ObjectStorageMigrationRunOutcome.Completed;
         }
 
-        _logger.LogInformation(
-            "Resuming migration {MigrationId} ({Source} → {Target}) at status {Status}.",
-            migrationId, migration.SourceBackend, migration.TargetBackend, migration.Status);
+        LogResuming(_logger, migrationId, migration.SourceBackend, migration.TargetBackend, migration.Status);
 
         using (var scope = _scopeFactory.CreateScope())
         {
@@ -167,9 +165,7 @@ internal sealed class ObjectStorageMigrationEngine
 
             if (claim == ClaimOutcome.Lost)
             {
-                _logger.LogInformation(
-                    "Migration {MigrationId} already claimed by another runner (pending → snapshotting CAS lost); skipping.",
-                    migrationId);
+                LogClaimedByAnotherRunner(_logger, migrationId);
                 return ObjectStorageMigrationRunOutcome.Completed;
             }
 
@@ -180,9 +176,7 @@ internal sealed class ObjectStorageMigrationEngine
         {
             if (!await TryRelatchResnapshottingAsync(migrationId, owner, ct).ConfigureAwait(false))
             {
-                _logger.LogInformation(
-                    "Migration {MigrationId} resnapshotting re-latch CAS lost to another runner; skipping.",
-                    migrationId);
+                LogResnapshotLatchLost(_logger, migrationId);
                 return ObjectStorageMigrationRunOutcome.Completed;
             }
 
@@ -193,9 +187,7 @@ internal sealed class ObjectStorageMigrationEngine
         {
             if (!await TryReenterSnapshottingAsync(migrationId, owner, ct).ConfigureAwait(false))
             {
-                _logger.LogInformation(
-                    "Migration {MigrationId} snapshotting re-entry CAS lost to another runner; skipping.",
-                    migrationId);
+                LogSnapshotReentryLost(_logger, migrationId);
                 return ObjectStorageMigrationRunOutcome.Completed;
             }
 
@@ -321,7 +313,7 @@ internal sealed class ObjectStorageMigrationEngine
                 .SetProperty(m => m.TotalObjects, (long?)total)
                 .SetProperty(m => m.CopiedObjects, 0L), ct).ConfigureAwait(false)), ct).ConfigureAwait(false);
 
-        _logger.LogInformation("Migration {MigrationId} snapshot complete: {Total} objects.", migrationId, total);
+        LogSnapshotComplete(_logger, migrationId, total);
     }
 
     private async Task<bool> ValidateCapFitAsync(Guid migrationId, OwnedContext owner, CancellationToken ct)
@@ -457,9 +449,7 @@ internal sealed class ObjectStorageMigrationEngine
             .Select(m => new { m.CopiedObjects, m.TotalObjects })
             .FirstAsync(ct)
             .ConfigureAwait(false);
-        _logger.LogInformation(
-            "Migration {MigrationId} copy step complete: {Copied}/{Total}.",
-            migrationId, progress.CopiedObjects, progress.TotalObjects);
+        LogCopyStepComplete(_logger, migrationId, progress.CopiedObjects, progress.TotalObjects);
     }
 
     private async Task RemoveObjectsOutsideSnapshotAsync(
@@ -492,9 +482,7 @@ internal sealed class ObjectStorageMigrationEngine
 
         if (stale.Count > 0)
         {
-            _logger.LogInformation(
-                "Migration {MigrationId} removed {Count} objects from the target that the source no longer holds.",
-                migrationId, stale.Count);
+            LogStaleTargetObjectsRemoved(_logger, migrationId, stale.Count);
         }
     }
 
@@ -565,7 +553,7 @@ internal sealed class ObjectStorageMigrationEngine
             }
         }
 
-        _logger.LogInformation("Migration {MigrationId} verify step confirmed parity for {Count} objects.", migrationId, rows.Count);
+        LogVerifyConfirmedParity(_logger, migrationId, rows.Count);
     }
 
     private async Task<ObjectStorageMigrationRunOutcome> CutoverAsync(Guid migrationId, OwnedContext owner, CancellationToken ct)
@@ -595,9 +583,7 @@ internal sealed class ObjectStorageMigrationEngine
             .ConfigureAwait(false);
         if (advanced == 0)
         {
-            _logger.LogInformation(
-                "Migration {MigrationId} is no longer in cutover; another runner moved it on, so this cutover changes nothing.",
-                migrationId);
+            LogNotInCutover(_logger, migrationId);
             return ObjectStorageMigrationRunOutcome.Completed;
         }
 
@@ -620,9 +606,7 @@ internal sealed class ObjectStorageMigrationEngine
 
         InvalidateBackendCaps(scope.ServiceProvider);
 
-        _logger.LogInformation(
-            "Migration {MigrationId} cutover committed; active backend is now '{Backend}'.",
-            migrationId, migration.TargetBackend);
+        LogCutoverCommitted(_logger, migrationId, migration.TargetBackend);
         return ObjectStorageMigrationRunOutcome.Completed;
     }
 
@@ -750,11 +734,56 @@ internal sealed class ObjectStorageMigrationEngine
         }
         catch (Exception ex) when (ex is OwnershipLostException or CommitOutcomeUnknownException)
         {
-            _logger.LogInformation(ex, "Migration {MigrationId} failure ({Error}) not recorded: the tenure ended or the commit is unknown; the next owner re-reads the row.", migrationId, error);
+            LogFailureNotRecorded(_logger, ex, migrationId, error);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to record migration {MigrationId} failure ({Error}); state inconsistent.", migrationId, error);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Migration {MigrationId} interrupted by a stop; the next owner resumes it.")]
+    private static partial void LogInterruptedByStop(ILogger logger, Guid migrationId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Migration {MigrationId} was ended while this pass ran (an operator aborted it); the pass stops without writing.")]
+    private static partial void LogEndedDuringPass(ILogger logger, Guid migrationId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Migration {MigrationId}: this replica no longer owns the kind; the pass ends and the next owner resumes it.")]
+    private static partial void LogKindOwnershipLost(ILogger logger, Guid migrationId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Migration {MigrationId} already terminal ({Status}); skipping.")]
+    private static partial void LogAlreadyTerminal(ILogger logger, Guid migrationId, string status);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Resuming migration {MigrationId} ({Source} → {Target}) at status {Status}.")]
+    private static partial void LogResuming(ILogger logger, Guid migrationId, string source, string target, string status);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Migration {MigrationId} already claimed by another runner (pending → snapshotting CAS lost); skipping.")]
+    private static partial void LogClaimedByAnotherRunner(ILogger logger, Guid migrationId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Migration {MigrationId} resnapshotting re-latch CAS lost to another runner; skipping.")]
+    private static partial void LogResnapshotLatchLost(ILogger logger, Guid migrationId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Migration {MigrationId} snapshotting re-entry CAS lost to another runner; skipping.")]
+    private static partial void LogSnapshotReentryLost(ILogger logger, Guid migrationId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Migration {MigrationId} snapshot complete: {Total} objects.")]
+    private static partial void LogSnapshotComplete(ILogger logger, Guid migrationId, long total);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Migration {MigrationId} copy step complete: {Copied}/{Total}.")]
+    private static partial void LogCopyStepComplete(ILogger logger, Guid migrationId, long copied, long? total);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Migration {MigrationId} removed {Count} objects from the target that the source no longer holds.")]
+    private static partial void LogStaleTargetObjectsRemoved(ILogger logger, Guid migrationId, int count);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Migration {MigrationId} verify step confirmed parity for {Count} objects.")]
+    private static partial void LogVerifyConfirmedParity(ILogger logger, Guid migrationId, int count);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Migration {MigrationId} is no longer in cutover; another runner moved it on, so this cutover changes nothing.")]
+    private static partial void LogNotInCutover(ILogger logger, Guid migrationId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Migration {MigrationId} cutover committed; active backend is now '{Backend}'.")]
+    private static partial void LogCutoverCommitted(ILogger logger, Guid migrationId, string backend);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Migration {MigrationId} failure ({Error}) not recorded: the tenure ended or the commit is unknown; the next owner re-reads the row.")]
+    private static partial void LogFailureNotRecorded(ILogger logger, Exception exception, Guid migrationId, string error);
 }

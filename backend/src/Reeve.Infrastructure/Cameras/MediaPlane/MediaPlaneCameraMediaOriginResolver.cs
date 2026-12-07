@@ -5,7 +5,7 @@ using Reeve.PluginAbstractions.Cameras;
 
 namespace Reeve.Infrastructure.Cameras.MediaPlane;
 
-public sealed class MediaPlaneCameraMediaOriginResolver(
+public sealed partial class MediaPlaneCameraMediaOriginResolver(
     ICameraMediaOriginResolver inner,
     MediaPlaneCameraPaths paths,
     Go2RtcRemuxClient remux,
@@ -67,8 +67,7 @@ public sealed class MediaPlaneCameraMediaOriginResolver(
             : enabled.Transcoding ? ReEncoded(plane, configured.EncoderHardware) : null;
         if (source is null)
         {
-            logger.LogInformation(
-                "Transcoding is switched off; {SourceId} keeps the transports it had.", deviceSourceId);
+            LogTranscodingOff(logger, deviceSourceId);
             return null;
         }
 
@@ -91,4 +90,7 @@ public sealed class MediaPlaneCameraMediaOriginResolver(
     private static string ReEncoded(Uri plane, string? hardware) =>
         $"ffmpeg:{plane.AbsoluteUri}#video=h264"
         + (string.IsNullOrWhiteSpace(hardware) ? string.Empty : $"#hardware={hardware.Trim()}");
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Transcoding is switched off; {SourceId} keeps the transports it had.")]
+    private static partial void LogTranscodingOff(ILogger logger, string sourceId);
 }
