@@ -1,3 +1,4 @@
+using Reeve.PluginPackaging.Loading;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -82,7 +83,7 @@ internal sealed class PooledPartsRig : IDisposable
     public const string Version = "2.0.0";
 
     private static readonly Lazy<PluginPartsDescriptor> FixtureParts = new(() =>
-        new PluginTypeDescriber().Describe(new DescribeTypeRequest(PoolFixtureAssemblies.PathOf("PluginForPool"), FixtureTypeId)).Parts);
+        new PluginTypeDescriber().Describe(PoolFixtureAssemblies.PathOf("PluginForPool"), FixtureTypeId).Parts);
 
     private readonly List<string> directories = [];
 

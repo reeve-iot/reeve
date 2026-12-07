@@ -1,20 +1,20 @@
 using AwesomeAssertions;
-using Reeve.PluginHost.Loading;
+using Reeve.PluginPackaging.Loading;
 using Reeve.Tests.Shared;
 using Xunit;
 
-namespace Reeve.PluginHost.Tests.Loading;
+namespace Reeve.PluginPackaging.Tests.Loading;
 
-public sealed class PoolPluginLoadContextIsolationTests
+public sealed class PluginLoadContextIsolationTests
 {
     [Fact]
-    public void Two_pool_contexts_resolve_different_versions_of_one_dependency()
+    public void Two_load_contexts_resolve_different_versions_of_one_dependency()
     {
         var plugin1Path = PoolFixtureAssemblies.PathOf("PluginWithJson12");
         var plugin2Path = PoolFixtureAssemblies.PathOf("PluginWithJson13");
 
-        var ctx1 = new PoolPluginLoadContext(plugin1Path, "plugin-v1");
-        var ctx2 = new PoolPluginLoadContext(plugin2Path, "plugin-v2");
+        var ctx1 = new PluginLoadContext(plugin1Path, "plugin-v1");
+        var ctx2 = new PluginLoadContext(plugin2Path, "plugin-v2");
 
         var asm1 = ctx1.LoadFromAssemblyName(new System.Reflection.AssemblyName("Newtonsoft.Json"));
         var asm2 = ctx2.LoadFromAssemblyName(new System.Reflection.AssemblyName("Newtonsoft.Json"));

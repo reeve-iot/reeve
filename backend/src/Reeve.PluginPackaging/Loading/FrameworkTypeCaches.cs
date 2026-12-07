@@ -1,7 +1,7 @@
 using System.Reflection;
 using System.Reflection.Metadata;
 
-namespace Reeve.PluginHost.Loading;
+namespace Reeve.PluginPackaging.Loading;
 
 internal static class FrameworkTypeCaches
 {

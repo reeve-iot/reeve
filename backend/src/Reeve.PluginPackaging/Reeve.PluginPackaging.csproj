@@ -13,6 +13,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="HostSharedAssemblies.txt" LogicalName="Reeve.PluginPackaging.HostSharedAssemblies.txt" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Reeve.PluginAbstractions\Reeve.PluginAbstractions.csproj" />
   </ItemGroup>
 

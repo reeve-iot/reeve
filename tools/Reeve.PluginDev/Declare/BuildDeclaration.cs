@@ -6,11 +6,9 @@ using Reeve.Application.Versioning;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.PluginAbstractions;
-using Reeve.PluginHost.Loading;
-using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginPackaging;
 using Reeve.PluginPackaging.Declarations;
+using Reeve.PluginPackaging.Loading;
 
 namespace Reeve.PluginDev.Declare;
 
@@ -118,7 +116,7 @@ internal static partial class BuildDeclaration
                 return (null, contexts, $"The assembly exports the plugin types {string.Join(", ", ids)}. A manifest declares one plugin type; build one assembly per type.");
             }
 
-            var descriptor = describer.Describe(new DescribeTypeRequest(entryDllPath, pluginTypeId));
+            var descriptor = describer.Describe(entryDllPath, pluginTypeId);
             if (!string.Equals(descriptor.PluginTypeId, pluginTypeId, StringComparison.Ordinal))
             {
                 return (null, contexts, $"The factory reports the plugin type id '{descriptor.PluginTypeId}'; the manifest says '{pluginTypeId}'.");
@@ -131,7 +129,7 @@ internal static partial class BuildDeclaration
 
             return (descriptor, contexts, null);
         }
-        catch (PoolCallException exception)
+        catch (PluginLoadException exception)
         {
             var cause = exception.InnerException is null ? string.Empty : $" {exception.InnerException.Message}";
             return (null, contexts, $"{exception.Code}: {exception.Message}{cause}");

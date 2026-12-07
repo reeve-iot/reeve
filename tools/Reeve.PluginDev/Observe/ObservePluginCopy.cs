@@ -1,7 +1,7 @@
 using System.Reflection;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
-using Reeve.PluginHost.Loading;
+using Reeve.PluginPackaging.Loading;
 
 namespace Reeve.PluginDev.Observe;
 
@@ -9,9 +9,9 @@ internal sealed class ObservePluginException(string message) : Exception(message
 
 internal sealed class ObservePluginCopy : IAsyncDisposable
 {
-    private readonly PoolPluginLoadContext _context;
+    private readonly PluginLoadContext _context;
 
-    private ObservePluginCopy(PoolPluginLoadContext context, ObserveHostServices host, IReevePlugin plugin,
+    private ObservePluginCopy(PluginLoadContext context, ObserveHostServices host, IReevePlugin plugin,
         string pluginTypeId, string? pluginVersion)
     {
         _context = context;
@@ -38,7 +38,7 @@ internal sealed class ObservePluginCopy : IAsyncDisposable
 
     public static ObservePluginCopy Load(string dllPath, string replicaId, Guid instanceId, ILogger logger, bool follower)
     {
-        var context = new PoolPluginLoadContext(dllPath, $"observe-{replicaId}");
+        var context = new PluginLoadContext(dllPath, $"observe-{replicaId}");
         var assembly = context.LoadFromAssemblyPath(dllPath);
         var factoryType = Array.Find(Types(assembly), t =>
             t is { IsClass: true, IsAbstract: false } && typeof(IPluginFactory).IsAssignableFrom(t))

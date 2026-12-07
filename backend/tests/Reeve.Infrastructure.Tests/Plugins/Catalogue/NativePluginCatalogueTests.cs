@@ -1,3 +1,4 @@
+using Reeve.PluginPackaging.Loading;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -114,8 +115,7 @@ public sealed class NativePluginCatalogueTests : IDisposable
         entry.PluginTypeId.Should().Be(PoolType);
         entry.Version.Should().Be("1.0.0");
         Path.GetFileName(entry.AssemblyPath).Should().Be("PluginForPool.dll");
-        var described = new PluginTypeDescriber().Describe(
-            new DescribeTypeRequest(PoolFixtureAssemblies.PathOf("PluginForPool"), PoolType));
+        var described = new PluginTypeDescriber().Describe(PoolFixtureAssemblies.PathOf("PluginForPool"), PoolType);
         PluginDeclarations.FirstDifference(PluginDeclarations.Of(described), entry.Declared).Should().BeNull();
     }
 

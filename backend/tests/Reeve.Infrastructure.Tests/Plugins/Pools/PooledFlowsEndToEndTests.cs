@@ -1,3 +1,4 @@
+using Reeve.PluginPackaging.Loading;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json;
@@ -64,7 +65,7 @@ public sealed class PooledFlowsEndToEndTests : PooledManagerTestBase, IAsyncLife
                     registry.TryRegister(
                         provider.GetRequiredService<PooledPluginFactories>().Create(
                             FixtureTypeId, null, path,
-                            PluginDeclarations.Of(new PluginTypeDescriber().Describe(new DescribeTypeRequest(path, FixtureTypeId)))),
+                            PluginDeclarations.Of(new PluginTypeDescriber().Describe(path, FixtureTypeId))),
                         PluginFactoryOrigin.HotNativeInstall, null).Should().BeTrue();
                     return registry;
                 });

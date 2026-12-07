@@ -1,3 +1,4 @@
+using Reeve.PluginPackaging.Loading;
 using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -26,7 +27,7 @@ public sealed class PooledWorkflowBlockFactoryTests : IDisposable
         var manifest = InstalledPluginManifest.ScanInstallRoot(root).Single();
         var assemblyPath = Path.Combine(manifest.DirectoryPath, "PluginForPool.dll");
         var owner = new PooledPartsOwner(manifest.PluginTypeId, assemblyPath, manifest.Version, manifest.Permissions, PooledPartsRig.NoParts);
-        var context = new PoolPluginLoadContext(assemblyPath, "block-parity-" + Guid.NewGuid().ToString("N"));
+        var context = new PluginLoadContext(assemblyPath, "block-parity-" + Guid.NewGuid().ToString("N"));
         try
         {
             var declared = context.LoadFromAssemblyPath(assemblyPath).GetTypes()

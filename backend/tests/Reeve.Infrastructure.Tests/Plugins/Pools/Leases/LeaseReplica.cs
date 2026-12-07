@@ -1,3 +1,4 @@
+using Reeve.PluginPackaging.Loading;
 using System.Collections.Concurrent;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -85,7 +86,7 @@ internal sealed class LeaseReplica : IAsyncDisposable
         });
         recovery = Container.NewLossRecovery(Manager);
         var assemblyPath = PoolFixtureAssemblies.PathOf("PoolLeasePlugin");
-        var descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(assemblyPath, LeaseCluster.PluginTypeId));
+        var descriptor = new PluginTypeDescriber().Describe(assemblyPath, LeaseCluster.PluginTypeId);
         factory = PooledFactories.Of(descriptor, assemblyPath, Container.Replicas, Container.Calls, Container.Bindings, cluster.Time, Container.Egress, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, Container.Handles, 10_000);
     }
 
@@ -176,7 +177,7 @@ internal sealed class LeaseReplica : IAsyncDisposable
     public PooledPluginFactory FactoryOf(string assemblyName, string pluginTypeId)
     {
         var path = PoolFixtureAssemblies.PathOf(assemblyName);
-        var descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(path, pluginTypeId));
+        var descriptor = new PluginTypeDescriber().Describe(path, pluginTypeId);
         return PooledFactories.Of(descriptor, path, Container.Replicas, Container.Calls, Container.Bindings, cluster.Time, Container.Egress, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, Container.Handles, 10_000);
     }
 

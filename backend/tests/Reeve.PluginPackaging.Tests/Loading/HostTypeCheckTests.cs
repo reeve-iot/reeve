@@ -1,11 +1,9 @@
 using AwesomeAssertions;
-using Reeve.PluginHost.Loading;
-using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginPackaging.Loading;
 using Reeve.Tests.Shared;
 using Xunit;
 
-namespace Reeve.PluginHost.Tests.Loading;
+namespace Reeve.PluginPackaging.Tests.Loading;
 
 public sealed class HostTypeCheckTests : IDisposable
 {
@@ -49,9 +47,9 @@ public sealed class HostTypeCheckTests : IDisposable
         var path = Path.Combine(_directory, "text.dll");
         File.WriteAllText(path, "not an assembly");
 
-        var refusal = Assert.Throws<PoolCallException>(() => HostTypeCheck.Missing(path));
+        var refusal = Assert.Throws<PluginLoadException>(() => HostTypeCheck.Missing(path));
 
-        refusal.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
+        refusal.Code.Should().Be(PluginLoadCodes.AssemblyNotLoadable);
         refusal.Message.Should().Contain("text.dll");
         refusal.Message.Should().NotContain(Path.DirectorySeparatorChar.ToString());
     }

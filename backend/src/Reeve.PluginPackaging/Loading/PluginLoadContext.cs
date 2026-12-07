@@ -1,33 +1,23 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.Loader;
-using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Session;
 
-namespace Reeve.PluginHost.Loading;
+namespace Reeve.PluginPackaging.Loading;
 
-public sealed class PoolPluginLoadContext : AssemblyLoadContext
+public sealed class PluginLoadContext : AssemblyLoadContext
 {
-    internal static IReadOnlyList<string> SharedAssemblies { get; } =
-    [
-        "Reeve.PluginAbstractions",
-        "ReeveWorkflow.Abstractions",
-        "Reeve.Contracts",
-        "Reeve.Adapters.Protocol",
-        "Microsoft.Extensions.Logging.Abstractions",
-    ];
-
     private readonly AssemblyDependencyResolver _resolver;
 
-    public PoolPluginLoadContext(string assemblyPath, string name) : base(name, isCollectible: true)
+    public PluginLoadContext(string assemblyPath, string name) : base(name, isCollectible: true)
     {
         _resolver = new AssemblyDependencyResolver(assemblyPath);
     }
 
-    internal static PoolPluginLoadContext Open(string assemblyPath, string name)
+    public static PluginLoadContext Open(string assemblyPath, string name)
     {
         try
         {
-            return new PoolPluginLoadContext(assemblyPath, name);
+            return new PluginLoadContext(assemblyPath, name);
         }
         catch (Exception exception)
         {
@@ -35,7 +25,8 @@ public sealed class PoolPluginLoadContext : AssemblyLoadContext
         }
     }
 
-    internal Assembly LoadPluginAssembly(string assemblyPath)
+    [RequiresUnreferencedCode("Loads a plugin assembly by path.")]
+    public Assembly LoadPluginAssembly(string assemblyPath)
     {
         try
         {
@@ -47,24 +38,22 @@ public sealed class PoolPluginLoadContext : AssemblyLoadContext
         }
     }
 
-    internal static bool IsShared(string? assemblyName) =>
-        SharedAssemblies.Any(shared => string.Equals(shared, assemblyName, StringComparison.OrdinalIgnoreCase));
-
     public void Retire()
     {
         Unload();
         FrameworkTypeCaches.Release();
     }
 
-    internal static PoolCallException NotLoadable(string assemblyPath, Exception exception) =>
+    internal static PluginLoadException NotLoadable(string assemblyPath, Exception exception) =>
         new(
-            PluginCallCodes.AssemblyNotLoadable,
+            PluginLoadCodes.AssemblyNotLoadable,
             $"The assembly '{Path.GetFileName(assemblyPath)}' cannot be loaded ({exception.GetType().Name}).",
-            innerException: exception);
+            exception);
 
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "A plugin context only exists where assemblies are loaded from disk.")]
     protected override Assembly? Load(AssemblyName assemblyName)
     {
-        if (IsShared(assemblyName.Name))
+        if (HostSharedAssemblies.IsShared(assemblyName.Name))
         {
             return null;
         }

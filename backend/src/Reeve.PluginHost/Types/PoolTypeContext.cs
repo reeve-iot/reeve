@@ -2,12 +2,13 @@ using System.Reflection;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Loading;
+using Reeve.PluginPackaging.Loading;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Types;
 
-internal sealed class PoolTypeContext(string pluginTypeId, string assemblySha256, Assembly assembly, PoolPluginLoadContext loadContext, IPoolTypeClaims claims)
+internal sealed class PoolTypeContext(string pluginTypeId, string assemblySha256, Assembly assembly, PluginLoadContext loadContext, IPoolTypeClaims claims)
 {
     private static readonly object FactoryKey = new();
     private static readonly object TypesKey = new();

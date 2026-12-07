@@ -1,3 +1,4 @@
+using Reeve.PluginPackaging.Loading;
 using AwesomeAssertions;
 using System.Runtime.Loader;
 using Reeve.PluginHost.Loading;
@@ -20,7 +21,7 @@ public sealed class PoolFactoryScanTests
 
         factory.PluginTypeId.Should().Be("pool-fixture");
         AssemblyLoadContext.GetLoadContext(factory.GetType().Assembly).Should().BeSameAs(AssemblyLoadContext.GetLoadContext(assembly))
-            .And.BeOfType<PoolPluginLoadContext>();
+            .And.BeOfType<PluginLoadContext>();
     }
 
     [Fact]
@@ -84,9 +85,39 @@ public sealed class PoolFactoryScanTests
         type.Message.Should().Be("The registration PluginWithLazyFactories.LazyFactoriesRegistration failed: Fixture: enumerating the factories throws.");
     }
 
+    [Fact]
+    public void A_cause_longer_than_the_SDK_limit_reaches_the_wire_message_whole()
+    {
+        var cause = new string('x', 5000);
+        var assembly = new UnloadableTypesAssembly("none", [new InvalidOperationException(cause)]);
+
+        var refusal = Assert.Throws<PoolCallException>(() => PoolFactoryScan.TypesAssignableTo(assembly, typeof(object)));
+
+        refusal.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
+        refusal.Message.Should().Be($"The assembly none has types that cannot be loaded: {cause}");
+    }
+
+    [Fact]
+    public void A_missing_file_cause_reaches_the_wire_message_by_its_simple_file_name()
+    {
+        var assembly = new UnloadableTypesAssembly("none", [new FileNotFoundException("Could not load file", "/plugins/Missing.Dependency.dll")]);
+
+        var refusal = Assert.Throws<PoolCallException>(() => PoolFactoryScan.TypesAssignableTo(assembly, typeof(object)));
+
+        refusal.Message.Should().Be("The assembly none has types that cannot be loaded: FileNotFoundException: Missing.Dependency.dll");
+    }
+
+    private sealed class UnloadableTypesAssembly(string name, Exception[] loaderExceptions) : System.Reflection.Assembly
+    {
+        public override System.Reflection.AssemblyName GetName() => new(name);
+
+        public override Type[] GetTypes() =>
+            throw new System.Reflection.ReflectionTypeLoadException([], loaderExceptions);
+    }
+
     private static System.Reflection.Assembly Load(string fixtureName)
     {
         var path = PoolFixtureAssemblies.PathOf(fixtureName);
-        return new PoolPluginLoadContext(path, "scan-" + Guid.NewGuid()).LoadFromAssemblyPath(path);
+        return new PluginLoadContext(path, "scan-" + Guid.NewGuid()).LoadFromAssemblyPath(path);
     }
 }

@@ -1,3 +1,4 @@
+using Reeve.PluginPackaging.Loading;
 using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -103,7 +104,7 @@ internal sealed partial class PooledBlockEngineRig : IAsyncDisposable
     public PooledPluginFactory FixtureFactory() =>
         Container.Services.GetRequiredService<PooledPluginFactories>().Create(
             FixtureTypeId, null, FixturePath,
-            PluginDeclarations.Of(new PluginTypeDescriber().Describe(new DescribeTypeRequest(FixturePath, FixtureTypeId))));
+            PluginDeclarations.Of(new PluginTypeDescriber().Describe(FixturePath, FixtureTypeId)));
 
     public IReadOnlyList<PooledPartsOwner> Owners { get; }
 
@@ -202,7 +203,7 @@ internal sealed partial class PooledBlockEngineRig : IAsyncDisposable
     private static PooledPartsOwner OwnerOf(string typeId, string assemblyPath, string version) =>
         new(
             typeId, assemblyPath, version, PluginManifestPermissions.Empty,
-            PluginDeclarations.Of(new PluginTypeDescriber().Describe(new DescribeTypeRequest(assemblyPath, typeId))));
+            PluginDeclarations.Of(new PluginTypeDescriber().Describe(assemblyPath, typeId)));
 
     public ProbeFile NewProbe()
     {

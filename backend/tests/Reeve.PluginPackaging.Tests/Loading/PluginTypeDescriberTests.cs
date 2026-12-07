@@ -2,13 +2,11 @@ using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using AwesomeAssertions;
 using Reeve.PluginAbstractions;
-using Reeve.PluginHost.Loading;
-using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginPackaging.Loading;
 using Reeve.Tests.Shared;
 using Xunit;
 
-namespace Reeve.PluginHost.Tests.Loading;
+namespace Reeve.PluginPackaging.Tests.Loading;
 
 public sealed class PluginTypeDescriberTests : IDisposable
 {
@@ -19,7 +17,7 @@ public sealed class PluginTypeDescriberTests : IDisposable
     [Fact]
     public void The_descriptor_carries_every_member_of_the_factory()
     {
-        var descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-fixture"));
+        var descriptor = new PluginTypeDescriber().Describe(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-fixture");
 
         descriptor.PluginTypeId.Should().Be("pool-fixture");
         var factory = descriptor.Factory!;
@@ -42,7 +40,7 @@ public sealed class PluginTypeDescriberTests : IDisposable
     [Fact]
     public void Parts_are_described_in_id_order()
     {
-        var parts = new PluginTypeDescriber().Describe(new DescribeTypeRequest(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-fixture")).Parts;
+        var parts = new PluginTypeDescriber().Describe(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-fixture").Parts;
 
         parts.Blocks.Should().HaveCountGreaterThan(1);
         parts.Triggers.Should().HaveCountGreaterThan(1);
@@ -57,8 +55,8 @@ public sealed class PluginTypeDescriberTests : IDisposable
     {
         var path = PoolFixtureAssemblies.PathOf("PluginForPool");
 
-        new PluginTypeDescriber().Describe(new DescribeTypeRequest(path, "pool-fixture")).Factory!.SupportsConfigFlow.Should().BeTrue();
-        new PluginTypeDescriber().Describe(new DescribeTypeRequest(path, "pool-fixture-no-flows")).Factory!.SupportsConfigFlow.Should().BeFalse();
+        new PluginTypeDescriber().Describe(path, "pool-fixture").Factory!.SupportsConfigFlow.Should().BeTrue();
+        new PluginTypeDescriber().Describe(path, "pool-fixture-no-flows").Factory!.SupportsConfigFlow.Should().BeFalse();
     }
 
     [Fact]
@@ -80,10 +78,10 @@ public sealed class PluginTypeDescriberTests : IDisposable
     {
         var path = PoolFixtureAssemblies.PathOf("PluginWithRemovedHostType", "Reeve.Plugins.RemovedHostTypeFixture");
 
-        var refusal = Assert.Throws<PoolCallException>(() =>
-            new PluginTypeDescriber().Describe(new DescribeTypeRequest(path, "removed-host-type")));
+        var refusal = Assert.Throws<PluginLoadException>(() =>
+            new PluginTypeDescriber().Describe(path, "removed-host-type"));
 
-        refusal.Code.Should().Be(PluginCallCodes.HostTypeMissing);
+        refusal.Code.Should().Be(PluginLoadCodes.HostTypeMissing);
         refusal.Message.Should().Contain("Reeve.PluginAbstractions.IRemovedFacade");
         refusal.Message.Should().NotContain(Path.DirectorySeparatorChar.ToString());
     }
@@ -93,7 +91,7 @@ public sealed class PluginTypeDescriberTests : IDisposable
     {
         var path = PoolFixtureAssemblies.PathOf("PluginWithRemovedNestedHostType", "Reeve.Plugins.RemovedNestedHostTypeFixture");
 
-        var descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(path, "nested"));
+        var descriptor = new PluginTypeDescriber().Describe(path, "nested");
 
         descriptor.Factory.Should().BeNull();
     }
@@ -105,7 +103,7 @@ public sealed class PluginTypeDescriberTests : IDisposable
         var contexts = 0;
         var describer = new PluginTypeDescriber { ContextUsed = _ => contexts++ };
 
-        Assert.Throws<PoolCallException>(() => describer.Describe(new DescribeTypeRequest(path, "removed-host-type")));
+        Assert.Throws<PluginLoadException>(() => describer.Describe(path, "removed-host-type"));
 
         contexts.Should().Be(0);
         AssemblyLoadContext.All.SelectMany(context => context.Assemblies)
@@ -120,9 +118,9 @@ public sealed class PluginTypeDescriberTests : IDisposable
         var contexts = 0;
         var describer = new PluginTypeDescriber { ContextUsed = _ => contexts++ };
 
-        var refusal = Assert.Throws<PoolCallException>(() => describer.ExportedTypeIds(path));
+        var refusal = Assert.Throws<PluginLoadException>(() => describer.ExportedTypeIds(path));
 
-        refusal.Code.Should().Be(PluginCallCodes.HostTypeMissing);
+        refusal.Code.Should().Be(PluginLoadCodes.HostTypeMissing);
         refusal.Message.Should().Contain("Reeve.PluginAbstractions.IRemovedFacade");
         contexts.Should().Be(0);
         AssemblyLoadContext.All.SelectMany(context => context.Assemblies)
@@ -133,29 +131,29 @@ public sealed class PluginTypeDescriberTests : IDisposable
     [Fact]
     public void Exported_type_ids_of_a_missing_file_is_refused_by_its_file_name_and_no_directory()
     {
-        var refusal = Assert.Throws<PoolCallException>(() =>
+        var refusal = Assert.Throws<PluginLoadException>(() =>
             new PluginTypeDescriber().ExportedTypeIds(Path.Combine(_directory, "missing.dll")));
 
-        refusal.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
+        refusal.Code.Should().Be(PluginLoadCodes.AssemblyNotLoadable);
         refusal.Message.Should().Be("The assembly 'missing.dll' cannot be loaded (FileNotFoundException).");
     }
 
     [Fact]
     public void A_missing_file_is_refused()
     {
-        var refusal = Assert.Throws<PoolCallException>(() =>
-            new PluginTypeDescriber().Describe(new DescribeTypeRequest(Path.Combine(_directory, "missing.dll"), "pool-fixture")));
+        var refusal = Assert.Throws<PluginLoadException>(() =>
+            new PluginTypeDescriber().Describe(Path.Combine(_directory, "missing.dll"), "pool-fixture"));
 
-        refusal.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
+        refusal.Code.Should().Be(PluginLoadCodes.AssemblyNotLoadable);
     }
 
     [Fact]
     public void A_missing_file_is_refused_by_its_file_name_and_no_directory()
     {
-        var refusal = Assert.Throws<PoolCallException>(() =>
-            new PluginTypeDescriber().Describe(new DescribeTypeRequest(Path.Combine(_directory, "missing.dll"), "pool-fixture")));
+        var refusal = Assert.Throws<PluginLoadException>(() =>
+            new PluginTypeDescriber().Describe(Path.Combine(_directory, "missing.dll"), "pool-fixture"));
 
-        refusal.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
+        refusal.Code.Should().Be(PluginLoadCodes.AssemblyNotLoadable);
         refusal.Message.Should().Be("The assembly 'missing.dll' cannot be loaded (FileNotFoundException).");
     }
 
@@ -165,10 +163,10 @@ public sealed class PluginTypeDescriberTests : IDisposable
         var path = Path.Combine(_directory, "text.dll");
         File.WriteAllText(path, "not an assembly");
 
-        var refusal = Assert.Throws<PoolCallException>(() =>
-            new PluginTypeDescriber().Describe(new DescribeTypeRequest(path, "pool-fixture")));
+        var refusal = Assert.Throws<PluginLoadException>(() =>
+            new PluginTypeDescriber().Describe(path, "pool-fixture"));
 
-        refusal.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
+        refusal.Code.Should().Be(PluginLoadCodes.AssemblyNotLoadable);
     }
 
     [Fact]
@@ -204,7 +202,7 @@ public sealed class PluginTypeDescriberTests : IDisposable
     {
         WeakReference? tracked = null;
         var describer = new PluginTypeDescriber { ContextUsed = context => tracked = new WeakReference(context) };
-        var descriptor = describer.Describe(new DescribeTypeRequest(PoolFixtureAssemblies.PathOf("PluginForPool"), pluginTypeId));
+        var descriptor = describer.Describe(PoolFixtureAssemblies.PathOf("PluginForPool"), pluginTypeId);
         descriptor.PluginTypeId.Should().Be(pluginTypeId);
         return tracked!;
     }

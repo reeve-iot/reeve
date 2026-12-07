@@ -147,8 +147,9 @@ reeve-plugindev declare --manifest <path>
   `Reeve.PluginAbstractions` than the tool carries, a factory that fails to describe itself, a build whose types do not
   all load, and a declaration the backend's readers or its checks on a factory would refuse, which the message starts
   with `invalid_declaration:`. A `wasm` manifest declares nothing and is refused.
-- What the plugin host provides is computed from `Reeve.PluginHost.deps.json`, which ships beside the tool, and from
-  the shared frameworks the tool runs on. A tool package without that file refuses every build.
+- What the plugin host provides is computed from the tool's own SDK: the assemblies in the SDK's host-shared list
+  (`Reeve.PluginPackaging`), every assembly they reference transitively that ships beside the tool, and the shared frameworks the tool
+  runs on.
 
 ### `pack`: publish one build per target framework
 

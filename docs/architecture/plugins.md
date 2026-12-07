@@ -541,7 +541,7 @@ every pass, and a newer edit could not cancel it. Boot waits a bounded time for 
 
 ### The pool releases the JSON serializer's type caches when native plugin code ends
 
-A native plugin's code runs in the pool, which retires a context through `PoolPluginLoadContext.Retire` and so releases
+A native plugin's code runs in the pool, which retires a context through `PluginLoadContext.Retire` and so releases
 the caches as described here. The backend loads no plugin assembly and releases nothing.
 
 `System.Text.Json` keeps the metadata it builds for a type by reflection in a cache per `JsonSerializerOptions`
@@ -1059,7 +1059,7 @@ a plugin built only against the SDK cannot raise one.
 
 A scope belongs to a load context that every scope of the same plugin type and the same assembly SHA-256 shares: the
 type id is compared ignoring case and the pool does not hash the file, it keys on the SHA-256 the backend sent. The
-first open of such a pair loads the grant's assembly path into a new collectible load context (`PoolPluginLoadContext`)
+first open of such a pair loads the grant's assembly path into a new collectible load context (`PluginLoadContext`)
 and a load failure is answered as it is for an instance, `assembly_not_loadable`, and leaves no context behind. An
 assembly in which only some types cannot be loaded is not a load failure: the pool goes on with the
 types that loaded and logs the number of those that did not once per load; only an assembly none of whose types load is
@@ -1143,7 +1143,7 @@ a failed release is logged and not thrown. The pool takes the contexts of the ty
 open of the type loads its assembly again; an open of another hash retires a context without claims in the same way, so
 a release matters for an assembly whose file did not change.
 
-While the session runs, a context is retired with `PoolPluginLoadContext.Retire` only when it holds no claim and either
+While the session runs, a context is retired with `PluginLoadContext.Retire` only when it holds no claim and either
 it was superseded or its type was released. A claim is held by each scope from its open until its close has ended and
 its calls have ended, and by each construction until the constructor returns. A scope takes its claim when it is
 admitted and a construction through `IPoolTypeClaims.TryClaim`; both release it through the type host's one release

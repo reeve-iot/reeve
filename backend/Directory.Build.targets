@@ -31,6 +31,7 @@
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.PluginHost'">
     <ReeveAllowedProjectReference Include="Reeve.PluginHost.Protocol" />
     <ReeveAllowedProjectReference Include="Reeve.PluginAbstractions" />
+    <ReeveAllowedProjectReference Include="Reeve.PluginPackaging" />
     <ReeveAllowedProjectReference Include="Reeve.Egress" />
   </ItemGroup>
 

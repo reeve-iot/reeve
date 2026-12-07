@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
@@ -5,44 +6,42 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Configuration;
 using Reeve.PluginAbstractions.Discovery;
-using Reeve.PluginHost.Instances;
-using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginPackaging.Declarations;
 using ReeveWorkflow.Abstractions;
 
-namespace Reeve.PluginHost.Loading;
+namespace Reeve.PluginPackaging.Loading;
 
+[RequiresUnreferencedCode("Scans and loads plugin assemblies by reflection.")]
 public sealed class PluginTypeDescriber(ILogger? logger = null)
 {
     private readonly ILogger logger = logger ?? NullLogger.Instance;
 
-    internal Action<PoolPluginLoadContext>? ContextUsed { get; init; }
+    public Action<PluginLoadContext>? ContextUsed { get; init; }
 
-    public PluginTypeDescriptor Describe(DescribeTypeRequest request) =>
-        InContext(request.AssemblyPath, context => DescribeIn(context, request));
+    public PluginTypeDescriptor Describe(string assemblyPath, string pluginTypeId) =>
+        InContext(assemblyPath, context => DescribeIn(context, assemblyPath, pluginTypeId));
 
     public IReadOnlyList<string> ExportedTypeIds(string assemblyPath) =>
         InContext(assemblyPath, context => TypeIdsIn(context, assemblyPath));
 
-    private T InContext<T>(string assemblyPath, Func<PoolPluginLoadContext, T> work)
+    private T InContext<T>(string assemblyPath, Func<PluginLoadContext, T> work)
     {
-        PoolPluginLoadContext? context = null;
+        PluginLoadContext? context = null;
         try
         {
             var missing = HostTypeCheck.Missing(assemblyPath);
             if (missing.Count > 0)
             {
-                throw new PoolCallException(
-                    PluginCallCodes.HostTypeMissing,
+                throw new PluginLoadException(
+                    PluginLoadCodes.HostTypeMissing,
                     $"The plugin uses {string.Join(", ", missing)}, which this host does not provide; install a release built for this host.");
             }
 
-            context = PoolPluginLoadContext.Open(assemblyPath, "describe-" + Guid.NewGuid().ToString("N"));
+            context = PluginLoadContext.Open(assemblyPath, "describe-" + Guid.NewGuid().ToString("N"));
             ContextUsed?.Invoke(context);
             return work(context);
         }
-        catch (PoolCallException exception) when (PoolFactoryScan.LogIfNotLoadable(exception, logger))
+        catch (PluginLoadException exception) when (PluginFactoryScan.LogIfNotLoadable(exception, logger))
         {
             throw;
         }
@@ -53,26 +52,26 @@ public sealed class PluginTypeDescriber(ILogger? logger = null)
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private IReadOnlyList<string> TypeIdsIn(PoolPluginLoadContext context, string assemblyPath)
+    private IReadOnlyList<string> TypeIdsIn(PluginLoadContext context, string assemblyPath)
     {
         var assembly = context.LoadPluginAssembly(assemblyPath);
-        PoolFactoryScan.ReportPartialLoad(assembly, logger);
-        return PoolFactoryScan.TypeIds(assembly);
+        PluginFactoryScan.ReportPartialLoad(assembly, logger);
+        return PluginFactoryScan.TypeIds(assembly);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private PluginTypeDescriptor DescribeIn(PoolPluginLoadContext context, DescribeTypeRequest request)
+    private PluginTypeDescriptor DescribeIn(PluginLoadContext context, string assemblyPath, string pluginTypeId)
     {
-        var assembly = context.LoadPluginAssembly(request.AssemblyPath);
-        PoolFactoryScan.ReportPartialLoad(assembly, logger);
+        var assembly = context.LoadPluginAssembly(assemblyPath);
+        PluginFactoryScan.ReportPartialLoad(assembly, logger);
 
-        var factory = PoolFactoryScan.FindOrNone(assembly, request.PluginTypeId);
+        var factory = PluginFactoryScan.FindOrNone(assembly, pluginTypeId);
         var parts = new PluginPartsDescriptor(
-            PoolFactoryScan.BlockFactories(assembly).Select(Copy).OrderBy(block => block.BlockTypeId, StringComparer.Ordinal).ToList(),
-            PoolFactoryScan.TriggerFactories(assembly).Select(Copy).OrderBy(trigger => trigger.TriggerTypeId, StringComparer.Ordinal).ToList(),
-            PoolFactoryScan.AlertSubscriberTypes(assembly).Select(type => new AlertSubscriberDescriptor(type.FullName!)).OrderBy(subscriber => subscriber.TypeName, StringComparer.Ordinal).ToList());
+            PluginFactoryScan.BlockFactories(assembly).Select(Copy).OrderBy(block => block.BlockTypeId, StringComparer.Ordinal).ToList(),
+            PluginFactoryScan.TriggerFactories(assembly).Select(Copy).OrderBy(trigger => trigger.TriggerTypeId, StringComparer.Ordinal).ToList(),
+            PluginFactoryScan.AlertSubscriberTypes(assembly).Select(type => new AlertSubscriberDescriptor(type.FullName!)).OrderBy(subscriber => subscriber.TypeName, StringComparer.Ordinal).ToList());
         return factory is null
-            ? new PluginTypeDescriptor(request.PluginTypeId, null, parts)
+            ? new PluginTypeDescriptor(pluginTypeId, null, parts)
             : new PluginTypeDescriptor(factory.PluginTypeId, Copy(factory), parts);
     }
 
@@ -108,9 +107,9 @@ public sealed class PluginTypeDescriber(ILogger? logger = null)
         }
         catch (Exception exception)
         {
-            throw new PoolCallException(
-                PluginCallCodes.FactoryFailed,
-                $"The block factory {factory.GetType().FullName} failed to describe itself: {PluginFailureText.MessageOf(exception.GetBaseException())}");
+            throw new PluginLoadException(
+                PluginLoadCodes.FactoryFailed,
+                $"The block factory {factory.GetType().FullName} failed to describe itself: {PluginExceptionText.MessageOf(exception.GetBaseException())}");
         }
     }
 
@@ -127,9 +126,9 @@ public sealed class PluginTypeDescriber(ILogger? logger = null)
         }
         catch (Exception exception)
         {
-            throw new PoolCallException(
-                PluginCallCodes.FactoryFailed,
-                $"The trigger factory {factory.GetType().FullName} failed to describe itself: {PluginFailureText.MessageOf(exception.GetBaseException())}");
+            throw new PluginLoadException(
+                PluginLoadCodes.FactoryFailed,
+                $"The trigger factory {factory.GetType().FullName} failed to describe itself: {PluginExceptionText.MessageOf(exception.GetBaseException())}");
         }
     }
 
@@ -170,9 +169,9 @@ public sealed class PluginTypeDescriber(ILogger? logger = null)
         }
         catch (Exception exception)
         {
-            throw new PoolCallException(
-                PluginCallCodes.FactoryFailed,
-                $"The factory {factory.GetType().FullName} failed to describe itself: {PluginFailureText.MessageOf(exception.GetBaseException())}");
+            throw new PluginLoadException(
+                PluginLoadCodes.FactoryFailed,
+                $"The factory {factory.GetType().FullName} failed to describe itself: {PluginExceptionText.MessageOf(exception.GetBaseException())}");
         }
     }
 

@@ -1,3 +1,4 @@
+using Reeve.PluginPackaging.Loading;
 using System.Text.Json.Serialization.Metadata;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
@@ -31,7 +32,7 @@ internal sealed class PoolRig : IAsyncDisposable
     private Hold? heldDeviceEvents;
     private Hold? heldLogs;
 
-    private PoolRig(Action<PoolPluginLoadContext>? contextCreated, PoolSessionOptions? sessionOptions, Action<PoolPluginLoadContext>? typeContextCreated, Action<string, string>? typeContextRetired)
+    private PoolRig(Action<PluginLoadContext>? contextCreated, PoolSessionOptions? sessionOptions, Action<PluginLoadContext>? typeContextCreated, Action<string, string>? typeContextRetired)
     {
         Pair = new SessionPair(sessionOptions);
         HostTime = new ObservedTimeProvider();
@@ -65,10 +66,10 @@ internal sealed class PoolRig : IAsyncDisposable
     public Func<CameraSignalRequest, string?> SignalRefusal { get; set; } = _ => null;
 
     public static async Task<PoolRig> StartAsync(
-        Action<PoolPluginLoadContext>? contextCreated = null,
+        Action<PluginLoadContext>? contextCreated = null,
         PoolSessionOptions? sessionOptions = null,
         Action<PoolRig>? beforeStart = null,
-        Action<PoolPluginLoadContext>? typeContextCreated = null,
+        Action<PluginLoadContext>? typeContextCreated = null,
         Action<string, string>? typeContextRetired = null)
     {
         var rig = new PoolRig(contextCreated, sessionOptions, typeContextCreated, typeContextRetired);

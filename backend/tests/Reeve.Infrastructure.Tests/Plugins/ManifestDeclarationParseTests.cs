@@ -1,3 +1,4 @@
+using Reeve.PluginPackaging.Loading;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins;
@@ -126,7 +127,7 @@ public sealed class ManifestDeclarationParseTests
     public void A_manifest_the_helper_wrote_parses_with_what_the_code_declares(string fixture, string pluginTypeId)
     {
         var assemblyPath = PoolFixtureAssemblies.PathOf(fixture);
-        var described = new PluginTypeDescriber().Describe(new DescribeTypeRequest(assemblyPath, pluginTypeId));
+        var described = new PluginTypeDescriber().Describe(assemblyPath, pluginTypeId);
 
         var parsed = Parse(DeclaredManifests.Of(assemblyPath, pluginTypeId));
 

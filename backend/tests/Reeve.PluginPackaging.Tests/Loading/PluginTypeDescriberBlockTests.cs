@@ -1,18 +1,16 @@
 using AwesomeAssertions;
-using Reeve.PluginHost.Loading;
-using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginPackaging.Loading;
 using Reeve.PluginPackaging.Declarations;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.Abstractions;
 using Xunit;
 
-namespace Reeve.PluginHost.Tests.Loading;
+namespace Reeve.PluginPackaging.Tests.Loading;
 
 public sealed class PluginTypeDescriberBlockTests
 {
     private static PluginTypeDescriptor Describe(string fixture, string pluginTypeId) =>
-        new PluginTypeDescriber().Describe(new DescribeTypeRequest(PoolFixtureAssemblies.PathOf(fixture), pluginTypeId));
+        new PluginTypeDescriber().Describe(PoolFixtureAssemblies.PathOf(fixture), pluginTypeId);
 
     [Fact]
     public void Every_block_member_port_field_and_sub_canvas_is_described_as_declared()
@@ -115,9 +113,9 @@ public sealed class PluginTypeDescriberBlockTests
     [Fact]
     public void An_assembly_whose_registrations_have_no_factory_for_the_id_is_still_refused()
     {
-        var refusal = Assert.Throws<PoolCallException>(() => Describe("PluginForPool", "other"));
+        var refusal = Assert.Throws<PluginLoadException>(() => Describe("PluginForPool", "other"));
 
-        refusal.Code.Should().Be(PluginCallCodes.TypeNotFound);
+        refusal.Code.Should().Be(PluginLoadCodes.TypeNotFound);
     }
 }
 
@@ -129,9 +127,9 @@ public sealed class PluginTypeDescriberBlockFaultTests
     {
         using var mark = new EnvironmentMark("POOL_BLOCK_REGISTRATION_MARK");
 
-        var refusal = Assert.Throws<PoolCallException>(() => Describe());
+        var refusal = Assert.Throws<PluginLoadException>(() => Describe());
 
-        refusal.Code.Should().Be(PluginCallCodes.FactoryFailed);
+        refusal.Code.Should().Be(PluginLoadCodes.FactoryFailed);
         refusal.Message.Should().Contain("PoolBlockFlakyRegistration").And.Contain("constructing this block registration throws");
     }
 
@@ -140,9 +138,9 @@ public sealed class PluginTypeDescriberBlockFaultTests
     {
         using var mark = new EnvironmentMark("POOL_BLOCK_LISTING_MARK");
 
-        var refusal = Assert.Throws<PoolCallException>(() => Describe());
+        var refusal = Assert.Throws<PluginLoadException>(() => Describe());
 
-        refusal.Code.Should().Be(PluginCallCodes.FactoryFailed);
+        refusal.Code.Should().Be(PluginLoadCodes.FactoryFailed);
         refusal.Message.Should().Contain("PoolBlockListingRegistration").And.Contain("listing this block registration's factories throws");
     }
 
@@ -151,9 +149,9 @@ public sealed class PluginTypeDescriberBlockFaultTests
     {
         using var mark = new EnvironmentMark("POOL_BLOCK_METADATA_MARK");
 
-        var refusal = Assert.Throws<PoolCallException>(() => Describe());
+        var refusal = Assert.Throws<PluginLoadException>(() => Describe());
 
-        refusal.Code.Should().Be(PluginCallCodes.FactoryFailed);
+        refusal.Code.Should().Be(PluginLoadCodes.FactoryFailed);
         refusal.Message.Should().Contain("PoolFlakyMetadataBlockFactory").And.Contain("reading this block's description throws");
     }
 
@@ -162,12 +160,12 @@ public sealed class PluginTypeDescriberBlockFaultTests
     {
         using (new EnvironmentMark("POOL_BLOCK_METADATA_MARK"))
         {
-            Assert.Throws<PoolCallException>(() => Describe());
+            Assert.Throws<PluginLoadException>(() => Describe());
         }
 
         Describe().Parts.Blocks.Should().NotBeEmpty();
     }
 
     private static PluginTypeDescriptor Describe() =>
-        new PluginTypeDescriber().Describe(new DescribeTypeRequest(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-fixture"));
+        new PluginTypeDescriber().Describe(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-fixture");
 }

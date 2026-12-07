@@ -1,3 +1,4 @@
+using Reeve.PluginPackaging.Loading;
 using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
@@ -278,8 +279,7 @@ public sealed class InstalledPluginManifestTests : IDisposable
     public void An_installed_manifest_carries_its_declaration()
     {
         var assemblyPath = PoolFixtureAssemblies.PathOf("PluginForPool");
-        var described = new Reeve.PluginHost.Loading.PluginTypeDescriber().Describe(
-            new Reeve.PluginHost.Protocol.Plugins.DescribeTypeRequest(assemblyPath, "pool-fixture-json"));
+        var described = new Reeve.PluginPackaging.Loading.PluginTypeDescriber().Describe(assemblyPath, "pool-fixture-json");
         DeclaredManifests.Write(_dir, assemblyPath, "pool-fixture-json");
 
         var manifest = InstalledPluginManifest.TryRead(_dir);

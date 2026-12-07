@@ -1,3 +1,4 @@
+using Reeve.PluginPackaging.Loading;
 using System.Diagnostics;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -284,8 +285,7 @@ public sealed class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLife
     private async Task<PooledScope> OpenAsync(
         string? assemblyPath = null, bool withEgressGate = false, string typeId = FixtureTypeId, string? describedAssemblyPath = null)
     {
-        var declared = PluginDeclarations.Of(new PluginTypeDescriber().Describe(
-            new DescribeTypeRequest(describedAssemblyPath ?? assemblyPath ?? PoolFixtureAssemblies.PathOf("PluginForPool"), typeId)));
+        var declared = PluginDeclarations.Of(new PluginTypeDescriber().Describe(describedAssemblyPath ?? assemblyPath ?? PoolFixtureAssemblies.PathOf("PluginForPool"), typeId));
         var subjectId = Guid.NewGuid();
         var scopeHost = PoolHostFakes.Create();
         if (withEgressGate)

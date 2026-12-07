@@ -10,8 +10,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginDev;
 using Reeve.PluginDev.TestSupport;
-using Reeve.PluginHost.Loading;
-using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginPackaging.Loading;
 using Reeve.PluginPackaging;
 using Reeve.PluginPackaging.Declarations;
 using Reeve.Tests.Shared;
@@ -633,8 +632,8 @@ public sealed class PackCommandTests : IAsyncLifetime
         packed.Declared.Should().NotBeNull();
         packed.Declared!.Factory!.ConfigurationSchema.Should().HaveCount(2);
         packed.Declared.Factory.DiscoveryMatchers.Should().ContainSingle();
-        var described = new PluginTypeDescriber().Describe(new DescribeTypeRequest(
-            Path.Combine(output, FixtureFramework, "FixturePlugin.dll"), "fixture"));
+        var described = new PluginTypeDescriber().Describe(
+            Path.Combine(output, FixtureFramework, "FixturePlugin.dll"), "fixture");
         PluginDeclarations.FirstDifference(PluginDeclarations.Of(described), packed.Declared).Should().BeNull();
     }
 

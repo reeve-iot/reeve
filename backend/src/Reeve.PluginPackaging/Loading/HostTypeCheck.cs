@@ -1,13 +1,13 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Runtime.Loader;
-using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Session;
 
-namespace Reeve.PluginHost.Loading;
+namespace Reeve.PluginPackaging.Loading;
 
-internal static class HostTypeCheck
+[RequiresUnreferencedCode("Scans and loads plugin assemblies by reflection.")]
+public static class HostTypeCheck
 {
     public static IReadOnlyList<string> Missing(string assemblyPath)
     {
@@ -27,7 +27,7 @@ internal static class HostTypeCheck
                 }
 
                 var assemblyName = reader.GetString(reader.GetAssemblyReference((AssemblyReferenceHandle)reference.ResolutionScope).Name);
-                if (!PoolPluginLoadContext.IsShared(assemblyName))
+                if (!HostSharedAssemblies.IsShared(assemblyName))
                 {
                     continue;
                 }
@@ -49,7 +49,7 @@ internal static class HostTypeCheck
         }
         catch (Exception exception) when (exception is IOException or BadImageFormatException or UnauthorizedAccessException or InvalidOperationException)
         {
-            throw PoolPluginLoadContext.NotLoadable(assemblyPath, exception);
+            throw PluginLoadContext.NotLoadable(assemblyPath, exception);
         }
 
         return missing.ToList();

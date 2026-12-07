@@ -1,3 +1,4 @@
+using Reeve.PluginPackaging.Loading;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Hosting;
@@ -60,8 +61,7 @@ public sealed class NativePluginBootTests : IDisposable
         var registry = provider.GetRequiredService<PluginRegistry>();
 
         var factory = registry.Find(PoolType).Should().BeOfType<PooledPluginFactory>().Subject;
-        var declared = PluginDeclarations.Of(new PluginTypeDescriber().Describe(
-            new DescribeTypeRequest(PoolFixtureAssemblies.PathOf("PluginForPool"), PoolType)));
+        var declared = PluginDeclarations.Of(new PluginTypeDescriber().Describe(PoolFixtureAssemblies.PathOf("PluginForPool"), PoolType));
         PluginDeclarations.FirstDifference(declared, factory.Declared).Should().BeNull();
         factory.DisplayName.Should().Be(declared.Factory!.DisplayName);
         factory.ConfigurationSchema.Should().BeEquivalentTo(declared.Factory.ConfigurationSchema);

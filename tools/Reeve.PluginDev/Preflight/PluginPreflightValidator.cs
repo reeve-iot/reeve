@@ -75,7 +75,7 @@ internal sealed class PluginPreflightValidator(
 
     private PreflightValidationResult Validate(string assemblyPath, PreflightManifest manifest, string hostVersion)
     {
-        var shared = new HashSet<string>(Reeve.PluginHost.Loading.PoolPluginLoadContext.SharedAssemblies, StringComparer.OrdinalIgnoreCase);
+        var shared = new HashSet<string>(Reeve.PluginPackaging.Loading.HostSharedAssemblies.Names, StringComparer.OrdinalIgnoreCase);
         var trusted = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string;
         var hostFiles = string.IsNullOrEmpty(trusted)
             ? Directory.GetFiles(System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory(), "*.dll")

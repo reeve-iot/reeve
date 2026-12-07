@@ -26,7 +26,7 @@ certificate, the cap of a request's HTTP version at HTTP/2, so no request leaves
 (`TcpHttpVersionHandler`), and the helper that builds client TLS options without session resumption (`OutboundTls`).
 The two lists for `Reeve.Egress` in `backend/Directory.Build.targets` allow it a project reference to
 `Reeve.PluginAbstractions` only and a compile closure of the `Reeve.*` assemblies that project reaches
-(`REEVE0001`, `REEVE0002`). The reference list of `Reeve.PluginHost` admits `Reeve.Egress`; `Reeve.Infrastructure`
+(`REEVE0001`, `REEVE0002`). The reference list of `Reeve.PluginHost` admits `Reeve.Egress` and `Reeve.PluginPackaging`; `Reeve.Infrastructure`
 has no list.
 
 ### Core holds no plugin knowledge
@@ -318,7 +318,7 @@ a rename, removal or type change of a member fails the test until the change is 
 
 ### A pool retires a load context, it never only unloads it
 
-Pool code ends a `PoolPluginLoadContext` through `Retire`, which unloads the context and releases `System.Text.Json`'s
+Pool code ends a `PluginLoadContext` (from `Reeve.PluginPackaging`) through `Retire`, which unloads the context and releases `System.Text.Json`'s
 type caches, never through `Unload` alone. This holds for the context of an instance and for a type context that the
 scopes of one plugin type and assembly share, which, while the session runs, is retired when it holds no claim (a
 scope's or a running construction's) and a newer assembly or a release has made it obsolete. A plugin type the

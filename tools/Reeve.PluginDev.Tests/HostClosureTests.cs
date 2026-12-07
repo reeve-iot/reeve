@@ -29,6 +29,8 @@ public sealed class HostClosureTests
     [InlineData("Reeve.Application")]
     [InlineData("Reeve.Workloads.Abstractions")]
     [InlineData("Reeve.Pipeline")]
+    [InlineData("Reeve.PluginHost.Protocol")]
+    [InlineData("Reeve.Egress")]
     [InlineData("reeve-plugindev")]
     [InlineData("Tmds.LibC")]
     public void The_host_does_not_provide_the_tool_s_own_assemblies(string assemblyName) =>

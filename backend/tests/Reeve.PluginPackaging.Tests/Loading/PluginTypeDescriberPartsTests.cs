@@ -1,19 +1,17 @@
 using AwesomeAssertions;
 using Reeve.PluginAbstractions;
-using Reeve.PluginHost.Loading;
-using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginPackaging.Loading;
 using Reeve.PluginPackaging.Declarations;
 using Reeve.Tests.Shared;
 using Xunit;
 
-namespace Reeve.PluginHost.Tests.Loading;
+namespace Reeve.PluginPackaging.Tests.Loading;
 
 [Collection(PoolBlockMarksCollection.Name)]
 public sealed class PluginTypeDescriberPartsTests
 {
     private static PluginTypeDescriptor Describe(string fixture, string pluginTypeId) =>
-        new PluginTypeDescriber().Describe(new DescribeTypeRequest(PoolFixtureAssemblies.PathOf(fixture), pluginTypeId));
+        new PluginTypeDescriber().Describe(PoolFixtureAssemblies.PathOf(fixture), pluginTypeId);
 
     [Fact]
     public void Every_trigger_member_and_payload_field_is_described_as_declared()
@@ -76,9 +74,9 @@ public sealed class PluginTypeDescriberPartsTests
     {
         using var mark = new EnvironmentMark("POOL_TRIGGER_REGISTRATION_MARK");
 
-        var refusal = Assert.Throws<PoolCallException>(() => Describe("PluginForPool", "pool-fixture"));
+        var refusal = Assert.Throws<PluginLoadException>(() => Describe("PluginForPool", "pool-fixture"));
 
-        refusal.Code.Should().Be(PluginCallCodes.FactoryFailed);
+        refusal.Code.Should().Be(PluginLoadCodes.FactoryFailed);
         refusal.Message.Should().Contain("PoolTriggerRegistration").And.Contain("constructing this trigger registration throws");
     }
 
@@ -87,9 +85,9 @@ public sealed class PluginTypeDescriberPartsTests
     {
         using var mark = new EnvironmentMark("POOL_TRIGGER_LISTING_MARK");
 
-        var refusal = Assert.Throws<PoolCallException>(() => Describe("PluginForPool", "pool-fixture"));
+        var refusal = Assert.Throws<PluginLoadException>(() => Describe("PluginForPool", "pool-fixture"));
 
-        refusal.Code.Should().Be(PluginCallCodes.FactoryFailed);
+        refusal.Code.Should().Be(PluginLoadCodes.FactoryFailed);
         refusal.Message.Should().Contain("PoolTriggerRegistration").And.Contain("listing this trigger registration's factories throws");
     }
 
@@ -98,9 +96,9 @@ public sealed class PluginTypeDescriberPartsTests
     {
         using var mark = new EnvironmentMark("POOL_TRIGGER_METADATA_MARK");
 
-        var refusal = Assert.Throws<PoolCallException>(() => Describe("PluginForPool", "pool-fixture"));
+        var refusal = Assert.Throws<PluginLoadException>(() => Describe("PluginForPool", "pool-fixture"));
 
-        refusal.Code.Should().Be(PluginCallCodes.FactoryFailed);
+        refusal.Code.Should().Be(PluginLoadCodes.FactoryFailed);
         refusal.Message.Should().Contain("PoolFlakyMetadataTriggerFactory").And.Contain("reading this trigger's description throws");
     }
 
@@ -109,7 +107,7 @@ public sealed class PluginTypeDescriberPartsTests
     {
         using (new EnvironmentMark("POOL_TRIGGER_METADATA_MARK"))
         {
-            Assert.Throws<PoolCallException>(() => Describe("PluginForPool", "pool-fixture"));
+            Assert.Throws<PluginLoadException>(() => Describe("PluginForPool", "pool-fixture"));
         }
 
         Describe("PluginForPool", "pool-fixture").Parts.Triggers.Should().NotBeEmpty();

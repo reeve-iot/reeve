@@ -1,46 +1,44 @@
-using System.Text.Json;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
+using Reeve.PluginPackaging.Loading;
 
 namespace Reeve.PluginDev.Declare;
 
 internal sealed class HostClosure
 {
-    private const string HostDepsFile = "Reeve.PluginHost.deps.json";
-
     private readonly HashSet<string> names;
 
     private HostClosure(HashSet<string> names) => this.names = names;
 
-    public static HostClosure OfThisProcess()
-    {
-        var baseDirectory = AppContext.BaseDirectory;
-        var depsPath = Path.Combine(baseDirectory, HostDepsFile);
-        if (!File.Exists(depsPath))
-        {
-            throw new DeclareException("reeve-plugindev is incomplete: " + HostDepsFile + " is missing.");
-        }
+    public static HostClosure OfThisProcess() =>
+        Of(
+            AppContext.BaseDirectory,
+            ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? string.Empty)
+                .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries));
 
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        using var deps = JsonDocument.Parse(File.ReadAllText(depsPath));
-        if (deps.RootElement.TryGetProperty("targets", out var targets))
+    public static HostClosure Of(string sdkDirectory, IEnumerable<string> platformAssemblies)
+    {
+        var ownDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sdkDirectory)) + Path.DirectorySeparatorChar;
+        var names = new HashSet<string>(HostSharedAssemblies.Names, StringComparer.OrdinalIgnoreCase);
+        var queue = new Queue<string>(HostSharedAssemblies.Names);
+        while (queue.Count > 0)
         {
-            foreach (var target in targets.EnumerateObject())
+            var file = Path.Combine(ownDirectory, queue.Dequeue() + ".dll");
+            if (!File.Exists(file))
             {
-                foreach (var library in target.Value.EnumerateObject())
+                continue;
+            }
+
+            foreach (var reference in References(file))
+            {
+                if (names.Add(reference))
                 {
-                    if (library.Value.ValueKind == JsonValueKind.Object && library.Value.TryGetProperty("runtime", out var runtime))
-                    {
-                        foreach (var asset in runtime.EnumerateObject())
-                        {
-                            names.Add(Path.GetFileNameWithoutExtension(asset.Name));
-                        }
-                    }
+                    queue.Enqueue(reference);
                 }
             }
         }
 
-        var ownDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(baseDirectory)) + Path.DirectorySeparatorChar;
-        var platform = (string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? string.Empty;
-        foreach (var path in platform.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        foreach (var path in platformAssemblies)
         {
             if (!Path.GetFullPath(path).StartsWith(ownDirectory, StringComparison.Ordinal))
             {
@@ -52,4 +50,12 @@ internal sealed class HostClosure
     }
 
     public bool Provides(string assemblyName) => names.Contains(assemblyName);
+
+    private static List<string> References(string path)
+    {
+        using var stream = File.OpenRead(path);
+        using var pe = new PEReader(stream);
+        var reader = pe.GetMetadataReader();
+        return [.. reader.AssemblyReferences.Select(handle => reader.GetString(reader.GetAssemblyReference(handle).Name))];
+    }
 }

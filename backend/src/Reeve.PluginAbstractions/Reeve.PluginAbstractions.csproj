@@ -24,7 +24,8 @@
   <ItemGroup>
     <None Include="buildTransitive/Reeve.PluginAbstractions.targets"
           Pack="true" PackagePath="buildTransitive/$(TargetFramework)/" />
-    <None Include="HostSharedAssemblies.txt"
+    <None Include="..\Reeve.PluginPackaging\HostSharedAssemblies.txt"
+          Link="HostSharedAssemblies.txt"
           Pack="true" PackagePath="buildTransitive/$(TargetFramework)/" />
   </ItemGroup>
 
