@@ -1,5 +1,5 @@
 using Microsoft.Extensions.Logging;
-using Reeve.PluginAbstractions;
+using Reeve.PluginObservation;
 
 namespace Reeve.PluginDev.Observe;
 
@@ -10,13 +10,16 @@ internal static class ObserveExitCodes
     public const int Contract = 3;
 }
 
-internal static class ObserveCommand
+public static class ObserveCommand
 {
-    public const int DefaultTimeoutSeconds = ObserveReplayOptions.DefaultTimeoutSeconds;
+    public const int DefaultTimeoutSeconds = 30;
+
+    private const int MaximumTimeoutSeconds = 86_400;
 
     internal const string Usage = "Usage: reeve-plugindev observe replay --plugin <dll> --frames <frames.jsonl> "
-        + "--redis <host:port> [--instance <guid>] [--timeout-seconds 30] [--batch-interval-ms 5] [--poll-ms 20] "
-        + "[--allow-shared-redis].";
+        + "[--instance <guid>] [--timeout-seconds 30].";
+
+    private static readonly string[] TransportFlags = ["redis", "allow-shared-redis", "batch-interval-ms", "poll-ms"];
 
     public static Task<int> RunAsync(string[] args, ILogger log)
     {
@@ -44,21 +47,20 @@ internal static class ObserveCommand
         var parsed = CommandLineArgs.Parse(args);
         string pluginPath;
         string framesPath;
-        string redis;
         Guid instanceId;
-        ObserveReplayOptions options;
+        TimeSpan observerTimeout;
         try
         {
+            if (TransportFlags.FirstOrDefault(parsed.ContainsKey) is { } removed)
+                throw new ArgumentException(
+                    $"--{removed} is not an option of the replay: it runs in memory and does not cover the transport between replicas, which is the host's.");
             pluginPath = Path.GetFullPath(parsed.Require("plugin"));
             framesPath = Path.GetFullPath(parsed.Require("frames"));
-            redis = parsed.Require("redis");
             instanceId = parsed.TryGetValue("instance", out var raw) ? Guid.Parse(raw) : Guid.NewGuid();
-            options = new ObserveReplayOptions(
-                TimeSpan.FromSeconds(Number(parsed, "timeout-seconds", ObserveReplayOptions.DefaultTimeoutSeconds)),
-                Number(parsed, "batch-interval-ms", ObserveReplayOptions.DefaultBatchIntervalMs),
-                Number(parsed, "poll-ms", ObserveReplayOptions.DefaultPollMs),
-                parsed.TryGetValue("allow-shared-redis", out var allow)
-                    && !string.Equals(allow, "false", StringComparison.OrdinalIgnoreCase));
+            var timeoutSeconds = parsed.TryGetValue("timeout-seconds", out var seconds) ? int.Parse(seconds) : DefaultTimeoutSeconds;
+            if (timeoutSeconds is < 1 or > MaximumTimeoutSeconds)
+                throw new ArgumentException($"--timeout-seconds must be between 1 and {MaximumTimeoutSeconds}.");
+            observerTimeout = TimeSpan.FromSeconds(timeoutSeconds);
         }
         catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException)
         {
@@ -77,7 +79,7 @@ internal static class ObserveCommand
             return ObserveExitCodes.Usage;
         }
 
-        IReadOnlyList<ObserveFrame> frames;
+        IReadOnlyList<ReplayFrame> frames;
         try
         {
             frames = ObserveFrames.Read(framesPath);
@@ -88,66 +90,35 @@ internal static class ObserveCommand
             return ObserveExitCodes.Usage;
         }
 
-        ObservePluginCopy owner;
-        ObservePluginCopy follower;
+        ObservationReplayReport report;
         try
         {
-            owner = ObservePluginCopy.Load(pluginPath, "owner", instanceId, log, follower: false);
-            follower = ObservePluginCopy.Load(pluginPath, "follower", instanceId, log, follower: true);
+            report = await ObservationReplay.RunAsync(pluginPath, instanceId, frames, observerTimeout, log, CancellationToken.None);
         }
-        catch (ObservePluginException ex)
+        catch (ObservationReplayException ex)
         {
             Console.Error.WriteLine(ex.Message);
-            return ObserveExitCodes.Usage;
+            return ex.Failure == ObservationReplayFailure.Unusable ? ObserveExitCodes.Usage : ObserveExitCodes.Contract;
         }
 
-        await using (owner)
-        await using (follower)
-        {
-            if (owner.Checkpoints is null || follower.Checkpoints is null)
-            {
-                Console.Error.WriteLine(
-                    $"{owner.PluginTypeId} does not implement {nameof(IAdapterObservationCheckpointSource)}: without it there is no state to compare against the owner's, and no way for a replica to close a gap.");
-                return ObserveExitCodes.Usage;
-            }
-
-            var runner = new ObserveReplayRunner(owner, follower, log);
-            ObserveReplayReport report;
-            try
-            {
-                report = await runner.RunAsync(redis, instanceId, owner.PluginTypeId, frames, options, CancellationToken.None);
-            }
-            catch (ObserveReplayException ex)
-            {
-                Console.Error.WriteLine(ex.Message);
-                return ex.ExitCode;
-            }
-
-            Print(report, owner.PluginTypeId, pluginPath, redis, instanceId);
-            return report.Passed ? ObserveExitCodes.Pass : ObserveExitCodes.Contract;
-        }
+        Print(report, pluginPath, instanceId);
+        return report.Passed ? ObserveExitCodes.Pass : ObserveExitCodes.Contract;
     }
 
-    private static int Number(IReadOnlyDictionary<string, string> args, string key, int fallback) =>
-        args.TryGetValue(key, out var raw) ? int.Parse(raw) : fallback;
-
-    private static void Print(ObserveReplayReport report, string pluginTypeId, string pluginPath, string redis, Guid instanceId)
+    private static void Print(ObservationReplayReport report, string pluginPath, Guid instanceId)
     {
-        Console.WriteLine($"Replay of {pluginTypeId} ({Path.GetFileName(pluginPath)}) against {redis}");
+        Console.WriteLine($"Replay of {report.PluginTypeId} ({Path.GetFileName(pluginPath)}) in memory");
         Line("instance", instanceId.ToString());
         Line("frames replayed", report.FramesReplayed.ToString());
         Line("replicated", report.FramesReplicated.ToString());
         Line("observations", report.ObservationsDelivered.ToString());
-        Line("gaps", report.Gaps.Count == 0
-            ? "none"
-            : string.Join(", ", report.Gaps.Select(g => $"{g.Reason} x{g.Count}")));
 
         var failures = Failures(report).ToList();
         for (var i = 0; i < failures.Count; i++) Line(i == 0 ? "verdict" : "also", $"FAIL — {failures[i]}");
         if (failures.Count == 0) Line("verdict", "PASS — the follower caused no effect and its state matches the owner's");
     }
 
-    private static IEnumerable<string> Failures(ObserveReplayReport report)
+    private static IEnumerable<string> Failures(ObservationReplayReport report)
     {
         if (report.FollowerEffect is { } member)
             yield return $"the follower called {member}, which causes an effect the owner's ingestor already caused";

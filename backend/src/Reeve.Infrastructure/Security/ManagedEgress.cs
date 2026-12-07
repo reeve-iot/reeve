@@ -2,6 +2,7 @@ using System.Net;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration.Managed;
+using Reeve.PluginPackaging.Hosts;
 
 namespace Reeve.Infrastructure.Security;
 

@@ -8,22 +8,21 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using NSec.Cryptography;
-using Reeve.Application.Versioning;
-using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.PluginDev.Declare;
-using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Plugins.Declarations;
+using Reeve.PluginPackaging;
+using Reeve.PluginPackaging.Declarations;
+using Reeve.PluginPackaging.Hosts;
 
 namespace Reeve.PluginDev;
 
 internal sealed class PackException(string message) : Exception(message);
 
-internal static partial class PackCommand
+public static partial class PackCommand
 {
+    private const long DefaultLayerCapBytes = 50L * 1024L * 1024L;
     private const string StagingPrefix = ".pack-staging-";
     private static readonly SignatureAlgorithm Ed25519 = SignatureAlgorithm.Ed25519;
-    internal delegate Task<string> ProcessRunner(string file, IEnumerable<string> arguments, string workingDirectory);
+    public delegate Task<string> ProcessRunner(string file, IEnumerable<string> arguments, string workingDirectory);
 
     [GeneratedRegex(@"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$")]
     private static partial Regex StrictSemVer();
@@ -128,7 +127,7 @@ internal static partial class PackCommand
                 log.LogInformation("Stripped {Count} file(s) reachable only through host-shared packages from {Framework}: {Files}",
                     removed.Count, framework, string.Join(", ", removed));
                 foreach (var path in Directory.EnumerateFiles(publishDir, "*", SearchOption.AllDirectories))
-                    if (sharedNames.Contains(Path.GetFileNameWithoutExtension(path)) || OciTarExtractor.IsDebugSymbols(path)) File.Delete(path);
+                    if (sharedNames.Contains(Path.GetFileNameWithoutExtension(path)) || PluginReleaseFiles.IsDebugSymbols(path)) File.Delete(path);
                 foreach (var path in Directory.EnumerateFiles(publishDir, "reeve-plugin.json", SearchOption.AllDirectories)) File.Delete(path);
                 PackLayerStrip.VerifyClosure(publishDir, plugin, sharedNames, deps.RootElement);
 
@@ -146,9 +145,9 @@ internal static partial class PackCommand
                 };
                 if (signingKey is not null)
                 {
-                    var listing = Reeve.Application.Versioning.PluginBuildDigest.Compute(publishDir, entryName);
+                    var listing = Reeve.PluginPackaging.PluginBuildDigest.Compute(publishDir, entryName);
                     build["signature"] = Convert.ToBase64String(
-                        Ed25519.Sign(signingKey, Reeve.Application.Versioning.PluginBuildDigest.Payload(listing.Digest)));
+                        Ed25519.Sign(signingKey, Reeve.PluginPackaging.PluginBuildDigest.Payload(listing.Digest)));
                 }
                 builds.Add(build);
             }
@@ -163,14 +162,14 @@ internal static partial class PackCommand
             var manifestText = manifestJson + Environment.NewLine;
             if (Encoding.UTF8.GetByteCount(manifestText) > PluginManifestLimits.MaxManifestBytes)
                 throw new PackException($"manifest_too_large: the manifest pack writes exceeds the {PluginManifestLimits.MaxManifestBytes} byte limit of the backend.");
-            PluginRepositoryService.ManifestDocument written;
-            try { written = PluginRepositoryService.ParseManifest(manifestJson); }
-            catch (Reeve.Application.Plugins.PluginInstallFailedException ex)
+            PluginManifestDocument written;
+            try { written = PluginManifestReader.Read(manifestJson, section => Reeve.PluginDeployment.PluginDeploymentRule.Refuse(section, out _)); }
+            catch (PluginManifestException ex)
             {
                 throw new PackException($"The backend would refuse the written manifest ({ex.Reason}): {ex.Message}");
             }
             if (written.DeclaredProblem is { } declaredProblem)
-                throw new PackException($"{NativePluginRefusals.InvalidDeclaration}: {declaredProblem}");
+                throw new PackException($"{PluginManifestReasons.InvalidDeclaration}: {declaredProblem}");
             if (PluginConfigHostToken.AnyIn(written.Permissions.Hosts))
             {
                 var faults = PluginConfigHostToken.DeclaredFaults(declaration.Factory, written.PluginTypeId, written.Permissions.Hosts);
@@ -182,7 +181,7 @@ internal static partial class PackCommand
             await File.WriteAllTextAsync(stagedManifest, manifestText);
             var stagedTar = Path.Combine(staging, "layer.tar");
             await WriteLayerTarAsync(staging, frameworks, stagedManifest, stagedTar);
-            var cap = new PluginsOptions().MaxAssetSizeBytes;
+            var cap = DefaultLayerCapBytes;
             var tarSize = new FileInfo(stagedTar).Length;
             if (tarSize >= cap) throw new PackException($"The plugin layer is {tarSize} bytes and exceeds the {cap} byte extraction cap of the backend.");
 
@@ -196,7 +195,7 @@ internal static partial class PackCommand
         }
         catch (Exception ex) when (ex is PackException or ArgumentException or FormatException or JsonException or IOException
             or InvalidOperationException or KeyNotFoundException or CryptographicException or UnauthorizedAccessException or Win32Exception
-            or Reeve.Application.Versioning.PluginBuildDigestException or DeclareException)
+            or Reeve.PluginPackaging.PluginBuildDigestException or DeclareException)
         {
             Console.Error.WriteLine($"pack: {ex.Message}");
             return 1;

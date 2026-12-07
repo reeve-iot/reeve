@@ -357,6 +357,12 @@ builder.Services.AddSwaggerGen(c =>
     {
         c.IncludeXmlComments(contractsXmlPath);
     }
+
+    var apiContractsXmlPath = Path.Combine(AppContext.BaseDirectory, "Reeve.Api.Contracts.xml");
+    if (File.Exists(apiContractsXmlPath))
+    {
+        c.IncludeXmlComments(apiContractsXmlPath);
+    }
 });
 builder.Services.AddSignalR().AddReeveRedisBackplane();
 builder.Services.AddHostedService<Reeve.Api.Workloads.WorkloadReauthSweepService>();

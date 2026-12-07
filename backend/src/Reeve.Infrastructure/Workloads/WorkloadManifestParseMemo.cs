@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Reeve.Infrastructure.Workloads.Extension;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Manifest;
+using Reeve.PluginDeployment;
 
 namespace Reeve.Infrastructure.Workloads;
 

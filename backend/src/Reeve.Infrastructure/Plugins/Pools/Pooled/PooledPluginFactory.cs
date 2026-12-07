@@ -4,6 +4,7 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 

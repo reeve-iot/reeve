@@ -39,14 +39,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="Plugins\Workloads\fixtures\*.json" CopyToOutputDirectory="PreserveNewest"
-          Link="Plugins\Workloads\fixtures\%(Filename)%(Extension)" />
     <None Include="..\..\..\schemas\deployment.schema.json"
           CopyToOutputDirectory="PreserveNewest"
           Link="Plugins\Workloads\deployment.schema.json" />
-    <None Include="..\..\..\schemas\reeve-extension.schema.json"
-          CopyToOutputDirectory="PreserveNewest"
-          Link="Workloads\Update\reeve-extension.schema.json" />
   </ItemGroup>
 
 

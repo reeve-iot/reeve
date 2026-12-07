@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using AwesomeAssertions;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginPackaging.Declarations;
 using Xunit;
 
 namespace Reeve.PluginHost.Protocol.Tests.Plugins;

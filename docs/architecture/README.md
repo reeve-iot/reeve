@@ -76,7 +76,9 @@ The backend is layered, with one-way dependencies
 | `Reeve.Application` | use cases and the interfaces the outer ring implements; never touches storage or transport |
 | `Reeve.Infrastructure` | EF Core and the persistence model, authentication, the plugin host, the workflow engine host, the workload reconciler, broker and cache clients |
 | `Reeve.Api` | controllers, the real-time hubs, middleware, the composition root |
-| `Reeve.Contracts` | DTOs, the canonical device records and the generated capability catalogue; referenced by every tier, plugins and the mobile core included |
+| `Reeve.Contracts` | the canonical device records and the generated capability catalogue, the device events, and the DTOs the plugin host facades exchange; the part of the contracts a plugin can reach, referenced by every tier |
+| `Reeve.Api.Contracts` | the REST, realtime and mobile DTOs the SPA and the mobile core exchange with the backend; referenced by the host tiers and the mobile core, never by a plugin; not published |
+| `Reeve.PluginPackaging` | the packaging contract of a plugin build that `pack` writes and the host reads: the `declared` section, the build digest, the builds reader, `SemVer`, the type-id rule and the strict manifest reader; not published |
 | `Reeve.PluginHost`, `Reeve.PluginHost.Protocol` | the pool executable the backend supervises as a child process, and the private protocol the two speak over pipes |
 | `Reeve.Egress` | the outbound-HTTP code (redirects including the GitLab project rule, recorded-path redaction, certificate pinning, listed-root trust, the record of a rejected certificate, the HTTP version cap, TLS options without session resumption) that the backend and the pool process both load |
 | `Reeve.PluginAbstractions`, `Reeve.PluginAuthoring` | the published plugin SDK: the host facade a plugin sees, and optional driver conveniences |

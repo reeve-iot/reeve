@@ -2,6 +2,7 @@ using System.Reflection;
 using AwesomeAssertions;
 using Reeve.Application.Versioning;
 using Reeve.Infrastructure.Versioning;
+using Reeve.PluginPackaging;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Versioning;

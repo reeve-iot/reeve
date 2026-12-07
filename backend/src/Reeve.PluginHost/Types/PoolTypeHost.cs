@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Loading;
+using Reeve.PluginPackaging.Loading;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -21,7 +22,7 @@ public sealed partial class PoolTypeHost(IPoolCaller host, PoolInstanceHost inst
     private bool stopping;
     private TeardownClock? shutdownClock;
 
-    internal Action<PoolPluginLoadContext>? ContextCreated { get; init; }
+    internal Action<PluginLoadContext>? ContextCreated { get; init; }
 
     internal Action<string, string>? ContextRetired { get; init; }
 
@@ -241,12 +242,12 @@ public sealed partial class PoolTypeHost(IPoolCaller host, PoolInstanceHost inst
             return found;
         }
 
-        PoolPluginLoadContext? loadContext = null;
+        PluginLoadContext? loadContext = null;
         try
         {
-            loadContext = PoolPluginLoadContext.Open(grant.AssemblyPath, $"Plugin.{grant.PluginTypeId}.type.{grant.AssemblySha256}");
+            loadContext = PoolFactoryScan.Open(grant.AssemblyPath, $"Plugin.{grant.PluginTypeId}.type.{grant.AssemblySha256}");
             ContextCreated?.Invoke(loadContext);
-            var assembly = loadContext.LoadPluginAssembly(grant.AssemblyPath);
+            var assembly = PoolFactoryScan.LoadAssembly(loadContext, grant.AssemblyPath);
             PoolFactoryScan.ReportPartialLoad(assembly, logger);
             var context = new PoolTypeContext(grant.PluginTypeId, grant.AssemblySha256, assembly, loadContext, this);
             if (known is null)

@@ -3,6 +3,7 @@ using Reeve.Application.Workloads;
 using Reeve.Infrastructure.Workloads;
 using Reeve.Infrastructure.Workloads.HostBootstrap;
 using Xunit;
+using Reeve.PluginDeployment;
 
 namespace Reeve.Infrastructure.Tests.Workloads;
 

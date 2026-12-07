@@ -1,6 +1,6 @@
 # Reeve.Contracts
 
-Reeve.Contracts holds the shared data contracts of the Reeve home-automation platform: the DTOs, enums and constants that the host, plugins, frontends and integrations exchange.
+Reeve.Contracts holds the data contracts a plugin shares with the Reeve home-automation host: the canonical device model, the device events and the DTOs the plugin host services exchange.
 
 Install it from NuGet:
 

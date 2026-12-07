@@ -1,3 +1,4 @@
+using Reeve.PluginPackaging.Loading;
 using AwesomeAssertions;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Loading;
@@ -108,8 +109,8 @@ public sealed class PoolTypeScopeTests
     private static PoolTypeScope NewScope(PoolRig rig)
     {
         var path = PoolFixtureAssemblies.PathOf("PluginForPool");
-        var loadContext = PoolPluginLoadContext.Open(path, "scope-test");
-        var context = new PoolTypeContext("pool-fixture", "sha", loadContext.LoadPluginAssembly(path), loadContext, new NoClaims());
+        var loadContext = PluginLoadContext.Open(path, "scope-test");
+        var context = new PoolTypeContext("pool-fixture", "sha", PoolFactoryScan.LoadAssembly(loadContext, path), loadContext, new NoClaims());
         var bindingId = Guid.NewGuid();
         var services = new PoolHostServices(new HostCallIdentity(Guid.NewGuid(), bindingId, PoolOwners.Type("pool-fixture"), ForInstance: false), rig.ScopeGrantOf("sha"), rig.Caller, rig.HostTime, rig.Logs);
         return new PoolTypeScope(bindingId, Guid.NewGuid(), context, services, rig.Logs.CreateLogger("scope-test"));

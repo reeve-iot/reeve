@@ -1,10 +1,8 @@
-using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Automations;
 using Reeve.Application.Workflows;
@@ -371,27 +369,21 @@ public sealed class DistributedExecutionTests : IDisposable
         });
         var executionId = await SeedRunningExecutionAsync(workflow.Id, variablesJson: variablesJson);
 
-        var capturedLogs = new ConcurrentQueue<string>();
-
-        using var logCapturingFactory = factory.WithWebHostBuilder(builder =>
-        {
-            builder.ConfigureServices(services =>
-            {
-                services.AddSingleton<Microsoft.Extensions.Logging.ILoggerProvider>(
-                    new CapturingLoggerProvider(msg => capturedLogs.Enqueue(msg)));
-            });
-        });
+        CapturedLogEvents capture = null!;
+        using var logCapturingFactory = factory.WithWebHostBuilder(builder => capture = CapturedLogEvents.Attach(builder));
         using var logCapturingClient = logCapturingFactory.CreateClient();
 
-        var testUserId = TestAuthHandler.UserId;
-        TestAuthHandler.UserId = testUserId;
-
         var detailResponse = await logCapturingClient.GetAsync($"api/workflows/executions/{executionId}");
+        var cancelResponse = await logCapturingClient.PostAsync($"api/workflows/executions/{executionId}/cancel", null);
+
         detailResponse.StatusCode.Should().Be(HttpStatusCode.OK);
-
-        await logCapturingClient.PostAsync($"api/workflows/executions/{executionId}/cancel", null);
-
-        var allLogs = capturedLogs.ToArray();
+        cancelResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var allLogs = capture.Lines;
+        allLogs.Should().Contain(line => line.Contains("GET") && line.Contains($"api/workflows/executions/{executionId}"),
+            because: "the capture must see the log lines of the detail request, otherwise the absence check proves nothing");
+        allLogs.Should().Contain(line => line.Contains("POST") && line.Contains($"api/workflows/executions/{executionId}/cancel"),
+            because: "the capture must see the log lines of the cancel request, otherwise the absence check proves nothing");
+        allLogs.Should().Contain(line => line.Contains("cancelled from") && line.Contains(executionId.ToString()));
         allLogs.Should().NotContain(line => line.Contains(marker),
             because: $"Variables content (marker: '{marker}') MUST NOT appear in any log output");
     }
@@ -422,31 +414,4 @@ public sealed class DistributedExecutionTests : IDisposable
     }
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-
-    private sealed class CapturingLoggerProvider(Action<string> sink) : ILoggerProvider
-    {
-        public Microsoft.Extensions.Logging.ILogger CreateLogger(string categoryName) =>
-            new CapturingLogger(sink);
-
-        public void Dispose() { }
-
-        private sealed class CapturingLogger(Action<string> sink) : Microsoft.Extensions.Logging.ILogger
-        {
-            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-            public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
-
-            public void Log<TState>(
-                Microsoft.Extensions.Logging.LogLevel logLevel,
-                Microsoft.Extensions.Logging.EventId eventId,
-                TState state,
-                Exception? exception,
-                Func<TState, Exception?, string> formatter)
-            {
-                var msg = formatter(state, exception);
-                if (!string.IsNullOrEmpty(msg))
-                    sink(msg);
-            }
-        }
-    }
 }

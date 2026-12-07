@@ -9,6 +9,7 @@ using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using Reeve.Infrastructure.Workloads.HostBootstrap;
+using Reeve.PluginDeployment;
 
 namespace Reeve.Api.Workloads;
 

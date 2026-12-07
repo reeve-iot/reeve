@@ -549,7 +549,7 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
         }
         catch (Exception ex)
         {
-            if (ex is ObjectStorageMigrationInProgressException { IsActiveMigrationRefusal: true })
+            if (ActiveMigrationRefusals.IsActive(ex))
             {
                 var current = await ObjectStorageAuthority.ReadAsync(db, ct).ConfigureAwait(false);
                 if (current.IsMigrationActive)

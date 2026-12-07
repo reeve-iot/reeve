@@ -30,9 +30,9 @@ public sealed class RecordValidationAttributeTargetTests
         ModelBoundContractTypes().Should().HaveCountGreaterThan(
             50, "the scan must actually reach the model-bound contract surface");
 
-        ContractTypes().Select(t => t.Assembly).Distinct().Should().HaveCount(3,
-            "three assemblies declare contracts: the workload and workflow extractions each left this "
-            + "assembly and took their own namespace");
+        ContractTypes().Select(t => t.Assembly.GetName().Name).Distinct().Should().Contain(
+            ["Reeve.Contracts", "Reeve.Api.Contracts", "Reeve.Workloads.Abstractions", "ReeveWorkflow.Abstractions"],
+            "every assembly that declares contracts is scanned");
 
         ModelBoundContractTypes().Should().Contain(typeof(ReeveWorkflow.Abstractions.WorkflowExportDto));
 

@@ -1,136 +1,51 @@
 using System.Reflection;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
-using Reeve.PluginAbstractions.Alerts;
-using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginPackaging.Loading;
 using ReeveWorkflow.Abstractions;
 
 namespace Reeve.PluginHost.Loading;
 
 public static partial class PoolFactoryScan
 {
-    public static IPluginFactory Find(Assembly assembly, string pluginTypeId)
-    {
-        var exported = new List<string>();
-        foreach (var factory in Factories(assembly))
-        {
-            var exportedId = ReadId(factory);
-            if (string.Equals(exportedId, pluginTypeId, StringComparison.OrdinalIgnoreCase))
-            {
-                return factory;
-            }
-
-            exported.Add(exportedId);
-        }
-
-        var names = exported.Count == 0 ? "none" : string.Join(", ", exported);
-        throw new PoolCallException(
-            PluginCallCodes.TypeNotFound,
-            $"The assembly {assembly.GetName().Name} exports no plugin type '{pluginTypeId}'. Exported types: {names}.");
-    }
+    public static IPluginFactory Find(Assembly assembly, string pluginTypeId) =>
+        PoolLoadFailures.Translate(() => PluginFactoryScan.Find(assembly, pluginTypeId));
 
     public static IReadOnlyList<string> TypeIds(Assembly assembly) =>
-        Factories(assembly).Select(ReadId).ToList();
+        PoolLoadFailures.Translate(() => PluginFactoryScan.TypeIds(assembly));
 
     public static IPluginFactory? FindOrNone(Assembly assembly, string pluginTypeId) =>
-        TypesAssignableTo(assembly, typeof(IPluginRegistration)).Length == 0 ? null : Find(assembly, pluginTypeId);
+        PoolLoadFailures.Translate(() => PluginFactoryScan.FindOrNone(assembly, pluginTypeId));
 
-    public static IReadOnlyList<IWorkflowBlockFactory> BlockFactories(Assembly assembly)
-    {
-        var factories = new List<IWorkflowBlockFactory>();
-        foreach (var type in TypesAssignableTo(assembly, typeof(IWorkflowBlockRegistration)))
-        {
-            factories.AddRange(Run(type, () => ((IWorkflowBlockRegistration)Activator.CreateInstance(type)!).GetWorkflowBlockFactories().ToArray()));
-        }
+    public static IReadOnlyList<IWorkflowBlockFactory> BlockFactories(Assembly assembly) =>
+        PoolLoadFailures.Translate(() => PluginFactoryScan.BlockFactories(assembly));
 
-        return factories;
-    }
-
-    public static IReadOnlyList<ITriggerPluginFactory> TriggerFactories(Assembly assembly)
-    {
-        var factories = new List<ITriggerPluginFactory>();
-        foreach (var type in TypesAssignableTo(assembly, typeof(ITriggerPluginRegistration)))
-        {
-            factories.AddRange(Run(type, () => ((ITriggerPluginRegistration)Activator.CreateInstance(type)!).GetTriggerPluginFactories().ToArray()));
-        }
-
-        return factories;
-    }
+    public static IReadOnlyList<ITriggerPluginFactory> TriggerFactories(Assembly assembly) =>
+        PoolLoadFailures.Translate(() => PluginFactoryScan.TriggerFactories(assembly));
 
     public static IReadOnlyList<Type> AlertSubscriberTypes(Assembly assembly) =>
-        TypesAssignableTo(assembly, typeof(ISystemAlertSubscriber));
+        PoolLoadFailures.Translate(() => PluginFactoryScan.AlertSubscriberTypes(assembly));
+
+    internal static PluginLoadContext Open(string assemblyPath, string name) =>
+        PoolLoadFailures.Translate(() => PluginLoadContext.Open(assemblyPath, name));
+
+    internal static Assembly LoadAssembly(PluginLoadContext context, string assemblyPath) =>
+        PoolLoadFailures.Translate(() => context.LoadPluginAssembly(assemblyPath));
 
     internal static T Construct<T>(Type type)
         where T : class =>
-        Run(type, () => (T)Activator.CreateInstance(type)!);
+        PoolLoadFailures.Translate(() => PluginFactoryScan.Construct<T>(type));
 
-    internal static void ReportPartialLoad(Assembly assembly, ILogger logger)
-    {
-        try
-        {
-            assembly.GetTypes();
-        }
-        catch (ReflectionTypeLoadException exception)
-        {
-            var cause = exception.LoaderExceptions.FirstOrDefault(loader => loader is not null) is { } loader ? PluginFailureText.MessageOf(loader) : exception.Message;
-            LogPartialTypeLoad(
-                logger,
-                exception.Types.Count(type => type is null),
-                assembly.GetName().Name,
-                PoolCallLimits.CutMessage(cause)!.Replace("\r", "\\r").Replace("\n", "\\n"));
-        }
-    }
+    internal static void ReportPartialLoad(Assembly assembly, ILogger logger) =>
+        PluginFactoryScan.ReportPartialLoad(assembly, logger);
 
-    internal static Type[] TypesAssignableTo(Assembly assembly, Type contract)
-    {
-        Type[] types;
-        try
-        {
-            types = assembly.GetTypes();
-        }
-        catch (ReflectionTypeLoadException exception)
-        {
-            types = exception.Types.OfType<Type>().ToArray();
-            if (types.Length == 0)
-            {
-                throw new PoolCallException(
-                    PluginCallCodes.AssemblyNotLoadable,
-                    $"The assembly {assembly.GetName().Name} has types that cannot be loaded: {(exception.LoaderExceptions.FirstOrDefault() is { } loader ? PluginFailureText.MessageOf(loader) : exception.Message)}");
-            }
-        }
-
-        return types
-            .Where(type => type is { IsAbstract: false, IsInterface: false } && contract.IsAssignableFrom(type))
-            .ToArray();
-    }
-
-    private static List<IPluginFactory> Factories(Assembly assembly)
-    {
-        var registrations = new List<IPluginFactory>();
-        foreach (var type in TypesAssignableTo(assembly, typeof(IPluginRegistration)))
-        {
-            registrations.AddRange(Run(type, () => ((IPluginRegistration)Activator.CreateInstance(type)!).GetPluginFactories().ToArray()));
-        }
-
-        return registrations;
-    }
-
-    private static TResult Run<TResult>(Type type, Func<TResult> work)
-    {
-        try
-        {
-            return work();
-        }
-        catch (Exception exception)
-        {
-            throw RegistrationFailed(type, exception);
-        }
-    }
+    internal static Type[] TypesAssignableTo(Assembly assembly, Type contract) =>
+        PoolLoadFailures.Translate(() => PluginFactoryScan.TypesAssignableTo(assembly, contract));
 
     internal static PoolCallException RegistrationFailed(Type registration, Exception exception) =>
-        new(PluginCallCodes.FactoryFailed, $"The registration {registration.FullName} failed: {PluginFailureText.MessageOf(exception.GetBaseException())}");
+        PoolLoadFailures.ToCall(PluginFactoryScan.RegistrationFailed(registration, exception));
 
     internal static bool LogIfNotLoadable(PoolCallException exception, ILogger logger)
     {
@@ -142,23 +57,6 @@ public static partial class PoolFactoryScan
         return false;
     }
 
-    private static string ReadId(IPluginFactory factory)
-    {
-        try
-        {
-            return factory.PluginTypeId;
-        }
-        catch (Exception exception)
-        {
-            throw new PoolCallException(
-                PluginCallCodes.FactoryFailed,
-                $"The factory {factory.GetType().FullName} failed to report its type id: {PluginFailureText.MessageOf(exception.GetBaseException())}");
-        }
-    }
-
     [LoggerMessage(Level = LogLevel.Warning, Message = "{Refusal}")]
     private static partial void LogNotLoadable(ILogger logger, Exception exception, string refusal);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "partial type load: {Count} type(s) could not be loaded in {Assembly} ({Cause})")]
-    private static partial void LogPartialTypeLoad(ILogger logger, int count, string? assembly, string cause);
 }

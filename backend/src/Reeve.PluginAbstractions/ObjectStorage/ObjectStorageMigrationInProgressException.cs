@@ -7,7 +7,6 @@ public sealed class ObjectStorageMigrationInProgressException : InvalidOperation
     public ObjectStorageMigrationInProgressException()
         : base("Object storage is currently migrating between backends; writes are temporarily blocked.")
     {
-        IsActiveMigrationRefusal = true;
     }
 
     public ObjectStorageMigrationInProgressException(string message) : base(message)
@@ -17,6 +16,4 @@ public sealed class ObjectStorageMigrationInProgressException : InvalidOperation
     public ObjectStorageMigrationInProgressException(string message, Exception inner) : base(message, inner)
     {
     }
-
-    internal bool IsActiveMigrationRefusal { get; }
 }

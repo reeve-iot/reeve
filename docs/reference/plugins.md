@@ -57,14 +57,14 @@ No non-plugin project references a plugin. The authoring helper package is a con
 (vendor-to-canonical value maps, unit converters, typed device builders) and never a trust or
 enforcement boundary — referencing it grants no capability.
 
-Only the assemblies named in `backend/src/Reeve.PluginAbstractions/HostSharedAssemblies.txt` are shared
+Only the assemblies named in `backend/src/Reeve.PluginPackaging/HostSharedAssemblies.txt` (the one list the pool's load context, `reeve-plugindev` and the `Reeve.PluginAbstractions` build targets all read) are shared
 with a plugin's load context: `Reeve.PluginAbstractions`, `ReeveWorkflow.Abstractions`, `Reeve.Contracts`,
 `Reeve.Adapters.Protocol` and `Microsoft.Extensions.Logging.Abstractions`. Anything else a plugin ships loads
 isolated in the plugin's own context, and if that type also appears on the shared host facade, the identity split
 throws a missing-method error the first time the plugin touches it.
 
-A build may rely on an assembly it does not ship only when the plugin host provides it: the assemblies the plugin host
-itself loads (its `Reeve.PluginHost.deps.json`) and the shared frameworks. `reeve-plugindev declare` and `pack` (and
+`reeve-plugindev` allows a build to rely on an assembly it does not ship only when the plugin host provides it (the runtime does not enforce this; it is the tool's check): the assemblies the plugin host
+shares with plugins (the host-shared list and the assemblies those reference) and the shared frameworks. `reeve-plugindev declare` and `pack` (and
 `validate`, as `declaration_failed`) refuse a build that references any other assembly statically and does not ship it,
 and name the assembly.
 

@@ -25,6 +25,7 @@ using Reeve.Workloads.Core.HealthGate;
 using Reeve.Workloads.Domain;
 using Xunit;
 using Reeve.Tests.Shared;
+using Reeve.PluginDeployment;
 
 namespace Reeve.Infrastructure.Tests.Workloads.Gateway.Observation;
 

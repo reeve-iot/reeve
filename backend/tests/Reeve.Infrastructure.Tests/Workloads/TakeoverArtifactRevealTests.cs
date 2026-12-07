@@ -37,6 +37,7 @@ using Reeve.Workloads.Providers.Docker;
 using Reeve.Workloads.Core.Providers;
 
 using Reeve.Workloads.Domain;
+using Reeve.PluginDeployment;
 namespace Reeve.Infrastructure.Tests.Workloads;
 
 public sealed class TakeoverArtifactRevealTests

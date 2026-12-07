@@ -3,6 +3,7 @@
   <Folder Name="/backend/src/">
     <Project Path="backend/src/Reeve.Api/Reeve.Api.csproj" />
     <Project Path="backend/src/Reeve.Api.E2E/Reeve.Api.E2E.csproj" />
+    <Project Path="backend/src/Reeve.Api.Contracts/Reeve.Api.Contracts.csproj" />
     <Project Path="backend/src/Reeve.Application/Reeve.Application.csproj" />
     <Project Path="backend/src/Reeve.Contracts/Reeve.Contracts.csproj" />
     <Project Path="backend/src/Reeve.Domain/Reeve.Domain.csproj" />
@@ -13,6 +14,9 @@
     <Project Path="backend/src/Reeve.Ble.Decoding/Reeve.Ble.Decoding.csproj" />
     <Project Path="backend/src/Reeve.Egress/Reeve.Egress.csproj" />
     <Project Path="backend/src/Reeve.PluginHost.Protocol/Reeve.PluginHost.Protocol.csproj" />
+    <Project Path="backend/src/Reeve.PluginDeployment/Reeve.PluginDeployment.csproj" />
+    <Project Path="backend/src/Reeve.PluginObservation/Reeve.PluginObservation.csproj" />
+    <Project Path="backend/src/Reeve.PluginPackaging/Reeve.PluginPackaging.csproj" />
     <Project Path="backend/src/Reeve.PluginHost/Reeve.PluginHost.csproj" />
   </Folder>
   <Folder Name="/services/">
@@ -34,6 +38,8 @@
     <Project Path="backend/tests/Reeve.Infrastructure.Tests/Reeve.Infrastructure.Tests.csproj" />
     <Project Path="backend/tests/Reeve.Ble.Decoding.Tests/Reeve.Ble.Decoding.Tests.csproj" />
     <Project Path="backend/tests/Reeve.PluginHost.Protocol.Tests/Reeve.PluginHost.Protocol.Tests.csproj" />
+    <Project Path="backend/tests/Reeve.PluginDeployment.Tests/Reeve.PluginDeployment.Tests.csproj" />
+    <Project Path="backend/tests/Reeve.PluginPackaging.Tests/Reeve.PluginPackaging.Tests.csproj" />
     <Project Path="backend/tests/Reeve.PluginHost.Tests/Reeve.PluginHost.Tests.csproj" />
     <Project Path="backend/tests/Reeve.TestInfrastructure/Reeve.TestInfrastructure.csproj" />
   </Folder>
@@ -72,6 +78,8 @@
     <Project Path="backend/tests/Fixtures/PluginWithObserver/PluginWithObserver.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithObserverConstantCheckpoint/PluginWithObserverConstantCheckpoint.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithObserverDrifting/PluginWithObserverDrifting.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginWithObserverStateDrifting/PluginWithObserverStateDrifting.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginWithObserverGapEffectful/PluginWithObserverGapEffectful.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithObserverEffectful/PluginWithObserverEffectful.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithObserverFaulting/PluginWithObserverFaulting.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithObserverNoCheckpoint/PluginWithObserverNoCheckpoint.csproj" />

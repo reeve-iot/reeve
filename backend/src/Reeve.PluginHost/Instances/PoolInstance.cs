@@ -12,6 +12,7 @@ using Reeve.PluginAbstractions.Reload;
 using Reeve.PluginAbstractions.Views;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Loading;
+using Reeve.PluginPackaging.Loading;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -23,7 +24,7 @@ internal sealed partial class PoolInstance(
     string pluginTypeId,
     IPluginFactory factory,
     IReevePlugin plugin,
-    PoolPluginLoadContext context,
+    PluginLoadContext context,
     PoolHostServices services,
     PoolInstanceSlot slot,
     Action<OAuthRefreshContext?> forwardRefreshContext,
@@ -408,7 +409,7 @@ internal sealed partial class PoolInstance(
 
     private Task InOwnerScope(Func<CancellationToken, Task> call, CancellationToken cancellationToken)
     {
-        using (OAuthRefreshContextRegistry.EnterOwnerScope(instanceId, forwardRefreshContext))
+        using (OAuthRefreshContextRegistry.EnterOwnerScope(instanceId, new ForwardingRefreshContextSink(forwardRefreshContext)))
         {
             return call(cancellationToken);
         }

@@ -1,3 +1,4 @@
+using Reeve.PluginPackaging.Loading;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.PluginAbstractions;
@@ -21,7 +22,7 @@ public sealed class PoolInstanceTests
     [Fact]
     public async Task Dispose_unloads_the_load_context_and_closes_the_host_services_when_the_plugin_fails_to_dispose()
     {
-        var context = new PoolPluginLoadContext(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-instance-test");
+        var context = new PluginLoadContext(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-instance-test");
         var unloaded = false;
         context.Unloading += _ => unloaded = true;
         var slot = new PoolInstanceSlot(Guid.NewGuid(), _ => { });
@@ -41,7 +42,7 @@ public sealed class PoolInstanceTests
     [Fact]
     public async Task A_slot_whose_last_call_ends_after_the_dispose_began_is_ending_until_that_call_ends_and_gone_after()
     {
-        var context = new PoolPluginLoadContext(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-slot-test");
+        var context = new PluginLoadContext(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-slot-test");
         var slot = new PoolInstanceSlot(Guid.NewGuid(), _ => { });
         var instance = new PoolInstance(slot.InstanceId, "stub", new StubFactory(), new StubPlugin(), context, NewServices(slot.InstanceId), slot, _ => { }, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
         slot.Publish(instance);
@@ -66,7 +67,7 @@ public sealed class PoolInstanceTests
     [Fact]
     public async Task A_feed_handler_that_runs_as_soon_as_the_instance_is_live_can_acquire_a_lease()
     {
-        var context = new PoolPluginLoadContext(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-live-test");
+        var context = new PluginLoadContext(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-live-test");
         var caller = new ScriptedPoolCaller();
         caller.Script(LeaseTargets.Acquire, _ => new LeaseAcquireResponse(null, 0));
         var refused = 0;

@@ -4,6 +4,7 @@ using Reeve.Application.Versioning;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Versioning;
+using Reeve.PluginPackaging;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;

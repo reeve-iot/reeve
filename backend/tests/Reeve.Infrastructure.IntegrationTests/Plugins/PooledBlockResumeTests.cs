@@ -1,3 +1,4 @@
+using Reeve.PluginPackaging.Loading;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -21,7 +22,7 @@ using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Plugins.Declarations;
+using Reeve.PluginPackaging.Declarations;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
@@ -54,7 +55,7 @@ public sealed class PooledBlockResumeTests : IAsyncLifetime
         await container.ReplicaAsync();
         owner = new PooledPartsOwner(
             FixtureTypeId, PoolFixtureAssemblies.PathOf("PluginForPool"), "1.0.0", PluginManifestPermissions.Empty,
-            PluginDeclarations.Of(new PluginTypeDescriber().Describe(new DescribeTypeRequest(PoolFixtureAssemblies.PathOf("PluginForPool"), FixtureTypeId))));
+            PluginDeclarations.Of(new PluginTypeDescriber().Describe(PoolFixtureAssemblies.PathOf("PluginForPool"), FixtureTypeId)));
         paths.Select(FixtureTypeId, new PluginAssemblyPathSelection.Resolved(owner.AssemblyPath, owner.Version, false));
         facadeScope = new WorkflowBlockFacadeScope(
             container.Services.GetRequiredService<PooledBlockRuntime>(), NullLogger<WorkflowBlockFacadeScope>.Instance);

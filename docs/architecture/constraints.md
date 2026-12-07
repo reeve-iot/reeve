@@ -8,9 +8,10 @@ generated-file comparison) and the text says so. The others are conventions held
 
 ### Dependency direction
 
-`Reeve.Domain` references `Reeve.Contracts` and no other Reeve project. `Reeve.Application` references Domain,
-Contracts and the plugin abstractions, never Infrastructure. `Reeve.Infrastructure` and `Reeve.Api` sit outermost
-and may reference inward.
+`Reeve.Domain` references `Reeve.Contracts`, `Reeve.Api.Contracts` and no other Reeve project. `Reeve.Api.Contracts`
+references `Reeve.Contracts` only, and no plugin and no SDK project (`REEVE0007`) may reference it. `Reeve.Application` references Domain, Contracts, Api.Contracts, the
+plugin abstractions and the plugin packaging contract, never Infrastructure. `Reeve.Infrastructure` and `Reeve.Api` sit
+outermost and may reference inward.
 
 MSBuild targets in `backend/Directory.Build.targets` fail the build on a forbidden edge. Each constrained layer
 declares the projects it may reference (`REEVE0001`) and the full `Reeve.*` assembly closure it may compile
@@ -24,7 +25,7 @@ certificate, the cap of a request's HTTP version at HTTP/2, so no request leaves
 (`TcpHttpVersionHandler`), and the helper that builds client TLS options without session resumption (`OutboundTls`).
 The two lists for `Reeve.Egress` in `backend/Directory.Build.targets` allow it a project reference to
 `Reeve.PluginAbstractions` only and a compile closure of the `Reeve.*` assemblies that project reaches
-(`REEVE0001`, `REEVE0002`). The reference list of `Reeve.PluginHost` admits `Reeve.Egress`; `Reeve.Infrastructure`
+(`REEVE0001`, `REEVE0002`). The reference list of `Reeve.PluginHost` admits `Reeve.Egress` and `Reeve.PluginPackaging`; `Reeve.Infrastructure`
 has no list.
 
 ### Core holds no plugin knowledge
@@ -37,9 +38,48 @@ from its module, and the workflow engine dispatches by block-type string and ref
 ### The plugin reference set
 
 A plugin references only the plugin-abstractions package, the contracts package, the plugin-authoring helpers,
-the shared adapter wire-protocol contracts and NuGet packages, never the application, infrastructure or domain
-assemblies. Those are the only assemblies shared with a plugin's load context. Anything else a plugin ships
-loads isolated, and a shared type whose identity splits fails with a missing-method error at first use.
+the shared adapter wire-protocol contracts and NuGet packages, never the application, infrastructure, domain or
+API-contracts assemblies. Those are the only assemblies shared with a plugin's load context. Anything else a plugin
+ships loads isolated, and a shared type whose identity splits fails with a missing-method error at first use.
+
+The projects that make up the plugin SDK declare `ReeveSdkProject=true`. `REEVE0007` fails the build of such a project
+that has a project reference to a project without the property, or a package reference whose id starts with `Reeve.`
+or `ReeveWorkflow.` (compared without regard to case) and is not listed in `ReeveSdkAllowedPackage` in the root
+`Directory.Build.targets`. Other NuGet packages are not restricted. A reference that violates the rule and cannot be removed
+yet is named as a `ReeveSdkBoundaryExemption` item in the same file, one per project and reference. An
+exemption that matches no violation of its project fails that project's build. No exemption exists today.
+
+The `Reeve.Workloads.*` packages (`ReeveSdkWorkloadsPackage`) are allowed only in a project that also sets
+`ReeveSdkWorkloads=true`, and no project without that property may reference one that sets it. `Reeve.PluginDeployment`
+and the tool that reads and renders a sidecar's deployment section set it; `Reeve.PluginAbstractions`, `Reeve.Contracts`,
+`Reeve.PluginAuthoring`, `Reeve.Adapters.Protocol`, `Reeve.Discovery.Contracts` and `Reeve.PluginPackaging` do not, so a
+plugin never receives a Workloads dependency through them. A project that is packable as a library (`IsPackable` not
+`false`, `PackAsTool` not `true`) is refused if it sets the property.
+
+`Reeve.PluginDeployment` holds what a sidecar's deployment section and Reeve extension mean: the extension validator
+and model, the variables and credential a sidecar receives, the gateway route and the bundle format of
+`trustedCaCertificates`, the shipped provider descriptors, the deployment rule of the manifest reader
+(`PluginDeploymentRule`) and the published `deployment.schema.json`, embedded in the assembly from `schemas/`.
+
+`Reeve.PluginObservation` holds what a plugin's observer must satisfy: the rule that decides which frame kinds replicate
+(`ObservedFrameRule`, which the host's observation engine calls too, so the replay and the engine cannot disagree about
+it) and the in-memory simulation of an owner and a follower that `reeve-plugindev observe replay` runs. The host's
+replication engine (the Redis writer and reader, the share a replica gets, the keys and the cluster seams) is a contract
+between host replicas, not between a plugin and the host. It stays in `Reeve.Infrastructure` with its own tests, and
+the simulation does not cover it.
+
+`Reeve.PluginPackaging` is one of those projects. It holds the packaging contract that the `pack` command writes and the
+host reads, so the format has one implementation: the `declared` section model with its reader and rules, the build
+digest, the builds reader, the target-framework reader, `SemVer`, the plugin type-id rule, the build selector and the
+strict manifest reader. The manifest reader checks everything the document alone decides:
+the manifest's fields, asset names, hashes, builds, signature fields, permissions and device scopes, the WASM ABI,
+the grammar and conflicts of `hosts` tokens (`PluginHostTokenRules`, `PluginConfigHostToken`, `SsrfHostPattern`), the
+`declared` section's shape and the factory rules a `declared` factory must meet (`PluginFactoryRules`). `pack`,
+`validate` and the install run these checks through the same code. The `deployment` section is judged by the
+`PluginDeploymentRule` of `Reeve.PluginDeployment`, which the caller passes to the reader as a delegate, because the
+reader is AOT-compatible and takes no Workloads dependency; `pack`, `validate` and the install pass the same rule. A refusal is a
+`PluginManifestException` with a reason code. It is not shared with a
+plugin's load context and is not published as a package.
 
 ### Hardware-bound integrations run beside the backend
 
@@ -216,11 +256,14 @@ A plugin ships a configuration schema plus server-driven views rendered generica
 capability or kind, never on plugin identity. Author-supplied text is rendered quarantined and attributed to the
 author, never as product copy.
 
-### Published packages open their internals only to the host
+### SDK projects grant their internals to nobody
 
-A library package published for outside code grants `InternalsVisibleTo` only to the host assemblies declared in
-`ReevePackageInternalsVisibleTo` (`Reeve.PluginAbstractions` to `Reeve.Infrastructure` and `Reeve.PluginHost`),
-never to a test assembly. `REEVE0006` fails `dotnet pack` for an undeclared name.
+A project marked `ReeveSdkProject` has no `InternalsVisibleTo`: not to the host, not to a test assembly. Whatever the
+host or a test needs from an SDK project is public API a plugin author could use, or it lives in the host. `REEVE0006`
+fails the build of an SDK project that grants `InternalsVisibleTo` through an `InternalsVisibleTo` item, an
+`AssemblyAttribute` item or a `[assembly: InternalsVisibleTo]` in a compiled source file. The same code fails
+`dotnet pack` of any other package that grants it through an `InternalsVisibleTo` or `AssemblyAttribute` item.
+`Reeve.PluginDev` is an executable tool that only its test projects reference, so the types they use are public.
 
 ### Plugin contracts are append-only and move in lockstep
 
@@ -301,7 +344,7 @@ a rename, removal or type change of a member fails the test until the change is 
 
 ### A pool retires a load context, it never only unloads it
 
-Pool code ends a `PoolPluginLoadContext` through `Retire`, which unloads the context and releases `System.Text.Json`'s
+Pool code ends a `PluginLoadContext` (from `Reeve.PluginPackaging`) through `Retire`, which unloads the context and releases `System.Text.Json`'s
 type caches, never through `Unload` alone. This holds for the context of an instance and for a type context that the
 scopes of one plugin type and assembly share, which, while the session runs, is retired when it holds no claim (a
 scope's or a running construction's) and a newer assembly or a release has made it obsolete. A plugin type the

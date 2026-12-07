@@ -12,6 +12,7 @@ using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Tests.ObjectStorage;
 using Reeve.Infrastructure.Widgets;
+using Reeve.PluginPackaging;
 
 namespace Reeve.Infrastructure.Tests.Widgets;
 
@@ -45,12 +46,12 @@ public sealed class WidgetGalleryServiceTests : IDisposable
         public FakeAppVersion(string version)
         {
             InformationalVersion = version;
-            Reeve.Application.Versioning.SemVer.TryParse(version, out var v);
+            Reeve.PluginPackaging.SemVer.TryParse(version, out var v);
             Version = v;
         }
 
         public string InformationalVersion { get; }
-        public Reeve.Application.Versioning.SemVer Version { get; }
+        public Reeve.PluginPackaging.SemVer Version { get; }
     }
 
     public void Dispose()

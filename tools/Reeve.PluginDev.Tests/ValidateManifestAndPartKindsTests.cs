@@ -2,7 +2,9 @@ using AwesomeAssertions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.Extensions.Logging.Abstractions;
+using Reeve.PluginAbstractions;
 using Reeve.PluginDev;
+using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.PluginDev.Tests;
 
@@ -152,7 +154,7 @@ public sealed class ValidateManifestAndPartKindsTests : IDisposable
         var dllPath = Emit(BlockOnly);
         var validator = new Reeve.PluginDev.Preflight.PluginPreflightValidator(
             NullLogger<Reeve.PluginDev.Preflight.PluginPreflightValidator>.Instance,
-            Reeve.Application.Versioning.HostRuntimeVersion.Current);
+            Environment.Version.Major);
 
         var result = await validator.ValidateAsync(
             dllPath, new Reeve.PluginDev.Preflight.PreflightManifest("acme-parts", ["block"], null), "1.0.0", CancellationToken.None);
@@ -183,6 +185,141 @@ public sealed class ValidateManifestAndPartKindsTests : IDisposable
         stdout.Should().Contain(reason).And.Contain("sha256");
     }
 
+    [Theory]
+    [InlineData("10.0.0.1", 3)]
+    [InlineData("not a host", 3)]
+    [InlineData("config:Broker:sideways", 3)]
+    [InlineData("api.acme.com", 0)]
+    [InlineData("config:Broker:url", 0)]
+    public async Task A_hosts_entry_the_install_refuses_is_refused_by_validate_and_a_valid_one_passes(string host, int expectedExit)
+    {
+        var (exitCode, stdout) = await ValidateAsync(BlockOnly, $$"""
+            {
+              "pluginTypeId": "acme-parts",
+              "displayName": "Acme Parts",
+              "version": "0.1.0",
+              "dllAssetName": "Acme.Parts.dll",
+              "sha256": "REPLACED_BY_CI",
+              "capabilities": [ "block" ],
+              "permissions": [ "http.outbound" ],
+              "hosts": [ "{{host}}" ]
+            }
+            """, "--metadata-only");
+
+        exitCode.Should().Be(expectedExit, stdout);
+        if (expectedExit != 0) stdout.Should().Contain("invalid_manifest");
+    }
+
+    [Theory]
+    [InlineData("\"not-a-deployment\"")]
+    [InlineData("{ \"workloads\": \"nonsense\" }")]
+    public async Task A_deployment_section_the_install_refuses_is_refused_by_validate_with_the_same_reason(string deployment)
+    {
+        var (exitCode, stdout) = await ValidateAsync(BlockOnly, $$"""
+            {
+              "pluginTypeId": "acme-parts",
+              "displayName": "Acme Parts",
+              "version": "0.1.0",
+              "dllAssetName": "Acme.Parts.dll",
+              "sha256": "REPLACED_BY_CI",
+              "capabilities": [ "block" ],
+              "permissions": [],
+              "deployment": {{deployment}}
+            }
+            """, "--metadata-only");
+
+        exitCode.Should().Be(3, stdout);
+        stdout.Should().Contain("invalid_manifest").And.Contain("section is invalid");
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("\"manifest\"")]
+    public async Task A_manifest_that_is_not_a_json_object_is_an_invalid_manifest(string manifest)
+    {
+        var (exitCode, stdout) = await ValidateAsync(BlockOnly, manifest, "--metadata-only");
+
+        exitCode.Should().Be(3, stdout);
+        stdout.Should().Contain("invalid_manifest");
+    }
+
+    [Fact]
+    public async Task A_valid_deployment_section_is_accepted_by_validate()
+    {
+        var bluetooth = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", "deployment-bluetooth.json"));
+
+        var (exitCode, stdout) = await ValidateAsync(BlockOnly, $$"""
+            {
+              "pluginTypeId": "acme-parts",
+              "displayName": "Acme Parts",
+              "version": "0.1.0",
+              "dllAssetName": "Acme.Parts.dll",
+              "sha256": "REPLACED_BY_CI",
+              "capabilities": [ "block" ],
+              "permissions": [],
+              "deployment": {{bluetooth}}
+            }
+            """, "--metadata-only");
+
+        exitCode.Should().Be(0, stdout);
+    }
+
+    [Fact]
+    public async Task The_renamed_host_version_flag_is_refused()
+    {
+        var (exitCode, _) = await ValidateAsync(BlockOnly, Manifest("block"), "--metadata-only", "--host-version", "1.0.0");
+
+        exitCode.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData("2.0.0", 3)]
+    [InlineData("1.0.0", 0)]
+    public async Task A_wasm_abi_the_install_refuses_is_refused_by_validate_and_the_current_one_passes(string abi, int expectedExit)
+    {
+        var (exitCode, stdout) = await ValidateAsync(BlockOnly, $$"""
+            {
+              "pluginTypeId": "acme-parts",
+              "displayName": "Acme Parts",
+              "version": "0.1.0",
+              "loader": "wasm",
+              "moduleAssetName": "m.wasm",
+              "abiVersion": "{{abi}}",
+              "sha256": "REPLACED_BY_CI",
+              "capabilities": [ "block" ],
+              "permissions": []
+            }
+            """, "--metadata-only");
+
+        exitCode.Should().Be(expectedExit, stdout);
+        if (expectedExit != 0) stdout.Should().Contain("unsupported_abi");
+    }
+
+    [Theory]
+    [InlineData("api.acme.com", 3)]
+    [InlineData("", 0)]
+    public async Task A_declared_factory_that_breaks_a_factory_rule_is_refused_by_validate(string requestedHost, int expectedExit)
+    {
+        var requested = requestedHost.Length == 0 ? [] : new[] { requestedHost };
+        var factory = new PluginFactoryDescriptor("Acme", "Acme", PluginCategory.Input, [], [], [], [], requested, false);
+        var declaration = new PluginDeclaration(PluginDeclarationSchema.Current, factory, new PluginPartsDescriptor([], [], []));
+        var (exitCode, stdout) = await ValidateAsync(BlockOnly, $$"""
+            {
+              "pluginTypeId": "acme-parts",
+              "displayName": "Acme Parts",
+              "version": "0.1.0",
+              "dllAssetName": "Acme.Parts.dll",
+              "sha256": "REPLACED_BY_CI",
+              "capabilities": [ "block" ],
+              "permissions": [],
+              "{{PluginDeclarationSchema.Member}}": {{PluginDeclarations.ToNode(declaration)!.ToJsonString()}}
+            }
+            """, "--metadata-only");
+
+        exitCode.Should().Be(expectedExit, stdout);
+        if (expectedExit != 0) stdout.Should().Contain("invalid_declaration");
+    }
+
     private static string Manifest(string capability, string minBackendVersion = "1.0.0") => $$"""
         {
           "pluginTypeId": "acme-parts",
@@ -209,7 +346,7 @@ public sealed class ValidateManifestAndPartKindsTests : IDisposable
         try
         {
             var exitCode = await ValidateCommand.RunAsync(
-                ["--manifest", manifestPath, "--dll", dllPath, "--host-version", "1.0.0", .. extra], NullLogger.Instance, loggerFactory);
+                ["--manifest", manifestPath, "--dll", dllPath, "--sdk-version", "1.0.0", .. extra], NullLogger.Instance, loggerFactory);
             return (exitCode, captured.ToString());
         }
         finally

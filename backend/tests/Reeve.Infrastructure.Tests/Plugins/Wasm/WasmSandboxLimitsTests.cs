@@ -9,6 +9,7 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.PluginAbstractions;
+using Reeve.PluginPackaging.Hosts;
 using Reeve.Tests.Shared.Fakes;
 using ReeveWorkflow.Abstractions;
 using Xunit;

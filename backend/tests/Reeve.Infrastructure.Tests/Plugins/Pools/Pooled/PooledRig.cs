@@ -1,3 +1,4 @@
+using Reeve.PluginPackaging.Loading;
 using System.Collections.Concurrent;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -14,6 +15,7 @@ using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Protocol.Tests;
+using Reeve.PluginPackaging.Declarations;
 using Reeve.Tests.Shared;
 using NSubstitute;
 
@@ -42,7 +44,7 @@ internal sealed class PooledRig : IAsyncDisposable
         Pair = new SessionPair(sessionOptions, Time);
         main = new WiredPool(Pair, HostTime, ReplicaId, Time, Bindings, BackendLog, FeedSubscribes.Enqueue);
         fixedReplicas = new FixedReplicas(new PoolReplica(PoolIds.Default, ReplicaId, Environment.ProcessId, main.Calls, lost.Token));
-        Descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(PoolFixtureAssemblies.PathOf("PluginForPool"), FixtureTypeId));
+        Descriptor = new PluginTypeDescriber().Describe(PoolFixtureAssemblies.PathOf("PluginForPool"), FixtureTypeId);
         Factory = FactoryOf(Descriptor);
         foreach (var endpoints in hostSets?.Invoke(this) ?? [])
         {
@@ -125,7 +127,7 @@ internal sealed class PooledRig : IAsyncDisposable
     public RigInstance NewBareInstance()
     {
         var assemblyPath = PoolFixtureAssemblies.PathOf("PluginForPool");
-        var descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(assemblyPath, "pool-fixture-bare"));
+        var descriptor = new PluginTypeDescriber().Describe(assemblyPath, "pool-fixture-bare");
         var bare = PooledFactories.Of(descriptor, assemblyPath, Replicas, new PoolCalls(() => Replicas), Bindings, Time, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, Handles, 10_000, assignments: Assignments, verification: Verifications);
         return NewInstance(bare, Guid.NewGuid());
     }

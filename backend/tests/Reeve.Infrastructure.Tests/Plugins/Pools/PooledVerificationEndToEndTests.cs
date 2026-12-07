@@ -1,3 +1,4 @@
+using Reeve.PluginPackaging.Loading;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Infrastructure.Plugins;
@@ -6,7 +7,7 @@ using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Plugins.Declarations;
+using Reeve.PluginPackaging.Declarations;
 using Reeve.Tests.Shared;
 using Xunit;
 
@@ -95,7 +96,7 @@ public sealed class PooledVerificationEndToEndTests
     }
 
     private static PluginDeclaration DeclarationOf(string assemblyPath, string pluginTypeId) =>
-        PluginDeclarations.Of(new PluginTypeDescriber().Describe(new DescribeTypeRequest(assemblyPath, pluginTypeId)));
+        PluginDeclarations.Of(new PluginTypeDescriber().Describe(assemblyPath, pluginTypeId));
 
     private sealed class InstalledCopy : IDisposable
     {

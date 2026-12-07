@@ -12,6 +12,7 @@ internal static class ContractAssemblies
     public static IReadOnlyList<Assembly> All { get; } =
     [
         typeof(NoControlCharactersAttribute).Assembly,
+        typeof(MaxItemsAttribute).Assembly,
         typeof(WorkloadOrchestratorSettings).Assembly,
         typeof(WorkflowExportDto).Assembly,
     ];

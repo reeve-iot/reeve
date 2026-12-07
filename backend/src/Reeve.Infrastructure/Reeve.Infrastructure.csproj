@@ -16,8 +16,12 @@
     <PackageReference Include="ReeveWorkflow.Redis" />
     <ProjectReference Include="..\Reeve.Domain\Reeve.Domain.csproj" />
     <ProjectReference Include="..\Reeve.Contracts\Reeve.Contracts.csproj" />
+    <ProjectReference Include="..\Reeve.Api.Contracts\Reeve.Api.Contracts.csproj" />
     <ProjectReference Include="..\Reeve.Egress\Reeve.Egress.csproj" />
     <ProjectReference Include="..\Reeve.PluginAbstractions\Reeve.PluginAbstractions.csproj" />
+    <ProjectReference Include="..\Reeve.PluginPackaging\Reeve.PluginPackaging.csproj" />
+    <ProjectReference Include="..\Reeve.PluginDeployment\Reeve.PluginDeployment.csproj" />
+    <ProjectReference Include="..\Reeve.PluginObservation\Reeve.PluginObservation.csproj" />
     <ProjectReference Include="..\Reeve.PluginAuthoring\Reeve.PluginAuthoring.csproj" />
     <ProjectReference Include="..\Reeve.Discovery.Contracts\Reeve.Discovery.Contracts.csproj" />
     <ProjectReference Include="..\Reeve.PluginHost.Protocol\Reeve.PluginHost.Protocol.csproj" />

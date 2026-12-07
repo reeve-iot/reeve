@@ -1,3 +1,4 @@
+using Reeve.PluginPackaging.Loading;
 using AwesomeAssertions;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -20,7 +21,7 @@ public sealed class PoolPartialTypeLoadTests
         var logs = new RecordingLoggerFactory();
 
         var descriptor = new PluginTypeDescriber(logs.CreateLogger("describe"))
-            .Describe(new DescribeTypeRequest(PoolFixtureAssemblies.PathOf(PartialTypeLoad), "partial-type-load"));
+            .Describe(PoolFixtureAssemblies.PathOf(PartialTypeLoad), "partial-type-load");
 
         descriptor.PluginTypeId.Should().Be("partial-type-load");
         descriptor.Parts.AlertSubscribers.Should().ContainSingle().Which.TypeName.Should().EndWith("PartialTypeLoadAlertSubscriber");
@@ -46,8 +47,8 @@ public sealed class PoolPartialTypeLoadTests
     [Fact]
     public void An_assembly_none_of_whose_types_load_is_refused_assembly_not_loadable()
     {
-        var refusal = Assert.Throws<PoolCallException>(() => new PluginTypeDescriber()
-            .Describe(new DescribeTypeRequest(PoolFixtureAssemblies.PathOf(NoneLoad), "anything")));
+        var refusal = Assert.Throws<PoolCallException>(() => PoolLoadFailures.Translate(() => new PluginTypeDescriber()
+            .Describe(PoolFixtureAssemblies.PathOf(NoneLoad), "anything")));
 
         refusal.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
         refusal.Message.Should().Contain("has types that cannot be loaded");

@@ -5,7 +5,8 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Plugins.Declarations;
+using Reeve.PluginPackaging.Declarations;
+using Reeve.PluginPackaging.Loading;
 using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
@@ -126,7 +127,7 @@ public sealed class ManifestDeclarationParseTests
     public void A_manifest_the_helper_wrote_parses_with_what_the_code_declares(string fixture, string pluginTypeId)
     {
         var assemblyPath = PoolFixtureAssemblies.PathOf(fixture);
-        var described = new PluginTypeDescriber().Describe(new DescribeTypeRequest(assemblyPath, pluginTypeId));
+        var described = new PluginTypeDescriber().Describe(assemblyPath, pluginTypeId);
 
         var parsed = Parse(DeclaredManifests.Of(assemblyPath, pluginTypeId));
 
@@ -226,7 +227,7 @@ public sealed class ManifestDeclarationParseTests
     public void A_manifest_over_one_mebibyte_still_parses()
     {
         var manifest = Native(Declaration(Factory()));
-        manifest["padding"] = new string('p', (int)PluginManifestLimits.MaxManifestBytes + 1);
+        manifest["padding"] = new string('p', (int)Reeve.PluginPackaging.PluginManifestLimits.MaxManifestBytes + 1);
 
         var parsed = Parse(manifest);
 

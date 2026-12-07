@@ -8,6 +8,7 @@ using Reeve.Application.Versioning;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using AppAuditEntry = Reeve.Application.Auditing.AuditEntry;
+using Reeve.PluginPackaging;
 
 namespace Reeve.Infrastructure.Plugins;
 
@@ -305,7 +306,7 @@ public sealed partial class InstalledPluginFiles(
 
     internal static string? SignatureOfSelectedBuild(string releaseManifestJson, Reeve.Application.Versioning.PluginEntry.Resolved selected)
     {
-        var reading = Reeve.Application.Versioning.PluginBuildsReader.Read(releaseManifestJson);
+        var reading = Reeve.PluginPackaging.PluginBuildsReader.Read(releaseManifestJson);
         return reading.IsList
             ? reading.Builds.FirstOrDefault(build => string.Equals(build.TargetFramework, selected.Build?.TargetFramework, StringComparison.Ordinal))?.Signature
             : Reeve.Application.Versioning.PluginEntryResolver.ReadRelease(releaseManifestJson).Signature;

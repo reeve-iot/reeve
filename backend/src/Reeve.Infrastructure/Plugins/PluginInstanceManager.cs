@@ -28,6 +28,7 @@ using Reeve.PluginAbstractions.Discovery;
 using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.PluginAbstractions.Onboarding;
 using Reeve.PluginAbstractions.Reload;
+using Reeve.PluginPackaging;
 using StackExchange.Redis;
 using Reeve.Application.Secrets;
 using Reeve.Application.ReplicaStatus;
@@ -1161,9 +1162,6 @@ public sealed partial class PluginInstanceManager(
             .MaxBy(occurrence => occurrence.LatestSequence);
         return latest is null ? $"Plugin type '{pluginTypeId}' is not loaded." : Catalogue.NativePluginRefusals.ProblemOf(latest.LatestReason);
     }
-
-    internal static bool IsReadFailure(Exception ex) =>
-        ex is UnauthorizedAccessException or (IOException and not FileLoadException);
 
     public async Task StopInstanceAsync(Guid instanceId, CancellationToken cancellationToken)
     {

@@ -1,6 +1,6 @@
 using AwesomeAssertions;
-using Reeve.Application.Plugins;
 using Reeve.Infrastructure.Plugins;
+using Reeve.PluginPackaging;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;

@@ -14,6 +14,7 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginAbstractions;
+using Reeve.PluginPackaging.Declarations;
 using Reeve.Tests.Shared;
 using Reeve.Workloads.Testing;
 
@@ -267,7 +268,7 @@ public sealed class NativeHotInstallTypeVisibilityTests
         }
         var manifest = DeclaredManifests.Of(Path.Combine(installDir, FixtureDll), FixtureTypeId, version);
         if (!declared)
-            manifest.Remove(Reeve.PluginHost.Protocol.Plugins.Declarations.PluginDeclarationSchema.Member);
+            manifest.Remove(Reeve.PluginPackaging.Declarations.PluginDeclarationSchema.Member);
         File.WriteAllText(Path.Combine(installDir, "reeve-plugin.json"), manifest.ToJsonString());
         return installDir;
     }

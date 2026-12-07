@@ -22,7 +22,7 @@ using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Onboarding;
 using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Plugins.Declarations;
+using Reeve.PluginPackaging.Declarations;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.Tests.Shared;

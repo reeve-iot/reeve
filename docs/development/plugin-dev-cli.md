@@ -65,16 +65,19 @@ reeve-plugindev watch \
 reeve-plugindev validate \
     --manifest <path-to-reeve-plugin.json> \
     --dll <path-to-plugin.dll> \
-    [--host-version <version>] [--metadata-only]
+    [--sdk-version <version>] [--metadata-only]
 ```
 
-- `--host-version` defaults to the Reeve version the tool was built with, so a manifest whose `minBackendVersion` is
-  that version or lower passes the version check.
+- `--sdk-version` defaults to the version of the `Reeve.PluginAbstractions` the tool was built with, so a manifest whose
+  `minBackendVersion` is that version or lower passes the version check. `minBackendVersion` is the SDK version a
+  build needs, and the tool compares it with the SDK it carries, never with a backend.
 - A manifest over 1 MiB is rejected first, in both modes, with `manifest_too_large` and exit code 3, the cap the
   install applies.
-- It runs the manifest through the parser the backend's install uses (`invalid_manifest` and the other install
-  reasons), with a source manifest's placeholder `sha256` (`REPLACED_BY_CI`) replaced by the hash of `--dll`. It then
-  runs the tool's own pre-flight against the DLL, through `MetadataLoadContext`, so no plugin code executes.
+- It runs the manifest through the manifest reader the backend's install uses (`invalid_manifest` and the other install
+  reasons), which ships in the SDK, so every check that reads only the document runs here too, with a source
+  manifest's placeholder `sha256` (`REPLACED_BY_CI`) replaced by the hash of `--dll`, and a `deployment` section is
+  judged by the rule the install applies. It then runs the tool's own pre-flight against the DLL, through
+  `MetadataLoadContext`, so no plugin code executes.
 - It then reads the `declared` section as the install reads it, in both modes and before the comparison below. A section
   the install's reading of the manifest refuses is rejected with `invalid_declaration` and the backend's reason. The
   tool's reading of the section does not judge the parts as the install does: it passes a trigger type id or an alert
@@ -117,7 +120,7 @@ reeve-plugindev deploy render <manifest> --provider kubernetes|compose|manual [-
 ```
 
 `validate` checks the manifest's `deployment` section offline against the published `deployment.schema.json`
-(embedded in the tool, `--schema` overrides it) and the backend's strict parser. It prints PASS or FAIL with pointer
+(embedded in the tool, `--schema` overrides it), the strict parser of the `reeve-workloads` library and the Reeve extension validator. It prints PASS or FAIL with pointer
 paths, and exits 0 when valid and 1 when not. `render` produces the deployment artifacts (Kubernetes objects, a
 Compose service or Helm values) from the same desired-spec and renderer registry the backend's Manual provider uses. A
 revealed token is the placeholder `rwt_PLACEHOLDER`, never a real credential. Extra trusted root certificates come from
@@ -125,8 +128,11 @@ the `Tls__TrustedCaCertificates` environment variable as a single-line PEM with 
 
 ### `observe replay`: prove an adapter observer
 
-Replays a frame file into two copies of your plugin over a real Redis and compares what the follower builds with what
-the owner builds. See [proving your observer](plugin-authoring.md#proving-your-observer-reeve-plugindev-observe-replay).
+Replays a frame file into two copies of your plugin in memory: the owner receives every frame the way the host delivers it
+(private kinds through the data-frame ingestor, `state`, `discovered` and snapshot frames through the telemetry
+ingestor), the follower observes the frames of the kinds the plugin replicates, and the tool compares what the follower builds with what the owner builds.
+It needs no Redis and has no transport options; the transport between replicas is the host's and is not covered by the
+replay. See [proving your observer](plugin-authoring.md#proving-your-observer-reeve-plugindev-observe-replay).
 
 ### `declare`: write what a build declares into its manifest
 
@@ -147,8 +153,9 @@ reeve-plugindev declare --manifest <path>
   `Reeve.PluginAbstractions` than the tool carries, a factory that fails to describe itself, a build whose types do not
   all load, and a declaration the backend's readers or its checks on a factory would refuse, which the message starts
   with `invalid_declaration:`. A `wasm` manifest declares nothing and is refused.
-- What the plugin host provides is computed from `Reeve.PluginHost.deps.json`, which ships beside the tool, and from
-  the shared frameworks the tool runs on. A tool package without that file refuses every build.
+- What the plugin host provides is computed from the tool's own SDK: the assemblies in the SDK's host-shared list
+  (`Reeve.PluginPackaging`), every assembly they reference transitively that ships beside the tool, and the shared frameworks the tool
+  runs on.
 
 ### `pack`: publish one build per target framework
 

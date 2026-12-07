@@ -87,7 +87,7 @@ internal sealed class ObserverFixturePlugin(IPluginHostServices host)
         // The fault this variant exists for: the owner's ingestor throws on one frame, before applying it.
         if (Read(payloadJson).Sensor == FaultingSensor) throw new InvalidOperationException("The fixture refuses this frame.");
 #endif
-        Apply(dataKind, payloadJson);
+        if (string.Equals(dataKind, SensorKind, StringComparison.Ordinal)) Apply(dataKind, payloadJson);
         return Task.CompletedTask;
     }
 
@@ -127,6 +127,9 @@ internal sealed class ObserverFixturePlugin(IPluginHostServices host)
     public ValueTask OnObservationGapAsync(AdapterObservationGap gap, CancellationToken ct)
     {
         Remember(gap.Instance.InstanceId);
+#if OBSERVER_GAP_EFFECTFUL
+        host.DeviceEvents.DeviceRemovedAsync("gap", ct);
+#endif
         return ValueTask.CompletedTask;
     }
 
@@ -172,6 +175,9 @@ internal sealed class ObserverFixturePlugin(IPluginHostServices host)
         if (string.Equals(kind, StateKind, StringComparison.Ordinal))
         {
             var (externalId, stateValue) = ReadState(payloadJson);
+#if OBSERVER_STATE_DRIFTING
+            stateValue *= 10;
+#endif
             if (externalId is not null) ApplyState(externalId, stateValue);
             return;
         }

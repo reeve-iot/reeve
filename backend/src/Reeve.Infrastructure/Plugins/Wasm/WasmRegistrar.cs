@@ -8,6 +8,7 @@ using Reeve.Application.Plugins;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginAbstractions;
+using Reeve.PluginPackaging.Hosts;
 
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
