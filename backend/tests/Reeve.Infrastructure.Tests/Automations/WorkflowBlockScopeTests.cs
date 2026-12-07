@@ -211,38 +211,157 @@ public sealed class WorkflowBlockScopeTests : IDisposable
         await ((IAsyncDisposable)second).Received(1).DisposeAsync();
     }
 
-    [Fact]
-    public void A_facade_that_fails_to_dispose_does_not_leave_the_rest_open_on_the_sync_path()
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
+
+    private static (WorkflowBlockFacadeScope Scope, ILogger Logger) LoggedFacadeScope()
     {
-        var scope = NewFacadeScope();
+        var logger = Substitute.For<ILogger<WorkflowBlockFacadeScope>>();
+        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
+        return (new WorkflowBlockFacadeScope(NoPoolRuntime(), logger), logger);
+    }
+
+    private static void WarningsLogged(ILogger logger, int count, Type exceptionType) =>
+        logger.Received(count).Log(
+            LogLevel.Warning,
+            Arg.Any<EventId>(),
+            Arg.Any<object>(),
+            Arg.Is<Exception?>(e => e != null && e.GetType() == exceptionType),
+            Arg.Any<Func<object, Exception?, string>>());
+
+    [Fact]
+    public async Task A_facade_that_fails_to_dispose_is_logged_and_does_not_leave_the_rest_open_on_the_async_path()
+    {
+        var (scope, logger) = LoggedFacadeScope();
         var broken = AsyncOnlyFacade();
         ((IAsyncDisposable)broken).DisposeAsync().Returns(_ => ValueTask.FromException(new InvalidOperationException("boom")));
         var healthy = AsyncOnlyFacade();
         scope.Own(broken);
         scope.Own(healthy);
 
-        var dispose = scope.Dispose;
+        await scope.DisposeAsync();
 
-        dispose.Should().Throw<AggregateException>().Which.InnerExceptions.Should().ContainSingle()
-            .Which.Message.Should().Be("boom");
-        ((IAsyncDisposable)healthy).Received(1).DisposeAsync();
+        await ((IAsyncDisposable)healthy).Received(1).DisposeAsync();
+        WarningsLogged(logger, 1, typeof(InvalidOperationException));
     }
 
     [Fact]
-    public async Task A_facade_that_fails_to_dispose_does_not_leave_the_rest_open_on_the_async_path()
+    public void A_synchronous_facade_that_fails_to_dispose_is_logged_and_does_not_leave_the_rest_open_on_the_sync_path()
     {
-        var scope = NewFacadeScope();
+        var (scope, logger) = LoggedFacadeScope();
+        var broken = Substitute.For<IPluginHostServices, IDisposable>();
+        ((IDisposable)broken).When(d => d.Dispose()).Do(_ => throw new InvalidOperationException("boom"));
+        var healthy = Substitute.For<IPluginHostServices, IDisposable>();
+        var asyncOnly = AsyncOnlyFacade();
+        scope.Own(broken);
+        scope.Own(healthy);
+        scope.Own(asyncOnly);
+
+        var dispose = scope.Dispose;
+
+        dispose.Should().NotThrow();
+        ((IDisposable)healthy).Received(1).Dispose();
+        ((IAsyncDisposable)asyncOnly).Received(1).DisposeAsync();
+        WarningsLogged(logger, 1, typeof(InvalidOperationException));
+    }
+
+    [Fact]
+    public async Task Disposing_synchronously_does_not_wait_for_an_async_only_facade_and_logs_its_failure()
+    {
+        var (scope, logger) = LoggedFacadeScope();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var logged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        logger.When(l => l.Log(
+                LogLevel.Warning,
+                Arg.Any<EventId>(),
+                Arg.Any<object>(),
+                Arg.Any<Exception?>(),
+                Arg.Any<Func<object, Exception?, string>>()))
+            .Do(_ => logged.TrySetResult());
+        var slow = AsyncOnlyFacade();
+        ((IAsyncDisposable)slow).DisposeAsync().Returns(_ => new ValueTask(Release(release.Task)));
+        scope.Own(slow);
+
+        scope.Dispose();
+
+        release.SetResult();
+        await logged.Task.WaitAsync(Patience);
+        WarningsLogged(logger, 1, typeof(InvalidOperationException));
+
+        static async Task Release(Task gate)
+        {
+            await gate.ConfigureAwait(false);
+            throw new InvalidOperationException("boom");
+        }
+    }
+
+    [Fact]
+    public async Task A_facade_built_for_a_plugin_type_that_fails_to_dispose_is_logged_with_that_plugin_type()
+    {
+        var (scope, logger) = LoggedFacadeScope();
         var broken = AsyncOnlyFacade();
         ((IAsyncDisposable)broken).DisposeAsync().Returns(_ => ValueTask.FromException(new InvalidOperationException("boom")));
+        await scope.GetOrBuildAsync("acme.plugin", _ => Task.FromResult(broken), CancellationToken.None);
+        var states = new List<string>();
+        logger.When(l => l.Log(
+                LogLevel.Warning,
+                Arg.Any<EventId>(),
+                Arg.Any<object>(),
+                Arg.Any<Exception?>(),
+                Arg.Any<Func<object, Exception?, string>>()))
+            .Do(call => states.AddRange(((IReadOnlyList<KeyValuePair<string, object?>>)call.ArgAt<object>(2))
+                .Select(pair => pair.Value?.ToString() ?? string.Empty)));
+
+        await scope.DisposeAsync();
+
+        states.Should().Contain("acme.plugin");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_facade_whose_async_dispose_throws_before_returning_is_logged_and_the_rest_are_disposed(bool synchronousPath)
+    {
+        var (scope, logger) = LoggedFacadeScope();
+        var broken = AsyncOnlyFacade();
+        ((IAsyncDisposable)broken).DisposeAsync().Returns(_ => throw new InvalidOperationException("boom"));
         var healthy = AsyncOnlyFacade();
         scope.Own(broken);
         scope.Own(healthy);
 
-        var dispose = async () => await scope.DisposeAsync();
+        if (synchronousPath)
+            scope.Dispose();
+        else
+            await scope.DisposeAsync();
 
-        (await dispose.Should().ThrowAsync<AggregateException>()).Which.InnerExceptions.Should().ContainSingle()
-            .Which.Message.Should().Be("boom");
-        await ((IAsyncDisposable)healthy).Received(1).DisposeAsync();
+        ((IAsyncDisposable)healthy).Received(1).DisposeAsync();
+        WarningsLogged(logger, 1, typeof(InvalidOperationException));
+    }
+
+    [Fact]
+    public async Task A_synchronous_only_facade_that_fails_to_dispose_is_logged_on_the_async_path()
+    {
+        var (scope, logger) = LoggedFacadeScope();
+        var broken = Substitute.For<IPluginHostServices, IDisposable>();
+        ((IDisposable)broken).When(d => d.Dispose()).Do(_ => throw new InvalidOperationException("boom"));
+        var healthy = Substitute.For<IPluginHostServices, IDisposable>();
+        scope.Own(broken);
+        scope.Own(healthy);
+
+        await scope.DisposeAsync();
+
+        ((IDisposable)healthy).Received(1).Dispose();
+        WarningsLogged(logger, 1, typeof(InvalidOperationException));
+    }
+
+    [Fact]
+    public async Task A_facade_owned_after_disposal_is_refused()
+    {
+        var scope = NewFacadeScope();
+        await scope.DisposeAsync();
+
+        var own = () => scope.Own(AsyncOnlyFacade());
+
+        own.Should().Throw<ObjectDisposedException>();
     }
 
     [Fact]

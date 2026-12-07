@@ -88,17 +88,14 @@ public sealed class WorkloadSessionResyncRequesterTests
         var instanceId = Guid.NewGuid();
         var heldHere = Guid.NewGuid();
         var heldByPeer = Guid.NewGuid();
-        var offline = Guid.NewGuid();
         db.Workloads().WorkloadInstances.AddRange(
             WorkloadInstance.Create(heldHere, instanceId, "acme/adapter", "a", At),
-            WorkloadInstance.Create(heldByPeer, instanceId, "acme/adapter", "b", At),
-            WorkloadInstance.Create(offline, instanceId, "acme/adapter", "c", At));
+            WorkloadInstance.Create(heldByPeer, instanceId, "acme/adapter", "b", At));
         await db.SaveAllAsync();
 
         var registry = Substitute.For<IWorkloadSessionRegistry>();
         registry.GetLocalityAsync(heldHere, Arg.Any<CancellationToken>()).Returns(new ValueTask<WorkloadSessionLocality>(WorkloadSessionLocality.Local));
         registry.GetLocalityAsync(heldByPeer, Arg.Any<CancellationToken>()).Returns(new ValueTask<WorkloadSessionLocality>(WorkloadSessionLocality.Remote));
-        registry.GetLocalityAsync(offline, Arg.Any<CancellationToken>()).Returns(new ValueTask<WorkloadSessionLocality>(WorkloadSessionLocality.NoSession));
         registry.SendFrameAsync(Arg.Any<Guid>(), Arg.Any<SessionEnvelope>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<bool>(true));
 
@@ -110,7 +107,36 @@ public sealed class WorkloadSessionResyncRequesterTests
         accepted.Should().Be(1);
         await registry.Received(1).SendFrameAsync(heldHere, Arg.Any<SessionEnvelope>(), Arg.Any<CancellationToken>());
         await registry.DidNotReceive().SendFrameAsync(heldByPeer, Arg.Any<SessionEnvelope>(), Arg.Any<CancellationToken>());
-        await registry.DidNotReceive().SendFrameAsync(offline, Arg.Any<SessionEnvelope>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_socket_held_here_after_its_presence_was_evicted_is_asked_to_reconnect()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var instanceId = Guid.NewGuid();
+        var evictedButHeld = Guid.NewGuid();
+        var offline = Guid.NewGuid();
+        db.Workloads().WorkloadInstances.AddRange(
+            WorkloadInstance.Create(evictedButHeld, instanceId, "acme/adapter", "a", At),
+            WorkloadInstance.Create(offline, instanceId, "acme/adapter", "b", At));
+        await db.SaveAllAsync();
+
+        var registry = Substitute.For<IWorkloadSessionRegistry>();
+        registry.GetLocalityAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<WorkloadSessionLocality>(WorkloadSessionLocality.NoSession));
+        registry.SendFrameAsync(evictedButHeld, Arg.Any<SessionEnvelope>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<bool>(true));
+        registry.SendFrameAsync(offline, Arg.Any<SessionEnvelope>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<bool>(false));
+
+        var requester = new WorkloadSessionResyncRequester(
+            WorkloadsTestContext.For(db), registry, NullLogger<WorkloadSessionResyncRequester>.Instance);
+
+        var accepted = await requester.RequestResyncAsync(instanceId, CancellationToken.None);
+
+        accepted.Should().Be(1, "only the socket still held here takes the close; the offline workload has nothing to deliver to");
+        await registry.Received(1).SendFrameAsync(
+            evictedButHeld, Arg.Is<SessionEnvelope>(e => e.Type == SessionFrameType.Close), Arg.Any<CancellationToken>());
     }
 
     [Fact]
