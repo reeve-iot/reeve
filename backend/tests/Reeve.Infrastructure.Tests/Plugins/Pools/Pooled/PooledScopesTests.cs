@@ -30,7 +30,7 @@ public sealed class PooledScopesTests
             PoolProtocolJson.Default.PoolEmpty,
             deadline ?? TimeSpan.FromSeconds(5),
             cancellationToken,
-            work).WaitAsync(HangGuard);
+            work).WaitAsync(HangGuard, cancellationToken);
 
     private static Task<PoolEmpty> ParkAsync(PooledScope scope, string? work = null, CancellationToken cancellationToken = default) =>
         scope.CallAsync(
