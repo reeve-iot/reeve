@@ -10,7 +10,7 @@ namespace Reeve.Application.ReplicaStatus;
 
 public sealed record ReplicaStatusReconcileResult(bool Skipped, int Raised, int Cleared);
 
-public sealed class ReplicaStatusAlertReconciler(
+public sealed partial class ReplicaStatusAlertReconciler(
     IReplicaRosterReader rosterReader,
     IPluginInstanceNames instanceNames,
     IAlertRegistry alerts,
@@ -118,8 +118,12 @@ public sealed class ReplicaStatusAlertReconciler(
     private List<string> SilentReplicas(ReplicaRoster roster)
     {
         var silent = roster.Silent.ToList();
-        if (silent.Count > 0)
-            logger.LogInformation("Replica status reconciliation holds its clears: no report yet from {Replicas}.", string.Join(", ", silent));
+        if (silent.Count > 0 && logger.IsEnabled(LogLevel.Information))
+        {
+            var silentReplicas = string.Join(", ", silent);
+            LogClearsHeld(logger, silentReplicas);
+        }
+
         return silent;
     }
 
@@ -260,4 +264,7 @@ public sealed class ReplicaStatusAlertReconciler(
         .Where(reason => reason.Length > 0)
         .Distinct(StringComparer.Ordinal)
         .DefaultIfEmpty("no reason recorded"));
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Replica status reconciliation holds its clears: no report yet from {Replicas}.")]
+    private static partial void LogClearsHeld(ILogger logger, string replicas);
 }

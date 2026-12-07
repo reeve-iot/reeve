@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Reeve.Api.E2E;
 
-internal sealed class E2EPluginAssetFixtureHandler(ILogger<E2EPluginAssetFixtureHandler> logger) : DelegatingHandler
+internal sealed partial class E2EPluginAssetFixtureHandler(ILogger<E2EPluginAssetFixtureHandler> logger) : DelegatingHandler
 {
     protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
@@ -14,10 +14,7 @@ internal sealed class E2EPluginAssetFixtureHandler(ILogger<E2EPluginAssetFixture
             && request.Method == HttpMethod.Get
             && E2EPluginFixture.AssetUrlPattern.IsMatch(uri.ToString()))
         {
-            logger.LogInformation(
-                "E2E plugin fixture: returning stub binary ({Bytes} bytes) for {Url}",
-                E2EPluginFixture.StubBinary.Length,
-                uri);
+            LogStubBinaryReturned(logger, E2EPluginFixture.StubBinary.Length, uri);
 
             var content = new ByteArrayContent(E2EPluginFixture.StubBinary);
             content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
@@ -32,4 +29,7 @@ internal sealed class E2EPluginAssetFixtureHandler(ILogger<E2EPluginAssetFixture
 
         return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "E2E plugin fixture: returning stub binary ({Bytes} bytes) for {Url}")]
+    private static partial void LogStubBinaryReturned(ILogger logger, int bytes, Uri url);
 }

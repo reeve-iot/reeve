@@ -15,7 +15,7 @@ namespace Reeve.Infrastructure.Authentication;
 
 public sealed class PatAuthenticationOptions : AuthenticationSchemeOptions { }
 
-public sealed class PatAuthenticationHandler(
+public sealed partial class PatAuthenticationHandler(
     IOptionsMonitor<PatAuthenticationOptions> options,
     ILoggerFactory loggerFactory,
     UrlEncoder encoder,
@@ -52,7 +52,7 @@ public sealed class PatAuthenticationHandler(
         {
             if (resolution.TokenId == Guid.Empty)
             {
-                Logger.LogDebug("Refused a bearer value that names no known personal access token ({Reason}).", resolution.Reason);
+                LogUnknownBearerRefused(Logger, resolution.Reason);
             }
             else
             {
@@ -180,4 +180,7 @@ public sealed class PatAuthenticationHandler(
         value = rest.TrimStart().ToString();
         return value.Length > 0;
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Refused a bearer value that names no known personal access token ({Reason}).")]
+    private static partial void LogUnknownBearerRefused(ILogger logger, PatRejectionReason? reason);
 }

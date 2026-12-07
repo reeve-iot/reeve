@@ -86,7 +86,10 @@ public sealed class PoolLogForwarderTests
 
         for (var number = 1; number <= Entries; number++)
         {
-            services.Logger.LogInformation("entry {Number}", number);
+            if (services.Logger.IsEnabled(LogLevel.Information))
+            {
+                services.Logger.LogInformation("entry {Number}", number);
+            }
         }
 
         await hold.Entered.WaitAsync(HangGuard);
@@ -109,7 +112,10 @@ public sealed class PoolLogForwarderTests
 
         for (var number = 1; number <= 5; number++)
         {
-            services.Logger.LogInformation("entry {Number}", number);
+            if (services.Logger.IsEnabled(LogLevel.Information))
+            {
+                services.Logger.LogInformation("entry {Number}", number);
+            }
         }
 
         await hold.Entered.WaitAsync(HangGuard);
@@ -159,7 +165,10 @@ public sealed class PoolLogForwarderTests
         await hold.Entered.WaitAsync(HangGuard);
         for (var number = 0; number < 100; number++)
         {
-            services.Logger.LogInformation(new EventId(number, name), "entry {Number}", number);
+            if (services.Logger.IsEnabled(LogLevel.Information))
+            {
+                services.Logger.LogInformation(new EventId(number, name), "entry {Number}", number);
+            }
         }
 
         hold.Release();

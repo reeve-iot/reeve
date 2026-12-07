@@ -4,7 +4,7 @@ using Reeve.Application.Bootstrap;
 
 namespace Reeve.Application.ReplicaStatus;
 
-public sealed class ReplicaBootStatePruner(
+public sealed partial class ReplicaBootStatePruner(
     IReplicaBootStateStore bootState,
     IReplicaRosterReader rosterReader,
     ISystemClock clock,
@@ -30,7 +30,7 @@ public sealed class ReplicaBootStatePruner(
             }
 
             if (pruned > 0)
-                logger.LogInformation("Removed {Count} boot-state rows of replicas with no sign of life for {Retention}.", pruned, retention);
+                LogRowsPruned(logger, pruned, retention);
             return pruned;
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -39,4 +39,7 @@ public sealed class ReplicaBootStatePruner(
             return 0;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Removed {Count} boot-state rows of replicas with no sign of life for {Retention}.")]
+    private static partial void LogRowsPruned(ILogger logger, int count, TimeSpan retention);
 }

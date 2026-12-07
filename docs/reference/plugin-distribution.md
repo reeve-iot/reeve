@@ -113,7 +113,11 @@ A manifest may carry a base64 Ed25519 `signature`. What it signs depends on what
   `sha256sum` prints (`<hex>  <relative path>`, `/`-separated, each line ending in `\n`), ordered by the path's bytes.
   `reeve-plugin.json` and `.artifact-sha256` at the top are left out, because the host writes them. A build holding
   a symbolic link, or a path with a backslash or a line break, cannot be listed and fails verification.
-  `reeve-plugindev pack` and `tools/sign-plugin.sh <build-directory> <key>` produce it.
+  Debug symbols are not part of a build: the host does not extract a `.pdb` file, so it hashes a layer that carries
+  one without it, and a signature that covers the `.pdb` reads `VerificationFailed`. `reeve-plugindev pack` deletes
+  the `.pdb` files a publish writes before it signs and writes the layer, and `tools/sign-plugin.sh` refuses a build
+  directory that holds one.
+  `reeve-plugindev pack` and `tools/sign-plugin.sh <build-directory> <key>` produce the signature.
 - **A single file** (a WASM module, or a build that is its entry assembly and nothing else, as a GitHub or GitLab
   release is) may instead be signed over the UTF-8 lowercase hex of the file's SHA-256, not over the raw bytes.
 

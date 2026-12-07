@@ -7,7 +7,7 @@ using Reeve.Infrastructure.Automations.Triggers;
 
 namespace Reeve.Infrastructure.BabyMonitor;
 
-public sealed class BabyMonitorEvaluator(IBabyMonitorClock clock, IBabyMonitorProfileSource profiles, IBabyMonitorSessionStore sessions,
+public sealed partial class BabyMonitorEvaluator(IBabyMonitorClock clock, IBabyMonitorProfileSource profiles, IBabyMonitorSessionStore sessions,
     IBabyMonitorStateStore states, IBabyMonitorStream stream, IBabyMonitorMotionReader motion, IBabyMonitorDispatcher dispatcher,
     IOptions<BabyMonitorOptions> options, ILogger<BabyMonitorEvaluator> logger, TimeProvider time, BabyMonitorPictureBoard board)
 {
@@ -150,7 +150,7 @@ public sealed class BabyMonitorEvaluator(IBabyMonitorClock clock, IBabyMonitorPr
             return;
         }
         _lostCommits.Remove(profile.Id);
-        foreach (var reason in healthStep.Raised) logger.LogInformation("Baby monitor camera health {Reason} raised for profile {ProfileId}.", reason, profile.Id);
+        foreach (var reason in healthStep.Raised) LogCameraHealthRaised(logger, reason, profile.Id);
         var outgoing = new List<BabyMonitorOutgoing>();
         foreach (var effect in step.Effects)
         {
@@ -202,4 +202,7 @@ public sealed class BabyMonitorEvaluator(IBabyMonitorClock clock, IBabyMonitorPr
             BabyMonitorRecentEventKinds.SessionStarted, null, null, entry.UserId, null));
         return added.Concat(sessions).Concat(old).OrderByDescending(e => e.At).Take(BabyMonitorStoredState.MaxRecent).ToArray();
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Baby monitor camera health {Reason} raised for profile {ProfileId}.")]
+    private static partial void LogCameraHealthRaised(ILogger logger, string reason, Guid profileId);
 }

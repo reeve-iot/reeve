@@ -14,7 +14,7 @@ using Reeve.PluginAbstractions.Cameras;
 
 namespace Reeve.Api.Workloads;
 
-public static class MatterBridgeMediaEndpoint
+public static partial class MatterBridgeMediaEndpoint
 {
     public const string Route = MatterBridgeWellKnownIds.MediaStreamPath;
 
@@ -118,7 +118,7 @@ public static class MatterBridgeMediaEndpoint
         }
         catch (Exception ex) when (ex is DeviceAccessDeniedException or DeviceNotFoundException)
         {
-            logger.LogDebug(ex, "Matter-bridge media request for device {DeviceId} is no longer permitted.", ticket.DeviceId);
+            LogDeviceNoLongerPermitted(logger, ex, ticket.DeviceId);
             await WriteAsync(context, StatusCodes.Status403Forbidden, "device-not-visible");
             return;
         }
@@ -225,4 +225,7 @@ public static class MatterBridgeMediaEndpoint
     }
 
     internal static Task HandleForTestAsync(HttpContext context) => HandleAsync(context);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Matter-bridge media request for device {DeviceId} is no longer permitted.")]
+    private static partial void LogDeviceNoLongerPermitted(ILogger logger, Exception exception, Guid deviceId);
 }

@@ -21,7 +21,7 @@ public sealed class DeviceOnboardingServiceOptions
     public TimeSpan ProviderCommissionTimeout { get; set; } = TimeSpan.FromMinutes(2);
 }
 
-public sealed class DeviceOnboardingService : IDeviceOnboardingService
+public sealed partial class DeviceOnboardingService : IDeviceOnboardingService
 {
     private readonly IPluginInstanceManager _plugins;
     private readonly IOnboardingSessionStore _store;
@@ -193,9 +193,7 @@ public sealed class DeviceOnboardingService : IDeviceOnboardingService
         }
         catch (Exception ex) when (IsLostTransition(ex))
         {
-            _logger.LogDebug(
-                "Cancel lost the race for session {SessionId} (instance {InstanceId}, kind {Kind}); returning current state.",
-                session.Id, session.PluginInstanceId, session.Kind);
+            LogCancelLostRace(_logger, session.Id, session.PluginInstanceId, session.Kind);
             return CancelOnboardingResult.NotCancellable(await ReloadAsync(session, caller, ct).ConfigureAwait(false));
         }
 
@@ -251,9 +249,7 @@ public sealed class DeviceOnboardingService : IDeviceOnboardingService
             }
             catch (Exception ex) when (IsLostTransition(ex))
             {
-                _logger.LogDebug(
-                    "Concurrent re-attempt lost the reopen race for session {SessionId} (instance {InstanceId}, kind {Kind}); returning current state.",
-                    session.Id, session.PluginInstanceId, session.Kind);
+                LogReattemptLostReopenRace(_logger, session.Id, session.PluginInstanceId, session.Kind);
                 return CompleteOnboardingResult.Ok(await ReloadAsync(session, caller, ct).ConfigureAwait(false));
             }
         }
@@ -318,9 +314,7 @@ public sealed class DeviceOnboardingService : IDeviceOnboardingService
         }
         catch (Exception ex) when (IsLostTransition(ex))
         {
-            _logger.LogDebug(
-                "Concurrent complete lost the commissioning race for session {SessionId} (instance {InstanceId}, kind {Kind}); returning current state.",
-                session.Id, session.PluginInstanceId, session.Kind);
+            LogCompleteLostCommissioningRace(_logger, session.Id, session.PluginInstanceId, session.Kind);
             return CompleteOnboardingResult.Ok(await ReloadAsync(session, caller, ct).ConfigureAwait(false));
         }
 
@@ -436,10 +430,7 @@ public sealed class DeviceOnboardingService : IDeviceOnboardingService
     {
         if (!await _store.FailIfPendingAsync(session.Id, kind, reason, ct).ConfigureAwait(false))
         {
-            _logger.LogDebug(
-                "Concurrent complete moved session {SessionId} (instance {InstanceId}, kind {Kind}) out of pending "
-                + "before this attempt's verdict landed; returning current state instead of failing it.",
-                session.Id, session.PluginInstanceId, session.Kind);
+            LogCompleteMovedSessionOutOfPending(_logger, session.Id, session.PluginInstanceId, session.Kind);
         }
 
         return CompleteOnboardingResult.Ok(await ReloadAsync(session, caller, ct).ConfigureAwait(false));
@@ -534,4 +525,16 @@ public sealed class DeviceOnboardingService : IDeviceOnboardingService
 
         return await task.ConfigureAwait(false);
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Cancel lost the race for session {SessionId} (instance {InstanceId}, kind {Kind}); returning current state.")]
+    private static partial void LogCancelLostRace(ILogger logger, string sessionId, Guid instanceId, string kind);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Concurrent re-attempt lost the reopen race for session {SessionId} (instance {InstanceId}, kind {Kind}); returning current state.")]
+    private static partial void LogReattemptLostReopenRace(ILogger logger, string sessionId, Guid instanceId, string kind);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Concurrent complete lost the commissioning race for session {SessionId} (instance {InstanceId}, kind {Kind}); returning current state.")]
+    private static partial void LogCompleteLostCommissioningRace(ILogger logger, string sessionId, Guid instanceId, string kind);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Concurrent complete moved session {SessionId} (instance {InstanceId}, kind {Kind}) out of pending before this attempt's verdict landed; returning current state instead of failing it.")]
+    private static partial void LogCompleteMovedSessionOutOfPending(ILogger logger, string sessionId, Guid instanceId, string kind);
 }

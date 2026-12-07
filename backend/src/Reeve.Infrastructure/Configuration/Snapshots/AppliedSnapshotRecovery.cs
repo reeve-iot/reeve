@@ -14,7 +14,7 @@ internal interface IAppliedSnapshotRecoveryScope : IAsyncDisposable
     IChangeLog ChangeLog { get; }
 }
 
-internal sealed class AppliedSnapshotRecovery(
+internal sealed partial class AppliedSnapshotRecovery(
     Func<CancellationToken, Task<IAppliedSnapshotRecoveryScope>> open,
     IEnumerable<IAppliedSnapshotLoader> loaders,
     Func<AppliedSnapshotState?> state,
@@ -71,9 +71,12 @@ internal sealed class AppliedSnapshotRecovery(
             if (reloaded.Record is null) continue;
             await new AppliedSnapshotStore(scope.Db, scope.ChangeLog, time).HintAsync(installed.Feature, cancellationToken).ConfigureAwait(false);
             hinted[installed.Feature] = now;
-            logger.LogInformation("The references of the active snapshot of {Feature} resolve again; every replica is asked to install it.", installed.Feature);
+            LogReferencesResolveAgain(logger, installed.Feature);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The references of the active snapshot of {Feature} resolve again; every replica is asked to install it.")]
+    private static partial void LogReferencesResolveAgain(ILogger logger, string feature);
 
     private sealed class ScopedRecovery(AsyncServiceScope scope) : IAppliedSnapshotRecoveryScope
     {

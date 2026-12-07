@@ -5,7 +5,7 @@ using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.BabyMonitor;
 
-public sealed class BabyMonitorSoundIngest(
+public sealed partial class BabyMonitorSoundIngest(
     IBabyMonitorCameraIndex index,
     IBabyMonitorSoundClaim claim,
     IBabyMonitorStream stream,
@@ -22,7 +22,10 @@ public sealed class BabyMonitorSoundIngest(
         var targets = (await index.GetAsync(ct).ConfigureAwait(false)).ProfilesFor(snapshot.LogicalDeviceId, soundClass);
         if (targets.Count == 0 || !await claim.TryClaimAsync(snapshot, ct).ConfigureAwait(false)) return;
 
-        logger.LogDebug("Baby monitor sound detected for {ProfileCount} profile(s).", targets.Count);
+        LogSoundDetected(logger, targets.Count);
         await stream.AppendSoundAsync(targets, snapshot.LogicalDeviceId, soundClass, snapshot.Payload.Confidence, ct).ConfigureAwait(false);
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Baby monitor sound detected for {ProfileCount} profile(s).")]
+    private static partial void LogSoundDetected(ILogger logger, int profileCount);
 }

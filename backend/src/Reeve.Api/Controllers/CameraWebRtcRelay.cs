@@ -14,7 +14,7 @@ internal interface ICameraSignalTransport
     ValueTask<string?> ReceiveAsync(CancellationToken cancellationToken);
 }
 
-internal sealed class CameraWebRtcRelay(
+internal sealed partial class CameraWebRtcRelay(
     ILogger logger, TimeSpan? keepAliveEvery = null, TimeSpan? outcomeGrace = null,
     TimeProvider? timeProvider = null) : ICameraSignalSink
 {
@@ -270,9 +270,12 @@ internal sealed class CameraWebRtcRelay(
         }
         catch (Exception exception)
         {
-            logger.LogDebug(exception, "Camera signalling teardown step {Step} failed.", what);
+            LogTeardownStepFailed(logger, exception, what);
         }
     }
 
     private Task SwallowAsync(Func<ValueTask> step, string what) => SwallowAsync(() => step().AsTask(), what);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Camera signalling teardown step {Step} failed.")]
+    private static partial void LogTeardownStepFailed(ILogger logger, Exception exception, string step);
 }

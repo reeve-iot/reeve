@@ -5,7 +5,7 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Configuration.Snapshots;
 
-internal sealed class AppliedSnapshotPass(
+internal sealed partial class AppliedSnapshotPass(
     IEnumerable<IAppliedSnapshotExecution> executions,
     IReplicaRosterReader rosterReader,
     Func<OwnedContext, AppliedSnapshotTransactionFactory> fence,
@@ -107,7 +107,7 @@ internal sealed class AppliedSnapshotPass(
 
         var activation = await store.ActivateAsync(candidate.Sealed(), begin, view.Token, cancellationToken).ConfigureAwait(false);
         if (activation.Kind != AppliedSnapshotActivationKind.Activated) return;
-        logger.LogInformation("Activated version {Version} of {Feature} (SHA {Sha}).", activation.Version, feature, candidate.Sha);
+        LogVersionActivated(logger, activation.Version, feature, candidate.Sha);
         await RunEffectsAsync(execution, owner, store, begin, activation.Version, cancellationToken).ConfigureAwait(false);
     }
 
@@ -119,7 +119,7 @@ internal sealed class AppliedSnapshotPass(
         if (head is not null && string.Equals(head.PendingSha, sha, StringComparison.Ordinal) && string.Equals(head.PendingCode, code, StringComparison.Ordinal)
             && string.Equals(head.PendingReason, reason, StringComparison.Ordinal))
             return;
-        logger.LogInformation("The declaration {Sha} of {Feature} waits: {Code}.", sha, feature, code);
+        LogDeclarationWaits(logger, sha, feature, code);
     }
 
     private async Task<bool> RunEffectsAsync(
@@ -147,4 +147,10 @@ internal sealed class AppliedSnapshotPass(
         await store.MarkEffectsDoneAsync(execution.Feature, version, begin, cancellationToken).ConfigureAwait(false);
         return true;
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Activated version {Version} of {Feature} (SHA {Sha}).")]
+    private static partial void LogVersionActivated(ILogger logger, int version, string feature, string sha);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The declaration {Sha} of {Feature} waits: {Code}.")]
+    private static partial void LogDeclarationWaits(ILogger logger, string sha, string feature, string code);
 }

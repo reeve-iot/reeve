@@ -17,7 +17,7 @@ using Reeve.Infrastructure.Persistence.SeedData;
 
 namespace Reeve.Infrastructure.Authentication;
 
-public sealed class AuthorizationService(
+public sealed partial class AuthorizationService(
     ReeveDbContext dbContext,
     IFeatureConfig<HomeConfig> homeConfig,
     ISystemClock clock,
@@ -67,18 +67,12 @@ public sealed class AuthorizationService(
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList();
 
-                logger.LogDebug(
-                    "auth.pat.scope_enforced: effective permission set read from PAT principal claims ({Count} permissions) for user {UserId}.",
-                    claimPermissions.Count,
-                    userId);
+                LogPatScopeEnforced(logger, claimPermissions.Count, userId);
 
                 return claimPermissions;
             }
 
-            logger.LogDebug(
-                "auth.pat.cross_user_query: token owned by {PrincipalUserId} asked for the permission set of {UserId}; answered from that user's own roles.",
-                principalUserId,
-                userId);
+            LogPatCrossUserQuery(logger, principalUserId, userId);
         }
 
         var byUser = await LoadRolePermissionCodesByUserAsync([userId], cancellationToken);
@@ -353,17 +347,11 @@ public sealed class AuthorizationService(
             {
                 if (!PatCapabilityCeiling.Allowed.Contains(permissionCode))
                 {
-                    logger.LogInformation(
-                        "auth.pat.ceiling_denied: PAT-authenticated user {UserId} denied permission '{Permission}' — not available to personal access tokens at all. Widening the token scope will not help; this call needs an interactive session.",
-                        userId,
-                        permissionCode);
+                    LogPatCeilingDenied(logger, userId, permissionCode);
                 }
                 else
                 {
-                    logger.LogInformation(
-                        "auth.pat.scope_denied: PAT-authenticated user {UserId} denied permission '{Permission}' due to token scope restriction.",
-                        userId,
-                        permissionCode);
+                    LogPatScopeDenied(logger, userId, permissionCode);
                 }
             }
             else
@@ -470,4 +458,16 @@ public sealed class AuthorizationService(
                 "You cannot manage a user who holds permissions you cannot grant.");
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "auth.pat.ceiling_denied: PAT-authenticated user {UserId} denied permission '{Permission}' — not available to personal access tokens at all. Widening the token scope will not help; this call needs an interactive session.")]
+    private static partial void LogPatCeilingDenied(ILogger logger, Guid userId, string permission);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "auth.pat.scope_denied: PAT-authenticated user {UserId} denied permission '{Permission}' due to token scope restriction.")]
+    private static partial void LogPatScopeDenied(ILogger logger, Guid userId, string permission);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "auth.pat.scope_enforced: effective permission set read from PAT principal claims ({Count} permissions) for user {UserId}.")]
+    private static partial void LogPatScopeEnforced(ILogger logger, int count, Guid userId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "auth.pat.cross_user_query: token owned by {PrincipalUserId} asked for the permission set of {UserId}; answered from that user's own roles.")]
+    private static partial void LogPatCrossUserQuery(ILogger logger, Guid principalUserId, Guid userId);
 }

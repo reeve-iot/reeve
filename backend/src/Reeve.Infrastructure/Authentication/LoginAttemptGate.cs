@@ -6,7 +6,7 @@ using Reeve.Infrastructure.RateLimiting;
 
 namespace Reeve.Infrastructure.Authentication;
 
-public sealed class LoginAttemptGate(
+public sealed partial class LoginAttemptGate(
     IRateLimitStorage storage,
     IOptions<RateLimitingStorageOptions> storageOptions,
     IOptions<LoginLockoutOptions> lockoutOptions,
@@ -25,9 +25,7 @@ public sealed class LoginAttemptGate(
         var attempt = await AcquireAsync(Policy, address, cancellationToken);
         if (attempt.Blocked && attempt.FirstRefusal)
         {
-            logger.LogInformation(
-                "Password sign-ins from {ClientAddress} are blocked for {RetryAfter} after {MaxAttempts} failed attempts.",
-                address, attempt.RetryAfter, options.MaxAttempts);
+            LogPasswordSignInBlocked(logger, address, attempt.RetryAfter, options.MaxAttempts);
         }
 
         return attempt;
@@ -38,9 +36,7 @@ public sealed class LoginAttemptGate(
         var attempt = await AcquireAsync(TotpPolicy, userId.ToString("N"), cancellationToken);
         if (attempt.Blocked && attempt.FirstRefusal)
         {
-            logger.LogInformation(
-                "Authenticator-code sign-in for user {UserId} is blocked for {RetryAfter} after {MaxAttempts} wrong codes.",
-                userId, attempt.RetryAfter, options.MaxAttempts);
+            LogCodeSignInBlocked(logger, userId, attempt.RetryAfter, options.MaxAttempts);
         }
 
         return attempt;
@@ -62,6 +58,12 @@ public sealed class LoginAttemptGate(
             ? new LoginAttempt(subject, key, false, TimeSpan.Zero)
             : new LoginAttempt(subject, null, true, result.RetryAfter) { FirstRefusal = result.Count == options.MaxAttempts + 1L };
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Password sign-ins from {ClientAddress} are blocked for {RetryAfter} after {MaxAttempts} failed attempts.")]
+    private static partial void LogPasswordSignInBlocked(ILogger logger, string clientAddress, TimeSpan retryAfter, int maxAttempts);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Authenticator-code sign-in for user {UserId} is blocked for {RetryAfter} after {MaxAttempts} wrong codes.")]
+    private static partial void LogCodeSignInBlocked(ILogger logger, Guid userId, TimeSpan retryAfter, int maxAttempts);
 }
 
 public sealed record LoginAttempt(string Subject, string? CounterKey, bool Blocked, TimeSpan RetryAfter)

@@ -13,7 +13,7 @@ namespace Reeve.Infrastructure.BabyMonitor;
 
 public interface IBabyMonitorPictureProbe { Task<BabyMonitorVerdict?> ProbeAsync(BabyMonitorCameraRoute route, bool withinWarmup, CancellationToken ct); }
 
-public sealed class BabyMonitorPictureProbe(IServiceScopeFactory scopes, IPluginInstanceManager plugins, ISafeModeState safeMode,
+public sealed partial class BabyMonitorPictureProbe(IServiceScopeFactory scopes, IPluginInstanceManager plugins, ISafeModeState safeMode,
     IOptions<CameraMediaOptions> media, IOptions<CameraMediaPlaneOptions> plane, TimeProvider time, ILogger<BabyMonitorPictureProbe> logger) : IBabyMonitorPictureProbe
 {
     private static readonly TimeSpan StepBudget = TimeSpan.FromSeconds(5);
@@ -51,14 +51,14 @@ public sealed class BabyMonitorPictureProbe(IServiceScopeFactory scopes, IPlugin
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
-            logger.LogDebug(ex, "Picture probe could not resolve the media origin of {SourceId}.", route.ExternalId);
+            LogOriginNotResolved(logger, ex, route.ExternalId);
             return BabyMonitorVerdict.Failing;
         }
         Uri? snapshot = null;
         try { if (origin is { SupportsSnapshot: true }) snapshot = origin.ResolveSnapshotUri(); }
         catch (Exception ex)
         {
-            logger.LogDebug(ex, "Picture probe could not build the snapshot address of {SourceId}.", route.ExternalId);
+            LogSnapshotAddressNotBuilt(logger, ex, route.ExternalId);
             return BabyMonitorVerdict.Failing;
         }
         if (origin is not null && snapshot is not null) return await SnapshotAsync(services.GetRequiredService<CameraProxyClient>(), route, origin, snapshot, abandoned, ct);
@@ -71,7 +71,7 @@ public sealed class BabyMonitorPictureProbe(IServiceScopeFactory scopes, IPlugin
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
-            logger.LogDebug(ex, "Picture probe could not tell whether {SourceId} negotiates.", route.ExternalId);
+            LogNegotiationUnknown(logger, ex, route.ExternalId);
             return null;
         }
     }
@@ -108,7 +108,11 @@ public sealed class BabyMonitorPictureProbe(IServiceScopeFactory scopes, IPlugin
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
-            logger.LogDebug(ex, "Picture probe snapshot of {Authority} failed.", uri.GetLeftPart(UriPartial.Authority));
+            if (logger.IsEnabled(LogLevel.Debug))
+            {
+                var authority = uri.GetLeftPart(UriPartial.Authority);
+                LogPictureSnapshotFailed(logger, ex, authority);
+            }
             return BabyMonitorVerdict.Failing;
         }
     }
@@ -143,4 +147,16 @@ public sealed class BabyMonitorPictureProbe(IServiceScopeFactory scopes, IPlugin
     }
 
     private void Release(Slot slot) { lock (gate) outstanding.Remove(slot); }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Picture probe snapshot of {Authority} failed.")]
+    private static partial void LogPictureSnapshotFailed(ILogger logger, Exception exception, string authority);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Picture probe could not resolve the media origin of {SourceId}.")]
+    private static partial void LogOriginNotResolved(ILogger logger, Exception exception, string sourceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Picture probe could not build the snapshot address of {SourceId}.")]
+    private static partial void LogSnapshotAddressNotBuilt(ILogger logger, Exception exception, string sourceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Picture probe could not tell whether {SourceId} negotiates.")]
+    private static partial void LogNegotiationUnknown(ILogger logger, Exception exception, string sourceId);
 }
