@@ -116,7 +116,7 @@ public sealed class BlueprintSyncRejectionAuditTests
         var service = BuildService(db, auditDb, ProviderOver(storageDb), handler, new BlueprintsOptions());
 
         var sync = await Record.ExceptionAsync(
-            () => service.SyncRepositoryAsync(OwnerUserId, repo.Id, CancellationToken.None));
+            () => service.SyncRepositoryAsync(OwnerUserId, repo.Id, cancellationToken: CancellationToken.None));
         sync.Should().BeOfType<InvalidBlueprintManifestException>(
             "the manual sync surfaces the rejection to the caller rather than swallowing it");
 

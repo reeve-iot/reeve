@@ -89,4 +89,27 @@ public sealed class ManagedIndexIdentityTests
 
         ManagedIndexIdentity.NameBased(namespaceId, "zażółć").Should().Be(Guid.Parse("cc2ba7e9-8a4f-5e28-a1e6-5bdbf89dcc60"));
     }
+
+    [Fact]
+    public void A_name_based_v8_id_is_stable_for_a_namespace_and_name_and_carries_version_8_and_the_rfc_variant()
+    {
+        var namespaceId = Guid.Parse("6f1d3c52-9a47-4e0b-8c61-5b2e7d94a1c3");
+
+        var id = ManagedIndexIdentity.NameBasedV8(namespaceId, "example");
+
+        id.Should().Be(ManagedIndexIdentity.NameBasedV8(namespaceId, "example"));
+        var text = id.ToString("D");
+        text[14].Should().Be('8');
+        "89ab".Should().Contain(text[19].ToString());
+    }
+
+    [Fact]
+    public void A_name_based_v8_id_differs_by_namespace_and_by_name()
+    {
+        var first = Guid.Parse("6f1d3c52-9a47-4e0b-8c61-5b2e7d94a1c3");
+        var second = Guid.Parse("3b7e5a14-62c9-4d08-9f3a-8e1d0c4b7a26");
+
+        ManagedIndexIdentity.NameBasedV8(first, "a").Should().NotBe(ManagedIndexIdentity.NameBasedV8(second, "a"));
+        ManagedIndexIdentity.NameBasedV8(first, "a").Should().NotBe(ManagedIndexIdentity.NameBasedV8(first, "b"));
+    }
 }

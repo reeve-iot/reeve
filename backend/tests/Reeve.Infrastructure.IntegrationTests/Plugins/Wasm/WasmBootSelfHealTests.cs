@@ -35,7 +35,7 @@ public sealed class WasmBootSelfHealTests
             harness.AdminUserId, repoId,
             new InstallPluginFromRepositoryRequest(version, "Hello Block", IsEnabled: true,
                 AcknowledgedAnomalies: new[] { "unsigned_install" }),
-            CancellationToken.None);
+            cancellationToken: CancellationToken.None);
 
         var grant = await harness.Db.PluginGrants.AsNoTracking()
             .SingleAsync(g => g.RepositoryId == repoId && g.PluginTypeId == PluginTypeId);

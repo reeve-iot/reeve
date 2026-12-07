@@ -396,7 +396,7 @@ public sealed partial class PluginInstanceManager
         }
         finally
         {
-            stopping.Dispose();
+            await stopping.DisposeAsync().ConfigureAwait(false);
             operation.DisposeCallerRegistration();
             var stoppingNow = IsStopping;
             var outcome = new LaneOutcome(operation.Kind,

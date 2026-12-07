@@ -10,6 +10,6 @@ public interface IPluginPermissionsService
 
     Task<PluginPermissionsResponse> UpdatePermissionsAsync(
         Guid actorUserId, string pluginTypeId,
-        UpdatePluginPermissionsRequest request, CancellationToken cancellationToken = default,
-        CapabilityCaller caller = CapabilityCaller.Actor);
+        UpdatePluginPermissionsRequest request, CapabilityCaller caller = CapabilityCaller.Actor,
+        CancellationToken cancellationToken = default);
 }

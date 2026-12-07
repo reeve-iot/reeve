@@ -29,7 +29,7 @@ const LOWERCASE_IDENTIFIER = /^[a-z0-9]+(?:[_/][a-z0-9]+)*$/
 function splitWords(value: string): string[] {
   return value
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .replace(/([A-Z])(?=[A-Z][a-z])/g, '$1 ')
     .split(/[\s_]+/)
     .filter((word) => word.length > 0)
 }

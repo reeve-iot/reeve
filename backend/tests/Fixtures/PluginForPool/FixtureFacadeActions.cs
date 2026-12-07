@@ -23,7 +23,7 @@ public sealed class FixtureBackground
     public void Start(Func<CancellationToken, Task> work)
     {
         var token = _cancellation.Token;
-        var task = Task.Run(() => work(token));
+        var task = Task.Run(() => work(token), CancellationToken.None);
         lock (_lock)
         {
             _tasks.Add(task);
@@ -110,7 +110,7 @@ public static class FixtureFacadeActions
                 catch (OperationCanceledException)
                 {
                 }
-            });
+            }, CancellationToken.None);
         }
 
         try

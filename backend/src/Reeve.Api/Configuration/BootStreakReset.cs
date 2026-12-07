@@ -28,7 +28,7 @@ internal sealed class BootStreakReset(
                     "ApplicationStarted reached, but the database did not take the boot-state reset; this replica's stored streak still stands.");
             }
 
-            _ = AdminRealtime.NotifyRecoveryStatusChangedAsync(recoveryHub).ContinueWith(
+            _ = AdminRealtime.NotifyRecoveryStatusChangedAsync(recoveryHub, CancellationToken.None).ContinueWith(
                 notify => logger.LogWarning(notify.Exception, "Could not announce the recovery status after start-up."),
                 CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
         }

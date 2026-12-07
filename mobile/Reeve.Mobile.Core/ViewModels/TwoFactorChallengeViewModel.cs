@@ -89,7 +89,7 @@ public partial class TwoFactorChallengeViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ShowsBackupCodeEntry))]
     [NotifyPropertyChangedFor(nameof(ShowsMethodSwitch))]
     [NotifyPropertyChangedFor(nameof(Prompt))]
-    private bool showsMethodChooser;
+    public partial bool ShowsMethodChooser { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowsCodeEntry))]
@@ -98,7 +98,7 @@ public partial class TwoFactorChallengeViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ShowsMethodSwitch))]
     [NotifyPropertyChangedFor(nameof(CanUsePasskey))]
     [NotifyPropertyChangedFor(nameof(Prompt))]
-    private bool isSpent;
+    public partial bool IsSpent { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowsTotpEntry))]
@@ -106,37 +106,37 @@ public partial class TwoFactorChallengeViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ShowsMethodSwitch))]
     [NotifyPropertyChangedFor(nameof(MethodSwitchLabel))]
     [NotifyPropertyChangedFor(nameof(Prompt))]
-    private bool isBackupCodeMode;
+    public partial bool IsBackupCodeMode { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowsMethodSwitch))]
     [NotifyPropertyChangedFor(nameof(ShowsCodeEntry))]
     [NotifyPropertyChangedFor(nameof(ShowsTotpEntry))]
     [NotifyPropertyChangedFor(nameof(ShowsBackupCodeEntry))]
-    private bool offersTotp;
+    public partial bool OffersTotp { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowsMethodSwitch))]
     [NotifyPropertyChangedFor(nameof(ShowsCodeEntry))]
     [NotifyPropertyChangedFor(nameof(ShowsTotpEntry))]
     [NotifyPropertyChangedFor(nameof(ShowsBackupCodeEntry))]
-    private bool offersBackupCode;
+    public partial bool OffersBackupCode { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanUsePasskey))]
-    private bool offersPasskey;
+    public partial bool OffersPasskey { get; set; }
 
     [ObservableProperty]
-    private string totpCode = string.Empty;
+    public partial string TotpCode { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string backupCode = string.Empty;
+    public partial string BackupCode { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string errorMessage = string.Empty;
+    public partial string ErrorMessage { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private bool isBusy;
+    public partial bool IsBusy { get; set; }
 
     public bool ShowsCodeEntry => !ShowsMethodChooser && !IsSpent && (OffersTotp || OffersBackupCode);
 

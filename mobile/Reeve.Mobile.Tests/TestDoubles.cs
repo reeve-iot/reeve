@@ -927,7 +927,7 @@ internal sealed class FakeReeveApiClient : IReeveApiClient
     public Task<IReadOnlyCollection<TypedDeviceSummaryResponse>> GetDevicesAsync(CancellationToken cancellationToken = default) => DevicesHandler(cancellationToken);
     public Task<TypedDeviceDetailResponse> GetDeviceAsync(Guid deviceId, CancellationToken cancellationToken = default) => DeviceHandler(deviceId, cancellationToken);
     public Task<DeviceAreaLabelsResponse> GetDeviceAreaLabelsAsync(Guid deviceId, CancellationToken cancellationToken = default) => AreaLabelsHandler(deviceId, cancellationToken);
-    public Task<DeviceHistoryResponse> GetDeviceHistoryAsync(Guid deviceId, string? metricName = null, CancellationToken cancellationToken = default, DateTimeOffset? fromUtc = null, DateTimeOffset? toUtc = null, int? limit = null) => HistoryHandler(deviceId, metricName, cancellationToken);
+    public Task<DeviceHistoryResponse> GetDeviceHistoryAsync(Guid deviceId, string? metricName = null, DateTimeOffset? fromUtc = null, DateTimeOffset? toUtc = null, int? limit = null, CancellationToken cancellationToken = default) => HistoryHandler(deviceId, metricName, cancellationToken);
     public Task<IReadOnlyCollection<SceneSummaryResponse>> GetScenesAsync(CancellationToken cancellationToken = default) => ScenesHandler(cancellationToken);
     public Task<MainMeterDevicesResponse> GetMainMeterDevicesAsync(CancellationToken cancellationToken = default) => MainMeterDevicesHandler(cancellationToken);
     public Task<SceneActivationResult> ActivateSceneAsync(Guid sceneId, CancellationToken cancellationToken = default) => ActivateSceneHandler(sceneId, cancellationToken);

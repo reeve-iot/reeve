@@ -40,7 +40,7 @@ public sealed class WasmHotInstallTriggerTests
             harness.AdminUserId, repoId,
             new InstallPluginFromRepositoryRequest(v1, "Trig", IsEnabled: true,
                 AcknowledgedAnomalies: new[] { "unsigned_install" }),
-            CancellationToken.None);
+            cancellationToken: CancellationToken.None);
 
         install.RequiresRestart.Should().BeFalse();
         harness.TriggerRegistry.Find(PluginTypeId)
@@ -54,7 +54,7 @@ public sealed class WasmHotInstallTriggerTests
             harness.AdminUserId, repoId,
             new InstallPluginFromRepositoryRequest(v2, "Trig", IsEnabled: true,
                 AcknowledgedAnomalies: new[] { "unsigned_install" }),
-            CancellationToken.None);
+            cancellationToken: CancellationToken.None);
 
         update.RequiresRestart.Should().BeFalse();
         harness.Reloader.DrainTypeRestarts().Should().Contain(PluginTypeId,

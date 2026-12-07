@@ -207,7 +207,7 @@ public sealed class PluginInstallSizeGateTests : IDisposable
         SeedRunningInstanceAwaitingUpdate();
 
         await CreateService(new TestPluginArtifactStore(StoreCapBytes))
-            .InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);
+            .InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
         await ociClient.Received(1).PullBlobAsync(
             Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), StoreCapBytes, Arg.Any<CancellationToken>());
@@ -227,7 +227,7 @@ public sealed class PluginInstallSizeGateTests : IDisposable
             .Returns<byte[]>(_ => throw new OciBlobTooLargeException(declaredBytes, StoreCapBytes));
 
         var act = async () => await CreateService(new TestPluginArtifactStore(StoreCapBytes))
-            .InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);
+            .InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
         var failure = (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which;
         failure.Reason.Should().Be(PluginArtifactTooLargeException.ArtifactTooLargeReason);
@@ -279,7 +279,7 @@ public sealed class PluginInstallSizeGateTests : IDisposable
             .Returns<byte[]>(_ => throw new OciPullException("Failed to fetch OCI blob (503)."));
 
         var act = async () => await CreateService(new TestPluginArtifactStore(StoreCapBytes))
-            .InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);
+            .InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
         var failure = (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which;
         failure.Reason.Should().Be("oci_pull_failed");

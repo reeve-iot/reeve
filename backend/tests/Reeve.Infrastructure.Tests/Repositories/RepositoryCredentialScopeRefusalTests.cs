@@ -104,7 +104,7 @@ public sealed class RepositoryCredentialScopeRefusalTests
         var act = () => Blueprints().AddRepositoryAsync(
             Guid.NewGuid(),
             new AddBlueprintRepositoryRequest("bp", url, "main", "Community", CredentialId: withCredential ? Guid.NewGuid() : null),
-            CancellationToken.None);
+            cancellationToken: CancellationToken.None);
 
         var thrown = await act.Should().ThrowAsync<InvalidBlueprintRepositoryUrlException>();
         (thrown.Which.Reason == RepositoryAuthorization.UnscopedCredentialReason).Should().Be(refused,
@@ -121,7 +121,7 @@ public sealed class RepositoryCredentialScopeRefusalTests
         var act = () => Widgets().AddRepositoryAsync(
             Guid.NewGuid(),
             new AddWidgetRepositoryRequest("w", url, "main", "Community", withCredential ? Guid.NewGuid() : null, Provider: "Release"),
-            CancellationToken.None);
+            cancellationToken: CancellationToken.None);
 
         var thrown = await act.Should().ThrowAsync<InvalidWidgetRepositoryUrlException>();
         (thrown.Which.Reason == RepositoryAuthorization.UnscopedCredentialReason).Should().Be(refused,

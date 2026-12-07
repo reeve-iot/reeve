@@ -24,7 +24,7 @@ and a length of at least 32 characters, and the initial password for presence on
 
 | Must be set | Why |
 |---|---|
-| `Authentication:Jwt:SigningKey` | Signs the internal access-token envelope. At least 32 characters; `openssl rand -base64 64` gives a good one. Identical on every replica |
+| `Authentication:Jwt:SigningKey` | Signs the internal access-token envelope with HMAC-SHA256. At least 32 characters; `openssl rand -base64 64` gives a good one. Identical on every replica |
 | `BootstrapAdmin:InitialPassword` | The first administrator. Flagged must-change, so the first sign-in issues a password-change token rather than a session |
 | The database connection and its password | The only persistent store. PostgreSQL 18 or newer with TimescaleDB, with `transaction_timeout` and `statement_timeout` at 0 for the role, the database and the session (see below) |
 | `REPLICA_ID` (or `Workflow:Engine:ReplicaId`) | Names this process in the cluster library's membership, recovery and the workflow store. Required on every start, a single replica and `--migrate-only` included; a host without one exits before it is built. The chart sets it from the pod name and the migration Job uses `reeve-migrate`; Compose sets it already |

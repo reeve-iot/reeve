@@ -596,6 +596,7 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
         await StopReconcileLoopAsync().ConfigureAwait(false);
 
         await ExitLinkAsync(CancellationToken.None).ConfigureAwait(false);
+        reconcileStop.Dispose();
     }
 
     private async Task StopReconcileLoopAsync()
@@ -1004,7 +1005,7 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
 
         internal async Task WaitForHealIdleForTestAsync()
         {
-            await healGate.WaitAsync().ConfigureAwait(false);
+            await healGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
             healGate.Release();
         }
 
@@ -1337,7 +1338,7 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
         }
 
         internal ValueTask IngestDataForTestAsync<T>(string dataKind, T record) =>
-            IngestDataAsync(SessionProtocol.CreateData(record, dataKind));
+            IngestDataAsync(SessionProtocol.CreateData(record, dataKind), CancellationToken.None);
 
         internal void SetPublishObserverForTest(Action<string, object?> observer) => publishObserverForTest = observer;
 
@@ -1774,7 +1775,7 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
                     MatterBridgeSessionFrames.CreateCommissioningRequestCommand(request),
                     request, ct).ConfigureAwait(false);
 
-                await AwaitConfirmationAsync(completion, ct, "remove-fabric").ConfigureAwait(false);
+                await AwaitConfirmationAsync(completion, "remove-fabric", ct).ConfigureAwait(false);
             }
             finally
             {
@@ -1829,7 +1830,7 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
                     MatterBridgeSessionFrames.CreateCommissioningRequestCommand(request),
                     request, ct).ConfigureAwait(false);
 
-                return await AwaitConfirmationAsync(completion, ct, actionName).ConfigureAwait(false);
+                return await AwaitConfirmationAsync(completion, actionName, ct).ConfigureAwait(false);
             }
             finally
             {
@@ -1842,8 +1843,8 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
 
         private async Task<T> AwaitConfirmationAsync<T>(
             TaskCompletionSource<T> completion,
-            CancellationToken ct,
-            string actionName)
+            string actionName,
+            CancellationToken ct)
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(commissioningReplyTimeoutMs), TimeProvider);
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
@@ -1966,7 +1967,7 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
             await cts.CancelAsync().ConfigureAwait(false);
             if (rebuildLoop is not null)
             {
-                try { await rebuildLoop.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); }
+                try { await rebuildLoop.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None).ConfigureAwait(false); }
                 catch (TimeoutException) { }
                 catch (OperationCanceledException) { }
             }

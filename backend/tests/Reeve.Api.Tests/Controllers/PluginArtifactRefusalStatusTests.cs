@@ -59,7 +59,7 @@ public sealed class PluginArtifactRefusalStatusTests
         foreach (var refusal in Refusals())
         {
             var service = Substitute.For<IPluginRepositoryService>();
-            service.InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), Arg.Any<CancellationToken>())
+            service.InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), cancellationToken: Arg.Any<CancellationToken>())
                 .ThrowsAsyncForAnyArgs(refusal);
 
             var result = await CreateRepositoriesController(service)
@@ -84,13 +84,13 @@ public sealed class PluginArtifactRefusalStatusTests
             refusal.Reason);
 
         var repositoryService = Substitute.For<IPluginRepositoryService>();
-        repositoryService.InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), Arg.Any<CancellationToken>())
+        repositoryService.InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), cancellationToken: Arg.Any<CancellationToken>())
             .ThrowsAsyncForAnyArgs(refusal);
         var repositoryResult = await CreateRepositoriesController(repositoryService)
             .Install(RepoId, new InstallPluginFromRepositoryRequest("1.0.0", "Matter"), CancellationToken.None);
 
         var marketplaceService = Substitute.For<IPluginMarketplaceService>();
-        marketplaceService.ApproveAutoUpdateAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        marketplaceService.ApproveAutoUpdateAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), cancellationToken: Arg.Any<CancellationToken>())
             .ThrowsAsyncForAnyArgs(refusal);
         var marketplaceResult = await CreateAutoUpdateController(marketplaceService)
             .Approve(PluginTypeId, new ResolveParkedAutoUpdateRequest("2.0.0"), CancellationToken.None);
@@ -106,7 +106,7 @@ public sealed class PluginArtifactRefusalStatusTests
         foreach (var refusal in Refusals())
         {
             var service = Substitute.For<IPluginMarketplaceService>();
-            service.ApproveAutoUpdateAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            service.ApproveAutoUpdateAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), cancellationToken: Arg.Any<CancellationToken>())
                 .ThrowsAsyncForAnyArgs(refusal);
 
             var result = await CreateAutoUpdateController(service).Approve(PluginTypeId, new ResolveParkedAutoUpdateRequest("2.0.0"), CancellationToken.None);
@@ -124,7 +124,7 @@ public sealed class PluginArtifactRefusalStatusTests
         foreach (var refusal in Refusals())
         {
             var service = Substitute.For<IPluginMarketplaceService>();
-            service.RejectAutoUpdateAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            service.RejectAutoUpdateAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), cancellationToken: Arg.Any<CancellationToken>())
                 .ThrowsAsyncForAnyArgs(refusal);
 
             var result = await CreateAutoUpdateController(service).Reject(PluginTypeId, new ResolveParkedAutoUpdateRequest("2.0.0"), CancellationToken.None);

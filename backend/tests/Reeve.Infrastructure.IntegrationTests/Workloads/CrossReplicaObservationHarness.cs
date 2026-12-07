@@ -574,7 +574,7 @@ internal sealed class CrossReplicaObservationHarness(RedisContainerFixture redis
 
                 if (taken is not null)
                 {
-                    if (taken.MessageId == Volatile.Read(ref _closeOnTaking)) await session.CloseAsync("closed after the ack");
+                    if (taken.MessageId == Volatile.Read(ref _closeOnTaking)) await session.CloseAsync("closed after the ack", ct);
                     return taken;
                 }
 

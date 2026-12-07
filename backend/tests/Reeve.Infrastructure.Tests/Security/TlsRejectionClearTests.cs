@@ -76,7 +76,7 @@ public sealed class TlsRejectionClearTests
 
         (await DrainClearsAsync()).Should().Be(1);
         await _alerts.Received(1).ClearAsync(FingerprintOf("secret-provider:home-bao", "bao.example", "CN=ExampleCA Intermediate CA"),
-            Now, Arg.Any<CancellationToken>(), Now);
+            Now, Now, Arg.Any<CancellationToken>());
         _sink.HasOpenRejections.Should().BeFalse("nothing is open any more, so the next handshake does no work");
     }
 

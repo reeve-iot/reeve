@@ -176,7 +176,7 @@ public sealed class PluginRepositoryServiceInstallConsentGateTests : IDisposable
     {
         SeedPrivilegedRelease();
 
-        var act = () => CreateService().InstallAsync(actorId, repoId, Request(ack: false), CancellationToken.None);
+        var act = () => CreateService().InstallAsync(actorId, repoId, Request(ack: false), cancellationToken: CancellationToken.None);
 
         var ex = await act.Should().ThrowAsync<PluginInstallFailedException>(
             "the install gate must REFUSE a privileged deployment install with no consent acknowledgement");
@@ -192,7 +192,7 @@ public sealed class PluginRepositoryServiceInstallConsentGateTests : IDisposable
     {
         SeedPrivilegedRelease();
 
-        var act = () => CreateService(InstallSwitchedOff).InstallAsync(actorId, repoId, Request(ack: true), CancellationToken.None);
+        var act = () => CreateService(InstallSwitchedOff).InstallAsync(actorId, repoId, Request(ack: true), cancellationToken: CancellationToken.None);
 
         var thrown = await act.Should().ThrowAsync<Reeve.Application.Configuration.CapabilitySwitchedOffException>();
         thrown.Which.Capability.Should().Be("plugin-install");
@@ -204,7 +204,7 @@ public sealed class PluginRepositoryServiceInstallConsentGateTests : IDisposable
         SeedPrivilegedRelease();
 
         var act = () => CreateService(InstallSwitchedOff).InstallAsync(
-            actorId, repoId, Request(ack: false), CancellationToken.None, Reeve.Application.Configuration.CapabilityCaller.System);
+            actorId, repoId, Request(ack: false), Reeve.Application.Configuration.CapabilityCaller.System, CancellationToken.None);
 
         var ex = await act.Should().ThrowAsync<PluginInstallFailedException>(
             "the install ran on as far as the consent gate, which is past the capability gate");
@@ -216,7 +216,7 @@ public sealed class PluginRepositoryServiceInstallConsentGateTests : IDisposable
     {
         SeedPrivilegedRelease();
 
-        var act = () => CreateService().InstallAsync(actorId, repoId, Request(ack: false), CancellationToken.None);
+        var act = () => CreateService().InstallAsync(actorId, repoId, Request(ack: false), cancellationToken: CancellationToken.None);
 
         var ex = await act.Should().ThrowAsync<PluginInstallFailedException>();
         ex.Which.Reason.Should().Be("workload_consent_required");
@@ -252,7 +252,7 @@ public sealed class PluginRepositoryServiceInstallConsentGateTests : IDisposable
         SeedPrivilegedRelease();
         SeedConsentedGrant(PrivilegedManifestJson);
 
-        var act = () => CreateService().InstallAsync(actorId, repoId, Request(ack: false), CancellationToken.None);
+        var act = () => CreateService().InstallAsync(actorId, repoId, Request(ack: false), cancellationToken: CancellationToken.None);
 
         var thrown = await Record.ExceptionAsync(act);
         if (thrown is PluginInstallFailedException installFailure)
@@ -268,7 +268,7 @@ public sealed class PluginRepositoryServiceInstallConsentGateTests : IDisposable
         SeedPrivilegedRelease();
         SeedConsentedGrant(PrivilegedManifestJson, permitsDeployment: false);
 
-        var act = () => CreateService().InstallAsync(actorId, repoId, Request(ack: false), CancellationToken.None);
+        var act = () => CreateService().InstallAsync(actorId, repoId, Request(ack: false), cancellationToken: CancellationToken.None);
 
         var ex = await act.Should().ThrowAsync<PluginInstallFailedException>(
             "a grant that no longer permits deployment does not speak for the module, whatever profile it carries");
@@ -289,7 +289,7 @@ public sealed class PluginRepositoryServiceInstallConsentGateTests : IDisposable
         db.PluginGrants.Should().ContainSingle(
             "the row is still here, so a re-prompt that needed it gone would be measuring the wrong thing");
 
-        var act = () => CreateService().InstallAsync(actorId, repoId, Request(ack: false), CancellationToken.None);
+        var act = () => CreateService().InstallAsync(actorId, repoId, Request(ack: false), cancellationToken: CancellationToken.None);
 
         var ex = await act.Should().ThrowAsync<PluginInstallFailedException>(
             "a reinstall is a fresh approval: the consent the previous install was given went with it");
@@ -303,7 +303,7 @@ public sealed class PluginRepositoryServiceInstallConsentGateTests : IDisposable
         SeedPrivilegedRelease();
         SeedConsentedGrant(NarrowerConsentedManifestJson);
 
-        var act = () => CreateService().InstallAsync(actorId, repoId, Request(ack: false), CancellationToken.None);
+        var act = () => CreateService().InstallAsync(actorId, repoId, Request(ack: false), cancellationToken: CancellationToken.None);
 
         var ex = await act.Should().ThrowAsync<PluginInstallFailedException>(
             "a capability beyond the recorded consent is exactly what the acknowledgement exists to catch");
@@ -315,7 +315,7 @@ public sealed class PluginRepositoryServiceInstallConsentGateTests : IDisposable
     {
         SeedPrivilegedRelease();
 
-        var act = () => CreateService().InstallAsync(actorId, repoId, Request(ack: true), CancellationToken.None);
+        var act = () => CreateService().InstallAsync(actorId, repoId, Request(ack: true), cancellationToken: CancellationToken.None);
 
         var thrown = await Record.ExceptionAsync(act);
         thrown.Should().NotBeNull("the un-stubbed download seam fails — but that proves execution PASSED the gate");
@@ -340,7 +340,7 @@ public sealed class PluginRepositoryServiceInstallConsentGateTests : IDisposable
     {
         SeedPrivilegedRelease();
 
-        var act = () => CreateService(PrivilegedInstallSwitchedOff).InstallAsync(actorId, repoId, Request(ack: true), CancellationToken.None);
+        var act = () => CreateService(PrivilegedInstallSwitchedOff).InstallAsync(actorId, repoId, Request(ack: true), cancellationToken: CancellationToken.None);
 
         var thrown = await act.Should().ThrowAsync<Reeve.Application.Configuration.CapabilitySwitchedOffException>();
         thrown.Which.Capability.Should().Be("privileged-install");
@@ -352,7 +352,7 @@ public sealed class PluginRepositoryServiceInstallConsentGateTests : IDisposable
         SeedPrivilegedRelease();
 
         await AssertPassedTheCapabilityGate(
-            () => CreateService().InstallAsync(actorId, repoId, Request(ack: true), CancellationToken.None));
+            () => CreateService().InstallAsync(actorId, repoId, Request(ack: true), cancellationToken: CancellationToken.None));
     }
 
     [Fact]
@@ -361,7 +361,7 @@ public sealed class PluginRepositoryServiceInstallConsentGateTests : IDisposable
         SeedPrivilegedRelease();
 
         await AssertPassedTheCapabilityGate(() => CreateService(PrivilegedInstallSwitchedOff).InstallAsync(
-            actorId, repoId, Request(ack: true), CancellationToken.None, Reeve.Application.Configuration.CapabilityCaller.System));
+            actorId, repoId, Request(ack: true), Reeve.Application.Configuration.CapabilityCaller.System, CancellationToken.None));
     }
 
     [Fact]
@@ -370,7 +370,7 @@ public sealed class PluginRepositoryServiceInstallConsentGateTests : IDisposable
         SeedPrivilegedRelease(NarrowerConsentedManifestJson);
 
         await AssertPassedTheCapabilityGate(
-            () => CreateService(PrivilegedInstallSwitchedOff).InstallAsync(actorId, repoId, Request(ack: true), CancellationToken.None));
+            () => CreateService(PrivilegedInstallSwitchedOff).InstallAsync(actorId, repoId, Request(ack: true), cancellationToken: CancellationToken.None));
     }
 
     [Fact]
@@ -380,7 +380,7 @@ public sealed class PluginRepositoryServiceInstallConsentGateTests : IDisposable
         SeedConsentedGrant(PrivilegedManifestJson);
 
         await AssertPassedTheCapabilityGate(
-            () => CreateService(PrivilegedInstallSwitchedOff).InstallAsync(actorId, repoId, Request(ack: false), CancellationToken.None));
+            () => CreateService(PrivilegedInstallSwitchedOff).InstallAsync(actorId, repoId, Request(ack: false), cancellationToken: CancellationToken.None));
     }
 
     [Fact]
@@ -389,7 +389,7 @@ public sealed class PluginRepositoryServiceInstallConsentGateTests : IDisposable
         SeedPrivilegedRelease();
         SeedConsentedGrant(NarrowerConsentedManifestJson);
 
-        var act = () => CreateService(PrivilegedInstallSwitchedOff).InstallAsync(actorId, repoId, Request(ack: true), CancellationToken.None);
+        var act = () => CreateService(PrivilegedInstallSwitchedOff).InstallAsync(actorId, repoId, Request(ack: true), cancellationToken: CancellationToken.None);
 
         var thrown = await act.Should().ThrowAsync<Reeve.Application.Configuration.CapabilitySwitchedOffException>();
         thrown.Which.Capability.Should().Be("privileged-install");
@@ -421,7 +421,7 @@ public sealed class PluginRepositoryServiceInstallConsentGateTests : IDisposable
         SeedConsentedGrant(OperatorNetworkManifestJson, consentedParameters: OnNetworks("lan-a"));
 
         await AssertPassedTheCapabilityGate(() => CreateService(PrivilegedInstallSwitchedOff).InstallAsync(
-            actorId, repoId, RequestOnNetworks("lan-a"), CancellationToken.None));
+            actorId, repoId, RequestOnNetworks("lan-a"), cancellationToken: CancellationToken.None));
     }
 
     [Fact]
@@ -431,7 +431,7 @@ public sealed class PluginRepositoryServiceInstallConsentGateTests : IDisposable
         SeedConsentedGrant(OperatorNetworkManifestJson, consentedParameters: OnNetworks("lan-a"));
 
         var act = () => CreateService(PrivilegedInstallSwitchedOff).InstallAsync(
-            actorId, repoId, RequestOnNetworks("lan-b"), CancellationToken.None);
+            actorId, repoId, RequestOnNetworks("lan-b"), cancellationToken: CancellationToken.None);
 
         var thrown = await act.Should().ThrowAsync<Reeve.Application.Configuration.CapabilitySwitchedOffException>();
         thrown.Which.Capability.Should().Be("privileged-install");
@@ -457,7 +457,7 @@ public sealed class PluginRepositoryServiceInstallConsentGateTests : IDisposable
             });
 
         var thrown = await Record.ExceptionAsync(() => CreateService(PrivilegedInstallSwitchedOff).InstallAsync(
-            actorId, repoId, RequestOnNetworks("lan-a"), CancellationToken.None));
+            actorId, repoId, RequestOnNetworks("lan-a"), cancellationToken: CancellationToken.None));
 
         await attachmentEvaluator.Received(1).EvaluateAsync(
             Arg.Any<Reeve.Workloads.Abstractions.Network.NetworkAttachmentEvaluationRequest>(), Arg.Any<CancellationToken>());
@@ -499,7 +499,7 @@ public sealed class PluginRepositoryServiceInstallConsentGateTests : IDisposable
         var instanceId = SeedDeployedInstance(DateTimeOffset.UnixEpoch, OnNetworks("lan-a"));
 
         await AssertPassedTheCapabilityGate(() => CreateService(PrivilegedInstallSwitchedOff).InstallAsync(
-            actorId, repoId, Request(ack: true) with { InstanceId = instanceId }, CancellationToken.None));
+            actorId, repoId, Request(ack: true) with { InstanceId = instanceId }, cancellationToken: CancellationToken.None));
     }
 
     [Fact]
@@ -509,7 +509,7 @@ public sealed class PluginRepositoryServiceInstallConsentGateTests : IDisposable
         var instanceId = SeedDeployedInstance(DateTimeOffset.UnixEpoch, OnNetworks("lan-a"));
 
         var act = () => CreateService(PrivilegedInstallSwitchedOff).InstallAsync(
-            actorId, repoId, Request(ack: true) with { InstanceId = instanceId }, CancellationToken.None);
+            actorId, repoId, Request(ack: true) with { InstanceId = instanceId }, cancellationToken: CancellationToken.None);
 
         var thrown = await act.Should().ThrowAsync<Reeve.Application.Configuration.CapabilitySwitchedOffException>();
         thrown.Which.Capability.Should().Be("privileged-install");
@@ -522,7 +522,7 @@ public sealed class PluginRepositoryServiceInstallConsentGateTests : IDisposable
         var instanceId = SeedDeployedInstance(DateTimeOffset.UnixEpoch, OnNetworks("lan-a"));
 
         var act = () => CreateService(PrivilegedInstallSwitchedOff).InstallAsync(
-            actorId, repoId, RequestOnNetworks("lan-b") with { WorkloadConsentAcknowledged = true, InstanceId = instanceId }, CancellationToken.None);
+            actorId, repoId, RequestOnNetworks("lan-b") with { WorkloadConsentAcknowledged = true, InstanceId = instanceId }, cancellationToken: CancellationToken.None);
 
         var thrown = await act.Should().ThrowAsync<Reeve.Application.Configuration.CapabilitySwitchedOffException>();
         thrown.Which.Capability.Should().Be("privileged-install");
@@ -536,6 +536,6 @@ public sealed class PluginRepositoryServiceInstallConsentGateTests : IDisposable
         SeedDeployedInstance(DateTimeOffset.UnixEpoch.AddSeconds(1), OnNetworks("lan-a"));
 
         await AssertPassedTheCapabilityGate(() => CreateService(PrivilegedInstallSwitchedOff).InstallAsync(
-            actorId, repoId, RequestOnNetworks("lan-b") with { WorkloadConsentAcknowledged = true, InstanceId = instanceId }, CancellationToken.None));
+            actorId, repoId, RequestOnNetworks("lan-b") with { WorkloadConsentAcknowledged = true, InstanceId = instanceId }, cancellationToken: CancellationToken.None));
     }
 }

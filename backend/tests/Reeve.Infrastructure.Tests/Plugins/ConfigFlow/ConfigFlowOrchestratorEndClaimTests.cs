@@ -326,7 +326,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     public async Task An_action_flow_step_that_times_out_is_audited_in_the_action_flow_family()
     {
         var auditWriter = Substitute.For<IAuditWriter>();
-        var plugin = new EndHookActionPlugin { Submit = async (_, _) => { await Task.Delay(Timeout.Infinite); return null!; } };
+        var plugin = new EndHookActionPlugin { Submit = async (_, _) => { await Task.Delay(Timeout.Infinite, TestContext.Current.CancellationToken); return null!; } };
         var harness = await StartHookedActionFlowAsync(plugin, submitTimeoutMs: 100, auditWriter: auditWriter);
 
         await SubmitFirstStepAsync(harness);

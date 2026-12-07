@@ -59,13 +59,13 @@ public sealed class AdminWorkloadTokensControllerTests
     {
         var service = Substitute.For<IWorkloadTokenService>();
         var info = new WorkloadTokenInfo(Guid.NewGuid(), InstanceId, "rwt_cd34", DateTimeOffset.UtcNow, null, null, true);
-        service.RotateAsync(InstanceId, Arg.Any<Guid?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+        service.RotateAsync(InstanceId, Arg.Any<Guid?>(), Arg.Any<DateTimeOffset?>(), cancellationToken: Arg.Any<CancellationToken>())
             .Returns(new WorkloadTokenMintResult("rwt_THE_NEW_RAW_TOKEN_VALUE_SHOWN_ONCE_1234567", info));
         var controller = CreateController(service);
 
         var result = await controller.Rotate(InstanceId, CancellationToken.None);
 
-        await service.Received(1).RotateAsync(InstanceId, Arg.Any<Guid?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>());
+        await service.Received(1).RotateAsync(InstanceId, Arg.Any<Guid?>(), Arg.Any<DateTimeOffset?>(), cancellationToken: Arg.Any<CancellationToken>());
         var ok = result.Result.Should().BeOfType<OkObjectResult>().Subject;
         var body = ok.Value.Should().BeOfType<WorkloadTokenRotateResponse>().Subject;
         body.RawToken.Should().Be("rwt_THE_NEW_RAW_TOKEN_VALUE_SHOWN_ONCE_1234567");
@@ -77,7 +77,7 @@ public sealed class AdminWorkloadTokensControllerTests
     {
         var service = Substitute.For<IWorkloadTokenService>();
         var revokedId = Guid.NewGuid();
-        service.RevokeAllForInstanceAsync(InstanceId, Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
+        service.RevokeAllForInstanceAsync(InstanceId, Arg.Any<Guid?>(), cancellationToken: Arg.Any<CancellationToken>())
             .Returns(new WorkloadTokenRevocationResult(InstanceId, new[] { revokedId }));
         var controller = CreateController(service);
 
@@ -94,13 +94,13 @@ public sealed class AdminWorkloadTokensControllerTests
     {
         var service = Substitute.For<IWorkloadTokenService>();
         var tokenId = Guid.NewGuid();
-        service.RevokeAsync(InstanceId, tokenId, Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
+        service.RevokeAsync(InstanceId, tokenId, Arg.Any<Guid?>(), cancellationToken: Arg.Any<CancellationToken>())
             .Returns(new WorkloadTokenRevocationResult(InstanceId, new[] { tokenId }));
         var controller = CreateController(service);
 
         var result = await controller.Revoke(InstanceId, tokenId, CancellationToken.None);
 
-        await service.Received(1).RevokeAsync(InstanceId, tokenId, Arg.Any<Guid?>(), Arg.Any<CancellationToken>());
+        await service.Received(1).RevokeAsync(InstanceId, tokenId, Arg.Any<Guid?>(), cancellationToken: Arg.Any<CancellationToken>());
         result.Result.Should().BeOfType<OkObjectResult>();
     }
 
@@ -109,26 +109,26 @@ public sealed class AdminWorkloadTokensControllerTests
     {
         var service = Substitute.For<IWorkloadTokenService>();
         var info = new WorkloadTokenInfo(Guid.NewGuid(), InstanceId, "rwt_cd34", DateTimeOffset.UtcNow, null, null, true);
-        service.RotateAsync(InstanceId, Arg.Any<Guid?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+        service.RotateAsync(InstanceId, Arg.Any<Guid?>(), Arg.Any<DateTimeOffset?>(), cancellationToken: Arg.Any<CancellationToken>())
             .Returns(new WorkloadTokenMintResult("rwt_new", info));
         var controller = CreateController(service);
 
         await controller.Rotate(InstanceId, CancellationToken.None);
 
-        await service.Received(1).RotateAsync(InstanceId, ActorId, Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>());
+        await service.Received(1).RotateAsync(InstanceId, ActorId, Arg.Any<DateTimeOffset?>(), cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task RevokeAll_threads_the_authenticated_admin_id_to_the_service()
     {
         var service = Substitute.For<IWorkloadTokenService>();
-        service.RevokeAllForInstanceAsync(InstanceId, Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
+        service.RevokeAllForInstanceAsync(InstanceId, Arg.Any<Guid?>(), cancellationToken: Arg.Any<CancellationToken>())
             .Returns(WorkloadTokenRevocationResult.Empty(InstanceId));
         var controller = CreateController(service);
 
         await controller.RevokeAll(InstanceId, CancellationToken.None);
 
-        await service.Received(1).RevokeAllForInstanceAsync(InstanceId, ActorId, Arg.Any<CancellationToken>());
+        await service.Received(1).RevokeAllForInstanceAsync(InstanceId, ActorId, cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -136,13 +136,13 @@ public sealed class AdminWorkloadTokensControllerTests
     {
         var service = Substitute.For<IWorkloadTokenService>();
         var tokenId = Guid.NewGuid();
-        service.RevokeAsync(InstanceId, tokenId, Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
+        service.RevokeAsync(InstanceId, tokenId, Arg.Any<Guid?>(), cancellationToken: Arg.Any<CancellationToken>())
             .Returns(WorkloadTokenRevocationResult.Empty(InstanceId));
         var controller = CreateController(service);
 
         await controller.Revoke(InstanceId, tokenId, CancellationToken.None);
 
-        await service.Received(1).RevokeAsync(InstanceId, tokenId, ActorId, Arg.Any<CancellationToken>());
+        await service.Received(1).RevokeAsync(InstanceId, tokenId, ActorId, cancellationToken: Arg.Any<CancellationToken>());
     }
 
     private static AdminWorkloadTokensController CreateController(IWorkloadTokenService service)

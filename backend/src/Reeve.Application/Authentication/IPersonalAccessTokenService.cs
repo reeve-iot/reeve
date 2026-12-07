@@ -43,9 +43,9 @@ public sealed record PatResolveResult(
 
 public interface IPersonalAccessTokenService
 {
-    Task<PatIssueResult> IssueAsync(Guid userId, string name, DateTimeOffset? expiresAtUtc, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor);
+    Task<PatIssueResult> IssueAsync(Guid userId, string name, DateTimeOffset? expiresAtUtc, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
 
-    Task<PatIssueResult> IssueAsync(PatIssueRequest request, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor);
+    Task<PatIssueResult> IssueAsync(PatIssueRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
 
     Task<PatResolveResult> ResolveAsync(string rawToken, string schemeName, CancellationToken cancellationToken = default);
 
@@ -53,7 +53,7 @@ public interface IPersonalAccessTokenService
 
     Task<bool> RevokeAsync(Guid userId, Guid tokenId, PatAudit audit, CancellationToken cancellationToken = default);
 
-    Task<IReadOnlyList<Guid>> RevokeAllForUserAsync(Guid userId, PatAudit audit, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor);
+    Task<IReadOnlyList<Guid>> RevokeAllForUserAsync(Guid userId, PatAudit audit, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<PersonalAccessTokenResponse>> ListForUserAsync(Guid userId, CancellationToken cancellationToken = default);
 

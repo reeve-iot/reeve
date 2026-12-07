@@ -3,10 +3,6 @@
 /examples/*/target
 **/*.rs.bk
 
-# Cargo lockfile: a library publishes without committing Cargo.lock.
-# (The example binaries below may keep their own lock if desired.)
-/Cargo.lock
-
 # Compiled wasm output
 *.wasm
 

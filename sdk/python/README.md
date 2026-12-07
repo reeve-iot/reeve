@@ -58,7 +58,7 @@ compiler and Binaryen:
 
 **Reproducible (recommended): the Dockerized toolchain.**
 [`tools/Dockerfile.extism-py`](tools/Dockerfile.extism-py) pins the exact
-extism-py + Binaryen versions on a `python:3.12-slim-trixie` base:
+extism-py + Binaryen versions on a `python:3.15-slim-trixie` base, with pytest installed from hash-pinned wheels:
 
 ```sh
 docker build -t reeve-extism-py -f sdk/python/tools/Dockerfile.extism-py sdk/python/tools
@@ -138,7 +138,7 @@ toolchain and from a source checkout.)
 Using the Dockerized toolchain image instead:
 
 ```sh
-docker run --rm -v "$PWD:/work" -w /work reeve-extism-py \
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" -w /work reeve-extism-py \
   sh -c 'PYTHONPATH=/work/src extism-py plugin.py -o plugin.wasm'
 ```
 

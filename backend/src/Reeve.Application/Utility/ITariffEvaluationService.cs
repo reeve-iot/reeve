@@ -15,9 +15,9 @@ public interface ITariffEvaluationService
         DateTimeOffset fromUtc,
         DateTimeOffset toUtc,
         IReadOnlyCollection<UtilityMeter> meters,
-        CancellationToken ct = default,
         bool variableCostOnly = false,
         bool fixedCostOnly = false,
         IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>? preFetchedSamples = null,
-        IReadOnlySet<Guid>? countedMeterIds = null);
+        IReadOnlySet<Guid>? countedMeterIds = null,
+        CancellationToken ct = default);
 }

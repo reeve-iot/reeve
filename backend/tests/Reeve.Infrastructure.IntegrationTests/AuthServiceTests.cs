@@ -195,20 +195,6 @@ public sealed class AuthServiceTests
         dbContext.AuditEntries.Should().ContainSingle(entry => entry.UserId == context.User.Id && entry.EventType == "auth.logout");
     }
 
-    [Fact(Skip = "DB-backed refresh tokens are not currently issued; LogoutAsync only audits. Re-enable when the refresh-token lifecycle is implemented.")]
-    public async Task LogoutAsync_revokes_all_active_refresh_tokens_for_current_user()
-    {
-        using var dbContext = TestDbContextFactory.Create(nameof(LogoutAsync_revokes_all_active_refresh_tokens_for_current_user));
-        var context = await SeedUserAsync(dbContext, "member", "Secret!123", mustChangePassword: false, SeedIds.HouseholdMemberRoleId);
-        var authService = context.CreateAuthService();
-        await authService.LoginAsync(new LoginRequest("member", "Secret!123"), Home);
-        await authService.LoginAsync(new LoginRequest("member", "Secret!123"), Home);
-
-        await authService.LogoutAsync(context.User.Id);
-
-        dbContext.RefreshTokens.ToList().Should().NotBeEmpty().And.OnlyContain(entity => entity.RevokedAtUtc != null);
-    }
-
     [Fact]
     public async Task GetCurrentUserAsync_returns_roles_and_permissions_for_authenticated_user()
     {
@@ -592,9 +578,9 @@ public sealed class AuthServiceTests
         await authService.HandleOidcCallbackAsync(new OidcCallbackQuery(challenge.State, "code-2fa", null, null), challenge.SignedPkcePayload);
 
         await totp.Received(1).CreateChallengeAsync(
-            context.User.Id, "oidc", Arg.Any<string?>(), Arg.Any<CancellationToken>(),
-            Arg.Is<FederatedSessionLink?>(link => link != null && link.ProviderId == providerId
-                && link.RefreshToken == "fake-refresh-token" && link.AccessTokenExpiresAt != null));
+            context.User.Id, "oidc", Arg.Any<string?>(), Arg.Is<FederatedSessionLink?>(link => link != null && link.ProviderId == providerId
+                && link.RefreshToken == "fake-refresh-token" && link.AccessTokenExpiresAt != null),
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]

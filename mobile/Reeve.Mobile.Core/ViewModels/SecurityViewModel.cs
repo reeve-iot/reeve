@@ -288,13 +288,13 @@ public sealed partial class SecurityViewModel : ObservableObject
     }
 
     [ObservableProperty]
-    private bool isBusy;
+    public partial bool IsBusy { get; set; }
 
     [ObservableProperty]
-    private string errorMessage = string.Empty;
+    public partial string ErrorMessage { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string statusMessage = string.Empty;
+    public partial string StatusMessage { get; set; } = string.Empty;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowsStatusStep))]
@@ -303,10 +303,10 @@ public sealed partial class SecurityViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ShowsConfirmStep))]
     [NotifyPropertyChangedFor(nameof(ShowsPasskeyCodesStep))]
     [NotifyPropertyChangedFor(nameof(ShowsExistingCodesNotice))]
-    private SecurityScreenStep step = SecurityScreenStep.Status;
+    public partial SecurityScreenStep Step { get; set; } = SecurityScreenStep.Status;
 
     [ObservableProperty]
-    private bool enrolled;
+    public partial bool Enrolled { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowsEnrollAction))]
@@ -314,7 +314,7 @@ public sealed partial class SecurityViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasNoBackupCodesLeft))]
     [NotifyPropertyChangedFor(nameof(HasFewBackupCodesLeft))]
     [NotifyPropertyChangedFor(nameof(ShowsRegenerateAction))]
-    private bool confirmed;
+    public partial bool Confirmed { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowsEnrollAction))]
@@ -324,74 +324,74 @@ public sealed partial class SecurityViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasFewBackupCodesLeft))]
     [NotifyPropertyChangedFor(nameof(ShowsRegenerateAction))]
     [NotifyPropertyChangedFor(nameof(RegenerateRowCaption))]
-    private bool twoFactorEnabled;
+    public partial bool TwoFactorEnabled { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasPasskeys))]
-    private int activePasskeys;
+    public partial int ActivePasskeys { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StepUpNotice))]
-    private bool requiresPassword = true;
+    public partial bool RequiresPassword { get; set; } = true;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasNoBackupCodesLeft))]
     [NotifyPropertyChangedFor(nameof(HasFewBackupCodesLeft))]
     [NotifyPropertyChangedFor(nameof(ShowsRegenerateAction))]
     [NotifyPropertyChangedFor(nameof(RegenerateRowCaption))]
-    private int remainingBackupCodes;
+    public partial int RemainingBackupCodes { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowsEnrollAction))]
     [NotifyPropertyChangedFor(nameof(ShowsAddAnotherWayAction))]
     [NotifyPropertyChangedFor(nameof(ShowsDisableAction))]
     [NotifyPropertyChangedFor(nameof(ShowsRegenerateAction))]
-    private bool statusKnown;
+    public partial bool StatusKnown { get; set; }
 
     [ObservableProperty]
-    private string statusSummary = string.Empty;
+    public partial string StatusSummary { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private bool canAddPasskey = true;
+    public partial bool CanAddPasskey { get; set; } = true;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(BackupCodesText))]
     [NotifyPropertyChangedFor(nameof(EnrollmentIssuedCodes))]
     [NotifyPropertyChangedFor(nameof(ShowsExistingCodesNotice))]
-    private IReadOnlyList<string> backupCodes = [];
+    public partial IReadOnlyList<string> BackupCodes { get; set; } = [];
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PasskeyBackupCodesText))]
-    private IReadOnlyList<string> passkeyBackupCodes = [];
+    public partial IReadOnlyList<string> PasskeyBackupCodes { get; set; } = [];
 
     [ObservableProperty]
-    private bool passkeyCodesAcknowledged;
+    public partial bool PasskeyCodesAcknowledged { get; set; }
 
     [ObservableProperty]
-    private string secret = string.Empty;
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(QrPayload))]
-    private string otpAuthUri = string.Empty;
+    public partial string Secret { get; set; } = string.Empty;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(QrPayload))]
-    private bool showsQrCode;
+    public partial string OtpAuthUri { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private bool backupCodesAcknowledged;
+    [NotifyPropertyChangedFor(nameof(QrPayload))]
+    public partial bool ShowsQrCode { get; set; }
 
     [ObservableProperty]
-    private string totpCode = string.Empty;
+    public partial bool BackupCodesAcknowledged { get; set; }
 
     [ObservableProperty]
-    private bool showsDisableForm;
+    public partial string TotpCode { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string currentPassword = string.Empty;
+    public partial bool ShowsDisableForm { get; set; }
 
     [ObservableProperty]
-    private bool showsRegenerateForm;
+    public partial string CurrentPassword { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial bool ShowsRegenerateForm { get; set; }
 
     [ObservableProperty]
     private string recoveryCodesTitle = PasskeyCodesTitle;

@@ -108,7 +108,7 @@ public sealed class CoalescingAlertRegistryTests
     public async Task A_conditional_clear_passes_its_limit_to_the_store_and_returns_the_store_answer()
     {
         var target = Denied("a.example", "m");
-        store.ClearAsync(target.Fingerprint.Hash, Now, Arg.Any<CancellationToken>(), Now.AddSeconds(-1)).Returns(false);
+        store.ClearAsync(target.Fingerprint.Hash, Now, Now.AddSeconds(-1), Arg.Any<CancellationToken>()).Returns(false);
 
         (await registry.ClearAsync(target.Fingerprint.Hash, Now, unlessSeenAfter: Now.AddSeconds(-1))).Should().BeFalse();
     }
@@ -134,14 +134,14 @@ public sealed class CoalescingAlertRegistryTests
         await registry.RaiseAsync(good);
         store.RaiseAsync(Arg.Is<AlertRaiseRequest>(r => r.Payload.Message == "bad"), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(_ => throw new DbUpdateException("bad", new PostgresException("bad", "ERROR", "ERROR", "22001")));
-        store.ClearAsync(good.Fingerprint.Hash, Now, Arg.Any<CancellationToken>()).Returns(true);
+        store.ClearAsync(good.Fingerprint.Hash, Now, cancellationToken: Arg.Any<CancellationToken>()).Returns(true);
 
         (await registry.ClearAsync(good.Fingerprint.Hash, Now)).Should().BeTrue();
         await registry.ClearAsync(bad.Fingerprint.Hash, Now);
         await registry.FlushAsync(CancellationToken.None);
 
         await store.Received(1).RaiseAsync(Arg.Is<AlertRaiseRequest>(r => r.Payload.Message == "bad"), Arg.Any<int>(), Arg.Any<CancellationToken>());
-        await store.Received(1).ClearAsync(bad.Fingerprint.Hash, Now, Arg.Any<CancellationToken>());
+        await store.Received(1).ClearAsync(bad.Fingerprint.Hash, Now, cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -157,7 +157,7 @@ public sealed class CoalescingAlertRegistryTests
         Received.InOrder(() =>
         {
             store.RaiseAsync(Arg.Is<AlertRaiseRequest>(r => r.Payload.Message == "target"), 2, Arg.Any<CancellationToken>());
-            store.ClearAsync(target.Fingerprint.Hash, Now, Arg.Any<CancellationToken>());
+            store.ClearAsync(target.Fingerprint.Hash, Now, cancellationToken: Arg.Any<CancellationToken>());
         });
         await store.DidNotReceive().RaiseAsync(Arg.Is<AlertRaiseRequest>(r => r.Payload.Message == "other"), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
@@ -175,7 +175,7 @@ public sealed class CoalescingAlertRegistryTests
         var clear = () => registry.ClearAsync(target.Fingerprint.Hash, Now);
 
         await clear.Should().NotThrowAsync();
-        await store.Received(1).ClearAsync(target.Fingerprint.Hash, Now, Arg.Any<CancellationToken>());
+        await store.Received(1).ClearAsync(target.Fingerprint.Hash, Now, cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]

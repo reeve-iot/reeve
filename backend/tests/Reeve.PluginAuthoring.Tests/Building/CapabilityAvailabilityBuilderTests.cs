@@ -74,7 +74,7 @@ public sealed class CapabilityAvailabilityBuilderTests
             because: "this lock does not report 'unknown', so it must be absent from the instance domain");
 
         var tokens = lockState.AllowedTokens!;
-        tokens.All(t => t == t.ToLowerInvariant()).Should().BeTrue(
+        tokens.All(t => string.Equals(t, t.ToLowerInvariant(), StringComparison.Ordinal)).Should().BeTrue(
             because: "canonical tokens are lower-case contract constants, never upper-case vendor wire tokens");
         tokens.Should().NotContain(new[] { "LOCK", "UNLOCK" },
             because: "vendor wire tokens must never appear in the canonical instance domain");

@@ -139,7 +139,7 @@ public sealed class ReplicaBootStatePrunerTests
         await Prune();
         await reconciler.ReconcileAsync();
 
-        await alerts.Received(1).ClearAsync(fingerprint.Hash, Now, Arg.Any<CancellationToken>());
+        await alerts.Received(1).ClearAsync(fingerprint.Hash, Now, cancellationToken: Arg.Any<CancellationToken>());
         await alerts.DidNotReceive().RaiseAsync(Arg.Any<AlertRaiseRequest>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 

@@ -10,7 +10,7 @@ rust_example() {
   local example="$1" artifact="$2" out="$3"
   RUSTFLAGS="--remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$HOME/.rustup=/rustup --remap-path-prefix=$root=/src" \
   CARGO_TARGET_DIR="$work/cargo-target" \
-    cargo build --manifest-path "$root/sdk/rust/examples/$example/Cargo.toml" --release --target wasm32-unknown-unknown
+    cargo build --locked --manifest-path "$root/sdk/rust/examples/$example/Cargo.toml" --release --target wasm32-unknown-unknown
   perl "$root/tools/wasm-export-check.pl" "$root/sdk/rust/examples/$example" "$work/cargo-target/wasm32-unknown-unknown/release/$artifact.wasm"
   install -m 644 "$work/cargo-target/wasm32-unknown-unknown/release/$artifact.wasm" "$fixtures/$out.wasm"
 }
@@ -33,7 +33,7 @@ install -m 644 "$work/go-out/switch-endpoint.wasm" "$fixtures/go-switch-endpoint
 
 docker build -t reeve-python-wasm -f "$root/sdk/python/tools/Dockerfile.extism-py" "$root/sdk/python/tools"
 mkdir -p "$work/py-out"
-docker run --rm --user root -e PYTHONDONTWRITEBYTECODE=1 \
+docker run --rm --user "$(id -u):$(id -g)" -e PYTHONDONTWRITEBYTECODE=1 \
   -v "$root:/work:ro" -v "$work/py-out:/out" -w /work reeve-python-wasm \
   bash -euc 'PYTHONPATH=sdk/python/src extism-py sdk/python/tools/probe/plugin.py -o /out/python-cache-probe.wasm'
 perl "$root/tools/wasm-export-check.pl" "$root/sdk/python/tools/probe" "$work/py-out/python-cache-probe.wasm"

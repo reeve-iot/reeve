@@ -15,12 +15,12 @@ public interface IObjectStorageAdministrationService
 
     Task RemoveProviderAsync(string name, CancellationToken ct = default);
 
-    Task<SwitchBackendResult> StartSwitchAsync(SwitchBackendRequest request, CancellationToken ct = default, CapabilityCaller caller = CapabilityCaller.Actor);
+    Task<SwitchBackendResult> StartSwitchAsync(SwitchBackendRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken ct = default);
 
-    Task<long> PurgeOldBackendAsync(CancellationToken ct = default, CapabilityCaller caller = CapabilityCaller.Actor);
+    Task<long> PurgeOldBackendAsync(CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken ct = default);
 
     Task<ObjectStorageMigrationStateDto> AbortMigrationAsync(
-        Guid actorUserId, CancellationToken ct = default, CapabilityCaller caller = CapabilityCaller.Actor);
+        Guid actorUserId, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken ct = default);
 }
 
 public sealed class BackendSwitchRefusedException : Exception

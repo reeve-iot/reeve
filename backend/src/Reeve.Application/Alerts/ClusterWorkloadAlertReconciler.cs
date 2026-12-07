@@ -98,7 +98,7 @@ public sealed class ClusterWorkloadAlertReconciler(
                 }
                 continue;
             }
-            try { await alerts.ClearAsync(stale.Fingerprint, now, cancellationToken).ConfigureAwait(false); }
+            try { await alerts.ClearAsync(stale.Fingerprint, now, cancellationToken: cancellationToken).ConfigureAwait(false); }
             catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 logger.LogWarning(exception, "Could not clear {Kind} alert {Fingerprint}; the next pass retries.", stale.Kind, stale.Fingerprint);

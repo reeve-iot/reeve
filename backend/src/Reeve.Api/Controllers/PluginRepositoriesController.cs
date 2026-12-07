@@ -48,7 +48,7 @@ public sealed class PluginRepositoriesController(
 
         try
         {
-            var result = await pluginRepositoryService.AddRepositoryAsync(userId, request, cancellationToken);
+            var result = await pluginRepositoryService.AddRepositoryAsync(userId, request, cancellationToken: cancellationToken);
             return CreatedAtAction(nameof(List), new { }, result);
         }
         catch (ArgumentException ex)
@@ -72,7 +72,7 @@ public sealed class PluginRepositoriesController(
 
         try
         {
-            await pluginRepositoryService.DeleteRepositoryAsync(userId, id, cancellationToken);
+            await pluginRepositoryService.DeleteRepositoryAsync(userId, id, cancellationToken: cancellationToken);
             return NoContent();
         }
         catch (UnauthorizedAccessException ex)
@@ -102,7 +102,7 @@ public sealed class PluginRepositoriesController(
 
         try
         {
-            await pluginRepositoryService.SyncRepositoryAsync(userId, id, sync.Token);
+            await pluginRepositoryService.SyncRepositoryAsync(userId, id, cancellationToken: sync.Token);
             return NoContent();
         }
         catch (PluginInstallFailedException ex)
@@ -158,7 +158,7 @@ public sealed class PluginRepositoriesController(
 
         try
         {
-            var result = await pluginRepositoryService.InstallAsync(userId, id, request, cancellationToken);
+            var result = await pluginRepositoryService.InstallAsync(userId, id, request, cancellationToken: cancellationToken);
             return CreatedAtAction(nameof(List), new { }, result);
         }
         catch (PluginInstallRequiresConfirmationException ex)
@@ -228,7 +228,7 @@ public sealed class PluginRepositoriesController(
 
         try
         {
-            var result = await pluginRepositoryService.SetSigningKeyAsync(userId, id, request, cancellationToken);
+            var result = await pluginRepositoryService.SetSigningKeyAsync(userId, id, request, cancellationToken: cancellationToken);
             return Ok(result);
         }
         catch (PluginInstallFailedException ex) when (ex.Reason == "repository_not_found")

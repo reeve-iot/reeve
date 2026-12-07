@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Reeve.PluginAbstractions.Discovery;
 
 namespace Reeve.Infrastructure.Discovery.Matchers;
@@ -9,7 +8,11 @@ public sealed class BleMatcher
     private const string CriteriaServiceUuid = "serviceUuid";
     private const string CriteriaNamePattern = "namePattern";
 
-    public static bool Matches(DiscoveredCandidate candidate, IReadOnlyDictionary<string, string> criteria)
+    public static bool Matches(
+        DiscoveredCandidate candidate,
+        IReadOnlyDictionary<string, string> criteria,
+        DiscoveryPatternMatcher? patterns = null,
+        string? pluginTypeId = null)
     {
         if (!string.Equals(candidate.Type, "ble", StringComparison.OrdinalIgnoreCase))
         {
@@ -86,7 +89,7 @@ public sealed class BleMatcher
                 return false;
             }
 
-            if (!Regex.IsMatch(nameObj.ToString()!, namePattern, RegexOptions.IgnoreCase))
+            if (!(patterns ?? DiscoveryPatternMatcher.Default).IsMatch(pluginTypeId, CriteriaNamePattern, nameObj.ToString()!, namePattern))
             {
                 return false;
             }

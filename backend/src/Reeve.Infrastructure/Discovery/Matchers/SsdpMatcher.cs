@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Reeve.PluginAbstractions.Discovery;
 
 namespace Reeve.Infrastructure.Discovery.Matchers;
@@ -8,7 +7,11 @@ public sealed class SsdpMatcher
     private const string CriteriaServiceType = "serviceType";
     private const string CriteriaServerPattern = "serverPattern";
 
-    public static bool Matches(DiscoveredCandidate candidate, IReadOnlyDictionary<string, string> criteria)
+    public static bool Matches(
+        DiscoveredCandidate candidate,
+        IReadOnlyDictionary<string, string> criteria,
+        DiscoveryPatternMatcher? patterns = null,
+        string? pluginTypeId = null)
     {
         if (!string.Equals(candidate.Type, "ssdp", StringComparison.OrdinalIgnoreCase))
         {
@@ -31,7 +34,7 @@ public sealed class SsdpMatcher
                 return false;
             }
 
-            if (!Regex.IsMatch(server.ToString()!, serverPattern, RegexOptions.IgnoreCase))
+            if (!(patterns ?? DiscoveryPatternMatcher.Default).IsMatch(pluginTypeId, CriteriaServerPattern, server.ToString()!, serverPattern))
             {
                 return false;
             }

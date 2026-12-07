@@ -387,8 +387,8 @@ public sealed class AppliedSnapshotReconcilerTests : IDisposable
     private static async Task<ReconcileResult> ReconcileOnceAsync(ReeveDbContext source, AppliedSnapshotReconciler reconciler, CancellationToken cancellationToken = default)
     {
         await using var connection = new NpgsqlConnection(source.Database.GetConnectionString());
-        await connection.OpenAsync();
-        await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead);
+        await connection.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
         var context = new ReconcileContext(AppliedSnapshotReconciler.Type, 0, 1, 1, true, null, null, transaction, _ => throw new NotSupportedException());
         return await reconciler.ReconcileAsync(context, cancellationToken);
     }

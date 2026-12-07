@@ -40,7 +40,7 @@ public sealed class InfrastructureDeviceEventSinkOfflineOrderingTests
         await h.ReleaseAsync();
 
         await h.Runtime.DidNotReceive().RecordSourceHealthAsync(
-            h.LogicalDeviceId, h.SourceId, ContractSourceHealth.Online, Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>(), Arg.Any<Action<Func<CancellationToken, Task>>?>());
+            h.LogicalDeviceId, h.SourceId, ContractSourceHealth.Online, Arg.Any<DateTimeOffset?>(), Arg.Any<Action<Func<CancellationToken, Task>>?>(), Arg.Any<CancellationToken>());
         h.Heartbeats.Should().Be(0);
         h.StoredHealth.Should().Be(ContractSourceHealth.Offline);
     }
@@ -179,7 +179,7 @@ public sealed class InfrastructureDeviceEventSinkOfflineOrderingTests
             Runtime.FindByExternalIdAsync(instanceId, Arg.Any<string>(), Arg.Any<CancellationToken>())
                 .Returns(call => call.ArgAt<string>(1) == Cam ? Resolution : null);
             Runtime.RecordSourceHealthAsync(
-                    LogicalDeviceId, SourceId, Arg.Any<ContractSourceHealth>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>(), Arg.Any<Action<Func<CancellationToken, Task>>?>())
+                    LogicalDeviceId, SourceId, Arg.Any<ContractSourceHealth>(), Arg.Any<DateTimeOffset?>(), Arg.Any<Action<Func<CancellationToken, Task>>?>(), Arg.Any<CancellationToken>())
                 .Returns(call =>
                 {
                     _storedHealth = call.ArgAt<ContractSourceHealth>(2);

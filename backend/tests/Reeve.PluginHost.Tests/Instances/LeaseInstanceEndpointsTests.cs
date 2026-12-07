@@ -194,6 +194,6 @@ public sealed class LeaseInstanceEndpointsTests
     {
         var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var registration = token.Register(() => signal.TrySetResult());
-        await signal.Task.WaitAsync(Guard);
+        await signal.Task.WaitAsync(Guard, TestContext.Current.CancellationToken);
     }
 }

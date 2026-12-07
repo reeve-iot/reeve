@@ -68,7 +68,7 @@ internal sealed class UtilityAggregationService(
             var eligibleMeters = meters.Where(m => m.UtilityType == tariffPlan.UtilityType).ToList();
             if (eligibleMeters.Count > 0)
             {
-                var fixedResult = await tariffService.EvaluateAsync(tariffPlan, request.FromUtc, request.ToUtc, eligibleMeters, ct, fixedCostOnly: true);
+                var fixedResult = await tariffService.EvaluateAsync(tariffPlan, request.FromUtc, request.ToUtc, eligibleMeters, fixedCostOnly: true, ct: ct);
                 planFixedCost = CoerceFiniteCost(fixedResult.FixedCost);
             }
         }
@@ -152,8 +152,8 @@ internal sealed class UtilityAggregationService(
             if (tariffPlan != null && hasScheduledCoefficients && pricedSelected.Count > 0)
             {
                 var bucketResult = await tariffService.EvaluateAsync(
-                    tariffPlan, bucket.From, bucket.To, pricedSelected, ct,
-                    variableCostOnly: true, preFetchedSamples: meterSamples, countedMeterIds: countedIds);
+                    tariffPlan, bucket.From, bucket.To, pricedSelected, variableCostOnly: true,
+                    preFetchedSamples: meterSamples, countedMeterIds: countedIds, ct: ct);
                 bucketCost = CoerceFiniteCost(bucketResult.VariableCost);
             }
             else if (tariffPlan != null && pricedCountedUsage > 0)
@@ -526,8 +526,8 @@ internal sealed class UtilityAggregationService(
             if (priced.Count > 0)
             {
                 cost = await tariffService.EvaluateAsync(
-                    plan!, request.FromUtc, request.ToUtc, priced, ct,
-                    variableCostOnly: true, preFetchedSamples: meterSamples, countedMeterIds: counted.Select(m => m.Id).ToHashSet());
+                    plan!, request.FromUtc, request.ToUtc, priced, variableCostOnly: true,
+                    preFetchedSamples: meterSamples, countedMeterIds: counted.Select(m => m.Id).ToHashSet(), ct: ct);
             }
 
             var unitMeter = counted.FirstOrDefault() ?? scope.FirstOrDefault();

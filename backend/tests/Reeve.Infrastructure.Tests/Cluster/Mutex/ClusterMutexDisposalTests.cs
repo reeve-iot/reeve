@@ -173,7 +173,7 @@ public sealed class ClusterMutexDisposalTests
             }
             finally
             {
-                await unwinding.Task.WaitAsync(MutexRig.Bound);
+                await unwinding.Task.WaitAsync(MutexRig.Bound, CancellationToken.None);
                 Volatile.Write(ref returned, 1);
             }
 

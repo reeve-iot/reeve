@@ -32,7 +32,7 @@ internal interface IWasmRegistrar
     bool IsRegisteredFromDirectory(string pluginTypeId, string directory);
 }
 
-internal sealed class WasmRegistrar(
+internal sealed partial class WasmRegistrar(
     IWasmRuntime runtime,
     PluginRegistry pluginRegistry,
     WorkflowBlockRegistry workflowBlockRegistry,
@@ -252,26 +252,32 @@ internal sealed class WasmRegistrar(
         if (!incomingIsFactory && pluginRegistry.Find(pluginTypeId) is WasmPluginFactoryProxy)
         {
             pluginRegistry.Unregister(pluginTypeId);
-            logger.LogInformation(
-                "Kind change for WASM plugin '{PluginTypeId}': removed its stale factory-lane registration after registering the new kind.",
-                LogValue.Safe(pluginTypeId));
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                var loggedPluginTypeId = LogValue.Safe(pluginTypeId);
+                LogKindChangeRemovedFactoryLane(logger, loggedPluginTypeId);
+            }
         }
 
         if (incomingKind is not WasmPluginKind.Trigger
             && triggerPluginRegistry.Find(pluginTypeId) is WasmTriggerPluginFactory)
         {
             triggerPluginRegistry.Unregister(pluginTypeId);
-            logger.LogInformation(
-                "Kind change for WASM plugin '{PluginTypeId}': removed its stale trigger-lane registration after registering the new kind.",
-                LogValue.Safe(pluginTypeId));
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                var loggedPluginTypeId = LogValue.Safe(pluginTypeId);
+                LogKindChangeRemovedTriggerLane(logger, loggedPluginTypeId);
+            }
         }
 
         if (incomingKind is not WasmPluginKind.Block && _blockIdsByPlugin.TryRemove(pluginTypeId, out var priorBlockIds))
         {
             workflowBlockRegistry.RemoveOwnedBlocks(pluginTypeId, priorBlockIds);
-            logger.LogInformation(
-                "Kind change for WASM plugin '{PluginTypeId}': removed its stale block-lane registration(s) after registering the new kind.",
-                LogValue.Safe(pluginTypeId));
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                var loggedPluginTypeId = LogValue.Safe(pluginTypeId);
+                LogKindChangeRemovedBlockLane(logger, loggedPluginTypeId);
+            }
         }
     }
 
@@ -300,9 +306,7 @@ internal sealed class WasmRegistrar(
 
         pluginRegistry.ClearInstanceless(manifest.PluginTypeId);
 
-        logger.LogInformation(
-            "Registered WASM {Kind} plugin '{PluginTypeId}' from '{Module}'.",
-            descriptor.Kind, manifest.PluginTypeId, wasmPath);
+        LogRegisteredWasmPlugin(logger, descriptor.Kind, manifest.PluginTypeId, wasmPath);
         return new WasmRegisterOutcome(true, descriptor.Kind, manifest.PluginTypeId, null)
         {
             Result = new CallResult.Ok(version),
@@ -329,9 +333,7 @@ internal sealed class WasmRegistrar(
 
         pluginRegistry.MarkInstanceless(manifest.PluginTypeId, version);
 
-        logger.LogInformation(
-            "Registered WASM trigger plugin '{PluginTypeId}' from '{Module}'.",
-            manifest.PluginTypeId, wasmPath);
+        LogRegisteredWasmTriggerPlugin(logger, manifest.PluginTypeId, wasmPath);
         return new WasmRegisterOutcome(true, WasmPluginKind.Trigger, manifest.PluginTypeId, null)
         {
             Result = new CallResult.Ok(version),
@@ -379,16 +381,12 @@ internal sealed class WasmRegistrar(
 
         foreach (var droppedId in replaced.Removed)
         {
-            logger.LogInformation(
-                "Unregistered dropped WASM block '{BlockTypeId}' from plugin '{PluginTypeId}' on update (no longer exported).",
-                droppedId, manifest.PluginTypeId);
+            LogDroppedWasmBlockUnregistered(logger, droppedId, manifest.PluginTypeId);
         }
 
         pluginRegistry.MarkInstanceless(manifest.PluginTypeId, version);
 
-        logger.LogInformation(
-            "Registered WASM block plugin '{PluginTypeId}' from '{Module}' ({BlockCount} block(s)).",
-            manifest.PluginTypeId, wasmPath, descriptor.WorkflowBlocks.Count);
+        LogRegisteredWasmBlockPlugin(logger, manifest.PluginTypeId, wasmPath, descriptor.WorkflowBlocks.Count);
         return new WasmRegisterOutcome(true, WasmPluginKind.Block, manifest.PluginTypeId, null)
         {
             Result = new CallResult.Ok(version),
@@ -441,8 +439,11 @@ internal sealed class WasmRegistrar(
         if (module is not null)
             runtime.Evict(module);
 
-        if (evicted)
-            logger.LogInformation("WASM eviction: unregistered uninstalled plugin type '{PluginTypeId}' from the live registries.", LogValue.Safe(pluginTypeId));
+        if (evicted && logger.IsEnabled(LogLevel.Information))
+        {
+            var loggedPluginTypeId = LogValue.Safe(pluginTypeId);
+            LogWasmTypeEvicted(logger, loggedPluginTypeId);
+        }
 
         return evicted;
     }
@@ -458,6 +459,30 @@ internal sealed class WasmRegistrar(
         {
             Result = new CallResult.Failed(reason, version) { RepeatsOnBoot = repeatsOnBoot },
         };
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Kind change for WASM plugin '{PluginTypeId}': removed its stale factory-lane registration after registering the new kind.")]
+    private static partial void LogKindChangeRemovedFactoryLane(ILogger logger, string pluginTypeId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Kind change for WASM plugin '{PluginTypeId}': removed its stale trigger-lane registration after registering the new kind.")]
+    private static partial void LogKindChangeRemovedTriggerLane(ILogger logger, string pluginTypeId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Kind change for WASM plugin '{PluginTypeId}': removed its stale block-lane registration(s) after registering the new kind.")]
+    private static partial void LogKindChangeRemovedBlockLane(ILogger logger, string pluginTypeId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Registered WASM {Kind} plugin '{PluginTypeId}' from '{Module}'.")]
+    private static partial void LogRegisteredWasmPlugin(ILogger logger, WasmPluginKind kind, string pluginTypeId, string module);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Registered WASM trigger plugin '{PluginTypeId}' from '{Module}'.")]
+    private static partial void LogRegisteredWasmTriggerPlugin(ILogger logger, string pluginTypeId, string module);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Unregistered dropped WASM block '{BlockTypeId}' from plugin '{PluginTypeId}' on update (no longer exported).")]
+    private static partial void LogDroppedWasmBlockUnregistered(ILogger logger, string blockTypeId, string pluginTypeId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Registered WASM block plugin '{PluginTypeId}' from '{Module}' ({BlockCount} block(s)).")]
+    private static partial void LogRegisteredWasmBlockPlugin(ILogger logger, string pluginTypeId, string module, int blockCount);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "WASM eviction: unregistered uninstalled plugin type '{PluginTypeId}' from the live registries.")]
+    private static partial void LogWasmTypeEvicted(ILogger logger, string pluginTypeId);
 }
 
 internal sealed class WasmPrepared

@@ -116,7 +116,7 @@ public sealed class ReplicaIdConflictAlertReconciler(
     {
         try
         {
-            await alerts.ClearAsync(alert.Fingerprint, clock.UtcNow, cancellationToken).ConfigureAwait(false);
+            await alerts.ClearAsync(alert.Fingerprint, clock.UtcNow, cancellationToken: cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {

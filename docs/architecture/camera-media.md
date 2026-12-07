@@ -37,6 +37,16 @@ spelled), and it must resolve to the same scheme, host and port as the declared 
 routinely built from device data that came off the network, so a path that escapes the origin aims the
 proxy, with the viewer's session behind it, at an address nothing checked.
 
+### An upstream body never runs as the viewer
+
+A camera upstream is not trusted with the API origin. Its `Content-Type` is passed on only when it is an image or
+video type the route serves, anything else goes out as `application/octet-stream`, and every media body carries
+`nosniff` and a Content-Security-Policy with `sandbox` and `default-src 'none'`, so nothing in it runs script. A media
+URL opened in a browser tab still shows. An image route's policy allows inline styles, which the browser's own image
+viewer applies. A video route's policy allows `media-src 'self'` with `sandbox allow-same-origin`, because the
+browser's video viewer fetches the URL again as media, and from an opaque sandboxed origin that fetch is
+cross-origin: the browser refuses it and the session cookie would not go with it.
+
 ### The proxy follows no redirects
 
 The origin is checked once before the request goes out; a redirect would re-aim the client at an address

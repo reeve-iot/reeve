@@ -32,7 +32,7 @@ public interface IPluginInstallPublisher
     Task PublishAsync(PluginInstallEvent installEvent, CancellationToken cancellationToken);
 }
 
-public sealed class PluginInstallBroadcaster : IPluginInstallPublisher, IPluginInstallApplier, IPluginTypeApplier, IDisposable
+public sealed partial class PluginInstallBroadcaster : IPluginInstallPublisher, IPluginInstallApplier, IPluginTypeApplier, IDisposable
 {
     private readonly IReplicaIdentity _replicaIdentity;
     private readonly IClusterMutexProvider _lockProvider;
@@ -210,7 +210,7 @@ public sealed class PluginInstallBroadcaster : IPluginInstallPublisher, IPluginI
             handle = await _lockProvider.TryAcquireAsync(lockKey, cancellationToken);
             if (handle is null)
             {
-                _logger.LogInformation("Plugin install broadcaster: another worker holds {LockKey}; skipping.", lockKey);
+                LogInstallLockHeldSkipping(_logger, lockKey);
                 return ActivationOutcome.NotRun(target, DidNotRunReason.Busy, "another worker holds the install's lock");
             }
 
@@ -281,17 +281,17 @@ public sealed class PluginInstallBroadcaster : IPluginInstallPublisher, IPluginI
 
         if (record is null)
         {
-            _logger.LogInformation(
-                "Plugin install broadcaster: no installation record accounts for plugin type '{PluginTypeId}'; declining the peer install of {Version}. The type was most likely uninstalled while this event was queued.",
-                installEvent.PluginTypeId, installEvent.Version);
+            LogPeerInstallDeclinedNoRecord(_logger, installEvent.PluginTypeId, installEvent.Version);
             return false;
         }
 
         if (!string.Equals(record.InstalledVersion?.Trim(), installEvent.Version?.Trim(), StringComparison.Ordinal))
         {
-            _logger.LogInformation(
-                "Plugin install broadcaster: the installation record for plugin type '{PluginTypeId}' names version {RecordedVersion}, not the peer install's {Version}; declining it rather than downgrading this replica alone.",
-                installEvent.PluginTypeId, record.InstalledVersion, installEvent.Version);
+            LogPeerInstallDeclinedVersionMismatch(
+                _logger,
+                installEvent.PluginTypeId,
+                record.InstalledVersion,
+                installEvent.Version);
             return false;
         }
 
@@ -348,7 +348,7 @@ public sealed class PluginInstallBroadcaster : IPluginInstallPublisher, IPluginI
                     if (localGate is null)
                     {
                         retry = true;
-                        _logger.LogInformation("Plugin uninstall: deferring the removal of '{PluginTypeId}' while a local install or prune holds it.", typeId);
+                        LogUninstallRemovalDeferred(_logger, typeId);
                         continue;
                     }
 
@@ -388,7 +388,7 @@ public sealed class PluginInstallBroadcaster : IPluginInstallPublisher, IPluginI
                         await _alertSubscribers.WithdrawOwnedAsync(typeId).ConfigureAwait(false);
                     _manifestCache?.Invalidate();
                     _runtimeRecords.NoteTargetableMayHaveChanged();
-                    _logger.LogInformation("Plugin uninstall: removed uninstalled type '{PluginTypeId}' and {DirectoryCount} artifact directory/directories.", typeId, deleted);
+                    LogPluginUninstallRemovedUninstalledType(_logger, typeId, deleted);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -438,4 +438,19 @@ public sealed class PluginInstallBroadcaster : IPluginInstallPublisher, IPluginI
     }
 
     public void Dispose() => _installSubscription?.Dispose();
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin install broadcaster: another worker holds {LockKey}; skipping.")]
+    private static partial void LogInstallLockHeldSkipping(ILogger logger, string lockKey);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin install broadcaster: no installation record accounts for plugin type '{PluginTypeId}'; declining the peer install of {Version}. The type was most likely uninstalled while this event was queued.")]
+    private static partial void LogPeerInstallDeclinedNoRecord(ILogger logger, string pluginTypeId, string version);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin install broadcaster: the installation record for plugin type '{PluginTypeId}' names version {RecordedVersion}, not the peer install's {Version}; declining it rather than downgrading this replica alone.")]
+    private static partial void LogPeerInstallDeclinedVersionMismatch(ILogger logger, string pluginTypeId, string? recordedVersion, string? version);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin uninstall: deferring the removal of '{PluginTypeId}' while a local install or prune holds it.")]
+    private static partial void LogUninstallRemovalDeferred(ILogger logger, string pluginTypeId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin uninstall: removed uninstalled type '{PluginTypeId}' and {DirectoryCount} artifact directory/directories.")]
+    private static partial void LogPluginUninstallRemovedUninstalledType(ILogger logger, string pluginTypeId, int directoryCount);
 }

@@ -61,7 +61,7 @@ public sealed class WireStringEnumTests
         tight.Should().Throw<JsonException>();
         repeated.Should().Throw<JsonException>();
         padded.Should().Throw<JsonException>();
-        (first == first.ToUpperInvariant() ? lower : upper).Should().Throw<JsonException>();
+        (string.Equals(first, first.ToUpperInvariant(), StringComparison.Ordinal) ? lower : upper).Should().Throw<JsonException>();
     }
 
     private static Dictionary<string, (JsonSerializerContext Context, Type Enum)> Reachable()

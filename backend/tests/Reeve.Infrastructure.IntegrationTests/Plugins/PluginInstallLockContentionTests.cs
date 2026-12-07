@@ -52,7 +52,7 @@ public sealed class PluginInstallLockContentionTests
         held.Should().NotBeNull();
 
         var act = () => replica.RepositoryService.InstallAsync(
-            replica.AdminUserId, repoId, Request(version), CancellationToken.None);
+            replica.AdminUserId, repoId, Request(version), cancellationToken: CancellationToken.None);
 
         (await act.Should().ThrowAsync<PluginInstallFailedException>())
             .Which.Reason.Should().Be("install_in_progress",
@@ -82,7 +82,7 @@ public sealed class PluginInstallLockContentionTests
             PluginTypeId, "plugin.wasm", sha, requestedCodes: new[] { PluginPermissions.Cache });
 
         await replica.RepositoryService.InstallAsync(
-            replica.AdminUserId, repoId, Request(version), CancellationToken.None);
+            replica.AdminUserId, repoId, Request(version), cancellationToken: CancellationToken.None);
 
         flaky.Faults.Should().Be(2, "both faults must have been absorbed by the poll loop");
         await using var verify = TestDbContextFactory.Create(DbName, ensureFresh: false);
@@ -109,7 +109,7 @@ public sealed class PluginInstallLockContentionTests
         rewriting.Arm(repoId, version);
 
         await replica.RepositoryService.InstallAsync(
-            replica.AdminUserId, repoId, Request(version), CancellationToken.None);
+            replica.AdminUserId, repoId, Request(version), cancellationToken: CancellationToken.None);
 
         await using var verify = TestDbContextFactory.Create(DbName, ensureFresh: false);
         var grant = await verify.PluginGrants.AsNoTracking().SingleAsync(g => g.RepositoryId == repoId);

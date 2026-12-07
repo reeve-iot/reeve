@@ -314,7 +314,7 @@ internal sealed class PluginIssueRegistry : PluginAbstractionsRegistry
             var auditWriter = overrideAuditWriter ?? scope.ServiceProvider.GetRequiredService<IAuditWriter>();
             var existing = await OpenIssueAsync(scope.ServiceProvider.GetRequiredService<IAlertLookup>(), fingerprint.Hash, cancellationToken);
             if (existing is null) return;
-            await scope.ServiceProvider.GetRequiredService<IAlertRegistry>().ClearAsync(fingerprint.Hash, clock.UtcNow, cancellationToken);
+            await scope.ServiceProvider.GetRequiredService<IAlertRegistry>().ClearAsync(fingerprint.Hash, clock.UtcNow, cancellationToken: cancellationToken);
             var auditPayload = new Dictionary<string, object?>
             {
                 ["pluginInstanceId"] = pluginInstanceId,
@@ -405,7 +405,7 @@ internal sealed class PluginIssueRegistry : PluginAbstractionsRegistry
             var existing = await lookup.FindAsync(match.Fingerprint, cancellationToken).ConfigureAwait(false);
             if (existing is null) continue;
             var cleared = intentId is null
-                ? await alerts.ClearAsync(match.Fingerprint, clock.UtcNow, cancellationToken).ConfigureAwait(false)
+                ? await alerts.ClearAsync(match.Fingerprint, clock.UtcNow, cancellationToken: cancellationToken).ConfigureAwait(false)
                 : await alerts.ClearRollAsync(match.Fingerprint, Guid.Parse(intentId), clock.UtcNow, cancellationToken).ConfigureAwait(false);
             if (!cleared) continue;
             await auditWriter.WriteAsync(new AuditEntry(null, "repairs.issue.cleared", "PluginIssue", existing.Id,

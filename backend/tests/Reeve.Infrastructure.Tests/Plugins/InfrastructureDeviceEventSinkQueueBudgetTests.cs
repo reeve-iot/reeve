@@ -798,6 +798,7 @@ public sealed class InfrastructureDeviceEventSinkQueueBudgetTests
     private static SinkFixture CreateSinkFixture(ServiceProvider provider, bool ownsProvider)
     {
         var logger = Substitute.For<ILogger<InfrastructureDeviceEventSink>>();
+        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
         var clock = new TimerCountingTimeProvider();
         var sink = new InfrastructureDeviceEventSink(
             Guid.NewGuid(), provider.GetRequiredService<IServiceScopeFactory>(),

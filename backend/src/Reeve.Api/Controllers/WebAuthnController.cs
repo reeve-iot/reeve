@@ -62,7 +62,7 @@ public sealed class WebAuthnController(
 
         try
         {
-            var result = await webAuthnService.BeginEnrollmentAsync(userId, request.FriendlyName, cancellationToken);
+            var result = await webAuthnService.BeginEnrollmentAsync(userId, request.FriendlyName, cancellationToken: cancellationToken);
             return Ok(new WebAuthnBeginEnrollmentResponse(result.EnrollmentChallengeToken, result.OptionsJson));
         }
         catch (WebAuthnNotConfiguredException)
@@ -191,7 +191,7 @@ public sealed class WebAuthnController(
 
         try
         {
-            var result = await webAuthnService.RenameCredentialAsync(userId, credentialId, request.FriendlyName, cancellationToken);
+            var result = await webAuthnService.RenameCredentialAsync(userId, credentialId, request.FriendlyName, cancellationToken: cancellationToken);
             return Ok(new WebAuthnCredentialResponse(
                 result.Id,
                 result.FriendlyName,

@@ -221,7 +221,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateStagedSignatureTests : 
         SeedTypeInstalledFromTheSameRepository();
 
         var thrown = await Record.ExceptionAsync(
-            () => CreateService().InstallAsync(actorId, installingRepoId, UpdateRequest(), CancellationToken.None));
+            () => CreateService().InstallAsync(actorId, installingRepoId, UpdateRequest(), cancellationToken: CancellationToken.None));
 
         thrown.Should().BeOfType<InvalidOperationException>()
             .Which.StackTrace.Should().Contain(nameof(PluginRepositoryService.IncrementInstallCountAsync),

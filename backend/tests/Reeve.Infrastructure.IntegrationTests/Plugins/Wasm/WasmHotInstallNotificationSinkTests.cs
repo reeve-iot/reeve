@@ -37,7 +37,7 @@ public sealed class WasmHotInstallNotificationSinkTests
             harness.AdminUserId, repoId,
             new InstallPluginFromRepositoryRequest(version, "Hot Webhook", IsEnabled: true,
                 AcknowledgedAnomalies: new[] { "unsigned_install" }, InstanceId: instanceId),
-            CancellationToken.None);
+            cancellationToken: CancellationToken.None);
 
         response.RequiresRestart.Should().BeFalse("the notification sink must hot-register");
 
@@ -69,7 +69,7 @@ public sealed class WasmHotInstallNotificationSinkTests
             harness.AdminUserId, repoId,
             new InstallPluginFromRepositoryRequest(version, "Hot Webhook", IsEnabled: true,
                 AcknowledgedAnomalies: new[] { "unsigned_install" }, InstanceId: instanceId),
-            CancellationToken.None);
+            cancellationToken: CancellationToken.None);
 
         harness.Manager.GetOutputPlugin(instanceId)
             .Should().NotBeNull("the registry resolves this instance's factory case-insensitively, so activation must find it too");

@@ -201,7 +201,7 @@ public sealed class TotpServiceTests
     {
         var (_, service, _, userId, secret) = await CreateServiceWithEnrolledUserAsync();
         var link = new FederatedSessionLink(Guid.NewGuid(), "idp-refresh-token", DateTimeOffset.UtcNow.AddMinutes(5));
-        var token = await service.CreateChallengeAsync(userId, "oidc", TestBindingChallenge, CancellationToken.None, link);
+        var token = await service.CreateChallengeAsync(userId, "oidc", TestBindingChallenge, link, CancellationToken.None);
 
         var result = await service.VerifyForLoginAsync(token, TestVerifier, CorrectCode(secret), null, CancellationToken.None);
 
@@ -212,7 +212,7 @@ public sealed class TotpServiceTests
     public async Task VerifyForLoginAsync_hands_back_no_provider_link_for_a_password_challenge()
     {
         var (_, service, _, userId, secret) = await CreateServiceWithEnrolledUserAsync();
-        var token = await service.CreateChallengeAsync(userId, "password", TestBindingChallenge, CancellationToken.None);
+        var token = await service.CreateChallengeAsync(userId, "password", TestBindingChallenge, cancellationToken: CancellationToken.None);
 
         var result = await service.VerifyForLoginAsync(token, TestVerifier, CorrectCode(secret), null, CancellationToken.None);
 
@@ -223,7 +223,7 @@ public sealed class TotpServiceTests
     public async Task VerifyForLoginAsync_rejects_a_wrong_binding_verifier_without_spending_an_attempt()
     {
         var (_, service, _, userId, secret) = await CreateServiceWithEnrolledUserAsync();
-        var token = await service.CreateChallengeAsync(userId, "password", ChallengeBinding.Compute("right"), CancellationToken.None);
+        var token = await service.CreateChallengeAsync(userId, "password", ChallengeBinding.Compute("right"), cancellationToken: CancellationToken.None);
 
         for (var i = 0; i < 5; i++)
         {
@@ -239,7 +239,7 @@ public sealed class TotpServiceTests
     public async Task VerifyForLoginAsync_rejects_a_MISSING_binding_verifier()
     {
         var (_, service, _, userId, secret) = await CreateServiceWithEnrolledUserAsync();
-        var token = await service.CreateChallengeAsync(userId, "password", ChallengeBinding.Compute("right"), CancellationToken.None);
+        var token = await service.CreateChallengeAsync(userId, "password", ChallengeBinding.Compute("right"), cancellationToken: CancellationToken.None);
 
         await FluentActions.Invoking(() => service.VerifyForLoginAsync(token, null, CorrectCode(secret), null, CancellationToken.None))
             .Should().ThrowAsync<TotpChallengeExpiredException>("stripping the field must not disable the control");
@@ -249,7 +249,7 @@ public sealed class TotpServiceTests
     public async Task VerifyForLoginAsync_rejects_a_challenge_that_carries_NO_stored_commitment()
     {
         var (_, service, _, userId, secret) = await CreateServiceWithEnrolledUserAsync();
-        var token = await service.CreateChallengeAsync(userId, "password", null, CancellationToken.None);
+        var token = await service.CreateChallengeAsync(userId, "password", null, cancellationToken: CancellationToken.None);
 
         await FluentActions.Invoking(() => service.VerifyForLoginAsync(token, "anything", CorrectCode(secret), null, CancellationToken.None))
             .Should().ThrowAsync<TotpChallengeExpiredException>();
@@ -264,7 +264,7 @@ public sealed class TotpServiceTests
             userId,
             StepUpChallengeMarker.PrimaryMethodPrefix + StepUpPurpose.RegenerateBackupCodes,
             ChallengeBinding.Compute("right"),
-            CancellationToken.None);
+            cancellationToken: CancellationToken.None);
 
         await FluentActions.Invoking(() => service.VerifyForLoginAsync(
                 stepUpChallenge, "right", CorrectCode(secret), null, CancellationToken.None))
@@ -292,7 +292,7 @@ public sealed class TotpServiceTests
             userId,
             StepUpChallengeMarker.PrimaryMethodPrefix + StepUpPurpose.RegenerateBackupCodes,
             ChallengeBinding.Compute("right"),
-            CancellationToken.None);
+            cancellationToken: CancellationToken.None);
 
         await FluentActions.Invoking(() => service.VerifyForLoginAsync(
                 stepUpChallenge, "right", code, null, CancellationToken.None))
@@ -330,7 +330,7 @@ public sealed class TotpServiceTests
         var secretBytes = ctx.CreateEncryptor().Decrypt(enrollment.SecretCiphertext);
         var code = new Totp(secretBytes, step: 30, OtpHashMode.Sha1, totpSize: 6).ComputeTotp();
 
-        var token = await service.CreateChallengeAsync(userId, "password", ChallengeBinding.Compute("right"), CancellationToken.None);
+        var token = await service.CreateChallengeAsync(userId, "password", ChallengeBinding.Compute("right"), cancellationToken: CancellationToken.None);
 
         await FluentActions.Invoking(() => service.VerifyForLoginAsync(token, null, code, null, CancellationToken.None))
             .Should().ThrowAsync<TotpChallengeExpiredException>();

@@ -186,7 +186,7 @@ public sealed class PluginRepositoryServiceComponentImageInstallGateTests : IDis
     {
         SeedExternalRelease(ComponentImageManifestJson);
 
-        var act = () => CreateService().InstallAsync(actorId, externalRepoId, Request(), CancellationToken.None);
+        var act = () => CreateService().InstallAsync(actorId, externalRepoId, Request(), cancellationToken: CancellationToken.None);
 
         var ex = await act.Should().ThrowAsync<PluginInstallFailedException>(
             "no release may declare image.component, so the install must reject it");
@@ -201,7 +201,7 @@ public sealed class PluginRepositoryServiceComponentImageInstallGateTests : IDis
     {
         SeedExternalRelease(ExternalRefManifestJson);
 
-        var act = () => CreateService().InstallAsync(actorId, externalRepoId, Request(), CancellationToken.None);
+        var act = () => CreateService().InstallAsync(actorId, externalRepoId, Request(), cancellationToken: CancellationToken.None);
 
         var thrown = await Record.ExceptionAsync(act);
         thrown.Should().NotBeNull("the un-stubbed download seam fails — but that proves execution PASSED the origin gate");
@@ -221,7 +221,7 @@ public sealed class PluginRepositoryServiceComponentImageInstallGateTests : IDis
         System.IO.Directory.CreateDirectory(pluginsRoot);
         try
         {
-            var act = () => CreateService(pluginsRoot).InstallAsync(actorId, externalRepoId, Request(), CancellationToken.None);
+            var act = () => CreateService(pluginsRoot).InstallAsync(actorId, externalRepoId, Request(), cancellationToken: CancellationToken.None);
 
             var ex = await act.Should().ThrowAsync<PluginInstallFailedException>();
             ex.Which.Reason.Should().Be("invalid_declaration");
@@ -246,7 +246,7 @@ public sealed class PluginRepositoryServiceComponentImageInstallGateTests : IDis
         var padding = new string('p', (int)PluginManifestLimits.MaxManifestBytes + 1);
         SeedExternalRelease(ExternalRefManifestJson.Replace("\"pluginTypeId\"", $"\"padding\": \"{padding}\", \"pluginTypeId\""));
 
-        var act = () => CreateService().InstallAsync(actorId, externalRepoId, Request(), CancellationToken.None);
+        var act = () => CreateService().InstallAsync(actorId, externalRepoId, Request(), cancellationToken: CancellationToken.None);
 
         (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which.Reason.Should().Be("manifest_too_large");
         (await db.PluginInstallations.CountAsync()).Should().Be(0);

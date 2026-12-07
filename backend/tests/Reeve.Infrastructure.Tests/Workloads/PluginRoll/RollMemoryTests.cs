@@ -21,7 +21,7 @@ public sealed class RollMemoryTests
     private readonly CancellationTokenSource _tenure = new();
 
     private RollMemory.Entry Scope(Guid? intent = null, CancellationToken? tenure = null, Guid? turn = null, DateTimeOffset? retried = null) =>
-        _memory.Scope(intent ?? Intent, tenure ?? _tenure.Token, turn ?? Turn, retried ?? Retried);
+        _memory.Scope(intent ?? Intent, turn ?? Turn, retried ?? Retried, tenure ?? _tenure.Token);
 
     private static RollFacts Walk => new()
     {
@@ -96,9 +96,9 @@ public sealed class RollMemoryTests
     [Fact]
     public void A_first_retry_starts_empty()
     {
-        Remember(_memory.Scope(Intent, _tenure.Token, Turn, null));
+        Remember(_memory.Scope(Intent, Turn, null, _tenure.Token));
 
-        ShouldBeEmpty(_memory.Scope(Intent, _tenure.Token, Turn, Retried));
+        ShouldBeEmpty(_memory.Scope(Intent, Turn, Retried, _tenure.Token));
     }
 
     [Fact]

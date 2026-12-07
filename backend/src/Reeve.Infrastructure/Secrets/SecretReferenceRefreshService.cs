@@ -283,16 +283,16 @@ public sealed class ScopedSecretRefreshHost(IServiceScopeFactory scopes,
     ILogger<ScopedSecretRefreshHost> logger, IConfiguration configuration) : ISecretRefreshHost
 {
     public async Task<IReadOnlySet<string>> GetReferencedSecretsAsync(CancellationToken ct) =>
-        CollectRefreshReferences(await GetSecretReferenceOccurrencesAsync(ct, includeStartupSettings: false).ConfigureAwait(false));
+        CollectRefreshReferences(await GetSecretReferenceOccurrencesAsync(includeStartupSettings: false, ct: ct).ConfigureAwait(false));
 
     public static IReadOnlySet<string> CollectRefreshReferences(IEnumerable<SecretReferenceOccurrence> occurrences) =>
         occurrences.Where(item => item.OwnerType != "setting")
             .Select(item => item.Reference).ToHashSet(StringComparer.Ordinal);
 
     public Task<IReadOnlyList<SecretReferenceOccurrence>> GetSecretReferenceOccurrencesAsync(CancellationToken ct) =>
-        GetSecretReferenceOccurrencesAsync(ct, includeStartupSettings: true);
+        GetSecretReferenceOccurrencesAsync(includeStartupSettings: true, ct: ct);
 
-    private async Task<IReadOnlyList<SecretReferenceOccurrence>> GetSecretReferenceOccurrencesAsync(CancellationToken ct, bool includeStartupSettings)
+    private async Task<IReadOnlyList<SecretReferenceOccurrence>> GetSecretReferenceOccurrencesAsync(bool includeStartupSettings, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();

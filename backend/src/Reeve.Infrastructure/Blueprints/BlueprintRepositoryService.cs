@@ -81,7 +81,7 @@ internal sealed class BlueprintRepositoryService(
     private IObjectStorage BlueprintCacheStorage => objectStorageProvider.ForCore("blueprint-cache");
 
 
-    public async Task<BlueprintRepositoryDto> AddRepositoryAsync(Guid userId, AddBlueprintRepositoryRequest request, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task<BlueprintRepositoryDto> AddRepositoryAsync(Guid userId, AddBlueprintRepositoryRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.CustomRepositories, caller, "Adding a blueprint repository is refused.");
         if (request.CredentialId is not null
@@ -155,7 +155,7 @@ internal sealed class BlueprintRepositoryService(
         return repos.Select(MapToDto).ToArray();
     }
 
-    public async Task DeleteRepositoryAsync(Guid userId, Guid repoId, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task DeleteRepositoryAsync(Guid userId, Guid repoId, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         var repo = await db.BlueprintRepositories
             .FirstOrDefaultAsync(r => r.Id == repoId, cancellationToken)
@@ -172,7 +172,7 @@ internal sealed class BlueprintRepositoryService(
         await BlueprintRepositoryRemoval.DeleteSnapshotsAsync(objectStorageProvider, snapshotKeys, logger);
     }
 
-    public async Task<BlueprintRepositoryDto> UpdateRepositoryAsync(Guid userId, Guid repoId, UpdateBlueprintRepositoryRequest request, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task<BlueprintRepositoryDto> UpdateRepositoryAsync(Guid userId, Guid repoId, UpdateBlueprintRepositoryRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.CustomRepositories, caller, "Editing a blueprint repository is refused.");
         var repo = await db.BlueprintRepositories
@@ -190,7 +190,7 @@ internal sealed class BlueprintRepositoryService(
         return MapToDto(repo);
     }
 
-    public async Task SyncRepositoryAsync(Guid? userId, Guid repoId, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task SyncRepositoryAsync(Guid? userId, Guid repoId, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         var repo = await db.BlueprintRepositories
             .AsNoTracking()

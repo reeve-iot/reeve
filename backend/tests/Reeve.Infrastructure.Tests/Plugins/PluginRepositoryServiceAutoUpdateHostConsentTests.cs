@@ -296,10 +296,10 @@ public sealed class PluginRepositoryServiceAutoUpdateHostConsentTests : IDisposa
     {
         var repositoryService = Substitute.For<IPluginRepositoryService>();
         InstallPluginFromRepositoryRequest? approved = null;
-        repositoryService.InstallAsync(actorId, repoId, Arg.Do<InstallPluginFromRepositoryRequest>(r => approved = r), Arg.Any<CancellationToken>())
+        repositoryService.InstallAsync(actorId, repoId, Arg.Do<InstallPluginFromRepositoryRequest>(r => approved = r), cancellationToken: Arg.Any<CancellationToken>())
             .Returns(new InstallPluginFromRepositoryResponse(PluginTypeId, CandidateVersion, "/p"));
 
-        await Marketplace(repositoryService).ApproveAutoUpdateAsync(actorId, PluginTypeId, CandidateVersion, CancellationToken.None);
+        await Marketplace(repositoryService).ApproveAutoUpdateAsync(actorId, PluginTypeId, CandidateVersion, cancellationToken: CancellationToken.None);
 
         return approved!.GrantedHosts;
     }

@@ -46,8 +46,8 @@ public sealed class ObservationShareProviderTests
         ObservationTestTelemetry.Metrics(), _log);
 
     private ObservationShareProvider BuildLive(Func<CancellationToken, Task<long>>? count = null,
-        CancellationToken shutdown = default, ObservationMetrics? metrics = null,
-        WorkloadObservationReplicationOptions? options = null)
+        ObservationMetrics? metrics = null, WorkloadObservationReplicationOptions? options = null,
+        CancellationToken shutdown = default)
     {
         var mode = LiveMode();
         return new ObservationShareProvider(count ?? CountOne, _status, _identity,
@@ -351,7 +351,7 @@ public sealed class ObservationShareProviderTests
     {
         using var shutdown = new CancellationTokenSource();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var provider = BuildLive(inMembershipRead ? null : ct => HangUntilCancelled<long>(entered, ct), shutdown.Token);
+        var provider = BuildLive(inMembershipRead ? null : ct => HangUntilCancelled<long>(entered, ct), shutdown: shutdown.Token);
         if (inMembershipRead)
             _status.ReadAsync(Arg.Any<CancellationToken>())
                 .Returns(ci => HangUntilCancelled<ClusterStatusRead>(entered, ci.Arg<CancellationToken>()));

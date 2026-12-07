@@ -130,7 +130,7 @@ public sealed class WebAuthnEffectiveOriginsTests
     {
         var (service, userId) = CreateService(new WebAuthnOptions { RpId = RpId, RpName = "Reeve" });
 
-        var act = async () => await service.BeginEnrollmentAsync(userId, "Phone", CancellationToken.None);
+        var act = async () => await service.BeginEnrollmentAsync(userId, "Phone", cancellationToken: CancellationToken.None);
 
         await act.Should().NotThrowAsync<WebAuthnNotConfiguredException>();
     }
@@ -140,7 +140,7 @@ public sealed class WebAuthnEffectiveOriginsTests
     {
         var (service, userId) = CreateService(new WebAuthnOptions { RpId = string.Empty, RpName = "Reeve" });
 
-        var act = async () => await service.BeginEnrollmentAsync(userId, "Phone", CancellationToken.None);
+        var act = async () => await service.BeginEnrollmentAsync(userId, "Phone", cancellationToken: CancellationToken.None);
 
         await act.Should().ThrowAsync<WebAuthnNotConfiguredException>(
             "WebAuthn stays OPTIONAL — an operator who never asked for it must keep the 503, not "

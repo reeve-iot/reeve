@@ -189,7 +189,7 @@ public sealed class LaneCallerContractTests : PluginInstanceManagerExitTestBase
     public async Task A_guard_cancelled_by_host_stopping_neither_throws_nor_faults()
     {
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); _reloadGuard = Substitute.For<IPluginReloadGuard>();
-        _reloadGuard.BeginAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(_ => WaitCancelled(_lifetime.ApplicationStopping, entered));
+        _reloadGuard.BeginAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(_ => WaitCancelled(entered, _lifetime.ApplicationStopping));
         var manager = Manager(); var id = Guid.NewGuid(); var plugin = new BlockingPlugin(); LaneHarness.RegisterRunning(manager, id, plugin, 1);
         var restart = manager.RestartInstanceAsync(id, default); await entered.Task.WaitAsync(ScriptedRowStore.Guard); _lifetime.Stop(); plugin.ReleaseStop.TrySetResult();
         await restart.WaitAsync(ScriptedRowStore.Guard); plugin.Stops.Should().Be(1); manager.GetHealthSnapshot(id).FaultedReason.Should().BeNull();
@@ -277,7 +277,7 @@ public sealed class LaneCallerContractTests : PluginInstanceManagerExitTestBase
         faults[id] = (TypeId, "earlier failure");
     }
 
-    private static async ValueTask<IAsyncDisposable> WaitCancelled(CancellationToken token, TaskCompletionSource entered)
+    private static async ValueTask<IAsyncDisposable> WaitCancelled(TaskCompletionSource entered, CancellationToken token)
     {
         entered.TrySetResult(); var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var registration = token.Register(() => cancelled.TrySetResult()); await cancelled.Task; throw new OperationCanceledException(token);
