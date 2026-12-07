@@ -7,21 +7,21 @@ using Reeve.Tests.Shared;
 
 namespace Reeve.PluginDev.Tests;
 
-public sealed class ValidateHostVersionTests : IDisposable
+public sealed class ValidateSdkVersionTests : IDisposable
 {
     private const string Fixture = "PluginWithObserver";
 
     private readonly string dir =
-        Path.Combine(Path.GetTempPath(), "ValidateHostVersionTests_" + Guid.NewGuid().ToString("N"));
+        Path.Combine(Path.GetTempPath(), "ValidateSdkVersionTests_" + Guid.NewGuid().ToString("N"));
 
-    public ValidateHostVersionTests() => Directory.CreateDirectory(dir);
+    public ValidateSdkVersionTests() => Directory.CreateDirectory(dir);
 
     public void Dispose()
     {
         try { Directory.Delete(dir, recursive: true); } catch { }
     }
 
-    private static string ThisRelease() => ValidateCommand.DefaultHostVersion.Split('+', '-')[0];
+    private static string ThisRelease() => ValidateCommand.DefaultSdkVersion.Split('+', '-')[0];
 
     [Fact]
     public async Task A_manifest_that_requires_the_release_the_tool_ships_with_passes_by_default()
@@ -59,9 +59,9 @@ public sealed class ValidateHostVersionTests : IDisposable
     }
 
     [Fact]
-    public async Task An_explicit_host_version_overrides_the_default()
+    public async Task An_explicit_sdk_version_overrides_the_default()
     {
-        var (exitCode, stdout) = await ValidateAsync(ThisRelease(), "--host-version", "0.2.0");
+        var (exitCode, stdout) = await ValidateAsync(ThisRelease(), "--sdk-version", "0.2.0");
 
         exitCode.Should().Be(3);
         stdout.Should().Contain("preflight_min_backend_version_fail");
@@ -73,7 +73,7 @@ public sealed class ValidateHostVersionTests : IDisposable
         var dllPath = Path.Combine(dir, "FuturePlugin.dll");
         var builder = new PersistedAssemblyBuilder(new AssemblyName("FuturePlugin"), typeof(object).Assembly);
         var constructor = typeof(System.Runtime.Versioning.TargetFrameworkAttribute).GetConstructor([typeof(string)])!;
-        builder.SetCustomAttribute(new CustomAttributeBuilder(constructor, [$".NETCoreApp,Version=v{Reeve.Application.Versioning.HostRuntimeVersion.Current.Major + 1}.0"]));
+        builder.SetCustomAttribute(new CustomAttributeBuilder(constructor, [$".NETCoreApp,Version=v{Environment.Version.Major + 1}.0"]));
         builder.DefineDynamicModule("main");
         using (var stream = File.Create(dllPath)) builder.Save(stream);
         var manifestPath = Path.Combine(dir, "future-plugin.json");
@@ -88,7 +88,7 @@ public sealed class ValidateHostVersionTests : IDisposable
         try
         {
             var exitCode = await ValidateCommand.RunAsync(
-                ["--manifest", manifestPath, "--dll", dllPath], NullLogger.Instance, loggerFactory, Reeve.Application.Versioning.HostRuntimeVersion.Current);
+                ["--manifest", manifestPath, "--dll", dllPath], NullLogger.Instance, loggerFactory, Environment.Version.Major);
 
             exitCode.Should().Be(3);
             captured.ToString().Should().Contain("target_framework_unsupported");
@@ -102,7 +102,7 @@ public sealed class ValidateHostVersionTests : IDisposable
     [Fact]
     public async Task A_dll_that_is_not_the_build_the_host_selects_is_refused_rather_than_graded_with_that_builds_floor()
     {
-        var runtime = Reeve.Application.Versioning.HostRuntimeVersion.Current.Major;
+        var runtime = Environment.Version.Major;
         var dllPath = Path.Combine(dir, "FuturePlugin.dll");
         var builder = new PersistedAssemblyBuilder(new AssemblyName("FuturePlugin"), typeof(object).Assembly);
         var constructor = typeof(System.Runtime.Versioning.TargetFrameworkAttribute).GetConstructor([typeof(string)])!;

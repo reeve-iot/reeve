@@ -8,6 +8,10 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ### Breaking changes for plugins
 
+- **Breaking (plugin tooling):** `reeve-plugindev validate --host-version` is now `--sdk-version`, and the old flag is
+  refused. It defaults to the version of the `Reeve.PluginAbstractions` the tool carries, and `minBackendVersion` is
+  compared with that SDK. `pack` and `validate` run the manifest checks that read only the document (WASM ABI, `hosts`
+  tokens, the `declared` factory rules) through the SDK's manifest reader, the code the install uses.
 - **Breaking (plugin SDK):** the `Reeve.Contracts` package no longer carries the SPA and mobile DTOs, which are
   host-internal and now live in the unpublished `Reeve.Api.Contracts`, and no longer depends on
   `Reeve.Workloads.Abstractions`. The plugin-facing types are unchanged: the canonical device model, the device events

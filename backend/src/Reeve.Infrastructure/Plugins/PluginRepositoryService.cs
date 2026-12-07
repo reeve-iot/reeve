@@ -2,6 +2,7 @@ using Reeve.Application.Common;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Reeve.PluginPackaging.Hosts;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -2624,7 +2625,7 @@ public sealed partial class PluginRepositoryService(
         ManifestDocument manifest;
         try
         {
-            PluginManifestLimits.Refuse(release.ManifestJson);
+            PluginManifestSize.Refuse(release.ManifestJson);
             manifest = ParseManifest(release.ManifestJson, logger);
             RefuseDeclarationProblem(manifest);
         }
@@ -4362,7 +4363,7 @@ public sealed partial class PluginRepositoryService(
                     {
                         var manifestToken = CredentialFor(repo, release.ManifestAssetUrl, token);
                         manifestJson = await provider.DownloadManifestAsync(release.ManifestAssetUrl, manifestToken, cancellationToken);
-                        PluginManifestLimits.Refuse(manifestJson);
+                        PluginManifestSize.Refuse(manifestJson);
                         manifest = ParseManifest(manifestJson, logger);
                         RefuseDeclarationProblem(manifest);
                         RefuseBuildsOutsideOci(manifest, repo.Provider);
@@ -4638,7 +4639,7 @@ public sealed partial class PluginRepositoryService(
                     continue;
                 }
                 manifestJson = System.Text.Encoding.UTF8.GetString(descriptor.ConfigBlob);
-                PluginManifestLimits.Refuse(manifestJson);
+                PluginManifestSize.Refuse(manifestJson);
                 manifest = ParseManifest(manifestJson, logger);
                 RefuseDeclarationProblem(manifest);
                 rejectedOciTags.Forget(repo.Slug, tag);
@@ -4965,11 +4966,11 @@ public sealed partial class PluginRepositoryService(
     internal static void RefuseDeclarationProblem(ManifestDocument manifest)
     {
         if (manifest.DeclaredProblem is { } problem)
-            throw new PluginInstallFailedException(Catalogue.NativePluginRefusals.InvalidDeclaration, problem);
+            throw new PluginInstallFailedException(Reeve.PluginPackaging.PluginManifestReasons.InvalidDeclaration, problem);
         if (manifest.Loader == Reeve.PluginAbstractions.PluginLoaderKind.Native && manifest.Declared is null)
             throw new PluginInstallFailedException(
-                Catalogue.NativePluginRefusals.DeclarationMissing,
-                Catalogue.NativePluginRefusals.DeclarationMissingProblem(manifest.PluginTypeId, manifest.Version));
+                Reeve.PluginPackaging.PluginManifestReasons.DeclarationMissing,
+                Reeve.PluginPackaging.PluginManifestReasons.DeclarationMissingProblem(manifest.PluginTypeId, manifest.Version));
     }
 
     internal static bool IsUndeclaredNative(string manifestJson)
@@ -5021,7 +5022,7 @@ public sealed partial class PluginRepositoryService(
         if (described.RefusedParts.Count > 0)
         {
             throw await RefusalAsync(
-                Catalogue.NativePluginRefusals.InvalidDeclaration,
+                Reeve.PluginPackaging.PluginManifestReasons.InvalidDeclaration,
                 Catalogue.NativePluginRefusals.PartsRefusedProblem(manifest.PluginTypeId, manifest.Version, described.RefusedParts),
                 string.Join("; ", described.RefusedParts));
         }

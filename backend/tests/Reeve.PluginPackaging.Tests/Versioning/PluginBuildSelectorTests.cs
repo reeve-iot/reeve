@@ -1,9 +1,8 @@
 using AwesomeAssertions;
-using Reeve.Application.Versioning;
-using Reeve.PluginPackaging;
+using Reeve.PluginPackaging.Versioning;
 using Xunit;
 
-namespace Reeve.Application.Tests.Versioning;
+namespace Reeve.PluginPackaging.Tests.Versioning;
 
 public sealed class PluginBuildSelectorTests
 {
@@ -65,7 +64,7 @@ public sealed class PluginBuildSelectorTests
         var selection = PluginBuildSelector.Select([Build("net11.0", "8.0.0")], 10, V("9.0.0"), warnOnFloor: false);
 
         selection.Should().BeEquivalentTo(new PluginBuildSelection.Refused(
-            PluginEntryRefusal.TargetFrameworkUnsupported, 11, null));
+            PluginBuildRefusal.TargetFrameworkUnsupported, 11, null));
     }
 
     [Fact]
@@ -74,7 +73,7 @@ public sealed class PluginBuildSelectorTests
         var selection = PluginBuildSelector.Select([Build("net10.0", "7.5.0")], 10, V("7.4.0"), warnOnFloor: false);
 
         selection.Should().BeEquivalentTo(new PluginBuildSelection.Refused(
-            PluginEntryRefusal.MinBackendVersion, null, V("7.5.0")));
+            PluginBuildRefusal.SdkFloorUnmet, null, V("7.5.0")));
     }
 
     [Fact]
@@ -84,7 +83,7 @@ public sealed class PluginBuildSelectorTests
             [Build("net12.0", null), Build("net11.0", null)], 10, V("9.0.0"), warnOnFloor: false);
 
         selection.Should().BeEquivalentTo(new PluginBuildSelection.Refused(
-            PluginEntryRefusal.TargetFrameworkUnsupported, 11, null));
+            PluginBuildRefusal.TargetFrameworkUnsupported, 11, null));
     }
 
     [Fact]
@@ -94,7 +93,7 @@ public sealed class PluginBuildSelectorTests
             [Build("net10.0", "7.8.0"), Build("net11.0", "7.5.0")], 10, V("7.0.0"), warnOnFloor: false);
 
         selection.Should().BeEquivalentTo(new PluginBuildSelection.Refused(
-            PluginEntryRefusal.MinBackendVersion, null, V("7.8.0")));
+            PluginBuildRefusal.SdkFloorUnmet, null, V("7.8.0")));
     }
 
     [Fact]
@@ -104,7 +103,7 @@ public sealed class PluginBuildSelectorTests
             [Build("net10.0", "7.8.0"), Build("net11.0", "8.0.0")], 11, V("7.0.0"), warnOnFloor: false);
 
         selection.Should().BeEquivalentTo(new PluginBuildSelection.Refused(
-            PluginEntryRefusal.MinBackendVersion, null, V("7.8.0")));
+            PluginBuildRefusal.SdkFloorUnmet, null, V("7.8.0")));
     }
 
     [Fact]
@@ -152,7 +151,7 @@ public sealed class PluginBuildSelectorTests
         var selection = PluginBuildSelector.Select([Build("net11.0", "8.0.0")], 10, V("1.0.0"), warnOnFloor: true);
 
         selection.Should().BeOfType<PluginBuildSelection.Refused>()
-            .Which.Code.Should().Be(PluginEntryRefusal.TargetFrameworkUnsupported);
+            .Which.Reason.Should().Be(PluginBuildRefusal.TargetFrameworkUnsupported);
     }
 
     [Fact]
@@ -172,9 +171,9 @@ public sealed class PluginBuildSelectorTests
     }
 
     [Fact]
-    public void An_unknown_host_version_judges_no_floor()
+    public void An_unknown_sdk_version_judges_no_floor()
     {
-        Chosen(PluginBuildSelector.Select([Build("net10.0", "99.0.0")], 10, hostVersion: null, warnOnFloor: false))
+        Chosen(PluginBuildSelector.Select([Build("net10.0", "99.0.0")], 10, sdkVersion: null, warnOnFloor: false))
             .Should().Be("net10.0");
     }
 
@@ -182,6 +181,6 @@ public sealed class PluginBuildSelectorTests
     public void No_builds_at_all_is_an_invalid_manifest()
     {
         PluginBuildSelector.Select([], 10, V("1.0.0"), warnOnFloor: false).Should()
-            .BeEquivalentTo(new PluginBuildSelection.Refused(PluginEntryRefusal.InvalidManifest, null, null));
+            .BeEquivalentTo(new PluginBuildSelection.Refused(PluginBuildRefusal.NoBuilds, null, null));
     }
 }

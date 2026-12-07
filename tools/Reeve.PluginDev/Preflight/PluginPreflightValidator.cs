@@ -13,12 +13,12 @@ namespace Reeve.PluginDev.Preflight;
 
 internal sealed class PluginPreflightValidator(
     ILogger<PluginPreflightValidator> logger,
-    Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime)
+    int runtimeMajor)
 {
     public Task<PreflightValidationResult> ValidateAsync(
         string assemblyPath,
         PreflightManifest manifest,
-        string hostVersion,
+        string sdkVersion,
         CancellationToken ct)
     {
         if (!File.Exists(assemblyPath))
@@ -30,19 +30,18 @@ internal sealed class PluginPreflightValidator(
                         new[] { $"Plugin assembly not found at '{assemblyPath}'." })));
         }
 
-        if (Reeve.Application.Versioning.PluginEntryResolver.CheckFramework(assemblyPath, hostRuntime.Major)
-            is Reeve.Application.Versioning.PluginEntry.Refused refusal)
+        if (PluginTargetFrameworkReader.Read(assemblyPath) is { } framework && framework.Major > runtimeMajor)
         {
             return Task.FromResult<PreflightValidationResult>(
                 new PreflightValidationResult.Failure(
                     new PreflightValidationFailure(
                         "target_framework_unsupported",
-                        new[] { $"Plugin requires .NET {refusal.RequiredRuntimeMajor}; this host runs on .NET {hostRuntime.Major}." })));
+                        new[] { $"Plugin requires .NET {framework.Major}; this host runs on .NET {runtimeMajor}." })));
         }
 
         try
         {
-            return Task.FromResult(Validate(assemblyPath, manifest, hostVersion));
+            return Task.FromResult(Validate(assemblyPath, manifest, sdkVersion));
         }
         catch (BadImageFormatException ex)
         {
@@ -53,7 +52,7 @@ internal sealed class PluginPreflightValidator(
                         PreflightValidationFailure.Codes.AssemblyUnreadable,
                         new[] { $"Assembly '{Path.GetFileName(assemblyPath)}' is not a valid managed PE." })));
         }
-        catch (Exception ex) when (Reeve.Infrastructure.Plugins.PluginInstanceManager.IsReadFailure(ex))
+        catch (Exception ex) when (Reeve.PluginPackaging.Loading.PluginReadFailure.Is(ex))
         {
             logger.LogWarning(ex, "Pre-flight: could not open assembly '{Path}' or a file it needs.", assemblyPath);
             return Task.FromResult<PreflightValidationResult>(
@@ -73,7 +72,7 @@ internal sealed class PluginPreflightValidator(
         }
     }
 
-    private PreflightValidationResult Validate(string assemblyPath, PreflightManifest manifest, string hostVersion)
+    private PreflightValidationResult Validate(string assemblyPath, PreflightManifest manifest, string sdkVersion)
     {
         var shared = new HashSet<string>(Reeve.PluginPackaging.Loading.HostSharedAssemblies.Names, StringComparer.OrdinalIgnoreCase);
         var trusted = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string;
@@ -150,7 +149,7 @@ internal sealed class PluginPreflightValidator(
         if (factoryTypes.Count == 0)
         {
             return ExportsParts(mlc, candidate)
-                ? CheckMinBackendVersion(manifest, hostVersion)
+                ? CheckMinBackendVersion(manifest, sdkVersion)
                 : new PreflightValidationResult.Failure(
                     new PreflightValidationFailure(
                         PreflightValidationFailure.Codes.FactoryMissing,
@@ -213,7 +212,7 @@ internal sealed class PluginPreflightValidator(
             }
         }
 
-        return CheckMinBackendVersion(manifest, hostVersion);
+        return CheckMinBackendVersion(manifest, sdkVersion);
     }
 
     private static List<string> MissingHostSharedTypes(
@@ -258,7 +257,7 @@ internal sealed class PluginPreflightValidator(
         return candidate.GetTypes().Any(t => !t.IsInterface && !t.IsAbstract && parts.Any(part => part.IsAssignableFrom(t)));
     }
 
-    private PreflightValidationResult CheckMinBackendVersion(PreflightManifest manifest, string hostVersion)
+    private PreflightValidationResult CheckMinBackendVersion(PreflightManifest manifest, string sdkVersion)
     {
         if (!string.IsNullOrWhiteSpace(manifest.MinBackendVersion))
         {
@@ -270,18 +269,18 @@ internal sealed class PluginPreflightValidator(
                         new[] { $"Manifest minBackendVersion '{manifest.MinBackendVersion}' is not a valid version." }));
             }
 
-            if (!Reeve.PluginPackaging.SemVer.TryParse(hostVersion, out var actual))
+            if (!Reeve.PluginPackaging.SemVer.TryParse(sdkVersion, out var actual))
             {
                 logger.LogDebug(
-                    "Pre-flight: could not parse hostVersion '{Host}' as semver; skipping the minBackendVersion check.",
-                    hostVersion);
+                    "Pre-flight: could not parse sdkVersion '{Sdk}' as semver; skipping the minBackendVersion check.",
+                    sdkVersion);
             }
             else if (actual < min)
             {
                 return new PreflightValidationResult.Failure(
                     new PreflightValidationFailure(
                         PreflightValidationFailure.Codes.MinBackendVersionFail,
-                        new[] { $"Manifest requires backend >= {manifest.MinBackendVersion}; running host is {hostVersion}." }));
+                        new[] { $"Manifest requires backend >= {manifest.MinBackendVersion}; this tool carries SDK {sdkVersion}." }));
             }
         }
 

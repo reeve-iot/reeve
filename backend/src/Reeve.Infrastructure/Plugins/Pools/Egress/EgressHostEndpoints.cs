@@ -7,6 +7,7 @@ using Reeve.Infrastructure.Security;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginPackaging.Hosts;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Egress;
 
@@ -82,7 +83,7 @@ internal sealed class EgressHostEndpoints(
             request.NotBefore,
             request.NotAfter,
             request.ThumbprintSha256);
-        tlsRejections.Report(gate.PoolTlsSubsystem, EgressHostName.Normalize(request.Host), rejection);
+        tlsRejections.Report(gate.PoolTlsSubsystem, DnsHostName.Normalize(request.Host), rejection);
         return Task.FromResult(new PoolEmpty());
     }
 
@@ -92,7 +93,7 @@ internal sealed class EgressHostEndpoints(
         RequireReportedHost(gate, request.Host, request.Port);
         if (tlsRejections.HasOpenRejections)
         {
-            tlsRejections.Accepted(gate.PoolTlsSubsystem, EgressHostName.Normalize(request.Host));
+            tlsRejections.Accepted(gate.PoolTlsSubsystem, DnsHostName.Normalize(request.Host));
         }
 
         return Task.FromResult(new PoolEmpty());

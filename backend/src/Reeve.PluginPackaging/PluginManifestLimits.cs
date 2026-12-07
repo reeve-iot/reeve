@@ -1,9 +1,8 @@
 using System.Text;
-using Reeve.Application.Plugins;
 
-namespace Reeve.Infrastructure.Plugins;
+namespace Reeve.PluginPackaging;
 
-internal static class PluginManifestLimits
+public static class PluginManifestLimits
 {
     public const long MaxManifestBytes = 1L * 1024 * 1024;
 
@@ -14,6 +13,6 @@ internal static class PluginManifestLimits
             throw TooLarge(bytes);
     }
 
-    public static PluginInstallFailedException TooLarge(long bytes) =>
-        new("manifest_too_large", $"Manifest exceeds 1 MB ({bytes} bytes).");
+    public static PluginManifestException TooLarge(long bytes) =>
+        new(PluginManifestReasons.ManifestTooLarge, $"Manifest exceeds 1 MB ({bytes} bytes).");
 }

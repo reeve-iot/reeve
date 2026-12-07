@@ -1,19 +1,15 @@
-using Reeve.Infrastructure.Discovery.Matchers;
-using Reeve.Infrastructure.Security;
 using Reeve.PluginAbstractions;
-using Reeve.PluginAbstractions.Configuration;
 using Reeve.PluginAbstractions.Discovery;
-using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginPackaging.Declarations;
+using Reeve.PluginPackaging.Hosts;
 
-namespace Reeve.Infrastructure.Plugins;
+namespace Reeve.PluginPackaging.Declarations;
 
-internal static class PluginManifestValidator
+public static class PluginFactoryRules
 {
     private static readonly HashSet<string> KnownMatcherTypes =
         new(StringComparer.OrdinalIgnoreCase) { "mdns", "ssdp", "usb", "ble", "dhcp", "bluetooth" };
 
-    internal static IReadOnlyList<string> ValidateDeclared(string pluginTypeId, PluginFactoryDescriptor factory)
+    public static IReadOnlyList<string> ValidateDeclared(string pluginTypeId, PluginFactoryDescriptor factory)
     {
         var errors = new List<string>();
 
@@ -23,7 +19,7 @@ internal static class PluginManifestValidator
         CheckDisplayName(factory.DisplayName, errors);
         CheckFieldNames(factory.ConfigurationSchema.Select(field => field.Name), errors);
         CheckMatchers(factory.DiscoveryMatchers, errors);
-        CheckRequests(factory.RequestedPermissions, factory.RequestedDeviceTypes, factory.RequestedHosts, [], errors);
+        CheckRequests(factory.RequestedPermissions, factory.RequestedDeviceTypes, factory.RequestedHosts, errors);
 
         return errors;
     }
@@ -61,9 +57,9 @@ internal static class PluginManifestValidator
             {
                 errors.Add($"discoveryMatchers[{i}]: 'criteria' must not be null or empty.");
             }
-            else if (DiscoveryPatternMatcher.PatternCriterionOf(matcher.Type) is { } criterion
+            else if (DiscoveryPatternRules.PatternCriterionOf(matcher.Type) is { } criterion
                 && matcher.Criteria.TryGetValue(criterion, out var pattern)
-                && !DiscoveryPatternMatcher.IsValidPattern(pattern))
+                && !DiscoveryPatternRules.IsValidPattern(pattern))
             {
                 errors.Add($"discoveryMatchers[{i}]: '{criterion}' is not a valid regular expression.");
             }
@@ -74,7 +70,6 @@ internal static class PluginManifestValidator
         IReadOnlyList<string> permissions,
         IReadOnlyList<string> deviceTypes,
         IReadOnlyList<string> hosts,
-        IEnumerable<string> configHostFaults,
         List<string> errors)
     {
         foreach (var code in permissions)
@@ -106,7 +101,6 @@ internal static class PluginManifestValidator
             if (SsrfHostPattern.TryParse(token) is null)
                 errors.Add($"RequestedHosts contains an invalid host pattern '{token}'.");
         }
-        errors.AddRange(configHostFaults);
         if (sawAnyHost && hostTokenCount > 1)
             errors.Add("RequestedHosts may not mix the \"*\" (any-host) token with specific host patterns.");
         var declaresHostScoped = PluginPermissions.DeclaresHostScopedCode(permissions);

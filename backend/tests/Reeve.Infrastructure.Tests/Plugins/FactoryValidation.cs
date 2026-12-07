@@ -2,6 +2,7 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginPackaging.Declarations;
+using Reeve.PluginPackaging.Hosts;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 
@@ -12,7 +13,7 @@ internal static class FactoryValidation
         var descriptor = DescriptorOf(factory);
         return
         [
-            .. PluginManifestValidator.ValidateDeclared(factory.PluginTypeId, descriptor),
+            .. PluginFactoryRules.ValidateDeclared(factory.PluginTypeId, descriptor),
             .. PluginConfigHostToken.DeclaredFaults(descriptor, factory.PluginTypeId, manifestHosts).Select(fault => fault.Message),
         ];
     }

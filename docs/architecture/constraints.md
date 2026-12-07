@@ -52,12 +52,15 @@ exemption that matches no violation of its project fails that project's build.
 
 `Reeve.PluginPackaging` is one of those projects. It holds the packaging contract that the `pack` command writes and the
 host reads, so the format has one implementation: the `declared` section model with its reader and rules, the build
-digest, the builds reader, the target-framework reader, `SemVer`, the plugin type-id rule and the strict manifest reader.
-The manifest reader checks the manifest's fields, asset names, hashes, builds, signature fields, permissions and device
-scopes, and the `declared` section's shape. Four checks are host policy and reach it through `IPluginManifestHostRules`,
-which the caller supplies: the WASM ABI the host supports, the grammar and conflicts of `hosts` tokens, the
-`deployment` section, and the factory rules a `declared` factory must meet. A refusal is a `PluginManifestException`
-with a reason code. It is not shared with a
+digest, the builds reader, the target-framework reader, `SemVer`, the plugin type-id rule, the build selector and the
+strict manifest reader. The manifest reader checks everything the document alone decides:
+the manifest's fields, asset names, hashes, builds, signature fields, permissions and device scopes, the WASM ABI,
+the grammar and conflicts of `hosts` tokens (`PluginHostTokenRules`, `PluginConfigHostToken`, `SsrfHostPattern`), the
+`declared` section's shape and the factory rules a `declared` factory must meet (`PluginFactoryRules`). `pack`,
+`validate` and the install run these checks through the same code. Only the `deployment` section is judged by the
+caller's `IPluginManifestHostRules`, because its parser and the Reeve extension validator live in the host; `pack` and
+`validate` pass the host's rule, so they judge the section as the install does. A refusal is a
+`PluginManifestException` with a reason code. It is not shared with a
 plugin's load context and is not published as a package, and it declares no `InternalsVisibleTo`.
 
 ### Hardware-bound integrations run beside the backend

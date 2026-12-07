@@ -11,6 +11,7 @@ using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Persistence;
+using Reeve.PluginPackaging.Hosts;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 
 namespace Reeve.Infrastructure.Security;

@@ -33,6 +33,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Logging.Console" />
+    <PackageReference Include="NSec.Cryptography" />
     <PackageReference Include="Corvus.Text.Json.Validator" />
     <PackageReference Include="System.Reflection.MetadataLoadContext" />
   </ItemGroup>

@@ -1,10 +1,6 @@
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Reeve.Application.Versioning;
-using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.PluginAbstractions;
 using Reeve.PluginPackaging;
 using Reeve.PluginPackaging.Declarations;
@@ -52,7 +48,7 @@ internal static partial class BuildDeclaration
         var declaration = PluginDeclarations.Of(descriptor!);
         if (PluginDeclarationRules.Refusal(declaration) is { } refusal)
         {
-            throw new DeclareException($"{NativePluginRefusals.InvalidDeclaration}: {refusal}");
+            throw new DeclareException($"{PluginManifestReasons.InvalidDeclaration}: {refusal}");
         }
 
         PluginDeclarationReading reading;
@@ -62,18 +58,18 @@ internal static partial class BuildDeclaration
         }
         catch (JsonException exception)
         {
-            throw new DeclareException($"{NativePluginRefusals.InvalidDeclaration}: The build's declaration cannot be written at {MemberPath(exception.Path)}.");
+            throw new DeclareException($"{PluginManifestReasons.InvalidDeclaration}: The build's declaration cannot be written at {MemberPath(exception.Path)}.");
         }
 
         if (reading.Problem is not null)
         {
-            throw new DeclareException(NativePluginRefusals.InvalidDeclaration + ": " + reading.Problem);
+            throw new DeclareException(PluginManifestReasons.InvalidDeclaration + ": " + reading.Problem);
         }
 
         if (declaration.Factory is { } factory
-            && PluginManifestValidator.ValidateDeclared(pluginTypeId, factory) is { Count: > 0 } errors)
+            && PluginFactoryRules.ValidateDeclared(pluginTypeId, factory) is { Count: > 0 } errors)
         {
-            throw new DeclareException($"{NativePluginRefusals.InvalidDeclaration}: {errors[0]}");
+            throw new DeclareException($"{PluginManifestReasons.InvalidDeclaration}: {errors[0]}");
         }
 
         return declaration;
@@ -167,7 +163,7 @@ internal static partial class BuildDeclaration
         }
 
         var sdk = library[prefix.Length..];
-        var tool = typeof(IPluginFactory).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+        var tool = ToolSdkVersion.Current
             ?? throw new DeclareException("This reeve-plugindev carries a Reeve.PluginAbstractions without a version.");
         if (!SemVer.TryParse(sdk, out var sdkVersion) || !SemVer.TryParse(tool, out var toolVersion))
         {

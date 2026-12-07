@@ -1,12 +1,11 @@
 using AwesomeAssertions;
-using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
-using Reeve.PluginHost.Protocol.Plugins;
+using Xunit;
 
-namespace Reeve.Infrastructure.Tests.Plugins;
+namespace Reeve.PluginPackaging.Tests.Declarations;
 
-public sealed class PluginManifestValidationTests
+public sealed class PluginFactoryRulesValidationTests
 {
     [Fact]
     public void Validate_returns_no_errors_for_valid_factory()

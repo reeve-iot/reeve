@@ -1,8 +1,8 @@
 using System.Globalization;
 
-namespace Reeve.Infrastructure.Security;
+namespace Reeve.PluginPackaging.Hosts;
 
-internal static class EgressHostName
+public static class DnsHostName
 {
     private static readonly IdnMapping Idn = new();
 

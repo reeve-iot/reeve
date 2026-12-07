@@ -3,7 +3,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginDev.Declare;
-using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.PluginDev;

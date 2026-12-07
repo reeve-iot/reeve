@@ -3,7 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using Microsoft.Extensions.Logging;
 
-namespace Reeve.Infrastructure.Security;
+namespace Reeve.PluginPackaging.Hosts;
 
 public sealed record SsrfHostPattern(string[] Labels, int? Port)
 {
@@ -116,7 +116,7 @@ public sealed record SsrfHostPattern(string[] Labels, int? Port)
 
     private static string CanonicalHost(string host)
     {
-        var name = EgressHostName.Normalize(host);
+        var name = DnsHostName.Normalize(host);
         return name.Contains(':') && Ipv6Literal(name) is { } address ? address : name;
     }
 

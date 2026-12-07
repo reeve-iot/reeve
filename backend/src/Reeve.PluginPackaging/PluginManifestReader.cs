@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Reeve.PluginAbstractions;
 using Reeve.PluginPackaging.Declarations;
+using Reeve.PluginPackaging.Hosts;
 
 namespace Reeve.PluginPackaging;
 
@@ -111,8 +112,10 @@ public static partial class PluginManifestReader
                 if (string.IsNullOrWhiteSpace(abiVersion))
                     throw Invalid("Manifest field 'abiVersion' is required for loader 'wasm'.");
 
-                if (hostRules.RefuseAbiVersion(abiVersion) is { } abiRefusal)
-                    throw new PluginManifestException(PluginManifestReasons.UnsupportedAbi, abiRefusal);
+                if (!PluginWasmAbi.IsSupportedAbiVersion(abiVersion))
+                    throw new PluginManifestException(
+                        PluginManifestReasons.UnsupportedAbi,
+                        $"abiVersion '{abiVersion}' is not supported by this host (current ABI {PluginWasmAbi.CurrentAbiVersion}; supported = major {PluginWasmAbi.CurrentAbiMajor} only).");
             }
 
             if (!declaresBuilds && !Sha256Regex.IsMatch(sha256))
@@ -138,7 +141,7 @@ public static partial class PluginManifestReader
             if (sigErrors.Count > 0)
                 throw Invalid($"Manifest signature validation failed: {string.Join("; ", sigErrors)}");
 
-            var permissions = ParsePermissions(root, hostRules);
+            var permissions = ParsePermissions(root);
 
             JsonElement? deployment = null;
             if (root.TryGetProperty("deployment", out var deploymentEl))
@@ -149,7 +152,7 @@ public static partial class PluginManifestReader
             }
 
             var declaration = ManifestDeclarationReader.Read(
-                root, loader == PluginLoaderKind.Native, pluginTypeId, hostRules.ValidateDeclaredFactory);
+                root, loader == PluginLoaderKind.Native, pluginTypeId);
 
             return new PluginManifestDocument(
                 pluginTypeId,
@@ -176,7 +179,7 @@ public static partial class PluginManifestReader
     private static PluginManifestException Invalid(string message) =>
         new(PluginManifestReasons.InvalidManifest, message);
 
-    private static PluginManifestPermissions ParsePermissions(JsonElement root, IPluginManifestHostRules hostRules)
+    private static PluginManifestPermissions ParsePermissions(JsonElement root)
     {
         var codes = new List<string>();
         var required = new List<string>();
@@ -230,7 +233,7 @@ public static partial class PluginManifestReader
         }
 
         var deviceTypeNames = ParseDeviceTypeNames(root);
-        var hosts = ParseHostTokens(root, hostRules);
+        var hosts = ParseHostTokens(root);
 
         if (deviceTypeNames.Count > 0 && !PluginPermissions.DeclaresDeviceScopedCode(codes))
         {
@@ -284,13 +287,14 @@ public static partial class PluginManifestReader
         return names;
     }
 
-    private static IReadOnlyList<string> ParseHostTokens(JsonElement root, IPluginManifestHostRules hostRules)
+    private static IReadOnlyList<string> ParseHostTokens(JsonElement root)
     {
         if (!root.TryGetProperty("hosts", out var hostsEl)) return Array.Empty<string>();
         if (hostsEl.ValueKind != JsonValueKind.Array)
             throw Invalid("Manifest field 'hosts' must be an array.");
         var tokens = new List<string>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        var configModes = new Dictionary<string, PluginConfigHostMode>(StringComparer.OrdinalIgnoreCase);
         var sawAnyHostSentinel = false;
         var count = 0;
         foreach (var entry in hostsEl.EnumerateArray())
@@ -311,12 +315,22 @@ public static partial class PluginManifestReader
                 if (seen.Add(token)) tokens.Add(token);
                 continue;
             }
-            if (hostRules.RefuseHostToken(token, tokens) is { } refusal)
+            if (PluginHostTokenRules.Refuse(token, tokens, configModes) is { } refusal)
                 throw Invalid(refusal);
             if (seen.Add(token)) tokens.Add(token);
         }
         if (sawAnyHostSentinel && tokens.Count > 1)
             throw Invalid("Manifest 'hosts' may not mix the \"*\" (any-host) token with specific host patterns.");
         return tokens;
+    }
+
+    public static void RefuseDeclarationProblem(PluginManifestDocument manifest)
+    {
+        if (manifest.DeclaredProblem is { } problem)
+            throw new PluginManifestException(PluginManifestReasons.InvalidDeclaration, problem);
+        if (manifest.Loader == PluginLoaderKind.Native && manifest.Declared is null)
+            throw new PluginManifestException(
+                PluginManifestReasons.DeclarationMissing,
+                PluginManifestReasons.DeclarationMissingProblem(manifest.PluginTypeId, manifest.Version));
     }
 }

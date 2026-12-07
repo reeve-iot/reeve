@@ -1532,7 +1532,7 @@ manifest carries either `Declared` or, beside every other member read in full, `
 manifest ("A WASM plugin declares nothing in its manifest."), for the problem `PluginDeclarations.Read` reports (a
 member that is absent, null or of the wrong type, a text longer than 2048 characters, more than 256 blocks, 64 triggers,
 64 alert subscribers or 256 entries of any other list), and, for a declaration with a factory section, for the first
-error `PluginManifestValidator.ValidateDeclared` finds. That check runs the checks of `Validate` on the described
+error `PluginFactoryRules.ValidateDeclared` finds. That check runs the checks of `Validate` on the described
 values (the display name, the configuration field names, the discovery matchers, the requested permissions, device types
 and hosts) and leaves the OAuth check to the config flow and the `config:` host-token check to `pack` and the install
 gate. The deployment, the requested permissions, the consent judgement, the update gates, the pruner and the restore of

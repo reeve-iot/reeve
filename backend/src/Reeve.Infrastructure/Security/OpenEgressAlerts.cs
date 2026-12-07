@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Threading.Channels;
 using Reeve.Domain.Alerts;
+using Reeve.PluginPackaging.Hosts;
 
 namespace Reeve.Infrastructure.Security;
 
@@ -58,7 +59,7 @@ public sealed class OpenEgressAlerts
     internal void CallAllowed(string subsystem, Guid? pluginInstanceId, string? host, int? port)
     {
         if (Volatile.Read(ref _count) == 0 || string.IsNullOrWhiteSpace(host)) return;
-        var key = new AlertKey(subsystem, pluginInstanceId, EgressHostName.Normalize(host), port ?? UnknownPort);
+        var key = new AlertKey(subsystem, pluginInstanceId, DnsHostName.Normalize(host), port ?? UnknownPort);
         if (!_open.ContainsKey(key)) return;
         if (EgressAlertFingerprint.TryCreate(subsystem, pluginInstanceId, host, port) is not { } fingerprint) return;
         var requestedAt = _time.GetUtcNow();

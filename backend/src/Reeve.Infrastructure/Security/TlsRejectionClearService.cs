@@ -5,6 +5,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Alerts;
 using Reeve.Infrastructure.Persistence;
+using Reeve.PluginPackaging.Hosts;
 
 namespace Reeve.Infrastructure.Security;
 
@@ -33,7 +34,7 @@ public sealed class TlsRejectionClearService(
         {
             var parameters = JsonSerializer.Deserialize<Dictionary<string, string>>(row.ParametersJson);
             if (parameters is not null && parameters.TryGetValue("subsystem", out var subsystem) && parameters.TryGetValue("host", out var host))
-                active.Add((new OpenTlsRejections.TlsKey(subsystem, EgressHostName.Normalize(host)), row.Fingerprint));
+                active.Add((new OpenTlsRejections.TlsKey(subsystem, DnsHostName.Normalize(host)), row.Fingerprint));
         }
 
         open.Replace(active, readStartedAt);

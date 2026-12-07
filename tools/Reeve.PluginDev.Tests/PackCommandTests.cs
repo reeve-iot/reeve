@@ -2,6 +2,7 @@ using System.Formats.Tar;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -10,6 +11,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginDev;
 using Reeve.PluginDev.TestSupport;
+using Reeve.PluginPackaging.Hosts;
 using Reeve.PluginPackaging.Loading;
 using Reeve.PluginPackaging;
 using Reeve.PluginPackaging.Declarations;
@@ -56,6 +58,24 @@ public sealed class PackCommandTests : IAsyncLifetime
         result.Error.Should().Contain(reason);
         mock.Calls.Should().BeEmpty();
         Directory.Exists(Path.Combine(root, "constraint-out")).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("\"not-a-deployment\"")]
+    [InlineData("{ \"workloads\": \"nonsense\" }")]
+    public async Task A_pack_refuses_a_deployment_section_the_install_refuses_with_the_installs_reason(string deployment)
+    {
+        var mock = new MockPack(root, FixtureFramework);
+        var manifest = mock.Manifest;
+        var document = JsonNode.Parse(await File.ReadAllTextAsync(manifest))!.AsObject();
+        document["deployment"] = JsonNode.Parse(deployment);
+        await File.WriteAllTextAsync(manifest, document.ToJsonString());
+
+        var result = await RunPackAsync(mock.Project, manifest, Path.Combine(root, "deployment-out"), runner: mock.Runner);
+
+        result.ExitCode.Should().Be(1);
+        result.Error.Should().Contain("invalid_manifest");
+        Directory.Exists(Path.Combine(root, "deployment-out")).Should().BeFalse();
     }
 
     [Fact]

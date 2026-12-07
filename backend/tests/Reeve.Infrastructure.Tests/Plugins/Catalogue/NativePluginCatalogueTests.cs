@@ -1,4 +1,3 @@
-using Reeve.PluginPackaging.Loading;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -15,6 +14,7 @@ using Reeve.PluginHost.Protocol.Plugins;
 using System.Text.Json.Nodes;
 using Reeve.PluginPackaging;
 using Reeve.PluginPackaging.Declarations;
+using Reeve.PluginPackaging.Loading;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Catalogue;
 
@@ -142,7 +142,7 @@ public sealed class NativePluginCatalogueTests : IDisposable
 
         scan.Entries.Should().BeEmpty();
         var refusal = scan.Refusals.Should().ContainSingle().Subject;
-        refusal.Code.Should().Be(NativePluginRefusals.DeclarationMissing);
+        refusal.Code.Should().Be(PluginManifestReasons.DeclarationMissing);
         refusal.PluginTypeId.Should().Be(PoolType);
         refusal.Problem.Should().Be(
             $"The plugin '{PoolType}' 1.0.0 was packed without its declaration. Update it to a release packed with Reeve.PluginDev 1.3.0 or later.");
@@ -158,7 +158,7 @@ public sealed class NativePluginCatalogueTests : IDisposable
 
         scan.Entries.Should().BeEmpty();
         var refusal = scan.Refusals.Should().ContainSingle().Subject;
-        refusal.Code.Should().Be(NativePluginRefusals.InvalidDeclaration);
+        refusal.Code.Should().Be(PluginManifestReasons.InvalidDeclaration);
         refusal.PluginTypeId.Should().Be(PoolType);
         refusal.Problem.Should().Contain("declared.factory.displayName").And.NotContain(new string('x', 100));
     }

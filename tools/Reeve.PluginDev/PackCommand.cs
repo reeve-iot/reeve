@@ -8,13 +8,11 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using NSec.Cryptography;
-using Reeve.Application.Versioning;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.PluginDev.Declare;
-using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginPackaging;
 using Reeve.PluginPackaging.Declarations;
+using Reeve.PluginPackaging.Hosts;
 
 namespace Reeve.PluginDev;
 
@@ -22,6 +20,7 @@ internal sealed class PackException(string message) : Exception(message);
 
 internal static partial class PackCommand
 {
+    private const long DefaultLayerCapBytes = 50L * 1024L * 1024L;
     private const string StagingPrefix = ".pack-staging-";
     private static readonly SignatureAlgorithm Ed25519 = SignatureAlgorithm.Ed25519;
     internal delegate Task<string> ProcessRunner(string file, IEnumerable<string> arguments, string workingDirectory);
@@ -164,14 +163,14 @@ internal static partial class PackCommand
             var manifestText = manifestJson + Environment.NewLine;
             if (Encoding.UTF8.GetByteCount(manifestText) > PluginManifestLimits.MaxManifestBytes)
                 throw new PackException($"manifest_too_large: the manifest pack writes exceeds the {PluginManifestLimits.MaxManifestBytes} byte limit of the backend.");
-            PluginRepositoryService.ManifestDocument written;
-            try { written = PluginRepositoryService.ParseManifest(manifestJson); }
-            catch (Reeve.Application.Plugins.PluginInstallFailedException ex)
+            PluginManifestDocument written;
+            try { written = PluginManifestReader.Read(manifestJson, new PluginManifestHostRules()); }
+            catch (PluginManifestException ex)
             {
                 throw new PackException($"The backend would refuse the written manifest ({ex.Reason}): {ex.Message}");
             }
             if (written.DeclaredProblem is { } declaredProblem)
-                throw new PackException($"{NativePluginRefusals.InvalidDeclaration}: {declaredProblem}");
+                throw new PackException($"{PluginManifestReasons.InvalidDeclaration}: {declaredProblem}");
             if (PluginConfigHostToken.AnyIn(written.Permissions.Hosts))
             {
                 var faults = PluginConfigHostToken.DeclaredFaults(declaration.Factory, written.PluginTypeId, written.Permissions.Hosts);
@@ -183,7 +182,7 @@ internal static partial class PackCommand
             await File.WriteAllTextAsync(stagedManifest, manifestText);
             var stagedTar = Path.Combine(staging, "layer.tar");
             await WriteLayerTarAsync(staging, frameworks, stagedManifest, stagedTar);
-            var cap = new PluginsOptions().MaxAssetSizeBytes;
+            var cap = DefaultLayerCapBytes;
             var tarSize = new FileInfo(stagedTar).Length;
             if (tarSize >= cap) throw new PackException($"The plugin layer is {tarSize} bytes and exceeds the {cap} byte extraction cap of the backend.");
 

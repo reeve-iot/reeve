@@ -1103,9 +1103,6 @@ public sealed partial class PluginInstanceManager(
         return latest is null ? $"Plugin type '{pluginTypeId}' is not loaded." : Catalogue.NativePluginRefusals.ProblemOf(latest.LatestReason);
     }
 
-    internal static bool IsReadFailure(Exception ex) =>
-        ex is UnauthorizedAccessException or (IOException and not FileLoadException);
-
     public async Task StopInstanceAsync(Guid instanceId, CancellationToken cancellationToken)
     {
         if (cancellationToken.IsCancellationRequested)

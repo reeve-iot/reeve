@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Reeve.PluginPackaging;
+using Reeve.PluginPackaging.Versioning;
 
 namespace Reeve.Application.Versioning;
 
@@ -111,7 +112,15 @@ public static class PluginEntryResolver
                 Build = selected.Build,
                 UnmetFloor = selected.UnmetFloor,
             },
-            PluginBuildSelection.Refused refused => new PluginEntry.Refused(refused.Code, refused.RequiredRuntimeMajor, refused.RequiredHostVersion),
+            PluginBuildSelection.Refused refused => new PluginEntry.Refused(
+                refused.Reason switch
+                {
+                    PluginBuildRefusal.TargetFrameworkUnsupported => PluginEntryRefusal.TargetFrameworkUnsupported,
+                    PluginBuildRefusal.SdkFloorUnmet => PluginEntryRefusal.MinBackendVersion,
+                    _ => PluginEntryRefusal.InvalidManifest,
+                },
+                refused.RequiredRuntimeMajor,
+                refused.RequiredSdkVersion),
             _ => new PluginEntry.Refused(PluginEntryRefusal.InvalidManifest),
         });
     }

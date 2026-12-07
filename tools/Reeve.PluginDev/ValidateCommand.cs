@@ -5,26 +5,32 @@ using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginDev.Declare;
 using Reeve.PluginDev.Preflight;
-using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginPackaging;
 using Reeve.PluginPackaging.Declarations;
+using Reeve.PluginPackaging.Versioning;
 
 namespace Reeve.PluginDev;
 
 internal static class ValidateCommand
 {
-    internal static string DefaultHostVersion => HostVersion.Current;
+    internal static string DefaultSdkVersion => ToolSdkVersion.Current
+        ?? throw new InvalidOperationException("This reeve-plugindev carries a Reeve.PluginAbstractions without a version.");
 
     public static async Task<int> RunAsync(string[] args, ILogger log, ILoggerFactory loggerFactory)
-        => await RunAsync(args, log, loggerFactory, Reeve.Application.Versioning.HostRuntimeVersion.Current);
+        => await RunAsync(args, log, loggerFactory, Environment.Version.Major);
 
     internal static async Task<int> RunAsync(
-        string[] args, ILogger log, ILoggerFactory loggerFactory, Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime)
+        string[] args, ILogger log, ILoggerFactory loggerFactory, int runtimeMajor)
     {
         var parsed = CommandLineArgs.Parse(args);
+        if (parsed.ContainsKey("host-version"))
+        {
+            log.LogError("--host-version is no longer accepted; pass --sdk-version.");
+            return 2;
+        }
         var manifestPath = Path.GetFullPath(parsed.Require("manifest"));
         var dllPath = Path.GetFullPath(parsed.Require("dll"));
-        var hostVersion = parsed.GetValueOrDefault("host-version") ?? DefaultHostVersion;
+        var sdkVersion = parsed.GetValueOrDefault("sdk-version") ?? DefaultSdkVersion;
 
         if (!File.Exists(manifestPath))
         {
@@ -41,7 +47,7 @@ internal static class ValidateCommand
         {
             PluginManifestLimits.Refuse(await File.ReadAllTextAsync(manifestPath));
         }
-        catch (Reeve.Application.Plugins.PluginInstallFailedException ex)
+        catch (PluginManifestException ex)
         {
             var tooLarge = new PreflightValidationFailure(ex.Reason, new[] { ex.Message });
             log.LogWarning("Pre-flight rejected: {Code} — {Details}", tooLarge.Code, string.Join("; ", tooLarge.Details));
@@ -55,7 +61,7 @@ internal static class ValidateCommand
             await using var stream = File.OpenRead(manifestPath);
             using var doc = await JsonDocument.ParseAsync(stream);
             var root = doc.RootElement;
-            if (Reeve.PluginPackaging.CompatibilityManifest.FindUnparseableFloor(root) is { } badFloor)
+            if (CompatibilityManifest.FindUnparseableFloor(root) is { } badFloor)
             {
                 var unparseable = new PreflightValidationFailure(
                     PreflightValidationFailure.Codes.MinBackendVersionFail,
@@ -64,19 +70,17 @@ internal static class ValidateCommand
                 Console.WriteLine(JsonSerializer.Serialize(unparseable));
                 return 3;
             }
-            var selecting = new Reeve.Application.Versioning.HostRuntimeVersion(
-                hostRuntime.Major, Reeve.PluginPackaging.SemVer.TryParse(hostVersion, out var asked) ? asked : null);
-            var entry = Reeve.Application.Versioning.PluginEntryResolver.ResolveManifest(root.GetRawText(), selecting).Entry;
-            if (entry is Reeve.Application.Versioning.PluginEntry.Refused selectionRefusal)
+            var choice = NativeBuildChoice.Of(root, runtimeMajor, SemVer.TryParse(sdkVersion, out var asked) ? asked : null);
+            if (choice.Refusal is { } selectionRefusal)
             {
-                var refusal = selectionRefusal.Code switch
+                var refusal = selectionRefusal switch
                 {
-                    Reeve.Application.Versioning.PluginEntryRefusal.TargetFrameworkUnsupported => new PreflightValidationFailure(
+                    PluginBuildRefusal.TargetFrameworkUnsupported => new PreflightValidationFailure(
                         "target_framework_unsupported",
-                        new[] { $"Plugin requires .NET {selectionRefusal.RequiredRuntimeMajor}; this tool runs on .NET {hostRuntime.Major}." }),
-                    Reeve.Application.Versioning.PluginEntryRefusal.MinBackendVersion => new PreflightValidationFailure(
+                        new[] { $"Plugin requires .NET {choice.RequiredRuntimeMajor}; this tool runs on .NET {runtimeMajor}." }),
+                    PluginBuildRefusal.SdkFloorUnmet => new PreflightValidationFailure(
                         PreflightValidationFailure.Codes.MinBackendVersionFail,
-                        new[] { $"No build of this plugin runs on backend {hostVersion}; the lowest it requires is {selectionRefusal.RequiredHostVersion}." }),
+                        new[] { $"No build of this plugin runs on SDK {sdkVersion}; the lowest it requires is {choice.RequiredSdkVersion}." }),
                     _ => new PreflightValidationFailure(
                         "invalid_manifest", NativeEntryUnselectableDetails),
                 };
@@ -84,8 +88,8 @@ internal static class ValidateCommand
                 Console.WriteLine(JsonSerializer.Serialize(refusal));
                 return 3;
             }
-            if ((entry as Reeve.Application.Versioning.PluginEntry.Resolved)?.Build is { FrameworkMajor: { } selectedMajor } chosen
-                && Reeve.PluginPackaging.PluginTargetFrameworkReader.Read(dllPath)?.Major != selectedMajor)
+            if (choice.Build is { FrameworkMajor: { } selectedMajor } chosen
+                && PluginTargetFrameworkReader.Read(dllPath)?.Major != selectedMajor)
             {
                 var mismatch = new PreflightValidationFailure(
                     "dll_is_not_the_selected_build",
@@ -95,9 +99,9 @@ internal static class ValidateCommand
                 return 3;
             }
             var typeId = root.TryGetProperty("pluginTypeId", out var t) ? (t.GetString() ?? "") : "";
-            var min = (entry as Reeve.Application.Versioning.PluginEntry.Resolved)?.Build is { TargetFramework: not null } selectedBuild
+            var min = choice.Build is { TargetFramework: not null } selectedBuild
                 ? selectedBuild.Compatibility.MinInclusive?.ToString()
-                : Reeve.Application.Versioning.PluginEntryResolver.ReadRelease(root.GetRawText()).Compatibility.MinInclusive?.ToString();
+                : NativeBuildChoice.LowestFloorOf(root);
             var caps = new List<string>();
             if (root.TryGetProperty("capabilities", out var capsEl) && capsEl.ValueKind == JsonValueKind.Array)
             {
@@ -114,7 +118,7 @@ internal static class ValidateCommand
             return 1;
         }
 
-        if (Reeve.PluginPackaging.PluginTypeIdRule.IsPadded(manifest.PluginTypeId))
+        if (PluginTypeIdRule.IsPadded(manifest.PluginTypeId))
         {
             var reason = new PreflightValidationFailure(
                 PreflightValidationFailure.Codes.PaddedTypeId,
@@ -124,7 +128,7 @@ internal static class ValidateCommand
             return 3;
         }
 
-        if (Reeve.PluginPackaging.PluginTypeIdRule.IsUnroutable(manifest.PluginTypeId))
+        if (PluginTypeIdRule.IsUnroutable(manifest.PluginTypeId))
         {
             var reason = new PreflightValidationFailure(
                 PreflightValidationFailure.Codes.UnroutableTypeId,
@@ -134,7 +138,7 @@ internal static class ValidateCommand
             return 3;
         }
 
-        if (Reeve.PluginPackaging.PluginTypeIdRule.ClaimsReservedStorageNamespace(manifest.PluginTypeId))
+        if (PluginTypeIdRule.ClaimsReservedStorageNamespace(manifest.PluginTypeId))
         {
             var reason = new PreflightValidationFailure(
                 PreflightValidationFailure.Codes.ReservedStorageNamespace,
@@ -152,8 +156,8 @@ internal static class ValidateCommand
             return 3;
         }
 
-        var validator = new PluginPreflightValidator(loggerFactory.CreateLogger<PluginPreflightValidator>(), hostRuntime);
-        var result = await validator.ValidateAsync(dllPath, manifest, hostVersion, CancellationToken.None);
+        var validator = new PluginPreflightValidator(loggerFactory.CreateLogger<PluginPreflightValidator>(), runtimeMajor);
+        var result = await validator.ValidateAsync(dllPath, manifest, sdkVersion, CancellationToken.None);
 
         switch (result)
         {
@@ -195,14 +199,14 @@ internal static class ValidateCommand
     internal const string DeclarationFailed = "declaration_failed";
     private static readonly string[] NativeEntryUnselectableDetails = new[] { "The plugin manifest cannot select a native entry." };
 
-    private static PreflightValidationFailure? DeclarationJudgement(PluginRepositoryService.ManifestDocument document)
+    private static PreflightValidationFailure? DeclarationJudgement(PluginManifestDocument document)
     {
         try
         {
-            PluginRepositoryService.RefuseDeclarationProblem(document);
+            PluginManifestReader.RefuseDeclarationProblem(document);
             return null;
         }
-        catch (Reeve.Application.Plugins.PluginInstallFailedException ex)
+        catch (PluginManifestException ex)
         {
             return new PreflightValidationFailure(ex.Reason, new[] { ex.Message });
         }
@@ -232,7 +236,7 @@ internal static class ValidateCommand
         !manifest.ContainsKey("builds") && manifest["sha256"] is JsonValue placeholder
             && placeholder.TryGetValue<string>(out var value) && value == SourceSha256Placeholder;
 
-    private static async Task<(PreflightValidationFailure? Refusal, PluginRepositoryService.ManifestDocument? Document, bool IsSource)> InstallerRefusalAsync(string manifestPath, string dllPath)
+    private static async Task<(PreflightValidationFailure? Refusal, PluginManifestDocument? Document, bool IsSource)> InstallerRefusalAsync(string manifestPath, string dllPath)
     {
         var manifest = JsonNode.Parse(await File.ReadAllTextAsync(manifestPath))!.AsObject();
         var isSource = IsSourceManifest(manifest);
@@ -243,9 +247,9 @@ internal static class ValidateCommand
 
         try
         {
-            return (null, PluginRepositoryService.ParseManifest(manifest.ToJsonString()), isSource);
+            return (null, PluginManifestReader.Read(manifest.ToJsonString(), new PluginManifestHostRules()), isSource);
         }
-        catch (Reeve.Application.Plugins.PluginInstallFailedException ex)
+        catch (PluginManifestException ex)
         {
             return (new PreflightValidationFailure(ex.Reason, new[] { ex.Message }), null, isSource);
         }

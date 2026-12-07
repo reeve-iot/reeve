@@ -5,6 +5,7 @@ using Reeve.Application.Plugins;
 using Reeve.Application.Secrets;
 using Reeve.Infrastructure.Security;
 using Reeve.PluginAbstractions;
+using Reeve.PluginPackaging.Hosts;
 
 namespace Reeve.Infrastructure.Plugins;
 
@@ -109,7 +110,7 @@ public static class PluginConfigHosts
             return IPAddress.TryParse(name, out var v6) && v6.AddressFamily == AddressFamily.InterNetworkV6
                 ? Canonical(Strip(v6))
                 : name;
-        return EgressHostName.Normalize(name);
+        return DnsHostName.Normalize(name);
     }
 
     private static bool TryLookup(IReadOnlyDictionary<string, string> config, string key, out string field, out string? value)
@@ -147,7 +148,7 @@ public static class PluginConfigHosts
         else
             return false;
 
-        var dialled = uri.HostNameType == UriHostNameType.IPv6 ? CanonicalHost(uri.DnsSafeHost) : EgressHostName.Normalize(uri.IdnHost);
+        var dialled = uri.HostNameType == UriHostNameType.IPv6 ? CanonicalHost(uri.DnsSafeHost) : DnsHostName.Normalize(uri.IdnHost);
         return TryHostName(name, out host) && string.Equals(host, dialled, StringComparison.Ordinal);
     }
 
@@ -242,7 +243,7 @@ public static class PluginConfigHosts
         if (string.IsNullOrWhiteSpace(name)) return false;
         if (name.Contains(':')) return TryIPv6(name, out host);
 
-        var normalized = EgressHostName.Normalize(name);
+        var normalized = DnsHostName.Normalize(name);
         if (normalized.Length == 0 || normalized.Length > MaxHostLength) return false;
         var labels = normalized.Split('.');
         if (NamesIPv4(labels))

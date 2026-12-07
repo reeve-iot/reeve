@@ -65,16 +65,19 @@ reeve-plugindev watch \
 reeve-plugindev validate \
     --manifest <path-to-reeve-plugin.json> \
     --dll <path-to-plugin.dll> \
-    [--host-version <version>] [--metadata-only]
+    [--sdk-version <version>] [--metadata-only]
 ```
 
-- `--host-version` defaults to the Reeve version the tool was built with, so a manifest whose `minBackendVersion` is
-  that version or lower passes the version check.
+- `--sdk-version` defaults to the version of the `Reeve.PluginAbstractions` the tool was built with, so a manifest whose
+  `minBackendVersion` is that version or lower passes the version check. `minBackendVersion` is the SDK version a
+  build needs, and the tool compares it with the SDK it carries, never with a backend.
 - A manifest over 1 MiB is rejected first, in both modes, with `manifest_too_large` and exit code 3, the cap the
   install applies.
-- It runs the manifest through the parser the backend's install uses (`invalid_manifest` and the other install
-  reasons), with a source manifest's placeholder `sha256` (`REPLACED_BY_CI`) replaced by the hash of `--dll`. It then
-  runs the tool's own pre-flight against the DLL, through `MetadataLoadContext`, so no plugin code executes.
+- It runs the manifest through the manifest reader the backend's install uses (`invalid_manifest` and the other install
+  reasons), which ships in the SDK, so every check that reads only the document runs here too, with a source
+  manifest's placeholder `sha256` (`REPLACED_BY_CI`) replaced by the hash of `--dll`, and a `deployment` section is
+  judged by the rule the install applies. It then runs the tool's own pre-flight against the DLL, through
+  `MetadataLoadContext`, so no plugin code executes.
 - It then reads the `declared` section as the install reads it, in both modes and before the comparison below. A section
   the install's reading of the manifest refuses is rejected with `invalid_declaration` and the backend's reason. The
   tool's reading of the section does not judge the parts as the install does: it passes a trigger type id or an alert

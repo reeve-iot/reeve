@@ -1,7 +1,8 @@
+using Xunit;
+using Reeve.PluginPackaging.Hosts;
 using AwesomeAssertions;
-using Reeve.Infrastructure.Security;
 
-namespace Reeve.Infrastructure.Tests.Security;
+namespace Reeve.PluginPackaging.Tests.Hosts;
 
 public sealed class SsrfHostPatternParseTests
 {

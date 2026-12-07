@@ -143,7 +143,7 @@ public sealed partial record InstalledPluginManifest(
                     deploymentErrors = deployErrors.Select(e => e.ToString()).ToList();
             }
 
-            var declaration = PluginManifestDeclaration.Read(root, loaderKind == PluginLoaderKind.Native, pluginTypeId);
+            var declaration = ManifestDeclarationReader.Read(root, loaderKind == PluginLoaderKind.Native, pluginTypeId);
 
             return new InstalledPluginManifest(
                 pluginTypeId, dllAssetName, directory, loaderKind, moduleAssetName,
