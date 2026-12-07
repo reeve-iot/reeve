@@ -139,19 +139,49 @@ public sealed class TestController : ControllerBase
             $$"""
             DO $$
             DECLARE
-                tables text;
+                targets regclass[];
+                target regclass;
+                blocker regclass;
             BEGIN
-                SELECT string_agg(format('%I.%I', schemaname, tablename), ', ')
-                INTO tables
-                FROM pg_tables
-                WHERE schemaname NOT IN ('pg_catalog', 'information_schema', 'timescaledb_information', '_timescaledb_catalog', '_timescaledb_config', '_timescaledb_internal')
-                  AND tablename NOT LIKE '\_\_%MigrationsHistory'
-                  {{preserved}}
-                  AND {{TestResetTablePolicy.ExclusionPredicate}};
+                WITH RECURSIVE selected(relation) AS (
+                    SELECT format('%I.%I', schemaname, tablename)::regclass
+                    FROM pg_tables
+                    WHERE schemaname NOT IN ('pg_catalog', 'information_schema', 'timescaledb_information', '_timescaledb_catalog', '_timescaledb_config', '_timescaledb_internal', '_timescaledb_cache')
+                      AND tablename NOT LIKE '\_\_%MigrationsHistory'
+                      {{preserved}}
+                      AND {{TestResetTablePolicy.ExclusionPredicate}}
+                    UNION
+                    SELECT referencing.conrelid::regclass
+                    FROM pg_constraint AS referencing
+                    JOIN selected ON referencing.confrelid = selected.relation
+                    WHERE referencing.contype = 'f'
+                )
+                SELECT array_agg(relation ORDER BY relation::oid) INTO targets FROM selected;
 
-                IF tables IS NOT NULL THEN
-                    EXECUTE 'TRUNCATE TABLE ' || tables || ' RESTART IDENTITY CASCADE';
+                IF targets IS NULL THEN
+                    RETURN;
                 END IF;
+
+                LOOP
+                    BEGIN
+                        FOREACH target IN ARRAY targets LOOP
+                            blocker := target;
+                            EXECUTE format('LOCK TABLE %s IN ACCESS EXCLUSIVE MODE NOWAIT', target);
+                        END LOOP;
+                        EXIT;
+                    EXCEPTION WHEN lock_not_available THEN
+                        NULL;
+                    END;
+
+                    BEGIN
+                        EXECUTE format('LOCK TABLE %s IN ACCESS EXCLUSIVE MODE', blocker);
+                        RAISE EXCEPTION USING ERRCODE = 'RVRST';
+                    EXCEPTION WHEN SQLSTATE 'RVRST' THEN
+                        NULL;
+                    END;
+                END LOOP;
+
+                EXECUTE format('TRUNCATE TABLE %s RESTART IDENTITY CASCADE', array_to_string(targets, ', '));
             END $$;
             """,
             cancellationToken);

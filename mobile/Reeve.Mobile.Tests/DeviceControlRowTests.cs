@@ -751,3 +751,43 @@ public sealed class ColorRowIntentModelTests
         return result.Controls.OfType<ColorControlRow>().Single();
     }
 }
+
+public sealed class ControlRowConstructionTests
+{
+    [Fact]
+    public async Task Constructing_a_controllable_toggle_row_sends_nothing()
+    {
+        var sent = new List<DeviceCommandValue>();
+
+        var row = new ToggleControlRow("light.isOn", "Power", isControllable: true, isOn: true,
+            value => { sent.Add(value); return Task.CompletedTask; });
+        await Task.Yield();
+
+        row.IsOn.Should().BeTrue();
+        row.HasReport.Should().BeTrue();
+        sent.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Constructing_a_controllable_enum_row_sends_nothing()
+    {
+        var sent = new List<DeviceCommandValue>();
+
+        var row = new EnumControlRow("mode", "Mode", isControllable: true, ["eco", "boost"], "boost", isOpenEnum: false,
+            value => { sent.Add(value); return Task.CompletedTask; });
+        await Task.Yield();
+
+        row.SelectedOption!.Token.Should().Be("boost");
+        sent.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_controllable_colour_row_is_not_mid_edit_after_construction()
+    {
+        var row = new ColorControlRow("light.color", "Color", isControllable: true, new ColorValue(255, 0, 0), null);
+
+        row.SetStateSilently(new ColorValue(0, 255, 0));
+
+        row.Hue.Should().Be(120);
+    }
+}

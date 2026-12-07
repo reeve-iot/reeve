@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using Reeve.Api.IntegrationTests.ClusterAcceptance;
 using Reeve.Contracts;
 using Reeve.Contracts.Workloads;
@@ -276,6 +277,45 @@ public sealed class TestResetApiTests
         subscribe.IsSuccessStatusCode.Should().BeTrue(
             "the seed stands in for an install, and auto-update refuses a plugin with no install record: {0}",
             await subscribe.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Reset_waits_for_a_reader_without_holding_a_table_that_reader_reads_next()
+    {
+        using var e2eFactory = factory.WithWebHostBuilder(builder => builder.UseEnvironment("E2E"));
+        using var client = e2eFactory.CreateClient();
+
+        await using var reader = new NpgsqlConnection(factory.PostgresConnectionString);
+        await reader.OpenAsync();
+        await using var readerTransaction = await reader.BeginTransactionAsync();
+        await ExecuteAsync(reader, readerTransaction, "LOCK TABLE automation.workflows IN ACCESS SHARE MODE");
+
+        var reset = client.PostAsync("/api/test/reset", null);
+        await Waits.UntilAsync(
+            () => IsWaitingForExclusiveLockAsync("automation.workflows"),
+            "the reset queues for the table the reader holds");
+
+        await ExecuteAsync(reader, readerTransaction, "LOCK TABLE automation.workflow_versions IN ACCESS SHARE MODE");
+        await readerTransaction.CommitAsync();
+
+        (await reset).EnsureSuccessStatusCode();
+    }
+
+    private static async Task ExecuteAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, string sql)
+    {
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private async Task<bool> IsWaitingForExclusiveLockAsync(string table)
+    {
+        await using var connection = new NpgsqlConnection(factory.PostgresConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(
+            "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE relation = @table::regclass AND mode = 'AccessExclusiveLock' AND NOT granted)",
+            connection);
+        command.Parameters.AddWithValue("table", table);
+        return (bool)(await command.ExecuteScalarAsync())!;
     }
 
     private sealed record SeededRepository(Guid RepositoryId);

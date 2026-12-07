@@ -19,7 +19,7 @@ using ReeveWorkflow.Core.Model;
 
 namespace Reeve.Infrastructure.Persistence.SeedData.DemoContent;
 
-public sealed class DemoContentBuilder(
+public sealed partial class DemoContentBuilder(
     ReeveDbContext dbContext,
     ReeveWorkflow.EntityFrameworkCore.WorkflowDbContext workflowDb,
     ReeveWorkflow.Editor.IWorkflowEditorTransaction workflowTransaction,
@@ -135,7 +135,7 @@ public sealed class DemoContentBuilder(
         if (automationRebuild is (var rebuildSeed, var owned)) await RebuildBrokenDemoAutomationsAsync(rebuildSeed, owned, cancellationToken);
 
         var publications = await draftPublisher.PublishAsync(target.WorkflowOwnerUserId, writtenWorkflows);
-        logger.LogInformation("Demo content built for home {HomeId} ({DeviceCount} synced devices).", target.HomeId, deviceIds.Count);
+        LogContentBuilt(logger, target.HomeId, deviceIds.Count);
 
         var unpublished = publications.Where(p => !p.VersionPublished).ToList();
         if (unpublished.Count > 0)
@@ -1314,8 +1314,23 @@ public sealed class DemoContentBuilder(
 
         var resumed = await RemovedDeviceAutomations.ResumeAsync(dbContext, workflowDb, rebuilt, systemClock.UtcNow, cancellationToken);
         if (resumed.Count > 0)
-            logger.LogInformation("Resumed {Count} demo automation(s) stopped for a removed device: {Names}", resumed.Count, string.Join(", ", resumed.Select(item => item.Name)));
+        {
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                var resumedNames = string.Join(", ", resumed.Select(item => item.Name));
+                LogAutomationsResumed(logger, resumed.Count, resumedNames);
+            }
+        }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Resumed {Count} demo automation(s) stopped for a removed device: {Names}")]
+    private static partial void LogAutomationsResumed(ILogger logger, int count, string names);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Skipping demo automation '{Name}' — a referenced device did not sync.")]
+    private static partial void LogAutomationSkipped(ILogger logger, string name);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Demo content built for home {HomeId} ({DeviceCount} synced devices).")]
+    private static partial void LogContentBuilt(ILogger logger, Guid homeId, int deviceCount);
 
     private sealed class AutomationSeedContext(HashSet<string> existingWorkflowNames, HashSet<string> existingAutomationNames)
     {
@@ -1364,7 +1379,7 @@ public sealed class DemoContentBuilder(
         if (inputParametersJson is null || triggers.Any(t => t.ConfigJson is null))
         {
             if (!seed.ExistingAutomationNames.Contains(name))
-                logger.LogInformation("Skipping demo automation '{Name}' — a referenced device did not sync.", name);
+                LogAutomationSkipped(logger, name);
             return;
         }
 

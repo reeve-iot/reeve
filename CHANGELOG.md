@@ -6,6 +6,19 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+Upgrading:
+
+- The frontend container runs as the unprivileged `nginx` user (uid 101) and listens on port 8080 instead of 80. The
+  chart and `deploy/docker-compose.yml` follow; the chart's frontend Service port is unchanged. Move anything that
+  reaches the container's port 80 directly to 8080: a Compose override that publishes or probes it, a proxy that
+  targets the container rather than the published port, a NetworkPolicy of your own that admits port 80 into the
+  frontend pods, and a mounted `default.conf` or `default.conf.template` that listens on 80. A file you mount into the
+  container (a template, `assetlinks.json`) must be readable by uid 101, not only by its owner. The chart needs a
+  frontend image of this release or later; an older image behind it is unreachable.
+- **Plugin publishers:** a signed native release packed with Reeve.PluginDev 1.1.0 to 1.3.0 reads
+  `VerificationFailed` on every host, and stays so. Pack it with this release's Reeve.PluginDev and publish it again
+  under a new version. A host needs no upgrade to verify the new release.
+
 ### Breaking changes for plugins
 
 - **Breaking (plugin tooling):** `reeve-plugindev observe replay` is an in-memory simulation of an owner and a follower and
@@ -31,8 +44,25 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ### Changed
 
+- The frontend image no longer runs as root. nginx keeps its PID file in `/tmp`, so the chart drops the `/var/run`
+  volume of the frontend pod, and redirects carry a relative `Location`.
+- The Python plugin toolchain image (`sdk/python/tools/Dockerfile.extism-py`) runs as uid 65532 and installs pytest
+  from hash-pinned wheels. Run it with `--user "$(id -u):$(id -g)"` so it can write into a mounted directory.
 - `Reeve.MatterBridge.Protocol` is no longer published to nuget.org. It is the host's wire contract with the Matter
   bridge sidecar, and no plugin references it.
+
+### Fixed
+
+- `reeve-plugindev pack` leaves debug symbols (`.pdb`) out of a release. It signed and shipped the `.pdb` files a
+  publish writes, the host does not extract them, and so the build the host checked was not the build that was
+  signed: every signed native release, the official ones included, read `VerificationFailed`, asked for the
+  `unsigned_install` acknowledgement and was refused under `Plugins:RequireSignature`. A layer is also smaller by
+  the size of its symbols. `tools/sign-plugin.sh` refuses a build directory that holds a `.pdb`.
+- A plugin instance that starts after its adapter's session was evicted for missed heartbeats, while the socket stayed
+  open, asks that socket to reconnect. It no longer waits up to a minute for the orphan check to close it before the
+  plugin reports healthy.
+- A camera clip URL opened directly in a browser tab, such as a clip link an automation sent, plays again.
+  The response's own Content-Security-Policy blocked the browser's video viewer.
 
 ## [1.3.0] - 2026-12-06
 

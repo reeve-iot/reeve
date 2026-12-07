@@ -8,7 +8,7 @@ public enum ObservationWriterState { Opening, Open, Paused, Superseding, Superse
 
 internal enum ObservationWriteError { Transient, OutOfMemory, AbortedTransaction }
 
-internal sealed class ObservationSessionWriter : IAsyncDisposable
+internal sealed partial class ObservationSessionWriter : IAsyncDisposable
 {
     public const string SupersededReason = "superseded by a newer session";
 
@@ -167,8 +167,7 @@ internal sealed class ObservationSessionWriter : IAsyncDisposable
                     await FlushLockedAsync(ct).ConfigureAwait(false);
                 var status = await CloseChainLockedAsync(ct).ConfigureAwait(false);
                 await WithdrawPendingLockedAsync(ct).ConfigureAwait(false);
-                _logger.LogDebug("Closed observation session {SessionId} of {InstanceId} at q {AssignedQ}: {Status}",
-                    _sessionId, _instanceId, Queue.AssignedQ, status);
+                LogSessionClosed(_logger, _sessionId, _instanceId, Queue.AssignedQ, status);
             }
             finally
             {
@@ -177,7 +176,7 @@ internal sealed class ObservationSessionWriter : IAsyncDisposable
         }
         catch (OperationCanceledException ex) when (ct.IsCancellationRequested)
         {
-            _logger.LogDebug(ex, "Closing observation session {SessionId} of {InstanceId} was cancelled", _sessionId, _instanceId);
+            LogSessionCloseCancelled(_logger, ex, _sessionId, _instanceId);
             return;
         }
         catch (Exception ex)
@@ -270,7 +269,7 @@ internal sealed class ObservationSessionWriter : IAsyncDisposable
             try
             {
                 _pendingRecorded = true;
-                var reply = await _store.OpenAsync(_instanceId, _sessionId, _generation, _optIn.Opt, forced, ct, nonce)
+                var reply = await _store.OpenAsync(_instanceId, _sessionId, _generation, _optIn.Opt, forced, nonce, ct)
                     .ConfigureAwait(false);
                 if (reply.Status == ObservationOpenStatus.Opened)
                 {
@@ -305,8 +304,7 @@ internal sealed class ObservationSessionWriter : IAsyncDisposable
                 case ObservationOpenStatus.Opened:
                     if (!_opened.TrySetResult(new ObservationOpen(result.OpenId, result.PriorClosed))) _reopened.TrySetResult();
                     _reportedPaused = false;
-                    _logger.LogDebug("Opened observation session {SessionId} of {InstanceId} at {OpenId} (forced: {Forced})",
-                        _sessionId, _instanceId, result.OpenId, forced);
+                    LogSessionOpened(_logger, _sessionId, _instanceId, result.OpenId, forced);
                     SetState(_paused ? ObservationWriterState.Paused : ObservationWriterState.Open);
                     return true;
                 case ObservationOpenStatus.Wait:
@@ -475,8 +473,7 @@ internal sealed class ObservationSessionWriter : IAsyncDisposable
         catch (Exception ex)
         {
             if (IsAmbiguousWrite(ex)) MarkAmbiguous();
-            _logger.LogDebug(ex, "Observation heartbeat for session {SessionId} of {InstanceId} failed (paused: {Paused})",
-                _sessionId, _instanceId, _paused);
+            LogHeartbeatFailed(_logger, ex, _sessionId, _instanceId, _paused);
             return true;
         }
         finally
@@ -599,8 +596,7 @@ internal sealed class ObservationSessionWriter : IAsyncDisposable
         {
             if (IsAmbiguousWrite(ex)) MarkAmbiguous();
             if (ct.IsCancellationRequested) throw;
-            _logger.LogDebug(ex, "Flushing observation session {SessionId} of {InstanceId} stopped with {Count} queued",
-                _sessionId, _instanceId, Queue.Count);
+            LogFlushStopped(_logger, ex, _sessionId, _instanceId, Queue.Count);
         }
     }
 
@@ -656,7 +652,7 @@ internal sealed class ObservationSessionWriter : IAsyncDisposable
         }
         catch (Exception probe) when (probe is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            _logger.LogDebug(probe, "Probing why Redis aborted an observation write for {InstanceId} failed", _instanceId);
+            LogAbortProbeFailed(_logger, probe, _instanceId);
             return ClassifyWriteError(probe) == ObservationWriteError.OutOfMemory
                 ? ObservationWriteError.OutOfMemory
                 : ObservationWriteError.Transient;
@@ -743,7 +739,7 @@ internal sealed class ObservationSessionWriter : IAsyncDisposable
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            _logger.LogDebug(ex, "Registering observation instance {InstanceId} failed; retrying next interval", _instanceId);
+            LogRegistrationFailed(_logger, ex, _instanceId);
         }
     }
 
@@ -765,7 +761,7 @@ internal sealed class ObservationSessionWriter : IAsyncDisposable
         if (_paused)
         {
             _oomDelay = Min(_oomDelay * 2, TimeSpan.FromSeconds(_options.OomRetryMaxSeconds));
-            _logger.LogDebug(ex, "Redis still refuses observation writes for {InstanceId}; retrying in {Delay}", _instanceId, _oomDelay);
+            LogRedisRefusesWrites(_logger, ex, _instanceId, _oomDelay);
             return;
         }
 
@@ -785,7 +781,7 @@ internal sealed class ObservationSessionWriter : IAsyncDisposable
         ReportResumed();
         Queue.Resume();
         SetState(ObservationWriterState.Open);
-        _logger.LogInformation("Observation writes for session {SessionId} of {InstanceId} resumed", _sessionId, _instanceId);
+        LogWritesResumed(_logger, _sessionId, _instanceId);
     }
 
     private void BackOff(Exception ex, string operation)
@@ -806,8 +802,7 @@ internal sealed class ObservationSessionWriter : IAsyncDisposable
             _logger.LogWarning(ex, "Observation {Operation} for session {SessionId} of {InstanceId} found a corrupt cursor",
                 operation, _sessionId, _instanceId);
         else
-            _logger.LogDebug(ex, "Observation {Operation} for session {SessionId} of {InstanceId} failed; backing off",
-                operation, _sessionId, _instanceId);
+            LogOperationFailedBackingOff(_logger, ex, operation, _sessionId, _instanceId);
     }
 
     private void SetState(ObservationWriterState state) => Transition(_ => state);
@@ -858,4 +853,34 @@ internal sealed class ObservationSessionWriter : IAsyncDisposable
         TimeSpan.FromTicks((wait.Ticks + TimeSpan.TicksPerMillisecond - 1) / TimeSpan.TicksPerMillisecond * TimeSpan.TicksPerMillisecond);
 
     private static TimeSpan Max(TimeSpan a, TimeSpan b) => a > b ? a : b;
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Closed observation session {SessionId} of {InstanceId} at q {AssignedQ}: {Status}")]
+    private static partial void LogSessionClosed(ILogger logger, Guid sessionId, Guid instanceId, long assignedQ, ObservationWriteStatus status);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Closing observation session {SessionId} of {InstanceId} was cancelled")]
+    private static partial void LogSessionCloseCancelled(ILogger logger, Exception exception, Guid sessionId, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Opened observation session {SessionId} of {InstanceId} at {OpenId} (forced: {Forced})")]
+    private static partial void LogSessionOpened(ILogger logger, Guid sessionId, Guid instanceId, StreamId openId, bool forced);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Observation heartbeat for session {SessionId} of {InstanceId} failed (paused: {Paused})")]
+    private static partial void LogHeartbeatFailed(ILogger logger, Exception exception, Guid sessionId, Guid instanceId, bool paused);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Flushing observation session {SessionId} of {InstanceId} stopped with {Count} queued")]
+    private static partial void LogFlushStopped(ILogger logger, Exception exception, Guid sessionId, Guid instanceId, int count);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Probing why Redis aborted an observation write for {InstanceId} failed")]
+    private static partial void LogAbortProbeFailed(ILogger logger, Exception exception, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Registering observation instance {InstanceId} failed; retrying next interval")]
+    private static partial void LogRegistrationFailed(ILogger logger, Exception exception, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Redis still refuses observation writes for {InstanceId}; retrying in {Delay}")]
+    private static partial void LogRedisRefusesWrites(ILogger logger, Exception exception, Guid instanceId, TimeSpan delay);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Observation writes for session {SessionId} of {InstanceId} resumed")]
+    private static partial void LogWritesResumed(ILogger logger, Guid sessionId, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Observation {Operation} for session {SessionId} of {InstanceId} failed; backing off")]
+    private static partial void LogOperationFailedBackingOff(ILogger logger, Exception exception, string operation, Guid sessionId, Guid instanceId);
 }

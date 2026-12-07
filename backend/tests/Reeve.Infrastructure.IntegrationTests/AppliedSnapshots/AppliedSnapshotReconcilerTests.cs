@@ -305,7 +305,7 @@ public sealed class AppliedSnapshotReconcilerTests : IDisposable
     private async Task<AppliedSnapshotState> ReconcileWithFaultingLoaderAsync(string database, Func<Exception> fault, CancellationToken cancellationToken)
     {
         await using var db = await TestDbContextFactory.CreateAsync(database);
-        await StoreOn(db).ActivateAsync(await world.CandidateAsync(("Name", "a")));
+        await StoreOn(db).ActivateAsync(await world.CandidateAsync(("Name", "a")), cancellationToken: cancellationToken);
         var reconciler = ReconcilerOver(db, [new FaultingLoader(fault)]);
         var result = await ReconcileOnceAsync(db, reconciler, cancellationToken);
         return (AppliedSnapshotState)result.State;
@@ -387,8 +387,8 @@ public sealed class AppliedSnapshotReconcilerTests : IDisposable
     private static async Task<ReconcileResult> ReconcileOnceAsync(ReeveDbContext source, AppliedSnapshotReconciler reconciler, CancellationToken cancellationToken = default)
     {
         await using var connection = new NpgsqlConnection(source.Database.GetConnectionString());
-        await connection.OpenAsync();
-        await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead);
+        await connection.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
         var context = new ReconcileContext(AppliedSnapshotReconciler.Type, 0, 1, 1, true, null, null, transaction, _ => throw new NotSupportedException());
         return await reconciler.ReconcileAsync(context, cancellationToken);
     }

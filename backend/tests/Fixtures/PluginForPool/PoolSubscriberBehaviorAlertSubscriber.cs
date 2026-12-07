@@ -25,11 +25,20 @@ public sealed class PoolSubscriberBehaviorAlertSubscriber(IPluginHostServices ho
                 await host.AuditSink.WriteAsync("subscriber.echo", "alert", metadata: Members(alert), cancellationToken: ct);
                 break;
             case AuditAfterReturn:
-                _ = Task.Run(() => AuditAfterGateAsync(alert.Message));
+                _ = Task.Run(() => AuditAfterGateAsync(alert.Message), CancellationToken.None);
                 break;
             case Log:
-                logger.LogInformation("typed-logger:{Text}", alert.Message);
-                loggerFactory.CreateLogger("Fixture.Elsewhere").LogInformation("factory-logger:{Text}", alert.Message);
+                if (logger.IsEnabled(LogLevel.Information))
+                {
+                    logger.LogInformation("typed-logger:{Text}", alert.Message);
+                }
+
+                var factoryLogger = loggerFactory.CreateLogger("Fixture.Elsewhere");
+                if (factoryLogger.IsEnabled(LogLevel.Information))
+                {
+                    factoryLogger.LogInformation("factory-logger:{Text}", alert.Message);
+                }
+
                 break;
             case Throw:
                 throw new InvalidOperationException("Fixture: this subscriber throws, secret-in-the-message.");

@@ -17,7 +17,7 @@ internal sealed class MotionEdgePublisher(DeviceEventEdgePublisher publisher) : 
         var onFeed = false;
         try
         {
-            await Publish(cameraId, DeviceEventTypeTokens.CameraMotionStarted, stretchId, onset, cancellationToken, () => onFeed = true)
+            await Publish(cameraId, DeviceEventTypeTokens.CameraMotionStarted, stretchId, onset, () => onFeed = true, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (Exception exception) when (onFeed && !(exception is OperationCanceledException && cancellationToken.IsCancellationRequested))
@@ -27,10 +27,10 @@ internal sealed class MotionEdgePublisher(DeviceEventEdgePublisher publisher) : 
     }
 
     public Task PublishStoppedAsync(Guid cameraId, Guid stretchId, DateTimeOffset lastHeartbeat, CancellationToken cancellationToken) =>
-        Publish(cameraId, DeviceEventTypeTokens.CameraMotionStopped, stretchId, lastHeartbeat, cancellationToken, reachedFeed: null);
+        Publish(cameraId, DeviceEventTypeTokens.CameraMotionStopped, stretchId, lastHeartbeat, reachedFeed: null, cancellationToken: cancellationToken);
 
     private Task Publish(
-        Guid cameraId, string eventType, Guid stretchId, DateTimeOffset observed, CancellationToken cancellationToken, Action? reachedFeed)
+        Guid cameraId, string eventType, Guid stretchId, DateTimeOffset observed, Action? reachedFeed, CancellationToken cancellationToken)
     {
         observed = DateTimeOffset.FromUnixTimeMilliseconds(observed.ToUnixTimeMilliseconds());
         var payload = new DeviceEventPayload { EventId = stretchId.ToString("N") };

@@ -42,7 +42,7 @@ public sealed class WasmHotInstallUpdateReplaceTests
             harness.AdminUserId, repoId,
             new InstallPluginFromRepositoryRequest(v1, "Webhook", IsEnabled: true,
                 AcknowledgedAnomalies: new[] { "unsigned_install" }, InstanceId: instanceId),
-            CancellationToken.None);
+            cancellationToken: CancellationToken.None);
         var priorProxy = harness.Manager.GetOutputPlugin(instanceId);
         priorProxy.Should().NotBeNull();
 
@@ -53,7 +53,7 @@ public sealed class WasmHotInstallUpdateReplaceTests
             harness.AdminUserId, repoId,
             new InstallPluginFromRepositoryRequest(v2, "Webhook", IsEnabled: true,
                 AcknowledgedAnomalies: new[] { "unsigned_install" }, InstanceId: instanceId),
-            CancellationToken.None);
+            cancellationToken: CancellationToken.None);
 
         update.RequiresRestart.Should().BeFalse();
 
@@ -98,14 +98,14 @@ public sealed class WasmHotInstallUpdateReplaceTests
             harness.AdminUserId, repoId,
             new InstallPluginFromRepositoryRequest(v1, "Webhook", IsEnabled: false,
                 AcknowledgedAnomalies: new[] { "unsigned_install" }, InstanceId: instanceId),
-            CancellationToken.None);
+            cancellationToken: CancellationToken.None);
         var (_, v2) = await harness.SeedWasmReleaseAsync(PluginTypeId, "plugin.wasm", sha, "1.1.0", repoId,
             requestedCodes: []);
         await harness.RepositoryService.InstallAsync(
             harness.AdminUserId, repoId,
             new InstallPluginFromRepositoryRequest(v2, "Webhook", IsEnabled: false,
                 AcknowledgedAnomalies: new[] { "unsigned_install" }, InstanceId: instanceId),
-            CancellationToken.None);
+            cancellationToken: CancellationToken.None);
 
         harness.Db.ChangeTracker.Clear();
         (await harness.Db.PluginInstances.AsNoTracking().Where(instance => instance.Id == instanceId)
@@ -142,7 +142,7 @@ public sealed class WasmHotInstallUpdateReplaceTests
 
         await harness.RepositoryService.InstallAsync(harness.AdminUserId, repoId,
             new InstallPluginFromRepositoryRequest(version, "Webhook", IsEnabled: true,
-                AcknowledgedAnomalies: new[] { "unsigned_install" }, InstanceId: instanceId), CancellationToken.None);
+                AcknowledgedAnomalies: new[] { "unsigned_install" }, InstanceId: instanceId), cancellationToken: CancellationToken.None);
 
         harness.Manager.IsInstanceRunning(instanceId).Should().BeFalse("malformed persisted settings must stop before factory Create");
         harness.Manager.GetHealth(instanceId).Status.Should().Be(PluginHealthStatus.Faulted);
@@ -189,7 +189,7 @@ public sealed class WasmHotInstallUpdateReplaceTests
 
         await harness.RepositoryService.InstallAsync(harness.AdminUserId, repoId,
             new InstallPluginFromRepositoryRequest(version, "Webhook", IsEnabled: true,
-                AcknowledgedAnomalies: new[] { "unsigned_install" }, InstanceId: instanceId), CancellationToken.None);
+                AcknowledgedAnomalies: new[] { "unsigned_install" }, InstanceId: instanceId), cancellationToken: CancellationToken.None);
 
         harness.Manager.IsInstanceRunning(instanceId).Should().BeFalse();
         harness.Manager.GetHealth(instanceId).Status.Should().Be(PluginHealthStatus.Faulted);
@@ -215,7 +215,7 @@ public sealed class WasmHotInstallUpdateReplaceTests
         var (repoId, version) = await harness.SeedWasmReleaseAsync(PluginTypeId, "plugin.wasm", sha, requestedCodes: []);
         await harness.RepositoryService.InstallAsync(harness.AdminUserId, repoId,
             new InstallPluginFromRepositoryRequest(version, "Webhook", IsEnabled: false,
-                AcknowledgedAnomalies: new[] { "unsigned_install" }), CancellationToken.None);
+                AcknowledgedAnomalies: new[] { "unsigned_install" }), cancellationToken: CancellationToken.None);
         var instanceId = await harness.SeedInstanceAsync(PluginTypeId, "Webhook", isEnabled: false,
             config: new Dictionary<string, string> { ["WebhookUrl"] = "boot-disabled-secret" });
 
@@ -253,7 +253,7 @@ public sealed class WasmHotInstallUpdateReplaceTests
             config: new Dictionary<string, string> { ["WebhookUrl"] = "cold-start-secret" });
         await harness.RepositoryService.InstallAsync(harness.AdminUserId, repoId,
             new InstallPluginFromRepositoryRequest(version, "Webhook", IsEnabled: false,
-                AcknowledgedAnomalies: new[] { "unsigned_install" }, InstanceId: instanceId), CancellationToken.None);
+                AcknowledgedAnomalies: new[] { "unsigned_install" }, InstanceId: instanceId), cancellationToken: CancellationToken.None);
 
         await harness.BootActivator.ActivateAsync(CancellationToken.None);
         var instance = await harness.Db.PluginInstances.SingleAsync(row => row.Id == instanceId);

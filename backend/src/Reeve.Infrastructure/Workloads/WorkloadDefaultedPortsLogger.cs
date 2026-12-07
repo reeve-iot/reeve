@@ -4,7 +4,7 @@ using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Workloads;
 
-public sealed class WorkloadDefaultedPortsLogger : IHostedService
+public sealed partial class WorkloadDefaultedPortsLogger : IHostedService
 {
     private static readonly Dictionary<Type, string> RemediesForSingleReplicaDefaults = new()
     {
@@ -27,9 +27,7 @@ public sealed class WorkloadDefaultedPortsLogger : IHostedService
     {
         foreach (var port in report.OnLibraryDefaults)
         {
-            logger.LogInformation(
-                "Workloads: {Port} is supplied by the library — Reeve registered no override for it.",
-                port.Name);
+            LogPortDefaulted(logger, port.Name);
 
             var remedy = RemediesForSingleReplicaDefaults.GetValueOrDefault(port);
             if (remedy is not null)
@@ -45,4 +43,7 @@ public sealed class WorkloadDefaultedPortsLogger : IHostedService
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Workloads: {Port} is supplied by the library — Reeve registered no override for it.")]
+    private static partial void LogPortDefaulted(ILogger logger, string port);
 }

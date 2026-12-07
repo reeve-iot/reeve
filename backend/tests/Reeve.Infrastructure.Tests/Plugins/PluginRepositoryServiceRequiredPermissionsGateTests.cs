@@ -150,7 +150,7 @@ public sealed class PluginRepositoryServiceRequiredPermissionsGateTests : IDispo
     {
         SeedRelease();
 
-        var act = () => CreateService().InstallAsync(actorId, repoId, Request([]), CancellationToken.None);
+        var act = () => CreateService().InstallAsync(actorId, repoId, Request([]), cancellationToken: CancellationToken.None);
 
         var ex = await act.Should().ThrowAsync<PluginRequiredPermissionsMissingException>(
             "the manifest declares devices.control required and the grant withholds it");
@@ -164,7 +164,7 @@ public sealed class PluginRepositoryServiceRequiredPermissionsGateTests : IDispo
         SeedRelease();
 
         var act = () => CreateService().InstallAsync(
-            actorId, repoId, Request(["devices.read"]), CancellationToken.None);
+            actorId, repoId, Request(["devices.read"]), cancellationToken: CancellationToken.None);
 
         var ex = await act.Should().ThrowAsync<PluginRequiredPermissionsMissingException>();
         ex.Which.MissingCodes.Should().Equal("devices.control");
@@ -176,7 +176,7 @@ public sealed class PluginRepositoryServiceRequiredPermissionsGateTests : IDispo
         SeedRelease();
 
         await Record.ExceptionAsync(
-            () => CreateService().InstallAsync(actorId, repoId, Request([]), CancellationToken.None));
+            () => CreateService().InstallAsync(actorId, repoId, Request([]), cancellationToken: CancellationToken.None));
 
         oci.ReceivedCalls().Should().BeEmpty(
             "the gate is sited before any network or disk IO — a refused install must not have reached for the artifact");
@@ -190,7 +190,7 @@ public sealed class PluginRepositoryServiceRequiredPermissionsGateTests : IDispo
         SeedRelease();
 
         await Record.ExceptionAsync(
-            () => CreateService().InstallAsync(actorId, repoId, Request([]), CancellationToken.None));
+            () => CreateService().InstallAsync(actorId, repoId, Request([]), cancellationToken: CancellationToken.None));
 
         await audit.Received().WriteAsync(
             Arg.Is<AuditEntry>(e => e.Action == "plugin.install.forbidden"
@@ -205,7 +205,7 @@ public sealed class PluginRepositoryServiceRequiredPermissionsGateTests : IDispo
         SeedRelease();
 
         var thrown = await Record.ExceptionAsync(
-            () => CreateService().InstallAsync(actorId, repoId, Request(null), CancellationToken.None));
+            () => CreateService().InstallAsync(actorId, repoId, Request(null), cancellationToken: CancellationToken.None));
 
         thrown.Should().NotBeOfType<PluginRequiredPermissionsMissingException>(
             "a null grant means the FULL requested set, which always contains every required code");
@@ -218,7 +218,7 @@ public sealed class PluginRepositoryServiceRequiredPermissionsGateTests : IDispo
 
         var thrown = await Record.ExceptionAsync(
             () => CreateService().InstallAsync(
-                actorId, repoId, Request(["devices.control"]), CancellationToken.None));
+                actorId, repoId, Request(["devices.control"]), cancellationToken: CancellationToken.None));
 
         thrown.Should().NotBeOfType<PluginRequiredPermissionsMissingException>(
             "only the REQUIRED code is enforced; declining an optional one stays the operator's call");
@@ -233,7 +233,7 @@ public sealed class PluginRepositoryServiceRequiredPermissionsGateTests : IDispo
         db.SaveChanges();
 
         var act = () => CreateService().InstallAsync(
-            actorId, repoId, Request(["devices.read"]), CancellationToken.None);
+            actorId, repoId, Request(["devices.read"]), cancellationToken: CancellationToken.None);
 
         var ex = await act.Should().ThrowAsync<PluginRequiredPermissionsMissingException>();
         ex.Which.MissingCodes.Should().Equal("devices.control");

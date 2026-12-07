@@ -161,7 +161,11 @@ internal sealed partial class PooledFeedSubscription : IAsyncDisposable, IPooled
         }
         catch (OperationCanceledException exception)
         {
-            LogDropped(logger, exception.GetType().Name, binding.SubjectId, sourceId);
+            if (logger.IsEnabled(LogLevel.Debug))
+            {
+                var reason = exception.GetType().Name;
+                LogDropped(logger, reason, binding.SubjectId, sourceId);
+            }
             return;
         }
         catch (PoolCallException exception) when (exception.Code == PoolCallCodes.SessionEnded)

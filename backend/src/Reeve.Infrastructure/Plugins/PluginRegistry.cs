@@ -14,7 +14,7 @@ public enum PluginFactoryOrigin
     HotNativeInstall,
 }
 
-public sealed class PluginRegistry
+public sealed partial class PluginRegistry
 {
     public static IReadOnlySet<string> BuiltInInstancelessPluginTypeIds { get; } =
         new HashSet<string>(StringComparer.OrdinalIgnoreCase) { SeedIds.SystemPluginTypeId };
@@ -131,9 +131,10 @@ public sealed class PluginRegistry
                 }
                 else
                 {
-                    _logger?.LogInformation(
-                        "Native plugin install for '{PluginTypeId}' is replacing the previously-registered factory of the same id (version update or re-install).",
-                        id);
+                    if (_logger is not null)
+                    {
+                        LogNativeFactoryReplaced(_logger, id);
+                    }
                 }
 
                 return true;
@@ -182,6 +183,9 @@ public sealed class PluginRegistry
     public DiscoveryMatcherIndex MatcherIndex => _matcherIndex;
 
     private sealed record InstancelessMarker(string? Version);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Native plugin install for '{PluginTypeId}' is replacing the previously-registered factory of the same id (version update or re-install).")]
+    private static partial void LogNativeFactoryReplaced(ILogger logger, string pluginTypeId);
 }
 
 public sealed record RegisteredFactory(IPluginFactory Factory, string? Version);

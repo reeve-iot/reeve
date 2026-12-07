@@ -160,7 +160,7 @@ public sealed class DeviceModelJobWorker(
         }
         finally
         {
-            renewalCancellation.Cancel();
+            await renewalCancellation.CancelAsync().ConfigureAwait(false);
             try { await renewal.ConfigureAwait(false); }
             catch (OperationCanceledException) when (renewalCancellation.IsCancellationRequested) { }
             if (cancellationToken.IsCancellationRequested)
@@ -197,7 +197,7 @@ public sealed class DeviceModelJobWorker(
                 if (!await store.RenewLeaseAsync(jobId, workerId, options.Value.LeaseDuration, cancellationToken).ConfigureAwait(false))
                 {
                     logger.LogWarning("Lease ownership was lost for model job {JobId}.", jobId);
-                    ownershipLost.Cancel();
+                    await ownershipLost.CancelAsync().ConfigureAwait(false);
                     return;
                 }
             }
@@ -205,7 +205,7 @@ public sealed class DeviceModelJobWorker(
             catch (Exception ex)
             {
                 logger.LogError(ex, "Could not renew lease for model job {JobId}; stopping work to avoid stale effects.", jobId);
-                ownershipLost.Cancel();
+                await ownershipLost.CancelAsync().ConfigureAwait(false);
                 return;
             }
         }

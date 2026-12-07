@@ -223,7 +223,7 @@ public sealed class ExtismWasmRuntime : IWasmRuntime, IDisposable
         try
         {
             var inputBytes = Encoding.UTF8.GetBytes(inputJson);
-            return WasmAbi.WithGuestCall(ct, () => Encoding.UTF8.GetString(plugin.Call(exportName, inputBytes, ct)));
+            return WasmAbi.WithGuestCall(() => Encoding.UTF8.GetString(plugin.Call(exportName, inputBytes, ct)), ct);
         }
         catch (ExtismException ex)
         {

@@ -35,7 +35,7 @@ using Reeve.MatterBridge.Protocol;
 
 namespace Reeve.Infrastructure.Integrations.MatterBridge;
 
-internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost, IMatterBridgeSessionInbound, IAsyncDisposable
+internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost, IMatterBridgeSessionInbound, IAsyncDisposable
 {
     private static readonly PluginManifestPermissions Requested = new(
         Codes:
@@ -431,9 +431,7 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
             link = built;
             missingIdentityLogged = false;
             lastStartFailure = null;
-            logger.LogInformation(
-                "Matter bridge integration started (instance '{Instance}', identity {Identity}).",
-                options.InstanceId, options.BridgeIdentityId);
+            LogIntegrationStarted(logger, options.InstanceId, options.BridgeIdentityId);
         }
         catch (Exception ex)
         {
@@ -596,6 +594,7 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
         await StopReconcileLoopAsync().ConfigureAwait(false);
 
         await ExitLinkAsync(CancellationToken.None).ConfigureAwait(false);
+        reconcileStop.Dispose();
     }
 
     private async Task StopReconcileLoopAsync()
@@ -613,7 +612,7 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
     }
 
 
-    internal sealed class RunningLink : IAsyncDisposable
+    internal sealed partial class RunningLink : IAsyncDisposable
     {
         private readonly MatterBridgeOptions options;
         internal MatterBridgeOptions Options => options;
@@ -1004,7 +1003,7 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
 
         internal async Task WaitForHealIdleForTestAsync()
         {
-            await healGate.WaitAsync().ConfigureAwait(false);
+            await healGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
             healGate.Release();
         }
 
@@ -1206,7 +1205,7 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
             if (pressDedup.Value is { } dedup && !dedup.Admit(dedupKey(), origin))
             {
                 metrics.RecordMatterBridgeButtonPress("deduplicated");
-                logger.LogDebug("Matter bridge dropped a duplicate copy of a button press for device {DeviceId}.", deviceId);
+                LogDuplicateButtonPress(logger, deviceId);
                 return;
             }
 
@@ -1313,22 +1312,21 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
                     case MatterBridgeDataKinds.FabricEvent:
                         if (MatterBridgeSessionFrames.TryReadFabricEvent(envelope) is { IsSuccess: true, Payload: { } evt })
                         {
-                            logger.LogInformation("Matter bridge fabric {Change}: index {Index}, vendor 0x{Vendor:X4}.",
-                                evt.Change, evt.Fabric.FabricIndex, evt.Fabric.RootVendorId);
+                            LogFabricChanged(logger, evt.Change, evt.Fabric.FabricIndex, evt.Fabric.RootVendorId);
                         }
                         break;
                     default:
-                        logger.LogDebug("Matter bridge received an unrouted DATA frame with dataKind {DataKind}; dropping.", envelope.DataKind);
+                        LogUnroutedDataFrame(logger, envelope.DataKind);
                         break;
                 }
             }
             catch (OperationCanceledException ex) when (cts.IsCancellationRequested)
             {
-                logger.LogDebug(ex, "Matter bridge stopped while processing an inbound {DataKind} DATA frame.", envelope.DataKind);
+                LogInboundFrameStopped(logger, ex, envelope.DataKind);
             }
             catch (ObjectDisposedException ex) when (cts.IsCancellationRequested)
             {
-                logger.LogDebug(ex, "Matter bridge stopped while processing an inbound {DataKind} DATA frame.", envelope.DataKind);
+                LogInboundFrameStopped(logger, ex, envelope.DataKind);
             }
             catch (Exception ex)
             {
@@ -1337,7 +1335,7 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
         }
 
         internal ValueTask IngestDataForTestAsync<T>(string dataKind, T record) =>
-            IngestDataAsync(SessionProtocol.CreateData(record, dataKind));
+            IngestDataAsync(SessionProtocol.CreateData(record, dataKind), CancellationToken.None);
 
         internal void SetPublishObserverForTest(Action<string, object?> observer) => publishObserverForTest = observer;
 
@@ -1358,7 +1356,7 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
             }
             catch (Exception ex)
             {
-                logger.LogDebug(ex, "Could not cache the Matter-bridge {Key} projection; other replicas will read a stale value.", settingKey);
+                LogProjectionCacheFailed(logger, ex, settingKey);
                 return false;
             }
         }
@@ -1404,16 +1402,12 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
             {
                 if (claim.CachedResponse is { } prior)
                 {
-                    logger.LogDebug(
-                        "Matter bridge dropped a duplicate canonical command (correlationId {CorrelationId}); re-emitting the cached response.",
-                        command.CorrelationId);
+                    LogDuplicateCommandCached(logger, command.CorrelationId);
                     await SendCommandResponseAsync(prior, cts.Token).ConfigureAwait(false);
                 }
                 else
                 {
-                    logger.LogDebug(
-                        "Matter bridge dropped an in-flight duplicate canonical command (correlationId {CorrelationId}); the first apply is still running.",
-                        command.CorrelationId);
+                    LogDuplicateCommandInFlight(logger, command.CorrelationId);
                 }
                 return;
             }
@@ -1436,8 +1430,7 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
                     }
                     catch (OwnershipLostException)
                     {
-                        logger.LogInformation(
-                            "Matter bridge dropped canonical command {CorrelationId}: this replica no longer holds the link.", command.CorrelationId);
+                        LogCommandDroppedLinkLost(logger, command.CorrelationId);
                         return;
                     }
 
@@ -1603,7 +1596,7 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
             }
             catch (Exception ex)
             {
-                logger.LogDebug(ex, "Matter bridge snapshot for device {DeviceId} failed.", deviceId);
+                LogSnapshotFailed(logger, ex, deviceId);
                 return SnapshotFailure(correlationId, "Unreachable", ex.Message);
             }
         }
@@ -1658,7 +1651,7 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
             }
             catch (Exception ex)
             {
-                logger.LogDebug(ex, "Matter bridge media ticket for device {DeviceId} failed.", deviceId);
+                LogMediaTicketFailed(logger, ex, deviceId);
                 return MediaTicketFailure(correlationId, "NotVisible", "The bridge identity may not view this device.");
             }
         }
@@ -1713,8 +1706,7 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
                         }
                         catch (OwnershipLostException)
                         {
-                            logger.LogInformation(
-                                "Matter bridge dropped the activation of scene {SceneId}: this replica no longer holds the link.", activate.SceneId);
+                            LogSceneActivationDroppedLinkLost(logger, activate.SceneId);
                             return;
                         }
 
@@ -1774,7 +1766,7 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
                     MatterBridgeSessionFrames.CreateCommissioningRequestCommand(request),
                     request, ct).ConfigureAwait(false);
 
-                await AwaitConfirmationAsync(completion, ct, "remove-fabric").ConfigureAwait(false);
+                await AwaitConfirmationAsync(completion, "remove-fabric", ct).ConfigureAwait(false);
             }
             finally
             {
@@ -1829,7 +1821,7 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
                     MatterBridgeSessionFrames.CreateCommissioningRequestCommand(request),
                     request, ct).ConfigureAwait(false);
 
-                return await AwaitConfirmationAsync(completion, ct, actionName).ConfigureAwait(false);
+                return await AwaitConfirmationAsync(completion, actionName, ct).ConfigureAwait(false);
             }
             finally
             {
@@ -1842,8 +1834,8 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
 
         private async Task<T> AwaitConfirmationAsync<T>(
             TaskCompletionSource<T> completion,
-            CancellationToken ct,
-            string actionName)
+            string actionName,
+            CancellationToken ct)
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(commissioningReplyTimeoutMs), TimeProvider);
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
@@ -1966,7 +1958,7 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
             await cts.CancelAsync().ConfigureAwait(false);
             if (rebuildLoop is not null)
             {
-                try { await rebuildLoop.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); }
+                try { await rebuildLoop.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None).ConfigureAwait(false); }
                 catch (TimeoutException) { }
                 catch (OperationCanceledException) { }
             }
@@ -1977,5 +1969,41 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
             }
             cts.Dispose();
         }
+
+        [LoggerMessage(Level = LogLevel.Debug, Message = "Matter bridge dropped a duplicate copy of a button press for device {DeviceId}.")]
+        private static partial void LogDuplicateButtonPress(ILogger logger, Guid deviceId);
+
+        [LoggerMessage(Level = LogLevel.Information, Message = "Matter bridge fabric {Change}: index {Index}, vendor 0x{Vendor:X4}.")]
+        private static partial void LogFabricChanged(ILogger logger, string change, int index, int vendor);
+
+        [LoggerMessage(Level = LogLevel.Debug, Message = "Matter bridge received an unrouted DATA frame with dataKind {DataKind}; dropping.")]
+        private static partial void LogUnroutedDataFrame(ILogger logger, string? dataKind);
+
+        [LoggerMessage(Level = LogLevel.Debug, Message = "Matter bridge stopped while processing an inbound {DataKind} DATA frame.")]
+        private static partial void LogInboundFrameStopped(ILogger logger, Exception exception, string? dataKind);
+
+        [LoggerMessage(Level = LogLevel.Debug, Message = "Could not cache the Matter-bridge {Key} projection; other replicas will read a stale value.")]
+        private static partial void LogProjectionCacheFailed(ILogger logger, Exception exception, string key);
+
+        [LoggerMessage(Level = LogLevel.Debug, Message = "Matter bridge dropped a duplicate canonical command (correlationId {CorrelationId}); re-emitting the cached response.")]
+        private static partial void LogDuplicateCommandCached(ILogger logger, string correlationId);
+
+        [LoggerMessage(Level = LogLevel.Debug, Message = "Matter bridge dropped an in-flight duplicate canonical command (correlationId {CorrelationId}); the first apply is still running.")]
+        private static partial void LogDuplicateCommandInFlight(ILogger logger, string correlationId);
+
+        [LoggerMessage(Level = LogLevel.Information, Message = "Matter bridge dropped canonical command {CorrelationId}: this replica no longer holds the link.")]
+        private static partial void LogCommandDroppedLinkLost(ILogger logger, string correlationId);
+
+        [LoggerMessage(Level = LogLevel.Debug, Message = "Matter bridge snapshot for device {DeviceId} failed.")]
+        private static partial void LogSnapshotFailed(ILogger logger, Exception exception, Guid deviceId);
+
+        [LoggerMessage(Level = LogLevel.Debug, Message = "Matter bridge media ticket for device {DeviceId} failed.")]
+        private static partial void LogMediaTicketFailed(ILogger logger, Exception exception, Guid deviceId);
+
+        [LoggerMessage(Level = LogLevel.Information, Message = "Matter bridge dropped the activation of scene {SceneId}: this replica no longer holds the link.")]
+        private static partial void LogSceneActivationDroppedLinkLost(ILogger logger, string sceneId);
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Matter bridge integration started (instance '{Instance}', identity {Identity}).")]
+    private static partial void LogIntegrationStarted(ILogger logger, string instance, Guid? identity);
 }

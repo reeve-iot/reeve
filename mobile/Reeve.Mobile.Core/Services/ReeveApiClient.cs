@@ -37,7 +37,7 @@ public sealed class ReeveApiClient(HttpClient httpClient, ISessionManager sessio
         return SendAuthorizedAsync<DeviceAreaLabelsResponse>(HttpMethod.Get, $"/api/devices/{deviceId}/area-labels", null, cancellationToken);
     }
 
-    public Task<DeviceHistoryResponse> GetDeviceHistoryAsync(Guid deviceId, string? metricName = null, CancellationToken cancellationToken = default, DateTimeOffset? fromUtc = null, DateTimeOffset? toUtc = null, int? limit = null)
+    public Task<DeviceHistoryResponse> GetDeviceHistoryAsync(Guid deviceId, string? metricName = null, DateTimeOffset? fromUtc = null, DateTimeOffset? toUtc = null, int? limit = null, CancellationToken cancellationToken = default)
     {
         var query = new Dictionary<string, string?>
         {

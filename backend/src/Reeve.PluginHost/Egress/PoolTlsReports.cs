@@ -81,14 +81,14 @@ internal sealed partial class PoolTlsReports : IAsyncDisposable
 
         try
         {
-            await running.WaitAsync(DrainBudget, timeProvider).ConfigureAwait(false);
+            await running.WaitAsync(DrainBudget, timeProvider, CancellationToken.None).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
             await stopped.CancelAsync().ConfigureAwait(false);
             try
             {
-                await running.WaitAsync(DrainBudget, timeProvider).ConfigureAwait(false);
+                await running.WaitAsync(DrainBudget, timeProvider, CancellationToken.None).ConfigureAwait(false);
             }
             catch (TimeoutException)
             {
@@ -134,7 +134,7 @@ internal sealed partial class PoolTlsReports : IAsyncDisposable
 
     private async Task RunAsync()
     {
-        await foreach (var report in queue.Reader.ReadAllAsync().ConfigureAwait(false))
+        await foreach (var report in queue.Reader.ReadAllAsync(CancellationToken.None).ConfigureAwait(false))
         {
             try
             {
@@ -150,7 +150,11 @@ internal sealed partial class PoolTlsReports : IAsyncDisposable
                     }
                 }
 
-                LogDropped(logger, exception.GetType().Name);
+                if (logger.IsEnabled(LogLevel.Debug))
+                {
+                    var error = exception.GetType().Name;
+                    LogDropped(logger, error);
+                }
             }
         }
     }

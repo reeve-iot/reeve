@@ -27,13 +27,13 @@ public sealed record TotpClearResult(bool HadEnrollment, bool WasConfirmed);
 
 public interface ITotpService
 {
-    Task<TotpEnrollmentResponse> BeginEnrollmentAsync(Guid userId, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor);
+    Task<TotpEnrollmentResponse> BeginEnrollmentAsync(Guid userId, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
 
-    Task ConfirmEnrollmentAsync(Guid userId, string totp, Func<bool>? commitGate = null, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor);
+    Task ConfirmEnrollmentAsync(Guid userId, string totp, Func<bool>? commitGate = null, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
 
     Task<TotpVerifyResponse> VerifyForLoginAsync(string challengeToken, string? bindingVerifier, string? totp, string? backupCode, CancellationToken cancellationToken = default);
 
-    Task DisableAsync(Guid userId, string? currentPassword, Func<bool>? commitGate = null, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor);
+    Task DisableAsync(Guid userId, string? currentPassword, Func<bool>? commitGate = null, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
 
     Task<TotpClearResult> ClearEnrollmentAsync(
         Guid targetUserId,
@@ -46,5 +46,5 @@ public interface ITotpService
 
     Task<TotpStatusResponse> GetStatusAsync(Guid userId, CancellationToken cancellationToken = default);
 
-    Task<string> CreateChallengeAsync(Guid userId, string primaryMethod, string? bindingChallenge, CancellationToken cancellationToken = default, FederatedSessionLink? federation = null);
+    Task<string> CreateChallengeAsync(Guid userId, string primaryMethod, string? bindingChallenge, FederatedSessionLink? federation = null, CancellationToken cancellationToken = default);
 }

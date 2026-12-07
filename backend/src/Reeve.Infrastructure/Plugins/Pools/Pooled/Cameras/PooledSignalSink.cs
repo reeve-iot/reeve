@@ -78,7 +78,7 @@ internal sealed partial class PooledSignalSink : IAsyncDisposable
             activated = true;
         }
 
-        _ = Task.Run(PumpAsync);
+        _ = Task.Run(PumpAsync, CancellationToken.None);
         return true;
     }
 

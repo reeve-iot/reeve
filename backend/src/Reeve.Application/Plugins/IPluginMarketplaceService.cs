@@ -36,15 +36,15 @@ public interface IPluginMarketplaceService
         Guid actorUserId,
         string pluginTypeId,
         string reviewedVersion,
-        CancellationToken cancellationToken = default,
-        CapabilityCaller caller = CapabilityCaller.Actor);
+        CapabilityCaller caller = CapabilityCaller.Actor,
+        CancellationToken cancellationToken = default);
 
     Task<AutoUpdateSubscriptionDto> RejectAutoUpdateAsync(
         Guid actorUserId,
         string pluginTypeId,
         string reviewedVersion,
-        CancellationToken cancellationToken = default,
-        CapabilityCaller caller = CapabilityCaller.Actor);
+        CapabilityCaller caller = CapabilityCaller.Actor,
+        CancellationToken cancellationToken = default);
 
     Task RecordRolloutAbandonedAsync(Guid intentId, bool rollbackRequested, CancellationToken cancellationToken = default);
 }

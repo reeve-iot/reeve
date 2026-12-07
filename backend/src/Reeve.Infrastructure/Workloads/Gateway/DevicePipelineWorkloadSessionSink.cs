@@ -8,7 +8,7 @@ using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Workloads.Gateway;
 
-public sealed class DevicePipelineWorkloadSessionSink(
+public sealed partial class DevicePipelineWorkloadSessionSink(
     IWorkloadDeviceIngestionResolver resolver,
     IWorkloadDiscoveryCandidateSink candidateSink,
     ILogger<DevicePipelineWorkloadSessionSink> logger,
@@ -80,7 +80,7 @@ public sealed class DevicePipelineWorkloadSessionSink(
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            logger.LogDebug(ex, "Could not tell whether the owner of workload {InstanceId} is stopped.", instanceId);
+            LogOwnerStoppedCheckFailed(logger, ex, instanceId);
             return null;
         }
     }
@@ -135,9 +135,7 @@ public sealed class DevicePipelineWorkloadSessionSink(
             }
         }
 
-        logger.LogDebug(
-            "Workload {InstanceId} snapshot applied: {DeviceCount} devices, {StateCount} states.",
-            instanceId, snapshot.Devices.Count, snapshot.States.Count);
+        LogSnapshotApplied(logger, instanceId, snapshot.Devices.Count, snapshot.States.Count);
     }
 
     public async ValueTask OnDeviceStateAsync(Guid instanceId, DeviceStateMessage state, CancellationToken cancellationToken = default)
@@ -336,12 +334,7 @@ public sealed class DevicePipelineWorkloadSessionSink(
         }
         else
         {
-            logger.LogTrace(
-                IngestorDispatchErrorEvent, ex,
-                "Workload {InstanceId} ingestor dispatch of a {FrameType} frame failed for plugin "
-                + "{ModuleId}/{ModuleInstanceId} (suppressed; an error of this plugin instance was logged at Error "
-                + "less than {Interval} ago).",
-                instanceId, frameType, target.ModuleId, target.ModuleInstanceId, IngestorErrorLogInterval);
+            LogIngestorDispatchErrorSuppressed(logger, ex, instanceId, frameType, target.ModuleId, target.ModuleInstanceId, IngestorErrorLogInterval);
         }
     }
 
@@ -363,17 +356,13 @@ public sealed class DevicePipelineWorkloadSessionSink(
 
     public ValueTask OnHealthAsync(Guid instanceId, AdapterHealthMessage health, CancellationToken cancellationToken = default)
     {
-        logger.LogDebug(
-            "Workload {InstanceId} health: adapter {AdapterType}/{AdapterInstance} {Status} (session-owned presence; no device write).",
-            instanceId, health.AdapterType, health.InstanceId, health.Status);
+        LogHealthObserved(logger, instanceId, health.AdapterType, health.InstanceId, health.Status);
         return ValueTask.CompletedTask;
     }
 
     public ValueTask OnCommandResponseAsync(Guid instanceId, AdapterCommandResponse response, CancellationToken cancellationToken = default)
     {
-        logger.LogTrace(
-            "Workload {InstanceId} command response for {CorrelationId} (no device-pipeline effect; correlation is handled by the response decorator).",
-            instanceId, response.CorrelationId);
+        LogCommandResponseObserved(logger, instanceId, response.CorrelationId);
         return ValueTask.CompletedTask;
     }
 
@@ -395,10 +384,7 @@ public sealed class DevicePipelineWorkloadSessionSink(
             ObservedAtUtc: DateTimeOffset.UtcNow);
 
         var accepted = candidateSink.TryEnqueue(envelope);
-        logger.LogTrace(
-            "Workload {InstanceId} discovery candidate (type {Type}) routed to the discovery pipeline "
-            + "(accepted={Accepted}); not materialized.",
-            instanceId, candidateType, accepted);
+        LogDiscoveryCandidateRouted(logger, instanceId, candidateType, accepted);
         return true;
     }
 
@@ -416,4 +402,22 @@ public sealed class DevicePipelineWorkloadSessionSink(
             ? timed.DeviceStateChangedAsync(state.ExternalId, json, state.Timestamp, cancellationToken)
             : sink.DeviceStateChangedAsync(state.ExternalId, json, cancellationToken);
     }
+
+    [LoggerMessage(EventId = 8811, EventName = "WorkloadIngestorDispatchError", Level = LogLevel.Trace, Message = "Workload {InstanceId} ingestor dispatch of a {FrameType} frame failed for plugin {ModuleId}/{ModuleInstanceId} (suppressed; an error of this plugin instance was logged at Error less than {Interval} ago).")]
+    private static partial void LogIngestorDispatchErrorSuppressed(ILogger logger, Exception exception, Guid instanceId, string frameType, string moduleId, Guid moduleInstanceId, TimeSpan interval);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Could not tell whether the owner of workload {InstanceId} is stopped.")]
+    private static partial void LogOwnerStoppedCheckFailed(ILogger logger, Exception exception, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Workload {InstanceId} snapshot applied: {DeviceCount} devices, {StateCount} states.")]
+    private static partial void LogSnapshotApplied(ILogger logger, Guid instanceId, int deviceCount, int stateCount);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Workload {InstanceId} health: adapter {AdapterType}/{AdapterInstance} {Status} (session-owned presence; no device write).")]
+    private static partial void LogHealthObserved(ILogger logger, Guid instanceId, string adapterType, string adapterInstance, AdapterStatus status);
+
+    [LoggerMessage(Level = LogLevel.Trace, Message = "Workload {InstanceId} command response for {CorrelationId} (no device-pipeline effect; correlation is handled by the response decorator).")]
+    private static partial void LogCommandResponseObserved(ILogger logger, Guid instanceId, Guid correlationId);
+
+    [LoggerMessage(Level = LogLevel.Trace, Message = "Workload {InstanceId} discovery candidate (type {Type}) routed to the discovery pipeline (accepted={Accepted}); not materialized.")]
+    private static partial void LogDiscoveryCandidateRouted(ILogger logger, Guid instanceId, string type, bool accepted);
 }

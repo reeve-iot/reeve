@@ -10,7 +10,7 @@ using StackExchange.Redis;
 
 namespace Reeve.Infrastructure.Widgets;
 
-public sealed class RedisWidgetPreviewSessionService(
+public sealed partial class RedisWidgetPreviewSessionService(
     IConnectionMultiplexer redis,
     IOptions<WidgetGalleryOptions> options,
     ILogger<RedisWidgetPreviewSessionService> logger,
@@ -113,9 +113,16 @@ public sealed class RedisWidgetPreviewSessionService(
         {
             if (Guid.TryParse((string?)member, out var staleId))
                 await db.KeyDeleteAsync(SessionKey(staleId));
-            logger.LogDebug("Evicted oldest preview session {SessionId} for user {UserId} due to MaxPreviewSessionsPerUser cap.", (string?)member, userId);
+            if (logger.IsEnabled(LogLevel.Debug))
+            {
+                var evictedSessionId = (string?)member;
+                LogOldestSessionEvicted(logger, evictedSessionId, userId);
+            }
         }
 
         await db.SortedSetRemoveRangeByRankAsync(indexKey, 0, overflow - 1);
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Evicted oldest preview session {SessionId} for user {UserId} due to MaxPreviewSessionsPerUser cap.")]
+    private static partial void LogOldestSessionEvicted(ILogger logger, string? sessionId, Guid userId);
 }

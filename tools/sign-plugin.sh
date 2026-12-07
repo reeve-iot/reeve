@@ -33,6 +33,10 @@ if [[ -d "$target" ]]; then
         echo "Error: $target holds a file name with a backslash or a line break." >&2
         exit 1
     fi
+    if [[ -n "$(cd "$target" && find . -type f -iname '*.pdb' -print -quit)" ]]; then
+        echo "Error: $target holds debug symbols (.pdb). The host does not extract them, so a signature that covers them never verifies. Delete them from the build and from the layer." >&2
+        exit 1
+    fi
     digest="$(cd "$target" \
         && find . -type f ! -path ./reeve-plugin.json ! -path ./.artifact-sha256 -printf '%P\0' \
         | LC_ALL=C sort -z \

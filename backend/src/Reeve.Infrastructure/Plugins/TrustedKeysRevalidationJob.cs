@@ -6,7 +6,7 @@ using Reeve.Infrastructure.Cluster.Units;
 
 namespace Reeve.Infrastructure.Plugins;
 
-public sealed class TrustedKeysRevalidationJob(
+public sealed partial class TrustedKeysRevalidationJob(
     IServiceScopeFactory scopeFactory,
     ITrustedKeysSource source,
     ITrustedKeysRevalidationLedger ledger,
@@ -94,8 +94,10 @@ public sealed class TrustedKeysRevalidationJob(
             .RevalidateAsync(config, cancellationToken).ConfigureAwait(false);
         owner.EnsureOwner();
         await ledger.RecordAsync(config, cancellationToken).ConfigureAwait(false);
-        logger.LogInformation(
-            "The trusted signing keys changed; the signatures of {Revalidated} installed plugin instances were revalidated.", revalidated);
+        LogTrustedKeysRevalidated(logger, revalidated);
         return true;
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The trusted signing keys changed; the signatures of {Revalidated} installed plugin instances were revalidated.")]
+    private static partial void LogTrustedKeysRevalidated(ILogger logger, int revalidated);
 }

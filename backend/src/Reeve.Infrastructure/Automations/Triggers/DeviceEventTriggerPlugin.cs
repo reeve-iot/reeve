@@ -4,7 +4,7 @@ using ReeveWorkflow.Abstractions;
 
 namespace Reeve.Infrastructure.Automations.Triggers;
 
-public sealed class DeviceEventTriggerPlugin(
+public sealed partial class DeviceEventTriggerPlugin(
     IDeviceEventFeed eventFeed,
     IReadOnlyDictionary<string, string> config,
     ILogger<DeviceEventTriggerPlugin>? logger = null) : ITriggerPlugin
@@ -52,9 +52,10 @@ public sealed class DeviceEventTriggerPlugin(
             return;
         }
 
-        logger?.LogDebug(
-            "DeviceEvent trigger {OwnerId}: firing on {EventType} from device {DeviceId}.",
-            _context?.OwnerId, snapshot.EventType, snapshot.LogicalDeviceId);
+        if (logger is not null)
+        {
+            LogDeviceEventFiring(logger, _context?.OwnerId, snapshot.EventType, snapshot.LogicalDeviceId);
+        }
 
         if (_context is not null)
         {
@@ -78,6 +79,9 @@ public sealed class DeviceEventTriggerPlugin(
         eventFeed.Unsubscribe(OnEventAsync);
         return ValueTask.CompletedTask;
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "DeviceEvent trigger {OwnerId}: firing on {EventType} from device {DeviceId}.")]
+    private static partial void LogDeviceEventFiring(ILogger logger, Guid? ownerId, string eventType, Guid deviceId);
 }
 
 public sealed class DeviceEventTriggerPluginFactory(

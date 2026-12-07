@@ -46,9 +46,9 @@ public sealed class PooledWorkflowBlockPluginTests
         PooledWorkflowBlockFactory factory,
         AsyncServiceScope run,
         IReadOnlyDictionary<string, object?>? inputs = null,
-        CancellationToken cancellationToken = default,
         IReadOnlyDictionary<string, ClosedPortType>? types = null,
-        IWorkflowBlockSecrets? secrets = null)
+        IWorkflowBlockSecrets? secrets = null,
+        CancellationToken cancellationToken = default)
     {
         var context = await rig.ContextAsync(factory, run, types, secrets);
         return await factory.Create().ExecuteAsync(inputs ?? Inputs(("Text", "hello")), context, cancellationToken).WaitAsync(HangGuard);

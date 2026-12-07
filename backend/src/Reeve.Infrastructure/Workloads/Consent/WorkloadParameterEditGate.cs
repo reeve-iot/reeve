@@ -55,7 +55,7 @@ public interface IWorkloadParameterEditGate
         CapabilityCaller caller = CapabilityCaller.Actor);
 }
 
-public sealed class WorkloadParameterEditGate(
+public sealed partial class WorkloadParameterEditGate(
     ReeveDbContext db,
     IWorkloadInstanceRepository workloadInstances,
     IWorkloadReconcileInputsProvider inputsProvider,
@@ -191,9 +191,7 @@ public sealed class WorkloadParameterEditGate(
 
         if (needsApproval && !await approveAuthorized().ConfigureAwait(false))
         {
-            logger.LogInformation(
-                "workloads.parameter_edit: instance={InstanceId} rejected — requires workloads.approve (paths changed: {Paths}; network posture changed: {Network}; beyond recorded consent: {Uncovered})",
-                instance.Id, pathsChanged, posture.IsChange, uncovered);
+            LogParameterEditRejected(logger, instance.Id, pathsChanged, posture.IsChange, uncovered);
             return new(WorkloadParameterEditGateOutcome.ApprovalRequired);
         }
 
@@ -242,9 +240,7 @@ public sealed class WorkloadParameterEditGate(
 
                 if (!judged.Matches(fresh))
                 {
-                    logger.LogInformation(
-                        "workloads.parameter_edit: instance={InstanceId} was edited by someone else while this edit was judged; nothing written.",
-                        instance.Id);
+                    LogParameterEditRaced(logger, instance.Id);
                     return new(
                         WorkloadParameterEditGateOutcome.PreconditionFailed,
                         Error: "The workload was changed by someone else while the edit was applied; nothing was written. Reload and try again.");
@@ -550,4 +546,10 @@ public sealed class WorkloadParameterEditGate(
 
         public static NetworkGateOutcome Refuse(string message, string? checkId) => new(message, checkId);
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "workloads.parameter_edit: instance={InstanceId} rejected — requires workloads.approve (paths changed: {Paths}; network posture changed: {Network}; beyond recorded consent: {Uncovered})")]
+    private static partial void LogParameterEditRejected(ILogger logger, Guid instanceId, bool paths, bool network, bool uncovered);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "workloads.parameter_edit: instance={InstanceId} was edited by someone else while this edit was judged; nothing written.")]
+    private static partial void LogParameterEditRaced(ILogger logger, Guid instanceId);
 }

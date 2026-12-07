@@ -81,7 +81,7 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
 
         var failure = await Record.ExceptionAsync(() => CreateService(CompatibilityEnforcementMode.Enforce)
             .InstallAsync(actorId, repoId, new Reeve.Contracts.InstallPluginFromRepositoryRequest(CandidateVersion, "Wasm"),
-                CancellationToken.None));
+                cancellationToken: CancellationToken.None));
 
         failure.Should().BeNull("a wasm release has no entry DLL to resolve");
         await audit.Received().WriteAsync(
@@ -97,7 +97,7 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
 
         var act = () => CreateService(CompatibilityEnforcementMode.Enforce)
             .InstallAsync(actorId, repoId, new Reeve.Contracts.InstallPluginFromRepositoryRequest(CandidateVersion, "Wasm"),
-                CancellationToken.None);
+                cancellationToken: CancellationToken.None);
 
         (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which.Reason.Should().Be("invalid_manifest");
         await audit.Received(1).WriteAsync(
@@ -112,7 +112,7 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
 
         var act = () => CreateService(CompatibilityEnforcementMode.Enforce)
             .InstallAsync(actorId, repoId, new Reeve.Contracts.InstallPluginFromRepositoryRequest(CandidateVersion, "Wasm"),
-                CancellationToken.None);
+                cancellationToken: CancellationToken.None);
 
         (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which.Reason
             .Should().Be("incompatible_host_version");

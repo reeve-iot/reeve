@@ -130,7 +130,10 @@ public sealed class AdminDiagnosticsApiTests : IDisposable
             var logger = scope.ServiceProvider
                 .GetRequiredService<ILoggerFactory>()
                 .CreateLogger("DiagnosticsTest");
-            logger.LogInformation("marker-{Id}", "test-since-marker");
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                logger.LogInformation("marker-{Id}", "test-since-marker");
+            }
         }
 
         var sinceParam = Uri.EscapeDataString(cutoff.ToString("o"));

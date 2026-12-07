@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Reeve.PluginDev\Reeve.PluginDev.csproj" />
+    <ProjectReference Include="..\..\backend\src\Reeve.Infrastructure\Reeve.Infrastructure.csproj" />
   </ItemGroup>
 
   <Target Name="ReeveDropCorvusAnalyzer" BeforeTargets="CoreCompile">

@@ -49,12 +49,12 @@ public sealed class ClusterWorkloadAlertReconcilerTimeoutTests
         var second = AlertFingerprint.Create(AlertKindCatalog.All["cluster.boot_failing"], new Dictionary<string, string?> { ["replica"] = "reeve-2" });
         openAlerts.ListOpenAsync(default!, default).ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<OpenAlertRef>>(
             [new OpenAlertRef(first.Hash, first.Kind, first.Parameters, null), new OpenAlertRef(second.Hash, second.Kind, second.Parameters, null)]));
-        alerts.ClearAsync(first.Hash, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns<Task<bool>>(_ => throw new TaskCanceledException("timed out"));
-        alerts.ClearAsync(second.Hash, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns(true);
+        alerts.ClearAsync(first.Hash, Arg.Any<DateTimeOffset>(), cancellationToken: Arg.Any<CancellationToken>()).Returns<Task<bool>>(_ => throw new TaskCanceledException("timed out"));
+        alerts.ClearAsync(second.Hash, Arg.Any<DateTimeOffset>(), cancellationToken: Arg.Any<CancellationToken>()).Returns(true);
 
         await Reconciler().ReconcileAsync(CancellationToken.None);
 
-        await alerts.Received(1).ClearAsync(second.Hash, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+        await alerts.Received(1).ClearAsync(second.Hash, Arg.Any<DateTimeOffset>(), cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]

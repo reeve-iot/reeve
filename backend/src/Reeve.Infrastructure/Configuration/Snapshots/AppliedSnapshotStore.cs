@@ -92,8 +92,8 @@ internal sealed class AppliedSnapshotStore(ReeveDbContext db, IChangeLog changeL
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
     public async Task<AppliedSnapshotActivation> ActivateAsync(
-        AppliedSnapshotCandidate candidate, AppliedSnapshotTransactionFactory? begin = null, CancellationToken cancellationToken = default,
-        AppliedSnapshotEvaluatedHead? evaluated = null)
+        AppliedSnapshotCandidate candidate, AppliedSnapshotTransactionFactory? begin = null, AppliedSnapshotEvaluatedHead? evaluated = null,
+        CancellationToken cancellationToken = default)
     {
         await using var transaction = await (begin ?? BeginPlainAsync)(db, cancellationToken).ConfigureAwait(false);
         var head = await LockHeadAsync(candidate.Feature, cancellationToken).ConfigureAwait(false);

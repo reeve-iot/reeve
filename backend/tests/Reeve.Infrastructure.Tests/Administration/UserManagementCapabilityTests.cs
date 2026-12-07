@@ -58,19 +58,19 @@ public sealed class UserManagementCapabilityTests : IAsyncDisposable
         var token = CancellationToken.None;
         return operation switch
         {
-            "create user" => service.CreateUserAsync(_actorId, new CreateAdminUserRequest("u", "U", null, "Active", "Pa55!word-1", null), token, caller),
-            "edit user" => service.UpdateUserAsync(_actorId, _targetId, new UpdateAdminUserRequest("U", null, "Active", null), token, caller),
-            "delete user" => service.DeleteUserAsync(_actorId, _targetId, token, caller),
-            "create role" => service.CreateRoleAsync(_actorId, new CreateAdminRoleRequest("r", "d", []), token, caller),
-            "edit role" => service.UpdateRoleAsync(_actorId, _targetId, new UpdateAdminRoleRequest("r", "d", []), token, caller),
-            "delete role" => service.DeleteRoleAsync(_actorId, _targetId, token, caller),
-            "assign roles" => service.UpdateUserRolesAsync(_actorId, _targetId, new UpdateUserRolesRequest([]), token, caller),
-            "link identity" => service.LinkExternalIdentityAsync(_actorId, _targetId, new LinkExternalIdentityRequest(Guid.NewGuid(), "sub"), token, caller),
-            "unlink identity" => service.UnlinkExternalIdentityAsync(_actorId, _targetId, Guid.NewGuid(), token, caller),
-            "device access" => service.UpdateUserDeviceAccessAsync(_actorId, _targetId, Guid.NewGuid(), new UpdateUserDeviceAccessRequest(null), token, caller),
-            "device time windows" => service.SetUserDeviceTimeWindowsAsync(_actorId, _targetId, Guid.NewGuid(), new SetDeviceAccessTimeWindowsRequest([]), token, caller),
-            "scene access" => service.UpdateUserSceneAccessAsync(_actorId, _targetId, Guid.NewGuid(), new UpdateUserSceneAccessRequest(null), token, caller),
-            "scene time windows" => service.SetUserSceneTimeWindowsAsync(_actorId, _targetId, Guid.NewGuid(), new SetSceneAccessTimeWindowsRequest([]), token, caller),
+            "create user" => service.CreateUserAsync(_actorId, new CreateAdminUserRequest("u", "U", null, "Active", "Pa55!word-1", null), caller, token),
+            "edit user" => service.UpdateUserAsync(_actorId, _targetId, new UpdateAdminUserRequest("U", null, "Active", null), caller, token),
+            "delete user" => service.DeleteUserAsync(_actorId, _targetId, caller, token),
+            "create role" => service.CreateRoleAsync(_actorId, new CreateAdminRoleRequest("r", "d", []), caller, token),
+            "edit role" => service.UpdateRoleAsync(_actorId, _targetId, new UpdateAdminRoleRequest("r", "d", []), caller, token),
+            "delete role" => service.DeleteRoleAsync(_actorId, _targetId, caller, token),
+            "assign roles" => service.UpdateUserRolesAsync(_actorId, _targetId, new UpdateUserRolesRequest([]), caller, token),
+            "link identity" => service.LinkExternalIdentityAsync(_actorId, _targetId, new LinkExternalIdentityRequest(Guid.NewGuid(), "sub"), caller, token),
+            "unlink identity" => service.UnlinkExternalIdentityAsync(_actorId, _targetId, Guid.NewGuid(), caller, token),
+            "device access" => service.UpdateUserDeviceAccessAsync(_actorId, _targetId, Guid.NewGuid(), new UpdateUserDeviceAccessRequest(null), caller, token),
+            "device time windows" => service.SetUserDeviceTimeWindowsAsync(_actorId, _targetId, Guid.NewGuid(), new SetDeviceAccessTimeWindowsRequest([]), caller, token),
+            "scene access" => service.UpdateUserSceneAccessAsync(_actorId, _targetId, Guid.NewGuid(), new UpdateUserSceneAccessRequest(null), caller, token),
+            "scene time windows" => service.SetUserSceneTimeWindowsAsync(_actorId, _targetId, Guid.NewGuid(), new SetSceneAccessTimeWindowsRequest([]), caller, token),
             _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, null),
         };
     }

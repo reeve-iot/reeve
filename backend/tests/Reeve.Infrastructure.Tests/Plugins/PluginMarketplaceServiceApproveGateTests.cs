@@ -154,12 +154,12 @@ public sealed class PluginMarketplaceServiceApproveGateTests : IDisposable
         GrantCodes(PermissionCodes.IntegrationsManage);
         DiffReturns(EscalatingDiff());
 
-        var act = () => Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, default);
+        var act = () => Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, cancellationToken: default);
 
         await act.Should().ThrowAsync<UnauthorizedAccessException>(
             "approving a privilege-escalating deployment update requires workloads.approve");
         await repoService.DidNotReceive().InstallAsync(
-            Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), Arg.Any<CancellationToken>());
+            Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -175,7 +175,7 @@ public sealed class PluginMarketplaceServiceApproveGateTests : IDisposable
         reviewService.ReviewTypeAsync(PluginTypeId, instanceId, ParkedVersion, Arg.Any<DeploymentManifest?>(), Arg.Any<CancellationToken>())
             .Returns(new WorkloadUpdateReview { Response = typeDiff });
 
-        var act = () => Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, default);
+        var act = () => Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, cancellationToken: default);
 
         await act.Should().ThrowAsync<UnauthorizedAccessException>(
             "the aggregate contains B's escalation even though the oldest instance's diff is clean");
@@ -184,7 +184,7 @@ public sealed class PluginMarketplaceServiceApproveGateTests : IDisposable
         await reviewService.DidNotReceive().ReviewAsync(
             Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<DeploymentManifest?>(), Arg.Any<CancellationToken>());
         await repoService.DidNotReceive().InstallAsync(
-            Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), Arg.Any<CancellationToken>());
+            Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -203,11 +203,11 @@ public sealed class PluginMarketplaceServiceApproveGateTests : IDisposable
         reviewService.ReviewTypeAsync(PluginTypeId, instanceId, ParkedVersion, Arg.Any<DeploymentManifest?>(), Arg.Any<CancellationToken>())
             .Returns(new WorkloadUpdateReview { Response = blocked });
 
-        await Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, default);
+        await Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, cancellationToken: default);
 
         await repoService.Received(1).InstallAsync(
             actorId, repoId, Arg.Is<InstallPluginFromRepositoryRequest>(r => r.InstanceId == instanceId && r.DisplayName == "Matter"),
-            Arg.Any<CancellationToken>());
+            cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -223,7 +223,7 @@ public sealed class PluginMarketplaceServiceApproveGateTests : IDisposable
         reviewService.ReviewTypeAsync(PluginTypeId, instanceId, ParkedVersion, Arg.Any<DeploymentManifest?>(), Arg.Any<CancellationToken>())
             .Returns(new WorkloadUpdateReview { Response = merged.Response });
 
-        var act = () => Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, default);
+        var act = () => Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, cancellationToken: default);
 
         await act.Should().ThrowAsync<UnauthorizedAccessException>("the sibling's escalation alone must demand workloads.approve");
         await repoService.DidNotReceiveWithAnyArgs().InstallAsync(default, default, default!, default);
@@ -240,8 +240,8 @@ public sealed class PluginMarketplaceServiceApproveGateTests : IDisposable
         var service = Service();
 
         var act = () => decision == "approve"
-            ? service.ApproveAutoUpdateAsync(actorId, PluginTypeId, "1.9.0", default)
-            : service.RejectAutoUpdateAsync(actorId, PluginTypeId, "1.9.0", default);
+            ? service.ApproveAutoUpdateAsync(actorId, PluginTypeId, "1.9.0", cancellationToken: default)
+            : service.RejectAutoUpdateAsync(actorId, PluginTypeId, "1.9.0", cancellationToken: default);
 
         (await act.Should().ThrowAsync<PluginInstallFailedException>())
             .Which.Reason.Should().Be(PluginInstallFailedException.PendingVersionChangedReason);
@@ -258,7 +258,7 @@ public sealed class PluginMarketplaceServiceApproveGateTests : IDisposable
         SeedParked(hasDeployment: true);
         GrantCodes(PermissionCodes.IntegrationsManage);
 
-        var dto = await Service().RejectAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, default);
+        var dto = await Service().RejectAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, cancellationToken: default);
 
         dto.PendingApprovalVersion.Should().BeNull();
         dto.BaselineVersion.Should().Be(ParkedVersion);
@@ -271,12 +271,12 @@ public sealed class PluginMarketplaceServiceApproveGateTests : IDisposable
         GrantCodes(PermissionCodes.IntegrationsManage, PermissionCodes.WorkloadsApprove);
         DiffReturns(EscalatingDiff());
 
-        var dto = await Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, default);
+        var dto = await Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, cancellationToken: default);
 
         dto.PendingApprovalVersion.Should().BeNull("the parked update is cleared once approved");
         await repoService.Received(1).InstallAsync(
             actorId, repoId, Arg.Is<InstallPluginFromRepositoryRequest>(r => r.Version == ParkedVersion),
-            Arg.Any<CancellationToken>());
+            cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -285,10 +285,10 @@ public sealed class PluginMarketplaceServiceApproveGateTests : IDisposable
         SeedParked(hasDeployment: true);
         GrantCodes(PermissionCodes.IntegrationsManage, PermissionCodes.WorkloadsApprove);
         DiffReturns(NonEscalatingDiff());
-        repoService.InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), Arg.Any<CancellationToken>())
+        repoService.InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), cancellationToken: Arg.Any<CancellationToken>())
             .Returns(new InstallPluginFromRepositoryResponse(PluginTypeId, ParkedVersion, "/p", WorkloadUpdateIntentId: Guid.NewGuid()));
 
-        await Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, default);
+        await Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, cancellationToken: default);
 
         var sub = db.PluginAutoUpdateSubscriptions.Single();
         sub.BaselineVersion.Should().Be("1.0.0");
@@ -306,10 +306,10 @@ public sealed class PluginMarketplaceServiceApproveGateTests : IDisposable
         sub.BeginAttempt(ParkedVersion, DateTimeOffset.UnixEpoch);
         sub.EndAttempt();
         sub.ExhaustAttempts(3);
-        repoService.InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), Arg.Any<CancellationToken>())
+        repoService.InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), cancellationToken: Arg.Any<CancellationToken>())
             .Returns(new InstallPluginFromRepositoryResponse(PluginTypeId, ParkedVersion, "/p", WorkloadUpdateIntentId: Guid.NewGuid()));
 
-        await Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, default);
+        await Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, cancellationToken: default);
 
         sub.AutoUpdateAttemptVersion.Should().Be(ParkedVersion);
         sub.AutoUpdateAttempts.Should().Be(1, "the approve spent the old budget and began a fresh one");
@@ -321,10 +321,10 @@ public sealed class PluginMarketplaceServiceApproveGateTests : IDisposable
     {
         SeedParked(hasDeployment: false);
         GrantCodes(PermissionCodes.IntegrationsManage);
-        repoService.InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), Arg.Any<CancellationToken>())
+        repoService.InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), cancellationToken: Arg.Any<CancellationToken>())
             .Returns(new InstallPluginFromRepositoryResponse(PluginTypeId, ParkedVersion, "/p"));
 
-        await Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, default);
+        await Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, cancellationToken: default);
 
         var sub = db.PluginAutoUpdateSubscriptions.Single();
         sub.BaselineVersion.Should().Be(ParkedVersion);
@@ -341,10 +341,10 @@ public sealed class PluginMarketplaceServiceApproveGateTests : IDisposable
 
         InstallPluginFromRepositoryRequest? captured = null;
         repoService
-            .InstallAsync(actorId, repoId, Arg.Do<InstallPluginFromRepositoryRequest>(r => captured = r), Arg.Any<CancellationToken>())
+            .InstallAsync(actorId, repoId, Arg.Do<InstallPluginFromRepositoryRequest>(r => captured = r), cancellationToken: Arg.Any<CancellationToken>())
             .Returns(new InstallPluginFromRepositoryResponse(PluginTypeId, ParkedVersion, "/plugins/a.dll"));
 
-        await Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, default);
+        await Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, cancellationToken: default);
 
         captured.Should().NotBeNull("the approve must reach InstallAsync (not self-refuse before it)");
 
@@ -370,15 +370,15 @@ public sealed class PluginMarketplaceServiceApproveGateTests : IDisposable
         GrantCodes(PermissionCodes.IntegrationsManage, PermissionCodes.WorkloadsApprove);
         DiffReturns(EscalatingDiff());
         repoService
-            .InstallAsync(actorId, repoId, Arg.Any<InstallPluginFromRepositoryRequest>(), Arg.Any<CancellationToken>())
+            .InstallAsync(actorId, repoId, Arg.Any<InstallPluginFromRepositoryRequest>(), cancellationToken: Arg.Any<CancellationToken>())
             .Returns(new InstallPluginFromRepositoryResponse(PluginTypeId, ParkedVersion, "/plugins/a.dll"));
 
-        var dto = await Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, default);
+        var dto = await Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, cancellationToken: default);
 
         dto.PendingApprovalVersion.Should().BeNull("the approve applied the update and CLEARED the park — it did not re-park.");
         await repoService.Received(1).InstallAsync(
             actorId, repoId, Arg.Is<InstallPluginFromRepositoryRequest>(r => r.Version == ParkedVersion),
-            Arg.Any<CancellationToken>());
+            cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -388,11 +388,11 @@ public sealed class PluginMarketplaceServiceApproveGateTests : IDisposable
         GrantCodes(PermissionCodes.IntegrationsManage);
         DiffReturns(NonEscalatingDiff());
 
-        var dto = await Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, default);
+        var dto = await Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, cancellationToken: default);
 
         dto.PendingApprovalVersion.Should().BeNull();
         await repoService.Received(1).InstallAsync(
-            actorId, repoId, Arg.Any<InstallPluginFromRepositoryRequest>(), Arg.Any<CancellationToken>());
+            actorId, repoId, Arg.Any<InstallPluginFromRepositoryRequest>(), cancellationToken: Arg.Any<CancellationToken>());
         await authz.DidNotReceive().EnsurePermissionAsync(
             Arg.Any<Guid>(), PermissionCodes.WorkloadsApprove, Arg.Any<CancellationToken>());
     }
@@ -403,11 +403,11 @@ public sealed class PluginMarketplaceServiceApproveGateTests : IDisposable
         SeedParked(hasDeployment: false);
         GrantCodes(PermissionCodes.IntegrationsManage);
 
-        var dto = await Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, default);
+        var dto = await Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, cancellationToken: default);
 
         dto.PendingApprovalVersion.Should().BeNull();
         await repoService.Received(1).InstallAsync(
-            actorId, repoId, Arg.Any<InstallPluginFromRepositoryRequest>(), Arg.Any<CancellationToken>());
+            actorId, repoId, Arg.Any<InstallPluginFromRepositoryRequest>(), cancellationToken: Arg.Any<CancellationToken>());
         await reviewService.DidNotReceiveWithAnyArgs().ReviewTypeAsync(default!, default, default!, default, default);
         await authz.DidNotReceive().EnsurePermissionAsync(
             Arg.Any<Guid>(), PermissionCodes.WorkloadsApprove, Arg.Any<CancellationToken>());
@@ -420,14 +420,14 @@ public sealed class PluginMarketplaceServiceApproveGateTests : IDisposable
         GrantCodes(PermissionCodes.IntegrationsManage, PermissionCodes.WorkloadsApprove);
         DiffReturns(NewRequiredParamsDiff());
 
-        var act = () => Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, default);
+        var act = () => Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, cancellationToken: default);
 
         var ex = await act.Should().ThrowAsync<PluginInstallFailedException>(
             "approving an update that needs a new required parameter would stage a misconfigured spec — refuse it.");
         ex.Which.Reason.Should().Be("new_required_parameters");
 
         await repoService.DidNotReceive().InstallAsync(
-            Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), Arg.Any<CancellationToken>());
+            Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -446,11 +446,11 @@ public sealed class PluginMarketplaceServiceApproveGateTests : IDisposable
             RequiresApprove = true,
         });
 
-        var dto = await Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, default);
+        var dto = await Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, cancellationToken: default);
 
         dto.PendingApprovalVersion.Should().BeNull("a non-privileged protocol-floor-raise park is integrations.manage-approvable.");
         await repoService.Received(1).InstallAsync(
-            actorId, repoId, Arg.Any<InstallPluginFromRepositoryRequest>(), Arg.Any<CancellationToken>());
+            actorId, repoId, Arg.Any<InstallPluginFromRepositoryRequest>(), cancellationToken: Arg.Any<CancellationToken>());
         await authz.DidNotReceive().EnsurePermissionAsync(
             Arg.Any<Guid>(), PermissionCodes.WorkloadsApprove, Arg.Any<CancellationToken>());
     }
@@ -462,12 +462,12 @@ public sealed class PluginMarketplaceServiceApproveGateTests : IDisposable
         GrantCodes(PermissionCodes.IntegrationsManage);
         DiffReturns(WorkloadUpdateDiffResponse.Blocked("planner exploded", instanceId, ParkedVersion));
 
-        var act = () => Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, default);
+        var act = () => Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, cancellationToken: default);
 
         await act.Should().ThrowAsync<UnauthorizedAccessException>(
             "a blocked/uncomputable diff must fail closed and demand workloads.approve, not silently approve");
         await repoService.DidNotReceive().InstallAsync(
-            Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), Arg.Any<CancellationToken>());
+            Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -488,7 +488,7 @@ public sealed class PluginMarketplaceServiceApproveGateTests : IDisposable
         GrantCodes(PermissionCodes.IntegrationsManage);
         DiffReturns(WorkloadUpdateDiffResponse.Blocked("unparseable", instanceId, ParkedVersion));
 
-        var act = () => Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, default);
+        var act = () => Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, cancellationToken: default);
 
         await act.Should().ThrowAsync<UnauthorizedAccessException>(
             "an unparseable candidate manifest must be treated as deployment-bearing (fail-closed), not skipped.");
@@ -504,7 +504,7 @@ public sealed class PluginMarketplaceServiceApproveGateTests : IDisposable
         reviewService.ReviewTypeAsync(Arg.Any<string>(), Arg.Any<Guid?>(), Arg.Any<string>(), Arg.Any<DeploymentManifest?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new WorkloadUpdateReview { Response = WorkloadUpdateDiffResponse.Blocked("no instances", instanceId, ParkedVersion) }));
 
-        var act = () => Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, default);
+        var act = () => Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, cancellationToken: default);
 
         await act.Should().ThrowAsync<UnauthorizedAccessException>(
             "with no instance there is nothing to diff, so the escalation cannot be ruled out");
@@ -520,12 +520,12 @@ public sealed class PluginMarketplaceServiceApproveGateTests : IDisposable
         db.SaveChanges();
         GrantCodes(PermissionCodes.IntegrationsManage);
 
-        var dto = await Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, default);
+        var dto = await Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, cancellationToken: default);
 
         dto.PendingApprovalVersion.Should().BeNull("the parked update is cleared once approved");
         await repoService.Received(1).InstallAsync(
             actorId, repoId, Arg.Is<InstallPluginFromRepositoryRequest>(r => r.Version == ParkedVersion),
-            Arg.Any<CancellationToken>());
+            cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -538,7 +538,7 @@ public sealed class PluginMarketplaceServiceApproveGateTests : IDisposable
             db, authz, audit, new FixedClock(DateTimeOffset.UnixEpoch), repoService,
             NullLogger<PluginMarketplaceService>.Instance, Substitute.For<IActivePluginUpdates>(), workloadUpdateReview: null, trustedKeysSource: new DbTrustedKeysSource(db), indexes: new IndexesConfigFromRows(db), deploymentCapabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
 
-        var act = () => service.ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, default);
+        var act = () => service.ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, cancellationToken: default);
 
         await act.Should().ThrowAsync<UnauthorizedAccessException>(
             "a null escalation oracle must fail closed and demand workloads.approve, not skip the gate");

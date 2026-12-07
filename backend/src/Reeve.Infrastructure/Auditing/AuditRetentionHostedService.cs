@@ -8,7 +8,7 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Auditing;
 
-public sealed class AuditRetentionHostedService(
+public sealed partial class AuditRetentionHostedService(
     IServiceScopeFactory scopeFactory,
     IOptions<AuditOptions> options,
     ILogger<AuditRetentionHostedService> logger) : BackgroundService
@@ -20,7 +20,7 @@ public sealed class AuditRetentionHostedService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        logger.LogInformation("Audit Retention Hosted Service is starting with retention days: {RetentionDays}", options.RetentionDays);
+        LogAuditRetentionStarting(logger, options.RetentionDays);
 
         await CleanupOldAuditEntriesAsync(stoppingToken);
 
@@ -46,7 +46,7 @@ public sealed class AuditRetentionHostedService(
 
             if (deletedCount > 0)
             {
-                logger.LogInformation("Deleted {Count} old audit entries (before {CutoffDate})", deletedCount, cutoffDate);
+                LogOldEntriesDeleted(logger, deletedCount, cutoffDate);
             }
         }
         catch (Exception ex)
@@ -54,4 +54,10 @@ public sealed class AuditRetentionHostedService(
             logger.LogError(ex, "An error occurred while cleaning up old audit entries.");
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Audit Retention Hosted Service is starting with retention days: {RetentionDays}")]
+    private static partial void LogAuditRetentionStarting(ILogger logger, int retentionDays);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Deleted {Count} old audit entries (before {CutoffDate})")]
+    private static partial void LogOldEntriesDeleted(ILogger logger, int count, DateTimeOffset cutoffDate);
 }

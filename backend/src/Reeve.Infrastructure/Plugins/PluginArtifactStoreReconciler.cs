@@ -7,7 +7,7 @@ namespace Reeve.Infrastructure.Plugins;
 
 public readonly record struct PluginArtifactStoreReconcileResult(int ObjectsStored);
 
-public sealed class PluginArtifactStoreReconciler(
+public sealed partial class PluginArtifactStoreReconciler(
     IServiceScopeFactory scopeFactory,
     IPluginStoredArtifactPopulator populator,
     ISafeModeState safeModeState,
@@ -35,9 +35,7 @@ public sealed class PluginArtifactStoreReconciler(
 
         if (stored > 0)
         {
-            logger.LogInformation(
-                "Plugin artifact store reconcile: stored {Stored} cluster-wide artifact copy/copies.",
-                stored);
+            LogPluginArtifactStoreReconcileStored(logger, stored);
         }
 
         return new PluginArtifactStoreReconcileResult(stored);
@@ -79,4 +77,7 @@ public sealed class PluginArtifactStoreReconciler(
 
         return stored;
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin artifact store reconcile: stored {Stored} cluster-wide artifact copy/copies.")]
+    private static partial void LogPluginArtifactStoreReconcileStored(ILogger logger, int stored);
 }

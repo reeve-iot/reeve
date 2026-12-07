@@ -4,7 +4,7 @@ using Reeve.Cluster;
 
 namespace Reeve.Infrastructure.Cluster.Slots;
 
-public sealed class DeadlockRetryingClusterSlots(IClusterSlots inner, ILogger<DeadlockRetryingClusterSlots> logger) : IClusterSlots
+public sealed partial class DeadlockRetryingClusterSlots(IClusterSlots inner, ILogger<DeadlockRetryingClusterSlots> logger) : IClusterSlots
 {
     public async Task<SlotAcquireResult> AcquireAsync(string key, string id, int limit, TimeSpan ttl, CancellationToken cancellationToken = default)
     {
@@ -14,7 +14,7 @@ public sealed class DeadlockRetryingClusterSlots(IClusterSlots inner, ILogger<De
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.DeadlockDetected)
         {
-            logger.LogInformation("Slot acquire of {Key} lost a deadlock; retrying once.", key);
+            LogSlotAcquireDeadlockRetry(logger, key);
         }
 
         return await inner.AcquireAsync(key, id, limit, ttl, cancellationToken).ConfigureAwait(false);
@@ -28,4 +28,7 @@ public sealed class DeadlockRetryingClusterSlots(IClusterSlots inner, ILogger<De
 
     public Task<IReadOnlyList<SlotHolder>> ReadHoldersAsync(string key, CancellationToken cancellationToken = default)
         => inner.ReadHoldersAsync(key, cancellationToken);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Slot acquire of {Key} lost a deadlock; retrying once.")]
+    private static partial void LogSlotAcquireDeadlockRetry(ILogger logger, string key);
 }

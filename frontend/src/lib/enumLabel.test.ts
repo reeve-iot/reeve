@@ -16,6 +16,7 @@ describe('formatEnumLabel', () => {
 
   it('keeps an acronym word capitalised', () => {
     expect(formatEnumLabel('HVACMode')).toBe('HVAC mode')
+    expect(formatEnumLabel('ABcDEfGHIjk')).toBe('A bc d ef gh ijk')
     expect(formatEnumLabel('rgb')).toBe('RGB')
     expect(formatEnumLabel('co2')).toBe('CO2')
     expect(formatEnumLabel('pm25')).toBe('PM2.5')

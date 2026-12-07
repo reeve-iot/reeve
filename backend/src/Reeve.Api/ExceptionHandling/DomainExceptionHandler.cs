@@ -42,7 +42,7 @@ using StackExchange.Redis;
 
 namespace Reeve.Api.ExceptionHandling;
 
-internal sealed class DomainExceptionHandler(ILogger<DomainExceptionHandler> logger) : IExceptionHandler
+internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHandler> logger) : IExceptionHandler
 {
     private const string GenericForbiddenDetail = "You do not have permission to perform this action.";
 
@@ -91,9 +91,14 @@ internal sealed class DomainExceptionHandler(ILogger<DomainExceptionHandler> log
         }
         else
         {
-            logger.LogInformation("{ExceptionType} mapped to {StatusCode} on {Method} {Path}: {Reason} {Constraint}",
-                exception.GetType().Name, statusCode, LogValue.Safe(httpContext.Request.Method), LogValue.Safe(httpContext.Request.Path.ToString()), exception.Message,
-                DatabaseContention.FindProviderException<PostgresException>(exception)?.ConstraintName);
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                var exceptionType = exception.GetType().Name;
+                var method = LogValue.Safe(httpContext.Request.Method);
+                var path = LogValue.Safe(httpContext.Request.Path.ToString());
+                var constraint = DatabaseContention.FindProviderException<PostgresException>(exception)?.ConstraintName;
+                LogExceptionMapped(logger, exceptionType, statusCode, method, path, exception.Message, constraint);
+            }
         }
 
         var problem = new ProblemDetails
@@ -415,4 +420,7 @@ internal sealed class DomainExceptionHandler(ILogger<DomainExceptionHandler> log
         var idx = message.LastIndexOf(marker, StringComparison.Ordinal);
         return idx >= 0 ? message[..idx] : message;
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{ExceptionType} mapped to {StatusCode} on {Method} {Path}: {Reason} {Constraint}")]
+    private static partial void LogExceptionMapped(ILogger logger, string exceptionType, int statusCode, string? method, string? path, string reason, string? constraint);
 }

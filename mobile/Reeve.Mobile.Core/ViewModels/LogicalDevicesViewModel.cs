@@ -19,14 +19,13 @@ public partial class LogicalDevicesViewModel : ObservableObject
     }
 
     [ObservableProperty]
-    private bool isBusy;
+    public partial bool IsBusy { get; set; }
 
     [ObservableProperty]
-    private string statusMessage = string.Empty;
+    public partial string StatusMessage { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string searchText = string.Empty;
-
+    public partial string SearchText { get; set; } = string.Empty;
     public ObservableCollection<LogicalDeviceDto> LogicalDevices { get; } = [];
 
     [RelayCommand]
@@ -88,14 +87,13 @@ public partial class LogicalDeviceDetailViewModel : ObservableObject
     }
 
     [ObservableProperty]
-    private bool isBusy;
+    public partial bool IsBusy { get; set; }
 
     [ObservableProperty]
-    private string statusMessage = string.Empty;
+    public partial string StatusMessage { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private LogicalDeviceDto? device;
-
+    public partial LogicalDeviceDto? Device { get; set; }
     public ObservableCollection<DeviceSourceDto> Sources { get; } = [];
 
     public async Task LoadAsync(Guid logicalDeviceId, CancellationToken cancellationToken = default)

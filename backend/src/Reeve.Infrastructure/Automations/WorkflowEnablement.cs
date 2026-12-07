@@ -202,7 +202,7 @@ internal sealed class WorkflowScriptingStartGate(
             await alerts.RaiseAsync(
                 new AlertRaiseRequest(fingerprint, kind.Severity!.Value, new AlertPayload(message, null, null, kind.DocumentationPath, null), clock.UtcNow),
                 cancellationToken: cancellationToken).ConfigureAwait(false);
-            await alerts.ClearAsync(fingerprint.Hash, clock.UtcNow, cancellationToken).ConfigureAwait(false);
+            await alerts.ClearAsync(fingerprint.Hash, clock.UtcNow, cancellationToken: cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

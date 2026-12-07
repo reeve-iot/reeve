@@ -165,7 +165,7 @@ public partial class EcosystemsViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsReading))]
     [NotifyPropertyChangedFor(nameof(HasCode))]
     [NotifyPropertyChangedFor(nameof(ShowsCause))]
-    private EcosystemsPhase phase = EcosystemsPhase.Reading;
+    public partial EcosystemsPhase Phase { get; set; } = EcosystemsPhase.Reading;
 
     public bool IsReading => Phase == EcosystemsPhase.Reading;
 
@@ -174,38 +174,38 @@ public partial class EcosystemsViewModel : ObservableObject
     public bool ShowsCause => Phase is EcosystemsPhase.NotReadyYet or EcosystemsPhase.Blocked;
 
     [ObservableProperty]
-    private string qrPayload = string.Empty;
+    public partial string QrPayload { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string manualCode = string.Empty;
+    public partial string ManualCode { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private bool hasManualCode;
+    public partial bool HasManualCode { get; set; }
 
     [ObservableProperty]
-    private bool showsCountdown;
+    public partial bool ShowsCountdown { get; set; }
 
     [ObservableProperty]
-    private string countdownText = string.Empty;
+    public partial string CountdownText { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string uncertifiedDetail = string.Empty;
+    public partial string UncertifiedDetail { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string causeTitle = string.Empty;
+    public partial string CauseTitle { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string causeDetail = string.Empty;
+    public partial string CauseDetail { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string actionLabel = string.Empty;
+    public partial string ActionLabel { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private EcosystemsAction actionKind = EcosystemsAction.CheckAgain;
+    public partial EcosystemsAction ActionKind { get; set; } = EcosystemsAction.CheckAgain;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanAct))]
-    private bool isBusy;
+    public partial bool IsBusy { get; set; }
 
     public bool CanAct => !IsBusy;
 

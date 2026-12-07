@@ -3,7 +3,7 @@ using Reeve.Cluster;
 
 namespace Reeve.Infrastructure.Cluster.Mutex;
 
-public sealed class ClusterMutex : IClusterMutex
+public sealed partial class ClusterMutex : IClusterMutex
 {
     private readonly IClusterSlots slots;
     private readonly TimeProvider time;
@@ -118,7 +118,7 @@ public sealed class ClusterMutex : IClusterMutex
     {
         FireLost("the holder disposed it", expected: true);
         deadline?.Dispose();
-        stop.Cancel();
+        await stop.CancelAsync().ConfigureAwait(false);
 
         await Task.WhenAll(renewal, phaseWatch).ConfigureAwait(false);
         try
@@ -139,7 +139,7 @@ public sealed class ClusterMutex : IClusterMutex
         }
 
         var leaving = phaseChange.IsCompletedSuccessfully && phaseChange.Result is ReplicaPhase.Draining or ReplicaPhase.Exited;
-        logger.Log(expected || leaving ? LogLevel.Debug : LogLevel.Warning, "Mutex {Key} is lost: {Reason}.", Key, reason);
+        LogMutexLost(logger, expected || leaving ? LogLevel.Debug : LogLevel.Warning, Key, reason);
         try
         {
             lostSource.Cancel();
@@ -207,7 +207,7 @@ public sealed class ClusterMutex : IClusterMutex
         }
         catch (Exception e) when (e is not OperationCanceledException || !cancellation.IsCancellationRequested)
         {
-            logger.Log(renewalFailing ? LogLevel.Debug : LogLevel.Warning, e, "Renewing mutex {Key} failed; it is retried at the next interval.", Key);
+            LogRenewalFailed(logger, renewalFailing ? LogLevel.Debug : LogLevel.Warning, e, Key);
             renewalFailing = true;
             return true;
         }
@@ -219,7 +219,7 @@ public sealed class ClusterMutex : IClusterMutex
                 Extend(started);
                 return true;
             case SlotRenewResult.Unknown:
-                logger.LogDebug("The renewal of mutex {Key} is not known; it is retried at the next interval.", Key);
+                LogRenewalUnknown(logger, Key);
                 return true;
             default:
                 FireLost($"its renewal answered {answer}");
@@ -259,4 +259,13 @@ public sealed class ClusterMutex : IClusterMutex
             logger.LogError(e, "The phase watch of mutex {Key} failed; renewals and the deadline still bound it.", Key);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The renewal of mutex {Key} is not known; it is retried at the next interval.")]
+    private static partial void LogRenewalUnknown(ILogger logger, string key);
+
+    [LoggerMessage(Message = "Mutex {Key} is lost: {Reason}.")]
+    private static partial void LogMutexLost(ILogger logger, LogLevel level, string key, string reason);
+
+    [LoggerMessage(Message = "Renewing mutex {Key} failed; it is retried at the next interval.")]
+    private static partial void LogRenewalFailed(ILogger logger, LogLevel level, Exception exception, string key);
 }

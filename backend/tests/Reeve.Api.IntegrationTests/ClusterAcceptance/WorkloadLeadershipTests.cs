@@ -74,7 +74,7 @@ public sealed class WorkloadLeadershipTests(ClusterAcceptanceFactory factory) : 
                 await AcceptanceSupport.AssertAcknowledgedAsync(factory, write, elapsed);
             }
 
-            await LostWithinAsync(old!.Lost, Bound);
+            await LostWithinAsync(Bound, old!.Lost);
             await ReplicaPhases.WaitForPhaseAsync(stalled.Services, ReplicaPhase.Fenced, Bound);
 
             await Waits.UntilAsync(
@@ -132,14 +132,14 @@ public sealed class WorkloadLeadershipTests(ClusterAcceptanceFactory factory) : 
             var resignStarted = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
             var engine = Task.Run(async () =>
             {
-                await LostWithinAsync(leadership!.Lost, TimeSpan.FromSeconds(120));
+                await LostWithinAsync(TimeSpan.FromSeconds(120), leadership!.Lost);
                 await letUnitsStop.Task;
                 resignStarted.TrySetResult(Stopwatch.GetTimestamp());
                 await leadership.DisposeAsync();
             });
 
             var stop = holder.DrainAsync(CancellationToken.None);
-            await LostWithinAsync(leadership!.Lost, TimeSpan.FromSeconds(30));
+            await LostWithinAsync(TimeSpan.FromSeconds(30), leadership!.Lost);
 
             for (var poll = 0; poll < 5; poll++)
             {
@@ -164,11 +164,11 @@ public sealed class WorkloadLeadershipTests(ClusterAcceptanceFactory factory) : 
         });
     }
 
-    private static async Task LostWithinAsync(CancellationToken lost, TimeSpan bound)
+    private static async Task LostWithinAsync(TimeSpan bound, CancellationToken lost)
     {
         var fired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var registration = lost.UnsafeRegister(_ => fired.TrySetResult(), null);
-        await fired.Task.WaitAsync(bound);
+        await fired.Task.WaitAsync(bound, TestContext.Current.CancellationToken);
     }
 
     private async Task RunAsync(string name, Func<FencedReplica, Task> history)

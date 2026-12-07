@@ -6,7 +6,7 @@ using ReeveWorkflow.Abstractions;
 
 namespace Reeve.Infrastructure.Automations.Triggers;
 
-public sealed class SunTriggerPlugin(
+public sealed partial class SunTriggerPlugin(
     IReadOnlyDictionary<string, string> config,
     HomeConfigProvider homeConfig,
     ILogger<SunTriggerPlugin> logger) : ITriggerPlugin
@@ -80,7 +80,7 @@ public sealed class SunTriggerPlugin(
             var delay = nextFiring - now;
             if (delay > TimeSpan.Zero)
             {
-                logger.LogInformation("Next sun trigger ({EventType}) scheduled for {NextFiring}.", eventType, nextFiring);
+                LogNextSunTriggerScheduled(logger, eventType, nextFiring);
                 if (await WaitUnlessHomeChangesAsync(delay, homeChanged, cancellationToken))
                 {
                     continue;
@@ -210,6 +210,9 @@ public sealed class SunTriggerPlugin(
             _cts.Dispose();
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Next sun trigger ({EventType}) scheduled for {NextFiring}.")]
+    private static partial void LogNextSunTriggerScheduled(ILogger logger, string eventType, DateTimeOffset nextFiring);
 }
 
 public sealed class SunTriggerPluginFactory(

@@ -176,7 +176,7 @@ public sealed class RecoveryController : ReeveControllerBase
                 "Restart requires explicit confirmation. Send { \"confirm\": true } in the request body."));
         }
 
-        var outcome = await restartCoordinator.RequestRestartAsync(request.ReplicaId, cancellationToken);
+        var outcome = await restartCoordinator.RequestRestartAsync(request.ReplicaId, cancellationToken: cancellationToken);
         var target = outcome.TargetReplicaId;
         switch (outcome.Kind)
         {

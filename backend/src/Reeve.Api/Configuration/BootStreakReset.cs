@@ -5,7 +5,7 @@ using Reeve.Api.Realtime;
 
 namespace Reeve.Api.Configuration;
 
-internal sealed class BootStreakReset(
+internal sealed partial class BootStreakReset(
     IConfiguration configuration,
     StartupWatchdog watchdog,
     IHubContext<AdminUpdatesHub> recoveryHub,
@@ -19,8 +19,7 @@ internal sealed class BootStreakReset(
         {
             if (await SafeModeBootstrap.RecordSuccessfulBootAsync(configuration))
             {
-                logger.LogInformation(
-                    "ApplicationStarted reached. This replica's boot-state counter reset (was {Was}).", failuresAtStartup);
+                LogCounterReset(logger, failuresAtStartup);
             }
             else
             {
@@ -28,7 +27,7 @@ internal sealed class BootStreakReset(
                     "ApplicationStarted reached, but the database did not take the boot-state reset; this replica's stored streak still stands.");
             }
 
-            _ = AdminRealtime.NotifyRecoveryStatusChangedAsync(recoveryHub).ContinueWith(
+            _ = AdminRealtime.NotifyRecoveryStatusChangedAsync(recoveryHub, CancellationToken.None).ContinueWith(
                 notify => logger.LogWarning(notify.Exception, "Could not announce the recovery status after start-up."),
                 CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
         }
@@ -47,4 +46,7 @@ internal sealed class BootStreakReset(
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "ApplicationStarted reached. This replica's boot-state counter reset (was {Was}).")]
+    private static partial void LogCounterReset(ILogger logger, int was);
 }

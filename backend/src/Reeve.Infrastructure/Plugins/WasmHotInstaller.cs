@@ -25,7 +25,7 @@ public interface IPluginArtifactRePull
     Task<string> EnsureArtifactPresentAsync(Guid repositoryId, string version, CancellationToken cancellationToken);
 }
 
-internal sealed class WasmHotInstaller(
+internal sealed partial class WasmHotInstaller(
     IWasmRegistrar registrar,
     IPluginInstanceManager pluginInstanceManager,
     IAutomationTriggerReloader automationTriggerReloader,
@@ -220,9 +220,11 @@ internal sealed class WasmHotInstaller(
                 reloadedOntoTarget++;
         }
 
-        logger.LogInformation(
-            "Native hot-install broadcast: reloaded {Reloaded} and started {Started} instance(s) of '{PluginTypeId}' on this replica.",
-            runningIds.Count + reloadedOntoTarget, notRunning.Count - reloadedOntoTarget, pluginTypeId);
+        LogHotInstallInstancesActivated(
+            logger,
+            runningIds.Count + reloadedOntoTarget,
+            notRunning.Count - reloadedOntoTarget,
+            pluginTypeId);
         return hostFailure;
     }
 
@@ -394,4 +396,7 @@ internal sealed class WasmHotInstaller(
 
         return hostFailure;
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Native hot-install broadcast: reloaded {Reloaded} and started {Started} instance(s) of '{PluginTypeId}' on this replica.")]
+    private static partial void LogHotInstallInstancesActivated(ILogger logger, int reloaded, int started, string pluginTypeId);
 }

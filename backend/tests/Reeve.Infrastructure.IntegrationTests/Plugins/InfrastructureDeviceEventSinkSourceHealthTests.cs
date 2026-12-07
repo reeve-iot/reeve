@@ -311,17 +311,17 @@ public sealed class InfrastructureDeviceEventSinkSourceHealthTests
         IPluginDeviceRuntimeService inner, ConcurrentBag<ContractSourceHealth> healthCalls) : IPluginDeviceRuntimeService
     {
         public Task NotifyRehomedAsync(
-            Guid oldDeviceId, Guid targetDeviceId, CancellationToken cancellationToken = default,
-            Action<Func<CancellationToken, Task>>? deferPush = null) =>
-            inner.NotifyRehomedAsync(oldDeviceId, targetDeviceId, cancellationToken, deferPush);
+            Guid oldDeviceId, Guid targetDeviceId, Action<Func<CancellationToken, Task>>? deferPush = null,
+            CancellationToken cancellationToken = default) =>
+            inner.NotifyRehomedAsync(oldDeviceId, targetDeviceId, deferPush, cancellationToken);
 
         public Task<PluginDeviceRuntimeResolution> SyncDiscoveredDeviceAsync(
             PluginDeviceRuntimeDiscoveryRequest request,
             IReadOnlyCollection<Reeve.Contracts.Devices.DeviceCapabilityDto> capabilities,
             ContractSourceHealth health,
-            CancellationToken cancellationToken = default,
-            Action<Func<CancellationToken, Task>>? deferPush = null) =>
-            inner.SyncDiscoveredDeviceAsync(request, capabilities, health, cancellationToken, deferPush);
+            Action<Func<CancellationToken, Task>>? deferPush = null,
+            CancellationToken cancellationToken = default) =>
+            inner.SyncDiscoveredDeviceAsync(request, capabilities, health, deferPush, cancellationToken);
 
         public Task<PluginDeviceRuntimeResolution?> FindByExternalIdAsync(
             Guid pluginInstanceId, string externalId, CancellationToken cancellationToken = default) =>
@@ -329,11 +329,11 @@ public sealed class InfrastructureDeviceEventSinkSourceHealthTests
 
         public Task RecordSourceHealthAsync(
             Guid logicalDeviceId, Guid sourceId, ContractSourceHealth health,
-            DateTimeOffset? timestamp = null, CancellationToken cancellationToken = default,
-            Action<Func<CancellationToken, Task>>? deferPush = null)
+            DateTimeOffset? timestamp = null, Action<Func<CancellationToken, Task>>? deferPush = null,
+            CancellationToken cancellationToken = default)
         {
             healthCalls.Add(health);
-            return inner.RecordSourceHealthAsync(logicalDeviceId, sourceId, health, timestamp, cancellationToken, deferPush);
+            return inner.RecordSourceHealthAsync(logicalDeviceId, sourceId, health, timestamp, deferPush, cancellationToken);
         }
 
         public Task<int> ReassertSourceHealthAsync(

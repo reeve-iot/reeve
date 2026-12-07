@@ -135,7 +135,7 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
             new InstallPluginFromRepositoryRequest(CandidateVersion, "Cohort Agent", WorkloadConsentAcknowledged: true,
                 AcknowledgedAnomalies: ["unsigned_install"], DeploymentParameters: OnNetworks("lan-b"),
                 InstanceId: clickedInstanceId),
-            CancellationToken.None);
+            cancellationToken: CancellationToken.None);
 
         response.WorkloadUpdateIntentId.Should().Be(clickedIntentId);
         await consent.Received(1).RecordAttachmentNamesAsync(repositoryId, PluginTypeId,
@@ -191,7 +191,7 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
             ociClient: puller).InstallAsync(actorId, repositoryId,
             new InstallPluginFromRepositoryRequest(CandidateVersion, "Cohort Agent",
                 AcknowledgedAnomalies: ["unsigned_install"], DeploymentParameters: submitted, InstanceId: clickedInstanceId),
-            CancellationToken.None);
+            cancellationToken: CancellationToken.None);
 
         response.WorkloadUpdateIntentId.Should().Be(clickedIntentId);
         await ((IWorkloadUpdateCohortInitiator)initiator).Received(1).InitiateCohortAsync(
@@ -251,7 +251,7 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
         var act = () => Service(db, initiator, consent, hostBuilds, rows, requirements, puller).InstallAsync(
             actorId, repositoryId,
             new InstallPluginFromRepositoryRequest(CandidateVersion, "Cohort Agent",
-                AcknowledgedAnomalies: ["unsigned_install"], InstanceId: clickedInstanceId), CancellationToken.None);
+                AcknowledgedAnomalies: ["unsigned_install"], InstanceId: clickedInstanceId), cancellationToken: CancellationToken.None);
 
         var refusal = await act.Should().ThrowAsync<PluginInstallFailedException>();
         refusal.Which.Reason.Should().Be(PluginInstallFailedException.HostBuildsMixedReason);

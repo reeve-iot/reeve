@@ -219,7 +219,7 @@ public sealed class PluginFirstInstallDeploysNoWorkloadsTests : IDisposable
     {
         SeedFreshRepository();
 
-        var response = await CreateService().InstallAsync(actorId, repoId, InstallRequest(), CancellationToken.None);
+        var response = await CreateService().InstallAsync(actorId, repoId, InstallRequest(), cancellationToken: CancellationToken.None);
 
         response.PluginTypeId.Should().Be(PluginTypeId);
         await consentEnforcer.DidNotReceiveWithAnyArgs().MaterializeAsync(default, default!, default, default);
@@ -232,7 +232,7 @@ public sealed class PluginFirstInstallDeploysNoWorkloadsTests : IDisposable
     {
         SeedFreshRepository();
 
-        await CreateService().InstallAsync(actorId, repoId, InstallRequest(), CancellationToken.None);
+        await CreateService().InstallAsync(actorId, repoId, InstallRequest(), cancellationToken: CancellationToken.None);
 
         db.PluginInstances.Count(p => p.PluginTypeId == PluginTypeId).Should().Be(0,
             "installing a type is not the same act as creating an instance of it");
@@ -243,7 +243,7 @@ public sealed class PluginFirstInstallDeploysNoWorkloadsTests : IDisposable
     {
         SeedFreshRepository();
 
-        await CreateService().InstallAsync(actorId, repoId, InstallRequest(), CancellationToken.None);
+        await CreateService().InstallAsync(actorId, repoId, InstallRequest(), cancellationToken: CancellationToken.None);
 
         db.PluginInstances.Single(p => p.Id == otherInstanceId).IsEnabled.Should().BeTrue(
             "an unrelated operator-run instance must survive another type's first install");
@@ -266,7 +266,7 @@ public sealed class PluginFirstInstallDeploysNoWorkloadsTests : IDisposable
         SeedFreshRepository();
         SwitchPending();
 
-        var act = () => CreateService().InstallAsync(actorId, repoId, InstallRequest(), CancellationToken.None);
+        var act = () => CreateService().InstallAsync(actorId, repoId, InstallRequest(), cancellationToken: CancellationToken.None);
 
         await act.Should().ThrowAsync<WorkloadProviderSwitchPendingException>();
         db.PluginInstallations.Should().BeEmpty();
@@ -278,7 +278,7 @@ public sealed class PluginFirstInstallDeploysNoWorkloadsTests : IDisposable
         SeedFreshRepository(WithoutDeployment(ManifestJson));
         SwitchPending();
 
-        var response = await CreateService().InstallAsync(actorId, repoId, InstallRequest(), CancellationToken.None);
+        var response = await CreateService().InstallAsync(actorId, repoId, InstallRequest(), cancellationToken: CancellationToken.None);
 
         response.PluginTypeId.Should().Be(PluginTypeId);
         await switchGate.DidNotReceiveWithAnyArgs().EnsureNoneAsync(default);

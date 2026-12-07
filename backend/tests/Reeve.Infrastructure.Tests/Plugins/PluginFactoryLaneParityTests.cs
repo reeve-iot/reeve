@@ -30,7 +30,7 @@ public sealed class PluginFactoryLaneParityTests
         method.Should().NotBeNull();
 
         var resolution = await (Task<(Guid RepositoryId, PluginManifestPermissions Requested, bool Provisional)>)
-            method!.Invoke(manager, [manifestRequest, "marketplace-plugin", CancellationToken.None, true])!;
+            method!.Invoke(manager, [manifestRequest, "marketplace-plugin", true, CancellationToken.None])!;
 
         resolution.RepositoryId.Should().Be(Reeve.Domain.Entities.PluginGrant.BundledRepositoryId);
         resolution.Requested.Codes.Should().BeEmpty("a resolver failure must not inherit manifest permissions");

@@ -4,7 +4,7 @@ using Reeve.Application.Secrets;
 
 namespace Reeve.Infrastructure.Secrets;
 
-public sealed class SecretReferenceStartupDiagnosticsService(
+public sealed partial class SecretReferenceStartupDiagnosticsService(
     ISecretRefreshHost host,
     ISecretResolver resolver,
     SecretDiagnosticsSnapshot snapshot,
@@ -62,8 +62,7 @@ public sealed class SecretReferenceStartupDiagnosticsService(
                 parsed.ProviderId, parsed.Path, occurrence.OwnerType, occurrence.Owner, occurrence.Path, failure);
         }
         snapshot.RecordScan(occurrences.Count(item => failures.ContainsKey(item.Reference)), timeProvider.GetUtcNow());
-        logger.LogInformation("Startup secret-reference diagnostics found {UnresolvedReferenceCount} unresolved references.",
-            snapshot.UnresolvedReferenceCount);
+        LogUnresolvedReferencesFound(logger, snapshot.UnresolvedReferenceCount);
     }
 
     private static (string ProviderId, string Path) TryParse(string reference)
@@ -75,4 +74,7 @@ public sealed class SecretReferenceStartupDiagnosticsService(
         }
         catch (SecretProviderException) { return ("unknown", "unknown"); }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Startup secret-reference diagnostics found {UnresolvedReferenceCount} unresolved references.")]
+    private static partial void LogUnresolvedReferencesFound(ILogger logger, int? unresolvedReferenceCount);
 }

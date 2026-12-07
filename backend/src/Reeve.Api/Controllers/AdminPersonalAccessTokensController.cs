@@ -132,7 +132,7 @@ public sealed class AdminPersonalAccessTokensController(
             return NotFound(CreateProblem(StatusCodes.Status404NotFound, "User not found."));
         }
 
-        await tokenService.RevokeAllForUserAsync(userId, new PatAudit(actorUserId, "auth.pat.admin_revoked"), cancellationToken);
+        await tokenService.RevokeAllForUserAsync(userId, new PatAudit(actorUserId, "auth.pat.admin_revoked"), cancellationToken: cancellationToken);
 
         return NoContent();
     }

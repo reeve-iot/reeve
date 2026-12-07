@@ -272,7 +272,7 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
             failure = exception;
         }
 
-        pending.Registration.Dispose();
+        await pending.Registration.DisposeAsync().ConfigureAwait(false);
         lock (sync)
         {
             Free(pending);

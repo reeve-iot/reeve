@@ -9,7 +9,7 @@ using Reeve.Infrastructure.Configuration;
 
 namespace Reeve.Infrastructure.Cameras.MediaPlane;
 
-public sealed class MediaMtxControlClient(
+public sealed partial class MediaMtxControlClient(
     HttpClient http,
     IOptions<CameraMediaPlaneOptions> options,
     MediaPlaneAddRefusals refusals,
@@ -82,7 +82,7 @@ public sealed class MediaMtxControlClient(
             return false;
         }
 
-        logger.LogInformation("The media plane holds a different address for {Source}; recreating its path.", source);
+        LogPathAddressDiffers(logger, source);
         if (!await RemovePathAsync(path, cancellationToken).ConfigureAwait(false))
         {
             return false;
@@ -137,7 +137,7 @@ public sealed class MediaMtxControlClient(
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             unready.GaveUp(path);
-            logger.LogDebug("The media plane path {Path} was not ready within {Budget}.", path, budget);
+            LogPathNotReady(logger, path, budget);
         }
     }
 
@@ -169,7 +169,7 @@ public sealed class MediaMtxControlClient(
         }
         catch (Exception failure)
         {
-            logger.LogDebug(failure, "The media plane did not say whether {Path} is ready.", path);
+            LogPathReadinessUnknown(logger, failure, path);
             return false;
         }
     }
@@ -424,7 +424,7 @@ public sealed class MediaMtxControlClient(
     {
         if (refusals.IsPaused(path, fingerprint))
         {
-            logger.LogDebug("Not asking the media plane for {Source} on {Path} again yet; it refused it.", source, path);
+            LogPathRefusalHeld(logger, source, path);
             return AddOutcome.Paused;
         }
 
@@ -675,6 +675,18 @@ public sealed class MediaMtxControlClient(
         reason = reason.Trim();
         return reason.Length > MaxReasonLength ? reason[..MaxReasonLength] + "…" : reason;
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The media plane holds a different address for {Source}; recreating its path.")]
+    private static partial void LogPathAddressDiffers(ILogger logger, MediaPlaneSource source);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The media plane path {Path} was not ready within {Budget}.")]
+    private static partial void LogPathNotReady(ILogger logger, string path, TimeSpan budget);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The media plane did not say whether {Path} is ready.")]
+    private static partial void LogPathReadinessUnknown(ILogger logger, Exception exception, string path);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Not asking the media plane for {Source} on {Path} again yet; it refused it.")]
+    private static partial void LogPathRefusalHeld(ILogger logger, MediaPlaneSource source, string path);
 }
 
 public sealed record MediaMtxRegisteredPath(string Name, string? SourceScheme, bool HeldOpen);

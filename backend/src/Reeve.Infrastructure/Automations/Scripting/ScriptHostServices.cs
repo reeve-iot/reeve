@@ -30,10 +30,10 @@ internal sealed class ScriptHostServices : IScriptHostServices
         Guid ownerUserId,
         Guid executionId,
         ILogger logger,
-        CancellationToken cancellationToken,
         IServiceScopeFactory scopeFactory,
         IHttpClientFactory httpClientFactory,
-        Reeve.Infrastructure.Plugins.IWorkflowHttpCallRecorder? httpCallRecorder = null)
+        Reeve.Infrastructure.Plugins.IWorkflowHttpCallRecorder? httpCallRecorder = null,
+        CancellationToken cancellationToken = default)
     {
         OwnerUserId = ownerUserId;
         ExecutionId = executionId;

@@ -12,7 +12,7 @@ public interface IPluginGrantConvergence
     Task RunAsync(IGeneration generation, CancellationToken superseded);
 }
 
-internal sealed class PluginGrantConvergence(
+internal sealed partial class PluginGrantConvergence(
     PluginGrantReconciler grantReconciler,
     PluginRuntimeRecords runtimeRecords,
     ISafeModeState safeMode,
@@ -27,7 +27,7 @@ internal sealed class PluginGrantConvergence(
     {
         if (safeMode.IsActive)
         {
-            logger.LogDebug("Plugin grant convergence: safe mode is active, so generation head {Head} is not applied.", generation.Head);
+            LogPluginGrantConvergenceSafeMode(logger, generation.Head);
             return;
         }
 
@@ -60,4 +60,7 @@ internal sealed class PluginGrantConvergence(
             return true;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin grant convergence: safe mode is active, so generation head {Head} is not applied.")]
+    private static partial void LogPluginGrantConvergenceSafeMode(ILogger logger, long head);
 }

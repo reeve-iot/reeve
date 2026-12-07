@@ -5,7 +5,7 @@ using Reeve.Infrastructure.Integrations.MatterBridge;
 
 namespace Reeve.Infrastructure.Cluster.OwnedUnits;
 
-public sealed class MatterBridgeLinkOwnedUnit(
+public sealed partial class MatterBridgeLinkOwnedUnit(
     HeldUnitKinds held,
     ILogger<MatterBridgeLinkOwnedUnit> logger) : IOwnedUnit, IMatterBridgeLinkGate
 {
@@ -41,7 +41,7 @@ public sealed class MatterBridgeLinkOwnedUnit(
     public void Bind(Func<CancellationToken, Task> onEnter, Func<CancellationToken, Task> onExit)
     {
         Tenure? replay;
-        _gate.Wait();
+        _gate.Wait(CancellationToken.None);
         try
         {
             _onEnter = onEnter;
@@ -82,14 +82,12 @@ public sealed class MatterBridgeLinkOwnedUnit(
 
                 if (!stillOwner)
                 {
-                    logger.LogInformation(
-                        "Matter-bridge link Bind-replay skipped: the tenure of '{Key}' ended before the replay entered.", Key);
+                    LogBindReplaySkipped(logger, Key);
                     return;
                 }
 
                 await onEnter(replay.Stop).ConfigureAwait(false);
-                logger.LogInformation(
-                    "Matter-bridge link entered on Bind (this replica held '{Key}' before the host bound).", Key);
+                LogLinkEnteredOnBind(logger, Key);
             }
             catch (OperationCanceledException) when (replay.Stop.IsCancellationRequested)
             {
@@ -98,7 +96,7 @@ public sealed class MatterBridgeLinkOwnedUnit(
             {
                 logger.LogError(ex, "Matter-bridge link failed to enter on Bind; the host stays stopped until its next reconcile.");
             }
-        });
+        }, CancellationToken.None);
     }
 
     public async Task OnAcquiredAsync(OwnedContext context, CancellationToken stop)
@@ -123,14 +121,14 @@ public sealed class MatterBridgeLinkOwnedUnit(
 
         if (enter is null)
         {
-            logger.LogInformation("MatterBridgeLinkOwnedUnit took the tenure of '{Key}' before the host bound; the link enters on Bind.", Key);
+            LogTenureTakenBeforeBind(logger, Key);
             return;
         }
 
         try
         {
             await enter(stop).ConfigureAwait(false);
-            logger.LogInformation("MatterBridgeLinkOwnedUnit entered the link (this replica holds '{Key}').", Key);
+            LogLinkEntered(logger, Key);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
@@ -164,7 +162,22 @@ public sealed class MatterBridgeLinkOwnedUnit(
         if (exit is not null)
         {
             await exit(CancellationToken.None).ConfigureAwait(false);
-            logger.LogInformation("MatterBridgeLinkOwnedUnit exited the link (the tenure of '{Key}' ended).", Key);
+            LogLinkExited(logger, Key);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Matter-bridge link Bind-replay skipped: the tenure of '{Key}' ended before the replay entered.")]
+    private static partial void LogBindReplaySkipped(ILogger logger, string key);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Matter-bridge link entered on Bind (this replica held '{Key}' before the host bound).")]
+    private static partial void LogLinkEnteredOnBind(ILogger logger, string key);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "MatterBridgeLinkOwnedUnit took the tenure of '{Key}' before the host bound; the link enters on Bind.")]
+    private static partial void LogTenureTakenBeforeBind(ILogger logger, string key);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "MatterBridgeLinkOwnedUnit entered the link (this replica holds '{Key}').")]
+    private static partial void LogLinkEntered(ILogger logger, string key);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "MatterBridgeLinkOwnedUnit exited the link (the tenure of '{Key}' ended).")]
+    private static partial void LogLinkExited(ILogger logger, string key);
 }

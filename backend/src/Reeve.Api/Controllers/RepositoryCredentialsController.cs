@@ -37,7 +37,7 @@ public sealed class RepositoryCredentialsController(IRepositoryCredentialStore s
         if (string.IsNullOrWhiteSpace(request.Token))
             return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "Token is required."));
 
-        var created = await store.CreateAsync(userId, request.Host.Trim(), request.Label.Trim(), request.Token, cancellationToken);
+        var created = await store.CreateAsync(userId, request.Host.Trim(), request.Label.Trim(), request.Token, cancellationToken: cancellationToken);
         var dto = ToContract(created);
         return CreatedAtAction(nameof(List), new { id = dto.Id }, dto);
     }
@@ -50,7 +50,7 @@ public sealed class RepositoryCredentialsController(IRepositoryCredentialStore s
         if (!TryGetCurrentUserId(out var userId)) return Unauthorized();
         try
         {
-            await store.DeleteAsync(userId, id, cancellationToken);
+            await store.DeleteAsync(userId, id, cancellationToken: cancellationToken);
             return NoContent();
         }
         catch (RepositoryCredentialNotFoundException)

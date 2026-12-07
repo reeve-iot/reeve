@@ -15,7 +15,7 @@ public enum WorkflowRunCancelOutcome
 
 public sealed record WorkflowRunCancelResult(WorkflowRunCancelOutcome Outcome, WorkflowExecutionStateStatus? EndedStatus = null);
 
-public sealed class WorkflowRunCanceller(
+public sealed partial class WorkflowRunCanceller(
     IWorkflowExecutionStateStore stateStore,
     IWorkflowSuspensionService suspensions,
     WorkflowRunResumer runResumer,
@@ -63,8 +63,7 @@ public sealed class WorkflowRunCanceller(
 
         var parks = await EndParksAsync(row, cancellationToken).ConfigureAwait(false);
         var namedEntry = await CloseNamedEntryAsync(row, cancellationToken).ConfigureAwait(false);
-        logger.LogInformation("Workflow {WorkflowId} run {ExecutionId} cancelled from {Status}.",
-            row.WorkflowId, executionId, row.Status);
+        LogRunCancelled(logger, row.WorkflowId, executionId, row.Status);
 
         IReadOnlyCollection<Guid> parentIds =
         [
@@ -113,4 +112,7 @@ public sealed class WorkflowRunCanceller(
 
         return ended;
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Workflow {WorkflowId} run {ExecutionId} cancelled from {Status}.")]
+    private static partial void LogRunCancelled(ILogger logger, Guid workflowId, Guid executionId, WorkflowExecutionStateStatus status);
 }

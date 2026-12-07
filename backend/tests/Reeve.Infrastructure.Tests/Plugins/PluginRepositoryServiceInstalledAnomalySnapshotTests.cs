@@ -198,7 +198,7 @@ public sealed class PluginRepositoryServiceInstalledAnomalySnapshotTests : IDisp
             actorId, repoId,
             new InstallPluginFromRepositoryRequest(NewVersion, "Zigbee2MQTT",
                 AcknowledgedAnomalies: new[] { PluginAnomalyCodes.UnsignedInstall }),
-            CancellationToken.None);
+            cancellationToken: CancellationToken.None);
 
     [Fact]
     public async Task An_update_of_an_installed_type_with_no_instance_row_still_raises_the_loader_switch()

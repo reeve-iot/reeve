@@ -18,7 +18,7 @@ internal interface IObservationReaderHealth
     IReadOnlyList<ObservationReaderReport> Readers();
 }
 
-internal sealed class ObservationReaderService : BackgroundService, IObservationReaders, IObservationReaderViews,
+internal sealed partial class ObservationReaderService : BackgroundService, IObservationReaders, IObservationReaderViews,
     IObservationReaderHealth
 {
     private static readonly IReadOnlyDictionary<Guid, ObservationRoundRead> EmptyReads =
@@ -73,8 +73,7 @@ internal sealed class ObservationReaderService : BackgroundService, IObservation
         _schedule = new ObservationReaderSchedule(_options.EffectiveReaderMode, _options.PollInterval, _options.IdlePollInterval,
             time);
         if (_options.ReaderMode is null)
-            _logger.LogInformation("Observation reader mode resolved to {ReaderMode} from the configured poll intervals",
-                _schedule.Mode);
+            LogReaderModeResolved(_logger, _schedule.Mode);
     }
 
     internal IObservationReplicationMode ReplicationMode => _replicationMode;
@@ -148,8 +147,7 @@ internal sealed class ObservationReaderService : BackgroundService, IObservation
         if (!Replicating) return;
 
         lock (_roundLock) _startedAt = _time.GetUtcNow();
-        _logger.LogInformation("Observation reader loop started (mode {Mode}, interval {Interval}, idle interval {Idle}).",
-            _schedule.Mode, _options.PollInterval, _options.IdlePollInterval);
+        LogReaderLoopStarted(_logger, _schedule.Mode, _options.PollInterval, _options.IdlePollInterval);
         using (_schedule.Subscribes
                    ? _bus.Subscribe<ObservationAppendedHint>(ClusterChannels.ObservationAppended, OnHintAsync, OnReconnectAsync)
                    : null)
@@ -410,4 +408,10 @@ internal sealed class ObservationReaderService : BackgroundService, IObservation
     private void PublishMode() =>
         _metrics.ReaderMode(_schedule.Mode.ToString().ToLowerInvariant(),
             _schedule.Mode != ObservationReaderMode.Adaptive ? "steady" : _schedule.Busy ? "busy" : "idle");
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Observation reader mode resolved to {ReaderMode} from the configured poll intervals")]
+    private static partial void LogReaderModeResolved(ILogger logger, ObservationReaderMode readerMode);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Observation reader loop started (mode {Mode}, interval {Interval}, idle interval {Idle}).")]
+    private static partial void LogReaderLoopStarted(ILogger logger, ObservationReaderMode mode, TimeSpan interval, TimeSpan idle);
 }

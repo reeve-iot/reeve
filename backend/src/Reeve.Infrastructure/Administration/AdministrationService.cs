@@ -76,7 +76,7 @@ public sealed class AdministrationService(
         return users.Select(MapUser).ToArray();
     }
 
-    public async Task<AdminUserResponse> CreateUserAsync(Guid actorUserId, CreateAdminUserRequest request, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task<AdminUserResponse> CreateUserAsync(Guid actorUserId, CreateAdminUserRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.UserManagement, caller, "Creating a user is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.UsersManage, cancellationToken);
@@ -139,7 +139,7 @@ public sealed class AdministrationService(
         return await LoadUserAsync(user.Id, cancellationToken);
     }
 
-    public async Task<AdminUserResponse> UpdateUserAsync(Guid actorUserId, Guid userId, UpdateAdminUserRequest request, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task<AdminUserResponse> UpdateUserAsync(Guid actorUserId, Guid userId, UpdateAdminUserRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.UserManagement, caller, "Editing a user is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.UsersManage, cancellationToken);
@@ -232,7 +232,7 @@ public sealed class AdministrationService(
         return roles.Select(MapRole).ToArray();
     }
 
-    public async Task<AdminRoleResponse> CreateRoleAsync(Guid actorUserId, CreateAdminRoleRequest request, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task<AdminRoleResponse> CreateRoleAsync(Guid actorUserId, CreateAdminRoleRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.UserManagement, caller, "Creating a role is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.RolesManage, cancellationToken);
@@ -258,7 +258,7 @@ public sealed class AdministrationService(
         return await LoadRoleAsync(role.Id, cancellationToken);
     }
 
-    public async Task<AdminRoleResponse> UpdateRoleAsync(Guid actorUserId, Guid roleId, UpdateAdminRoleRequest request, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task<AdminRoleResponse> UpdateRoleAsync(Guid actorUserId, Guid roleId, UpdateAdminRoleRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.UserManagement, caller, "Editing a role is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.RolesManage, cancellationToken);
@@ -316,7 +316,7 @@ public sealed class AdministrationService(
         return await LoadRoleAsync(role.Id, cancellationToken);
     }
 
-    public async Task DeleteUserAsync(Guid actorUserId, Guid userId, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task DeleteUserAsync(Guid actorUserId, Guid userId, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.UserManagement, caller, "Deleting a user is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.UsersManage, cancellationToken);
@@ -401,7 +401,7 @@ public sealed class AdministrationService(
         await presenceDevices.AnnounceRemovedAsync(removedPresenceDevices, cancellationToken);
     }
 
-    public async Task<AdminUserResponse> LinkExternalIdentityAsync(Guid actorUserId, Guid userId, LinkExternalIdentityRequest request, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task<AdminUserResponse> LinkExternalIdentityAsync(Guid actorUserId, Guid userId, LinkExternalIdentityRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.UserManagement, caller, "Linking an external identity is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.UsersManage, cancellationToken);
@@ -463,7 +463,7 @@ public sealed class AdministrationService(
         return exception.InnerException is Npgsql.PostgresException { SqlState: "23505" };
     }
 
-    public async Task<AdminUserResponse> UnlinkExternalIdentityAsync(Guid actorUserId, Guid userId, Guid linkId, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task<AdminUserResponse> UnlinkExternalIdentityAsync(Guid actorUserId, Guid userId, Guid linkId, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.UserManagement, caller, "Unlinking an external identity is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.UsersManage, cancellationToken);
@@ -539,7 +539,7 @@ public sealed class AdministrationService(
             ?? throw new UserNotFoundException(userId);
     }
 
-    public async Task DeleteRoleAsync(Guid actorUserId, Guid roleId, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task DeleteRoleAsync(Guid actorUserId, Guid roleId, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.UserManagement, caller, "Deleting a role is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.RolesManage, cancellationToken);
@@ -578,7 +578,7 @@ public sealed class AdministrationService(
             .ToListAsync(cancellationToken);
     }
 
-    public async Task<AdminUserResponse> UpdateUserRolesAsync(Guid actorUserId, Guid userId, UpdateUserRolesRequest request, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task<AdminUserResponse> UpdateUserRolesAsync(Guid actorUserId, Guid userId, UpdateUserRolesRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.UserManagement, caller, "Assigning roles to a user is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.RolesManage, cancellationToken);
@@ -687,7 +687,7 @@ public sealed class AdministrationService(
             .ToArray();
     }
 
-    public async Task<UserDeviceAccessResponse> UpdateUserDeviceAccessAsync(Guid actorUserId, Guid userId, Guid deviceId, UpdateUserDeviceAccessRequest request, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task<UserDeviceAccessResponse> UpdateUserDeviceAccessAsync(Guid actorUserId, Guid userId, Guid deviceId, UpdateUserDeviceAccessRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.UserManagement, caller, "Changing a device access grant is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.UsersManage, cancellationToken);
@@ -774,7 +774,7 @@ public sealed class AdministrationService(
             .ToListAsync(cancellationToken);
     }
 
-    public async Task<IReadOnlyCollection<DeviceAccessTimeWindowResponse>> SetUserDeviceTimeWindowsAsync(Guid actorUserId, Guid userId, Guid deviceId, SetDeviceAccessTimeWindowsRequest request, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task<IReadOnlyCollection<DeviceAccessTimeWindowResponse>> SetUserDeviceTimeWindowsAsync(Guid actorUserId, Guid userId, Guid deviceId, SetDeviceAccessTimeWindowsRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.UserManagement, caller, "Changing device access time windows is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.UsersManage, cancellationToken);
@@ -868,7 +868,7 @@ public sealed class AdministrationService(
             .ToArray();
     }
 
-    public async Task<UserSceneAccessResponse> UpdateUserSceneAccessAsync(Guid actorUserId, Guid userId, Guid sceneId, UpdateUserSceneAccessRequest request, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task<UserSceneAccessResponse> UpdateUserSceneAccessAsync(Guid actorUserId, Guid userId, Guid sceneId, UpdateUserSceneAccessRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.UserManagement, caller, "Changing a scene access grant is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.UsersManage, cancellationToken);
@@ -950,7 +950,7 @@ public sealed class AdministrationService(
             .ToListAsync(cancellationToken);
     }
 
-    public async Task<IReadOnlyCollection<SceneAccessTimeWindowResponse>> SetUserSceneTimeWindowsAsync(Guid actorUserId, Guid userId, Guid sceneId, SetSceneAccessTimeWindowsRequest request, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task<IReadOnlyCollection<SceneAccessTimeWindowResponse>> SetUserSceneTimeWindowsAsync(Guid actorUserId, Guid userId, Guid sceneId, SetSceneAccessTimeWindowsRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.UserManagement, caller, "Changing scene access time windows is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.UsersManage, cancellationToken);
@@ -1062,8 +1062,8 @@ public sealed class AdministrationService(
 
         await using var writer = new StreamWriter(outputStream, leaveOpen: true);
 
-        await writer.WriteLineAsync("Id,UserId,EventType,Scope,Description,Metadata,CreatedAtUtc,UserDisplayName");
-        await writer.FlushAsync();
+        await writer.WriteLineAsync("Id,UserId,EventType,Scope,Description,Metadata,CreatedAtUtc,UserDisplayName".AsMemory(), cancellationToken);
+        await writer.FlushAsync(cancellationToken);
 
         var query = dbContext.AuditEntries.AsNoTracking();
         query = ApplyAuditFilter(query, filter);
@@ -1100,11 +1100,11 @@ public sealed class AdministrationService(
             {
                 var userName = entry.UserId is { } id && names.TryGetValue(id, out var name) ? name : null;
                 var line = FormatCsvLine(entry.Id.ToString(), entry.UserId?.ToString(), entry.EventType, entry.Scope, entry.Description, entry.MetadataJson, entry.CreatedAtUtc.ToString("O"), userName);
-                await writer.WriteLineAsync(line);
+                await writer.WriteLineAsync(line.AsMemory(), cancellationToken);
                 totalWritten++;
             }
 
-            await writer.FlushAsync();
+            await writer.FlushAsync(cancellationToken);
 
             if (entries.Count <= pageSize)
             {
@@ -1116,7 +1116,7 @@ public sealed class AdministrationService(
             lastId = lastEntry.Id;
         }
 
-        await writer.FlushAsync();
+        await writer.FlushAsync(cancellationToken);
     }
 
     private static IQueryable<AuditEntry> ApplyAuditFilter(IQueryable<AuditEntry> query, AuditLogFilter filter)

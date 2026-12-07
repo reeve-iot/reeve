@@ -93,7 +93,7 @@ public sealed class DeviceModelAlerts(
                 await alerts.RaiseAsync(new AlertRaiseRequest(fingerprint, IssueSeverity.Info,
                     new AlertPayload(message, null, null, kind.DocumentationPath, null), clock.UtcNow),
                     cancellationToken: cancellationToken).ConfigureAwait(false);
-                await alerts.ClearAsync(fingerprint.Hash, clock.UtcNow, cancellationToken).ConfigureAwait(false);
+                await alerts.ClearAsync(fingerprint.Hash, clock.UtcNow, cancellationToken: cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
@@ -126,7 +126,7 @@ public sealed class DeviceModelAlerts(
             await alerts.RaiseAsync(new AlertRaiseRequest(fingerprint, IssueSeverity.Warning,
                 new AlertPayload(message, null, null, kind.DocumentationPath, null), clock.UtcNow),
                 cancellationToken: cancellationToken).ConfigureAwait(false);
-            await alerts.ClearAsync(fingerprint.Hash, clock.UtcNow, cancellationToken).ConfigureAwait(false);
+            await alerts.ClearAsync(fingerprint.Hash, clock.UtcNow, cancellationToken: cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
@@ -144,7 +144,7 @@ public sealed class DeviceModelAlerts(
             await alerts.RaiseAsync(new AlertRaiseRequest(fingerprint, IssueSeverity.Warning,
                 new AlertPayload(message, null, null, kind.DocumentationPath, null), clock.UtcNow),
                 cancellationToken: cancellationToken).ConfigureAwait(false);
-            await alerts.ClearAsync(fingerprint.Hash, clock.UtcNow, cancellationToken).ConfigureAwait(false);
+            await alerts.ClearAsync(fingerprint.Hash, clock.UtcNow, cancellationToken: cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
@@ -179,7 +179,7 @@ public sealed class DeviceModelAlerts(
         {
             var fingerprint = AlertFingerprint.Create(AlertKindCatalog.All[AutomationKind],
                 new Dictionary<string, string?> { ["automationId"] = automationId.ToString("D") });
-            await alerts.ClearAsync(fingerprint.Hash, clock.UtcNow, cancellationToken, unlessSeenAfter).ConfigureAwait(false);
+            await alerts.ClearAsync(fingerprint.Hash, clock.UtcNow, unlessSeenAfter, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
@@ -194,7 +194,7 @@ public sealed class DeviceModelAlerts(
         var summary = await store.ReadDeviceAlertSummaryAsync(deviceId, cancellationToken).ConfigureAwait(false);
         if (summary is null || summary.OpenErrorObjectCount == 0)
         {
-            await alerts.ClearAsync(fingerprint.Hash, clock.UtcNow, cancellationToken).ConfigureAwait(false);
+            await alerts.ClearAsync(fingerprint.Hash, clock.UtcNow, cancellationToken: cancellationToken).ConfigureAwait(false);
             return;
         }
 

@@ -12,7 +12,7 @@ using ReeveWorkflow.Core.Model;
 
 namespace Reeve.Infrastructure.Workflows;
 
-public sealed class WorkflowExecutionStateStore(
+public sealed partial class WorkflowExecutionStateStore(
     IServiceScopeFactory scopeFactory,
     ILogger<WorkflowExecutionStateStore> logger) : IWorkflowExecutionStateStore, IWorkflowRunStateStore
 {
@@ -50,9 +50,7 @@ public sealed class WorkflowExecutionStateStore(
         db.WorkflowExecutionStates.Add(entity);
         await db.SaveChangesAsync(cancellationToken);
 
-        logger.LogInformation(
-            "Workflow execution {ExecutionId} started for workflow {WorkflowId} (version {Version}, trigger={TriggerSource})",
-            executionId, workflowId, workflowVersion, triggerSource ?? "unknown");
+        LogExecutionStarted(logger, executionId, workflowId, workflowVersion, triggerSource ?? "unknown");
 
         return executionId;
     }
@@ -99,9 +97,7 @@ public sealed class WorkflowExecutionStateStore(
             throw new StateMismatchException(request.ExecutionId, request.FromStatus, current ?? "not_found");
         }
 
-        logger.LogDebug(
-            "Execution {ExecutionId} transitioned {From} -> {To} at block '{Block}'",
-            request.ExecutionId, fromStatusStr, toStatusStr, request.CurrentBlockPath);
+        LogExecutionTransitioned(logger, request.ExecutionId, fromStatusStr, toStatusStr, request.CurrentBlockPath);
     }
 
     public async Task CompleteAsync(
@@ -143,9 +139,7 @@ public sealed class WorkflowExecutionStateStore(
 
         await AuditFailureAsync(executionId, terminalStatus == WorkflowExecutionStateStatus.Failed, toStatusStr, failureReason, cancellationToken);
 
-        logger.LogInformation(
-            "Execution {ExecutionId} completed with status {Status}. Reason: {Reason}",
-            executionId, toStatusStr, failureReason ?? "n/a");
+        LogExecutionCompleted(logger, executionId, toStatusStr, failureReason ?? "n/a");
     }
 
     public async Task<bool> RenewClaimAsync(
@@ -202,9 +196,7 @@ public sealed class WorkflowExecutionStateStore(
 
         await AuditFailureAsync(executionId, terminalStatus == WorkflowExecutionStateStatus.Failed, toStatusStr, failureReason, cancellationToken);
 
-        logger.LogInformation(
-            "Execution {ExecutionId} completed with status {Status}. Reason: {Reason}",
-            executionId, toStatusStr, failureReason ?? "n/a");
+        LogExecutionCompleted(logger, executionId, toStatusStr, failureReason ?? "n/a");
 
         return true;
     }
@@ -469,6 +461,15 @@ public sealed class WorkflowExecutionStateStore(
 
         return new WorkflowRunStatePage([.. rows.Select(Summarise)], RunPageCursor.Write(last, delivered));
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Execution {ExecutionId} transitioned {From} -> {To} at block '{Block}'")]
+    private static partial void LogExecutionTransitioned(ILogger logger, Guid executionId, string from, string to, string? block);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Execution {ExecutionId} completed with status {Status}. Reason: {Reason}")]
+    private static partial void LogExecutionCompleted(ILogger logger, Guid executionId, string status, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Workflow execution {ExecutionId} started for workflow {WorkflowId} (version {Version}, trigger={TriggerSource})")]
+    private static partial void LogExecutionStarted(ILogger logger, Guid executionId, Guid workflowId, int version, string triggerSource);
 
     private sealed record RunListRow(
         Guid ExecutionId, Guid WorkflowId, string Status, int WorkflowVersion, string? CurrentBlockPath,

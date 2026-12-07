@@ -221,7 +221,7 @@ public sealed class BabyMonitorPictureProbeTests
         var rig = new Rig();
         rig.Origins.ResolveAsync(rig.Instance, rig.Route.ExternalId, Arg.Any<CancellationToken>()).Returns(Rig.SnapshotOrigin());
         using var entered = new ManualResetEventSlim(); using var release = new ManualResetEventSlim();
-        rig.Handler = (_, _) => { entered.Set(); release.Wait(); return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)); };
+        rig.Handler = (_, _) => { entered.Set(); release.Wait(TestContext.Current.CancellationToken); return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)); };
 
         try
         {

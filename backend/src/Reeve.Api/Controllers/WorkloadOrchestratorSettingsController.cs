@@ -22,7 +22,7 @@ namespace Reeve.Api.Controllers;
 /// the probe, which can reach live infrastructure) need the more privileged WorkloadsApprove.</summary>
 [ApiController]
 [Route("api/integrations/workload-orchestrator")]
-public sealed class WorkloadOrchestratorSettingsController(
+public sealed partial class WorkloadOrchestratorSettingsController(
     IWorkloadOrchestratorSettingsService settingsService,
     IWorkloadSessionDiagnosticsReader sessionDiagnosticsReader,
     IWorkloadSessionRegistry sessionRegistry,
@@ -96,10 +96,8 @@ public sealed class WorkloadOrchestratorSettingsController(
         WriteAsync(
             async () =>
             {
-                await orchestratorSettingsWriter.SetReconciliationPausedAsync(request.Paused, cancellationToken);
-                logger.LogInformation(
-                    "Workload reconciliation was {State} through the settings API; instances stay as they are until it is resumed.",
-                    request.Paused ? "paused" : "resumed");
+                await orchestratorSettingsWriter.SetReconciliationPausedAsync(request.Paused, cancellationToken: cancellationToken);
+                LogReconciliationPauseChanged(logger, request.Paused ? "paused" : "resumed");
             },
             enforceConsent: false,
             cancellationToken);
@@ -324,4 +322,7 @@ public sealed class WorkloadOrchestratorSettingsController(
             TotalInstancesWithDiagnostics = aggregate.TotalInstancesWithDiagnostics,
         });
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Workload reconciliation was {State} through the settings API; instances stay as they are until it is resumed.")]
+    private static partial void LogReconciliationPauseChanged(ILogger logger, string state);
 }

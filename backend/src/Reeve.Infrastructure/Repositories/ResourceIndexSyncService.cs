@@ -9,7 +9,7 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Repositories;
 
-internal sealed class ResourceIndexSyncService(
+internal sealed partial class ResourceIndexSyncService(
     ReeveDbContext db,
     IHttpClientFactory httpClientFactory,
     IRepositoryCredentialStore credentialStore,
@@ -98,12 +98,12 @@ internal sealed class ResourceIndexSyncService(
         }
         foreach (var repoId in result.BlueprintRepoIds)
         {
-            try { await blueprintRepositories.SyncRepositoryAsync(null, repoId, cancellationToken, CapabilityCaller.System); }
+            try { await blueprintRepositories.SyncRepositoryAsync(null, repoId, CapabilityCaller.System, cancellationToken); }
             catch (Exception ex) { logger.LogWarning(ex, "Index {IndexId}: child blueprint repo {RepoId} sync failed.", index.Id, repoId); }
         }
         foreach (var repoId in result.WidgetRepoIds)
         {
-            try { await widgetRepositories.SyncRepositoryAsync(null, repoId, cancellationToken, CapabilityCaller.System); }
+            try { await widgetRepositories.SyncRepositoryAsync(null, repoId, CapabilityCaller.System, cancellationToken); }
             catch (Exception ex) { logger.LogWarning(ex, "Index {IndexId}: child widget repo {RepoId} sync failed.", index.Id, repoId); }
         }
     }
@@ -160,8 +160,7 @@ internal sealed class ResourceIndexSyncService(
                 logger.LogWarning("Resource index {IndexId} ({Name}): {Warning}", index.Id, index.Name, warning);
 
             index.MarkSyncSuccess(null, manifest.GeneratedAtUtc, now);
-            logger.LogInformation("Synced resource index {IndexId} ({Name}): {Count} entries.",
-                index.Id, index.Name, manifest.Entries.Count);
+            LogIndexSynced(logger, index.Id, index.Name, manifest.Entries.Count);
             return new IndexFetch(true, response.Headers.ETag?.Tag);
         }
         catch (Exception ex) when (credentialWithheld && ex is not OperationCanceledException)
@@ -176,4 +175,7 @@ internal sealed class ResourceIndexSyncService(
             throw;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Synced resource index {IndexId} ({Name}): {Count} entries.")]
+    private static partial void LogIndexSynced(ILogger logger, Guid indexId, string name, int count);
 }

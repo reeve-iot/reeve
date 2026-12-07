@@ -103,7 +103,7 @@ public sealed class StorageFacadeActions : IFixtureFacadeActions
             }
 
             held();
-            await Task.Run(() => FixtureGates.WaitForFile(gate, FixtureGates.Bound), CancellationToken.None);
+            await Task.Run(() => FixtureGates.WaitForFile(gate, FixtureGates.Bound, CancellationToken.None), CancellationToken.None);
             return 0;
         }
 

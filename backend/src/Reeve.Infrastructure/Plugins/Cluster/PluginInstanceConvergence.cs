@@ -20,7 +20,7 @@ internal interface IPluginInstanceStarter
     bool TryRequestStart(Guid instanceId, out Task<PluginInstanceManager.LaneAnswer> completion);
 }
 
-internal sealed class PluginInstanceConvergence(
+internal sealed partial class PluginInstanceConvergence(
     IClusterGenerations generations,
     IPluginInstanceRowReconciler rowReconciler,
     IPluginInstanceStarter starter,
@@ -37,7 +37,7 @@ internal sealed class PluginInstanceConvergence(
     {
         if (safeMode.IsActive)
         {
-            logger.LogDebug("Plugin instance convergence: safe mode is active, so generation head {Head} is not applied.", generation.Head);
+            LogPluginInstanceConvergenceSafeMode(logger, generation.Head);
             return;
         }
 
@@ -109,4 +109,7 @@ internal sealed class PluginInstanceConvergence(
             logger.LogWarning(ex, "Plugin instance {InstanceId} did not start on its committed row; the recovery sweep tries again.", instanceId);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin instance convergence: safe mode is active, so generation head {Head} is not applied.")]
+    private static partial void LogPluginInstanceConvergenceSafeMode(ILogger logger, long head);
 }

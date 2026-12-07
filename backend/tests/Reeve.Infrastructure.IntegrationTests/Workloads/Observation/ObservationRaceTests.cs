@@ -34,7 +34,7 @@ public sealed class ObservationRaceTests(RedisContainerFixture redis, ITestOutpu
         {
             await Store.OpenAsync(instance, P, null, "opt", force: false);
             using var stop = new CancellationTokenSource();
-            var loops = others.Select((other, loop) => StartLoop(stop.Token, async i =>
+            var loops = others.Select((other, loop) => StartLoop(async i =>
             {
                 try
                 {
@@ -44,7 +44,7 @@ public sealed class ObservationRaceTests(RedisContainerFixture redis, ITestOutpu
                 {
                     return false;
                 }
-            })).ToList();
+            }, UnboundedCalls, stop.Token)).ToList();
 
             ObservationOpenResult? result = null;
             try
@@ -86,7 +86,7 @@ public sealed class ObservationRaceTests(RedisContainerFixture redis, ITestOutpu
             var stream = ObservationKeys.Stream(instance);
             await Db.StreamAddAsync(stream, [new("g", "close"), new("s", P.ToString("N"))], $"{future}-1");
             using var stop = new CancellationTokenSource();
-            var writes = StartLoop(stop.Token, async i =>
+            var writes = StartLoop(async i =>
             {
                 try
                 {
@@ -98,7 +98,7 @@ public sealed class ObservationRaceTests(RedisContainerFixture redis, ITestOutpu
                     await stop.CancelAsync();
                     return false;
                 }
-            }, maxCalls: WritesPerOrphanRound);
+            }, WritesPerOrphanRound, stop.Token);
 
             ObservationOpenResult? result = null;
             try
@@ -178,14 +178,14 @@ public sealed class ObservationRaceTests(RedisContainerFixture redis, ITestOutpu
         {
             await Store.OpenAsync(instance, A, null, "opt", force: false);
             using var stop = new CancellationTokenSource();
-            var appends = StartLoop(stop.Token, async i =>
+            var appends = StartLoop(async i =>
             {
                 var q = 2L * i + 2;
                 var result = await Store.AppendAsync(instance, A, [Data(q - 1), Data(q)], q, 8 * MiB);
                 if (result.Status == ObservationWriteStatus.Ok) return true;
                 await stop.CancelAsync();
                 return false;
-            });
+            }, UnboundedCalls, stop.Token);
 
             ObservationOpenResult? successor = null;
             try
@@ -238,7 +238,9 @@ public sealed class ObservationRaceTests(RedisContainerFixture redis, ITestOutpu
             rounds, clock.Elapsed, observations());
     }
 
-    private static (Task Wrote, Task Done) StartLoop(CancellationToken stop, Func<int, Task<bool>> call, int maxCalls = 10_000)
+    private const int UnboundedCalls = 10_000;
+
+    private static (Task Wrote, Task Done) StartLoop(Func<int, Task<bool>> call, int maxCalls, CancellationToken stop)
     {
         var wrote = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var done = Task.Run(async () =>
@@ -255,7 +257,7 @@ public sealed class ObservationRaceTests(RedisContainerFixture redis, ITestOutpu
             {
                 wrote.TrySetException(new InvalidOperationException("The competing loop stopped before its first write."));
             }
-        });
+        }, TestContext.Current.CancellationToken);
         return (wrote.Task, done);
     }
 

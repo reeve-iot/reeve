@@ -232,7 +232,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
     {
         SeedRunningInstanceAwaitingUpdate();
 
-        var act = () => CreateService().InstallAsync(actorId, repoId, UpdateRequest() with { InstanceId = null }, CancellationToken.None);
+        var act = () => CreateService().InstallAsync(actorId, repoId, UpdateRequest() with { InstanceId = null }, cancellationToken: CancellationToken.None);
 
         (await act.Should().ThrowAsync<PluginInstallFailedException>())
             .Which.Reason.Should().Be(PluginInstallFailedException.InstanceNotNamedReason);
@@ -249,7 +249,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
         db.Entry(row).Property(entity => entity.DeletingSinceUtc).CurrentValue = DateTimeOffset.UnixEpoch;
         await db.SaveChangesAsync();
 
-        var act = () => CreateService().InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);
+        var act = () => CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
         (await act.Should().ThrowAsync<Reeve.Application.Plugins.PluginInstanceDeletingException>())
             .Which.InstanceId.Should().Be(instanceId);
@@ -262,7 +262,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
     {
         SeedRunningInstanceAwaitingUpdate(withInstance: false);
 
-        await CreateService().InstallAsync(actorId, repoId, UpdateRequest() with { InstanceId = null }, CancellationToken.None);
+        await CreateService().InstallAsync(actorId, repoId, UpdateRequest() with { InstanceId = null }, cancellationToken: CancellationToken.None);
 
         (await db.PluginInstallations.AsNoTracking().SingleAsync()).InstalledVersion.Should().Be(NewVersion);
     }
@@ -272,7 +272,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
     {
         SeedRunningInstanceAwaitingUpdate();
 
-        await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);
+        await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
         await instanceManager.Received(1).ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
     }
@@ -295,7 +295,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
             new InstallPluginFromRepositoryRequest(
                 NewVersion, "Zigbee2MQTT", Config: config, AcknowledgedAnomalies: new[] { "unsigned_install" },
                 InstanceId: instanceId),
-            CancellationToken.None);
+            cancellationToken: CancellationToken.None);
 
         var key = instanceId.ToString("N");
         var stored = (await db.IntegrationSettings.AsNoTracking().SingleAsync(s => s.IntegrationKey == key && s.SettingKey == "settings")).ValueJson;
@@ -366,7 +366,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
         var act = () => service.InstallAsync(actorId, repoId,
             new InstallPluginFromRepositoryRequest(NewVersion, "Zigbee2MQTT",
                 Config: new Dictionary<string, string> { ["apiKey"] = "typed-secret" },
-                AcknowledgedAnomalies: new[] { "unsigned_install" }, InstanceId: instanceId), CancellationToken.None);
+                AcknowledgedAnomalies: new[] { "unsigned_install" }, InstanceId: instanceId), cancellationToken: CancellationToken.None);
 
         await act.Should().ThrowAsync<ArgumentException>().WithMessage("*requires*secret reference*");
         (await StoredSettingsAsync()).Should().BeNull();
@@ -399,7 +399,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
         return () => service.InstallAsync(actorId, repoId,
             new InstallPluginFromRepositoryRequest(NewVersion, "Zigbee2MQTT", Config: config,
                 AcknowledgedAnomalies: new[] { "unsigned_install" }, InstanceId: instanceId),
-            CancellationToken.None);
+            cancellationToken: CancellationToken.None);
     }
 
     private async Task<string?> StoredSettingsAsync()
@@ -471,7 +471,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
         await db.SaveChangesAsync();
         instanceManager.IsInstanceRunning(instanceId).Returns(false);
 
-        await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);
+        await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
         await instanceManager.DidNotReceive().ReloadPluginInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
 
@@ -483,7 +483,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
         SeedRunningInstanceAwaitingUpdate();
         var inFlight = await activationGate.EnterAsync(PluginTypeId, CancellationToken.None);
 
-        var install = CreateService().InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);
+        var install = CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
         await Spin.UntilAsync(() => activationGate.EntrantsFor(PluginTypeId) == 2 || install.IsCompleted);
 
         install.IsCompleted.Should().BeFalse("the install queues behind the activation in flight");
@@ -498,7 +498,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
     {
         SeedRunningInstanceAwaitingUpdate();
 
-        await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);
+        await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
         _ = nativeTypeRegistrar.Received(1).RegisterFromDirectoryAsync(
             Arg.Is<string>(dir => dir.Contains(NewVersion, StringComparison.Ordinal)), NewVersion, Arg.Any<CancellationToken>());
@@ -513,7 +513,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
         await db.SaveChangesAsync();
         instanceManager.IsInstanceRunning(instanceId).Returns(false);
 
-        await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);
+        await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
         _ = nativeTypeRegistrar.Received(1).RegisterFromDirectoryAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
         await instanceManager.DidNotReceive().ReloadPluginInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
@@ -529,7 +529,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
                 Result = new Reeve.Infrastructure.Plugins.Runtime.CallResult.Failed("entry_dll_missing", NewVersion),
             });
 
-        var act = async () => await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);
+        var act = async () => await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
         await act.Should().NotThrowAsync();
         await instanceManager.Received(1).ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
@@ -553,7 +553,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
                     { RepeatsOnBoot = true },
             });
 
-        var response = await CreateService().InstallAsync(actorId, repoId, UpdateRequest() with { InstanceId = null }, CancellationToken.None);
+        var response = await CreateService().InstallAsync(actorId, repoId, UpdateRequest() with { InstanceId = null }, cancellationToken: CancellationToken.None);
 
         response.ArtifactRejectedReason.Should().Be("reserved_plugin_type_id",
             "a repeats-on-boot registration refusal must be reported even with no instance to badge");
@@ -582,7 +582,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
                 });
         }
 
-        var response = await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);
+        var response = await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
         response.RequiresRestart.Should().BeTrue();
         instanceManager.Received(1).MarkRequiresRestart(instanceId, Arg.Any<string>());
@@ -595,7 +595,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
         var safeMode = Substitute.For<Reeve.Application.Bootstrap.ISafeModeState>();
         safeMode.IsActive.Returns(true);
 
-        var response = await CreateService(safeMode).InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);
+        var response = await CreateService(safeMode).InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
         await instanceManager.DidNotReceive().ReloadPluginInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
         await instanceManager.DidNotReceive().StartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
@@ -615,7 +615,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
                 Result = new Reeve.Infrastructure.Plugins.Runtime.CallResult.Ok(NewVersion),
             });
 
-        var response = await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);
+        var response = await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
         response.RequiresRestart.Should().BeFalse();
         instanceManager.DidNotReceive().MarkRequiresRestart(Arg.Any<Guid>(), Arg.Any<string>());
@@ -642,7 +642,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
         nativeTypeRegistrar.RegisterFromDirectoryAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(registration);
 
-        var response = await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);
+        var response = await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
         response.RequiresRestart.Should().BeTrue();
         instanceManager.Received(1).MarkRequiresRestart(
@@ -654,7 +654,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
     {
         SeedRunningInstanceAwaitingUpdate();
 
-        var response = await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);
+        var response = await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
         response.RequiresRestart.Should().BeFalse();
         instanceManager.DidNotReceive().MarkRequiresRestart(Arg.Any<Guid>(), Arg.Any<string>());
@@ -668,7 +668,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
         instanceManager.StartInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>())
             .Returns(new Reeve.Infrastructure.Plugins.Runtime.CallResult.Failed("The pool process that ran this plugin is not running.", null));
 
-        var response = await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);
+        var response = await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
         response.RequiresRestart.Should().BeTrue();
     }
@@ -680,7 +680,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
         instanceManager.ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>())
             .Returns(new Reeve.Infrastructure.Plugins.Runtime.CallResult.Failed("The pool process that ran this plugin is not running.", null));
 
-        var response = await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);
+        var response = await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
         response.RequiresRestart.Should().BeTrue();
     }
@@ -700,7 +700,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
             new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>()), Substitute.For<ISystemClock>(), lifetime);
         records.IsStopping.Should().BeTrue();
 
-        var response = await CreateService(safeMode, records).InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);
+        var response = await CreateService(safeMode, records).InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
         response.RequiresRestart.Should().BeTrue();
     }
@@ -721,7 +721,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
                 return new Reeve.Infrastructure.Plugins.Runtime.CallResult.Ok(NewVersion);
             });
 
-        var response = await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);
+        var response = await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
         atReload.Should().BeSameAs(booted, "the blocks are written after the reload");
         blocks.Find(DoorBlock).Should().BeSameAs(incoming);
@@ -744,7 +744,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
         var (blocks, _) = PrepareBlockSwap(instanceless: true, incoming);
         var log = new RecordingLogger<PluginRepositoryService>();
 
-        var response = await CreateService(logger: log).InstallAsync(actorId, repoId, UpdateRequest() with { InstanceId = null }, CancellationToken.None);
+        var response = await CreateService(logger: log).InstallAsync(actorId, repoId, UpdateRequest() with { InstanceId = null }, cancellationToken: CancellationToken.None);
 
         blocks.Find(DoorBlock).Should().BeSameAs(incoming);
         response.RequiresRestart.Should().BeFalse();

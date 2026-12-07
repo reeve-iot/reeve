@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Reeve.Infrastructure.Devices.MissingReferences;
 
-public sealed class RemovedDeviceStopWorker(
+public sealed partial class RemovedDeviceStopWorker(
     RemovedDeviceSignal signal,
     IServiceScopeFactory scopeFactory,
     ILogger<RemovedDeviceStopWorker> logger) : BackgroundService
@@ -34,8 +34,11 @@ public sealed class RemovedDeviceStopWorker(
             await using var scope = scopeFactory.CreateAsyncScope();
             var stopped = await scope.ServiceProvider.GetRequiredService<RemovedDeviceAutomations>()
                 .StopAsync(null, removedNames, cancellationToken).ConfigureAwait(false);
-            if (stopped.Disabled.Count > 0)
-                logger.LogInformation("Stopped {Count} automation(s) that use removed device(s) {DeviceIds}.", stopped.Disabled.Count, string.Join(", ", removedNames.Keys));
+            if (stopped.Disabled.Count > 0 && logger.IsEnabled(LogLevel.Information))
+            {
+                var deviceIds = string.Join(", ", removedNames.Keys);
+                LogAutomationsStoppedForRemovedDevices(logger, stopped.Disabled.Count, deviceIds);
+            }
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
@@ -43,4 +46,7 @@ public sealed class RemovedDeviceStopWorker(
                 string.Join(", ", removedNames.Keys));
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Stopped {Count} automation(s) that use removed device(s) {DeviceIds}.")]
+    private static partial void LogAutomationsStoppedForRemovedDevices(ILogger logger, int count, string deviceIds);
 }

@@ -6,7 +6,7 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Workloads.Gateway;
 
-public sealed class WorkloadSessionDiagnosticsPruner(
+public sealed partial class WorkloadSessionDiagnosticsPruner(
     IServiceScopeFactory scopeFactory,
     KnownWorkloadInstanceIds known,
     TimeProvider time,
@@ -27,7 +27,7 @@ public sealed class WorkloadSessionDiagnosticsPruner(
                 .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
             if (removed > 0)
             {
-                logger.LogInformation("Removed {Count} workload session diagnostics rows of instances that no longer exist.", removed);
+                LogDiagnosticsRowsPruned(logger, removed);
             }
 
             return removed;
@@ -38,4 +38,7 @@ public sealed class WorkloadSessionDiagnosticsPruner(
             return 0;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Removed {Count} workload session diagnostics rows of instances that no longer exist.")]
+    private static partial void LogDiagnosticsRowsPruned(ILogger logger, int count);
 }

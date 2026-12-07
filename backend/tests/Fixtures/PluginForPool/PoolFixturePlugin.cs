@@ -70,7 +70,7 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
         Probe("starting");
         if (Setting("thread", "") == "foreground")
         {
-            new Thread(() => NeverSet.Wait(FixtureGates.Bound)) { IsBackground = false }.Start();
+            new Thread(() => NeverSet.Wait(FixtureGates.Bound, CancellationToken.None)) { IsBackground = false }.Start();
         }
 
         if (Setting("start", "").StartsWith("block:", StringComparison.Ordinal))
@@ -234,14 +234,14 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
         {
             var path = Setting("dispose", "")["wait:".Length..];
             Probe("disposing");
-            await Task.Run(() => WaitForFile(path));
+            await Task.Run(() => WaitForFile(path), CancellationToken.None);
         }
 
         if (Setting("dispose", "").StartsWith("waitthrow:", StringComparison.Ordinal))
         {
             var path = Setting("dispose", "")["waitthrow:".Length..];
             Probe("disposing");
-            await Task.Run(() => WaitForFile(path));
+            await Task.Run(() => WaitForFile(path), CancellationToken.None);
             Probe("dispose-failing");
             throw new InvalidOperationException("dispose refused after waiting");
         }
@@ -310,7 +310,11 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
                 break;
             case "log":
                 _host.Logger.LogInformation("fixture log line");
-                _host.Logger.LogInformation("fixture instance {Number}", _instanceNumber);
+                if (_host.Logger.IsEnabled(LogLevel.Information))
+                {
+                    _host.Logger.LogInformation("fixture instance {Number}", _instanceNumber);
+                }
+
                 break;
             case "audit":
                 await _host.AuditSink.WriteAsync("fixture.audit", "fixture", null, null, null, cancellationToken);
@@ -333,10 +337,14 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
                 await _host.IssueRegistry.ClearIssueAsync("fixture-issue", "device-1", cancellationToken);
                 break;
             case "scopes":
-                _host.Logger.LogInformation(
-                    "scopes Switch={Switch} Light={Light}",
-                    _host.GrantedDeviceTypes.Admits("Switch"),
-                    _host.GrantedDeviceTypes.Admits("Light"));
+                if (_host.Logger.IsEnabled(LogLevel.Information))
+                {
+                    _host.Logger.LogInformation(
+                        "scopes Switch={Switch} Light={Light}",
+                        _host.GrantedDeviceTypes.Admits("Switch"),
+                        _host.GrantedDeviceTypes.Admits("Light"));
+                }
+
                 break;
             case "protect":
                 var plain = new byte[] { 1, 2, 3 };
@@ -350,7 +358,10 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
                 }
                 catch (Exception exception)
                 {
-                    _host.Logger.LogInformation("huge-state failed with {ExceptionType}", exception.GetType().Name);
+                    if (_host.Logger.IsEnabled(LogLevel.Information))
+                    {
+                        _host.Logger.LogInformation("huge-state failed with {ExceptionType}", exception.GetType().Name);
+                    }
                 }
 
                 break;

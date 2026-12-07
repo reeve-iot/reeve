@@ -62,7 +62,7 @@ public sealed class RollTableTests
         Reports = new Dictionary<string, ReplicaTypeReport?> { [Peer] = Report(Peer, PeerInc, ReplicaTypeState.LoadedAt, V) },
     };
 
-    private static RollMemory.Entry Fresh() => new RollMemory().Scope(Intent, CancellationToken.None, Turn, null);
+    private static RollMemory.Entry Fresh() => new RollMemory().Scope(Intent, Turn, null, CancellationToken.None);
 
     private static RollMemory.Entry AskedBefore(RollFacts facts)
     {

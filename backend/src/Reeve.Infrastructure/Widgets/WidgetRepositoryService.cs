@@ -40,7 +40,7 @@ internal sealed class WidgetRepositoryService(
 
     private IObjectStorage WidgetStorage => objectStorageProvider.ForCore("widgets");
 
-    public async Task<WidgetRepositoryDto> AddRepositoryAsync(Guid userId, AddWidgetRepositoryRequest request, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task<WidgetRepositoryDto> AddRepositoryAsync(Guid userId, AddWidgetRepositoryRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.CustomRepositories, caller, "Adding a widget repository is refused.");
         if (!Enum.TryParse<WidgetRepositoryProvider>(request.Provider, ignoreCase: true, out var provider)
@@ -114,7 +114,7 @@ internal sealed class WidgetRepositoryService(
         return repos.Select(MapToDto).ToArray();
     }
 
-    public async Task DeleteRepositoryAsync(Guid userId, Guid repoId, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task DeleteRepositoryAsync(Guid userId, Guid repoId, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         var repo = await db.WidgetRepositories
             .FirstOrDefaultAsync(r => r.Id == repoId, cancellationToken)
@@ -130,7 +130,7 @@ internal sealed class WidgetRepositoryService(
         await auditWriter.WriteAsync(new AuditEntry(userId, "widget_repository.deleted", "WidgetRepository", repo.Id, metadata), cancellationToken);
     }
 
-    public async Task<WidgetRepositoryDto> UpdateRepositoryAsync(Guid userId, Guid repoId, UpdateWidgetRepositoryRequest request, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task<WidgetRepositoryDto> UpdateRepositoryAsync(Guid userId, Guid repoId, UpdateWidgetRepositoryRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.CustomRepositories, caller, "Editing a widget repository is refused.");
         var repo = await db.WidgetRepositories
@@ -148,7 +148,7 @@ internal sealed class WidgetRepositoryService(
         return MapToDto(repo);
     }
 
-    public async Task SyncRepositoryAsync(Guid? userId, Guid repoId, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task SyncRepositoryAsync(Guid? userId, Guid repoId, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         var repo = await db.WidgetRepositories
             .FirstOrDefaultAsync(r => r.Id == repoId, cancellationToken)

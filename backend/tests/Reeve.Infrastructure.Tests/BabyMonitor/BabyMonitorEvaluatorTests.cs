@@ -30,10 +30,10 @@ public sealed class BabyMonitorEvaluatorTests
         var entry = new BabyMonitorSoundEntry("1000-0", Now, profile.CameraDeviceId!.Value, "crying", .8);
         stream.ReadAfterAsync(profile.Id, BabyMonitorStoredState.StreamOrigin, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([entry]);
         states.TryCommitAsync(profile.Id, null, Arg.Any<BabyMonitorStoredState>(), Arg.Any<TimeSpan>(), Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>()).Returns(BabyMonitorCommitOutcome.Lost);
-        await evaluator.EvaluateProfileAsync(profile, sessionList, new(null, null), new Dictionary<Guid,BabyMonitorMotionReading>(), Now, CancellationToken.None, NoVerdicts);
+        await evaluator.EvaluateProfileAsync(profile, sessionList, new(null, null), new Dictionary<Guid,BabyMonitorMotionReading>(), Now, NoVerdicts, CancellationToken.None);
         await dispatch.DidNotReceiveWithAnyArgs().DispatchAsync(default!, default!, default!, default);
         states.TryCommitAsync(profile.Id, null, Arg.Any<BabyMonitorStoredState>(), Arg.Any<TimeSpan>(), Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>()).Returns(BabyMonitorCommitOutcome.Committed);
-        await evaluator.EvaluateProfileAsync(profile, sessionList, new(null, null), new Dictionary<Guid,BabyMonitorMotionReading>(), Now, CancellationToken.None, NoVerdicts);
+        await evaluator.EvaluateProfileAsync(profile, sessionList, new(null, null), new Dictionary<Guid,BabyMonitorMotionReading>(), Now, NoVerdicts, CancellationToken.None);
         await dispatch.Received(1).DispatchAsync(profile, sessionList, Arg.Is<IReadOnlyList<BabyMonitorOutgoing>>(items => items.Count == 1 && items[0].Message.Kind == BabyMonitorMessageKinds.Alert), Arg.Any<CancellationToken>());
     }
 
@@ -73,7 +73,7 @@ public sealed class BabyMonitorEvaluatorTests
         stream.ReadAfterAsync(profile.Id, BabyMonitorStoredState.StreamOrigin, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([entry]);
         states.TryCommitAsync(profile.Id, null, Arg.Any<BabyMonitorStoredState>(), Arg.Any<TimeSpan>(), Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
             .Returns(call => { ((BabyMonitorStoredState)call[2]!).Machine.Episode.Should().BeNull(); ((BabyMonitorStoredState)call[2]!).Cursor.Should().Be("1000-0"); return BabyMonitorCommitOutcome.Committed; });
-        await evaluator.EvaluateProfileAsync(profile, BabyMonitorSessionList.Empty, new(null, null), new Dictionary<Guid,BabyMonitorMotionReading>(), Now, CancellationToken.None, NoVerdicts);
+        await evaluator.EvaluateProfileAsync(profile, BabyMonitorSessionList.Empty, new(null, null), new Dictionary<Guid,BabyMonitorMotionReading>(), Now, NoVerdicts, CancellationToken.None);
     }
 
     [Fact]
@@ -88,7 +88,7 @@ public sealed class BabyMonitorEvaluatorTests
                 ((BabyMonitorStoredState)call[2]!).LastCommittedAtUtc.Should().Be(Now);
                 return BabyMonitorCommitOutcome.Committed;
             });
-        await f.Evaluator().EvaluateProfileAsync(f.Profile, BabyMonitorSessionList.Empty, new("stored", stored), f.Readings, Now, CancellationToken.None, NoVerdicts);
+        await f.Evaluator().EvaluateProfileAsync(f.Profile, BabyMonitorSessionList.Empty, new("stored", stored), f.Readings, Now, NoVerdicts, CancellationToken.None);
     }
 
     [Fact]
@@ -100,9 +100,9 @@ public sealed class BabyMonitorEvaluatorTests
             .Returns(_ => outcomes.Dequeue());
         var evaluator = new BabyMonitorEvaluator(f.Clock, Substitute.For<IBabyMonitorProfileSource>(), Substitute.For<IBabyMonitorSessionStore>(),
             f.States, f.Stream, Substitute.For<IBabyMonitorMotionReader>(), f.Dispatch, Options.Create(new BabyMonitorOptions()), logger, TimeProvider.System, new BabyMonitorPictureBoard(TimeProvider.System));
-        foreach (var _ in Enumerable.Range(0, 9)) await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, new(null, null), f.Readings, Now, CancellationToken.None, NoVerdicts);
+        foreach (var _ in Enumerable.Range(0, 9)) await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, new(null, null), f.Readings, Now, NoVerdicts, CancellationToken.None);
         logger.WarningMessages.Should().BeEmpty();
-        await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, new(null, null), f.Readings, Now, CancellationToken.None, NoVerdicts);
+        await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, new(null, null), f.Readings, Now, NoVerdicts, CancellationToken.None);
         logger.WarningMessages.Should().ContainSingle(message => message.Contains("five consecutive", StringComparison.OrdinalIgnoreCase));
     }
 
@@ -113,7 +113,7 @@ public sealed class BabyMonitorEvaluatorTests
         var states = new LandedWriteStateStore();
         var evaluator = new BabyMonitorEvaluator(f.Clock, Substitute.For<IBabyMonitorProfileSource>(), Substitute.For<IBabyMonitorSessionStore>(),
             states, f.Stream, Substitute.For<IBabyMonitorMotionReader>(), f.Dispatch, Options.Create(new BabyMonitorOptions()), NullLogger<BabyMonitorEvaluator>.Instance, TimeProvider.System, new BabyMonitorPictureBoard(TimeProvider.System));
-        await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, new("stale-raw", null), f.Readings, Now, CancellationToken.None, NoVerdicts);
+        await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, new("stale-raw", null), f.Readings, Now, NoVerdicts, CancellationToken.None);
         states.ExecReturned.Should().BeFalse();
         states.StoredRaw.Should().Be(BabyMonitorStateJson.Serialize(states.LastWrite!));
         await f.Dispatch.Received(1).DispatchAsync(f.Profile, f.Sessions, Arg.Is<IReadOnlyList<BabyMonitorOutgoing>>(items => items.Count == 1), Arg.Any<CancellationToken>());
@@ -135,7 +135,7 @@ public sealed class BabyMonitorEvaluatorTests
         f.Dispatch.DispatchAsync(f.Profile, f.Sessions, Arg.Any<IReadOnlyList<BabyMonitorOutgoing>>(), Arg.Do<CancellationToken>(token => dispatchToken = token))
             .Returns(Task.CompletedTask);
 
-        await f.Evaluator().EvaluateProfileAsync(f.Profile, f.Sessions, new(null, null), f.Readings, Now, stop.Token, NoVerdicts);
+        await f.Evaluator().EvaluateProfileAsync(f.Profile, f.Sessions, new(null, null), f.Readings, Now, NoVerdicts, stop.Token);
 
         stop.IsCancellationRequested.Should().BeTrue();
         dispatchToken.Should().NotBe(stop.Token);
@@ -155,7 +155,7 @@ public sealed class BabyMonitorEvaluatorTests
         f.Dispatch.DispatchAsync(f.Profile, f.Sessions, Arg.Any<IReadOnlyList<BabyMonitorOutgoing>>(), Arg.Any<CancellationToken>())
             .Returns(call => { dispatched.SetResult((CancellationToken)call[3]!); return release.Task; });
 
-        var evaluation = f.Evaluator(time: time).EvaluateProfileAsync(f.Profile, f.Sessions, new(null, null), f.Readings, Now, CancellationToken.None, NoVerdicts);
+        var evaluation = f.Evaluator(time: time).EvaluateProfileAsync(f.Profile, f.Sessions, new(null, null), f.Readings, Now, NoVerdicts, CancellationToken.None);
         var token = await dispatched.Task.WaitAsync(TimeSpan.FromSeconds(10));
         time.Advance(BabyMonitorEvaluator.DeliveryBudget - TimeSpan.FromMilliseconds(100));
         var cancelledEarly = token.IsCancellationRequested;
@@ -218,7 +218,7 @@ public sealed class BabyMonitorEvaluatorTests
             .Returns(BabyMonitorCommitOutcome.Committed);
         using var stop = new CancellationTokenSource(); stop.Cancel();
 
-        await f.Evaluator(dispatcher: dispatcher).EvaluateProfileAsync(f.Profile, sessions, new(null, null), f.Readings, Now, stop.Token, NoVerdicts);
+        await f.Evaluator(dispatcher: dispatcher).EvaluateProfileAsync(f.Profile, sessions, new(null, null), f.Readings, Now, NoVerdicts, stop.Token);
 
         delivered.Should().BeEquivalentTo(users);
     }
@@ -235,7 +235,7 @@ public sealed class BabyMonitorEvaluatorTests
             f.States, f.Stream, Substitute.For<IBabyMonitorMotionReader>(), f.Dispatch, Options.Create(new BabyMonitorOptions()), logger, TimeProvider.System, new BabyMonitorPictureBoard(TimeProvider.System));
         using var stop = new CancellationTokenSource(); stop.Cancel();
 
-        await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, new(null, null), f.Readings, Now, stop.Token, NoVerdicts);
+        await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, new(null, null), f.Readings, Now, NoVerdicts, stop.Token);
 
         logger.WarningMessages.Should().ContainSingle(message => message.Contains("dispatch failed", StringComparison.OrdinalIgnoreCase));
     }
@@ -249,7 +249,7 @@ public sealed class BabyMonitorEvaluatorTests
             .Returns(BabyMonitorCommitOutcome.Committed);
         IReadOnlyList<BabyMonitorOutgoing>? sent = null;
         f.Dispatch.DispatchAsync(profile, f.Sessions, Arg.Do<IReadOnlyList<BabyMonitorOutgoing>>(items => sent = items), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
-        await f.Evaluator().EvaluateProfileAsync(profile, f.Sessions, new(null, null), f.Readings, Now, CancellationToken.None, NoVerdicts);
+        await f.Evaluator().EvaluateProfileAsync(profile, f.Sessions, new(null, null), f.Readings, Now, NoVerdicts, CancellationToken.None);
         var alert = sent!.Single().Message;
         alert.Kind.Should().Be(BabyMonitorMessageKinds.Alert);
         alert.ProfileName.Should().Be("Room");
@@ -263,7 +263,7 @@ public sealed class BabyMonitorEvaluatorTests
         f.StreamEntries.Clear(); f.StreamEntries.Add(new BabyMonitorAcknowledgeEntry("1001-0", Now.AddSeconds(1), open.Episode!.Id, mum));
         f.States.TryCommitAsync(profile.Id, "raw", Arg.Any<BabyMonitorStoredState>(), Arg.Any<TimeSpan>(), Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
             .Returns(BabyMonitorCommitOutcome.Committed);
-        await f.Evaluator().EvaluateProfileAsync(profile, f.Sessions, new("raw", stored), f.Readings, Now.AddSeconds(1), CancellationToken.None, NoVerdicts);
+        await f.Evaluator().EvaluateProfileAsync(profile, f.Sessions, new("raw", stored), f.Readings, Now.AddSeconds(1), NoVerdicts, CancellationToken.None);
         var acknowledged = sent!.Single(item => item.Message.Kind == BabyMonitorMessageKinds.Acknowledged).Message;
         acknowledged.SubjectUserId.Should().Be(mum);
         acknowledged.SubjectDisplayName.Should().Be("Mum");
@@ -303,8 +303,8 @@ public sealed class BabyMonitorEvaluatorTests
             .Returns(call => { state.Save((BabyMonitorStoredState)call[2]!); return Task.FromResult(BabyMonitorCommitOutcome.Committed); });
         var evaluator = new BabyMonitorEvaluator(f.Clock, Substitute.For<IBabyMonitorProfileSource>(), Substitute.For<IBabyMonitorSessionStore>(),
             f.States, stream, Substitute.For<IBabyMonitorMotionReader>(), f.Dispatch, Options.Create(new BabyMonitorOptions()), NullLogger<BabyMonitorEvaluator>.Instance, TimeProvider.System, new BabyMonitorPictureBoard(TimeProvider.System));
-        await evaluator.EvaluateProfileAsync(profile, f.Sessions, state.Read(), f.Readings, Now, CancellationToken.None, NoVerdicts);
-        await evaluator.EvaluateProfileAsync(profile, f.Sessions, state.Read(), f.Readings, Now.AddSeconds(1), CancellationToken.None, NoVerdicts);
+        await evaluator.EvaluateProfileAsync(profile, f.Sessions, state.Read(), f.Readings, Now, NoVerdicts, CancellationToken.None);
+        await evaluator.EvaluateProfileAsync(profile, f.Sessions, state.Read(), f.Readings, Now.AddSeconds(1), NoVerdicts, CancellationToken.None);
         stream.Cursors.Should().Equal("0-0", "900-0");
         state.State!.Machine.RecentDetections.Should().ContainSingle();
         state.State.Machine.Episode.Should().BeNull();
@@ -319,7 +319,7 @@ public sealed class BabyMonitorEvaluatorTests
         var readings = new Dictionary<Guid, BabyMonitorMotionReading> { [f.Camera] = new(true, true) };
         f.States.TryCommitAsync(profile.Id, null, Arg.Any<BabyMonitorStoredState>(), Arg.Any<TimeSpan>(), Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
             .Returns(call => { ((BabyMonitorStoredState)call[2]!).Machine.Episode!.Trigger.Should().Be(BabyMonitorTrigger.Motion); return BabyMonitorCommitOutcome.Committed; });
-        await f.Evaluator().EvaluateProfileAsync(profile, f.Sessions, new(null, null), readings, Now, CancellationToken.None, NoVerdicts);
+        await f.Evaluator().EvaluateProfileAsync(profile, f.Sessions, new(null, null), readings, Now, NoVerdicts, CancellationToken.None);
         await f.Dispatch.Received(1).DispatchAsync(profile, f.Sessions,
             Arg.Is<IReadOnlyList<BabyMonitorOutgoing>>(items => items.Any(item => item.Message.Kind == BabyMonitorMessageKinds.Alert && item.Message.Trigger == BabyMonitorTriggers.Motion)),
             Arg.Any<CancellationToken>());
@@ -328,7 +328,7 @@ public sealed class BabyMonitorEvaluatorTests
         var calmProfile = calm.Profile with { Rules = calm.Profile.Rules with { MotionEnabled = true, MotionMinDuration = TimeSpan.Zero } };
         calm.States.TryCommitAsync(calmProfile.Id, null, Arg.Any<BabyMonitorStoredState>(), Arg.Any<TimeSpan>(), Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
             .Returns(call => { ((BabyMonitorStoredState)call[2]!).Machine.Episode.Should().BeNull(); return BabyMonitorCommitOutcome.Committed; });
-        await calm.Evaluator().EvaluateProfileAsync(calmProfile, calm.Sessions, new(null, null), new Dictionary<Guid, BabyMonitorMotionReading> { [calm.Camera] = new(true, false) }, Now, CancellationToken.None, NoVerdicts);
+        await calm.Evaluator().EvaluateProfileAsync(calmProfile, calm.Sessions, new(null, null), new Dictionary<Guid, BabyMonitorMotionReading> { [calm.Camera] = new(true, false) }, Now, NoVerdicts, CancellationToken.None);
     }
 
     [Fact]
@@ -339,7 +339,7 @@ public sealed class BabyMonitorEvaluatorTests
         var readings = new Dictionary<Guid, BabyMonitorMotionReading> { [f.Camera] = new(false, true) };
         f.States.TryCommitAsync(profile.Id, null, Arg.Any<BabyMonitorStoredState>(), Arg.Any<TimeSpan>(), Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
             .Returns(BabyMonitorCommitOutcome.Committed);
-        await f.Evaluator().EvaluateProfileAsync(profile, f.Sessions, new(null, null), readings, Now, CancellationToken.None, NoVerdicts);
+        await f.Evaluator().EvaluateProfileAsync(profile, f.Sessions, new(null, null), readings, Now, NoVerdicts, CancellationToken.None);
         await f.Dispatch.Received(1).DispatchAsync(profile, f.Sessions,
             Arg.Is<IReadOnlyList<BabyMonitorOutgoing>>(items => items.Any(item => item.Message.Kind == BabyMonitorMessageKinds.Alert && item.Message.Trigger == BabyMonitorTriggers.Motion)),
             Arg.Any<CancellationToken>());
@@ -375,7 +375,7 @@ public sealed class BabyMonitorEvaluatorTests
         f.States.ReadAsync(f.Profile.Id, Arg.Any<CancellationToken>()).Returns(new BabyMonitorStateRead("raw", stored));
         f.States.TryCommitAsync(f.Profile.Id, "raw", Arg.Any<BabyMonitorStoredState>(), Arg.Any<TimeSpan>(), Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
             .Returns(BabyMonitorCommitOutcome.Committed);
-        await f.Evaluator().EvaluateProfileAsync(f.Profile, f.Sessions, new("raw", stored), f.Readings, later, CancellationToken.None, NoVerdicts);
+        await f.Evaluator().EvaluateProfileAsync(f.Profile, f.Sessions, new("raw", stored), f.Readings, later, NoVerdicts, CancellationToken.None);
         await f.Stream.Received(1).ReadAfterAsync(f.Profile.Id, "900-0", Arg.Any<int>(), Arg.Any<CancellationToken>());
         await f.Dispatch.Received(1).DispatchAsync(f.Profile, f.Sessions, Arg.Is<IReadOnlyList<BabyMonitorOutgoing>>(o => o.Any(x => x.Message.RingCount == 2)), Arg.Any<CancellationToken>());
     }
@@ -388,9 +388,9 @@ public sealed class BabyMonitorEvaluatorTests
         f.StreamEntries.Add(new BabyMonitorTestEntry("1001-0", Now, f.SessionId, f.User));
         f.States.TryCommitAsync(f.Profile.Id, null, Arg.Any<BabyMonitorStoredState>(), Arg.Any<TimeSpan>(), Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
             .Returns(BabyMonitorCommitOutcome.Committed);
-        await f.Evaluator().EvaluateProfileAsync(f.Profile, f.Sessions, new(null, null), f.Readings, Now, CancellationToken.None, NoVerdicts);
+        await f.Evaluator().EvaluateProfileAsync(f.Profile, f.Sessions, new(null, null), f.Readings, Now, NoVerdicts, CancellationToken.None);
         await f.Dispatch.Received(1).DispatchAsync(f.Profile, f.Sessions, Arg.Is<IReadOnlyList<BabyMonitorOutgoing>>(o => o.Any(m => m.Message.Kind == BabyMonitorMessageKinds.Test)), Arg.Any<CancellationToken>());
-        await f.Evaluator().EvaluateProfileAsync(f.Profile, f.Sessions, new(null, null), f.Readings, Now, CancellationToken.None, NoVerdicts);
+        await f.Evaluator().EvaluateProfileAsync(f.Profile, f.Sessions, new(null, null), f.Readings, Now, NoVerdicts, CancellationToken.None);
         await f.Stream.Received(2).ReadAfterAsync(f.Profile.Id, Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
@@ -402,7 +402,7 @@ public sealed class BabyMonitorEvaluatorTests
         var opened = BabyMonitorEpisodeMachine.Run(null, f.Profile.Rules, [new BabyMonitorSoundInput(Now, f.Camera, "crying", .8)], Now, Guid.NewGuid()).State;
         f.States.TryCommitAsync(f.Profile.Id, null, Arg.Any<BabyMonitorStoredState>(), Arg.Any<TimeSpan>(), Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
             .Returns(call => { ((BabyMonitorStoredState)call[2]!).Machine.ProfileVersion.Should().Be(2); ((BabyMonitorStoredState)call[2]!).Machine.Episode.Should().NotBeNull(); return BabyMonitorCommitOutcome.Committed; });
-        await f.Evaluator().EvaluateProfileAsync(changed, f.Sessions, new("raw", new(1, opened, "0-0", [], Guid.NewGuid())), f.Readings, Now, CancellationToken.None, NoVerdicts);
+        await f.Evaluator().EvaluateProfileAsync(changed, f.Sessions, new("raw", new(1, opened, "0-0", [], Guid.NewGuid())), f.Readings, Now, NoVerdicts, CancellationToken.None);
     }
 
     [Fact]
@@ -410,8 +410,8 @@ public sealed class BabyMonitorEvaluatorTests
     {
         var f = new Fixture(); var logger = new WarningLogger<BabyMonitorEvaluator>(); var evaluator = f.Evaluator(logger: logger);
         var read = NewerStoredState(f, Now.AddSeconds(-1));
-        await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, read, f.Readings, Now.AddSeconds(1), CancellationToken.None, NoVerdicts);
-        await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, read, f.Readings, Now.AddSeconds(2), CancellationToken.None, NoVerdicts);
+        await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, read, f.Readings, Now.AddSeconds(1), NoVerdicts, CancellationToken.None);
+        await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, read, f.Readings, Now.AddSeconds(2), NoVerdicts, CancellationToken.None);
         await f.States.DidNotReceive().TryCommitAsync(Arg.Any<Guid>(), Arg.Any<string?>(), Arg.Any<BabyMonitorStoredState>(), Arg.Any<TimeSpan>(), Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>());
         await f.Stream.DidNotReceive().ReadAfterAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
         logger.WarningMessages.Should().ContainSingle(message => message.Contains("newer version"));
@@ -423,7 +423,7 @@ public sealed class BabyMonitorEvaluatorTests
         var f = new Fixture();
         f.States.TryCommitAsync(f.Profile.Id, "newer-raw", Arg.Any<BabyMonitorStoredState>(), Arg.Any<TimeSpan>(), Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
             .Returns(BabyMonitorCommitOutcome.Committed);
-        await f.Evaluator().EvaluateProfileAsync(f.Profile, f.Sessions, NewerStoredState(f, Now.AddSeconds(-11)), f.Readings, Now, CancellationToken.None, NoVerdicts);
+        await f.Evaluator().EvaluateProfileAsync(f.Profile, f.Sessions, NewerStoredState(f, Now.AddSeconds(-11)), f.Readings, Now, NoVerdicts, CancellationToken.None);
         await f.States.Received(1).TryCommitAsync(f.Profile.Id, "newer-raw", Arg.Is<BabyMonitorStoredState>(next => next.Machine.ProfileVersion == 1),
             Arg.Any<TimeSpan>(), Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>());
     }
@@ -447,7 +447,7 @@ public sealed class BabyMonitorEvaluatorTests
         IReadOnlyList<BabyMonitorOutgoing>? sent = null;
         f.Dispatch.DispatchAsync(profile, f.Sessions, Arg.Do<IReadOnlyList<BabyMonitorOutgoing>>(items => sent = items), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
         await f.Evaluator().EvaluateProfileAsync(profile, f.Sessions, new("raw", new BabyMonitorStoredState(1, acknowledged, "1000-0", [], Guid.NewGuid())),
-            f.Readings, Now.AddMinutes(4), CancellationToken.None, NoVerdicts);
+            f.Readings, Now.AddMinutes(4), NoVerdicts, CancellationToken.None);
         var reminder = sent!.Single().Message;
         reminder.Kind.Should().Be(BabyMonitorMessageKinds.Reminder);
         reminder.EpisodeId.Should().Be(open.Episode.Id);
@@ -488,9 +488,9 @@ public sealed class BabyMonitorEvaluatorTests
         var f=new Fixture(); f.StreamEntries.Add(f.Sound("1-0",Now));
         f.States.TryCommitAsync(f.Profile.Id,null,Arg.Any<BabyMonitorStoredState>(),Arg.Any<TimeSpan>(),Arg.Any<IReadOnlyCollection<Guid>>(),Arg.Any<CancellationToken>()).Returns(BabyMonitorCommitOutcome.Lost,BabyMonitorCommitOutcome.Committed);
         var evaluator=f.Evaluator();
-        await evaluator.EvaluateProfileAsync(f.Profile,f.Sessions,new(null,null),f.Readings,Now,CancellationToken.None, NoVerdicts);
+        await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, new(null,null), f.Readings, Now, NoVerdicts, CancellationToken.None);
         await f.Dispatch.DidNotReceiveWithAnyArgs().DispatchAsync(default!,default!,default!,default);
-        await evaluator.EvaluateProfileAsync(f.Profile,f.Sessions,new(null,null),f.Readings,Now,CancellationToken.None, NoVerdicts);
+        await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, new(null,null), f.Readings, Now, NoVerdicts, CancellationToken.None);
         await f.Dispatch.Received(1).DispatchAsync(f.Profile,f.Sessions,Arg.Any<IReadOnlyList<BabyMonitorOutgoing>>(),Arg.Any<CancellationToken>());
     }
 
@@ -500,7 +500,7 @@ public sealed class BabyMonitorEvaluatorTests
         var f=new Fixture(); f.StreamEntries.Add(f.Sound("1-0",Now)); f.StreamEntries.Add(f.Sound("2-0",Now.AddSeconds(1)));
         f.States.TryCommitAsync(f.Profile.Id,null,Arg.Any<BabyMonitorStoredState>(),Arg.Any<TimeSpan>(),Arg.Any<IReadOnlyCollection<Guid>>(),Arg.Any<CancellationToken>())
             .Returns(call=> { ((BabyMonitorStoredState)call[2]!).Cursor.Should().Be("2-0"); return BabyMonitorCommitOutcome.Committed; });
-        await f.Evaluator().EvaluateProfileAsync(f.Profile,f.Sessions,new(null,null),f.Readings,Now.AddSeconds(1),CancellationToken.None, NoVerdicts);
+        await f.Evaluator().EvaluateProfileAsync(f.Profile, f.Sessions, new(null,null), f.Readings, Now.AddSeconds(1), NoVerdicts, CancellationToken.None);
     }
 
     [Fact]
@@ -511,7 +511,7 @@ public sealed class BabyMonitorEvaluatorTests
         var stored=new BabyMonitorStoredState(1,opened,"0-0",[],Guid.NewGuid());
         f.States.TryCommitAsync(f.Profile.Id,"raw",Arg.Any<BabyMonitorStoredState>(),Arg.Any<TimeSpan>(),Arg.Any<IReadOnlyCollection<Guid>>(),Arg.Any<CancellationToken>())
             .Returns(call=> { ((BabyMonitorStoredState)call[2]!).Machine.Episode.Should().BeNull(); return BabyMonitorCommitOutcome.Committed; });
-        await f.Evaluator().EvaluateProfileAsync(f.Profile,BabyMonitorSessionList.Empty,new("raw",stored),f.Readings,Now,CancellationToken.None, NoVerdicts);
+        await f.Evaluator().EvaluateProfileAsync(f.Profile, BabyMonitorSessionList.Empty, new("raw",stored), f.Readings, Now, NoVerdicts, CancellationToken.None);
         await f.Dispatch.Received(1).DispatchAsync(f.Profile,BabyMonitorSessionList.Empty,Arg.Is<IReadOnlyList<BabyMonitorOutgoing>>(o=>o.Any(x=>x.Message.Kind==BabyMonitorMessageKinds.Ended)),Arg.Any<CancellationToken>());
     }
 
@@ -521,7 +521,7 @@ public sealed class BabyMonitorEvaluatorTests
         var f=new Fixture(); f.StreamEntries.Add(f.Sound("1-0",Now.AddSeconds(-61)));
         f.States.TryCommitAsync(f.Profile.Id,null,Arg.Any<BabyMonitorStoredState>(),Arg.Any<TimeSpan>(),Arg.Any<IReadOnlyCollection<Guid>>(),Arg.Any<CancellationToken>())
             .Returns(call=> { var next=(BabyMonitorStoredState)call[2]!; next.Cursor.Should().Be("1-0"); next.Machine.Episode.Should().BeNull(); return BabyMonitorCommitOutcome.Committed; });
-        await f.Evaluator().EvaluateProfileAsync(f.Profile,f.Sessions,new(null,null),f.Readings,Now,CancellationToken.None, NoVerdicts);
+        await f.Evaluator().EvaluateProfileAsync(f.Profile, f.Sessions, new(null,null), f.Readings, Now, NoVerdicts, CancellationToken.None);
         await f.Dispatch.DidNotReceiveWithAnyArgs().DispatchAsync(default!, default!, default!, default);
     }
 
@@ -616,7 +616,7 @@ public sealed class BabyMonitorEvaluatorTests
         f.States.ReadAsync(f.Profile.Id,Arg.Any<CancellationToken>()).Returns(Task.FromResult(new BabyMonitorStateRead("{broken",null)));
         f.States.TryCommitAsync(f.Profile.Id,"{broken",Arg.Any<BabyMonitorStoredState>(),Arg.Any<TimeSpan>(),Arg.Any<IReadOnlyCollection<Guid>>(),Arg.Any<CancellationToken>())
             .Returns(call=> { ((BabyMonitorStoredState)call[2]!).Machine.Episode.Should().NotBeNull(); return BabyMonitorCommitOutcome.Committed; });
-        await f.Evaluator().EvaluateProfileAsync(f.Profile,f.Sessions,new("{broken",null),f.Readings,Now,CancellationToken.None, NoVerdicts);
+        await f.Evaluator().EvaluateProfileAsync(f.Profile, f.Sessions, new("{broken",null), f.Readings, Now, NoVerdicts, CancellationToken.None);
     }
 
     [Fact]
@@ -637,8 +637,8 @@ public sealed class BabyMonitorEvaluatorTests
         var f=new Fixture(); f.StreamEntries.Add(f.Sound("1-0",Now)); var hasCommitted=false;
         f.States.TryCommitAsync(f.Profile.Id,null,Arg.Any<BabyMonitorStoredState>(),Arg.Any<TimeSpan>(),Arg.Any<IReadOnlyCollection<Guid>>(),Arg.Any<CancellationToken>())
             .Returns(_=> { if(hasCommitted) return BabyMonitorCommitOutcome.Lost; hasCommitted=true; return BabyMonitorCommitOutcome.Committed; });
-        await Task.WhenAll(f.Evaluator().EvaluateProfileAsync(f.Profile,f.Sessions,new(null,null),f.Readings,Now,CancellationToken.None, NoVerdicts),
-            f.Evaluator().EvaluateProfileAsync(f.Profile,f.Sessions,new(null,null),f.Readings,Now,CancellationToken.None, NoVerdicts));
+        await Task.WhenAll(f.Evaluator().EvaluateProfileAsync(f.Profile, f.Sessions, new(null,null), f.Readings, Now, NoVerdicts, CancellationToken.None),
+            f.Evaluator().EvaluateProfileAsync(f.Profile, f.Sessions, new(null,null), f.Readings, Now, NoVerdicts, CancellationToken.None));
         await f.Dispatch.Received(1).DispatchAsync(f.Profile,f.Sessions,Arg.Is<IReadOnlyList<BabyMonitorOutgoing>>(o=>o.Count==1),Arg.Any<CancellationToken>());
     }
 
@@ -648,10 +648,10 @@ public sealed class BabyMonitorEvaluatorTests
         var f=new Fixture(); var episode=BabyMonitorEpisodeMachine.Run(null,f.Profile.Rules,[new BabyMonitorSoundInput(Now,f.Camera,"crying",.8)],Now,Guid.NewGuid()).State;
         var ack=new BabyMonitorAcknowledgeEntry("1000-0",Now.AddSeconds(1),episode.Episode!.Id,f.User); var db=new MemoryEpisodeStore(new(1,episode,"0-0",[],Guid.NewGuid()));
         var stream=new SingleAckStream(ack); var first=f.WithPersistence(db,stream).Evaluator();
-        await first.EvaluateProfileAsync(f.Profile,f.Sessions,db.Read(),f.Readings,Now.AddSeconds(1),CancellationToken.None, NoVerdicts);
+        await first.EvaluateProfileAsync(f.Profile, f.Sessions, db.Read(), f.Readings, Now.AddSeconds(1), NoVerdicts, CancellationToken.None);
         db.State!.Machine.Episode!.IsAcknowledged.Should().BeTrue();
         var second=f.WithPersistence(db,stream).Evaluator();
-        await second.EvaluateProfileAsync(f.Profile,f.Sessions,db.Read(),f.Readings,Now.AddSeconds(2),CancellationToken.None, NoVerdicts);
+        await second.EvaluateProfileAsync(f.Profile, f.Sessions, db.Read(), f.Readings, Now.AddSeconds(2), NoVerdicts, CancellationToken.None);
         db.State.Machine.Episode!.AcknowledgedAt.Should().Be(ack.At);
         stream.ReadAfterCalls.Should().Be(2);
     }
@@ -699,7 +699,7 @@ public sealed class BabyMonitorEvaluatorTests
         f.StreamEntries.Add(new BabyMonitorTestEntry("3000-0", Now, fresh, f.User));
         f.CaptureCommit();
 
-        await f.Evaluator().EvaluateProfileAsync(f.Profile, f.Sessions, new(null, null), f.Readings, Now, CancellationToken.None, NoVerdicts);
+        await f.Evaluator().EvaluateProfileAsync(f.Profile, f.Sessions, new(null, null), f.Readings, Now, NoVerdicts, CancellationToken.None);
 
         var tests = f.Sent.Where(o => o.Message.Kind == BabyMonitorMessageKinds.Test).ToArray();
         tests.Select(o => o.SessionId).Should().BeEquivalentTo<Guid?>([atLimit, fresh]);
@@ -716,7 +716,7 @@ public sealed class BabyMonitorEvaluatorTests
         var sessions = new BabyMonitorSessionList(f.Sessions.Live, [new(Guid.NewGuid(), Guid.NewGuid(), "other")]);
         f.CaptureCommit();
 
-        await f.Evaluator().EvaluateProfileAsync(f.Profile, sessions, new(null, null), f.Readings, Now, CancellationToken.None, NoVerdicts);
+        await f.Evaluator().EvaluateProfileAsync(f.Profile, sessions, new(null, null), f.Readings, Now, NoVerdicts, CancellationToken.None);
 
         f.Committed!.Recent.Select(e => (e.Kind, e.UserId)).Should().Equal((BabyMonitorRecentEventKinds.SessionStarted, started));
         f.Sent.Should().ContainSingle().Which.Message.Kind.Should().Be(BabyMonitorMessageKinds.Test);
@@ -731,7 +731,7 @@ public sealed class BabyMonitorEvaluatorTests
         var lapsed = phoneCameBack ? new BabyMonitorSessionRecord(Guid.NewGuid(), f.User, "phone") : new BabyMonitorSessionRecord(Guid.NewGuid(), Guid.NewGuid(), "gone");
         f.CaptureCommit();
 
-        await f.Evaluator().EvaluateProfileAsync(f.Profile, new(f.Sessions.Live, [lapsed]), new(null, null), f.Readings, Now, CancellationToken.None, NoVerdicts);
+        await f.Evaluator().EvaluateProfileAsync(f.Profile, new(f.Sessions.Live, [lapsed]), new(null, null), f.Readings, Now, NoVerdicts, CancellationToken.None);
 
         f.Sent.Should().BeEmpty();
         f.Committed!.Recent.Should().BeEmpty();
@@ -744,7 +744,7 @@ public sealed class BabyMonitorEvaluatorTests
         var f = new Fixture(); f.CaptureCommit(); var evaluator = f.Evaluator();
         var readings = new Dictionary<Guid, BabyMonitorMotionReading> { [f.Camera] = new(false, null) };
         for (var second = 0; second <= 60; second++)
-            await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, new(null, f.Committed), readings, Now.AddSeconds(second), CancellationToken.None, NoVerdicts);
+            await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, new(null, f.Committed), readings, Now.AddSeconds(second), NoVerdicts, CancellationToken.None);
         f.Committed!.Health!.Reasons().Should().ContainSingle().Which.Should().Be(BabyMonitorReasons.CameraOffline);
         f.Sent.Should().BeEmpty();
     }
@@ -755,7 +755,7 @@ public sealed class BabyMonitorEvaluatorTests
         var f = new Fixture(); f.CaptureCommit(); var evaluator = f.Evaluator();
         var none = new Dictionary<Guid, BabyMonitorMotionReading>();
         for (var second = 0; second <= 61; second++)
-            await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, new(null, f.Committed), none, Now.AddSeconds(second), CancellationToken.None, NoVerdicts);
+            await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, new(null, f.Committed), none, Now.AddSeconds(second), NoVerdicts, CancellationToken.None);
         f.Committed!.Health!.Reasons().Should().BeEmpty();
         f.Committed.Health.Availability.FailingSince.Should().BeNull();
     }
@@ -768,7 +768,7 @@ public sealed class BabyMonitorEvaluatorTests
         var stored = StoredWith(f, RaisedHealth(f.Camera)) with { Machine = BabyMonitorMachineState.Initial(f.Profile.Rules) with { Episode = open } };
         var retired = f.Profile with { CameraDeviceId = null, Rules = f.Profile.Rules with { CameraDeviceId = null } };
 
-        await evaluator.EvaluateProfileAsync(retired, f.Sessions, new(null, stored), new Dictionary<Guid, BabyMonitorMotionReading>(), Now.AddSeconds(61), CancellationToken.None, NoVerdicts);
+        await evaluator.EvaluateProfileAsync(retired, f.Sessions, new(null, stored), new Dictionary<Guid, BabyMonitorMotionReading>(), Now.AddSeconds(61), NoVerdicts, CancellationToken.None);
 
         f.Sent.Should().ContainSingle(item => item.Message.Kind == BabyMonitorMessageKinds.Ended && item.Message.Reason == BabyMonitorReasons.ProfileChanged);
         f.Committed!.Machine.Episode.Should().BeNull();
@@ -793,9 +793,9 @@ public sealed class BabyMonitorEvaluatorTests
         var f = new Fixture(); f.CaptureCommit(); var evaluator = f.Evaluator();
         var stored = StoredWith(f, RaisedHealth(f.Camera));
         var none = new Dictionary<Guid, BabyMonitorMotionReading>();
-        await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, new(null, stored), none, Now.AddSeconds(61), CancellationToken.None, NoVerdicts);
+        await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, new(null, stored), none, Now.AddSeconds(61), NoVerdicts, CancellationToken.None);
         for (var second = 62; second <= 100; second++)
-            await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, new(null, f.Committed), none, Now.AddSeconds(second), CancellationToken.None, NoVerdicts);
+            await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, new(null, f.Committed), none, Now.AddSeconds(second), NoVerdicts, CancellationToken.None);
         f.Committed!.Health!.Reasons().Should().ContainSingle().Which.Should().Be(BabyMonitorReasons.CameraOffline);
     }
 
@@ -805,7 +805,7 @@ public sealed class BabyMonitorEvaluatorTests
         var f = new Fixture(); f.CaptureCommit(); var evaluator = f.Evaluator();
         var stored = StoredWith(f, RaisedHealth(f.Camera));
         var stopped = new Dictionary<Guid, BabyMonitorMotionReading> { [f.Camera] = new(false, null) { OperatorStopped = true } };
-        await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, new(null, stored), stopped, Now.AddSeconds(61), CancellationToken.None, NoVerdicts);
+        await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, new(null, stored), stopped, Now.AddSeconds(61), NoVerdicts, CancellationToken.None);
         f.Committed!.Health!.Reasons().Should().BeEmpty();
         f.Sent.Should().BeEmpty();
     }
@@ -817,7 +817,7 @@ public sealed class BabyMonitorEvaluatorTests
         var stopped = new Dictionary<Guid, BabyMonitorMotionReading> { [stoppedFixture.Camera] = new(false, null) { OperatorStopped = true } };
         for (var second = 0; second <= 120; second++)
         {
-            await stoppedEvaluator.EvaluateProfileAsync(stoppedFixture.Profile, stoppedFixture.Sessions, new(null, stoppedFixture.Committed), stopped, Now.AddSeconds(second), CancellationToken.None, NoVerdicts);
+            await stoppedEvaluator.EvaluateProfileAsync(stoppedFixture.Profile, stoppedFixture.Sessions, new(null, stoppedFixture.Committed), stopped, Now.AddSeconds(second), NoVerdicts, CancellationToken.None);
             stoppedFixture.Committed!.Health!.Reasons().Should().BeEmpty();
         }
         stoppedFixture.Sent.Should().BeEmpty();
@@ -825,7 +825,7 @@ public sealed class BabyMonitorEvaluatorTests
         var running = new Fixture(); running.CaptureCommit(); var runningEvaluator = running.Evaluator();
         var unavailable = new Dictionary<Guid, BabyMonitorMotionReading> { [running.Camera] = new(false, null) };
         for (var second = 0; second <= 60; second++)
-            await runningEvaluator.EvaluateProfileAsync(running.Profile, running.Sessions, new(null, running.Committed), unavailable, Now.AddSeconds(second), CancellationToken.None, NoVerdicts);
+            await runningEvaluator.EvaluateProfileAsync(running.Profile, running.Sessions, new(null, running.Committed), unavailable, Now.AddSeconds(second), NoVerdicts, CancellationToken.None);
         running.Committed!.Health!.Reasons().Should().ContainSingle();
     }
 
@@ -844,9 +844,9 @@ public sealed class BabyMonitorEvaluatorTests
             .Returns(_ => ++attempt == 1 ? BabyMonitorCommitOutcome.Lost : BabyMonitorCommitOutcome.Committed);
         var evaluator = f.Evaluator();
         var readings = new Dictionary<Guid, BabyMonitorMotionReading> { [f.Camera] = new(false, null) };
-        await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, new(null, stored), readings, Now, CancellationToken.None, NoVerdicts);
+        await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, new(null, stored), readings, Now, NoVerdicts, CancellationToken.None);
         candidates.Should().ContainSingle().Which.Health!.Reasons().Should().ContainSingle().Which.Should().Be(BabyMonitorReasons.CameraOffline);
-        await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, new(null, stored), readings, Now.AddSeconds(1), CancellationToken.None, NoVerdicts);
+        await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, new(null, stored), readings, Now.AddSeconds(1), NoVerdicts, CancellationToken.None);
         candidates.Should().HaveCount(2);
         candidates[1].Health!.Reasons().Should().ContainSingle().Which.Should().Be(BabyMonitorReasons.CameraOffline);
         f.Sent.Should().BeEmpty();
@@ -888,7 +888,7 @@ public sealed class BabyMonitorEvaluatorTests
         var stored = new BabyMonitorStoredState(1, BabyMonitorMachineState.Initial(f.Profile.Rules), "0-0", [], Guid.NewGuid()) { Health = health };
 
         await f.Evaluator().EvaluateProfileAsync(f.Profile, f.Sessions, new(null, stored),
-            new Dictionary<Guid, BabyMonitorMotionReading> { [f.Camera] = new(false, null) }, Now.AddSeconds(5), CancellationToken.None, NoVerdicts);
+            new Dictionary<Guid, BabyMonitorMotionReading> { [f.Camera] = new(false, null) }, Now.AddSeconds(5), NoVerdicts, CancellationToken.None);
 
         f.Committed!.Health!.Reasons().Should().ContainSingle().Which.Should().Be(BabyMonitorReasons.CameraOffline);
     }
@@ -904,7 +904,7 @@ public sealed class BabyMonitorEvaluatorTests
         var stored = new BabyMonitorStoredState(1, BabyMonitorMachineState.Initial(f.Profile.Rules), "0-0", [], Guid.NewGuid()) { Health = health };
 
         await f.Evaluator().EvaluateProfileAsync(f.Profile, BabyMonitorSessionList.Empty, new(null, stored),
-            new Dictionary<Guid, BabyMonitorMotionReading> { [f.Camera] = new(false, null) }, Now.AddSeconds(1), CancellationToken.None, NoVerdicts);
+            new Dictionary<Guid, BabyMonitorMotionReading> { [f.Camera] = new(false, null) }, Now.AddSeconds(1), NoVerdicts, CancellationToken.None);
 
         f.Committed!.Health!.Reasons().Should().BeEmpty();
         f.Sent.Should().BeEmpty();
@@ -1164,10 +1164,10 @@ public sealed class BabyMonitorEvaluatorTests
         var first = Now; var second = Now.AddMinutes(1);
 
         f.StreamEntries.Add(f.Sound("1000-0", first));
-        await f.Evaluator().EvaluateProfileAsync(profile, f.Sessions, new(null, null), f.Readings, first, CancellationToken.None, NoVerdicts);
+        await f.Evaluator().EvaluateProfileAsync(profile, f.Sessions, new(null, null), f.Readings, first, NoVerdicts, CancellationToken.None);
         var opened = commits.Single();
         f.StreamEntries.Clear(); f.StreamEntries.Add(new BabyMonitorAcknowledgeEntry("1001-0", second, opened.Machine.Episode!.Id, mum));
-        await f.Evaluator().EvaluateProfileAsync(profile, f.Sessions, new("raw", opened), f.Readings, second, CancellationToken.None, NoVerdicts);
+        await f.Evaluator().EvaluateProfileAsync(profile, f.Sessions, new("raw", opened), f.Readings, second, NoVerdicts, CancellationToken.None);
 
         commits.Should().HaveCount(2);
         commits[1].LastCommittedAtUtc.Should().BeAfter(commits[0].LastCommittedAtUtc!.Value);

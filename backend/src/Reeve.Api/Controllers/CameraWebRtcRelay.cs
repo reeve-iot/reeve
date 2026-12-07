@@ -14,7 +14,7 @@ internal interface ICameraSignalTransport
     ValueTask<string?> ReceiveAsync(CancellationToken cancellationToken);
 }
 
-internal sealed class CameraWebRtcRelay(
+internal sealed partial class CameraWebRtcRelay(
     ILogger logger, TimeSpan? keepAliveEvery = null, TimeSpan? outcomeGrace = null,
     TimeProvider? timeProvider = null) : ICameraSignalSink
 {
@@ -57,8 +57,8 @@ internal sealed class CameraWebRtcRelay(
             await transport.SendAsync(CameraSignalCodec.FormatIceServers(viewerIceServers), negotiating.Token)
                 .ConfigureAwait(false);
 
-            var fromViewer = FromViewerAsync(session, transport, negotiating.Token, viewerIceServers, hostEnded.Task);
-            var toViewer = ToViewerAsync(transport, negotiating.Token, hostEnded);
+            var fromViewer = FromViewerAsync(session, transport, viewerIceServers, hostEnded.Task, negotiating.Token);
+            var toViewer = ToViewerAsync(transport, hostEnded, negotiating.Token);
 
             var first = await Task.WhenAny(fromViewer, toViewer).ConfigureAwait(false);
             if (first == toViewer && hostEnded.Task.IsCompleted && !cancellationToken.IsCancellationRequested
@@ -75,7 +75,7 @@ internal sealed class CameraWebRtcRelay(
             fromCamera.Writer.TryComplete();
             await SwallowAsync(() => renewing, "renewal").ConfigureAwait(false);
             await SwallowAsync(
-                    () => session.DisposeAsync().AsTask().WaitAsync(SessionCloseDeadline), "session close")
+                    () => session.DisposeAsync().AsTask().WaitAsync(SessionCloseDeadline, CancellationToken.None), "session close")
                 .ConfigureAwait(false);
             await SwallowAsync(slot.ReleaseAsync, "slot release").ConfigureAwait(false);
         }
@@ -105,8 +105,8 @@ internal sealed class CameraWebRtcRelay(
     }
 
     private async Task FromViewerAsync(
-        ICameraWebRtcSession session, ICameraSignalTransport transport, CancellationToken cancellationToken,
-        ViewerIceServers? viewerIceServers, Task hostEnded)
+        ICameraWebRtcSession session, ICameraSignalTransport transport, ViewerIceServers? viewerIceServers,
+        Task hostEnded, CancellationToken cancellationToken)
     {
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -153,7 +153,7 @@ internal sealed class CameraWebRtcRelay(
     }
 
     private async Task ToViewerAsync(
-        ICameraSignalTransport transport, CancellationToken cancellationToken, TaskCompletionSource hostEnded)
+        ICameraSignalTransport transport, TaskCompletionSource hostEnded, CancellationToken cancellationToken)
     {
         while (true)
         {
@@ -270,9 +270,12 @@ internal sealed class CameraWebRtcRelay(
         }
         catch (Exception exception)
         {
-            logger.LogDebug(exception, "Camera signalling teardown step {Step} failed.", what);
+            LogTeardownStepFailed(logger, exception, what);
         }
     }
 
     private Task SwallowAsync(Func<ValueTask> step, string what) => SwallowAsync(() => step().AsTask(), what);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Camera signalling teardown step {Step} failed.")]
+    private static partial void LogTeardownStepFailed(ILogger logger, Exception exception, string step);
 }

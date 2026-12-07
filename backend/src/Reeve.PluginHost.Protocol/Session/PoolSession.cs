@@ -281,7 +281,7 @@ public sealed partial class PoolSession : IAsyncDisposable
         try
         {
             await Task.WhenAll(inbound.Values.Select(call => call.Done.Task))
-                .WaitAsync(options.DisposeDrainTimeout, timeProvider)
+                .WaitAsync(options.DisposeDrainTimeout, timeProvider, CancellationToken.None)
                 .ConfigureAwait(false);
         }
         catch (TimeoutException)
@@ -460,7 +460,7 @@ public sealed partial class PoolSession : IAsyncDisposable
         {
             if (Volatile.Read(ref state) == Finished)
             {
-                CancelHandler(call);
+                await CancelHandlerAsync(call).ConfigureAwait(false);
             }
 
             if (request.DeadlineMs is { } deadlineMs)
@@ -484,7 +484,7 @@ public sealed partial class PoolSession : IAsyncDisposable
                 return;
             }
 
-            _ = Task.Run(() => HandleAsync(queued));
+            _ = Task.Run(() => HandleAsync(queued), CancellationToken.None);
         }
         catch
         {
@@ -511,7 +511,7 @@ public sealed partial class PoolSession : IAsyncDisposable
 
         if (startWorker)
         {
-            _ = Task.Run(() => RunLaneAsync(lane));
+            _ = Task.Run(() => RunLaneAsync(lane), CancellationToken.None);
         }
     }
 

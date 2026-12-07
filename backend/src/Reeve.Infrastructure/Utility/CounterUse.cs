@@ -3,7 +3,7 @@ using Reeve.Application.Utility;
 
 namespace Reeve.Infrastructure.Utility;
 
-internal static class CounterUse
+internal static partial class CounterUse
 {
     internal const double ResetBelow = 0.5;
 
@@ -52,7 +52,7 @@ internal static class CounterUse
         return (buckets.Sum(b => b.Use), buckets.Any(b => b.Reset));
     }
 
-    internal sealed class Accumulator(Func<DateTimeOffset, DateTimeOffset> bucketOf, ILogger? log = null)
+    internal sealed partial class Accumulator(Func<DateTimeOffset, DateTimeOffset> bucketOf, ILogger? log = null)
     {
         private readonly SortedDictionary<DateTimeOffset, (double Use, bool Reset)> byBucket = [];
         private SamplePoint? previous;
@@ -64,7 +64,7 @@ internal static class CounterUse
         {
             if (reading.NumericValue < 0)
             {
-                if (!negativeLogged) log?.LogDebug("Skipped a negative counter reading at {At}", reading.RecordedAtUtc);
+                if (!negativeLogged && log is not null) LogNegativeReadingSkipped(log, reading.RecordedAtUtc);
                 negativeLogged = true;
                 return;
             }
@@ -80,6 +80,9 @@ internal static class CounterUse
 
             previous = reading;
         }
+
+        [LoggerMessage(Level = LogLevel.Debug, Message = "Skipped a negative counter reading at {At}")]
+        private static partial void LogNegativeReadingSkipped(ILogger logger, DateTimeOffset at);
 
         public List<Bucket> Buckets() => [.. byBucket.Select(kv => new Bucket(kv.Key, kv.Value.Use, kv.Value.Reset))];
     }

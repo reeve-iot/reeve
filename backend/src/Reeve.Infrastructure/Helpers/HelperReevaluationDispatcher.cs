@@ -12,7 +12,7 @@ using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Helpers;
 
-public sealed class HelperReevaluationDispatcher : IHostedService
+public sealed partial class HelperReevaluationDispatcher : IHostedService
 {
     private readonly IDeviceStateFeed _stateFeed;
     private readonly HelperGraphs _graphs;
@@ -77,10 +77,7 @@ public sealed class HelperReevaluationDispatcher : IHostedService
     {
         if (StateFreshnessGate.IsStale(snapshot, _clock, _staleTtl, _sourceTimeWindow, out var staleAge))
         {
-            _logger.LogDebug(
-                "HelperReevaluation: dropping stale state for device {LogicalDeviceId} before recompute " +
-                "(source age {AgeSeconds:F1}s > TTL {TtlSeconds:F0}s).",
-                snapshot.LogicalDeviceId, staleAge.TotalSeconds, _staleTtl.TotalSeconds);
+            LogHelperStaleStateDropped(_logger, snapshot.LogicalDeviceId, staleAge.TotalSeconds, _staleTtl.TotalSeconds);
             return Task.CompletedTask;
         }
 
@@ -122,9 +119,7 @@ public sealed class HelperReevaluationDispatcher : IHostedService
         var helperName = NormalizeNonEmpty(envelope?.HelperName);
         if (helperName == null)
         {
-            _logger.LogTrace(
-                "Helper snapshot with SourceId={SourceId} lacked a helperName field; skipping.",
-                snapshot.SourceId);
+            LogSnapshotLackedHelperName(_logger, snapshot.SourceId);
             return;
         }
 
@@ -157,9 +152,7 @@ public sealed class HelperReevaluationDispatcher : IHostedService
             _metrics.RecordEvaluationTriggered(triggerSource);
         }
 
-        _logger.LogDebug(
-            "Dispatched {Count} helper re-evaluation request(s) for '{Lookup}' (trigger: {Source}).",
-            affectedHelpers.Count, lookupDescription, triggerSource);
+        LogReevaluationDispatched(_logger, affectedHelpers.Count, lookupDescription, triggerSource);
     }
 
     private static IReadOnlySet<Guid> UnionSets(IReadOnlySet<Guid> a, IReadOnlySet<Guid> b)
@@ -174,6 +167,14 @@ public sealed class HelperReevaluationDispatcher : IHostedService
     private static string? NormalizeNonEmpty(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value;
 
+    [LoggerMessage(Level = LogLevel.Trace, Message = "Helper snapshot with SourceId={SourceId} lacked a helperName field; skipping.")]
+    private static partial void LogSnapshotLackedHelperName(ILogger logger, string sourceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Dispatched {Count} helper re-evaluation request(s) for '{Lookup}' (trigger: {Source}).")]
+    private static partial void LogReevaluationDispatched(ILogger logger, int count, string lookup, string source);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "HelperReevaluation: dropping stale state for device {LogicalDeviceId} before recompute (source age {AgeSeconds:F1}s > TTL {TtlSeconds:F0}s).")]
+    private static partial void LogHelperStaleStateDropped(ILogger logger, Guid logicalDeviceId, double ageSeconds, double ttlSeconds);
 }
 
 public static class HelperTriggerSource

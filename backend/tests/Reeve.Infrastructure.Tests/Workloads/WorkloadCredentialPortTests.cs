@@ -238,7 +238,7 @@ public sealed class WorkloadCredentialPortTests
     private sealed class ThrowingRevokeTokenService : RecordingWorkloadTokenService
     {
         public override Task<WorkloadTokenRevocationResult> RevokeAllForInstanceAsync(
-            Guid instanceId, Guid? actorUserId = null, CancellationToken cancellationToken = default, Reeve.Application.Configuration.CapabilityCaller caller = Reeve.Application.Configuration.CapabilityCaller.Actor)
+            Guid instanceId, Guid? actorUserId = null, Reeve.Application.Configuration.CapabilityCaller caller = Reeve.Application.Configuration.CapabilityCaller.Actor, CancellationToken cancellationToken = default)
             => throw new InvalidOperationException("the database was unreachable");
     }
 }

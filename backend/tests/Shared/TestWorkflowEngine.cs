@@ -42,10 +42,10 @@ internal static class TestWorkflowEngine
         IWorkflowSuspensionService? suspensionService = null,
         bool answerUnnamedClusterSeams = true,
         IWorkflowAuditSink? auditSink = null,
-        CancellationToken hostStopping = default,
         bool handOverRunsOnStop = false,
         ReeveWorkflow.Core.Execution.IWorkflowBlocks? compilerBlocks = null,
-        TimeProvider? timeProvider = null) =>
+        TimeProvider? timeProvider = null,
+        CancellationToken hostStopping = default) =>
         Create(
             scopeFactory, blockRegistry, loggerFactory,
             new ReeveWorkflowMetrics(domainMetrics), executionNotifier, workflowOptions,
@@ -53,7 +53,7 @@ internal static class TestWorkflowEngine
             safeModeState == null ? null : new ReeveWorkflowExecutionGate(safeModeState),
             runState, debugSessions, suspensions, runLock, slotGate, isMultiReplica, fireDedup,
             restartGenerations, clusterSignal, runScopes, suspensionService, answerUnnamedClusterSeams, auditSink,
-            hostStopping, handOverRunsOnStop, compilerBlocks, timeProvider);
+            handOverRunsOnStop, compilerBlocks, timeProvider, hostStopping);
 
     public static WorkflowEngine Create(
         IServiceScopeFactory scopeFactory,
@@ -77,10 +77,10 @@ internal static class TestWorkflowEngine
         IWorkflowSuspensionService? suspensionService = null,
         bool answerUnnamedClusterSeams = true,
         IWorkflowAuditSink? auditSink = null,
-        CancellationToken hostStopping = default,
         bool handOverRunsOnStop = false,
         ReeveWorkflow.Core.Execution.IWorkflowBlocks? compilerBlocks = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        CancellationToken hostStopping = default)
     {
         var replicaId = ReplicaIdOf(workflowOptions);
         var fillCluster = isMultiReplica && answerUnnamedClusterSeams;

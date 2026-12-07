@@ -89,7 +89,7 @@ public sealed class DeviceServiceCommandFaultTests : IDisposable
         await _db.SaveChangesAsync();
     }
 
-    private async Task<DeviceCommandResponse> SetRawAsync(CancellationToken cancellationToken = default, string? idempotencyKey = null)
+    private async Task<DeviceCommandResponse> SetRawAsync(string? idempotencyKey = null, CancellationToken cancellationToken = default)
     {
         using var rawValue = JsonDocument.Parse("\"turbo\"");
         return await CreateService().SetRawPropertiesAsync(
@@ -165,7 +165,7 @@ public sealed class DeviceServiceCommandFaultTests : IDisposable
                 return Task.FromException(new TaskCanceledException("cancelled", new TimeoutException("timed out")));
             });
 
-        var act = async () => await SetRawAsync(cts.Token);
+        var act = async () => await SetRawAsync(cancellationToken: cts.Token);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
     }

@@ -12,7 +12,7 @@ public sealed record FlowSubmitEnvelope<TRequest>(Guid UserId, string FlowId, TR
 
 public sealed record FlowSubmitReply(int Status, string Body, string ContentType);
 
-public sealed class FlowSubmitRouter(
+public sealed partial class FlowSubmitRouter(
     IReplicaRequestRelay relay,
     ReplicaEligibility eligibility,
     IOptions<JsonOptions> mvcJsonOptions,
@@ -112,13 +112,23 @@ public sealed class FlowSubmitRouter(
 
     private RetryLaterResult StoppingHere(string flowId)
     {
-        logger.LogInformation("Flow {FlowId}: not submitted, because this process is stopping.", LogValue.Safe(flowId));
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            var safeFlowId = LogValue.Safe(flowId);
+            LogProcessStopping(logger, safeFlowId);
+        }
+
         return OwnerBusy();
     }
 
     private RetryLaterResult FencedHere(string flowId)
     {
-        logger.LogInformation("Flow {FlowId}: not submitted, because this replica is fenced.", LogValue.Safe(flowId));
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            var safeFlowId = LogValue.Safe(flowId);
+            LogReplicaFenced(logger, safeFlowId);
+        }
+
         return OwnerBusy();
     }
 
@@ -135,6 +145,12 @@ public sealed class FlowSubmitRouter(
             problem.Extensions[ConfigFlowErrorCodes.ErrorCodeExtensionKey] = errorCode;
         return new ObjectResult(problem) { StatusCode = status };
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Flow {FlowId}: not submitted, because this process is stopping.")]
+    private static partial void LogProcessStopping(ILogger logger, string? flowId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Flow {FlowId}: not submitted, because this replica is fenced.")]
+    private static partial void LogReplicaFenced(ILogger logger, string? flowId);
 
     private sealed class RetryLaterResult(ObjectResult inner) : IActionResult
     {

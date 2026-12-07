@@ -6,7 +6,7 @@ using Reeve.Infrastructure.Workloads.Gateway;
 
 namespace Reeve.Api.Workloads;
 
-public sealed class WorkloadReauthSweepService(
+public sealed partial class WorkloadReauthSweepService(
     IServiceScopeFactory scopeFactory,
     IWorkloadSessionRegistry registry,
     ISystemClock clock,
@@ -79,8 +79,11 @@ public sealed class WorkloadReauthSweepService(
                 cancellationToken);
             if (delivered)
             {
-                logger.LogInformation("Sent reauth nudge to workload instance {InstanceId} (token near expiry).", token.InstanceId);
+                LogReauthNudgeSent(logger, token.InstanceId);
             }
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Sent reauth nudge to workload instance {InstanceId} (token near expiry).")]
+    private static partial void LogReauthNudgeSent(ILogger logger, Guid instanceId);
 }

@@ -182,6 +182,12 @@ function isUrlValue(value: string): boolean {
   return URL_DEFAULT_PORT_SCHEMES.has(scheme)
 }
 
+function withoutTrailingDots(name: string): string {
+  let end = name.length
+  while (end > 0 && name[end - 1] === '.') end--
+  return name.slice(0, end)
+}
+
 function isHostValue(value: string): boolean {
   if (/[\s/@?#\\]/.test(value)) return false
 
@@ -206,7 +212,7 @@ function isHostValue(value: string): boolean {
     } else {
       name = value
     }
-    if (!name.includes(':')) name = name.replace(/\.+$/, '')
+    if (!name.includes(':')) name = withoutTrailingDots(name)
   }
 
   if (portText !== null && parsePort(portText) === null) return false

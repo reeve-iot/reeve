@@ -115,7 +115,7 @@ internal sealed partial class WorkflowBlockFacadeScope : IDisposable, IAsyncDisp
         var token = lifetime.Token;
         return Task.Run(() => runtime.Scopes.OpenAsync(
             owner.ScopeRequest(PluginExtensionGrantScope.DeriveInstanceId(owner.PluginTypeId), facade),
-            token));
+            token), token);
     }
 
     private void Forget(string pluginTypeId, Lazy<Task<PooledScope>> open)
@@ -129,17 +129,17 @@ internal sealed partial class WorkflowBlockFacadeScope : IDisposable, IAsyncDisp
         }
     }
 
-    private bool MarkDisposed()
+    private List<(IPluginHostServices Facade, string Label)>? MarkDisposed()
     {
         lock (poolGate)
         {
             if (disposed)
             {
-                return false;
+                return null;
             }
 
             disposed = true;
-            return true;
+            return [.. facades.Select(facade => (facade, FacadeLabel(facade)))];
         }
     }
 
@@ -189,10 +189,19 @@ internal sealed partial class WorkflowBlockFacadeScope : IDisposable, IAsyncDisp
     [LoggerMessage(Level = LogLevel.Warning, Message = "The pool scope of the plugin type {PluginTypeId} did not close with its workflow run.")]
     private static partial void LogCloseFailed(ILogger logger, Exception exception, string pluginTypeId);
 
-    public void Own(IPluginHostServices facade)
+    public void Own(IPluginHostServices facade) => Register(facade, null);
+
+    private void Register(IPluginHostServices facade, string? pluginTypeId)
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
-        facades.Add(facade);
+        lock (poolGate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            facades.Add(facade);
+            if (pluginTypeId is not null)
+            {
+                byPluginType[pluginTypeId] = facade;
+            }
+        }
     }
 
     public async Task<IPluginHostServices> GetOrBuildAsync(
@@ -201,13 +210,15 @@ internal sealed partial class WorkflowBlockFacadeScope : IDisposable, IAsyncDisp
         await buildGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            ObjectDisposedException.ThrowIf(disposed, this);
-            if (byPluginType.TryGetValue(pluginTypeId, out var built))
-                return built;
+            lock (poolGate)
+            {
+                ObjectDisposedException.ThrowIf(disposed, this);
+                if (byPluginType.TryGetValue(pluginTypeId, out var built))
+                    return built;
+            }
 
             var facade = await build(cancellationToken).ConfigureAwait(false);
-            Own(facade);
-            byPluginType[pluginTypeId] = facade;
+            Register(facade, pluginTypeId);
             return facade;
         }
         finally
@@ -218,49 +229,79 @@ internal sealed partial class WorkflowBlockFacadeScope : IDisposable, IAsyncDisp
 
     public void Dispose()
     {
-        if (!MarkDisposed()) return;
+        var owned = MarkDisposed();
+        if (owned is null) return;
         StartPoolCloses();
-        List<Exception>? failures = null;
-        foreach (var facade in facades)
+        foreach (var (facade, label) in owned)
         {
-            try
+            if (facade is IDisposable disposable)
             {
-                if (facade is IDisposable disposable)
+                try
+                {
                     disposable.Dispose();
-                else if (facade is IAsyncDisposable asyncDisposable)
-                    asyncDisposable.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                }
+                catch (Exception exception)
+                {
+                    LogFacadeDisposeFailed(logger, exception, label);
+                }
             }
-            catch (Exception ex)
+            else if (facade is IAsyncDisposable asyncDisposable)
             {
-                (failures ??= []).Add(ex);
+                _ = DisposeFacadeAsync(asyncDisposable, label);
             }
         }
-
-        if (failures is not null)
-            throw new AggregateException(failures);
     }
 
     public async ValueTask DisposeAsync()
     {
-        if (!MarkDisposed()) return;
+        var owned = MarkDisposed();
+        if (owned is null) return;
         StartPoolCloses();
-        List<Exception>? failures = null;
-        foreach (var facade in facades)
+        foreach (var (facade, label) in owned)
         {
-            try
+            if (facade is IAsyncDisposable asyncDisposable)
             {
-                if (facade is IAsyncDisposable asyncDisposable)
-                    await asyncDisposable.DisposeAsync().ConfigureAwait(false);
-                else if (facade is IDisposable disposable)
-                    disposable.Dispose();
+                await DisposeFacadeAsync(asyncDisposable, label).ConfigureAwait(false);
             }
-            catch (Exception ex)
+            else if (facade is IDisposable disposable)
             {
-                (failures ??= []).Add(ex);
+                try
+                {
+                    disposable.Dispose();
+                }
+                catch (Exception exception)
+                {
+                    LogFacadeDisposeFailed(logger, exception, label);
+                }
+            }
+        }
+    }
+
+    private async Task DisposeFacadeAsync(IAsyncDisposable asyncDisposable, string label)
+    {
+        try
+        {
+            await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            LogFacadeDisposeFailed(logger, exception, label);
+        }
+    }
+
+    private string FacadeLabel(IPluginHostServices facade)
+    {
+        foreach (var (pluginTypeId, built) in byPluginType)
+        {
+            if (ReferenceEquals(built, facade))
+            {
+                return pluginTypeId;
             }
         }
 
-        if (failures is not null)
-            throw new AggregateException(failures);
+        return facade.GetType().Name;
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The plugin host facade {Facade} did not dispose with its workflow run.")]
+    private static partial void LogFacadeDisposeFailed(ILogger logger, Exception exception, string facade);
 }

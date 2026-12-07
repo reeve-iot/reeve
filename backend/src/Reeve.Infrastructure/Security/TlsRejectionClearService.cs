@@ -48,7 +48,7 @@ public sealed class TlsRejectionClearService(
             {
                 try
                 {
-                    if (!await alerts.ClearAsync(clear.Fingerprint, clear.RequestedAt, cancellationToken, unlessSeenAfter: clear.RequestedAt)
+                    if (!await alerts.ClearAsync(clear.Fingerprint, clear.RequestedAt, unlessSeenAfter: clear.RequestedAt, cancellationToken: cancellationToken)
                             .ConfigureAwait(false))
                         open.Reopen(clear);
                 }

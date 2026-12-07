@@ -135,7 +135,7 @@ public sealed class PluginInstallIdentityLockTests
                     AcknowledgedAnomalies: new[] { PluginAnomalyCodes.UnsignedInstall },
                     GrantedPermissions: new[] { PluginPermissions.Cache },
                     InstanceId: instanceId),
-                CancellationToken.None);
+                cancellationToken: CancellationToken.None);
             completed.Enqueue(version);
             return null;
         }

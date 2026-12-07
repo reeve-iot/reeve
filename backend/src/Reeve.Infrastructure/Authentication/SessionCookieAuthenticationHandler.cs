@@ -15,7 +15,7 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Authentication;
 
-public sealed class SessionCookieAuthenticationHandler(
+public sealed partial class SessionCookieAuthenticationHandler(
     IOptionsMonitor<SessionCookieAuthenticationOptions> options,
     ILoggerFactory logger,
     UrlEncoder encoder,
@@ -156,7 +156,12 @@ public sealed class SessionCookieAuthenticationHandler(
         }
         catch (Exception exception) when (IsDatabaseOutage(exception))
         {
-            Logger.LogDebug(exception, "Session {SessionFingerprint} keeps its expiry: the database could not answer its slide.", SessionIdFingerprint.Of(sessionId));
+            if (Logger.IsEnabled(LogLevel.Debug))
+            {
+                var sessionFingerprint = SessionIdFingerprint.Of(sessionId);
+                LogSlideUnanswered(Logger, exception, sessionFingerprint);
+            }
+
             slideThrottle.Defer(sessionId, TimeProvider.GetUtcNow());
             return new GrantAnswer(false, null);
         }
@@ -193,11 +198,21 @@ public sealed class SessionCookieAuthenticationHandler(
         var refreshed = session.User with { Roles = grants.Roles, Permissions = grants.Permissions };
         if (!await sessionStore.ReplaceSessionUserAsync(sessionId, refreshed, Context.RequestAborted))
         {
-            Logger.LogDebug("Session {SessionFingerprint} changed while its grants were refreshed.", SessionIdFingerprint.Of(sessionId));
+            if (Logger.IsEnabled(LogLevel.Debug))
+            {
+                var sessionFingerprint = SessionIdFingerprint.Of(sessionId);
+                LogSessionChangedDuringRefresh(Logger, sessionFingerprint);
+            }
         }
 
         return session with { User = refreshed };
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Session {SessionFingerprint} keeps its expiry: the database could not answer its slide.")]
+    private static partial void LogSlideUnanswered(ILogger logger, Exception exception, string sessionFingerprint);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Session {SessionFingerprint} changed while its grants were refreshed.")]
+    private static partial void LogSessionChangedDuringRefresh(ILogger logger, string sessionFingerprint);
 
     private readonly record struct GrantAnswer(bool Answered, UserGrants? Grants);
 

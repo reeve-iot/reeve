@@ -10,13 +10,13 @@ public sealed partial class VacuumAreaChip(string token, string name, bool isUnn
     public string Token { get; } = token;
 
     [ObservableProperty]
-    private string name = name;
+    public partial string Name { get; set; } = name;
 
     [ObservableProperty]
     private bool isUnnamed = isUnnamed;
 
     [ObservableProperty]
-    private bool isSelected;
+    public partial bool IsSelected { get; set; }
 }
 
 public sealed partial class VacuumChoiceChip(string token, string display) : ObservableObject
@@ -47,7 +47,7 @@ public sealed partial class VacuumSheetViewModel : ObservableObject
     public IReadOnlyList<VacuumChoiceChip> ChoiceChips { get; private set; } = [];
 
     [ObservableProperty]
-    private bool isBusy;
+    public partial bool IsBusy { get; set; }
 
     public int SelectedCount => AreaChips.Count(chip => chip.IsSelected);
 

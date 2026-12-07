@@ -30,7 +30,7 @@ public interface IPluginHealthView
     Task<IReadOnlyDictionary<Guid, ComposedPluginHealth>> ReadAsync(IReadOnlyCollection<PluginInstance> instances, CancellationToken cancellationToken);
 }
 
-public sealed class PluginHealthView(
+public sealed partial class PluginHealthView(
     IPluginFaultSnapshot plugins,
     IReplicaIdentity replica,
     IOwnershipCoordinationMode coordination,
@@ -156,10 +156,13 @@ public sealed class PluginHealthView(
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogDebug(exception, "The adapter session of plugin instance {InstanceId} could not be read.", rows[0].GroupInstanceId);
+            LogAdapterSessionUnreadable(logger, exception, rows[0].GroupInstanceId);
             return new AdapterSessionRead(AdapterSessionReading.Unknown, []);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The adapter session of plugin instance {InstanceId} could not be read.")]
+    private static partial void LogAdapterSessionUnreadable(ILogger logger, Exception exception, Guid instanceId);
 }
 
 public sealed record WorkloadHealthFact(string WorkloadId, WorkloadInstanceState State, string? StateMessage);

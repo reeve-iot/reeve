@@ -101,7 +101,7 @@ public sealed class PhysicalDevicesController(
         try
         {
             var idempotencyKey = Request.Headers.TryGetValue("Idempotency-Key", out var ik) ? ik.FirstOrDefault() : null;
-            return DeviceCommandResult(await commandDispatcher.SendCanonicalCommandToSourceAsync(userId, sourceId, request, cancellationToken, idempotencyKey));
+            return DeviceCommandResult(await commandDispatcher.SendCanonicalCommandToSourceAsync(userId, sourceId, request, idempotencyKey, cancellationToken));
         }
         catch (TypedCommandsNotSupportedException exception)
         {
@@ -144,7 +144,7 @@ public sealed class PhysicalDevicesController(
         try
         {
             var idempotencyKey = Request.Headers.TryGetValue("Idempotency-Key", out var ik) ? ik.FirstOrDefault() : null;
-            return DeviceCommandResult(await commandDispatcher.SendCanonicalCommandFromValuesToSourceAsync(userId, sourceId, request.Values, cancellationToken, idempotencyKey));
+            return DeviceCommandResult(await commandDispatcher.SendCanonicalCommandFromValuesToSourceAsync(userId, sourceId, request.Values, idempotencyKey, cancellationToken));
         }
         catch (TypedCommandsNotSupportedException exception)
         {
@@ -186,7 +186,7 @@ public sealed class PhysicalDevicesController(
         try
         {
             var idempotencyKey = Request.Headers.TryGetValue("Idempotency-Key", out var ik) ? ik.FirstOrDefault() : null;
-            return DeviceCommandResult(await commandDispatcher.SetRawPropertiesOnSourceAsync(userId, sourceId, request.Properties, cancellationToken, idempotencyKey));
+            return DeviceCommandResult(await commandDispatcher.SetRawPropertiesOnSourceAsync(userId, sourceId, request.Properties, idempotencyKey, cancellationToken));
         }
         catch (InvalidDeviceCommandException exception)
         {

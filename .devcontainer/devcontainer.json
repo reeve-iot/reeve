@@ -11,7 +11,7 @@
     "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {}
   },
   "forwardPorts": [5173, 5299, 5432, 6379],
-  "postCreateCommand": "cd frontend && npm ci",
+  "postCreateCommand": "cd frontend && npm ci --ignore-scripts",
   "customizations": {
     "vscode": {
       "settings": {

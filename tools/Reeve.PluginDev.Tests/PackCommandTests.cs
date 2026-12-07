@@ -6,7 +6,6 @@ using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using NSec.Cryptography;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginDev;
@@ -22,7 +21,6 @@ namespace Reeve.PluginDev.Tests;
 
 public sealed class PackCommandTests : IAsyncLifetime
 {
-    private static readonly SignatureAlgorithm Ed25519 = SignatureAlgorithm.Ed25519;
     private static string FixtureFramework => TestBuildOutput.FixtureTargetFramework;
     private static int FixtureMajor => int.Parse(FixtureFramework.AsSpan(3, FixtureFramework.Length - 5));
     private static string NextFramework => $"net{FixtureMajor + 1}.0";
@@ -121,6 +119,10 @@ public sealed class PackCommandTests : IAsyncLifetime
             .And.Contain($"{FixtureFramework}/FixturePlugin.dll").And.Contain($"{NextFramework}/FixturePlugin.dll")
             .And.BeInAscendingOrder(StringComparer.Ordinal);
         entries.Select(entry => entry.Name).Should().NotContain(name => name.EndsWith("/reeve-plugin.json", StringComparison.Ordinal));
+        entries.Select(entry => entry.Name).Should().NotContain(name => name.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase),
+            "the host does not extract debug symbols, so a release carries none");
+        Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories)
+            .Should().NotContain(path => path.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase));
         entries.Should().NotBeEmpty().And.OnlyContain(entry => entry.ModificationTime == DateTimeOffset.UnixEpoch && entry.Uid == 0 && entry.Gid == 0
             && entry.Mode == (UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead));
         var extracted = Path.Combine(root, "extracted");
@@ -324,6 +326,43 @@ public sealed class PackCommandTests : IAsyncLifetime
         await File.AppendAllTextAsync(Path.Combine(staged, entries[^1]), "tampered");
         var tampered = () => PluginRepositoryService.VerifyStagedArtifact(manifest, manifestJson, staged, Path.Combine(staged, entries[0]), candidates);
         tampered.Should().Throw<Reeve.Application.Plugins.PluginInstallFailedException>().Which.Reason.Should().Be("invalid_build");
+    }
+
+    [Fact]
+    public async Task The_host_hashes_the_listing_pack_signed_for_every_shape_of_path_and_file_in_a_build()
+    {
+        var files = new Dictionary<string, byte[]>
+        {
+            ["runtimes/linux-x64/native/libfixture.so"] = [1, 2, 3],
+            ["runtimes/win-x64/native/fixture.native"] = [4, 5],
+            ["resources/empty.dat"] = [],
+            ["resources/with space.txt"] = Encoding.UTF8.GetBytes("line one\r\nline two\n"),
+            ["resources/zażółć gęślą jaźń.txt"] = Encoding.UTF8.GetBytes("ż"),
+            ["Zebra.txt"] = [6],
+            ["apple.txt"] = [7],
+            ["_underscore.txt"] = [8],
+            [".hidden"] = [9],
+            [".artifact-sha256.txt"] = [10],
+            ["nested/reeve-plugin.txt"] = [11],
+            [string.Join('/', Enumerable.Repeat("a-directory-name-of-thirty-chars", 3)) + "/a-file-below-a-path-longer-than-one-tar-name-field.bin"] = [12],
+        };
+        var mock = new MockPack(root, FixtureFramework) { ExtraFiles = files };
+        var (keyPath, publicKey) = await CreateKeyAsync("shapes");
+        var output = Path.Combine(root, "shapes-packed");
+        var packed = await RunPackAsync(mock.Project, mock.Manifest, output, mock.Runner, ["--key", keyPath, "--signed-by", "reeve"]);
+        packed.ExitCode.Should().Be(0, packed.Error);
+
+        var manifestJson = await File.ReadAllTextAsync(Path.Combine(output, "reeve-plugin.json"));
+        var manifest = PluginRepositoryService.ParseManifest(manifestJson);
+        var entry = $"{FixtureFramework}/{manifest.DllAssetName}";
+        var staged = Path.Combine(root, "shapes-staged");
+        (await OciTarExtractor.ExtractAsync(await File.ReadAllBytesAsync(Path.Combine(output, "layer.tar")), staged, [entry],
+            new PluginsOptions().MaxAssetSizeBytes)).Should().BeTrue();
+
+        foreach (var (relative, content) in files)
+            (await File.ReadAllBytesAsync(Path.Combine(staged, FixtureFramework, relative))).Should().Equal(content, relative);
+        PluginRepositoryService.VerifyStagedArtifact(manifest, manifestJson, staged, staged, [new SigningKeyCandidate(publicKey, "reeve", Pinned: true)])!
+            .Signature.Status.Should().Be(SignatureStatus.Verified);
     }
 
     [Theory]
@@ -813,13 +852,7 @@ public sealed class PackCommandTests : IAsyncLifetime
     private static Task<T> WithRefAsync<T>(string? name, string? type, Func<Task<T>> body) =>
         WithEnvironmentAsync("GITHUB_REF_TYPE", type, () => WithEnvironmentAsync("GITHUB_REF_NAME", name, body));
 
-    private async Task<(string KeyPath, string PublicKey)> CreateKeyAsync(string name)
-    {
-        using var key = Key.Create(Ed25519, new KeyCreationParameters { ExportPolicy = KeyExportPolicies.AllowPlaintextExport });
-        var keyPath = Path.Combine(root, name + "-private.pem");
-        await File.WriteAllBytesAsync(keyPath, key.Export(KeyBlobFormat.PkixPrivateKeyText));
-        return (keyPath, Convert.ToBase64String(key.PublicKey.Export(KeyBlobFormat.RawPublicKey)));
-    }
+    private Task<(string KeyPath, string PublicKey)> CreateKeyAsync(string name) => PackHarness.CreateKeyAsync(root, name);
 
     private static List<TarEntry> ReadTar(string path)
     {
@@ -935,6 +968,7 @@ public sealed class PackCommandTests : IAsyncLifetime
         public bool FailPublish { get; init; }
         public bool WithoutSdk { get; init; }
         public long PaddingBytes { get; init; }
+        public IReadOnlyDictionary<string, byte[]> ExtraFiles { get; init; } = new Dictionary<string, byte[]>();
         public byte[]? EntryAssembly { get; init; }
         public IReadOnlyDictionary<string, byte[]>? EntryAssemblies { get; init; }
         public string SdkVersion { get; init; } = "1.0.0";
@@ -979,6 +1013,14 @@ public sealed class PackCommandTests : IAsyncLifetime
             if (!pluginAssemblies.TryGetValue(built, out var pluginAssembly))
                 pluginAssemblies[built] = pluginAssembly = EntryAssemblies?.GetValueOrDefault(built) ?? EntryAssembly ?? BuildAssembly("FixturePlugin", built);
             await File.WriteAllBytesAsync(Path.Combine(output, "FixturePlugin.dll"), pluginAssembly);
+            await File.WriteAllTextAsync(Path.Combine(output, "FixturePlugin.pdb"), "symbols of " + built);
+            await File.WriteAllTextAsync(Path.Combine(output, "Direct.Package.PDB"), "symbols of a package");
+            foreach (var (relative, content) in ExtraFiles)
+            {
+                var extra = Path.Combine(output, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(extra)!);
+                await File.WriteAllBytesAsync(extra, content);
+            }
             foreach (var name in new[] { "Reeve.PluginAbstractions", "Sodium.Only", "Direct.Package", "ReeveWorkflow.Abstractions" })
                 await File.WriteAllTextAsync(Path.Combine(output, name + ".dll"), name);
             await File.WriteAllTextAsync(Path.Combine(output, "reeve-plugin.json"), "{}");

@@ -1,5 +1,6 @@
 using System.Formats.Tar;
 using System.IO.Compression;
+using Reeve.PluginPackaging;
 
 namespace Reeve.Infrastructure.Plugins;
 
@@ -62,7 +63,7 @@ public static class OciTarExtractor
 
                 var entryName = entry.Name.Replace('\\', '/').TrimStart('/');
 
-                if (entryName.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase))
+                if (PluginReleaseFiles.IsDebugSymbols(entryName))
                     continue;
 
                 var destPath = Path.GetFullPath(Path.Combine(fullDir, entryName));

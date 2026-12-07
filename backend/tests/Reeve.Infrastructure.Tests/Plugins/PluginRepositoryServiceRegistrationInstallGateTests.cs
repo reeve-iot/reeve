@@ -249,7 +249,7 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
             StageLayerFromFile(dllPath, "Future.dll");
             SeedRelease("future-runtime", "Future.dll", declared: Declared("PluginWithDuplicateId", null, "duplicate-id"));
 
-            var act = () => CreateService().InstallAsync(_actorId, _repoId, Request(), CancellationToken.None);
+            var act = () => CreateService().InstallAsync(_actorId, _repoId, Request(), cancellationToken: CancellationToken.None);
 
             var thrown = await act.Should().ThrowAsync<PluginInstallFailedException>();
             thrown.Which.Reason.Should().Be("target_framework_unsupported");
@@ -272,7 +272,7 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
         StageLayer("PluginWithBareFactory", "BareFactory.dll");
         SeedRelease(pluginTypeId, "BareFactory.dll", declared: Declared("PluginWithDuplicateId", null, "duplicate-id"));
 
-        var act = () => CreateService().InstallAsync(_actorId, _repoId, Request(), CancellationToken.None);
+        var act = () => CreateService().InstallAsync(_actorId, _repoId, Request(), cancellationToken: CancellationToken.None);
 
         var thrown = await act.Should().ThrowAsync<PluginInstallFailedException>();
         thrown.Which.Reason.Should().Be("reserved_storage_namespace");
@@ -299,7 +299,7 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
         StageLayer("PluginWithBareFactory", "BareFactory.dll");
         SeedRelease("bare-factory", "BareFactory.dll", signature, declared: Declared("PluginWithBareFactory", null, "bare-factory"));
 
-        var act = () => CreateService().InstallAsync(_actorId, _repoId, Request(), CancellationToken.None);
+        var act = () => CreateService().InstallAsync(_actorId, _repoId, Request(), cancellationToken: CancellationToken.None);
 
         var thrown = await act.Should().ThrowAsync<PluginInstallFailedException>();
         thrown.Which.Reason.Should().Be(expectedReason,
@@ -325,7 +325,7 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
         Exception? caught = null;
         try
         {
-            await CreateService().InstallAsync(_actorId, _repoId, Request(), CancellationToken.None);
+            await CreateService().InstallAsync(_actorId, _repoId, Request(), cancellationToken: CancellationToken.None);
         }
         catch (Exception ex)
         {
@@ -451,7 +451,7 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
     {
         try
         {
-            await CreateService().InstallAsync(_actorId, _repoId, request ?? Request(), CancellationToken.None);
+            await CreateService().InstallAsync(_actorId, _repoId, request ?? Request(), cancellationToken: CancellationToken.None);
             return null;
         }
         catch (Exception ex)

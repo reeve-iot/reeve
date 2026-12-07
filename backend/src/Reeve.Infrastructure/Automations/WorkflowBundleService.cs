@@ -113,7 +113,7 @@ public sealed partial class WorkflowBundleService(
 
                 var json = JsonSerializer.Serialize(exportDto, JsonSerializerOptionsDefaults.CanonicalWire);
                 var entry = zipArchive.CreateEntry($"workflows/{finalSlug}.json");
-                await using var entryStream = entry.Open();
+                await using var entryStream = await entry.OpenAsync(cancellationToken);
                 await entryStream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(json), cancellationToken);
             }
 
@@ -146,7 +146,7 @@ public sealed partial class WorkflowBundleService(
 
                 var json = JsonSerializer.Serialize(exportDto, JsonSerializerOptionsDefaults.CanonicalWire);
                 var entry = zipArchive.CreateEntry($"scenes/{finalSlug}.json");
-                await using var entryStream = entry.Open();
+                await using var entryStream = await entry.OpenAsync(cancellationToken);
                 await entryStream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(json), cancellationToken);
             }
 
@@ -163,7 +163,7 @@ public sealed partial class WorkflowBundleService(
 
             var manifestJson = JsonSerializer.Serialize(manifest, JsonSerializerOptionsDefaults.CanonicalWire);
             var manifestEntry = zipArchive.CreateEntry("manifest.json");
-            await using var manifestStream = manifestEntry.Open();
+            await using var manifestStream = await manifestEntry.OpenAsync(cancellationToken);
             await manifestStream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(manifestJson), cancellationToken);
         }
 
@@ -570,7 +570,7 @@ public sealed partial class WorkflowBundleService(
 
     private static async Task<string> ReadEntryAsync(ZipArchiveEntry entry, CancellationToken cancellationToken)
     {
-        await using var stream = entry.Open();
+        await using var stream = await entry.OpenAsync(cancellationToken);
         using var reader = new StreamReader(stream);
         return await reader.ReadToEndAsync(cancellationToken);
     }

@@ -46,8 +46,8 @@ public sealed partial class BabyMonitorTileViewModel : ObservableObject
         TimeZoneInfo? localZone = null)
     {
         ProfileId = profileId;
-        this.profileName = profileName;
-        this.cameraName = cameraName ?? string.Empty;
+        ProfileName = profileName;
+        CameraName = cameraName ?? string.Empty;
         this.cameraId = cameraId;
         this.canControlCamera = canControlCamera;
         this.sessions = sessions;
@@ -63,55 +63,55 @@ public sealed partial class BabyMonitorTileViewModel : ObservableObject
     public ObservableCollection<string> RecentLines { get; } = [];
 
     [ObservableProperty]
-    private string profileName;
+    public partial string ProfileName { get; set; }
 
     [ObservableProperty]
-    private string cameraName;
+    public partial string CameraName { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PictureUrl))]
     [NotifyPropertyChangedFor(nameof(CanFullScreen))]
     [NotifyPropertyChangedFor(nameof(ShowFullScreenButton))]
-    private bool pictureActive;
+    public partial bool PictureActive { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PictureUrl))]
-    private bool audioOn;
+    public partial bool AudioOn { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasPad))]
-    private CameraPtzPadRow? padRow;
+    public partial CameraPtzPadRow? PadRow { get; set; }
 
     [ObservableProperty]
-    private ReadinessLight cameraLight = ReadinessLight.Green;
+    public partial ReadinessLight CameraLight { get; set; } = ReadinessLight.Green;
 
     [ObservableProperty]
-    private ReadinessLight pictureLight = ReadinessLight.Green;
+    public partial ReadinessLight PictureLight { get; set; } = ReadinessLight.Green;
 
     [ObservableProperty]
-    private string alarmText = "Starting";
+    public partial string AlarmText { get; set; } = "Starting";
 
     [ObservableProperty]
-    private ReadinessLight alarmLight = ReadinessLight.Amber;
+    public partial ReadinessLight AlarmLight { get; set; } = ReadinessLight.Amber;
 
     [ObservableProperty]
-    private bool showOkButton;
+    public partial bool ShowOkButton { get; set; }
 
     [ObservableProperty]
-    private bool showTestButton;
+    public partial bool ShowTestButton { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsNotFullScreen))]
     [NotifyPropertyChangedFor(nameof(FullScreenLabel))]
     [NotifyPropertyChangedFor(nameof(ShowFullScreenButton))]
-    private bool isFullScreen;
+    public partial bool IsFullScreen { get; set; }
 
     [ObservableProperty]
-    private bool isShown = true;
+    public partial bool IsShown { get; set; } = true;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(NeedsAttention))]
-    private string? attentionText;
+    public partial string? AttentionText { get; set; }
 
     public event Action<BabyMonitorTileViewModel>? FullScreenToggleRequested;
 

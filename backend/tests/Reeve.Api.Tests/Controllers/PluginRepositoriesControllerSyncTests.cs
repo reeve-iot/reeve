@@ -21,7 +21,7 @@ public sealed class PluginRepositoriesControllerSyncTests
     {
         var service = Substitute.For<IPluginRepositoryService>();
         CancellationToken observed = default;
-        service.When(s => s.SyncRepositoryAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>()))
+        service.When(s => s.SyncRepositoryAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), cancellationToken: Arg.Any<CancellationToken>()))
             .Do(call => observed = call.Arg<CancellationToken>());
 
         using var aborted = new CancellationTokenSource();
@@ -45,7 +45,7 @@ public sealed class PluginRepositoriesControllerSyncTests
         bool? cancelledBeforeShutdown = null;
         bool? cancelledAfterShutdown = null;
         var service = Substitute.For<IPluginRepositoryService>();
-        service.When(s => s.SyncRepositoryAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>()))
+        service.When(s => s.SyncRepositoryAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), cancellationToken: Arg.Any<CancellationToken>()))
             .Do(call =>
             {
                 var token = call.Arg<CancellationToken>();
@@ -72,7 +72,7 @@ public sealed class PluginRepositoriesControllerSyncTests
         var result = await controller.Sync(RepoId);
 
         result.Should().BeOfType<UnauthorizedObjectResult>();
-        await service.DidNotReceive().SyncRepositoryAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+        await service.DidNotReceive().SyncRepositoryAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), cancellationToken: Arg.Any<CancellationToken>());
     }
 
     private static PluginRepositoriesController CreateController(

@@ -473,8 +473,8 @@ public sealed class PluginMarketplaceService(
         Guid actorUserId,
         string pluginTypeId,
         string reviewedVersion,
-        CancellationToken cancellationToken = default,
-        CapabilityCaller caller = CapabilityCaller.Actor)
+        CapabilityCaller caller = CapabilityCaller.Actor,
+        CancellationToken cancellationToken = default)
     {
         deploymentCapabilities.Ensure(CapabilitySwitches.PluginInstall, caller, "Approving a parked plugin update is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
@@ -522,7 +522,7 @@ public sealed class PluginMarketplaceService(
             InstanceId: instance?.Id);
 
         var attemptStartedUtc = clock.UtcNow;
-        var installed = await pluginRepositoryService.InstallAsync(actorUserId, sub.RepositoryId, request, cancellationToken, caller);
+        var installed = await pluginRepositoryService.InstallAsync(actorUserId, sub.RepositoryId, request, caller, cancellationToken);
 
         sub.ResetAttempts();
         if (installed?.WorkloadUpdateIntentId is null)
@@ -651,8 +651,8 @@ public sealed class PluginMarketplaceService(
         Guid actorUserId,
         string pluginTypeId,
         string reviewedVersion,
-        CancellationToken cancellationToken = default,
-        CapabilityCaller caller = CapabilityCaller.Actor)
+        CapabilityCaller caller = CapabilityCaller.Actor,
+        CancellationToken cancellationToken = default)
     {
         deploymentCapabilities.Ensure(CapabilitySwitches.PluginInstall, caller, "Rejecting a parked plugin update is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);

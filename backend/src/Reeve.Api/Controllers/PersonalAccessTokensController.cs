@@ -138,7 +138,7 @@ public sealed class PersonalAccessTokensController(
                     ScopesJson: scopesJson,
                     IpAllowlistJson: ipAllowlistJson,
                     Notes: request.Notes),
-                cancellationToken);
+                cancellationToken: cancellationToken);
 
             var response = new CreatePersonalAccessTokenResponse(
                 issued.Token.Id,

@@ -8,7 +8,7 @@ using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins;
 
-public sealed class NativeBlockRetirements
+public sealed partial class NativeBlockRetirements
 {
     public const string RefusedStartCode = "plugin-uninstalled";
 
@@ -88,12 +88,14 @@ public sealed class NativeBlockRetirements
             _active[pluginTypeId] = retirement;
             PublishOwners();
             _records.RecordRetirement(pluginTypeId, retirement.Outcome(BlockRetirementOutcome.Waiting));
-            retirement.Settled = Task.Run(() => SettleAsync(retirement));
+            retirement.Settled = Task.Run(() => SettleAsync(retirement), CancellationToken.None);
         }
 
-        _logger.LogInformation(
-            "Plugin uninstall: '{PluginTypeId}' is retiring its {BlockCount} native block(s) on this replica; new starts that use them are refused.",
-            LogValue.Safe(pluginTypeId), blockTypeIds.Count);
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            var loggedPluginTypeId = LogValue.Safe(pluginTypeId);
+            LogRetiringNativeBlocks(_logger, loggedPluginTypeId, blockTypeIds.Count);
+        }
         return retirement.Settled;
     }
 
@@ -114,8 +116,7 @@ public sealed class NativeBlockRetirements
 
         if (!ended)
             return;
-        _logger.LogInformation(
-            "Plugin install: '{PluginTypeId}' is installed again; its block retirement and start refusal end on this replica.", pluginTypeId);
+        LogBlockRetirementEnded(_logger, pluginTypeId);
     }
 
     private async Task<BlockRetirementOutcome> SettleAsync(Retirement retirement)
@@ -173,9 +174,11 @@ public sealed class NativeBlockRetirements
                 _records.RecordRetirement(retirement.PluginTypeId, retirement.Outcome(BlockRetirementOutcome.Removed));
             }
 
-            _logger.LogInformation(
-                "Plugin uninstall: no live run uses the blocks of '{PluginTypeId}'; removed {BlockCount} block(s) on this replica.",
-                LogValue.Safe(retirement.PluginTypeId), removed.Count);
+            if (_logger.IsEnabled(LogLevel.Information))
+            {
+                var pluginTypeId = LogValue.Safe(retirement.PluginTypeId);
+                LogRetiredBlocksRemoved(_logger, pluginTypeId, removed.Count);
+            }
             return retirement.Outcome(BlockRetirementOutcome.Removed);
         }
     }
@@ -203,4 +206,13 @@ public sealed class NativeBlockRetirements
                 owners[blockTypeId] = retirement.PluginTypeId;
         _retiringOwners = owners;
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin uninstall: '{PluginTypeId}' is retiring its {BlockCount} native block(s) on this replica; new starts that use them are refused.")]
+    private static partial void LogRetiringNativeBlocks(ILogger logger, string pluginTypeId, int blockCount);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin install: '{PluginTypeId}' is installed again; its block retirement and start refusal end on this replica.")]
+    private static partial void LogBlockRetirementEnded(ILogger logger, string pluginTypeId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin uninstall: no live run uses the blocks of '{PluginTypeId}'; removed {BlockCount} block(s) on this replica.")]
+    private static partial void LogRetiredBlocksRemoved(ILogger logger, string pluginTypeId, int blockCount);
 }

@@ -36,5 +36,5 @@ public sealed class WorkloadCredentialPort : IWorkloadCredentialPort
     }
 
     public Task RevokeAllAsync(Guid instanceId, Guid? actorUserId = null, CancellationToken cancellationToken = default)
-        => tokenService.RevokeAllForInstanceAsync(instanceId, actorUserId, cancellationToken, CapabilityCaller.System);
+        => tokenService.RevokeAllForInstanceAsync(instanceId, actorUserId, CapabilityCaller.System, cancellationToken);
 }

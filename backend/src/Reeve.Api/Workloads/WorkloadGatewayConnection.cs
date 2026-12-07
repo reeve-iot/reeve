@@ -11,7 +11,7 @@ using Reeve.PluginObservation;
 
 namespace Reeve.Api.Workloads;
 
-internal sealed class WorkloadGatewayConnection : IWorkloadSessionHandle, IAsyncDisposable
+internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle, IAsyncDisposable
 {
     private const int MaxInboundMessageBytes = 1024 * 1024;
 
@@ -149,7 +149,7 @@ internal sealed class WorkloadGatewayConnection : IWorkloadSessionHandle, IAsync
 
         try
         {
-            closeCts.Cancel();
+            await closeCts.CancelAsync();
         }
         catch (ObjectDisposedException)
         {
@@ -225,7 +225,7 @@ internal sealed class WorkloadGatewayConnection : IWorkloadSessionHandle, IAsync
 
             if (envelope is null)
             {
-                logger.LogDebug("Workload session {SessionId} sent an unparseable frame ({Error}); dropping.", SessionId, parsed.Error);
+                LogUnparseableFrame(logger, SessionId, parsed.Error);
                 continue;
             }
 
@@ -270,7 +270,7 @@ internal sealed class WorkloadGatewayConnection : IWorkloadSessionHandle, IAsync
                 return;
 
             case SessionFrameType.Hello:
-                logger.LogDebug("Workload session {SessionId} sent a mid-session HELLO; replying unexpected_hello and keeping the session open.", SessionId);
+                LogMidSessionHello(logger, SessionId);
                 await SendAsync(
                     SessionProtocol.CreateError(new ErrorFrame("unexpected_hello", "HELLO is only valid as the first frame of a connection; reauthenticate by reconnecting.")),
                     token);
@@ -370,17 +370,14 @@ internal sealed class WorkloadGatewayConnection : IWorkloadSessionHandle, IAsync
         }
         catch (Exception ex)
         {
-            logger.LogDebug(ex, "Workload session {SessionId}: a {Type} frame dispatch abandoned as stalled ended.", SessionId, envelope.Type);
+            LogStalledDispatchEnded(logger, ex, SessionId, envelope.Type);
         }
     }
 
     private void NoteSinkDrop(SessionEnvelope envelope, Exception ex)
     {
         var (level, count) = NoteDrop("sink:" + envelope.Type);
-        logger.Log(
-            level, ex,
-            "Workload session {SessionId} sink threw handling a {Type} frame; dropping the frame and keeping the session (drop {DropCount} of this kind on this session; only the first is a Warning).",
-            SessionId, envelope.Type, count);
+        LogSinkThrew(logger, level, ex, SessionId, envelope.Type, count);
     }
 
     private async Task DispatchFrameAsync(SessionEnvelope envelope, CancellationToken token)
@@ -408,7 +405,7 @@ internal sealed class WorkloadGatewayConnection : IWorkloadSessionHandle, IAsync
                 }
                 break;
             default:
-                logger.LogDebug("Workload session {SessionId} sent an unhandled frame type {Type}; dropping.", SessionId, envelope.Type);
+                LogUnhandledFrameType(logger, SessionId, envelope.Type);
                 break;
         }
     }
@@ -440,10 +437,12 @@ internal sealed class WorkloadGatewayConnection : IWorkloadSessionHandle, IAsync
                 return;
             default:
                 var (level, count) = NoteDrop("tagged:" + dataKind);
-                logger.Log(
-                    level,
-                    "Workload session {SessionId} sent a Data frame tagged {DataKind} whose payload did not parse to that model ({PayloadBytes} bytes); dropping (drop {DropCount} of this kind on this session; only the first is a Warning).",
-                    SessionId, dataKind, PayloadByteLength(envelope), count);
+                if (logger.IsEnabled(level))
+                {
+                    var payloadBytes = PayloadByteLength(envelope);
+                    LogTaggedPayloadUnparsed(logger, level, SessionId, dataKind, payloadBytes, count);
+                }
+
                 return;
         }
     }
@@ -469,10 +468,11 @@ internal sealed class WorkloadGatewayConnection : IWorkloadSessionHandle, IAsync
         }
 
         var (level, count) = NoteDrop("untagged");
-        logger.Log(
-            level,
-            "Workload session {SessionId} sent an un-discriminated Data frame that matched no payload model ({PayloadBytes} bytes); dropping (drop {DropCount} of this kind on this session; only the first is a Warning).",
-            SessionId, PayloadByteLength(envelope), count);
+        if (logger.IsEnabled(level))
+        {
+            var payloadBytes = PayloadByteLength(envelope);
+            LogUntaggedPayloadUnmatched(logger, level, SessionId, payloadBytes, count);
+        }
     }
 
     private (LogLevel Level, int Count) NoteDrop(string reason)
@@ -497,4 +497,25 @@ internal sealed class WorkloadGatewayConnection : IWorkloadSessionHandle, IAsync
         closeCts.Dispose();
         socket.Dispose();
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Workload session {SessionId} sent an unparseable frame ({Error}); dropping.")]
+    private static partial void LogUnparseableFrame(ILogger logger, Guid sessionId, SessionParseError error);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Workload session {SessionId} sent a mid-session HELLO; replying unexpected_hello and keeping the session open.")]
+    private static partial void LogMidSessionHello(ILogger logger, Guid sessionId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Workload session {SessionId}: a {Type} frame dispatch abandoned as stalled ended.")]
+    private static partial void LogStalledDispatchEnded(ILogger logger, Exception exception, Guid sessionId, SessionFrameType type);
+
+    [LoggerMessage(Message = "Workload session {SessionId} sink threw handling a {Type} frame; dropping the frame and keeping the session (drop {DropCount} of this kind on this session; only the first is a Warning).")]
+    private static partial void LogSinkThrew(ILogger logger, LogLevel level, Exception exception, Guid sessionId, SessionFrameType type, int dropCount);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Workload session {SessionId} sent an unhandled frame type {Type}; dropping.")]
+    private static partial void LogUnhandledFrameType(ILogger logger, Guid sessionId, SessionFrameType type);
+
+    [LoggerMessage(Message = "Workload session {SessionId} sent a Data frame tagged {DataKind} whose payload did not parse to that model ({PayloadBytes} bytes); dropping (drop {DropCount} of this kind on this session; only the first is a Warning).")]
+    private static partial void LogTaggedPayloadUnparsed(ILogger logger, LogLevel level, Guid sessionId, string dataKind, int payloadBytes, int dropCount);
+
+    [LoggerMessage(Message = "Workload session {SessionId} sent an un-discriminated Data frame that matched no payload model ({PayloadBytes} bytes); dropping (drop {DropCount} of this kind on this session; only the first is a Warning).")]
+    private static partial void LogUntaggedPayloadUnmatched(ILogger logger, LogLevel level, Guid sessionId, int payloadBytes, int dropCount);
 }

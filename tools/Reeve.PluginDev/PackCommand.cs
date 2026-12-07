@@ -127,7 +127,7 @@ public static partial class PackCommand
                 log.LogInformation("Stripped {Count} file(s) reachable only through host-shared packages from {Framework}: {Files}",
                     removed.Count, framework, string.Join(", ", removed));
                 foreach (var path in Directory.EnumerateFiles(publishDir, "*", SearchOption.AllDirectories))
-                    if (sharedNames.Contains(Path.GetFileNameWithoutExtension(path))) File.Delete(path);
+                    if (sharedNames.Contains(Path.GetFileNameWithoutExtension(path)) || PluginReleaseFiles.IsDebugSymbols(path)) File.Delete(path);
                 foreach (var path in Directory.EnumerateFiles(publishDir, "reeve-plugin.json", SearchOption.AllDirectories)) File.Delete(path);
                 PackLayerStrip.VerifyClosure(publishDir, plugin, sharedNames, deps.RootElement);
 
@@ -235,10 +235,11 @@ public static partial class PackCommand
 
     internal const string Usage = """
         reeve-plugindev pack --project <plugin.csproj> [--manifest <path>] [--out <dir>] (--key <ed25519-pem> [--signed-by <label>] | --unsigned) [--version <semver>]
-          Publishes every evaluated target framework, strips what the host provides, signs each build with --key and writes
-          <out>/<tfm>/..., <out>/reeve-plugin.json and <out>/layer.tar. --signed-by sets the manifest's signedBy label (a
-          signedBy already in the committed manifest is kept); the host compares it with the label of the trusted key.
-          Without --key, pack refuses unless --unsigned says the release is meant to carry no signature.
+          Publishes every evaluated target framework, strips what the host provides and the debug symbols (.pdb), signs
+          each build with --key and writes <out>/<tfm>/..., <out>/reeve-plugin.json and <out>/layer.tar. --signed-by sets
+          the manifest's signedBy label (a signedBy already in the committed manifest is kept); the host compares it with
+          the label of the trusted key. Without --key, pack refuses unless --unsigned says the release is meant to carry
+          no signature.
         """;
 
     private static string? ResolveSignedBy(string? raw)

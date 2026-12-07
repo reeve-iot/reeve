@@ -10,7 +10,7 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Automations.Triggers;
 
-public sealed class SunTriggerLocationAlert(
+public sealed partial class SunTriggerLocationAlert(
     ReeveDbContext db,
     IFeatureConfig<HomeConfig> homeConfig,
     IAlertRegistry alerts,
@@ -45,7 +45,7 @@ public sealed class SunTriggerLocationAlert(
         {
             if (open is not null)
             {
-                await alerts.ClearAsync(open.Fingerprint, now, cancellationToken).ConfigureAwait(false);
+                await alerts.ClearAsync(open.Fingerprint, now, cancellationToken: cancellationToken).ConfigureAwait(false);
             }
 
             return;
@@ -60,7 +60,7 @@ public sealed class SunTriggerLocationAlert(
         await alerts.RaiseAsync(new AlertRaiseRequest(fingerprint, kind.Severity!.Value,
             new AlertPayload(message, null, null, kind.DocumentationPath, JsonSerializer.Serialize(new { n = waiting })), now),
             cancellationToken: cancellationToken).ConfigureAwait(false);
-        logger.LogInformation("Raised {Kind}: {Count} automations wait for the home location.", Kind, waiting);
+        LogHomeLocationAlertRaised(logger, Kind, waiting);
     }
 
     private static int? CountOf(string? metadataJson)
@@ -77,4 +77,7 @@ public sealed class SunTriggerLocationAlert(
             return null;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Raised {Kind}: {Count} automations wait for the home location.")]
+    private static partial void LogHomeLocationAlertRaised(ILogger logger, string kind, int count);
 }

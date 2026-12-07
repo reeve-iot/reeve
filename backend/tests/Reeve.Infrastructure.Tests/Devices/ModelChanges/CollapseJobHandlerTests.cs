@@ -49,7 +49,7 @@ public sealed class CollapseJobHandlerTests
         await gate.Received(1).ApplyDeferredCollapseAsync(Source, Arg.Is<CollapseRequest>(request => request.ReplacedSourceIds.SequenceEqual(Request.ReplacedSourceIds)),
             Arg.Any<CancellationToken>());
         ownership.Received(1).Remove(Request.PluginInstanceId, "plug-a");
-        await runtime.Received(1).NotifyRehomedAsync(oldDevice, Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+        await runtime.Received(1).NotifyRehomedAsync(oldDevice, Arg.Any<Guid>(), cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -74,12 +74,12 @@ public sealed class CollapseJobHandlerTests
         gate.ApplyDeferredCollapseAsync(Source, Arg.Any<CollapseRequest>(), Arg.Any<CancellationToken>()).Returns(
             new DeviceModelCollapseResult(Guid.NewGuid(), eventId, [first, second], [first, second],
                 [new CollapseRemovedSource("plug-a", Guid.NewGuid())], []));
-        runtime.NotifyRehomedAsync(first, Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns<Task>(_ => throw new InvalidOperationException("hub down"));
+        runtime.NotifyRehomedAsync(first, Arg.Any<Guid>(), cancellationToken: Arg.Any<CancellationToken>()).Returns<Task>(_ => throw new InvalidOperationException("hub down"));
 
         var result = await Handler().HandleAsync(Job(), CancellationToken.None);
 
         result.Should().Be(eventId, "a retry would find nothing left to collapse, so the committed collapse must complete the job");
-        await runtime.Received(1).NotifyRehomedAsync(second, Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+        await runtime.Received(1).NotifyRehomedAsync(second, Arg.Any<Guid>(), cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -91,7 +91,7 @@ public sealed class CollapseJobHandlerTests
 
         result.Should().BeNull();
         ownership.DidNotReceiveWithAnyArgs().Remove(default, default!);
-        await runtime.DidNotReceiveWithAnyArgs().NotifyRehomedAsync(default, default, default);
+        await runtime.DidNotReceiveWithAnyArgs().NotifyRehomedAsync(default, default, cancellationToken: default);
     }
 
     [Fact]

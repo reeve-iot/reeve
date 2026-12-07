@@ -186,9 +186,11 @@ public sealed partial class PluginRepositoryService(
         }
         else if (outcome.Verdict == Runtime.ActivationVerdict.Failed)
         {
-            logger.LogInformation(
-                "Plugin install: WASM plugin at {Version} is registered; an instance failed to start in that version's own code ({Reason}). Its health shows the fault, and the replica retries the start.",
-                targetVersion, LogValue.Safe(outcome.Reason));
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                var loggedReason = LogValue.Safe(outcome.Reason);
+                LogWasmInstanceFailedAfterRegistration(logger, targetVersion, loggedReason);
+            }
         }
 
         if (instanceId is { } badged)
@@ -407,9 +409,7 @@ public sealed partial class PluginRepositoryService(
             }),
             cancellationToken);
 
-        logger.LogInformation(
-            "Auto-update of {PluginTypeId} to {Version} parked for approval ({Park}, {ReasonCount} reason(s), review built: {Reviewed}).",
-            pluginTypeId, version, parked, reasons.Count, review?.Permit is not null);
+        LogAutoUpdateParkedForApproval(logger, pluginTypeId, version, parked, reasons.Count, review?.Permit is not null);
         return true;
     }
 
@@ -653,10 +653,7 @@ public sealed partial class PluginRepositoryService(
         }
         catch (Exception ex)
         {
-            logger.LogDebug(ex,
-                "Installed release '{Version}' of repository {RepositoryId} has an unreadable manifest; the "
-                + "install-time feasibility gate has no previous side and stands down.",
-                installedVersion, repositoryId);
+            LogInstalledReleaseManifestUnreadable(logger, ex, installedVersion, repositoryId);
             return null;
         }
     }
@@ -1038,11 +1035,11 @@ public sealed partial class PluginRepositoryService(
             return submitted;
         }
 
-        logger.LogInformation(
-            "Re-seeded the reserved network parameter(s) {Keys} of this update from the instance's stored resolved " +
-            "parameters — the submission omitted them, and re-resolving them from the author declaration " +
-            "would have moved the workload off the network the operator chose.",
-            string.Join(", ", reseeded.Keys.Except(submitted.Keys, StringComparer.Ordinal).OrderBy(k => k, StringComparer.Ordinal)));
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            var keys = string.Join(", ", reseeded.Keys.Except(submitted.Keys, StringComparer.Ordinal).OrderBy(k => k, StringComparer.Ordinal));
+            LogReSeededReservedNetworkParameter(logger, keys);
+        }
 
         return reseeded;
     }
@@ -1113,7 +1110,7 @@ public sealed partial class PluginRepositoryService(
             return submitted;
         }
 
-        logger.LogInformation("Carried forward {Key} from the instance's stored resolved parameters.", key);
+        LogCarriedForwardParameter(logger, key);
         return new Dictionary<string, string?>(submitted, StringComparer.Ordinal) { [key] = values[0] };
     }
 
@@ -1149,7 +1146,7 @@ public sealed partial class PluginRepositoryService(
             return submitted;
         }
 
-        logger.LogInformation("Carried forward {Key}=true from the instance's stored resolved parameters.", key);
+        LogCarriedForwardFlag(logger, key);
         return new Dictionary<string, string?>(submitted, StringComparer.Ordinal) { [key] = "true" };
     }
 
@@ -1631,7 +1628,7 @@ public sealed partial class PluginRepositoryService(
         bool stopping = false)
     {
         var load = await LoadNativeInstanceAsync(
-            pluginInstanceManager, instanceId, isEnabled, targetVersion, registration, logger, cancellationToken, inSafeMode);
+            pluginInstanceManager, instanceId, isEnabled, targetVersion, registration, logger, inSafeMode, cancellationToken);
         return ClassifyNativeInstance(
             pluginInstanceManager, instanceId, targetVersion, load,
             new NativeActivationTail(registration), logger, stopping);
@@ -1644,8 +1641,8 @@ public sealed partial class PluginRepositoryService(
         string targetVersion,
         Runtime.ActivationCall? registration,
         ILogger logger,
-        CancellationToken cancellationToken,
-        bool inSafeMode)
+        bool inSafeMode,
+        CancellationToken cancellationToken)
     {
         if (!isEnabled || instanceId is not { } id)
             return null;
@@ -1696,9 +1693,11 @@ public sealed partial class PluginRepositoryService(
         }
         else if (remedy == Runtime.ActivationRemedy.None && outcome.Verdict == Runtime.ActivationVerdict.Failed)
         {
-            logger.LogInformation(
-                "Plugin install: native plugin at {Version} is registered; instance {InstanceId} failed in that version's own code ({Reason}). Its health shows the fault, and the replica retries the start.",
-                targetVersion, loggedInstance, LogValue.Safe(outcome.Reason));
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                var loggedReason = LogValue.Safe(outcome.Reason);
+                LogNativeInstanceFailedAfterRegistration(logger, targetVersion, loggedInstance, loggedReason);
+            }
         }
         else if (remedy == Runtime.ActivationRemedy.Restart && outcome.Verdict == Runtime.ActivationVerdict.Succeeded)
         {
@@ -1762,7 +1761,7 @@ public sealed partial class PluginRepositoryService(
         {
             loads.Add((id, await LoadNativeInstanceAsync(
                 pluginInstanceManager, id, enabled.Contains(id) || running.Contains(id), targetVersion, registration,
-                logger, cancellationToken, inSafeMode)));
+                logger, inSafeMode, cancellationToken)));
         }
 
         var tail = afterLoads is null
@@ -1809,7 +1808,7 @@ public sealed partial class PluginRepositoryService(
         return repos.Select(r => MapRepoToDto(r, trustedKeys)).ToArray();
     }
 
-    public async Task<PluginRepositoryDto> AddRepositoryAsync(Guid actorUserId, AddPluginRepositoryRequest request, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task<PluginRepositoryDto> AddRepositoryAsync(Guid actorUserId, AddPluginRepositoryRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.CustomRepositories, caller, "Adding a plugin repository is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
@@ -1855,7 +1854,7 @@ public sealed partial class PluginRepositoryService(
         return MapRepoToDto(repo, await trustedKeysSource.ReadAsync(cancellationToken));
     }
 
-    public async Task DeleteRepositoryAsync(Guid actorUserId, Guid repositoryId, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task DeleteRepositoryAsync(Guid actorUserId, Guid repositoryId, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
 
@@ -1879,7 +1878,7 @@ public sealed partial class PluginRepositoryService(
             cancellationToken);
     }
 
-    public async Task SyncRepositoryAsync(Guid actorUserId, Guid repositoryId, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task SyncRepositoryAsync(Guid actorUserId, Guid repositoryId, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
 
@@ -1922,7 +1921,7 @@ public sealed partial class PluginRepositoryService(
 
                 if (!logged)
                 {
-                    logger.LogInformation("Plugin sync: another worker holds {LockKey}; waiting to run this pass after it.", lockKey);
+                    LogPluginSyncLockHeldWaiting(logger, lockKey);
                     logged = true;
                 }
 
@@ -1932,15 +1931,15 @@ public sealed partial class PluginRepositoryService(
 
             if (handle == null)
             {
-                logger.LogInformation("Plugin sync: another worker holds {LockKey}; skipping.", lockKey);
+                LogPluginSyncLockHeldSkipping(logger, lockKey);
                 return;
             }
 
             await SyncInternalAsync(repositoryId, actorUserId, cancellationToken, handle.Lost);
             if (handle.Lost.IsCancellationRequested)
             {
-                logger.LogInformation("Plugin sync: {LockKey} was lost; the next trigger redoes the pass.", lockKey);
-                if (waitForLock) PluginOperationAbandonedException.ThrowIfLost(handle.Lost, "saving the sync");
+                LogPluginSyncLockLost(logger, lockKey);
+                if (waitForLock) PluginOperationAbandonedException.ThrowIfLost("saving the sync", handle.Lost);
                 return;
             }
 
@@ -2025,9 +2024,7 @@ public sealed partial class PluginRepositoryService(
 
                 if (hostBuildSplit is not null)
                 {
-                    logger.LogInformation(
-                        "Plugin auto-update: subscription {SubId} waiting with {Version} — {Split}",
-                        sub.Id, candidate, hostBuildSplit.Description);
+                    LogPluginAutoUpdateSubscriptionWaitingForHostBuild(logger, sub.Id, candidate, hostBuildSplit.Description);
                     continue;
                 }
 
@@ -2039,9 +2036,7 @@ public sealed partial class PluginRepositoryService(
 
                 if (fleetRefusal is not null && ParseManifest(release.ManifestJson, logger).Deployment is not null)
                 {
-                    logger.LogInformation(
-                        "Plugin auto-update: subscription {SubId} skipping {Version} — {Refusal}",
-                        sub.Id, candidate, fleetRefusal);
+                    LogPluginAutoUpdateSubscriptionSkipping(logger, sub.Id, candidate, fleetRefusal);
                     continue;
                 }
 
@@ -2050,9 +2045,7 @@ public sealed partial class PluginRepositoryService(
                 {
                     if (rolling.IsProgressing(clock.UtcNow))
                     {
-                        logger.LogInformation(
-                            "Plugin auto-update: subscription {SubId} waiting for the update to {Rolling} before {Version}",
-                            sub.Id, rolling.ToVersion, candidate);
+                        LogPluginAutoUpdateSubscriptionWaitingForRollingUpdate(logger, sub.Id, rolling.ToVersion, candidate);
                     }
                     else
                     {
@@ -2161,7 +2154,7 @@ public sealed partial class PluginRepositoryService(
             }
             catch (PluginOperationAbandonedException ex)
             {
-                logger.LogInformation(ex, "Plugin auto-update: subscription {SubId} stopped at a step boundary; the next pass resumes it.", sub.Id);
+                LogPluginAutoUpdateSubscriptionStopped(logger, ex, sub.Id);
                 carried.DiscardSince(db);
                 await rollouts.AdoptStartedRolloutAsync(sub, candidate, attemptStartedUtc, cancellationToken);
                 break;
@@ -2187,9 +2180,11 @@ public sealed partial class PluginRepositoryService(
                 var holdJson = sameVersion
                     ? AutoUpdateParkAnomalies.Refresh(sub.PendingApprovalAnomaliesJson, reported)
                     : AutoUpdateParkAnomalies.Serialize(reported);
-                logger.LogInformation(
-                    "Plugin auto-update: subscription {SubId} parked {Version}; the install reported {Anomalies}.",
-                    sub.Id, candidate, string.Join(", ", reported.Select(a => a.Code)));
+                if (logger.IsEnabled(LogLevel.Information))
+                {
+                    var anomalies = string.Join(", ", reported.Select(a => a.Code));
+                    LogPluginAutoUpdateSubscriptionParked(logger, sub.Id, candidate, anomalies);
+                }
                 if (holdJson is not null)
                 {
                     sub.SetPendingApproval(candidate, holdJson,
@@ -2250,9 +2245,7 @@ public sealed partial class PluginRepositoryService(
 
         if (pick.Candidate is { } compatible)
         {
-            logger.LogInformation(
-                "Plugin auto-update: subscription {SubId} takes {Compatible}; {Held} waits — {Detail}",
-                sub.Id, compatible, held, refusal.Detail);
+            LogPluginAutoUpdateSubscriptionTakes(logger, sub.Id, compatible, held, refusal.Detail);
             return;
         }
 
@@ -2330,8 +2323,8 @@ public sealed partial class PluginRepositoryService(
     }
 
     public Task<InstallPluginFromRepositoryResponse> InstallAsync(
-        Guid actorUserId, Guid repositoryId, InstallPluginFromRepositoryRequest request, CancellationToken cancellationToken = default,
-        CapabilityCaller caller = CapabilityCaller.Actor)
+        Guid actorUserId, Guid repositoryId, InstallPluginFromRepositoryRequest request, CapabilityCaller caller = CapabilityCaller.Actor,
+        CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.PluginInstall, caller, "Installing or updating a plugin type is refused.");
         return InstallWithLockAsync(actorUserId, repositoryId, request, isAutoUpdate: false, cancellationToken, caller);
@@ -3011,7 +3004,7 @@ public sealed partial class PluginRepositoryService(
             throw new PluginInstallFailedException("invalid_asset_name", "Resolved DLL path escapes the plugin install root.");
         }
 
-        PluginOperationAbandonedException.ThrowIfLost(installLockLost, "its download");
+        PluginOperationAbandonedException.ThrowIfLost("its download", installLockLost);
 
         using var exclusiveActivation = interceptForWorkloadUpdate
             ? null
@@ -3128,7 +3121,7 @@ public sealed partial class PluginRepositoryService(
             }),
             cancellationToken);
 
-        PluginOperationAbandonedException.ThrowIfLost(installLockLost, "writing its manifest and configuration");
+        PluginOperationAbandonedException.ThrowIfLost("writing its manifest and configuration", installLockLost);
 
         await File.WriteAllTextAsync(
             Path.Combine(layerStaging.Directory, InstalledPluginManifest.FileName),
@@ -3256,7 +3249,7 @@ public sealed partial class PluginRepositoryService(
             await db.SaveChangesAsync(cancellationToken);
         }
 
-        PluginOperationAbandonedException.ThrowIfLost(installLockLost, "committing its record");
+        PluginOperationAbandonedException.ThrowIfLost("committing its record", installLockLost);
 
         try
         {
@@ -3545,11 +3538,14 @@ public sealed partial class PluginRepositoryService(
                     }),
                     cancellationToken);
 
-                logger.LogInformation(
-                    "Deployment-bearing update of {PluginTypeId} to {Version} routed through the update orchestrator " +
-                    "(instance {InstanceId}, auto={Auto}) — outcome {Outcome}, intent {IntentId}. InstalledVersion NOT " +
-                    "bumped here; the orchestrator commits it at SwappingModule.",
-                    manifest.PluginTypeId, release.Version, updatedInstance.Id, isAutoUpdate, initiation.Outcome, initiation.IntentId);
+                LogDeploymentUpdateRouted(
+                    logger,
+                    manifest.PluginTypeId,
+                    release.Version,
+                    updatedInstance.Id,
+                    isAutoUpdate,
+                    initiation.Outcome,
+                    initiation.IntentId);
 
                 return new InstallPluginFromRepositoryResponse(
                     manifest.PluginTypeId, release.Version, targetPath,
@@ -3661,9 +3657,7 @@ public sealed partial class PluginRepositoryService(
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                logger.LogInformation(
-                    "Plugin install: hot-registering native type '{PluginTypeId}' was cancelled; the type will appear after the next backend restart.",
-                    manifest.PluginTypeId);
+                LogNativeHotRegistrationCancelled(logger, manifest.PluginTypeId);
                 registration = new Runtime.ActivationCall(Runtime.CallKind.Registration, registrationSubject, new Runtime.CallResult.Cancelled());
             }
             catch (Exception ex)
@@ -3769,7 +3763,7 @@ public sealed partial class PluginRepositoryService(
     {
         await using var updateStart = await HoldUpdateStartAsync(pluginTypeId, pluginInstanceId, isAutoUpdate, cancellationToken);
         await EnsurePreparedWorkloadMembersUnchangedAsync(pluginTypeId, preparedWorkloadMemberIds, cancellationToken);
-        PluginOperationAbandonedException.ThrowIfLost(updateStart.Lost, "starting the update");
+        PluginOperationAbandonedException.ThrowIfLost("starting the update", updateStart.Lost);
 
         var installation = Reeve.Domain.Entities.PluginInstallationPrecedence.Pick(
             await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken), pluginTypeId);
@@ -3877,7 +3871,7 @@ public sealed partial class PluginRepositoryService(
                 : UpdateStagingAnswer.InstalledButParametersNotApplied);
         }
 
-        PluginOperationAbandonedException.ThrowIfLost(updateStart.Lost, "starting the update cohort");
+        PluginOperationAbandonedException.ThrowIfLost("starting the update cohort", updateStart.Lost);
 
         var cohortInitiator = workloadUpdateInitiator as Reeve.Workloads.Abstractions.Update.IWorkloadUpdateCohortInitiator;
         if (cohortInitiator is null)
@@ -3967,7 +3961,7 @@ public sealed partial class PluginRepositoryService(
              """, cancellationToken);
     }
 
-    public async Task<PluginRepositoryDto> SetSigningKeyAsync(Guid actorUserId, Guid repositoryId, SetPluginRepositorySigningKeyRequest request, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task<PluginRepositoryDto> SetSigningKeyAsync(Guid actorUserId, Guid repositoryId, SetPluginRepositorySigningKeyRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.CustomRepositories, caller, "Setting or clearing a repository signing key is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
@@ -4170,7 +4164,7 @@ public sealed partial class PluginRepositoryService(
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger.LogDebug(ex, "Signing-key revalidation: plugins root for repository {RepoId} is unreadable; skipping.", repo.Id);
+            LogRevalidationRootUnreadable(logger, ex, repo.Id);
             return 0;
         }
         if (versionDirs.Length == 0) return 0;
@@ -4406,7 +4400,7 @@ public sealed partial class PluginRepositoryService(
             if (syncLockLost.IsCancellationRequested)
             {
                 carried.DiscardSince(db);
-                logger.LogInformation("Plugin sync: repo {Slug} stopped before saving its walk, its lock was lost.", repo.Slug);
+                LogPluginSyncRepoLockLost(logger, repo.Slug);
                 return;
             }
 
@@ -4421,9 +4415,7 @@ public sealed partial class PluginRepositoryService(
 
             var afterCount = await db.PluginRepositoryReleases.CountAsync(r => r.RepositoryId == repo.Id, cancellationToken);
 
-            logger.LogInformation(
-                "Plugin sync: repo {Slug} synced in {Ms}ms; releases {Before}→{After}.",
-                repo.Slug, (clock.UtcNow - startedAt).TotalMilliseconds, beforeCount, afterCount);
+            LogPluginSyncRepoSynced(logger, repo.Slug, (clock.UtcNow - startedAt).TotalMilliseconds, beforeCount, afterCount);
 
             if (addedReleases.Count > 0)
             {
@@ -4510,11 +4502,11 @@ public sealed partial class PluginRepositoryService(
         }
 
         if (installed)
-            logger.Log(
-                RepublishedReleasesWarned.TryAdd((repo.Id, version, digest.ToLowerInvariant()), 0) ? LogLevel.Warning : LogLevel.Debug,
-                "Plugin sync: repo {Slug} republished installed version {Version} with different content; the release keeps "
-                + "the manifest and artifact it was installed with. Publish a new version to change it.",
-                repo.Slug, version);
+        {
+            var level = RepublishedReleasesWarned.TryAdd((repo.Id, version, digest.ToLowerInvariant()), 0) ? LogLevel.Warning : LogLevel.Debug;
+            LogRepublishedInstalledVersion(logger, level, repo.Slug, version);
+        }
+
         return installed;
     }
 
@@ -4580,7 +4572,7 @@ public sealed partial class PluginRepositoryService(
 
             if (indexDigests.WhyNotOffered(version) is { } notOffered)
             {
-                logger.LogDebug("Plugin OCI sync: repo {Slug} tag {Tag}: {Reason}", repo.Slug, tag, notOffered);
+                LogPluginOciSyncTagNotOffered(logger, repo.Slug, tag, notOffered);
                 continue;
             }
 
@@ -4589,7 +4581,7 @@ public sealed partial class PluginRepositoryService(
                 var headDigest = await ociClient.ResolveManifestDigestAsync(reference, token, cancellationToken);
                 if (string.Equals(headDigest, rejectedDigest, StringComparison.Ordinal))
                 {
-                    logger.LogDebug("Plugin OCI sync: repo {Slug} tag {Tag} unchanged since it was rejected; skipping.", repo.Slug, tag);
+                    LogPluginOciSyncTagUnchangedSinceRejected(logger, repo.Slug, tag);
                     continue;
                 }
             }
@@ -4601,7 +4593,7 @@ public sealed partial class PluginRepositoryService(
                     && indexDigests.Refusal(version, headDigest) is null
                     && await db.PluginRepositoryReleases.AnyAsync(r => r.RepositoryId == repo.Id && r.Version == version, cancellationToken))
                 {
-                    logger.LogDebug("Plugin OCI sync: repo {Slug} tag {Tag} unchanged since the last walk; keeping its release.", repo.Slug, tag);
+                    LogPluginOciSyncTagUnchangedSinceLastWalk(logger, repo.Slug, tag);
                     seenVersions.Add(version);
                     if (seenVersions.Count >= options.MaxReleasesPerRepo) break;
                     continue;
@@ -4649,7 +4641,7 @@ public sealed partial class PluginRepositoryService(
             }
             catch (PluginInstallFailedException ex)
             {
-                logger.LogDebug("Plugin OCI sync: repo {Slug} tag {Tag} manifest invalid ({Reason}): {Detail} Skipping.", repo.Slug, tag, ex.Reason, ex.Message);
+                LogPluginOciSyncManifestInvalid(logger, repo.Slug, tag, ex.Reason, ex.Message);
                 invalidTags.Add((tag, ex.Reason, ex.Message));
                 if (!string.IsNullOrEmpty(descriptor?.ManifestDigest))
                     rejectedOciTags.Reject(repo.Slug, tag, descriptor.ManifestDigest);
@@ -4657,7 +4649,7 @@ public sealed partial class PluginRepositoryService(
             }
             catch (Reeve.Application.Repositories.OciBlobTooLargeException ex)
             {
-                logger.LogDebug("Plugin OCI sync: repo {Slug} tag {Tag} manifest too large: {Detail} Skipping.", repo.Slug, tag, ex.Message);
+                LogPluginOciSyncManifestTooLarge(logger, repo.Slug, tag, ex.Message);
                 invalidTags.Add((tag, "manifest_too_large", ex.Message));
                 continue;
             }
@@ -5222,9 +5214,13 @@ public sealed partial class PluginRepositoryService(
             (dir, ex) =>
             {
                 if (ex is null)
-                    logger.LogInformation(
-                        "Plugin uninstall: deleted on-disk artifact directory '{Dir}' for evicted plugin type '{PluginTypeId}'.",
-                        dir, LogValue.Safe(pluginTypeId));
+                {
+                    if (logger.IsEnabled(LogLevel.Information))
+                    {
+                        var loggedPluginTypeId = LogValue.Safe(pluginTypeId);
+                        LogPluginUninstallDeletedDiskArtifact(logger, dir, loggedPluginTypeId);
+                    }
+                }
                 else
                     logger.LogWarning(
                         ex,
@@ -5245,7 +5241,12 @@ public sealed partial class PluginRepositoryService(
         var bundledRoot = PluginOrphanArtifactBootReporter.NormalizeRoot(ResolveLoadRoots(options)[0]);
         if (PluginOrphanArtifactBootReporter.RootsOverlap(root, bundledRoot))
         {
-            logger?.LogInformation("Plugin uninstall sweep: install root '{InstallRoot}' overlaps bundled root '{BundledRoot}'; preserving artifacts for '{PluginTypeId}'.", root, bundledRoot, LogValue.Safe(pluginTypeId));
+            if (logger is not null && logger.IsEnabled(LogLevel.Information))
+            {
+                var loggedPluginTypeId = LogValue.Safe(pluginTypeId);
+                LogUninstallSweepRootsOverlap(logger, root, bundledRoot, loggedPluginTypeId);
+            }
+
             return -1;
         }
 
@@ -5256,7 +5257,12 @@ public sealed partial class PluginRepositoryService(
             && LatestArtifactPathWriteUtc(manifest) > artifactAgeCutoffUtc.UtcDateTime);
         if (tooNew is not null)
         {
-            logger?.LogInformation("Plugin uninstall sweep: preserving '{Directory}' for '{PluginTypeId}' because its artifact timestamp is newer than the uninstall safety cutoff '{CutoffUtc}'.", tooNew.DirectoryPath, LogValue.Safe(pluginTypeId), artifactAgeCutoffUtc);
+            if (logger is not null && logger.IsEnabled(LogLevel.Information))
+            {
+                var loggedPluginTypeId = LogValue.Safe(pluginTypeId);
+                LogUninstallSweepArtifactTooNew(logger, tooNew.DirectoryPath, loggedPluginTypeId, artifactAgeCutoffUtc);
+            }
+
             return -1;
         }
 
@@ -5269,11 +5275,21 @@ public sealed partial class PluginRepositoryService(
             {
                 Directory.Delete(manifest.DirectoryPath, recursive: true);
                 deleted++;
-                logger?.LogInformation("Plugin uninstall: deleted on-disk artifact directory '{Dir}' for evicted plugin type '{PluginTypeId}'.", manifest.DirectoryPath, LogValue.Safe(pluginTypeId));
+                if (logger is not null && logger.IsEnabled(LogLevel.Information))
+                {
+                    var loggedPluginTypeId = LogValue.Safe(pluginTypeId);
+                    LogPluginUninstallDeletedDiskArtifact(logger, manifest.DirectoryPath, loggedPluginTypeId);
+                }
+
             }
             catch (Exception ex)
             {
-                logger?.LogWarning(ex, "Plugin uninstall: failed to delete on-disk artifact directory '{Dir}' for plugin type '{PluginTypeId}'.", manifest.DirectoryPath, LogValue.Safe(pluginTypeId));
+                if (logger is not null && logger.IsEnabled(LogLevel.Warning))
+                {
+                    var loggedPluginTypeId = LogValue.Safe(pluginTypeId);
+                    LogPluginUninstallDeleteDiskArtifactFailed(logger, ex, manifest.DirectoryPath, loggedPluginTypeId);
+                }
+
                 throw;
             }
         }
@@ -5704,4 +5720,97 @@ public sealed partial class PluginRepositoryService(
     private static PluginRepositoryReleaseDto MapReleaseToDto(PluginRepositoryRelease r) =>
         new(r.Id, r.RepositoryId, r.Version, r.ReleasedAtUtc, r.ManifestJson,
             r.AssetDownloadUrl, r.Sha256, r.IsYanked, r.CreatedAtUtc);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin install: WASM plugin at {Version} is registered; an instance failed to start in that version's own code ({Reason}). Its health shows the fault, and the replica retries the start.")]
+    private static partial void LogWasmInstanceFailedAfterRegistration(ILogger logger, string version, string? reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Auto-update of {PluginTypeId} to {Version} parked for approval ({Park}, {ReasonCount} reason(s), review built: {Reviewed}).")]
+    private static partial void LogAutoUpdateParkedForApproval(ILogger logger, string pluginTypeId, string version, Reeve.Infrastructure.Workloads.Update.WorkloadAutoUpdateParkOutcome park, int reasonCount, bool reviewed);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Installed release '{Version}' of repository {RepositoryId} has an unreadable manifest; the install-time feasibility gate has no previous side and stands down.")]
+    private static partial void LogInstalledReleaseManifestUnreadable(ILogger logger, Exception exception, string version, Guid repositoryId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Re-seeded the reserved network parameter(s) {Keys} of this update from the instance's stored resolved parameters — the submission omitted them, and re-resolving them from the author declaration would have moved the workload off the network the operator chose.")]
+    private static partial void LogReSeededReservedNetworkParameter(ILogger logger, string keys);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Carried forward {Key} from the instance's stored resolved parameters.")]
+    private static partial void LogCarriedForwardParameter(ILogger logger, string key);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Carried forward {Key}=true from the instance's stored resolved parameters.")]
+    private static partial void LogCarriedForwardFlag(ILogger logger, string key);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin install: native plugin at {Version} is registered; instance {InstanceId} failed in that version's own code ({Reason}). Its health shows the fault, and the replica retries the start.")]
+    private static partial void LogNativeInstanceFailedAfterRegistration(ILogger logger, string version, string instanceId, string? reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin sync: another worker holds {LockKey}; waiting to run this pass after it.")]
+    private static partial void LogPluginSyncLockHeldWaiting(ILogger logger, string lockKey);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin sync: another worker holds {LockKey}; skipping.")]
+    private static partial void LogPluginSyncLockHeldSkipping(ILogger logger, string lockKey);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin sync: {LockKey} was lost; the next trigger redoes the pass.")]
+    private static partial void LogPluginSyncLockLost(ILogger logger, string lockKey);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin auto-update: subscription {SubId} waiting with {Version} — {Split}")]
+    private static partial void LogPluginAutoUpdateSubscriptionWaitingForHostBuild(ILogger logger, Guid subId, string version, string split);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin auto-update: subscription {SubId} skipping {Version} — {Refusal}")]
+    private static partial void LogPluginAutoUpdateSubscriptionSkipping(ILogger logger, Guid subId, string version, string refusal);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin auto-update: subscription {SubId} waiting for the update to {Rolling} before {Version}")]
+    private static partial void LogPluginAutoUpdateSubscriptionWaitingForRollingUpdate(ILogger logger, Guid subId, string rolling, string version);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin auto-update: subscription {SubId} stopped at a step boundary; the next pass resumes it.")]
+    private static partial void LogPluginAutoUpdateSubscriptionStopped(ILogger logger, Exception exception, Guid subId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin auto-update: subscription {SubId} parked {Version}; the install reported {Anomalies}.")]
+    private static partial void LogPluginAutoUpdateSubscriptionParked(ILogger logger, Guid subId, string version, string anomalies);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin auto-update: subscription {SubId} takes {Compatible}; {Held} waits — {Detail}")]
+    private static partial void LogPluginAutoUpdateSubscriptionTakes(ILogger logger, Guid subId, string compatible, string held, string detail);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Deployment-bearing update of {PluginTypeId} to {Version} routed through the update orchestrator (instance {InstanceId}, auto={Auto}) — outcome {Outcome}, intent {IntentId}. InstalledVersion NOT bumped here; the orchestrator commits it at SwappingModule.")]
+    private static partial void LogDeploymentUpdateRouted(ILogger logger, string pluginTypeId, string version, Guid instanceId, bool auto, Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationOutcome outcome, Guid? intentId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin install: hot-registering native type '{PluginTypeId}' was cancelled; the type will appear after the next backend restart.")]
+    private static partial void LogNativeHotRegistrationCancelled(ILogger logger, string pluginTypeId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Signing-key revalidation: plugins root for repository {RepoId} is unreadable; skipping.")]
+    private static partial void LogRevalidationRootUnreadable(ILogger logger, Exception exception, Guid repoId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin sync: repo {Slug} stopped before saving its walk, its lock was lost.")]
+    private static partial void LogPluginSyncRepoLockLost(ILogger logger, string slug);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin sync: repo {Slug} synced in {Ms}ms; releases {Before}→{After}.")]
+    private static partial void LogPluginSyncRepoSynced(ILogger logger, string slug, double ms, int before, int after);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin OCI sync: repo {Slug} tag {Tag}: {Reason}")]
+    private static partial void LogPluginOciSyncTagNotOffered(ILogger logger, string slug, string tag, string reason);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin OCI sync: repo {Slug} tag {Tag} unchanged since it was rejected; skipping.")]
+    private static partial void LogPluginOciSyncTagUnchangedSinceRejected(ILogger logger, string slug, string tag);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin OCI sync: repo {Slug} tag {Tag} unchanged since the last walk; keeping its release.")]
+    private static partial void LogPluginOciSyncTagUnchangedSinceLastWalk(ILogger logger, string slug, string tag);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin OCI sync: repo {Slug} tag {Tag} manifest invalid ({Reason}): {Detail} Skipping.")]
+    private static partial void LogPluginOciSyncManifestInvalid(ILogger logger, string slug, string tag, string reason, string detail);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin OCI sync: repo {Slug} tag {Tag} manifest too large: {Detail} Skipping.")]
+    private static partial void LogPluginOciSyncManifestTooLarge(ILogger logger, string slug, string tag, string detail);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin uninstall: deleted on-disk artifact directory '{Dir}' for evicted plugin type '{PluginTypeId}'.")]
+    private static partial void LogPluginUninstallDeletedDiskArtifact(ILogger logger, string dir, string pluginTypeId);
+
+    [LoggerMessage(Message = "Plugin sync: repo {Slug} republished installed version {Version} with different content; the release keeps the manifest and artifact it was installed with. Publish a new version to change it.")]
+    private static partial void LogRepublishedInstalledVersion(ILogger logger, LogLevel level, string slug, string version);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin uninstall sweep: install root '{InstallRoot}' overlaps bundled root '{BundledRoot}'; preserving artifacts for '{PluginTypeId}'.")]
+    private static partial void LogUninstallSweepRootsOverlap(ILogger logger, string installRoot, string bundledRoot, string pluginTypeId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin uninstall sweep: preserving '{Directory}' for '{PluginTypeId}' because its artifact timestamp is newer than the uninstall safety cutoff '{CutoffUtc}'.")]
+    private static partial void LogUninstallSweepArtifactTooNew(ILogger logger, string directory, string pluginTypeId, DateTimeOffset cutoffUtc);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Plugin uninstall: failed to delete on-disk artifact directory '{Dir}' for plugin type '{PluginTypeId}'.")]
+    private static partial void LogPluginUninstallDeleteDiskArtifactFailed(ILogger logger, Exception exception, string dir, string pluginTypeId);
 }

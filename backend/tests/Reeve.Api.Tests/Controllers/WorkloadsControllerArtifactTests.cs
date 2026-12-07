@@ -376,7 +376,7 @@ public sealed class WorkloadsControllerArtifactTests
 
         result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
         await tokenService.DidNotReceive().RotateAsync(
-            Arg.Any<Guid>(), Arg.Any<Guid?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>());
+            Arg.Any<Guid>(), Arg.Any<Guid?>(), Arg.Any<DateTimeOffset?>(), cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -387,7 +387,7 @@ public sealed class WorkloadsControllerArtifactTests
         intentProvider.GetActiveIntentIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns((Guid?)null);
         GrantApprove(true);
         var info = new WorkloadTokenInfo(Guid.NewGuid(), instance.Id, "rwt_abcd", Now, null, null, IsActive: true);
-        tokenService.RotateAsync(instance.Id, Arg.Any<Guid?>(), null, Arg.Any<CancellationToken>())
+        tokenService.RotateAsync(instance.Id, Arg.Any<Guid?>(), null, cancellationToken: Arg.Any<CancellationToken>())
             .Returns(new WorkloadTokenMintResult("rwt_freshsecret", info));
 
         var result = await CreateController().RotateToken(instance.Id, CancellationToken.None);
@@ -395,7 +395,7 @@ public sealed class WorkloadsControllerArtifactTests
         var body = result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeOfType<WorkloadTokenRotateResponse>().Subject;
         body.RawToken.Should().Be("rwt_freshsecret");
-        await tokenService.Received(1).RotateAsync(instance.Id, ActorUserId, null, Arg.Any<CancellationToken>());
+        await tokenService.Received(1).RotateAsync(instance.Id, ActorUserId, null, cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]

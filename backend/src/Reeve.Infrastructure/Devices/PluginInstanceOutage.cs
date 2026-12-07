@@ -30,7 +30,7 @@ public interface IPluginInstanceOutage
     Task LiftSeenSinceAsync(Guid instanceId, DateTimeOffset connectedAtUtc, CancellationToken cancellationToken);
 }
 
-public sealed class PluginInstanceOutage(
+public sealed partial class PluginInstanceOutage(
     ReeveDbContext dbContext,
     ISystemClock clock,
     ILogicalDeviceRealtimeNotifier notifier,
@@ -111,19 +111,13 @@ public sealed class PluginInstanceOutage(
         switch (change)
         {
             case Change.Down:
-                logger.LogInformation(
-                    "Plugin instance {InstanceId} is down: the sources of {DeviceCount} devices are recorded Offline.",
-                    instanceId, deviceIds.Count);
+                LogInstanceDownSourcesOffline(logger, instanceId, deviceIds.Count);
                 break;
             case Change.SessionAbsent:
-                logger.LogInformation(
-                    "The adapter session of plugin instance {InstanceId} is absent: the sources of {DeviceCount} devices are recorded Offline.",
-                    instanceId, deviceIds.Count);
+                LogAdapterSessionAbsentSourcesOffline(logger, instanceId, deviceIds.Count);
                 break;
             default:
-                logger.LogInformation(
-                    "Plugin instance {InstanceId} is running: the sources of {DeviceCount} devices it held Offline are Online again.",
-                    instanceId, deviceIds.Count);
+                LogInstanceRunningSourcesOnline(logger, instanceId, deviceIds.Count);
                 break;
         }
         await NotifyAsync(deviceIds, now, cancellationToken);
@@ -153,4 +147,13 @@ public sealed class PluginInstanceOutage(
             }
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} is down: the sources of {DeviceCount} devices are recorded Offline.")]
+    private static partial void LogInstanceDownSourcesOffline(ILogger logger, Guid instanceId, int deviceCount);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The adapter session of plugin instance {InstanceId} is absent: the sources of {DeviceCount} devices are recorded Offline.")]
+    private static partial void LogAdapterSessionAbsentSourcesOffline(ILogger logger, Guid instanceId, int deviceCount);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} is running: the sources of {DeviceCount} devices it held Offline are Online again.")]
+    private static partial void LogInstanceRunningSourcesOnline(ILogger logger, Guid instanceId, int deviceCount);
 }

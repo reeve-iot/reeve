@@ -22,7 +22,7 @@ public sealed class PooledScopesTests
 {
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
-    private static Task<PoolEmpty> EchoAsync(PooledScope scope, TimeSpan? deadline = null, CancellationToken cancellationToken = default, string? work = null) =>
+    private static Task<PoolEmpty> EchoAsync(PooledScope scope, TimeSpan? deadline = null, string? work = null, CancellationToken cancellationToken = default) =>
         scope.CallAsync(
             ScopeRig.EchoTarget,
             new PoolEmpty(),
@@ -30,9 +30,9 @@ public sealed class PooledScopesTests
             PoolProtocolJson.Default.PoolEmpty,
             deadline ?? TimeSpan.FromSeconds(5),
             cancellationToken,
-            work).WaitAsync(HangGuard);
+            work).WaitAsync(HangGuard, cancellationToken);
 
-    private static Task<PoolEmpty> ParkAsync(PooledScope scope, CancellationToken cancellationToken = default, string? work = null) =>
+    private static Task<PoolEmpty> ParkAsync(PooledScope scope, string? work = null, CancellationToken cancellationToken = default) =>
         scope.CallAsync(
             FakePool.ParkTarget,
             new PoolEmpty(),
@@ -307,7 +307,7 @@ public sealed class PooledScopesTests
         await using var rig = await ScopeRig.StartAsync();
         var scope = await rig.OpenAsync();
         using var cancel = new CancellationTokenSource();
-        var cancelled = ParkAsync(scope, cancel.Token);
+        var cancelled = ParkAsync(scope, cancellationToken: cancel.Token);
         var lost = ParkAsync(scope);
         await rig.Pool.WaitForParkedAsync(2).WaitAsync(HangGuard);
 

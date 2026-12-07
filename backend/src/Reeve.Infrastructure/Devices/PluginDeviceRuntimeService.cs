@@ -44,8 +44,8 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         PluginDeviceRuntimeDiscoveryRequest request,
         IReadOnlyCollection<ContractDeviceCapabilityDto> capabilities,
         ContractSourceHealth health,
-        CancellationToken cancellationToken = default,
-        Action<Func<CancellationToken, Task>>? deferPush = null)
+        Action<Func<CancellationToken, Task>>? deferPush = null,
+        CancellationToken cancellationToken = default)
     {
         var now = clock.UtcNow;
         var pluginInstanceExists = await dbContext.PluginInstances
@@ -114,8 +114,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
             else if (!createdDeviceSource && source.DeviceType != deviceType)
             {
                 if (request.DescriptorFollows)
-                    logger.LogDebug("Source {ExternalId} reports {NewType} for logical device {LogicalId} ({OldType}); the model gate decides the type transition.",
-                        externalId, deviceType, aggregate.Id, aggregate.DeviceType);
+                    LogTypeTransitionDeferred(logger, externalId, deviceType, aggregate.Id, aggregate.DeviceType);
                 else
                     logger.LogWarning("Source {ExternalId} reports {NewType} without a descriptor; logical device {LogicalId} stays {OldType}.",
                         externalId, deviceType, aggregate.Id, aggregate.DeviceType);
@@ -152,13 +151,11 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
             await GenerateMergeSuggestionsAsync(aggregate, now, cancellationToken);
         }
 
-        await NotifyChangedAsync(aggregate, cancellationToken, deferPush);
+        await NotifyChangedAsync(aggregate, deferPush, cancellationToken);
 
         if (!string.Equals(previousFriendlyName, aggregate.FriendlyName, StringComparison.Ordinal))
         {
-            logger.LogInformation(
-                "Logical device {LogicalDeviceId} follows its primary source's reported name: '{OldName}' -> '{NewName}'.",
-                aggregate.Id, previousFriendlyName, aggregate.FriendlyName);
+            LogFriendlyNameFollowsPrimary(logger, aggregate.Id, previousFriendlyName, aggregate.FriendlyName);
         }
 
         return new PluginDeviceRuntimeResolution(
@@ -328,8 +325,8 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         Guid sourceId,
         ContractSourceHealth health,
         DateTimeOffset? timestamp = null,
-        CancellationToken cancellationToken = default,
-        Action<Func<CancellationToken, Task>>? deferPush = null)
+        Action<Func<CancellationToken, Task>>? deferPush = null,
+        CancellationToken cancellationToken = default)
     {
         var aggregate = await dbContext.LogicalDevices
             .Include(d => d.Sources)
@@ -347,7 +344,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         {
             RecordHealth(aggregate, sourceId, (DomainSourceHealth)health, now);
             await dbContext.SaveChangesAsync(cancellationToken);
-            await NotifyChangedAsync(aggregate, cancellationToken, deferPush);
+            await NotifyChangedAsync(aggregate, deferPush, cancellationToken);
         }
         catch (InvalidLogicalDeviceOperationDomainException ex)
         {
@@ -393,19 +390,19 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
     public async Task NotifyRehomedAsync(
         Guid oldDeviceId,
         Guid targetDeviceId,
-        CancellationToken cancellationToken = default,
-        Action<Func<CancellationToken, Task>>? deferPush = null)
+        Action<Func<CancellationToken, Task>>? deferPush = null,
+        CancellationToken cancellationToken = default)
     {
         foreach (var id in new[] { oldDeviceId, targetDeviceId }.Distinct())
         {
             var aggregate = await dbContext.LogicalDevices.Include(device => device.Sources)
                 .ThenInclude(source => source.CurrentState).SingleOrDefaultAsync(device => device.Id == id, cancellationToken);
-            if (aggregate is not null) await NotifyChangedAsync(aggregate, cancellationToken, deferPush);
+            if (aggregate is not null) await NotifyChangedAsync(aggregate, deferPush, cancellationToken);
         }
     }
 
     private async Task NotifyChangedAsync(
-        LogicalDevice aggregate, CancellationToken cancellationToken, Action<Func<CancellationToken, Task>>? deferPush)
+        LogicalDevice aggregate, Action<Func<CancellationToken, Task>>? deferPush, CancellationToken cancellationToken)
     {
         try
         {
@@ -448,4 +445,10 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
     {
         return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Source {ExternalId} reports {NewType} for logical device {LogicalId} ({OldType}); the model gate decides the type transition.")]
+    private static partial void LogTypeTransitionDeferred(ILogger logger, string externalId, string newType, Guid logicalId, string oldType);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Logical device {LogicalDeviceId} follows its primary source's reported name: '{OldName}' -> '{NewName}'.")]
+    private static partial void LogFriendlyNameFollowsPrimary(ILogger logger, Guid logicalDeviceId, string oldName, string newName);
 }

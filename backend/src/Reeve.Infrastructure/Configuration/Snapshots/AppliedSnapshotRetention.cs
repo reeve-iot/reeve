@@ -21,7 +21,7 @@ internal static class AppliedSnapshotRetention
     }
 }
 
-internal sealed class AppliedSnapshotRetentionJob(IServiceScopeFactory scopeFactory, TimeProvider time, ILogger<AppliedSnapshotRetentionJob> logger) : IOwnedJob
+internal sealed partial class AppliedSnapshotRetentionJob(IServiceScopeFactory scopeFactory, TimeProvider time, ILogger<AppliedSnapshotRetentionJob> logger) : IOwnedJob
 {
     public const string Key = "applied-snapshot-retention";
 
@@ -53,11 +53,14 @@ internal sealed class AppliedSnapshotRetentionJob(IServiceScopeFactory scopeFact
             await using var scope = scopeFactory.CreateAsyncScope();
             var deleted = await AppliedSnapshotRetention.RunOnceAsync(scope.ServiceProvider.GetRequiredService<ReeveDbContext>(), time.GetUtcNow(), cancellationToken)
                 .ConfigureAwait(false);
-            if (deleted > 0) logger.LogInformation("Applied snapshot retention deleted {Count} superseded versions.", deleted);
+            if (deleted > 0) LogVersionsDeleted(logger, deleted);
         }
         catch (Exception exception) when (exception is not OwnershipLostException && !cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning("Applied snapshot retention failed ({ExceptionType}); the next pass tries again.", exception.GetType().Name);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Applied snapshot retention deleted {Count} superseded versions.")]
+    private static partial void LogVersionsDeleted(ILogger logger, int count);
 }

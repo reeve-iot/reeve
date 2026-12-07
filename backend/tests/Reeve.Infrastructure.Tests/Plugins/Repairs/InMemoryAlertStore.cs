@@ -31,8 +31,8 @@ internal sealed class InMemoryAlertStore : IAlertRegistry, IAlertLookup, IOpenAl
         return Task.CompletedTask;
     }
 
-    public Task<bool> ClearAsync(string fingerprint, DateTimeOffset now, CancellationToken cancellationToken = default,
-        DateTimeOffset? unlessSeenAfter = null)
+    public Task<bool> ClearAsync(string fingerprint, DateTimeOffset now, DateTimeOffset? unlessSeenAfter = null,
+        CancellationToken cancellationToken = default)
     {
         lock (gate)
         {
