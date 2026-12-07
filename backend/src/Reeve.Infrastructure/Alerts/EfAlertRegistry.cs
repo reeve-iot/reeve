@@ -78,8 +78,8 @@ public sealed class EfAlertRegistry(ReeveDbContext db, IAlertChangeNotifier chan
             x.DeliveredOccurrence is { } occurrence && x.DeliveredSeverity is { } severity ? new AlertDeliveryMark(occurrence, severity) : null)).ToList();
     }
 
-    public Task<bool> ClearAsync(string fingerprint, DateTimeOffset now, CancellationToken cancellationToken = default,
-        DateTimeOffset? unlessSeenAfter = null) =>
+    public Task<bool> ClearAsync(string fingerprint, DateTimeOffset now, DateTimeOffset? unlessSeenAfter = null,
+        CancellationToken cancellationToken = default) =>
         LockedAsync(fingerprint, async () =>
         {
             var row = await db.AlertRows.SingleOrDefaultAsync(x => x.Fingerprint == fingerprint, cancellationToken);

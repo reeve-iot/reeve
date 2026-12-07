@@ -92,15 +92,19 @@ public sealed class CameraStreamResultTests
         context.HttpContext.Response.ContentType.Should().Be(expected);
     }
 
-    [Fact]
-    public async Task The_response_is_a_sandboxed_document_that_runs_no_script()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_response_is_a_sandboxed_document_that_runs_no_script(bool video)
     {
         var (context, _) = Context();
 
-        await new CameraStreamResult(Upstream(Jpeg([1])), CameraMediaKind.Image).ExecuteResultAsync(context);
+        await new CameraStreamResult(Upstream(Jpeg([1])), video ? CameraMediaKind.Video : CameraMediaKind.Image)
+            .ExecuteResultAsync(context);
 
         var policy = context.HttpContext.Response.Headers.ContentSecurityPolicy.ToString();
-        policy.Should().StartWith("sandbox").And.Contain("default-src 'none'").And.NotContain("script-src");
+        policy.Should().StartWith("sandbox").And.Contain("default-src 'none'")
+            .And.NotContain("script-src").And.NotContain("allow-scripts");
         context.HttpContext.Response.Headers.XContentTypeOptions.ToString().Should().Be("nosniff");
     }
 

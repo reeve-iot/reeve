@@ -49,7 +49,7 @@ export function buttonCountOf(device: MatterBridgeExposeDevice): number {
   }
   const props: readonly CanonicalUnmappedProperty[] = device.unmappedProperties ?? [];
   const count = props.find((p) => p.key === "buttonCount")?.currentValue;
-  const n = count !== null && count !== undefined ? Number.parseInt(count, 10) : NaN;
+  const n = count !== null && count !== undefined ? Number.parseInt(count, 10) : Number.NaN;
   return Number.isFinite(n) && n > 0 ? n : 1;
 }
 

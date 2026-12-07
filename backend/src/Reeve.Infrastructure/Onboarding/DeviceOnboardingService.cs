@@ -528,7 +528,7 @@ public sealed class DeviceOnboardingService : IDeviceOnboardingService
         var completed = await Task.WhenAny(task, Task.Delay(timeout, _time, CancellationToken.None)).ConfigureAwait(false);
         if (completed != task)
         {
-            linked.Cancel();
+            await linked.CancelAsync().ConfigureAwait(false);
             throw new TimeoutException("The onboarding provider did not respond within the allotted time.");
         }
 

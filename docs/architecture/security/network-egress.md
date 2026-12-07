@@ -446,6 +446,16 @@ plugins that open their own TLS, an MQTT client among them, and library clients.
 and inbound resumption in Kestrel is lost too, which matters little behind an ingress. A plugin workload
 container or a test host is a different process and is not covered.
 
+### Key exchange
+
+Reeve sets no TLS group or cipher list. Every .NET client and listener, Npgsql and Redis included, uses the defaults of
+the OpenSSL in the image, and on the backend image's OpenSSL 3.5 those offer X25519MLKEM768 (X25519 combined with
+ML-KEM-768, RFC 10024) first and then X25519 and the NIST curves. A TLS 1.3 server that supports the hybrid agrees on it,
+so the traffic resists a future quantum computer; one that does not falls back to X25519. The pool process inherits the
+same, and the Matter bridge does the same through Node's bundled OpenSSL. `OPENSSL_CONF` pointing at a file whose
+`system_default` section sets `Groups` changes the list for the whole process; there is no Reeve setting for it. A host
+run outside the published images on an OpenSSL older than 3.5 offers only classical groups.
+
 ### Certificate rejection alerts
 
 A rejected server certificate raises `tls.certificate_rejected`. The report never blocks or alters the

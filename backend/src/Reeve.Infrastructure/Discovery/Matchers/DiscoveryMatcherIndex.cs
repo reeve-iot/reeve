@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions.Discovery;
 
 namespace Reeve.Infrastructure.Discovery.Matchers;
@@ -20,9 +21,13 @@ public sealed class DiscoveryMatcherIndex
     private readonly Dictionary<string, IReadOnlyList<DiscoveryMatcher>> byType;
     private readonly IReadOnlyList<DiscoveryMatcher> typeless;
     private readonly ReadOnlyCollection<DiscoveryMatcher> all;
+    private readonly ILogger? logger;
+    private readonly DiscoveryPatternMatcher patterns;
 
-    public DiscoveryMatcherIndex(IReadOnlyList<DiscoveryMatcher> matchers)
+    public DiscoveryMatcherIndex(IReadOnlyList<DiscoveryMatcher> matchers, ILogger? logger = null)
     {
+        this.logger = logger;
+        patterns = logger is null ? DiscoveryPatternMatcher.Default : new DiscoveryPatternMatcher(DiscoveryPatternMatcher.DefaultTimeout, logger);
         all = matchers.ToList().AsReadOnly();
         var typed = matchers.Where(m => !string.IsNullOrWhiteSpace(m.Type));
         var grouped = typed
@@ -63,7 +68,7 @@ public sealed class DiscoveryMatcherIndex
         if (!placed)
             replaced.AddRange(matchers);
 
-        return new DiscoveryMatcherIndex(replaced);
+        return new DiscoveryMatcherIndex(replaced, logger);
     }
 
     private static bool IsOwnedBy(DiscoveryMatcher matcher, string pluginTypeId) =>
@@ -117,14 +122,14 @@ public sealed class DiscoveryMatcherIndex
         return null;
     }
 
-    private static bool Matches(DiscoveredCandidate candidate, DiscoveryMatcher matcher)
+    private bool Matches(DiscoveredCandidate candidate, DiscoveryMatcher matcher)
     {
         return matcher.Type!.ToLowerInvariant() switch
         {
-            "ssdp"  => SsdpMatcher.Matches(candidate, matcher.Criteria),
-            "usb"   => UsbMatcher.Matches(candidate, matcher.Criteria),
-            "ble"   => BleMatcher.Matches(candidate, matcher.Criteria),
-            "dhcp"  => DhcpMatcher.Matches(candidate, matcher.Criteria),
+            "ssdp"  => SsdpMatcher.Matches(candidate, matcher.Criteria, patterns, matcher.PluginTypeId),
+            "usb"   => UsbMatcher.Matches(candidate, matcher.Criteria, patterns, matcher.PluginTypeId),
+            "ble"   => BleMatcher.Matches(candidate, matcher.Criteria, patterns, matcher.PluginTypeId),
+            "dhcp"  => DhcpMatcher.Matches(candidate, matcher.Criteria, patterns, matcher.PluginTypeId),
             _       => MatchGeneric(candidate, matcher.Criteria)
         };
     }

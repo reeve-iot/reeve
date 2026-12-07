@@ -105,7 +105,7 @@ internal sealed class AppliedSnapshotPass(
             return;
         }
 
-        var activation = await store.ActivateAsync(candidate.Sealed(), begin, cancellationToken, view.Token).ConfigureAwait(false);
+        var activation = await store.ActivateAsync(candidate.Sealed(), begin, view.Token, cancellationToken).ConfigureAwait(false);
         if (activation.Kind != AppliedSnapshotActivationKind.Activated) return;
         logger.LogInformation("Activated version {Version} of {Feature} (SHA {Sha}).", activation.Version, feature, candidate.Sha);
         await RunEffectsAsync(execution, owner, store, begin, activation.Version, cancellationToken).ConfigureAwait(false);

@@ -6,14 +6,33 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+Upgrading:
+
+- The frontend container runs as the unprivileged `nginx` user (uid 101) and listens on port 8080 instead of 80. The
+  chart and `deploy/docker-compose.yml` follow; the chart's frontend Service port is unchanged. Move anything that
+  reaches the container's port 80 directly to 8080: a Compose override that publishes or probes it, a proxy that
+  targets the container rather than the published port, a NetworkPolicy of your own that admits port 80 into the
+  frontend pods, and a mounted `default.conf` or `default.conf.template` that listens on 80. A file you mount into the
+  container (a template, `assetlinks.json`) must be readable by uid 101, not only by its owner. The chart needs a
+  frontend image of this release or later; an older image behind it is unreachable.
+
 ### Changed
 
+- The frontend image no longer runs as root. nginx keeps its PID file in `/tmp`, so the chart drops the `/var/run`
+  volume of the frontend pod, and redirects carry a relative `Location`.
+- The Python plugin toolchain image (`sdk/python/tools/Dockerfile.extism-py`) runs as uid 65532 and installs pytest
+  from hash-pinned wheels. Run it with `--user "$(id -u):$(id -g)"` so it can write into a mounted directory.
 - On a host with one backend replica, a pooled plugin instance whose pool is not running now reads `Faulted` with the
   cause `Pool` and the text "The pool '…' that runs this plugin is not running." in the system status and on the
   plugin page, instead of a fault with the pool process's message, and the status page links it to the plugin's
   diagnostics.
 - The `pool_not_running` fault texts of a plugin start and of a type's verification name the pool by its id ("the pool
   'default'") instead of "the default pool", and the log line of a start reads "started in pool default".
+
+### Fixed
+
+- A camera clip URL opened directly in a browser tab, such as a clip link an automation sent, plays again.
+  The response's own Content-Security-Policy blocked the browser's video viewer.
 
 ## [1.3.0] - 2026-12-06
 

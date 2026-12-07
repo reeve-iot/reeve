@@ -10,8 +10,8 @@ public interface IAlertRegistry
 {
     Task RaiseAsync(AlertRaiseRequest request, int countDelta = 1, CancellationToken cancellationToken = default);
 
-    Task<bool> ClearAsync(string fingerprint, DateTimeOffset now, CancellationToken cancellationToken = default,
-        DateTimeOffset? unlessSeenAfter = null);
+    Task<bool> ClearAsync(string fingerprint, DateTimeOffset now, DateTimeOffset? unlessSeenAfter = null,
+        CancellationToken cancellationToken = default);
     Task<bool> ClearRollAsync(string fingerprint, Guid intentId, DateTimeOffset now, CancellationToken cancellationToken = default);
     Task<bool> AcknowledgeAsync(string fingerprint, Guid userId, DateTimeOffset now, CancellationToken cancellationToken = default);
     Task<bool> SnoozeAsync(string fingerprint, TimeSpan duration, Guid? userId, string? note, DateTimeOffset now, CancellationToken cancellationToken = default);

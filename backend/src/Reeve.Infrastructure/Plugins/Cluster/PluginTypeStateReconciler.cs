@@ -6,7 +6,7 @@ using Reeve.Infrastructure.Cluster.Generations;
 
 namespace Reeve.Infrastructure.Plugins.Cluster;
 
-public sealed class PluginTypeStateReconciler(ReconcileDbContextFactory dbFactory, IServiceProvider services) : IReconciler
+public sealed partial class PluginTypeStateReconciler(ReconcileDbContextFactory dbFactory, IServiceProvider services) : IReconciler
 {
     public string AggregateType => PluginTypeCatchUp.AggregateType;
 
@@ -22,9 +22,17 @@ public sealed class PluginTypeStateReconciler(ReconcileDbContextFactory dbFactor
 
         var state = PluginTypeState.Build(
             installations, uninstalled.Select(row => (row.TypeId, row.UninstalledUtc)).ToList(), context.Previous as PluginTypeState);
-        services.GetService<ILogger<PluginTypeStateReconciler>>()?.LogDebug(
-            "plugin_type state read at head {Head} (pass {Pass}, full {Full}): {Installed} installed, {Uninstalled} uninstalled type(s).",
-            context.Head, context.PassNumber, context.FullLoad, state.Types.Values.Count(e => e.IsInstalled), state.Types.Values.Count(e => !e.IsInstalled));
+        var logger = services.GetService<ILogger<PluginTypeStateReconciler>>();
+        if (logger is not null && logger.IsEnabled(LogLevel.Debug))
+        {
+            var installed = state.Types.Values.Count(e => e.IsInstalled);
+            var uninstalledCount = state.Types.Values.Count(e => !e.IsInstalled);
+            LogPluginTypeStateRead(logger, context.Head, context.PassNumber, context.FullLoad, installed, uninstalledCount);
+        }
+
         return new ReconcileResult(state) { Deferred = (generation, superseded) => services.GetRequiredService<IPluginTypeCatchUp>().RunAsync(generation, superseded) };
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "plugin_type state read at head {Head} (pass {Pass}, full {Full}): {Installed} installed, {Uninstalled} uninstalled type(s).")]
+    private static partial void LogPluginTypeStateRead(ILogger logger, long head, long pass, bool full, int installed, int uninstalled);
 }

@@ -7,7 +7,7 @@ internal sealed class PluginOperationAbandonedException(string step)
         InstallInProgressReason,
         $"This replica stopped before {step}: it is draining or lost its cluster lock. Try again.")
 {
-    internal static void ThrowIfLost(CancellationToken lost, string step)
+    internal static void ThrowIfLost(string step, CancellationToken lost)
     {
         if (lost.IsCancellationRequested)
         {

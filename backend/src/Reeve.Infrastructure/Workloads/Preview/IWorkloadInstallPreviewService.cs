@@ -9,8 +9,8 @@ public interface IWorkloadInstallPreviewService
         Guid repositoryId,
         string version,
         IReadOnlyDictionary<string, string?>? parameters,
-        CancellationToken cancellationToken = default,
-        WorkloadProviderId? provider = null);
+        WorkloadProviderId? provider = null,
+        CancellationToken cancellationToken = default);
 
     Task<WorkloadPreflightPreviewResponse> GetPreflightAsync(
         Guid repositoryId,

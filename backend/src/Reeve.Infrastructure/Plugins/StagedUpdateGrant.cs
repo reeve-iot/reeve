@@ -17,7 +17,7 @@ internal enum StagedUpdateGrantSettlement
 internal readonly record struct StagedUpdateGrantSettled(
     StagedUpdateGrantSettlement Settlement, string? ToVersion, string? Outcome);
 
-internal static class StagedUpdateGrant
+internal static partial class StagedUpdateGrant
 {
     internal const string RestoredAuditAction = "plugin.permissions.restored";
     internal const string NotObservedOutcome = "NotObserved";
@@ -99,9 +99,7 @@ internal static class StagedUpdateGrant
             if (grant.PendingUpdateRestorePoint() is { } point
                 && await updates.RolloutOutcomeAsync(grant.PluginTypeId, point.ToVersion, point.TakenAtUtc, CancellationToken.None) is not null)
             {
-                logger.LogInformation(
-                    "Plugin grant of {PluginTypeId}: the update to {Version} failed after its rollout started; the grant is settled when the rollout ends.",
-                    grant.PluginTypeId, toVersion);
+                LogGrantSettlementWaitsForRollout(logger, grant.PluginTypeId, toVersion);
                 return;
             }
 
@@ -116,4 +114,7 @@ internal static class StagedUpdateGrant
                 grant.PluginTypeId, toVersion);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin grant of {PluginTypeId}: the update to {Version} failed after its rollout started; the grant is settled when the rollout ends.")]
+    private static partial void LogGrantSettlementWaitsForRollout(ILogger logger, string pluginTypeId, string version);
 }

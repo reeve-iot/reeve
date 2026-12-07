@@ -53,7 +53,7 @@ internal class RecordingWorkloadTokenService : IWorkloadTokenService
     }
 
     public virtual Task<WorkloadTokenRevocationResult> RevokeAllForInstanceAsync(
-        Guid instanceId, Guid? actorUserId = null, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+        Guid instanceId, Guid? actorUserId = null, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         RevokeAllCount++;
         RevokeCallers.Add(caller);
@@ -71,11 +71,11 @@ internal class RecordingWorkloadTokenService : IWorkloadTokenService
         => throw new NotSupportedException("the credential port must not seed");
 
     public Task<WorkloadTokenMintResult> RotateAsync(
-        Guid instanceId, Guid? actorUserId = null, DateTimeOffset? expiresAtUtc = null, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+        Guid instanceId, Guid? actorUserId = null, DateTimeOffset? expiresAtUtc = null, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
         => throw new NotSupportedException("the credential port must not rotate");
 
     public Task<WorkloadTokenRevocationResult> RevokeAsync(
-        Guid instanceId, Guid tokenId, Guid? actorUserId = null, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+        Guid instanceId, Guid tokenId, Guid? actorUserId = null, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
         => throw new NotSupportedException("the credential port must not revoke one token by id");
 
     public Task<IReadOnlyList<WorkloadTokenInfo>> ListForInstanceAsync(

@@ -1,6 +1,4 @@
 using System.Net;
-using System.Security.Cryptography;
-using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
@@ -235,7 +233,7 @@ public sealed class EgressSecurityService(
 
         var outputStream = onAuthorized();
         await using var writer = new StreamWriter(outputStream, leaveOpen: true);
-        await writer.WriteLineAsync("Id,Host,Port,Scheme,ResolvedIp,Reason,Subsystem,PluginTypeId,PluginInstanceId,WorkflowExecutionId,ActorUserId,FirstSeenUtc,LastSeenUtc,OccurrenceCount");
+        await writer.WriteLineAsync("Id,Host,Port,Scheme,ResolvedIp,Reason,Subsystem,PluginTypeId,PluginInstanceId,WorkflowExecutionId,ActorUserId,FirstSeenUtc,LastSeenUtc,OccurrenceCount".AsMemory(), cancellationToken);
 
         var rows = await ApplyBlockedFilter(dbContext.BlockedEgressEvents.AsQueryable(), filter)
             .OrderByDescending(e => e.LastSeenUtc)
@@ -249,7 +247,7 @@ public sealed class EgressSecurityService(
                 e.Id.ToString(), e.Host, e.Port?.ToString(), e.Scheme, e.ResolvedIp, e.Reason, e.Subsystem,
                 e.PluginTypeId, e.PluginInstanceId?.ToString(), e.WorkflowExecutionId?.ToString(),
                 e.ActorUserId?.ToString(), e.FirstSeenUtc.ToString("O"), e.LastSeenUtc.ToString("O"),
-                e.OccurrenceCount.ToString()));
+                e.OccurrenceCount.ToString()).AsMemory(), cancellationToken);
         }
         await writer.FlushAsync(cancellationToken);
     }
@@ -278,9 +276,8 @@ public sealed class EgressSecurityService(
     private static EgressAllowlistEntryResponse DbResponse(EgressAllowlistEntry e)
         => new(e.Id, e.Kind.ToString(), e.Pattern, e.Enabled, e.Note, "db", e.CreatedByUserId, e.CreatedAtUtc);
 
-    private static Guid ConfigEntryId(EgressAllowlistEntryKind kind, string pattern)
-    {
-        var bytes = MD5.HashData(Encoding.UTF8.GetBytes($"config|{kind}|{pattern}"));
-        return new Guid(bytes);
-    }
+    private static readonly Guid ConfigEntryNamespace = Guid.Parse("3b7e5a14-62c9-4d08-9f3a-8e1d0c4b7a26");
+
+    private static Guid ConfigEntryId(EgressAllowlistEntryKind kind, string pattern) =>
+        ManagedIndexIdentity.NameBasedV8(ConfigEntryNamespace, $"config|{kind}|{pattern}");
 }

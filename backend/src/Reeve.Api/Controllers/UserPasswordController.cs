@@ -49,7 +49,7 @@ public sealed class UserPasswordController(
 
         try
         {
-            await authService.ChangePasswordAsync(userId, request.CurrentPassword, request.NewPassword, cancellationToken);
+            await authService.ChangePasswordAsync(userId, request.CurrentPassword, request.NewPassword, cancellationToken: cancellationToken);
 
             await sessionStore.DeleteAllUserSessionsAsync(userId, cancellationToken);
 

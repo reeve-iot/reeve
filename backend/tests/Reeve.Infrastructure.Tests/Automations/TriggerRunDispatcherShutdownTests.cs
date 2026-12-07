@@ -68,7 +68,7 @@ public sealed class TriggerRunDispatcherShutdownTests
                 return Task.CompletedTask;
             });
 
-            LateFireRan = await ran.Task.WaitAsync(Patience).ContinueWith(
+            LateFireRan = await ran.Task.WaitAsync(Patience, TestContext.Current.CancellationToken).ContinueWith(
                 done => done.IsCompletedSuccessfully, TaskScheduler.Default);
         }
     }

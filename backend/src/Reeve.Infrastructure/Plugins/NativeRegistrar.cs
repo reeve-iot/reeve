@@ -70,7 +70,7 @@ public interface INativePluginTypeRegistrar
         string installDir, string? version, RegistryCommit commit, CancellationToken cancellationToken);
 }
 
-internal sealed class NativeRegistrar(
+internal sealed partial class NativeRegistrar(
     NativePluginCatalogue catalogue,
     PooledPluginFactories pooledFactories,
     PluginRegistry pluginRegistry,
@@ -196,9 +196,12 @@ internal sealed class NativeRegistrar(
             return Declined(manifest.PluginTypeId, "registry_refused", version: null, repeatsOnBoot: false);
         }
 
-        logger.LogInformation(
-            "Hot-registered native plugin type '{PluginTypeId}' ({DisplayName}) version {Version} from '{Directory}'; the pool has not verified it yet.",
-            manifest.PluginTypeId, factory.DisplayName, manifest.Version ?? "?", manifest.DirectoryPath);
+        LogHotRegisteredNativePluginType(
+            logger,
+            manifest.PluginTypeId,
+            factory.DisplayName,
+            manifest.Version ?? "?",
+            manifest.DirectoryPath);
         var preparedParts = PrepareParts(entry, version);
         return new NativeRegisterOutcome(true, manifest.PluginTypeId, null)
         {
@@ -250,4 +253,7 @@ internal sealed class NativeRegistrar(
             Result = new CallResult.Failed(reason, version) { RepeatsOnBoot = repeatsOnBoot },
         };
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Hot-registered native plugin type '{PluginTypeId}' ({DisplayName}) version {Version} from '{Directory}'; the pool has not verified it yet.")]
+    private static partial void LogHotRegisteredNativePluginType(ILogger logger, string pluginTypeId, string displayName, string version, string directory);
 }

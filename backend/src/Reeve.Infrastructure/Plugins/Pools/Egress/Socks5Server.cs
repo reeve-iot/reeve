@@ -68,7 +68,7 @@ internal sealed partial class Socks5Server(
             listener = tcp;
             endPoint = (IPEndPoint)tcp.LocalEndpoint;
             var stopToken = stopSource.Token;
-            acceptLoop = Task.Run(() => AcceptLoopAsync(tcp, stopToken));
+            acceptLoop = Task.Run(() => AcceptLoopAsync(tcp, stopToken), CancellationToken.None);
         }
 
         return Task.CompletedTask;
@@ -265,7 +265,7 @@ internal sealed partial class Socks5Server(
             return;
         }
 
-        var connection = new Socks5Connection(accepted, authority, handshakeTimeout, ReleasePending, timeProvider, logger, stopToken, wrongCredentials);
+        var connection = new Socks5Connection(accepted, authority, handshakeTimeout, ReleasePending, timeProvider, logger, wrongCredentials, stopToken);
         lock (gate)
         {
             if (open.Add(connection) && open.Count == 1)
@@ -274,7 +274,7 @@ internal sealed partial class Socks5Server(
             }
         }
 
-        _ = Task.Run(() => RunAsync(connection));
+        _ = Task.Run(() => RunAsync(connection), CancellationToken.None);
     }
 
     private void ReleaseRefused() => Interlocked.Decrement(ref pending);

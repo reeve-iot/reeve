@@ -63,7 +63,7 @@ public sealed class AppliedSnapshotPendingAlertTests
 
         await Alerts().ReconcileAsync([Settled()], CancellationToken.None);
 
-        await alerts.Received(1).ClearAsync("fp", time.GetUtcNow(), Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>());
+        await alerts.Received(1).ClearAsync("fp", time.GetUtcNow(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -85,7 +85,7 @@ public sealed class AppliedSnapshotPendingAlertTests
 
         await Alerts().ReconcileAsync([], CancellationToken.None);
 
-        await alerts.Received(1).ClearAsync("fp", time.GetUtcNow(), Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>());
+        await alerts.Received(1).ClearAsync("fp", time.GetUtcNow(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -168,7 +168,7 @@ public sealed class AppliedSnapshotPendingAlertTests
 
         await Alerts().ReconcileAsync([EffectsFailing(TimeSpan.FromMinutes(40))], CancellationToken.None);
 
-        await alerts.DidNotReceive().ClearAsync(Hash(Feature), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>());
+        await alerts.DidNotReceive().ClearAsync(Hash(Feature), Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>());
     }
 
     private static OpenAlertRef OpenFor(string fingerprint, string feature) =>
@@ -185,8 +185,8 @@ public sealed class AppliedSnapshotPendingAlertTests
 
         await Alerts().ReconcileAsync([Pending(TimeSpan.FromMinutes(20))], CancellationToken.None);
 
-        await alerts.Received(1).ClearAsync("earlier-fingerprint", time.GetUtcNow(), Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>());
-        await alerts.DidNotReceive().ClearAsync(Hash(Feature), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>());
+        await alerts.Received(1).ClearAsync("earlier-fingerprint", time.GetUtcNow(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>());
+        await alerts.DidNotReceive().ClearAsync(Hash(Feature), Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -197,8 +197,8 @@ public sealed class AppliedSnapshotPendingAlertTests
 
         await Alerts().ReconcileAsync([Pending(TimeSpan.FromMinutes(20))], CancellationToken.None);
 
-        await alerts.DidNotReceive().ClearAsync(Hash(Feature), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>());
-        await alerts.Received(1).ClearAsync("settled", time.GetUtcNow(), Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>());
+        await alerts.DidNotReceive().ClearAsync(Hash(Feature), Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>());
+        await alerts.Received(1).ClearAsync("settled", time.GetUtcNow(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -209,7 +209,7 @@ public sealed class AppliedSnapshotPendingAlertTests
 
         await Alerts().ReconcileAsync([Pending(TimeSpan.FromMinutes(20))], CancellationToken.None);
 
-        await alerts.Received(1).ClearAsync("anonymous", time.GetUtcNow(), Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>());
+        await alerts.Received(1).ClearAsync("anonymous", time.GetUtcNow(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -235,13 +235,13 @@ public sealed class AppliedSnapshotPendingAlertTests
         var reconcile = () => Alerts().ReconcileAsync([Pending(TimeSpan.FromMinutes(20))], CancellationToken.None);
 
         await reconcile.Should().NotThrowAsync();
-        await alerts.Received(1).ClearAsync("settled", time.GetUtcNow(), Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>());
+        await alerts.Received(1).ClearAsync("settled", time.GetUtcNow(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task An_alert_that_cannot_be_cleared_does_not_fail_the_pass()
     {
-        alerts.ClearAsync(Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>())
+        alerts.ClearAsync(Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromException<bool>(new InvalidOperationException("The alert store is down.")));
         open.ListOpenAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns([OpenFor("settled", "other-feature")]);
 
@@ -270,7 +270,7 @@ public sealed class AppliedSnapshotPendingAlertTests
     public async Task A_failure_to_clear_that_arrives_with_a_cancellation_is_not_swallowed()
     {
         using var cancelled = new CancellationTokenSource();
-        alerts.ClearAsync(Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>()).Returns(_ =>
+        alerts.ClearAsync(Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>()).Returns(_ =>
         {
             cancelled.Cancel();
             return Task.FromException<bool>(new InvalidOperationException("The alert store is down."));

@@ -75,7 +75,7 @@ public sealed class BabyMonitorEvaluator(IBabyMonitorClock clock, IBabyMonitorPr
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex) { logger.LogWarning(ex, "Baby monitor motion read failed."); readings = new Dictionary<Guid, BabyMonitorMotionReading>(); }
         var verdicts = SetPictureTargets(active.Where(x => x.Sessions.Live.Count > 0).Select(x => x.Profile.CameraDeviceId), readings);
-        foreach (var item in active) try { await EvaluateProfileAsync(item.Profile, item.Sessions, item.Read, readings, now, ct, verdicts); }
+        foreach (var item in active) try { await EvaluateProfileAsync(item.Profile, item.Sessions, item.Read, readings, now, verdicts, ct); }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex) { logger.LogWarning(ex, "Baby monitor evaluation failed for {ProfileId}.", item.Profile.Id); }
         await states.MarkAliveAsync(now, ct);
@@ -104,8 +104,8 @@ public sealed class BabyMonitorEvaluator(IBabyMonitorClock clock, IBabyMonitorPr
     }
 
     internal async Task EvaluateProfileAsync(BabyMonitorProfileSnapshot profile, BabyMonitorSessionList sessionList, BabyMonitorStateRead read,
-        IReadOnlyDictionary<Guid, BabyMonitorMotionReading> motionByCamera, DateTimeOffset now, CancellationToken ct,
-        IReadOnlyDictionary<Guid, BabyMonitorVerdict> pictureVerdicts)
+        IReadOnlyDictionary<Guid, BabyMonitorMotionReading> motionByCamera, DateTimeOffset now, IReadOnlyDictionary<Guid, BabyMonitorVerdict> pictureVerdicts,
+        CancellationToken ct)
     {
         var stored = read.State;
         if (stored is not null && profile.Rules.ProfileVersion < stored.Machine.ProfileVersion)

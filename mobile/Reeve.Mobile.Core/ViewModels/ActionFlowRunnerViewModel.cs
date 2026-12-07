@@ -83,13 +83,13 @@ public partial class ActionFlowRunnerViewModel : ObservableObject, IClientValueC
     [NotifyPropertyChangedFor(nameof(ShowsChoices))]
     [NotifyPropertyChangedFor(nameof(ShowsConfirm))]
     [NotifyPropertyChangedFor(nameof(ShowsResult))]
-    private ActionFlowPhase phase = ActionFlowPhase.Idle;
+    public partial ActionFlowPhase Phase { get; set; } = ActionFlowPhase.Idle;
 
     public bool IsWorking => Phase == ActionFlowPhase.Working;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowsWaiting))]
-    private string waitingMessage = string.Empty;
+    public partial string WaitingMessage { get; set; } = string.Empty;
 
     public bool ShowsWaiting => IsWorking && WaitingMessage.Length > 0;
 
@@ -104,20 +104,19 @@ public partial class ActionFlowRunnerViewModel : ObservableObject, IClientValueC
     public bool ShowsResult => Phase == ActionFlowPhase.Done;
 
     [ObservableProperty]
-    private string title = string.Empty;
+    public partial string Title { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string message = string.Empty;
+    public partial string Message { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string notice = string.Empty;
+    public partial string Notice { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string acceptText = string.Empty;
+    public partial string AcceptText { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string cancelText = string.Empty;
-
+    public partial string CancelText { get; set; } = string.Empty;
     public ObservableCollection<ClientValueChoice> Choices { get; } = [];
 
     public ObservableCollection<string> ResultLines { get; } = [];

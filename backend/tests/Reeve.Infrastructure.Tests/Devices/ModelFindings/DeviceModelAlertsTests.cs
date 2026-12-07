@@ -57,7 +57,7 @@ public sealed class DeviceModelAlertsTests
 
         await sut.SyncDevicesAsync([DeviceId], CancellationToken.None);
 
-        await registry.Received(1).ClearAsync(DeviceHash(DeviceId), Now, Arg.Any<CancellationToken>());
+        await registry.Received(1).ClearAsync(DeviceHash(DeviceId), Now, cancellationToken: Arg.Any<CancellationToken>());
         await registry.DidNotReceiveWithAnyArgs().RaiseAsync(default!, default, default);
     }
 
@@ -68,7 +68,7 @@ public sealed class DeviceModelAlertsTests
 
         await sut.SyncDevicesAsync([DeviceId], CancellationToken.None);
 
-        await registry.Received(1).ClearAsync(DeviceHash(DeviceId), Now, Arg.Any<CancellationToken>());
+        await registry.Received(1).ClearAsync(DeviceHash(DeviceId), Now, cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -105,7 +105,7 @@ public sealed class DeviceModelAlertsTests
         var act = () => sut.SyncDevicesAsync([DeviceId, other], CancellationToken.None);
 
         await act.Should().NotThrowAsync();
-        await registry.Received(1).ClearAsync(DeviceHash(other), Now, Arg.Any<CancellationToken>());
+        await registry.Received(1).ClearAsync(DeviceHash(other), Now, cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -131,7 +131,7 @@ public sealed class DeviceModelAlertsTests
 
         examined.Should().Be(2);
         await registry.Received(1).RaiseAsync(Arg.Is<AlertRaiseRequest>(request => request.Fingerprint.Hash == DeviceHash(withErrors)), Arg.Any<int>(), Arg.Any<CancellationToken>());
-        await registry.Received(1).ClearAsync(DeviceHash(stale), Now, Arg.Any<CancellationToken>());
+        await registry.Received(1).ClearAsync(DeviceHash(stale), Now, cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -226,9 +226,9 @@ public sealed class DeviceModelAlertsTests
 
         await sut.ReconcileAsync(CancellationToken.None);
 
-        await registry.Received(1).ClearAsync(AutomationHash(deleted), Now, Arg.Any<CancellationToken>());
-        await registry.Received(1).ClearAsync(AutomationHash(reEnabled), Now, Arg.Any<CancellationToken>());
-        await registry.DidNotReceive().ClearAsync(AutomationHash(stillDisabled), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+        await registry.Received(1).ClearAsync(AutomationHash(deleted), Now, cancellationToken: Arg.Any<CancellationToken>());
+        await registry.Received(1).ClearAsync(AutomationHash(reEnabled), Now, cancellationToken: Arg.Any<CancellationToken>());
+        await registry.DidNotReceive().ClearAsync(AutomationHash(stillDisabled), Arg.Any<DateTimeOffset>(), cancellationToken: Arg.Any<CancellationToken>());
         await registry.DidNotReceiveWithAnyArgs().RaiseAsync(default!, default, default);
     }
 
@@ -277,7 +277,7 @@ public sealed class DeviceModelAlertsTests
             && request.Severity == IssueSeverity.Info
             && request.Payload.Message == "Automation 'Porch' was re-enabled: the devices it uses declare its targets again."), Arg.Any<int>(), Arg.Any<CancellationToken>());
         order.Should().Equal("raise:automation.resumed", "clear:" + ResumedHash(automationId), "clear:" + AutomationHash(automationId));
-        await registry.Received(1).ClearAsync(AutomationHash(automationId), Now, Arg.Any<CancellationToken>(), Now.AddMinutes(-1));
+        await registry.Received(1).ClearAsync(AutomationHash(automationId), Now, Now.AddMinutes(-1), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -290,8 +290,8 @@ public sealed class DeviceModelAlertsTests
         var act = () => sut.AutomationsResumedAsync([new ResumedAutomation(first, "Porch", Now), new ResumedAutomation(second, "Hall", Now)], CancellationToken.None);
 
         await act.Should().NotThrowAsync();
-        await registry.Received(1).ClearAsync(AutomationHash(first), Now, Arg.Any<CancellationToken>(), Now);
-        await registry.Received(1).ClearAsync(AutomationHash(second), Now, Arg.Any<CancellationToken>(), Now);
+        await registry.Received(1).ClearAsync(AutomationHash(first), Now, Now, Arg.Any<CancellationToken>());
+        await registry.Received(1).ClearAsync(AutomationHash(second), Now, Now, Arg.Any<CancellationToken>());
     }
 
     private static string AutomationHash(Guid id) => AlertFingerprint.Create(AlertKindCatalog.All["automation.disabled"],

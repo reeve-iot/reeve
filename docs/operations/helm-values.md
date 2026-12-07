@@ -672,8 +672,8 @@ securityContext:
 
 The root filesystem is read-only. The chart mounts `emptyDir` volumes at the paths that must be writable: `/tmp` on
 the backend (ASP.NET Core temporary files and the WebAssembly plugin compile cache, `XDG_CACHE_HOME=/tmp/.cache`), and
-`/tmp`, `/var/cache/nginx` (the cache and the server configuration the image renders at start) and `/var/run` (the PID
-file) on the frontend.
+`/tmp` (the PID file) and `/var/cache/nginx` (the cache and the server configuration the image renders at start) on the
+frontend. The frontend container listens on port 8080; the frontend Service keeps its own `service.frontend.port`.
 
 ## Network policy
 

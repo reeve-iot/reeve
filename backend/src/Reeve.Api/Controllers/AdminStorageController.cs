@@ -52,7 +52,7 @@ public sealed class AdminStorageController : ReeveControllerBase
 
         try
         {
-            return Ok(await _service.AbortMigrationAsync(userId, ct));
+            return Ok(await _service.AbortMigrationAsync(userId, ct: ct));
         }
         catch (StorageProviderRefusedException ex)
         {
@@ -126,7 +126,7 @@ public sealed class AdminStorageController : ReeveControllerBase
 
         try
         {
-            return Ok(await _service.StartSwitchAsync(request, ct));
+            return Ok(await _service.StartSwitchAsync(request, ct: ct));
         }
         catch (StorageProviderRefusedException ex)
         {
@@ -148,7 +148,7 @@ public sealed class AdminStorageController : ReeveControllerBase
 
         try
         {
-            var count = await _service.PurgeOldBackendAsync(ct);
+            var count = await _service.PurgeOldBackendAsync(ct: ct);
             return Ok(new PurgeResult(count));
         }
         catch (StorageProviderRefusedException ex)

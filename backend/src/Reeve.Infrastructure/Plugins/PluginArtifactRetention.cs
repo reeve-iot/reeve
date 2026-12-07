@@ -16,7 +16,7 @@ public interface IPluginArtifactRetention
         Guid repositoryId, string pluginTypeId, string target, string? replaced, CancellationToken cancellationToken);
 }
 
-internal sealed class PluginArtifactRetention(
+internal sealed partial class PluginArtifactRetention(
     IServiceScopeFactory scopes,
     Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider lockProvider,
     IOptions<PluginsOptions> options,
@@ -39,7 +39,7 @@ internal sealed class PluginArtifactRetention(
         }
         catch (ObjectDisposedException)
         {
-            logger.LogDebug("Plugin retention: the host is stopping; stored artifacts of '{PluginTypeId}' stay.", pluginTypeId);
+            LogRetentionStoppedByShutdown(logger, pluginTypeId);
         }
         catch (Exception ex) when (!(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
@@ -119,7 +119,7 @@ internal sealed class PluginArtifactRetention(
             {
                 if (hold.IsLost)
                 {
-                    logger.LogInformation("Plugin retention: the locks of '{PluginTypeId}' were lost; the remaining objects wait for the next pass.", pluginTypeId);
+                    LogPluginRetentionLocksWereLost(logger, pluginTypeId);
                     return;
                 }
 
@@ -192,16 +192,12 @@ internal sealed class PluginArtifactRetention(
         {
             if (await artifactStore.DeleteAsync(digest, cancellationToken).ConfigureAwait(false))
             {
-                logger.LogInformation(
-                    "Plugin retention: deleted stored artifact {Digest} of a superseded version of '{PluginTypeId}'.",
-                    digest, pluginTypeId);
+                LogPluginRetentionDeletedStoredArtifact(logger, digest, pluginTypeId);
             }
         }
         catch (ObjectStorageMigrationInProgressException)
         {
-            logger.LogInformation(
-                "Plugin retention: object storage is migrating; stored artifact {Digest} of '{PluginTypeId}' stays.",
-                digest, pluginTypeId);
+            LogPluginRetentionObjectStorageMigrating(logger, digest, pluginTypeId);
         }
         catch (Exception ex) when (!(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
@@ -244,4 +240,16 @@ internal sealed class PluginArtifactRetention(
             return false;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin retention: the host is stopping; stored artifacts of '{PluginTypeId}' stay.")]
+    private static partial void LogRetentionStoppedByShutdown(ILogger logger, string pluginTypeId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin retention: the locks of '{PluginTypeId}' were lost; the remaining objects wait for the next pass.")]
+    private static partial void LogPluginRetentionLocksWereLost(ILogger logger, string pluginTypeId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin retention: deleted stored artifact {Digest} of a superseded version of '{PluginTypeId}'.")]
+    private static partial void LogPluginRetentionDeletedStoredArtifact(ILogger logger, string digest, string pluginTypeId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin retention: object storage is migrating; stored artifact {Digest} of '{PluginTypeId}' stays.")]
+    private static partial void LogPluginRetentionObjectStorageMigrating(ILogger logger, string digest, string pluginTypeId);
 }

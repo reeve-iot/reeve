@@ -183,7 +183,7 @@ public sealed class WorkflowScriptingSwitchStoredVersionTests
                 && r.Fingerprint.Parameters["workflowId"] == scripted.WorkflowId.ToString("D")
                 && r.Payload.Message.StartsWith("Workflow 'Scripted' was not started")),
             Arg.Any<int>(), Arg.Any<CancellationToken>());
-        await alerts.Received(1).ClearAsync(Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+        await alerts.Received(1).ClearAsync(Arg.Any<string>(), Arg.Any<DateTimeOffset>(), cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]

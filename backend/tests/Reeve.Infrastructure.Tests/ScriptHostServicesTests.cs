@@ -58,9 +58,9 @@ public sealed class ScriptHostServicesTests
             _ownerUserId,
             _executionId,
             _logger,
-            CancellationToken.None,
             _provider.GetRequiredService<IServiceScopeFactory>(),
-            _provider.GetRequiredService<IHttpClientFactory>());
+            _provider.GetRequiredService<IHttpClientFactory>(),
+            cancellationToken: CancellationToken.None);
     }
 
     [Fact]

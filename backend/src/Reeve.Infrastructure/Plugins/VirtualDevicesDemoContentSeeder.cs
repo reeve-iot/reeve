@@ -24,7 +24,7 @@ public interface IDemoContentSeeder
     Task<DemoSeedResult> SeedAsync(DemoContentTarget target, CancellationToken cancellationToken);
 }
 
-public sealed class VirtualDevicesDemoContentSeeder(
+public sealed partial class VirtualDevicesDemoContentSeeder(
     ReeveDbContext dbContext,
     Reeve.Workloads.EntityFrameworkCore.Persistence.WorkloadsDbContext workloadsDbContext,
     IHttpClientFactory httpClientFactory,
@@ -83,10 +83,7 @@ public sealed class VirtualDevicesDemoContentSeeder(
             }
         }
 
-        logger.LogInformation(
-            "Waiting up to {TimeoutSeconds:0}s for the simulator workload of virtual-devices instance {InstanceId} to be healthy.",
-            WorkloadHealthTimeout.TotalSeconds,
-            instance.Id);
+        LogWaitingForSimulatorWorkload(logger, WorkloadHealthTimeout.TotalSeconds, instance.Id);
         if (await WaitForWorkloadHealthyAsync(instance.Id, cancellationToken) is { } unhealthy)
         {
             logger.LogWarning("The virtual-devices simulator workload is not healthy: {Reason}", unhealthy);
@@ -103,7 +100,7 @@ public sealed class VirtualDevicesDemoContentSeeder(
         {
             if (replicaPhase.Current != Reeve.Cluster.ReplicaPhase.Serving)
             {
-                logger.LogInformation("Virtual-devices plugin instance {InstanceId} is not started for demo seeding: this replica does not serve yet.", instance.Id);
+                LogVirtualDevicesReplicaNotServing(logger, instance.Id);
                 return DemoSeedResult.PluginNotRunning();
             }
 
@@ -146,7 +143,7 @@ public sealed class VirtualDevicesDemoContentSeeder(
 
     private async Task<string?> EnsureStartedAsync(Guid instanceId, CancellationToken cancellationToken)
     {
-        logger.LogInformation("Virtual-devices plugin instance {InstanceId} is not dispatchable here; starting it for demo seeding.", instanceId);
+        LogStartingVirtualDevicesForSeeding(logger, instanceId);
         var result = await pluginInstanceManager.StartInstanceWithResultAsync(instanceId, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         return result switch
@@ -230,8 +227,8 @@ public sealed class VirtualDevicesDemoContentSeeder(
                     IsEnabled: true,
                     AcknowledgedAnomalies: [PluginAnomalyCodes.UnsignedInstall],
                     WorkloadConsentAcknowledged: true),
-                cancellationToken,
-                caller: CapabilityCaller.System);
+                caller: CapabilityCaller.System,
+                cancellationToken: cancellationToken);
         }
         catch (Exception ex) when (IsNotCallerCancellation(ex, cancellationToken))
         {
@@ -299,10 +296,7 @@ public sealed class VirtualDevicesDemoContentSeeder(
             return (false, describeFailure?.Invoke(ex) ?? $"Creating the virtual-devices plugin instance failed: {ex.Message}", null);
         }
 
-        logger.LogInformation(
-            "Installed the virtual-devices plugin {Version} and created instance {InstanceId}.",
-            version,
-            created.Id);
+        LogVirtualDevicesInstalled(logger, version, created.Id);
 
         return (true, null, null);
     }
@@ -462,4 +456,16 @@ public sealed class VirtualDevicesDemoContentSeeder(
     }
 
     private sealed record SimulatorDevice(string SourceId, string? Room);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Waiting up to {TimeoutSeconds:0}s for the simulator workload of virtual-devices instance {InstanceId} to be healthy.")]
+    private static partial void LogWaitingForSimulatorWorkload(ILogger logger, double timeoutSeconds, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Virtual-devices plugin instance {InstanceId} is not started for demo seeding: this replica does not serve yet.")]
+    private static partial void LogVirtualDevicesReplicaNotServing(ILogger logger, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Virtual-devices plugin instance {InstanceId} is not dispatchable here; starting it for demo seeding.")]
+    private static partial void LogStartingVirtualDevicesForSeeding(ILogger logger, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Installed the virtual-devices plugin {Version} and created instance {InstanceId}.")]
+    private static partial void LogVirtualDevicesInstalled(ILogger logger, string version, Guid instanceId);
 }

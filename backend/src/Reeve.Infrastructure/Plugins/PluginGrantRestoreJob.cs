@@ -11,7 +11,7 @@ using IAuditWriter = Reeve.Application.Auditing.IAuditWriter;
 
 namespace Reeve.Infrastructure.Plugins;
 
-public sealed class PluginGrantRestoreJob(
+public sealed partial class PluginGrantRestoreJob(
     IServiceScopeFactory scopeFactory,
     ISystemClock clock,
     ILogger<PluginGrantRestoreJob> logger) : IOwnedJob
@@ -149,9 +149,7 @@ public sealed class PluginGrantRestoreJob(
         if (grant is null) return settled;
 
         if (settled.Settlement == StagedUpdateGrantSettlement.Kept)
-            logger.LogInformation(
-                "Plugin grant of {PluginTypeId}: the update to {Version} ended {Outcome}, but the grant was changed after the update was staged; it is kept.",
-                grant.PluginTypeId, settled.ToVersion, settled.Outcome);
+            LogGrantKeptAfterUpdate(logger, grant.PluginTypeId, settled.ToVersion, settled.Outcome);
 
         if (settled.Settlement == StagedUpdateGrantSettlement.Restored)
         {
@@ -174,9 +172,7 @@ public sealed class PluginGrantRestoreJob(
         IServiceProvider services, Reeve.Domain.Entities.PluginGrant grant, StagedUpdateGrantSettled settled,
         CancellationToken cancellationToken)
     {
-        logger.LogInformation(
-            "Plugin grant of {PluginTypeId}: the update to {Version} ended {Outcome}; the grant in force before it is back.",
-            grant.PluginTypeId, settled.ToVersion, settled.Outcome);
+        LogGrantRestoredAfterUpdate(logger, grant.PluginTypeId, settled.ToVersion, settled.Outcome);
         await services.GetRequiredService<IAuditWriter>().WriteAsync(
             StagedUpdateGrant.RestoredAudit(grant, null, settled.ToVersion, settled.Outcome ?? StagedUpdateGrant.NotObservedOutcome),
             cancellationToken).ConfigureAwait(false);
@@ -198,4 +194,10 @@ public sealed class PluginGrantRestoreJob(
             new WorkloadReconcileRequestMessage(InstanceId: null, Reason: "ConsentChanged"),
             cancellationToken).ConfigureAwait(false);
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin grant of {PluginTypeId}: the update to {Version} ended {Outcome}, but the grant was changed after the update was staged; it is kept.")]
+    private static partial void LogGrantKeptAfterUpdate(ILogger logger, string pluginTypeId, string? version, string? outcome);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin grant of {PluginTypeId}: the update to {Version} ended {Outcome}; the grant in force before it is back.")]
+    private static partial void LogGrantRestoredAfterUpdate(ILogger logger, string pluginTypeId, string? version, string? outcome);
 }

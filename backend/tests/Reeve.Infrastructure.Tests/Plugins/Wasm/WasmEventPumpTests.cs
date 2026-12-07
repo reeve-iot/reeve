@@ -164,7 +164,7 @@ public sealed class WasmEventPumpTests
             {
                 var timedOut = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 using var registration = guestToken.Register(() => timedOut.TrySetResult());
-                await timedOut.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                await timedOut.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
                 resultTokenCancelled = token.IsCancellationRequested;
                 done.TrySetResult();
             });

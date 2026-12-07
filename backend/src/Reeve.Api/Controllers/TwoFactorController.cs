@@ -67,7 +67,7 @@ public sealed class TwoFactorController(
 
         try
         {
-            var result = await totpService.BeginEnrollmentAsync(userId, cancellationToken);
+            var result = await totpService.BeginEnrollmentAsync(userId, cancellationToken: cancellationToken);
             return Ok(new TotpEnrollClientResponse(result.Secret, result.QrCodeUrl, result.BackupCodes));
         }
         catch (TotpAlreadyEnrolledException exception)

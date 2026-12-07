@@ -91,7 +91,7 @@ public sealed class DemoContentSeedRuns(
         result.DeviceCount);
 }
 
-public sealed class DemoContentSeedCommandHandler(
+public sealed partial class DemoContentSeedCommandHandler(
     IServiceScopeFactory scopeFactory,
     ILogger<DemoContentSeedCommandHandler> logger) : IDurableCommandHandler
 {
@@ -101,9 +101,13 @@ public sealed class DemoContentSeedCommandHandler(
         await using var scope = scopeFactory.CreateAsyncScope();
         var seeder = scope.ServiceProvider.GetRequiredService<IDemoContentSeeder>();
 
-        logger.LogInformation("Demo-content run {RunId} started for home {HomeId}.", command.IdempotencyKey, target.HomeId);
+        LogDemoContentRunStarted(logger, command.IdempotencyKey, target.HomeId);
         var result = await seeder.SeedAsync(target, cancellationToken).ConfigureAwait(false);
-        logger.LogInformation("Demo-content run {RunId} ended {Outcome}: {Detail}", command.IdempotencyKey, result.Outcome, result.Describe());
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            var detail = result.Describe();
+            LogDemoContentRunEnded(logger, command.IdempotencyKey, result.Outcome, detail);
+        }
 
         try
         {
@@ -121,6 +125,12 @@ public sealed class DemoContentSeedCommandHandler(
 
         return DemoContentSeedRuns.WriteResult(result);
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Demo-content run {RunId} started for home {HomeId}.")]
+    private static partial void LogDemoContentRunStarted(ILogger logger, string runId, Guid homeId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Demo-content run {RunId} ended {Outcome}: {Detail}")]
+    private static partial void LogDemoContentRunEnded(ILogger logger, string runId, DemoSeedOutcome outcome, string detail);
 }
 
 public sealed class DemoContentSeedOwnedUnit : ReeveOwnedUnit

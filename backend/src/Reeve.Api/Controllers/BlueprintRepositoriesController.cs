@@ -30,7 +30,7 @@ public sealed class BlueprintRepositoriesController(IBlueprintRepositoryService 
 
         try
         {
-            var repo = await repositoryService.AddRepositoryAsync(userId, request, cancellationToken);
+            var repo = await repositoryService.AddRepositoryAsync(userId, request, cancellationToken: cancellationToken);
             return CreatedAtAction(nameof(GetRepositories), new { id = repo.Id }, repo);
         }
         catch (InvalidBlueprintRepositoryUrlException ex)
@@ -50,7 +50,7 @@ public sealed class BlueprintRepositoriesController(IBlueprintRepositoryService 
 
         try
         {
-            await repositoryService.DeleteRepositoryAsync(userId, id, cancellationToken);
+            await repositoryService.DeleteRepositoryAsync(userId, id, cancellationToken: cancellationToken);
             return NoContent();
         }
         catch (BlueprintRepositoryNotFoundException)
@@ -69,7 +69,7 @@ public sealed class BlueprintRepositoriesController(IBlueprintRepositoryService 
 
         try
         {
-            var repo = await repositoryService.UpdateRepositoryAsync(userId, id, request, cancellationToken);
+            var repo = await repositoryService.UpdateRepositoryAsync(userId, id, request, cancellationToken: cancellationToken);
             return Ok(repo);
         }
         catch (BlueprintRepositoryNotFoundException)
@@ -90,7 +90,7 @@ public sealed class BlueprintRepositoriesController(IBlueprintRepositoryService 
 
         try
         {
-            await repositoryService.SyncRepositoryAsync(userId, id, cancellationToken);
+            await repositoryService.SyncRepositoryAsync(userId, id, cancellationToken: cancellationToken);
             return Accepted();
         }
         catch (BlueprintRepositoryNotFoundException)

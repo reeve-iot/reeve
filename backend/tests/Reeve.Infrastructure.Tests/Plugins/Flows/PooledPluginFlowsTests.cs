@@ -764,33 +764,33 @@ public sealed class PooledPluginFlowsTests
     private sealed class GuardedFlows(PooledPluginFlows inner)
     {
         public Task<FlowAnswer<ConfigFlowStep>> ConfigStartAsync(PooledPluginFactory type, Guid subjectId, CancellationToken cancellationToken) =>
-            inner.ConfigStartAsync(type, subjectId, cancellationToken).WaitAsync(HangGuard);
+            inner.ConfigStartAsync(type, subjectId, cancellationToken).WaitAsync(HangGuard, TestContext.Current.CancellationToken);
 
         public Task<FlowAnswer<ConfigFlowResult>> ConfigSubmitAsync(
             PooledPluginFactory type, string stepId, IReadOnlyDictionary<string, object?> answers, ConfigFlowContext context, Guid subjectId, TimeSpan bound, CancellationToken cancellationToken) =>
-            inner.ConfigSubmitAsync(type, stepId, answers, context, subjectId, bound, cancellationToken).WaitAsync(HangGuard);
+            inner.ConfigSubmitAsync(type, stepId, answers, context, subjectId, bound, cancellationToken).WaitAsync(HangGuard, TestContext.Current.CancellationToken);
 
         public Task ConfigEndedAsync(PooledPluginFactory type, string flowId, ConfigFlowEndReason reason, CancellationToken cancellationToken) =>
-            inner.ConfigEndedAsync(type, flowId, reason, cancellationToken).WaitAsync(HangGuard);
+            inner.ConfigEndedAsync(type, flowId, reason, cancellationToken).WaitAsync(HangGuard, TestContext.Current.CancellationToken);
 
         public Task<FlowAnswer<ConfigFlowStep>> RepairStartAsync(Guid instanceId, PooledPluginFactory type, string repairFlowId, CancellationToken cancellationToken) =>
-            inner.RepairStartAsync(instanceId, type, repairFlowId, cancellationToken).WaitAsync(HangGuard);
+            inner.RepairStartAsync(instanceId, type, repairFlowId, cancellationToken).WaitAsync(HangGuard, TestContext.Current.CancellationToken);
 
         public Task<FlowAnswer<ConfigFlowResult>> RepairSubmitAsync(
             PooledPluginFactory type, string stepId, IReadOnlyDictionary<string, object?> answers, RepairFlowContext context, TimeSpan bound, CancellationToken cancellationToken) =>
-            inner.RepairSubmitAsync(type, stepId, answers, context, bound, cancellationToken).WaitAsync(HangGuard);
+            inner.RepairSubmitAsync(type, stepId, answers, context, bound, cancellationToken).WaitAsync(HangGuard, TestContext.Current.CancellationToken);
 
         public IReadOnlyList<ActionEntry> Actions(Guid instanceId) => inner.Actions(instanceId);
 
         public Task<FlowAnswer<ConfigFlowStep>> ActionStartAsync(Guid instanceId, string actionId, CancellationToken cancellationToken) =>
-            inner.ActionStartAsync(instanceId, actionId, cancellationToken).WaitAsync(HangGuard);
+            inner.ActionStartAsync(instanceId, actionId, cancellationToken).WaitAsync(HangGuard, TestContext.Current.CancellationToken);
 
         public Task<FlowAnswer<ConfigFlowResult>> ActionSubmitAsync(
             string pluginTypeId, string stepId, IReadOnlyDictionary<string, object?> answers, InstanceActionContext context, TimeSpan bound, CancellationToken cancellationToken) =>
-            inner.ActionSubmitAsync(pluginTypeId, stepId, answers, context, bound, cancellationToken).WaitAsync(HangGuard);
+            inner.ActionSubmitAsync(pluginTypeId, stepId, answers, context, bound, cancellationToken).WaitAsync(HangGuard, TestContext.Current.CancellationToken);
 
         public Task ActionEndedAsync(Guid instanceId, string actionId, string flowId, ConfigFlowEndReason reason, CancellationToken cancellationToken) =>
-            inner.ActionEndedAsync(instanceId, actionId, flowId, reason, cancellationToken).WaitAsync(HangGuard);
+            inner.ActionEndedAsync(instanceId, actionId, flowId, reason, cancellationToken).WaitAsync(HangGuard, TestContext.Current.CancellationToken);
     }
 
     private static async Task FailsAtItsDeadline(Task task)

@@ -31,14 +31,20 @@ internal sealed class CameraStreamResult(
     CameraUpstreamResponse upstream, CameraMediaKind kind, CameraViewerSlot? slot = null, bool endsOnShutdown = false)
     : IActionResult
 {
-    internal const string ContentSecurityPolicy =
-        "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'";
+    private const string ImageContentSecurityPolicy =
+        "sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'";
+
+    private const string VideoContentSecurityPolicy =
+        "sandbox allow-same-origin; default-src 'none'; media-src 'self'; frame-ancestors 'none'";
 
     private const string Fallback = "application/octet-stream";
 
     private static readonly string[] ImageTypes = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"];
 
     private static readonly string[] VideoTypes = ["video/mp4", "video/webm", "video/quicktime", "video/mp2t"];
+
+    internal static string ContentSecurityPolicy(CameraMediaKind kind)
+        => kind == CameraMediaKind.Image ? ImageContentSecurityPolicy : VideoContentSecurityPolicy;
 
     internal static string SafeContentType(string? upstreamContentType, CameraMediaKind kind)
     {
@@ -77,7 +83,7 @@ internal sealed class CameraStreamResult(
 
             response.StatusCode = (int)upstream.StatusCode;
             response.ContentType = SafeContentType(upstream.ContentType, kind);
-            response.Headers.ContentSecurityPolicy = ContentSecurityPolicy;
+            response.Headers.ContentSecurityPolicy = ContentSecurityPolicy(kind);
             response.Headers.XContentTypeOptions = "nosniff";
 
             await upstream.Body.CopyToAsync(response.Body, cancellationToken).ConfigureAwait(false);

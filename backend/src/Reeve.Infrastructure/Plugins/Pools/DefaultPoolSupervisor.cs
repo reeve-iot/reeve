@@ -111,7 +111,14 @@ internal sealed partial class DefaultPoolSupervisor(
         {
             process = launcher.Launch(
                 new PoolLaunchRequest(PoolIds.Default, replicaId, pool.ResolveHostPath()),
-                line => LogOutput(logger, PoolIds.Default, LogValue.Safe(line)!));
+                line =>
+                {
+                    if (logger.IsEnabled(LogLevel.Information))
+                    {
+                        var loggedLine = LogValue.Safe(line)!;
+                        LogOutput(logger, PoolIds.Default, loggedLine);
+                    }
+                });
             return await SuperviseProcessAsync(process, replicaId, end, stoppingToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -301,7 +308,7 @@ internal sealed partial class DefaultPoolSupervisor(
 
             try
             {
-                await process.Exited.WaitAsync(ExitWait, timeProvider).ConfigureAwait(false);
+                await process.Exited.WaitAsync(ExitWait, timeProvider, CancellationToken.None).ConfigureAwait(false);
             }
             catch (TimeoutException)
             {

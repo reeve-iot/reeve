@@ -30,7 +30,7 @@ internal sealed class ScopedPluginTypeUpdateProbe(IServiceScopeFactory scopes) :
     }
 }
 
-internal sealed class PluginTypeCatchUp(
+internal sealed partial class PluginTypeCatchUp(
     IClusterGenerations generations,
     PluginRegistry registry,
     PluginRuntimeRecords runtimeRecords,
@@ -51,7 +51,7 @@ internal sealed class PluginTypeCatchUp(
     {
         if (safeMode.IsActive)
         {
-            logger.LogDebug("Plugin type catch-up: safe mode is active, so generation head {Head} is not applied.", generation.Head);
+            LogPluginTypeCatchUpSafeMode(logger, generation.Head);
             return;
         }
 
@@ -62,9 +62,12 @@ internal sealed class PluginTypeCatchUp(
                 return;
 
             var state = generation.Get<PluginTypeState>(AggregateType);
-            logger.LogDebug(
-                "Plugin type catch-up: walking the generation at head {Head}: {Installed} installed, {Uninstalled} uninstalled type(s).",
-                generation.Head, state.Types.Values.Count(entry => entry.IsInstalled), state.Types.Values.Count(entry => !entry.IsInstalled));
+            if (logger.IsEnabled(LogLevel.Debug))
+            {
+                var installed = state.Types.Values.Count(entry => entry.IsInstalled);
+                var uninstalled = state.Types.Values.Count(entry => !entry.IsInstalled);
+                LogPluginTypeCatchUpWalking(logger, generation.Head, installed, uninstalled);
+            }
             await DeferredWorkRetry.RunAsync(attempt => WalkAsync(generation, state, attempt, superseded), options.Value, timeProvider, interrupted.Token)
                 .ConfigureAwait(false);
         }
@@ -84,7 +87,7 @@ internal sealed class PluginTypeCatchUp(
                 continue;
             if (!NeedsApply(entry))
             {
-                logger.LogDebug("Plugin type catch-up: '{PluginTypeId}' {Version} needs nothing here: it is registered at that version or owned by the platform.", entry.TypeId, entry.InstalledVersion);
+                LogPluginTypeCatchUpNothingToApply(logger, entry.TypeId, entry.InstalledVersion);
                 continue;
             }
 
@@ -92,7 +95,7 @@ internal sealed class PluginTypeCatchUp(
             {
                 if (await updateProbe.HasOpenUpdateAsync(entry.TypeId, superseded).ConfigureAwait(false))
                 {
-                    logger.LogDebug("Plugin type catch-up: '{PluginTypeId}' has an open update; the walk looks again after the wait.", entry.TypeId);
+                    LogPluginTypeCatchUpOpenUpdate(logger, entry.TypeId);
                     retry = true;
                     continue;
                 }
@@ -150,11 +153,11 @@ internal sealed class PluginTypeCatchUp(
 
         if (!KeyUnchanged(key, entry) || IsRegisteredAt(entry))
         {
-            logger.LogDebug("Plugin type catch-up: '{PluginTypeId}' {Version} changed or registered while it waited for the activation gate; nothing to apply.", entry.TypeId, entry.InstalledVersion);
+            LogPluginTypeCatchUpChangedWhileWaiting(logger, entry.TypeId, entry.InstalledVersion);
             return false;
         }
 
-        logger.LogDebug("Plugin type catch-up: applying '{PluginTypeId}' {Version} (attempt {Attempt}).", entry.TypeId, entry.InstalledVersion, attempt + 1);
+        LogPluginTypeCatchUpApplying(logger, entry.TypeId, entry.InstalledVersion, attempt + 1);
 
         var replaced = PluginVersionRetention.ReplacedVersion(() => runtimeRecords.Read(entry.TypeId), entry.InstalledVersion!);
         var installEvent = new PluginInstallEvent(
@@ -204,7 +207,7 @@ internal sealed class PluginTypeCatchUp(
         {
             if (!committed)
             {
-                logger.LogDebug("Plugin type catch-up: '{PluginTypeId}' {Version} was superseded before it committed.", entry.TypeId, entry.InstalledVersion);
+                LogPluginTypeCatchUpSuperseded(logger, entry.TypeId, entry.InstalledVersion);
             }
             else if (outcome is { Verdict: { } verdict, Calls.Count: > 0 } && verdict != ActivationVerdict.Succeeded)
             {
@@ -222,11 +225,14 @@ internal sealed class PluginTypeCatchUp(
         var retry = outcome.DidNotRun is not null
             || !outcome.Calls.Any(call => call is { Kind: CallKind.Registration, Result: CallResult.Failed { RepeatsOnBoot: true } });
         var level = outcome.DidNotRun is DidNotRunReason.Declined ? LogLevel.Information : LogLevel.Warning;
-        logger.Log(
-            level,
-            "Plugin type catch-up: '{PluginTypeId}' {Version} was not applied on this replica ({Reason}); {Next}.",
-            entry.TypeId, entry.InstalledVersion, outcome.Reason ?? outcome.DidNotRun?.ToString(),
-            retry ? "trying again later" : "it stays as it is until the next plugin_type change");
+        if (logger.IsEnabled(level))
+        {
+            logger.Log(
+                level,
+                "Plugin type catch-up: '{PluginTypeId}' {Version} was not applied on this replica ({Reason}); {Next}.",
+                entry.TypeId, entry.InstalledVersion, outcome.Reason ?? outcome.DidNotRun?.ToString(),
+                retry ? "trying again later" : "it stays as it is until the next plugin_type change");
+        }
         return retry;
     }
 
@@ -238,4 +244,25 @@ internal sealed class PluginTypeCatchUp(
         generations.Current is { } current
         && built.Types.TryGetValue(key, out var mine)
         && ReferenceEquals(current.Get<PluginTypeState>(AggregateType).Types.GetValueOrDefault(key), mine);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin type catch-up: safe mode is active, so generation head {Head} is not applied.")]
+    private static partial void LogPluginTypeCatchUpSafeMode(ILogger logger, long head);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin type catch-up: walking the generation at head {Head}: {Installed} installed, {Uninstalled} uninstalled type(s).")]
+    private static partial void LogPluginTypeCatchUpWalking(ILogger logger, long head, int installed, int uninstalled);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin type catch-up: '{PluginTypeId}' {Version} needs nothing here: it is registered at that version or owned by the platform.")]
+    private static partial void LogPluginTypeCatchUpNothingToApply(ILogger logger, string pluginTypeId, string? version);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin type catch-up: '{PluginTypeId}' has an open update; the walk looks again after the wait.")]
+    private static partial void LogPluginTypeCatchUpOpenUpdate(ILogger logger, string pluginTypeId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin type catch-up: '{PluginTypeId}' {Version} changed or registered while it waited for the activation gate; nothing to apply.")]
+    private static partial void LogPluginTypeCatchUpChangedWhileWaiting(ILogger logger, string pluginTypeId, string? version);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin type catch-up: applying '{PluginTypeId}' {Version} (attempt {Attempt}).")]
+    private static partial void LogPluginTypeCatchUpApplying(ILogger logger, string pluginTypeId, string? version, int attempt);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin type catch-up: '{PluginTypeId}' {Version} was superseded before it committed.")]
+    private static partial void LogPluginTypeCatchUpSuperseded(ILogger logger, string pluginTypeId, string? version);
 }

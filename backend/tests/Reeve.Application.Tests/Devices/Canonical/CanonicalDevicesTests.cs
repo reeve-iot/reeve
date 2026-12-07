@@ -186,7 +186,7 @@ public class CanonicalDevicesTests
                 tokenValue.Should()
                     .NotBeNullOrEmpty($"Token constant {tokenSetType.Name}.{constant.Name} should not be empty");
 
-                if (tokenValue != tokenValue!.ToLowerInvariant())
+                if (!string.Equals(tokenValue, tokenValue!.ToLowerInvariant(), StringComparison.Ordinal))
                 {
                     violations.Add($"{tokenSetType.Name}.{constant.Name} = '{tokenValue}' (not lowercase)");
                 }

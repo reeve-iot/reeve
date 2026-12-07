@@ -112,7 +112,7 @@ public sealed class InfrastructureDeviceEventSinkReportRejectionTests
         var runtimeService = Substitute.For<IPluginDeviceRuntimeService>();
         runtimeService
             .SyncDiscoveredDeviceAsync(Arg.Any<PluginDeviceRuntimeDiscoveryRequest>(), Arg.Any<IReadOnlyCollection<DeviceCapabilityDto>>(),
-                Arg.Any<SourceHealth>(), Arg.Any<CancellationToken>(), Arg.Any<Action<Func<CancellationToken, Task>>?>())
+                Arg.Any<SourceHealth>(), Arg.Any<Action<Func<CancellationToken, Task>>?>(), Arg.Any<CancellationToken>())
             .Returns((PluginDeviceRuntimeResolution)null!);
         var clock = new TestClock(DateTimeOffset.UnixEpoch);
         var serviceProvider = Substitute.For<IServiceProvider>();
@@ -160,8 +160,8 @@ public sealed class InfrastructureDeviceEventSinkReportRejectionTests
             return Task.CompletedTask;
         }
 
-        public Task<bool> ClearAsync(string fingerprint, DateTimeOffset now, CancellationToken cancellationToken = default,
-            DateTimeOffset? unlessSeenAfter = null)
+        public Task<bool> ClearAsync(string fingerprint, DateTimeOffset now, DateTimeOffset? unlessSeenAfter = null,
+            CancellationToken cancellationToken = default)
         {
             Cleared.Add(fingerprint);
             return Task.FromResult(Open.Remove(fingerprint));

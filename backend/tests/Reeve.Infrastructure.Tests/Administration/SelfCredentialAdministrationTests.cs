@@ -49,13 +49,13 @@ public sealed class SelfCredentialAdministrationTests : IAsyncDisposable
         var token = CancellationToken.None;
         return operation switch
         {
-            "set password" => service.UpdateUserAsync(_actorId, targetUserId, new UpdateAdminUserRequest("U", null, "Active", "Pa55!word-new"), token),
-            "edit profile" => service.UpdateUserAsync(_actorId, targetUserId, new UpdateAdminUserRequest("U", null, "Active", null), token),
-            "link identity" => service.LinkExternalIdentityAsync(_actorId, targetUserId, new LinkExternalIdentityRequest(Guid.NewGuid(), "sub"), token),
-            "device access" => service.UpdateUserDeviceAccessAsync(_actorId, targetUserId, Guid.NewGuid(), new UpdateUserDeviceAccessRequest(null), token),
-            "device time windows" => service.SetUserDeviceTimeWindowsAsync(_actorId, targetUserId, Guid.NewGuid(), new SetDeviceAccessTimeWindowsRequest([]), token),
-            "scene access" => service.UpdateUserSceneAccessAsync(_actorId, targetUserId, Guid.NewGuid(), new UpdateUserSceneAccessRequest(null), token),
-            "scene time windows" => service.SetUserSceneTimeWindowsAsync(_actorId, targetUserId, Guid.NewGuid(), new SetSceneAccessTimeWindowsRequest([]), token),
+            "set password" => service.UpdateUserAsync(_actorId, targetUserId, new UpdateAdminUserRequest("U", null, "Active", "Pa55!word-new"), cancellationToken: token),
+            "edit profile" => service.UpdateUserAsync(_actorId, targetUserId, new UpdateAdminUserRequest("U", null, "Active", null), cancellationToken: token),
+            "link identity" => service.LinkExternalIdentityAsync(_actorId, targetUserId, new LinkExternalIdentityRequest(Guid.NewGuid(), "sub"), cancellationToken: token),
+            "device access" => service.UpdateUserDeviceAccessAsync(_actorId, targetUserId, Guid.NewGuid(), new UpdateUserDeviceAccessRequest(null), cancellationToken: token),
+            "device time windows" => service.SetUserDeviceTimeWindowsAsync(_actorId, targetUserId, Guid.NewGuid(), new SetDeviceAccessTimeWindowsRequest([]), cancellationToken: token),
+            "scene access" => service.UpdateUserSceneAccessAsync(_actorId, targetUserId, Guid.NewGuid(), new UpdateUserSceneAccessRequest(null), cancellationToken: token),
+            "scene time windows" => service.SetUserSceneTimeWindowsAsync(_actorId, targetUserId, Guid.NewGuid(), new SetSceneAccessTimeWindowsRequest([]), cancellationToken: token),
             _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, null),
         };
     }

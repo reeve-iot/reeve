@@ -161,7 +161,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
 
     private async Task<PluginInstallFailedException> InstallRefused()
     {
-        var act = () => CreateService().InstallAsync(_actor, _repoId, Request(), CancellationToken.None);
+        var act = () => CreateService().InstallAsync(_actor, _repoId, Request(), cancellationToken: CancellationToken.None);
         return (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which;
     }
 
@@ -183,7 +183,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
         var (layer, manifest) = GoodLayer();
         Seed(layer, manifest);
 
-        var response = await CreateService().InstallAsync(_actor, _repoId, Request(), CancellationToken.None);
+        var response = await CreateService().InstallAsync(_actor, _repoId, Request(), cancellationToken: CancellationToken.None);
 
         Snapshot(VersionDir).Keys.Should().BeEquivalentTo(
             Path.Combine($"net{_major - 1}.0", Entry), Path.Combine($"net{_major}.0", Entry), "reeve-plugin.json", ".artifact-sha256");
@@ -273,7 +273,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
     {
         var (layer, manifest) = GoodLayer();
         Seed(layer, manifest);
-        await CreateService().InstallAsync(_actor, _repoId, Request(), CancellationToken.None);
+        await CreateService().InstallAsync(_actor, _repoId, Request(), cancellationToken: CancellationToken.None);
 
         BootsLoaded("the first boot verifies the selected build");
         BootsLoaded("a second boot judges the same build the same way");
@@ -292,7 +292,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
     {
         var (layer, manifest) = GoodLayer();
         Seed(layer, manifest);
-        await CreateService().InstallAsync(_actor, _repoId, Request(), CancellationToken.None);
+        await CreateService().InstallAsync(_actor, _repoId, Request(), cancellationToken: CancellationToken.None);
         _db.PluginRepositories.Remove(await _db.PluginRepositories.SingleAsync(r => r.Id == _repoId));
         await _db.SaveChangesAsync();
         (await _db.PluginRepositoryReleases.CountAsync()).Should().Be(0, "the release rows go with their repository");
@@ -339,7 +339,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
     {
         var (layer, manifest) = GoodLayer();
         Seed(layer, manifest);
-        await CreateService().InstallAsync(_actor, _repoId, Request(), CancellationToken.None);
+        await CreateService().InstallAsync(_actor, _repoId, Request(), cancellationToken: CancellationToken.None);
         var live = Snapshot(VersionDir);
 
         var (bad, badManifest) = Layer(_key, [new Built($"net{_major}.0", Assembly("Other", _major), Hash: new string('1', 64))]);
@@ -412,7 +412,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
     {
         var (layer, manifest) = GoodLayer();
         Seed(layer, manifest);
-        await CreateService().InstallAsync(_actor, _repoId, Request(), CancellationToken.None);
+        await CreateService().InstallAsync(_actor, _repoId, Request(), cancellationToken: CancellationToken.None);
         var installed = Snapshot(VersionDir);
         Directory.Delete(VersionDir, recursive: true);
         _oci.ClearReceivedCalls();
@@ -430,7 +430,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
     {
         var (layer, manifest) = GoodLayer();
         Seed(layer, manifest);
-        await CreateService().InstallAsync(_actor, _repoId, Request(), CancellationToken.None);
+        await CreateService().InstallAsync(_actor, _repoId, Request(), cancellationToken: CancellationToken.None);
         var installed = Snapshot(VersionDir);
         Directory.Delete(VersionDir, recursive: true);
         await _store.DeleteAsync(Hex(layer));
@@ -493,12 +493,12 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
     {
         var (layer, manifest) = GoodLayer();
         Seed(layer, manifest);
-        await CreateService().InstallAsync(_actor, _repoId, Request(), CancellationToken.None);
+        await CreateService().InstallAsync(_actor, _repoId, Request(), cancellationToken: CancellationToken.None);
         var live = Snapshot(VersionDir);
         var (changed, changedManifest) = Layer(_key, [new Built($"net{_major}.0", Assembly("Changed", _major))]);
         Seed(changed, changedManifest);
 
-        var act = () => CreateService().InstallAsync(_actor, _repoId, Request(), CancellationToken.None);
+        var act = () => CreateService().InstallAsync(_actor, _repoId, Request(), cancellationToken: CancellationToken.None);
 
         var thrown = (await act.Should().ThrowAsync<PluginInstallRequiresConfirmationException>()).Which;
         thrown.Anomalies.Select(a => a.Code).Should().Contain("code_changed_same_version");
@@ -511,11 +511,11 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
     {
         var (layer, manifest) = GoodLayer();
         Seed(layer, manifest);
-        await CreateService().InstallAsync(_actor, _repoId, Request(), CancellationToken.None);
+        await CreateService().InstallAsync(_actor, _repoId, Request(), cancellationToken: CancellationToken.None);
         var (changed, changedManifest) = Layer(_key, [new Built($"net{_major}.0", Assembly("Changed", _major))]);
         Seed(changed, changedManifest);
 
-        await CreateService().InstallAsync(_actor, _repoId, AcknowledgingCodeChange(), CancellationToken.None);
+        await CreateService().InstallAsync(_actor, _repoId, AcknowledgingCodeChange(), cancellationToken: CancellationToken.None);
 
         Snapshot(VersionDir).Keys.Should().BeEquivalentTo(Path.Combine($"net{_major}.0", Entry), "reeve-plugin.json", ".artifact-sha256");
         File.ReadAllText(Path.Combine(VersionDir, ".artifact-sha256")).Should().Be(Hex(changed));

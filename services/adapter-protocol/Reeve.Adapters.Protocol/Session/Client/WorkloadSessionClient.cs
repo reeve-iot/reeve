@@ -225,7 +225,7 @@ public sealed class WorkloadSessionClient : IAsyncDisposable
         }
         finally
         {
-            sessionCts.Cancel();
+            await sessionCts.CancelAsync().ConfigureAwait(false);
             await transport.CloseAsync(WebSocketCloseStatus.NormalClosure, "session ending", CancellationToken.None).ConfigureAwait(false);
             await Task.WhenAll(Swallow(send), Swallow(receive), Swallow(heartbeat)).ConfigureAwait(false);
         }

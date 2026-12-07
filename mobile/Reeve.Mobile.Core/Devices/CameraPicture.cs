@@ -58,15 +58,15 @@ public sealed partial class CameraPictureViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsLive), nameof(ShowOverlay), nameof(ShowConnecting), nameof(ShowCantPlay), nameof(ShowHidden), nameof(HiddenText),
         nameof(ShowStill), nameof(ShowPlaceholder), nameof(StillCaption), nameof(CanRetry), nameof(HintText), nameof(Description))]
-    private CameraPictureState state = CameraPictureState.Idle;
+    public partial CameraPictureState State { get; set; } = CameraPictureState.Idle;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasStill), nameof(ShowStill), nameof(ShowPlaceholder), nameof(StillCaption), nameof(Description))]
-    private byte[]? stillBytes;
+    public partial byte[]? StillBytes { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StillCaption))]
-    private DateTimeOffset? stillAt;
+    public partial DateTimeOffset? StillAt { get; set; }
 
     public bool HasStill => StillBytes is { Length: > 0 };
 

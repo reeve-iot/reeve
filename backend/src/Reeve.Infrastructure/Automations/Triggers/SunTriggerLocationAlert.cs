@@ -45,7 +45,7 @@ public sealed class SunTriggerLocationAlert(
         {
             if (open is not null)
             {
-                await alerts.ClearAsync(open.Fingerprint, now, cancellationToken).ConfigureAwait(false);
+                await alerts.ClearAsync(open.Fingerprint, now, cancellationToken: cancellationToken).ConfigureAwait(false);
             }
 
             return;

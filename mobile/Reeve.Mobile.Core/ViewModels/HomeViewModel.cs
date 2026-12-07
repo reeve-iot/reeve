@@ -61,32 +61,31 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHost
     }
 
     [ObservableProperty]
-    private bool isBusy;
+    public partial bool IsBusy { get; set; }
 
     [ObservableProperty]
-    private bool isUsingOfflineData;
+    public partial bool IsUsingOfflineData { get; set; }
 
     [ObservableProperty]
-    private string statusMessage = string.Empty;
+    public partial string StatusMessage { get; set; } = string.Empty;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasToggleNotice))]
-    private string toggleNotice = string.Empty;
+    public partial string ToggleNotice { get; set; } = string.Empty;
 
     public bool HasToggleNotice => ToggleNotice.Length > 0;
 
     [ObservableProperty]
-    private TileTone toggleNoticeTone = TileTone.Err;
+    public partial TileTone ToggleNoticeTone { get; set; } = TileTone.Err;
 
     [ObservableProperty]
-    private string searchText = string.Empty;
+    public partial string SearchText { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string? selectedRoomId;
+    public partial string? SelectedRoomId { get; set; }
 
     [ObservableProperty]
-    private string? selectedCategoryId;
-
+    public partial string? SelectedCategoryId { get; set; }
     public ObservableCollection<SelectableOption> RoomOptions { get; } = [];
 
     public ObservableCollection<SelectableOption> CategoryOptions { get; } = [];

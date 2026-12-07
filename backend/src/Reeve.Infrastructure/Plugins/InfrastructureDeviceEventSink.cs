@@ -52,7 +52,7 @@ public interface IRedescribeDeviceEventSink
         IReadOnlyList<string>? replacedSourceIds = null);
 }
 
-public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescribeDeviceEventSink, IContributedDeviceEventSink, ISourceTimedDeviceStateSink, IAsyncDisposable
+public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescribeDeviceEventSink, IContributedDeviceEventSink, ISourceTimedDeviceStateSink, IAsyncDisposable
 {
     private readonly Guid instanceId;
     private readonly IServiceScopeFactory serviceScopeFactory;
@@ -218,11 +218,11 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
 
         _feedMirrorChannel = Channel.CreateBounded<QueuedFeedPublish>(
             new BoundedChannelOptions(FeedMirrorCapacity) { FullMode = BoundedChannelFullMode.Wait });
-        _feedMirrorTask = Task.Run(() => DrainFeedMirrorLoopAsync(_cts.Token));
+        _feedMirrorTask = Task.Run(() => DrainFeedMirrorLoopAsync(_cts.Token), CancellationToken.None);
         _realtimePushes = new RealtimePushQueue(
             RealtimePushCapacity, deviceIngest.SinkQueueByteBudget, _realtimeBudget, deviceIngest.RealtimeProcessQueueByteBudget,
             reason => RecordQueueDrop("realtime", reason), logger, instanceId);
-        _processingTask = Task.Run(() => ProcessUpdatesLoopAsync(_cts.Token));
+        _processingTask = Task.Run(() => ProcessUpdatesLoopAsync(_cts.Token), CancellationToken.None);
     }
 
     private static Reeve.PluginAbstractions.Alerts.ISystemAlertBus? ResolveAlertBus(IServiceScopeFactory serviceScopeFactory)
@@ -311,8 +311,7 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
     public async Task DeviceEventOccurredAsync(string deviceSourceId, Reeve.Contracts.DeviceEventOccurredEvent @event, string? rawPayload = null, DateTimeOffset? observedAtUtc = null, CancellationToken cancellationToken = default)
     {
         if (RefusedAfterDispose(nameof(DeviceEventOccurredAsync))) return;
-        logger.LogDebug("Plugin instance {InstanceId}: device event {EventType} from {SourceId}.",
-            instanceId, @event.EventType, deviceSourceId);
+        LogPluginInstanceDeviceEvent(logger, instanceId, @event.EventType, deviceSourceId);
 
         if (HostOnlyDeviceEvents.IsHostOnly(@event.EventType))
         {
@@ -344,8 +343,7 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
         CancellationToken cancellationToken)
     {
         if (RefusedAfterDispose(nameof(IContributedDeviceEventSink.ContributeEventOntoDeviceAsync))) return;
-        logger.LogDebug("Plugin instance {InstanceId}: contributed device event {EventType} onto {DeviceId}.",
-            instanceId, @event.EventType, logicalDeviceId);
+        LogPluginInstanceContributedDeviceEvent(logger, instanceId, @event.EventType, logicalDeviceId);
 
         if (HostOnlyDeviceEvents.IsHostOnly(@event.EventType))
         {
@@ -448,7 +446,7 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
     {
         if (Volatile.Read(ref _disposed) == 0)
             return false;
-        logger.LogDebug("Plugin instance {InstanceId}: refused {Member} because its event sink is disposed.", instanceId, member);
+        LogRefusedAfterDispose(logger, instanceId, member);
         return true;
     }
 
@@ -521,8 +519,7 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
     private async Task<DeviceModelGateResult?> DiscoverAsync(TypedDiscoveredDevice device, ModelChangeOrigin origin,
         Guid? redescribeJobId, IReadOnlyList<string>? replacedSourceIds, CancellationToken cancellationToken)
     {
-        logger.LogDebug("Plugin instance {InstanceId}: device discovered {SourceId} ({DeviceType}).",
-            instanceId, device.SourceId, device.GetType().Name);
+        LogPluginInstanceDeviceDiscovered(logger, instanceId, device.SourceId, device.GetType().Name);
 
         using var scope = serviceScopeFactory.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
@@ -563,8 +560,8 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
             },
             capabilities.Select(c => new ContractDeviceCapabilityDto(c.Key, c.DisplayName, c.IsControllable)).ToList(),
             ContractSourceHealth.Online,
-            cancellationToken,
-            DeferLogicalDevicePush);
+            DeferLogicalDevicePush,
+            cancellationToken);
 
         DeviceModelGateResult? redescribeResult = null;
         if (registration != null)
@@ -590,15 +587,17 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
                     if (redescribeJobId is not null) redescribeResult = appliedResult;
                     if (appliedResult.Collapse is { } collapsed)
                         await AfterCollapseAsync(runtimeService, scope.ServiceProvider, collapsed, cancellationToken).ConfigureAwait(false);
-                    if (appliedResult.CollapseDeferred is { } deferred)
-                        logger.LogInformation("Plugin instance {InstanceId}: the report for {SourceId} moved it to device {DeviceId}; the collapse of {ReplacedSources} is queued as a separate model change.",
-                            instanceId, device.SourceId, deferred.ReportingDeviceId, string.Join(", ", deferred.ReplacedSourceIds));
+                    if (appliedResult.CollapseDeferred is { } deferred && logger.IsEnabled(LogLevel.Information))
+                    {
+                        var replacedSources = string.Join(", ", deferred.ReplacedSourceIds);
+                        LogCollapseDeferred(logger, instanceId, device.SourceId, deferred.ReportingDeviceId, replacedSources);
+                    }
                     if (appliedResult.Rehome is { } rehome)
                     {
                         effectiveRegistration = registration with { LogicalDeviceId = rehome.TargetDeviceId };
                         correlatedDeviceId = rehome.TargetDeviceId;
                         CacheLogicalSource(device.SourceId, effectiveRegistration, sourceTopic);
-                        await runtimeService.NotifyRehomedAsync(rehome.OldDeviceId, rehome.TargetDeviceId, cancellationToken, DeferLogicalDevicePush);
+                        await runtimeService.NotifyRehomedAsync(rehome.OldDeviceId, rehome.TargetDeviceId, DeferLogicalDevicePush, cancellationToken);
                     }
                 }
                 else if (CollapseRequestOf(device, replacedSourceIds) is not null && _collapseWithoutDescriptorWarned.TryAdd(device.SourceId, 0))
@@ -654,11 +653,16 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
     private async Task AfterCollapseAsync(IPluginDeviceRuntimeService runtimeService, IServiceProvider services,
         DeviceModelCollapseResult collapsed, CancellationToken cancellationToken)
     {
-        logger.LogInformation("Plugin instance {InstanceId}: collapse into {DeviceId} (event {EventId}) replaced sources {Sources} of devices {OldDevices}, retired {Retired}, channel map {Map}.",
-            instanceId, collapsed.NewDeviceId, collapsed.EventId, string.Join(", ", collapsed.RemovedSources.Select(removed => removed.ExternalId)),
-            string.Join(", ", collapsed.OldDeviceIds), string.Join(", ", collapsed.RetiredDeviceIds),
-            string.Join("; ", collapsed.Mapped.SelectMany(device => device.Mappings.Select(mapping =>
-                $"{device.OldDeviceId}:{mapping.OldChannelNumber?.ToString() ?? "whole"}->{mapping.NewChannelNumber}"))));
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            var sources = string.Join(", ", collapsed.RemovedSources.Select(removed => removed.ExternalId));
+            var oldDevices = string.Join(", ", collapsed.OldDeviceIds);
+            var retired = string.Join(", ", collapsed.RetiredDeviceIds);
+            var map = string.Join("; ", collapsed.Mapped.SelectMany(device => device.Mappings.Select(mapping =>
+                    $"{device.OldDeviceId}:{mapping.OldChannelNumber?.ToString() ?? "whole"}->{mapping.NewChannelNumber}")));
+            var eventId = collapsed.EventId?.ToString() ?? "(null)";
+            LogCollapseApplied(logger, instanceId, collapsed.NewDeviceId, eventId, sources, oldDevices, retired, map);
+        }
         foreach (var message in collapsed.Ignored)
             logger.LogWarning("Plugin instance {InstanceId}: collapse into {DeviceId} could not carry a mapping: {Reason}", instanceId, collapsed.NewDeviceId, message);
         foreach (var removed in collapsed.RemovedSources)
@@ -672,7 +676,7 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
         _streamPredecessors.Forget(collapsed.RemovedSources.Select(removed => removed.SourceId).ToList());
         foreach (var oldDeviceId in collapsed.OldDeviceIds)
         {
-            try { await runtimeService.NotifyRehomedAsync(oldDeviceId, collapsed.NewDeviceId, cancellationToken, DeferLogicalDevicePush).ConfigureAwait(false); }
+            try { await runtimeService.NotifyRehomedAsync(oldDeviceId, collapsed.NewDeviceId, DeferLogicalDevicePush, cancellationToken).ConfigureAwait(false); }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 logger.LogWarning(ex, "Plugin instance {InstanceId}: viewers of device {DeviceId} were not told about the collapse; they catch up on their next refresh.", instanceId, oldDeviceId);
@@ -686,7 +690,7 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
     public Task DeviceStateChangedAsync(string deviceSourceId, string stateJson, DateTimeOffset? sourceObservedAtUtc, CancellationToken cancellationToken)
     {
         if (RefusedAfterDispose(nameof(DeviceStateChangedAsync))) return Task.CompletedTask;
-        logger.LogTrace("Plugin instance {InstanceId}: buffering state change for {SourceId}.", instanceId, deviceSourceId);
+        LogPluginInstanceBufferingStateChange(logger, instanceId, deviceSourceId);
 
         var now = systemClock.UtcNow;
         Enqueue(new DeviceStateUpdate(deviceSourceId, stateJson, now, SourceObservedAtUtc: sourceObservedAtUtc));
@@ -781,7 +785,7 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
     {
         ArgumentNullException.ThrowIfNull(state);
         if (RefusedAfterDispose(nameof(DeviceStateChangedAsync))) return Task.CompletedTask;
-        logger.LogTrace("Plugin instance {InstanceId}: buffering canonical state change for {SourceId}.", instanceId, deviceSourceId);
+        LogPluginInstanceBufferingCanonicalState(logger, instanceId, deviceSourceId);
 
         var now = systemClock.UtcNow;
         Enqueue(new DeviceStateUpdate(deviceSourceId, rawVendorPayload ?? string.Empty, now, state, state.LastUpdateUtc));
@@ -794,8 +798,12 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
         ArgumentNullException.ThrowIfNull(descriptor);
         if (RefusedAfterDispose(nameof(DeviceCapabilitiesChangedAsync))) return;
         if (await RejectOrAcceptReportAsync(deviceSourceId, descriptor, cancellationToken).ConfigureAwait(false)) return;
-        logger.LogDebug("Plugin instance {InstanceId}: capability descriptor declared for {SourceId} ({DeviceType}, {Count} capabilities).",
-            instanceId, deviceSourceId, descriptor.DeviceType, descriptor.Capabilities.Count);
+        LogPluginInstanceCapabilityDescriptorDeclared(
+            logger,
+            instanceId,
+            deviceSourceId,
+            descriptor.DeviceType,
+            descriptor.Capabilities.Count);
 
         using var scope = serviceScopeFactory.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
@@ -832,7 +840,7 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
                 effectiveResolution = logicalResolution with { LogicalDeviceId = rehome.TargetDeviceId };
                 CacheRehomedSource(effectiveResolution);
                 ownershipIndex.Upsert(logicalResolution.ExternalId.Trim(), new OwnedDevice(instanceId, rehome.TargetDeviceId, descriptor.DeviceType.ToString()));
-                await runtimeService.NotifyRehomedAsync(rehome.OldDeviceId, rehome.TargetDeviceId, cancellationToken, DeferLogicalDevicePush);
+                await runtimeService.NotifyRehomedAsync(rehome.OldDeviceId, rehome.TargetDeviceId, DeferLogicalDevicePush, cancellationToken);
             }
             await PublishCapabilityDescriptorAsync(dbContext, realtimeNotifier, effectiveResolution, applied.Descriptor, now, cancellationToken);
         }
@@ -1008,7 +1016,7 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
     public async Task DeviceRemovedAsync(string deviceSourceId, CancellationToken cancellationToken)
     {
         if (RefusedAfterDispose(nameof(DeviceRemovedAsync))) return;
-        logger.LogInformation("Plugin instance {InstanceId}: device removed {SourceId}.", instanceId, deviceSourceId);
+        LogPluginInstanceDeviceRemoved(logger, instanceId, deviceSourceId);
 
         using var scope = serviceScopeFactory.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
@@ -1186,7 +1194,7 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
                     foreach (var item in updates) poisonFailures.Remove(item.Update.DeviceSourceId);
                     if (failedPasses > 0)
                     {
-                        logger.LogInformation("Plugin instance {InstanceId}: device state processing recovered after {Passes} failed passes.", instanceId, failedPasses);
+                        LogStateProcessingRecovered(logger, instanceId, failedPasses);
                         failedPasses = 0;
                     }
                 }
@@ -1497,7 +1505,7 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
         foreach (var update in updates)
             ProcessedStateUpdateObserver?.Invoke(update.DeviceSourceId, update.StateJson, update.StateOnly);
 
-        logger.LogDebug("Plugin instance {InstanceId}: processing batch of {Count} state updates.", instanceId, updates.Count);
+        LogProcessingStateBatch(logger, instanceId, updates.Count);
 
         using var scope = serviceScopeFactory.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
@@ -1644,9 +1652,7 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
                 }
                 if (rawRead == RawStateRead.VendorPayloadDiscarded)
                 {
-                    logger.LogDebug(
-                        "Plugin instance {InstanceId}: device {DeviceSourceId} sent a vendor payload that is not a storable JSON document; the canonical state is applied without it.",
-                        instanceId, deviceSourceId);
+                    LogVendorPayloadDiscarded(logger, instanceId, deviceSourceId);
                 }
 
                 if (!TryPrepareStateText(rawForDb, update.CanonicalState, out var typedStateJson, out var refusal))
@@ -1699,9 +1705,7 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
                     deviceViews.Evict(logicalResolution.LogicalDeviceId);
                     InvalidateLogicalSourceOwner(deviceSourceId);
                     await StopMotionRepeaterAsync(deviceSourceId);
-                    logger.LogInformation(
-                        "Plugin instance {InstanceId}: source {SourceId} no longer belongs to logical device {LogicalDeviceId} (deleted or merged while its batch ran); this state update was skipped.",
-                        instanceId, deviceSourceId, logicalResolution.LogicalDeviceId);
+                    LogSourceLeftLogicalDevice(logger, instanceId, deviceSourceId, logicalResolution.LogicalDeviceId);
                     return;
                 }
 
@@ -1709,10 +1713,7 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
                 var stateVersion = affected;
                 if (isStaleReorder)
                 {
-                    logger.LogDebug(
-                        "Plugin instance {InstanceId}: DB rejected older-over-newer current-state write + suppressed state-value " +
-                        "publishes for {SourceId} (incoming source time {IncomingAt:o} not newer than stored); telemetry append still proceeds.",
-                        instanceId, deviceSourceId, sourceObservedAtUtc);
+                    LogStaleReorderRejected(logger, instanceId, deviceSourceId, sourceObservedAtUtc);
                 }
 
                 var activeDescriptor = device.ActiveDescriptor;
@@ -1933,8 +1934,8 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
                     resolution.DeviceSourceId,
                     health,
                     now,
-                    cancellationToken,
-                    deferPush);
+                    deferPush,
+                    cancellationToken);
             }
 
             return (rowsAffected > 0, persistedHealthDiffers);
@@ -1945,8 +1946,8 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
             resolution.DeviceSourceId,
             health,
             now,
-            cancellationToken,
-            deferPush);
+            deferPush,
+            cancellationToken);
 
         _lastKnownHealth[deviceSourceId] = (health, now);
         return (true, persistedHealthDiffers);
@@ -1958,7 +1959,7 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
     public async Task DeviceAvailabilityChangedAsync(string deviceSourceId, bool online, CancellationToken cancellationToken)
     {
         if (RefusedAfterDispose(nameof(DeviceAvailabilityChangedAsync))) return;
-        logger.LogDebug("Plugin instance {InstanceId}: availability changed for {SourceId}: {Online}.", instanceId, deviceSourceId, online);
+        LogPluginInstanceAvailabilityChanged(logger, instanceId, deviceSourceId, online);
         using var scope = serviceScopeFactory.CreateScope();
         var deviceLock = GetDeviceLock(deviceSourceId);
         await deviceLock.WaitAsync(cancellationToken);
@@ -3227,4 +3228,52 @@ public sealed class InfrastructureDeviceEventSink : IDeviceEventSink, IRedescrib
     internal static CapabilityAvailabilityDescriptor? DeserializeDescriptorForPush(JsonDocument? descriptorJson) =>
         Reeve.Infrastructure.Devices.DeviceProjection.DeserializeAvailabilityDescriptor(descriptorJson);
 
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin instance {InstanceId}: device event {EventType} from {SourceId}.")]
+    private static partial void LogPluginInstanceDeviceEvent(ILogger logger, Guid instanceId, string eventType, string sourceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin instance {InstanceId}: contributed device event {EventType} onto {DeviceId}.")]
+    private static partial void LogPluginInstanceContributedDeviceEvent(ILogger logger, Guid instanceId, string eventType, Guid deviceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin instance {InstanceId}: refused {Member} because its event sink is disposed.")]
+    private static partial void LogRefusedAfterDispose(ILogger logger, Guid instanceId, string member);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin instance {InstanceId}: device discovered {SourceId} ({DeviceType}).")]
+    private static partial void LogPluginInstanceDeviceDiscovered(ILogger logger, Guid instanceId, string sourceId, string deviceType);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId}: the report for {SourceId} moved it to device {DeviceId}; the collapse of {ReplacedSources} is queued as a separate model change.")]
+    private static partial void LogCollapseDeferred(ILogger logger, Guid instanceId, string sourceId, Guid deviceId, string replacedSources);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId}: collapse into {DeviceId} (event {EventId}) replaced sources {Sources} of devices {OldDevices}, retired {Retired}, channel map {Map}.")]
+    private static partial void LogCollapseApplied(ILogger logger, Guid instanceId, Guid deviceId, string eventId, string sources, string oldDevices, string retired, string map);
+
+    [LoggerMessage(Level = LogLevel.Trace, Message = "Plugin instance {InstanceId}: buffering state change for {SourceId}.")]
+    private static partial void LogPluginInstanceBufferingStateChange(ILogger logger, Guid instanceId, string sourceId);
+
+    [LoggerMessage(Level = LogLevel.Trace, Message = "Plugin instance {InstanceId}: buffering canonical state change for {SourceId}.")]
+    private static partial void LogPluginInstanceBufferingCanonicalState(ILogger logger, Guid instanceId, string sourceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin instance {InstanceId}: capability descriptor declared for {SourceId} ({DeviceType}, {Count} capabilities).")]
+    private static partial void LogPluginInstanceCapabilityDescriptorDeclared(ILogger logger, Guid instanceId, string sourceId, Reeve.Contracts.Devices.Canonical.DeviceType deviceType, int count);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId}: device removed {SourceId}.")]
+    private static partial void LogPluginInstanceDeviceRemoved(ILogger logger, Guid instanceId, string sourceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId}: device state processing recovered after {Passes} failed passes.")]
+    private static partial void LogStateProcessingRecovered(ILogger logger, Guid instanceId, int passes);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin instance {InstanceId}: processing batch of {Count} state updates.")]
+    private static partial void LogProcessingStateBatch(ILogger logger, Guid instanceId, int count);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin instance {InstanceId}: device {DeviceSourceId} sent a vendor payload that is not a storable JSON document; the canonical state is applied without it.")]
+    private static partial void LogVendorPayloadDiscarded(ILogger logger, Guid instanceId, string deviceSourceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId}: source {SourceId} no longer belongs to logical device {LogicalDeviceId} (deleted or merged while its batch ran); this state update was skipped.")]
+    private static partial void LogSourceLeftLogicalDevice(ILogger logger, Guid instanceId, string sourceId, Guid logicalDeviceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin instance {InstanceId}: DB rejected older-over-newer current-state write + suppressed state-value publishes for {SourceId} (incoming source time {IncomingAt:o} not newer than stored); telemetry append still proceeds.")]
+    private static partial void LogStaleReorderRejected(ILogger logger, Guid instanceId, string sourceId, DateTimeOffset? incomingAt);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin instance {InstanceId}: availability changed for {SourceId}: {Online}.")]
+    private static partial void LogPluginInstanceAvailabilityChanged(ILogger logger, Guid instanceId, string sourceId, bool online);
 }

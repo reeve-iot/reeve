@@ -7,7 +7,7 @@ using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Plugins;
 
-internal static class NativePluginBootReader
+internal static partial class NativePluginBootReader
 {
     internal const string ReservedPluginTypeId = "reserved_plugin_type_id";
 
@@ -25,7 +25,7 @@ internal static class NativePluginBootReader
             logger.LogInformation("No existing plugin root. No plugins will be registered.");
             return new NativePluginBoot(
                 new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase),
-                new DiscoveryMatcherIndex([]),
+                new DiscoveryMatcherIndex([], logger),
                 new HashSet<string>(StringComparer.OrdinalIgnoreCase),
                 [],
                 []);
@@ -70,9 +70,7 @@ internal static class NativePluginBootReader
                     entry.PluginTypeId, entry.AssemblyPath, entry.Version, entry.RequestedFallback, entry.Declared));
             }
 
-            logger.LogInformation(
-                "Registered plugin type {PluginTypeId} {Version} from its manifest",
-                entry.PluginTypeId, entry.Version ?? "(no version)");
+            LogRegisteredPluginTypeFromManifest(logger, entry.PluginTypeId, entry.Version ?? "(no version)");
         }
 
         foreach (var refusal in refusals)
@@ -89,7 +87,7 @@ internal static class NativePluginBootReader
             }
         }
 
-        return new NativePluginBoot(registered, new DiscoveryMatcherIndex(matchers), instanceless, owners, refusals);
+        return new NativePluginBoot(registered, new DiscoveryMatcherIndex(matchers, logger), instanceless, owners, refusals);
     }
 
     internal static NativeCatalogueInputs CatalogueInputs(IReadOnlyDictionary<string, InstalledPluginFiles.InstalledPin> pins) => new(
@@ -104,4 +102,7 @@ internal static class NativePluginBootReader
 
     private static string ReservedProblem(string pluginTypeId) =>
         $"The plugin type '{pluginTypeId}' is reserved and is not registered. Rename the plugin type and reinstall it.";
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Registered plugin type {PluginTypeId} {Version} from its manifest")]
+    private static partial void LogRegisteredPluginTypeFromManifest(ILogger logger, string pluginTypeId, string version);
 }

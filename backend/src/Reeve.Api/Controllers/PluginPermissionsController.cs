@@ -50,7 +50,7 @@ public sealed class PluginPermissionsController(
             return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
         try
         {
-            return Ok(await permissionsService.UpdatePermissionsAsync(userId, pluginTypeId, request, cancellationToken));
+            return Ok(await permissionsService.UpdatePermissionsAsync(userId, pluginTypeId, request, cancellationToken: cancellationToken));
         }
         catch (PluginRequiredPermissionsWithheldException ex)
         {

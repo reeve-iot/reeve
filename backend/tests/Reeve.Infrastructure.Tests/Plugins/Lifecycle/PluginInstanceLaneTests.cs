@@ -134,7 +134,7 @@ public sealed class PluginInstanceLaneTests : PluginInstanceManagerExitTestBase
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _reloadGuard = Substitute.For<IPluginReloadGuard>();
         _reloadGuard.BeginAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(call => ThrowWhenCancelled(call.Arg<CancellationToken>(), entered));
+            .Returns(call => ThrowWhenCancelled(entered, call.Arg<CancellationToken>()));
         var manager = Manager(); var id = Guid.NewGuid(); var plugin = new BlockingPlugin();
         LaneHarness.RegisterRunning(manager, id, plugin, 1);
         using var cts = new CancellationTokenSource();
@@ -487,7 +487,7 @@ public sealed class PluginInstanceLaneTests : PluginInstanceManagerExitTestBase
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _reloadGuard = Substitute.For<IPluginReloadGuard>();
         _reloadGuard.BeginAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(call => ThrowWhenCancelled(call.Arg<CancellationToken>(), entered));
+            .Returns(call => ThrowWhenCancelled(entered, call.Arg<CancellationToken>()));
         var manager = Manager(); var id = Guid.NewGuid(); var plugin = new BlockingPlugin();
         LaneHarness.RegisterRunning(manager, id, plugin, 1);
         using var cts = new CancellationTokenSource();
@@ -501,7 +501,7 @@ public sealed class PluginInstanceLaneTests : PluginInstanceManagerExitTestBase
     }
 
     private static async ValueTask<IAsyncDisposable> ThrowWhenCancelled(
-        CancellationToken token, TaskCompletionSource entered)
+        TaskCompletionSource entered, CancellationToken token)
     {
         entered.TrySetResult();
         var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -785,7 +785,7 @@ public sealed class PluginInstanceLaneTests : PluginInstanceManagerExitTestBase
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _reloadGuard = Substitute.For<IPluginReloadGuard>();
         _reloadGuard.BeginAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(call => ThrowWhenCancelled(call.Arg<CancellationToken>(), entered));
+            .Returns(call => ThrowWhenCancelled(entered, call.Arg<CancellationToken>()));
         var manager = Manager(); var id = Guid.NewGuid(); var plugin = new BlockingPlugin();
         LaneHarness.RegisterRunning(manager, id, plugin, 1);
         using var cts = new CancellationTokenSource();

@@ -92,13 +92,13 @@ public sealed class WorkloadImageRegistryCredentialResolverTests
             return Task.FromResult(tokens.TryGetValue(credentialId, out var t) ? t : null);
         }
 
-        public Task<RepositoryCredentialDto> CreateAsync(Guid userId, string host, string label, string plaintextToken, CancellationToken cancellationToken = default, Reeve.Application.Configuration.CapabilityCaller caller = Reeve.Application.Configuration.CapabilityCaller.Actor)
+        public Task<RepositoryCredentialDto> CreateAsync(Guid userId, string host, string label, string plaintextToken, Reeve.Application.Configuration.CapabilityCaller caller = Reeve.Application.Configuration.CapabilityCaller.Actor, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
 
         public Task<IReadOnlyList<RepositoryCredentialDto>> ListAsync(CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
 
-        public Task DeleteAsync(Guid userId, Guid credentialId, CancellationToken cancellationToken = default, Reeve.Application.Configuration.CapabilityCaller caller = Reeve.Application.Configuration.CapabilityCaller.Actor)
+        public Task DeleteAsync(Guid userId, Guid credentialId, Reeve.Application.Configuration.CapabilityCaller caller = Reeve.Application.Configuration.CapabilityCaller.Actor, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
     }
 }

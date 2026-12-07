@@ -70,7 +70,7 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
         Probe("starting");
         if (Setting("thread", "") == "foreground")
         {
-            new Thread(() => NeverSet.Wait(FixtureGates.Bound)) { IsBackground = false }.Start();
+            new Thread(() => NeverSet.Wait(FixtureGates.Bound, CancellationToken.None)) { IsBackground = false }.Start();
         }
 
         if (Setting("start", "").StartsWith("block:", StringComparison.Ordinal))
@@ -234,14 +234,14 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
         {
             var path = Setting("dispose", "")["wait:".Length..];
             Probe("disposing");
-            await Task.Run(() => WaitForFile(path));
+            await Task.Run(() => WaitForFile(path), CancellationToken.None);
         }
 
         if (Setting("dispose", "").StartsWith("waitthrow:", StringComparison.Ordinal))
         {
             var path = Setting("dispose", "")["waitthrow:".Length..];
             Probe("disposing");
-            await Task.Run(() => WaitForFile(path));
+            await Task.Run(() => WaitForFile(path), CancellationToken.None);
             Probe("dispose-failing");
             throw new InvalidOperationException("dispose refused after waiting");
         }

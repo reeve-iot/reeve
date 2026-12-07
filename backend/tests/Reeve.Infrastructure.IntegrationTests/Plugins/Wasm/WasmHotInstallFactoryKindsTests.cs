@@ -46,7 +46,7 @@ public sealed class WasmHotInstallFactoryKindsTests
             harness.AdminUserId, repoId,
             new InstallPluginFromRepositoryRequest(version, "X", IsEnabled: true,
                 AcknowledgedAnomalies: new[] { "unsigned_install" }, InstanceId: instanceId),
-            CancellationToken.None);
+            cancellationToken: CancellationToken.None);
 
         response.RequiresRestart.Should().BeFalse();
         response.ArtifactRejectedReason.Should().Contain("removed_kind");
@@ -70,7 +70,7 @@ public sealed class WasmHotInstallFactoryKindsTests
             harness.AdminUserId, repoId,
             new InstallPluginFromRepositoryRequest(version, "Bad", IsEnabled: true,
                 AcknowledgedAnomalies: new[] { "unsigned_install" }),
-            CancellationToken.None);
+            cancellationToken: CancellationToken.None);
 
         (await act.Should().ThrowAsync<PluginInstallFailedException>())
             .Which.Reason.Should().Be("reserved_plugin_type_id");
@@ -91,7 +91,7 @@ public sealed class WasmHotInstallFactoryKindsTests
             harness.AdminUserId, repoId,
             new InstallPluginFromRepositoryRequest(version, "Padded", IsEnabled: true,
                 AcknowledgedAnomalies: new[] { "unsigned_install" }),
-            CancellationToken.None);
+            cancellationToken: CancellationToken.None);
 
         var thrown = (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which;
         thrown.Reason.Should().Be("padded_plugin_type_id",
@@ -117,7 +117,7 @@ public sealed class WasmHotInstallFactoryKindsTests
             harness.AdminUserId, repoId,
             new InstallPluginFromRepositoryRequest(version, "Slashed", IsEnabled: true,
                 AcknowledgedAnomalies: new[] { "unsigned_install" }),
-            CancellationToken.None);
+            cancellationToken: CancellationToken.None);
 
         var thrown = (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which;
         thrown.Reason.Should().Be("unroutable_plugin_type_id",

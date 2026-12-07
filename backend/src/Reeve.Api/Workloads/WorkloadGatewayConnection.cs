@@ -148,7 +148,7 @@ internal sealed class WorkloadGatewayConnection : IWorkloadSessionHandle, IAsync
 
         try
         {
-            closeCts.Cancel();
+            await closeCts.CancelAsync();
         }
         catch (ObjectDisposedException)
         {

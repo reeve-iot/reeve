@@ -283,7 +283,7 @@ public sealed class PoolInstanceBlockingTests
                 try
                 {
                     entered.Set();
-                    release.Wait();
+                    release.Wait(TestContext.Current.CancellationToken);
                     throw new InvalidOperationException(failure);
                 }
                 finally

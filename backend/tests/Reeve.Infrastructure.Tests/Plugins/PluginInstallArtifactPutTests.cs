@@ -101,7 +101,7 @@ public sealed class PluginInstallArtifactPutTests : IDisposable
     {
         SeedOciRelease();
 
-        await CreateService().InstallAsync(actorId, repoId, InstallRequest(), CancellationToken.None);
+        await CreateService().InstallAsync(actorId, repoId, InstallRequest(), cancellationToken: CancellationToken.None);
 
         order.Should().Equal(["artifact-put", "installation-save"],
             "a record saved first survives a put that never lands, and no replica can repair it afterwards");
@@ -116,7 +116,7 @@ public sealed class PluginInstallArtifactPutTests : IDisposable
     {
         SeedOciRelease();
 
-        await CreateService().InstallAsync(actorId, repoId, InstallRequest(), CancellationToken.None);
+        await CreateService().InstallAsync(actorId, repoId, InstallRequest(), cancellationToken: CancellationToken.None);
 
         var stored = await new PluginArtifactStore(storage).GetAsync(LayerBlobDigest, CancellationToken.None);
         stored.Should().Equal(LayerBlob, "the bytes whose sha256 is the release digest are the blob, not any file in it");
@@ -129,7 +129,7 @@ public sealed class PluginInstallArtifactPutTests : IDisposable
     {
         SeedGitHubRelease();
 
-        await CreateService().InstallAsync(actorId, repoId, InstallRequest(), CancellationToken.None);
+        await CreateService().InstallAsync(actorId, repoId, InstallRequest(), cancellationToken: CancellationToken.None);
 
         var stored = await new PluginArtifactStore(storage).GetAsync(BareAssemblyDigest, CancellationToken.None);
         stored.Should().Equal(BareAssembly, "the file the download wrote is the artifact the release digest names");
@@ -142,7 +142,7 @@ public sealed class PluginInstallArtifactPutTests : IDisposable
         SeedOciRelease();
         storage.FailWritesWith = () => new IOException("object storage backend is unreachable");
 
-        var act = async () => await CreateService().InstallAsync(actorId, repoId, InstallRequest(), CancellationToken.None);
+        var act = async () => await CreateService().InstallAsync(actorId, repoId, InstallRequest(), cancellationToken: CancellationToken.None);
 
         await act.Should().ThrowAsync<IOException>();
         storage.StoredKeys.Should().BeEmpty("the write is what failed here, so nothing can have landed");
@@ -155,7 +155,7 @@ public sealed class PluginInstallArtifactPutTests : IDisposable
         SeedOciRelease();
         storage.SwallowWrites = true;
 
-        var act = async () => await CreateService().InstallAsync(actorId, repoId, InstallRequest(), CancellationToken.None);
+        var act = async () => await CreateService().InstallAsync(actorId, repoId, InstallRequest(), cancellationToken: CancellationToken.None);
 
         var failure = (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which;
         failure.Reason.Should().Be(PluginArtifactNotStoredException.ArtifactNotStoredReason);
@@ -170,7 +170,7 @@ public sealed class PluginInstallArtifactPutTests : IDisposable
         SeedOciRelease();
         storage.FailWritesWith = () => new ObjectStorageMigrationInProgressException();
 
-        var act = async () => await CreateService().InstallAsync(actorId, repoId, InstallRequest(), CancellationToken.None);
+        var act = async () => await CreateService().InstallAsync(actorId, repoId, InstallRequest(), cancellationToken: CancellationToken.None);
 
         var failure = (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which;
         failure.Reason.Should().Be(PluginArtifactStoreMigratingException.ArtifactStoreMigratingReason);
@@ -188,7 +188,7 @@ public sealed class PluginInstallArtifactPutTests : IDisposable
         SeedOciRelease();
         storage.SwallowWrites = true;
 
-        var act = async () => await CreateService().InstallAsync(actorId, repoId, InstallRequest(), CancellationToken.None);
+        var act = async () => await CreateService().InstallAsync(actorId, repoId, InstallRequest(), cancellationToken: CancellationToken.None);
         await act.Should().ThrowAsync<PluginInstallFailedException>();
 
         AuditedReasons("plugin.install.failed").Should().Equal(
@@ -202,7 +202,7 @@ public sealed class PluginInstallArtifactPutTests : IDisposable
         SeedOciRelease();
         storage.FailWritesWith = () => new ObjectStorageMigrationInProgressException();
 
-        var act = async () => await CreateService().InstallAsync(actorId, repoId, InstallRequest(), CancellationToken.None);
+        var act = async () => await CreateService().InstallAsync(actorId, repoId, InstallRequest(), cancellationToken: CancellationToken.None);
         await act.Should().ThrowAsync<PluginInstallFailedException>();
 
         AuditedReasons("plugin.install.failed").Should().Equal(

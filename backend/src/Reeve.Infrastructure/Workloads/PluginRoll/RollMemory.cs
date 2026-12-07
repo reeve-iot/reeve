@@ -5,7 +5,7 @@ public sealed class RollMemory
     private readonly object _gate = new();
     private readonly Dictionary<Guid, Entry> _entries = new();
 
-    public Entry Scope(Guid intentId, CancellationToken tenure, Guid turnId, DateTimeOffset? retriedAtUtc)
+    public Entry Scope(Guid intentId, Guid turnId, DateTimeOffset? retriedAtUtc, CancellationToken tenure)
     {
         lock (_gate)
         {
@@ -15,7 +15,7 @@ public sealed class RollMemory
                 return kept;
             }
 
-            var fresh = new Entry(tenure, turnId, retriedAtUtc);
+            var fresh = new Entry(turnId, retriedAtUtc, tenure);
             _entries[intentId] = fresh;
             return fresh;
         }
@@ -35,7 +35,7 @@ public sealed class RollMemory
         private readonly Dictionary<string, DateTimeOffset> _lastSent = new(StringComparer.Ordinal);
         private readonly Dictionary<(string ReplicaId, Guid Incarnation), long> _askMarks = new();
 
-        internal Entry(CancellationToken tenure, Guid turnId, DateTimeOffset? retriedAtUtc)
+        internal Entry(Guid turnId, DateTimeOffset? retriedAtUtc, CancellationToken tenure)
         {
             Tenure = tenure;
             TurnId = turnId;

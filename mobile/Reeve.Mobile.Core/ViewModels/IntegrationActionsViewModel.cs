@@ -56,7 +56,7 @@ public partial class IntegrationActionsViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(StatusText))]
     [NotifyPropertyChangedFor(nameof(ShowsStatus))]
     [NotifyPropertyChangedFor(nameof(ShowsRetry))]
-    private IntegrationActionsPhase phase = IntegrationActionsPhase.Loading;
+    public partial IntegrationActionsPhase Phase { get; set; } = IntegrationActionsPhase.Loading;
 
     public bool ShowsList => Phase != IntegrationActionsPhase.Running;
 
@@ -74,7 +74,7 @@ public partial class IntegrationActionsViewModel : ObservableObject
     public bool ShowsRetry => Phase == IntegrationActionsPhase.Unavailable;
 
     [ObservableProperty]
-    private ActionFlowRunnerViewModel? runner;
+    public partial ActionFlowRunnerViewModel? Runner { get; set; }
 
     public bool ShowsRunner => Phase == IntegrationActionsPhase.Running;
 

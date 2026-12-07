@@ -74,7 +74,7 @@ public sealed class UtilityPreviewServiceTests : IDisposable
             .Returns(new UsageResult(300, 300, "kWh", [UsageQualityFlag.Ok]));
         _tariffEvaluationService
             .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
-                Arg.Any<CancellationToken>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>())
+                Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(100, 20, 120, []));
 
         var request = new HistoricalSensorPreviewRequest(null, null, null, true, from, to, planId);
@@ -98,7 +98,7 @@ public sealed class UtilityPreviewServiceTests : IDisposable
         var to = DateTimeOffset.UtcNow;
         _tariffEvaluationService
             .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
-                Arg.Any<CancellationToken>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>())
+                Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(0, 12, 12, []));
 
         var result = await _service.HistoricalPreviewAsync(Guid.NewGuid(), new HistoricalSensorPreviewRequest(null, null, null, true, from, to, planId));
@@ -127,7 +127,7 @@ public sealed class UtilityPreviewServiceTests : IDisposable
             .Returns(new UsageResult(100, 100, "kWh", [UsageQualityFlag.Ok]));
         _tariffEvaluationService
             .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
-                Arg.Any<CancellationToken>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>())
+                Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(50, 0, 50, []));
 
         var request = new HistoricalSensorPreviewRequest(childMeter.Id, null, null, false, from, to, planId);
@@ -156,7 +156,7 @@ public sealed class UtilityPreviewServiceTests : IDisposable
             .Returns(new UsageResult(300, 300, "kWh", [UsageQualityFlag.Ok]));
         _tariffEvaluationService
             .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
-                Arg.Any<CancellationToken>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>())
+                Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(200, 25, 225, []));
 
         var request = new HistoricalSensorPreviewRequest(rootMeter.Id, null, null, false, from, to, planId);
@@ -247,7 +247,7 @@ public sealed class UtilityPreviewServiceTests : IDisposable
 
         _tariffEvaluationService
             .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
-                Arg.Any<CancellationToken>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>())
+                Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(double.NaN, double.NaN, double.NaN, []));
 
         var request = new HistoricalSensorPreviewRequest(null, null, null, true, from, to, planId);
@@ -280,7 +280,7 @@ public sealed class UtilityPreviewServiceTests : IDisposable
 
         _tariffEvaluationService
             .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
-                Arg.Any<CancellationToken>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>())
+                Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(double.PositiveInfinity, 0, double.PositiveInfinity, []));
 
         var request = new HistoricalSensorPreviewRequest(meter.Id, null, null, false, from, to, planId);
@@ -304,7 +304,7 @@ public sealed class UtilityPreviewServiceTests : IDisposable
 
         _tariffEvaluationService
             .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
-                Arg.Any<CancellationToken>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>())
+                Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(0, 0, 0, []));
 
         var request = new HistoricalSensorPreviewRequest(null, null, null, true, from, to, planId);
@@ -332,7 +332,7 @@ public sealed class UtilityPreviewServiceTests : IDisposable
             .Returns(new UsageResult(18320, 18320, "bananas", [UsageQualityFlag.UnsupportedConversion]));
         _tariffEvaluationService
             .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
-                Arg.Any<CancellationToken>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>())
+                Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(0, 0, 0, []));
 
         var request = new HistoricalSensorPreviewRequest(null, null, null, true, from, to, planId);
@@ -361,7 +361,7 @@ public sealed class UtilityPreviewServiceTests : IDisposable
             .Returns(new UsageResult(10, 10, "kWh", [UsageQualityFlag.CounterResetDetected]));
         _tariffEvaluationService
             .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
-                Arg.Any<CancellationToken>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>())
+                Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(0, 0, 0, []));
 
         var request = new HistoricalSensorPreviewRequest(null, null, null, true, from, to, planId);
@@ -390,7 +390,7 @@ public sealed class UtilityPreviewServiceTests : IDisposable
             .Returns(new UsageResult(300, 300, "kWh", [UsageQualityFlag.Ok]));
         _tariffEvaluationService
             .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
-                Arg.Any<CancellationToken>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>())
+                Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(0, 0, 0, []));
 
         var request = new HistoricalSensorPreviewRequest(null, null, null, true, from, to, planId);

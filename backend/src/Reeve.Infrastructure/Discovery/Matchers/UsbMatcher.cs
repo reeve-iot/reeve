@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Reeve.PluginAbstractions.Discovery;
 
 namespace Reeve.Infrastructure.Discovery.Matchers;
@@ -9,7 +8,11 @@ public sealed class UsbMatcher
     private const string CriteriaProduct = "product";
     private const string CriteriaSerialPattern = "serialPattern";
 
-    public static bool Matches(DiscoveredCandidate candidate, IReadOnlyDictionary<string, string> criteria)
+    public static bool Matches(
+        DiscoveredCandidate candidate,
+        IReadOnlyDictionary<string, string> criteria,
+        DiscoveryPatternMatcher? patterns = null,
+        string? pluginTypeId = null)
     {
         if (!string.Equals(candidate.Type, "usb", StringComparison.OrdinalIgnoreCase))
         {
@@ -41,7 +44,7 @@ public sealed class UsbMatcher
                 return false;
             }
 
-            if (!Regex.IsMatch(serial.ToString()!, serialPattern, RegexOptions.IgnoreCase))
+            if (!(patterns ?? DiscoveryPatternMatcher.Default).IsMatch(pluginTypeId, CriteriaSerialPattern, serial.ToString()!, serialPattern))
             {
                 return false;
             }

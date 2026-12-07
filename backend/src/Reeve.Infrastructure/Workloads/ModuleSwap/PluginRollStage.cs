@@ -114,7 +114,7 @@ public sealed class PluginRollStage(
 
         facts = await RecordFaultsAsync(facts, pluginTypeId, cancellationToken).ConfigureAwait(false);
         var memory = facts.Row is { } row
-            ? _memory.Scope(context.IntentId, cancellationToken, row.TurnId, row.RetriedAtUtc)
+            ? _memory.Scope(context.IntentId, row.TurnId, row.RetriedAtUtc, cancellationToken)
             : null;
         var step = memory is null
             ? RollTable.BeforeFaultWrite(facts)!
@@ -381,7 +381,7 @@ public sealed class PluginRollStage(
         }
 
         var halted = facts.Row is { Halted: true } row && row.IntentId == context.IntentId;
-        var raised = new RaisedLag(cancellationToken, working.Lag, alertDetail, halted);
+        var raised = new RaisedLag(working.Lag, alertDetail, halted, cancellationToken);
         if (!_raisedLag.TryGetValue(context.IntentId, out var last) || last != raised)
         {
             await RaiseLagAsync(sink, context, pluginTypeId, working.Lag, alertDetail, halted, cancellationToken).ConfigureAwait(false);
@@ -491,7 +491,7 @@ public sealed class PluginRollStage(
             + "replica's plugin host logs.",
     };
 
-    private sealed record RaisedLag(CancellationToken Tenure, RollLag Lag, string Detail, bool Halted);
+    private sealed record RaisedLag(RollLag Lag, string Detail, bool Halted, CancellationToken Tenure);
 
     private static bool NotCancelled(Exception ex, CancellationToken cancellationToken) =>
         !(ex is OperationCanceledException && cancellationToken.IsCancellationRequested);

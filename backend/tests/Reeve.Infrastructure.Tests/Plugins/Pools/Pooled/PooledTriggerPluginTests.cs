@@ -18,7 +18,7 @@ public sealed class PooledTriggerPluginTests
     private static readonly TimeSpan Guard = PooledTriggerRig.Guard;
 
     private static Task StartAsync(ITriggerPlugin plugin, PooledTriggerRig rig, CancellationToken cancellationToken = default) =>
-        plugin.StartAsync(rig.NewContext(), cancellationToken).WaitAsync(Guard);
+        plugin.StartAsync(rig.NewContext(), cancellationToken).WaitAsync(Guard, TestContext.Current.CancellationToken);
 
     private static async Task ReplaceReplicaAsync(PooledTriggerRig rig, int launchNumber)
     {

@@ -7,14 +7,14 @@ public interface IPluginDeviceRuntimeService
     Task NotifyRehomedAsync(
         Guid oldDeviceId,
         Guid targetDeviceId,
-        CancellationToken cancellationToken = default,
-        Action<Func<CancellationToken, Task>>? deferPush = null);
+        Action<Func<CancellationToken, Task>>? deferPush = null,
+        CancellationToken cancellationToken = default);
     Task<PluginDeviceRuntimeResolution> SyncDiscoveredDeviceAsync(
         PluginDeviceRuntimeDiscoveryRequest request,
         IReadOnlyCollection<DeviceCapabilityDto> capabilities,
         SourceHealth health,
-        CancellationToken cancellationToken = default,
-        Action<Func<CancellationToken, Task>>? deferPush = null);
+        Action<Func<CancellationToken, Task>>? deferPush = null,
+        CancellationToken cancellationToken = default);
 
     Task<PluginDeviceRuntimeResolution?> FindByExternalIdAsync(
         Guid pluginInstanceId,
@@ -26,8 +26,8 @@ public interface IPluginDeviceRuntimeService
         Guid sourceId,
         SourceHealth health,
         DateTimeOffset? timestamp = null,
-        CancellationToken cancellationToken = default,
-        Action<Func<CancellationToken, Task>>? deferPush = null);
+        Action<Func<CancellationToken, Task>>? deferPush = null,
+        CancellationToken cancellationToken = default);
 
     Task<int> ReassertSourceHealthAsync(
         Guid logicalDeviceId,

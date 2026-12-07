@@ -230,5 +230,6 @@ public sealed class ModuleSwapCoordinator : IModuleSwapCoordinator, IDisposable
         _pruneTimer = null;
         _subscription?.Dispose();
         _subscription = null;
+        _stopping.Dispose();
     }
 }

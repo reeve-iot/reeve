@@ -48,7 +48,7 @@ public sealed class AdminWorkloadTokensController(IWorkloadTokenService tokenSer
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<WorkloadTokenRevocationResult>> RevokeAll(Guid instanceId, CancellationToken cancellationToken)
     {
-        var result = await tokenService.RevokeAllForInstanceAsync(instanceId, CurrentUserId, cancellationToken);
+        var result = await tokenService.RevokeAllForInstanceAsync(instanceId, CurrentUserId, cancellationToken: cancellationToken);
         return Ok(result);
     }
 
@@ -60,7 +60,7 @@ public sealed class AdminWorkloadTokensController(IWorkloadTokenService tokenSer
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<WorkloadTokenRevocationResult>> Revoke(Guid instanceId, Guid tokenId, CancellationToken cancellationToken)
     {
-        var result = await tokenService.RevokeAsync(instanceId, tokenId, CurrentUserId, cancellationToken);
+        var result = await tokenService.RevokeAsync(instanceId, tokenId, CurrentUserId, cancellationToken: cancellationToken);
         return Ok(result);
     }
 }

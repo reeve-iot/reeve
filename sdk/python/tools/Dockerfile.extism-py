@@ -18,6 +18,10 @@ RUN curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/extism-py.tgz \
     && cp -r /tmp/extism-py/share/extism-py /usr/local/share/extism-py \
     && rm -rf /tmp/extism-py /tmp/extism-py.tgz
 
-RUN pip install --no-cache-dir pytest
+COPY requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir --require-hashes --only-binary :all: -r /tmp/requirements.txt \
+    && rm /tmp/requirements.txt
 
+ENV HOME=/tmp
+USER 65532:65532
 WORKDIR /work

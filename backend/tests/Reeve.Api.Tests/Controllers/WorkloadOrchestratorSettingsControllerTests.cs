@@ -337,7 +337,7 @@ public sealed class WorkloadOrchestratorSettingsControllerTests
     {
         var lines = new List<string>();
         var writer = Substitute.For<IWorkloadOrchestratorSettingsWriter>();
-        writer.SetReconciliationPausedAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(Task.FromException(new InvalidOperationException("no")));
+        writer.SetReconciliationPausedAsync(Arg.Any<bool>(), cancellationToken: Arg.Any<CancellationToken>()).Returns(Task.FromException(new InvalidOperationException("no")));
         var controller = CreateController(orchestratorSettingsWriter: writer, logger: new CapturedInformation(lines));
 
         var pause = () => controller.SetReconciliationPaused(new WorkloadReconciliationPausedRequest { Paused = true }, CancellationToken.None);
@@ -376,7 +376,7 @@ public sealed class WorkloadOrchestratorSettingsControllerTests
         var save = () => controller.SaveSelection(new WorkloadOrchestratorConfig { Provider = ManualProvider.Id }, CancellationToken.None);
 
         paused.Result.Should().BeOfType<OkObjectResult>();
-        await writer.Received(1).SetReconciliationPausedAsync(true, Arg.Any<CancellationToken>());
+        await writer.Received(1).SetReconciliationPausedAsync(true, cancellationToken: Arg.Any<CancellationToken>());
         await save.Should().ThrowAsync<FeatureManagedException>();
     }
 
@@ -407,7 +407,7 @@ public sealed class WorkloadOrchestratorSettingsControllerTests
         result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<WorkloadSettingsResponse>();
         await writer.Received(1).SaveProviderEntryAsync(KubernetesProvider.Id, entry, Arg.Any<CancellationToken>());
         await writer.DidNotReceiveWithAnyArgs().SaveSelectionAsync(default!, default);
-        await writer.DidNotReceiveWithAnyArgs().SetReconciliationPausedAsync(default, default);
+        await writer.DidNotReceiveWithAnyArgs().SetReconciliationPausedAsync(default, cancellationToken: default);
     }
 
     [Fact]
@@ -421,7 +421,7 @@ public sealed class WorkloadOrchestratorSettingsControllerTests
         result.Result.Should().BeOfType<OkObjectResult>();
         await writer.Received(1).SaveSelectionAsync(selection, Arg.Any<CancellationToken>());
         await writer.DidNotReceiveWithAnyArgs().SaveProviderEntryAsync(default, default, default);
-        await writer.DidNotReceiveWithAnyArgs().SetReconciliationPausedAsync(default, default);
+        await writer.DidNotReceiveWithAnyArgs().SetReconciliationPausedAsync(default, cancellationToken: default);
     }
 
     [Fact]
@@ -433,7 +433,7 @@ public sealed class WorkloadOrchestratorSettingsControllerTests
             .SetReconciliationPaused(new WorkloadReconciliationPausedRequest { Paused = true }, CancellationToken.None);
 
         result.Result.Should().BeOfType<OkObjectResult>();
-        await writer.Received(1).SetReconciliationPausedAsync(true, Arg.Any<CancellationToken>());
+        await writer.Received(1).SetReconciliationPausedAsync(true, cancellationToken: Arg.Any<CancellationToken>());
         await writer.DidNotReceiveWithAnyArgs().SaveProviderEntryAsync(default, default, default);
         await writer.DidNotReceiveWithAnyArgs().SaveSelectionAsync(default!, default);
     }
@@ -470,7 +470,7 @@ public sealed class WorkloadOrchestratorSettingsControllerTests
             .SetReconciliationPaused(new WorkloadReconciliationPausedRequest { Paused = false }, CancellationToken.None);
 
         result.Result.Should().BeOfType<OkObjectResult>();
-        await writer.Received(1).SetReconciliationPausedAsync(false, Arg.Any<CancellationToken>());
+        await writer.Received(1).SetReconciliationPausedAsync(false, cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]

@@ -32,7 +32,8 @@ containment** ([constraint](../constraints.md#a-native-plugin-is-trusted-code-no
 
 ## Signing
 
-Releases are signed with Ed25519 over the artefact's content hash. Verification runs **before** the
+Releases are signed with Ed25519: a native build over the digest of its file listing, a single file over its SHA-256
+([the exact payloads](../../reference/plugin-distribution.md#signing)). Verification runs **before** the
 anomaly acknowledgement, so consent, acknowledged anomalies and auto-update approval can never bypass
 a signature requirement.
 

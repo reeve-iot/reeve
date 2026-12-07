@@ -41,7 +41,7 @@ public sealed partial class PoolFixturePlugin : ICameraWebRtcSource, ICameraMedi
                 await RaiseFixtureAsync(sink, FullFixtureSignal(), "inside");
                 break;
             case "burst":
-                _ = Task.Run(() => RaiseBurstAsync(sink, 20));
+                _ = Task.Run(() => RaiseBurstAsync(sink, 20), CancellationToken.None);
                 break;
             case "refuse":
                 await RaiseFixtureAsync(sink, new CameraSignal(CameraSignalKind.Candidate, Candidate: "refused-candidate"), "refuse");
@@ -64,7 +64,7 @@ public sealed partial class PoolFixturePlugin : ICameraWebRtcSource, ICameraMedi
         var raises = new List<ValueTask>();
         for (var index = 0; index < count; index++)
         {
-            raises.Add(sink.RaiseAsync(new CameraSignal(CameraSignalKind.Candidate, Candidate: $"c{index}")));
+            raises.Add(sink.RaiseAsync(new CameraSignal(CameraSignalKind.Candidate, Candidate: $"c{index}"), CancellationToken.None));
         }
 
         foreach (var raise in raises)
@@ -79,7 +79,7 @@ public sealed partial class PoolFixturePlugin : ICameraWebRtcSource, ICameraMedi
     {
         try
         {
-            await sink.RaiseAsync(signal);
+            await sink.RaiseAsync(signal, CancellationToken.None);
             Probe($"webrtc-raised:{label}");
         }
         catch (Exception exception)

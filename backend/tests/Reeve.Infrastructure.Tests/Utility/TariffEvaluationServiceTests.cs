@@ -109,7 +109,7 @@ public sealed class TariffEvaluationServiceTests
                 return new UsageResult(1, 1, "kWh", [UsageQualityFlag.Ok]);
             });
 
-        var action = async () => await _service.EvaluateAsync(plan, from, to, [meter], cancellation.Token);
+        var action = async () => await _service.EvaluateAsync(plan, from, to, [meter], ct: cancellation.Token);
 
         await action.Should().ThrowAsync<OperationCanceledException>();
         bucketsMeasured.Should().Be(1);

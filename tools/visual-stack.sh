@@ -9,7 +9,7 @@ VIRTUAL_DEVICES_VERSION="${VIRTUAL_DEVICES_VERSION:-1.0.1}"
 SRC_REGISTRY="${SRC_REGISTRY:-ghcr.io}"
 PLUGIN_REPO=reeve-iot/reeve-plugin-virtual-devices
 
-slug="$(basename "$repo" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\n' '-' | cut -c1-24)-$(printf '%s' "$repo" | sha1sum | cut -c1-6)"
+slug="$(basename "$repo" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\n' '-' | cut -c1-24)-$(printf '%s' "$repo" | sha256sum | cut -c1-6)"
 block="$(($(printf '%s' "$repo" | cksum | cut -d' ' -f1) % 300))"
 export E2E_STACK_PREFIX="${E2E_STACK_PREFIX:-reeve-visual-${slug}}"
 base="${VISUAL_PORT_BASE:-$((20000 + block * 12))}"
@@ -31,7 +31,7 @@ backend_tag() {
     if [[ -f "$file" ]]; then existing+="$file"$'\n'; fi
   done <<<"$files"
   blobs="$(printf '%s' "$existing" | git hash-object --stdin-paths)" || { echo "cannot hash the backend sources to tag the image" >&2; return 1; }
-  printf '%s\n%s\n' "$existing" "$blobs" | sha1sum | cut -c1-12
+  printf '%s\n%s\n' "$existing" "$blobs" | sha256sum | cut -c1-12
 }
 
 print_env() {

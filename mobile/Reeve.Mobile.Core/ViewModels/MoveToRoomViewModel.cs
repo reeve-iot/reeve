@@ -20,7 +20,7 @@ public partial class RoomOption : ObservableObject
     public string Name { get; }
 
     [ObservableProperty]
-    private bool isSelected;
+    public partial bool IsSelected { get; set; }
 }
 
 public partial class MoveToRoomViewModel : ObservableObject
@@ -36,14 +36,13 @@ public partial class MoveToRoomViewModel : ObservableObject
     public ObservableCollection<RoomOption> Rooms { get; } = [];
 
     [ObservableProperty]
-    private Guid? selectedRoomId;
+    public partial Guid? SelectedRoomId { get; set; }
 
     [ObservableProperty]
-    private bool isBusy;
+    public partial bool IsBusy { get; set; }
 
     [ObservableProperty]
-    private string? errorMessage;
-
+    public partial string? ErrorMessage { get; set; }
     public Action? Closed { get; set; }
 
     public void Initialize(Guid deviceId, Guid? currentRoomId)

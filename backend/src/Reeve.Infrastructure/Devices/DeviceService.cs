@@ -329,7 +329,7 @@ public sealed class DeviceService(
         return device ?? throw new DeviceNotFoundException(deviceSourceId);
     }
 
-    public async Task<DeviceCommandResponse> SendCanonicalCommandToSourceAsync(Guid userId, Guid deviceSourceId, CanonicalDeviceCommandRequest request, CancellationToken cancellationToken = default, string? idempotencyKey = null)
+    public async Task<DeviceCommandResponse> SendCanonicalCommandToSourceAsync(Guid userId, Guid deviceSourceId, CanonicalDeviceCommandRequest request, string? idempotencyKey = null, CancellationToken cancellationToken = default)
     {
         var device = await LoadDeviceForSourceCommandAsync(deviceSourceId, cancellationToken);
         var target = device.Sources.First(s => s.Id == deviceSourceId);
@@ -346,7 +346,7 @@ public sealed class DeviceService(
         return await DispatchValidatedCanonicalCommandAsync(userId, device, target, request, idempotencyKey, cancellationToken);
     }
 
-    public async Task<DeviceCommandResponse> SendCanonicalCommandFromValuesToSourceAsync(Guid userId, Guid deviceSourceId, IReadOnlyDictionary<string, JsonElement> values, CancellationToken cancellationToken = default, string? idempotencyKey = null)
+    public async Task<DeviceCommandResponse> SendCanonicalCommandFromValuesToSourceAsync(Guid userId, Guid deviceSourceId, IReadOnlyDictionary<string, JsonElement> values, string? idempotencyKey = null, CancellationToken cancellationToken = default)
     {
         if (values is null || values.Count == 0)
         {
@@ -379,10 +379,10 @@ public sealed class DeviceService(
             commandValues.Add(BuildInferredCommandValue(key, rawValue, catalogByKey));
         }
 
-        return await SendCanonicalCommandToSourceAsync(userId, deviceSourceId, new CanonicalDeviceCommandRequest(deviceType, commandValues), cancellationToken, idempotencyKey);
+        return await SendCanonicalCommandToSourceAsync(userId, deviceSourceId, new CanonicalDeviceCommandRequest(deviceType, commandValues), idempotencyKey, cancellationToken);
     }
 
-    public async Task<DeviceCommandResponse> SetRawPropertiesOnSourceAsync(Guid userId, Guid deviceSourceId, IReadOnlyDictionary<string, JsonElement> properties, CancellationToken cancellationToken = default, string? idempotencyKey = null)
+    public async Task<DeviceCommandResponse> SetRawPropertiesOnSourceAsync(Guid userId, Guid deviceSourceId, IReadOnlyDictionary<string, JsonElement> properties, string? idempotencyKey = null, CancellationToken cancellationToken = default)
     {
         var device = await LoadDeviceForSourceCommandAsync(deviceSourceId, cancellationToken);
         var target = device.Sources.First(s => s.Id == deviceSourceId);

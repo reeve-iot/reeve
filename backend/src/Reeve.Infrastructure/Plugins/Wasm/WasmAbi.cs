@@ -76,7 +76,7 @@ internal static class WasmAbi
 
     private static readonly AsyncLocal<CancellationToken> GuestCallToken = new();
 
-    public static T WithGuestCall<T>(CancellationToken guestCall, Func<T> call)
+    public static T WithGuestCall<T>(Func<T> call, CancellationToken guestCall)
     {
         var outer = GuestCallToken.Value;
         GuestCallToken.Value = guestCall;

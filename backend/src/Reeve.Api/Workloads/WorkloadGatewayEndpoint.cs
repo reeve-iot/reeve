@@ -37,7 +37,7 @@ public static class WorkloadGatewayEndpoint
         if (!context.WebSockets.IsWebSocketRequest)
         {
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
-            await context.Response.WriteAsync("This endpoint accepts WebSocket connections only.");
+            await context.Response.WriteAsync("This endpoint accepts WebSocket connections only.", context.RequestAborted);
             return;
         }
 
@@ -266,7 +266,7 @@ public static class WorkloadGatewayEndpoint
         }
         finally
         {
-            sessionCts.Cancel();
+            await sessionCts.CancelAsync();
             await RemoveBestEffortAsync(registry, routeInstanceId, connection.SessionId, logger);
             await connection.CloseAsync("session ended", CancellationToken.None);
             var heartbeatCause = await SwallowCause(heartbeat);
@@ -521,7 +521,7 @@ public static class WorkloadGatewayEndpoint
     private static async Task RejectBeforeAcceptAsync(HttpContext context, int statusCode, string message)
     {
         context.Response.StatusCode = statusCode;
-        await context.Response.WriteAsync(message);
+        await context.Response.WriteAsync(message, context.RequestAborted);
     }
 
     private static async Task CloseRawAsync(WebSocket socket, WebSocketCloseStatus status, string reason)

@@ -11,7 +11,7 @@ public interface IDemoWorkloadPreflight
     Task<string?> FindBlockerAsync(Guid repositoryId, string version, CancellationToken cancellationToken);
 }
 
-public sealed class DemoWorkloadPreflight(
+public sealed partial class DemoWorkloadPreflight(
     IWorkloadInstallPreviewService previewService,
     IWorkloadOrchestratorSettingsService settingsService,
     ILogger<DemoWorkloadPreflight> logger) : IDemoWorkloadPreflight
@@ -50,7 +50,7 @@ public sealed class DemoWorkloadPreflight(
         var blocker = Judge(preview, configuredClass);
         if (blocker is not null)
         {
-            logger.LogInformation("The demo-content workload preflight refused virtual-devices {Version}: {Reason}", version, blocker);
+            LogDemoContentWorkloadPreflightRefused(logger, version, blocker);
         }
 
         return blocker;
@@ -101,4 +101,7 @@ public sealed class DemoWorkloadPreflight(
 
     private static string WithFix(WorkloadPreflightCheckDto check) =>
         string.IsNullOrWhiteSpace(check.FixSnippet) ? check.Message : $"{check.Message} {check.FixSnippet}";
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The demo-content workload preflight refused virtual-devices {Version}: {Reason}")]
+    private static partial void LogDemoContentWorkloadPreflightRefused(ILogger logger, string version, string reason);
 }

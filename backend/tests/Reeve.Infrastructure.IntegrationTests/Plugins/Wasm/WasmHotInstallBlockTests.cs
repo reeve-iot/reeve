@@ -34,7 +34,7 @@ public sealed class WasmHotInstallBlockTests
             harness.AdminUserId, repoId,
             new InstallPluginFromRepositoryRequest(version, "Hello Block", IsEnabled: true,
                 AcknowledgedAnomalies: new[] { "unsigned_install" }),
-            CancellationToken.None);
+            cancellationToken: CancellationToken.None);
 
         response.RequiresRestart.Should().BeFalse();
         harness.BlockRegistry.Find(BlockTypeId)

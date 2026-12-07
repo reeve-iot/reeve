@@ -81,7 +81,7 @@ public partial class LoginViewModel : ObservableObject
         "That server did not answer in time. Check the address and your connection, then try again.";
 
     [ObservableProperty]
-    private string serverBaseUrl;
+    public partial string ServerBaseUrl { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsAddressStep))]
@@ -89,19 +89,19 @@ public partial class LoginViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ShowCredentialForm))]
     [NotifyPropertyChangedFor(nameof(ShowOidcProviders))]
     [NotifyPropertyChangedFor(nameof(ShowUnavailableNotice))]
-    private LoginStep step = LoginStep.Address;
+    public partial LoginStep Step { get; set; } = LoginStep.Address;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowCredentialForm))]
-    private bool localLoginEnabled = true;
+    public partial bool LocalLoginEnabled { get; set; } = true;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowUnavailableNotice))]
-    private string unavailableMessage = string.Empty;
+    public partial string UnavailableMessage { get; set; } = string.Empty;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowOidcProviders))]
-    private string oidcCaption = string.Empty;
+    public partial string OidcCaption { get; set; } = string.Empty;
 
     public bool IsAddressStep => Step == LoginStep.Address;
 
@@ -114,20 +114,19 @@ public partial class LoginViewModel : ObservableObject
     public bool ShowUnavailableNotice => Step == LoginStep.Credentials && UnavailableMessage.Length > 0;
 
     [ObservableProperty]
-    private string userName = string.Empty;
+    public partial string UserName { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string password = string.Empty;
+    public partial string Password { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private bool isBusy;
+    public partial bool IsBusy { get; set; }
 
     [ObservableProperty]
-    private string errorMessage = string.Empty;
+    public partial string ErrorMessage { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string helperMessage = string.Empty;
-
+    public partial string HelperMessage { get; set; } = string.Empty;
     public ObservableCollection<OidcProviderSummaryResponse> OidcProviders { get; } = [];
 
     public Task InitializeAsync(CancellationToken cancellationToken = default) =>

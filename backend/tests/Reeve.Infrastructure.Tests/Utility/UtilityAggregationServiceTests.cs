@@ -88,11 +88,11 @@ public sealed class UtilityAggregationServiceTests : IDisposable
         StubTotalOfAnyMeter(from, to, new UsageResult(100, 100, "kWh", [UsageQualityFlag.Ok]));
 
         _tariffService
-            .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(), Arg.Any<CancellationToken>(), variableCostOnly: true, preFetchedSamples: Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(), countedMeterIds: Arg.Any<IReadOnlySet<Guid>>())
+            .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(), variableCostOnly: true, preFetchedSamples: Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(), countedMeterIds: Arg.Any<IReadOnlySet<Guid>>(), ct: Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(85, 0, 85, []));
 
         _tariffService
-            .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(), Arg.Any<CancellationToken>(), fixedCostOnly: true)
+            .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(), fixedCostOnly: true, ct: Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(0, fixedCost, fixedCost, []));
 
         var request = MakeRequest(from, to, includeFixedCosts: true, tariffPlanId: planId);
@@ -121,11 +121,11 @@ public sealed class UtilityAggregationServiceTests : IDisposable
         StubTotalOfAnyMeter(from, to, new UsageResult(100, 100, "kWh", [UsageQualityFlag.Ok]));
 
         _tariffService
-            .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(), Arg.Any<CancellationToken>(), variableCostOnly: true, preFetchedSamples: Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(), countedMeterIds: Arg.Any<IReadOnlySet<Guid>>())
+            .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(), variableCostOnly: true, preFetchedSamples: Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(), countedMeterIds: Arg.Any<IReadOnlySet<Guid>>(), ct: Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(85, 0, 85, []));
 
         _tariffService
-            .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(), Arg.Any<CancellationToken>(), fixedCostOnly: true)
+            .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(), fixedCostOnly: true, ct: Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(0, 25, 25, []));
 
         var request = new UtilityAggregationRequest(
@@ -382,7 +382,7 @@ public sealed class UtilityAggregationServiceTests : IDisposable
         var bucketEvaluations = 0;
         _tariffService
             .EvaluateAsync(plan, Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
-                Arg.Any<CancellationToken>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>())
+                Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
                 if (call.ArgAt<DateTimeOffset>(1) != from || call.ArgAt<DateTimeOffset>(2) != to)
@@ -507,7 +507,7 @@ public sealed class UtilityAggregationServiceTests : IDisposable
 
         _tariffService
             .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
-                Arg.Any<CancellationToken>(), variableCostOnly: true, preFetchedSamples: Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(), countedMeterIds: Arg.Any<IReadOnlySet<Guid>>())
+                variableCostOnly: true, preFetchedSamples: Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(), countedMeterIds: Arg.Any<IReadOnlySet<Guid>>(), ct: Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(double.NaN, 0, double.NaN, []));
 
         var request = MakeRequest(from, to, tariffPlanId: planId);
@@ -541,12 +541,12 @@ public sealed class UtilityAggregationServiceTests : IDisposable
 
         _tariffService
             .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
-                Arg.Any<CancellationToken>(), variableCostOnly: true, preFetchedSamples: Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(), countedMeterIds: Arg.Any<IReadOnlySet<Guid>>())
+                variableCostOnly: true, preFetchedSamples: Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(), countedMeterIds: Arg.Any<IReadOnlySet<Guid>>(), ct: Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(10, 0, 10, []));
 
         _tariffService
             .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
-                Arg.Any<CancellationToken>(), fixedCostOnly: true)
+                fixedCostOnly: true, ct: Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(0, double.PositiveInfinity, double.PositiveInfinity, []));
 
         var request = MakeRequest(from, to, includeFixedCosts: true, tariffPlanId: planId);
@@ -589,7 +589,7 @@ public sealed class UtilityAggregationServiceTests : IDisposable
 
         _tariffService
             .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
-                Arg.Any<CancellationToken>(), variableCostOnly: true)
+                variableCostOnly: true, ct: Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(double.NaN, 0, double.NaN, []));
 
         var request = new UtilityAggregationRequest(["Electricity"], null, null, null, planId, from, to, "Hour", UtilityGroupBy.Meter, false);
@@ -622,7 +622,7 @@ public sealed class UtilityAggregationServiceTests : IDisposable
 
         _tariffService
             .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
-                Arg.Any<CancellationToken>(), variableCostOnly: true, preFetchedSamples: Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(), countedMeterIds: Arg.Any<IReadOnlySet<Guid>>())
+                variableCostOnly: true, preFetchedSamples: Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(), countedMeterIds: Arg.Any<IReadOnlySet<Guid>>(), ct: Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(double.NaN, 0, double.NaN, []));
 
         var request = new UtilityAggregationRequest(
@@ -656,7 +656,7 @@ public sealed class UtilityAggregationServiceTests : IDisposable
 
         _tariffService
             .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
-                Arg.Any<CancellationToken>(), variableCostOnly: true, preFetchedSamples: Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(), countedMeterIds: Arg.Any<IReadOnlySet<Guid>>())
+                variableCostOnly: true, preFetchedSamples: Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(), countedMeterIds: Arg.Any<IReadOnlySet<Guid>>(), ct: Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(double.NaN, 0, double.NaN, []));
 
         var request = new UtilityAggregationRequest(
@@ -689,7 +689,7 @@ public sealed class UtilityAggregationServiceTests : IDisposable
 
         _tariffService
             .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
-                Arg.Any<CancellationToken>(), variableCostOnly: true, preFetchedSamples: Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(), countedMeterIds: Arg.Any<IReadOnlySet<Guid>>())
+                variableCostOnly: true, preFetchedSamples: Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(), countedMeterIds: Arg.Any<IReadOnlySet<Guid>>(), ct: Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(42.5, 0, 42.5, []));
 
         var request = MakeRequest(from, to, tariffPlanId: planId);
@@ -773,8 +773,8 @@ public sealed class UtilityAggregationServiceTests : IDisposable
             .Calculate(Arg.Is<IReadOnlyList<SamplePoint>>(x => ReferenceEquals(x, samples)), kind, unit)
             .Returns(new UsageResult(15, 15, "kWh", [UsageQualityFlag.Ok]));
         _tariffService
-            .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(), Arg.Any<CancellationToken>(), variableCostOnly: true,
-                preFetchedSamples: Arg.Is<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(d => ReferenceEquals(d[meter.Id], samples)), countedMeterIds: Arg.Any<IReadOnlySet<Guid>>())
+            .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(), variableCostOnly: true, preFetchedSamples: Arg.Is<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(d => ReferenceEquals(d[meter.Id], samples)),
+                countedMeterIds: Arg.Any<IReadOnlySet<Guid>>(), ct: Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(30, 0, 30, []));
 
         var request = new UtilityAggregationRequest(["Electricity"], null, null, null, planId, from, to, "Hour", UtilityGroupBy.Meter, false);
@@ -806,8 +806,8 @@ public sealed class UtilityAggregationServiceTests : IDisposable
             .Calculate(Arg.Is<IReadOnlyList<SamplePoint>>(x => ReferenceEquals(x, samples)), meter.MeasurementKind, meter.Unit)
             .Returns(new UsageResult(15, 15, "kWh", [UsageQualityFlag.Ok]));
         _tariffService
-            .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(), Arg.Any<CancellationToken>(), variableCostOnly: true,
-                preFetchedSamples: Arg.Is<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(d => ReferenceEquals(d[meter.Id], samples)), countedMeterIds: Arg.Any<IReadOnlySet<Guid>>())
+            .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(), variableCostOnly: true, preFetchedSamples: Arg.Is<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(d => ReferenceEquals(d[meter.Id], samples)),
+                countedMeterIds: Arg.Any<IReadOnlySet<Guid>>(), ct: Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(30, 0, 30, []));
 
         var request = new UtilityAggregationRequest(["Electricity"], null, null, null, planId, from, to, null!, UtilityGroupBy.Meter, false);
@@ -848,7 +848,7 @@ public sealed class UtilityAggregationServiceTests : IDisposable
             .Returns(new UsageResult(50, 50, "kWh", [UsageQualityFlag.Ok]));
 
         _tariffService
-            .EvaluateAsync(plan, Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(), Arg.Any<CancellationToken>(), variableCostOnly: true, preFetchedSamples: Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(), countedMeterIds: Arg.Any<IReadOnlySet<Guid>>())
+            .EvaluateAsync(plan, Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(), variableCostOnly: true, preFetchedSamples: Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(), countedMeterIds: Arg.Any<IReadOnlySet<Guid>>(), ct: Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(10.0, 0, 10.0, []));
 
         var request = new UtilityAggregationRequest(["Electricity"], null, null, null, planId, from, to, "Hour", UtilityGroupBy.Meter, false);
@@ -856,8 +856,8 @@ public sealed class UtilityAggregationServiceTests : IDisposable
 
         result.TimeSeries.Should().HaveCount(2);
 
-        await _tariffService.Received(1).EvaluateAsync(plan, from, from.AddHours(1), Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(), Arg.Any<CancellationToken>(), variableCostOnly: true, fixedCostOnly: false, preFetchedSamples: Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(), countedMeterIds: Arg.Any<IReadOnlySet<Guid>>());
-        await _tariffService.Received(1).EvaluateAsync(plan, from.AddHours(1), to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(), Arg.Any<CancellationToken>(), variableCostOnly: true, fixedCostOnly: false, preFetchedSamples: Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(), countedMeterIds: Arg.Any<IReadOnlySet<Guid>>());
+        await _tariffService.Received(1).EvaluateAsync(plan, from, from.AddHours(1), Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(), variableCostOnly: true, fixedCostOnly: false, preFetchedSamples: Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(), countedMeterIds: Arg.Any<IReadOnlySet<Guid>>(), ct: Arg.Any<CancellationToken>());
+        await _tariffService.Received(1).EvaluateAsync(plan, from.AddHours(1), to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(), variableCostOnly: true, fixedCostOnly: false, preFetchedSamples: Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(), countedMeterIds: Arg.Any<IReadOnlySet<Guid>>(), ct: Arg.Any<CancellationToken>());
 
         result.TimeSeries.ElementAt(0).EstimatedCost.Should().Be(10.0);
         result.TimeSeries.ElementAt(1).EstimatedCost.Should().Be(10.0);
@@ -893,7 +893,7 @@ public sealed class UtilityAggregationServiceTests : IDisposable
             .Returns(new UsageResult(100, 100, "kWh", [UsageQualityFlag.Ok]));
 
         _tariffService
-            .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(), Arg.Any<CancellationToken>(), variableCostOnly: true, preFetchedSamples: Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(), countedMeterIds: Arg.Any<IReadOnlySet<Guid>>())
+            .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(), variableCostOnly: true, preFetchedSamples: Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(), countedMeterIds: Arg.Any<IReadOnlySet<Guid>>(), ct: Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(200.0, 0, 200.0, []));
 
         var request = new UtilityAggregationRequest(["Electricity"], null, null, null, planId, from, to, "Hour", UtilityGroupBy.Meter, false);
@@ -901,8 +901,8 @@ public sealed class UtilityAggregationServiceTests : IDisposable
 
         result.TimeSeries.Should().HaveCount(2);
 
-        await _tariffService.Received(1).EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(), Arg.Any<CancellationToken>(), variableCostOnly: true, preFetchedSamples: Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(), countedMeterIds: Arg.Any<IReadOnlySet<Guid>>());
-        await _tariffService.DidNotReceive().EvaluateAsync(plan, from, from.AddHours(1), Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(), Arg.Any<CancellationToken>(), variableCostOnly: true, fixedCostOnly: false, preFetchedSamples: Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(), countedMeterIds: Arg.Any<IReadOnlySet<Guid>>());
+        await _tariffService.Received(1).EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(), variableCostOnly: true, preFetchedSamples: Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(), countedMeterIds: Arg.Any<IReadOnlySet<Guid>>(), ct: Arg.Any<CancellationToken>());
+        await _tariffService.DidNotReceive().EvaluateAsync(plan, from, from.AddHours(1), Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(), variableCostOnly: true, fixedCostOnly: false, preFetchedSamples: Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(), countedMeterIds: Arg.Any<IReadOnlySet<Guid>>(), ct: Arg.Any<CancellationToken>());
 
         result.TimeSeries.ElementAt(0).EstimatedCost.Should().Be(50.0);
         result.TimeSeries.ElementAt(1).EstimatedCost.Should().Be(50.0);

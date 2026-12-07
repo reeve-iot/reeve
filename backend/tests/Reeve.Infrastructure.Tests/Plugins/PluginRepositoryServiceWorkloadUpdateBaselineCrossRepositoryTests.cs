@@ -223,7 +223,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateBaselineCrossRepository
         SeedTypeInstalledFromADifferentRepository();
 
         var thrown = await Record.ExceptionAsync(
-            () => CreateService().InstallAsync(actorId, installingRepoId, UpdateRequest(), CancellationToken.None));
+            () => CreateService().InstallAsync(actorId, installingRepoId, UpdateRequest(), cancellationToken: CancellationToken.None));
 
         thrown.Should().BeOfType<InvalidOperationException>(
                 "the ONLY way to reach a relational-only EF call in this harness is from inside the workload-update " +

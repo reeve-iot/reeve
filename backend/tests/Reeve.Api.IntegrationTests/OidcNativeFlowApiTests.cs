@@ -471,7 +471,7 @@ public sealed class OidcNativeFlowApiTests
         {
             using var scope = host.Services.CreateScope();
             var totpService = scope.ServiceProvider.GetRequiredService<ITotpService>();
-            var enrollment = await totpService.BeginEnrollmentAsync(userId, CancellationToken.None);
+            var enrollment = await totpService.BeginEnrollmentAsync(userId, cancellationToken: CancellationToken.None);
             totpSecret = enrollment.Secret;
             await totpService.ConfirmEnrollmentAsync(userId, CurrentTotpCode(totpSecret), cancellationToken: CancellationToken.None);
 

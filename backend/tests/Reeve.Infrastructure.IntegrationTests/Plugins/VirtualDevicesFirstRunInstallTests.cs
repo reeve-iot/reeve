@@ -44,7 +44,7 @@ public sealed class VirtualDevicesFirstRunInstallTests
 
         var pluginRepo = Substitute.For<IPluginRepositoryService>();
         pluginRepo
-            .InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), Arg.Any<CancellationToken>(), Reeve.Application.Configuration.CapabilityCaller.System)
+            .InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), Reeve.Application.Configuration.CapabilityCaller.System, Arg.Any<CancellationToken>())
             .Returns(call =>
             {
                 capturedRequest = call.Arg<InstallPluginFromRepositoryRequest>();
@@ -75,7 +75,7 @@ public sealed class VirtualDevicesFirstRunInstallTests
         var result = await seeder.SeedAsync(DemoTarget(), CancellationToken.None);
 
         await resourceIndex.Received(1).SyncIndexAsync(AdminUserId, officialIndexId, Arg.Any<CancellationToken>());
-        await pluginRepo.Received(1).InstallAsync(AdminUserId, repositoryId, Arg.Any<InstallPluginFromRepositoryRequest>(), Arg.Any<CancellationToken>(), Reeve.Application.Configuration.CapabilityCaller.System);
+        await pluginRepo.Received(1).InstallAsync(AdminUserId, repositoryId, Arg.Any<InstallPluginFromRepositoryRequest>(), Reeve.Application.Configuration.CapabilityCaller.System, Arg.Any<CancellationToken>());
         capturedRequest.Should().NotBeNull();
         capturedRequest!.Version.Should().Be("0.1.0");
         capturedRequest.DisplayName.Should().Be("Virtual Devices");
@@ -109,7 +109,7 @@ public sealed class VirtualDevicesFirstRunInstallTests
 
         var pluginRepo = Substitute.For<IPluginRepositoryService>();
         pluginRepo
-            .InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), Arg.Any<CancellationToken>(), Arg.Any<Reeve.Application.Configuration.CapabilityCaller>())
+            .InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), Arg.Any<Reeve.Application.Configuration.CapabilityCaller>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
                 switchedOff.Ensure(Reeve.Application.Configuration.CapabilitySwitches.PluginInstall, call.Arg<Reeve.Application.Configuration.CapabilityCaller>(), "Installing is refused.");
@@ -235,7 +235,7 @@ public sealed class VirtualDevicesFirstRunInstallTests
         result.Outcome.Should().Be(DemoSeedOutcome.PluginInstallFailed);
         result.Detail.Should().NotBeNullOrWhiteSpace();
         result.Detail.Should().Contain("virtual-devices");
-        await pluginRepo.DidNotReceive().InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), Arg.Any<CancellationToken>(), Arg.Any<Reeve.Application.Configuration.CapabilityCaller>());
+        await pluginRepo.DidNotReceive().InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), Arg.Any<Reeve.Application.Configuration.CapabilityCaller>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -257,7 +257,7 @@ public sealed class VirtualDevicesFirstRunInstallTests
 
         result.Outcome.Should().Be(DemoSeedOutcome.PluginInstallFailed);
         result.Detail.Should().Contain("registry unreachable");
-        await pluginRepo.DidNotReceive().InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), Arg.Any<CancellationToken>(), Arg.Any<Reeve.Application.Configuration.CapabilityCaller>());
+        await pluginRepo.DidNotReceive().InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), Arg.Any<Reeve.Application.Configuration.CapabilityCaller>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -681,7 +681,7 @@ public sealed class VirtualDevicesFirstRunInstallTests
     {
         var pluginRepo = Substitute.For<IPluginRepositoryService>();
         pluginRepo
-            .InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), Arg.Any<CancellationToken>(), Reeve.Application.Configuration.CapabilityCaller.System)
+            .InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), Reeve.Application.Configuration.CapabilityCaller.System, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(response));
         return pluginRepo;
     }

@@ -516,5 +516,5 @@ public sealed partial class ClimateOption : ObservableObject
     public ICommand SelectCommand { get; }
 
     [ObservableProperty]
-    private bool isSelected;
+    public partial bool IsSelected { get; set; }
 }

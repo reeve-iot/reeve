@@ -16,9 +16,9 @@ public sealed class CoalescingAlertRegistry(IServiceScopeFactory scopeFactory, A
         else await WriteAsync(request, countDelta, cancellationToken).ConfigureAwait(false);
     }
 
-    public Task<bool> ClearAsync(string fingerprint, DateTimeOffset now, CancellationToken cancellationToken = default,
-        DateTimeOffset? unlessSeenAfter = null) =>
-        AfterFlush(fingerprint, (store, ct) => store.ClearAsync(fingerprint, now, ct, unlessSeenAfter), cancellationToken);
+    public Task<bool> ClearAsync(string fingerprint, DateTimeOffset now, DateTimeOffset? unlessSeenAfter = null,
+        CancellationToken cancellationToken = default) =>
+        AfterFlush(fingerprint, (store, ct) => store.ClearAsync(fingerprint, now, unlessSeenAfter, ct), cancellationToken);
 
     public Task<bool> ClearRollAsync(string fingerprint, Guid intentId, DateTimeOffset now, CancellationToken cancellationToken = default) =>
         AfterFlush(fingerprint, (store, ct) => store.ClearRollAsync(fingerprint, intentId, now, ct), cancellationToken);

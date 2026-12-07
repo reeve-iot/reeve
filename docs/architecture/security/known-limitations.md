@@ -327,6 +327,23 @@ A Matter fabric carries no user signal, so every controller commissioned onto th
 device the bridge identity exposes. Per-fabric or per-user separation on one bridge is not possible.
 Mitigation: run several bridge identities and expose to each only the devices its controllers should reach.
 
+### Some key exchanges and signatures are classical only
+
+Most of Reeve's TLS already agrees on a hybrid key exchange that a future quantum computer cannot break
+([key exchange](network-egress.md#key-exchange)), and its tokens, key ring and envelopes are symmetric with 256-bit
+keys. These parts still rest only on elliptic curves, which such a computer could break, so traffic recorded today
+could be read then, or a signature forged:
+
+- Camera WebRTC media. The media plane's DTLS (pion/dtls 3) has no ML-KEM.
+- Matter. The specification fixes P-256 for commissioning, sessions and fabric certificates.
+- Plugin signatures and the trusted keys are Ed25519 only.
+- The Bluetooth plugin's bindkeys, sealed to its adapter with X25519 (`AdapterSecretEncryptor`).
+- A PostgreSQL server whose `ssl_groups` stays at the default, an edge without the hybrid group, and Android 8 and 9,
+  which have no TLS 1.3.
+
+Mitigation: offer the hybrid at the edge and in `ssl_groups`
+([requirements](../../operations/requirements.md)).
+
 ## Cameras
 
 ### Live camera streams are not withheld for privacy

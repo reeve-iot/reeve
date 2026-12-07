@@ -76,8 +76,8 @@ public sealed class WorkloadInstallPreviewService : IWorkloadInstallPreviewServi
         Guid repositoryId,
         string version,
         IReadOnlyDictionary<string, string?>? parameters,
-        CancellationToken cancellationToken = default,
-        WorkloadProviderId? provider = null)
+        WorkloadProviderId? provider = null,
+        CancellationToken cancellationToken = default)
     {
         ResolvedPreview resolved;
         try

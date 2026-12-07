@@ -6,7 +6,7 @@ using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Plugins.Catalogue;
 
-internal sealed class NativePluginCatalogue(
+internal sealed partial class NativePluginCatalogue(
     InstalledPluginFiles installedPluginFiles,
     ILogger logger,
     IHostRuntimeVersion hostRuntime,
@@ -281,10 +281,11 @@ internal sealed class NativePluginCatalogue(
             {
                 if (!string.IsNullOrWhiteSpace(installedVersion))
                 {
-                    logger.LogInformation(
-                        "'{PluginTypeId}' resolved to the INSTALLED version {Winner} ('{WinnerDir}'); "
-                        + "other version dirs present and ignored: [{OnDisk}].",
-                        pluginTypeId, InstalledPluginFiles.DirectoryVersionOf(winner), winner.DirectoryPath, onDisk);
+                    if (logger.IsEnabled(LogLevel.Information))
+                    {
+                        var loggedWinner = InstalledPluginFiles.DirectoryVersionOf(winner);
+                        LogResolvedToInstalledVersion(logger, pluginTypeId, loggedWinner, winner.DirectoryPath, onDisk);
+                    }
                 }
                 else
                 {
@@ -463,6 +464,9 @@ internal sealed class NativePluginCatalogue(
     private static NativeEntryReading Refuse(InstalledPluginManifest manifest, string code, string problem) =>
         new NativeEntryReading.Refused(new NativePluginRefusal(
             manifest.PluginTypeId, manifest.Version, manifest.DirectoryPath, code, problem));
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "'{PluginTypeId}' resolved to the INSTALLED version {Winner} ('{WinnerDir}'); other version dirs present and ignored: [{OnDisk}].")]
+    private static partial void LogResolvedToInstalledVersion(ILogger logger, string pluginTypeId, string winner, string winnerDir, string onDisk);
 }
 
 internal readonly record struct FileStamp(long Length, long LastWriteTicks);

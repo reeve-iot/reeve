@@ -35,7 +35,7 @@ public sealed class WasmHotInstallHttpEndpointTests
             new InstallPluginFromRepositoryRequest(version, "Echo", IsEnabled: true,
                 GrantedPermissions: new[] { PluginPermissions.HttpEndpoints },
                 AcknowledgedAnomalies: new[] { "unsigned_install" }, InstanceId: instanceId),
-            CancellationToken.None);
+            cancellationToken: CancellationToken.None);
 
         response.RequiresRestart.Should().BeFalse();
         harness.Manager.GetRunningEndpointPlugin(PluginTypeId)

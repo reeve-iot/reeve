@@ -39,7 +39,7 @@ public sealed class WasmHotInstallRequiresRestartWiringTests
             harness.AdminUserId, repoId,
             new InstallPluginFromRepositoryRequest(version, "Declined", IsEnabled: true,
                 AcknowledgedAnomalies: new[] { "unsigned_install" }, InstanceId: instanceId),
-            CancellationToken.None);
+            cancellationToken: CancellationToken.None);
 
         response.RequiresRestart.Should().BeFalse("a restart re-runs the same echo check and refuses again");
         response.ArtifactRejectedReason.Should().NotBeNullOrWhiteSpace();
@@ -66,7 +66,7 @@ public sealed class WasmHotInstallRequiresRestartWiringTests
             harness.AdminUserId, repoId,
             new InstallPluginFromRepositoryRequest(version, "Throwing", IsEnabled: true,
                 AcknowledgedAnomalies: new[] { "unsigned_install" }, InstanceId: instanceId),
-            CancellationToken.None);
+            cancellationToken: CancellationToken.None);
 
         response.RequiresRestart.Should().BeFalse("a module that traps on every load is refused again on the next boot");
         response.ArtifactRejectedReason.Should().NotBeNullOrWhiteSpace();

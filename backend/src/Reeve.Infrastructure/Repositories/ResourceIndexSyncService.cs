@@ -98,12 +98,12 @@ internal sealed class ResourceIndexSyncService(
         }
         foreach (var repoId in result.BlueprintRepoIds)
         {
-            try { await blueprintRepositories.SyncRepositoryAsync(null, repoId, cancellationToken, CapabilityCaller.System); }
+            try { await blueprintRepositories.SyncRepositoryAsync(null, repoId, CapabilityCaller.System, cancellationToken); }
             catch (Exception ex) { logger.LogWarning(ex, "Index {IndexId}: child blueprint repo {RepoId} sync failed.", index.Id, repoId); }
         }
         foreach (var repoId in result.WidgetRepoIds)
         {
-            try { await widgetRepositories.SyncRepositoryAsync(null, repoId, cancellationToken, CapabilityCaller.System); }
+            try { await widgetRepositories.SyncRepositoryAsync(null, repoId, CapabilityCaller.System, cancellationToken); }
             catch (Exception ex) { logger.LogWarning(ex, "Index {IndexId}: child widget repo {RepoId} sync failed.", index.Id, repoId); }
         }
     }

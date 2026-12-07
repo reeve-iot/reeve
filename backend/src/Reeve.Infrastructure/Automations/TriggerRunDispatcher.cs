@@ -109,7 +109,7 @@ public sealed class TriggerRunDispatcher : IHostedService, IDisposable
         _closed = true;
         _notifications.Writer.TryComplete();
         _runs.Writer.TryComplete();
-        _stopping.Cancel();
+        await _stopping.CancelAsync();
 
         try
         {

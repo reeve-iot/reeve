@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Security;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Configuration;
@@ -58,6 +59,12 @@ internal static class PluginManifestValidator
             if (matcher.Criteria == null || matcher.Criteria.Count == 0)
             {
                 errors.Add($"discoveryMatchers[{i}]: 'criteria' must not be null or empty.");
+            }
+            else if (DiscoveryPatternMatcher.PatternCriterionOf(matcher.Type) is { } criterion
+                && matcher.Criteria.TryGetValue(criterion, out var pattern)
+                && !DiscoveryPatternMatcher.IsValidPattern(pattern))
+            {
+                errors.Add($"discoveryMatchers[{i}]: '{criterion}' is not a valid regular expression.");
             }
         }
     }
