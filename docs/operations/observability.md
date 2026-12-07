@@ -78,9 +78,10 @@ Only `ready`-tagged checks affect `/health/ready`. Redis start-up is checked sep
 Redis answers PING within `Redis:StartupWaitSeconds` and reports version 8.4 or later.
 
 No check reads the pool process, so that one crashing plugin does not take the replica out of rotation. A replica whose
-pool does not start stays ready; its signals are the `Faulted` instances, the Error entry
-`Pool default replica … ended` (or `Pool default could not be run.` when the launch itself throws, with no `ended`
-entry after it) and `PluginPoolRestarting`.
+pool does not start stays ready; its signals are the `Faulted` instances (on a host with `Coordination:Clustered`
+unset, the system status line of each pooled instance with the cause `Pool`, linking to the plugin's diagnostics), the
+Error entry `Pool default replica … ended` (or `Pool default could not be run.` when the launch itself throws, with no
+`ended` entry after it) and `PluginPoolRestarting`.
 
 The permission-filtered `GET /api/system/status` adds what a probe should not expose: the security box reports
 key-ring posture, the active and oldest key-encryption-key versions and the count of key rows still wrapped by an older

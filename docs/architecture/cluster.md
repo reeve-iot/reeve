@@ -245,8 +245,10 @@ starting replica catches up before it serves.
 A write waits for the slowest serving replica. A crashed replica holds it at most `AckTimeout` (51 s). A stalled one
 fences after `ReconcileTimeout` plus `ApplyStallLimit` (45 s). The web application and the companion show a notice and
 re-read on both answers. Some components converge after the answer (plugin instance starts, the pool a plugin type runs
-in, trigger arms, the Matter exposure gate, the egress allowlist), and the dispatch checks refuse a stale component
-meanwhile.
+in, trigger arms, the Matter exposure gate, the egress allowlist). The dispatch checks refuse a stale instance key
+and a moved grant meanwhile; none reads the pool of a type, so an instance keeps serving in the pool it runs in until
+its reload, and for as long as the assigned pool refuses the type
+([moving a type](plugins.md#moving-a-type)).
 
 ### Aggregate types with special rules
 

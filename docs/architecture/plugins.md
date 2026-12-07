@@ -481,7 +481,7 @@ reports per running instance. The third block lists what is cut while a type mov
 | The request | The verification call to the pool failed: the pool was not running (`pool_not_running`), its session ended (`session_ended`), the describe overran its deadline, or the pool answered the call with a failure that is no verdict (such as `busy`) | `pool_not_answering`, with the failure's text | Nothing is written and nothing stops |
 | The convergence, per running instance | The assigned pool verifies the type | The instance is moved: the old copy stops and the start binds in the assigned pool | The instance's log names the pool it started in |
 | The convergence, per running instance | The assigned pool refuses the build (a verdict) | The instance is kept running in its pool | The cause is named in the instance's log, in the occurrence and in the audit `plugin.load.rejected`. As for any refusal in the pool a type is assigned to, the type's workflow blocks, trigger types and alert subscribers are withdrawn ([the pool verifies a type before its first use](#the-pool-verifies-a-type-before-its-first-use)). The walk logs a Warning and repeats until the assigned pool accepts the type or the assignment changes |
-| The convergence, per running instance | The assigned pool is not running | The old copy stops, and the start meets no pool: the instance reads `Faulted` with the cause `Pool`, no failure is counted and nothing backs off | The instance starts at the recovery sweep after the pool is back (every 60 s, each attempt waiting up to 20 s for the pool) |
+| The convergence, per running instance | The assigned pool is not running | The old copy stops, and the start meets no pool: the instance reads `Faulted`, with the cause `Pool` on a host that reads its own live report, no failure is counted and nothing backs off | The instance starts at the recovery sweep after the pool is back (every 60 s, each attempt waiting up to 20 s for the pool) |
 | The convergence, per running instance | The assigned pool is running, but the verification could not be made (the describe overran its deadline) | The old copy stops, and the start verifies again with the outcomes of any start: a start that fails counts a failure, backs off and reads `Faulted` with the failure's text, not with the cause `Pool` | The instance starts at the recovery sweep once its back-off is due and the verification succeeds; the walk logs a Warning for the failed move |
 | While the type moves | A workflow block is executing in the old pool | The execution fails with the retryable `plugin-pool-lost` | The run reopens the block's scope once per call |
 | While the type moves | An alert is being delivered to a subscriber of the type | The alert is dropped and logged | The subscriber opens a new scope at its next alert |
@@ -1775,9 +1775,14 @@ and has nothing pending. A stop supersedes it. On the lane the operation reloads
 runs in another pool than the one its type is assigned to, and answers "not applicable" otherwise. The reload is the
 reload of an operator: the judgement verifies the type in the assigned pool before anything stops, a verdict of that
 pool keeps the old copy running and records the refusal as every refusal of a verification is recorded, and any other
-failure of the judgement lets the reload go on. The old copy then stops, and the start binds in the assigned pool. A
-start that meets no pool records no failure and backs off nothing: the instance stays stopped and the recovery sweep
-starts it in the pool once the pool is published.
+failure of the judgement lets the reload go on. The old copy then stops, and the start binds in the
+assigned pool. A start that meets no pool records no failure and backs off nothing: the instance stays stopped and the
+recovery sweep starts it in the pool once the pool is published. The reload loads the installed target of the type, as
+every reload does, so a version that was installed and not yet reloaded becomes the running one with the move. A
+request for a move does not reset the instance's recovery back-off, while an operator's request resets it at once; a
+move's reload resets it when the old copy stops, so a move refused before the stop keeps it. A verdict of the
+assigned pool records an occurrence at each attempt, and the walk repeats the request at its retry interval for as
+long as the pool refuses the type.
 
 A start can finish after the assignment moved and after the walk. After its publish, which holds neither the lane's gate
 nor the generation's activation, the start asks its plugin whether the type is assigned elsewhere and requests the move
