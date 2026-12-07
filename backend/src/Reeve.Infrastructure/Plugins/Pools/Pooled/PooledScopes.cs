@@ -136,7 +136,7 @@ internal sealed partial class PooledScopes(
         catch (PoolCallException exception) when (exception.Code is not PoolCallCodes.DeadlineExceeded)
         {
             bindings.Unbind(bound);
-            throw PooledCallFailures.Map(exception);
+            throw PooledCallFailures.Map(exception, replica.PoolId);
         }
         catch (Exception exception)
         {
@@ -144,7 +144,7 @@ internal sealed partial class PooledScopes(
             _ = PooledScope.CloseRemoteAsync(calls, logger, bound.ReplicaId, bound.BindingId, request.PluginTypeId);
             if (exception is PoolCallException unanswered)
             {
-                throw PooledCallFailures.Map(unanswered);
+                throw PooledCallFailures.Map(unanswered, replica.PoolId);
             }
 
             throw;
@@ -179,13 +179,13 @@ internal sealed partial class PooledScopes(
         }
         catch (PoolCallException exception)
         {
-            LogReleaseFailed(logger, pluginTypeId, exception.Code, PoolCallLimits.CutMessage(exception.Message));
+            LogReleaseFailed(logger, replica.PoolId, pluginTypeId, exception.Code, PoolCallLimits.CutMessage(exception.Message));
         }
     }
 
     private async Task<PoolReplica> ReplicaFor(string pluginTypeId, CancellationToken cancellationToken) =>
         await replicas.WaitForLocalAsync(assignments.PoolOf(pluginTypeId), cancellationToken).ConfigureAwait(false);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The pool did not release the plugin type {PluginTypeId}: {Code}: {Message}")]
-    private static partial void LogReleaseFailed(ILogger logger, string pluginTypeId, string code, string? message);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The pool '{PoolId}' did not release the plugin type {PluginTypeId}: {Code}: {Message}")]
+    private static partial void LogReleaseFailed(ILogger logger, string poolId, string pluginTypeId, string code, string? message);
 }

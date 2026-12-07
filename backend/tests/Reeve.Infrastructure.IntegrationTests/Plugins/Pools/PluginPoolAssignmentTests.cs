@@ -34,7 +34,7 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
     private static readonly DateTimeOffset Moment = new(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
 
-    private readonly PoolReplicaDirectory directory = new(NullLogger<PoolReplicaDirectory>.Instance);
+    private readonly PoolReplicaDirectory directory = new(NullLogger<PoolReplicaDirectory>.Instance, TimeProvider.System);
     private readonly List<IDisposable> publications = [];
     private readonly string assemblyPath = Path.GetTempFileName();
 

@@ -211,7 +211,7 @@ public sealed class PooledTypeVerificationTests
         await verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None).GuardedAsync("the verification after the overrun");
 
         overran.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
-        overran.Message.Should().Contain(TypeId).And.Contain("30 s").And.NotContain("not running");
+        overran.Message.Should().Contain(TypeId).And.Contain($"the pool '{replica.PoolId}' did not describe it within 30 s").And.NotContain("not running");
         PooledCallFailures.MetNoPool(overran).Should().BeFalse();
         PooledCallFailures.CarriesNoVersion(overran).Should().BeTrue();
         overran.IsVerificationVerdict.Should().BeFalse();
@@ -237,7 +237,7 @@ public sealed class PooledTypeVerificationTests
         await timed.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None).GuardedAsync("the verification after the overrun");
 
         overran.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
-        overran.Message.Should().Contain(TypeId).And.Contain("30 s").And.NotContain("not running");
+        overran.Message.Should().Contain(TypeId).And.Contain($"the pool '{replica.PoolId}' did not describe it within 30 s").And.NotContain("not running");
         PooledCallFailures.MetNoPool(overran).Should().BeFalse();
         PooledCallFailures.CarriesNoVersion(overran).Should().BeTrue();
         overran.IsVerificationVerdict.Should().BeFalse();

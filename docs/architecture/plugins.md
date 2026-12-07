@@ -1665,7 +1665,11 @@ and otherwise to `PooledPluginCallException` carrying the code. The plugin keeps
 calls through `PoolCalls`, which looks the replica up for every call, the lifecycle calls and the health refresh
 included: a call after the replica was lost or abandoned fails at once with `session_ended` and the text "The pool
 process that ran this plugin is not running.", without reaching the old session, and a stop of such an instance
-completes without a call. A start whose binding fails closes the egress credentials it opened.
+completes without a call. For a pool that connects from outside, every text that says a pool "is not running" says
+that the pool "is not connected" instead, and names the pool: "The pool '{id}' that runs this plugin is not
+connected." carries the same code `session_ended`; the text of the default pool stays "The pool process that ran this
+plugin is not running.". `PooledCallFailures` holds both texts and `PoolIds.ConnectsFromOutside` is the one place that
+tells the pools apart. A start whose binding fails closes the egress credentials it opened.
 
 `GetHealth()` never blocks and never throws. It returns the last report and, when no refresh is running, starts one with
 a 2 s deadline that includes the time the refresh waits for a free place at the gate, so a read sees the answer of the
@@ -1733,8 +1737,9 @@ match in another pool does not touch it. The instances of the type fault with th
 retries them as it retries any start.
 
 A failure that does not judge the artifact keeps nothing: `pool_not_running` (a replica that was already lost when the
-describe was to be sent, or a pool that has not come up), `deadline_exceeded` (the pool did not describe the type within
-30 s), `session_ended` (the pool ended while the describe was running), `busy` and `handler_failed`, a fault of the
+describe was to be sent, or a pool that has not come up), `deadline_exceeded` (the pool '{id}' did not describe the
+type within 30 s), `session_ended` (the pool ended while the describe was running; the text names the pool for every
+pool), `busy` and `handler_failed`, a fault of the
 pool's handler, fail the use that asked, and the next use describes again; a block whose first use meets such a pool
 fails with the retryable `plugin-pool-lost` and the verification's text. A hot install and the release of a type forget
 the type's verdicts and its refusal. A text that an assembly builds from its runtime environment differs from the packed
@@ -1884,9 +1889,9 @@ whose own `plugin.create` or `plugin.start` call was running when the pool ended
 verification describe was running when the pool ended (`session_ended` as well), counts against the instance like any
 other failure and backs off, so a plugin that ends the pool in its own start or in its describe does not end it again at
 every sweep. A describe that ran past its budget (`deadline_exceeded`, with a text that says the type could not be
-verified because the pool did not describe it within 30 s) is a failure of the instance too and backs off: the pool is
-still up, and the describe holds a pool thread until the plugin's code returns, so the backoff bounds how often it is
-repeated. `PooledCallFailures.MetNoPool` is the predicate for a start that met no pool;
+verified because the pool '{id}' did not describe it within 30 s) is a failure of the instance too and backs off:
+the pool is still up, and the describe holds a pool thread until the plugin's code returns, so the backoff bounds how
+often it is repeated. `PooledCallFailures.MetNoPool` is the predicate for a start that met no pool;
 `PooledCallFailures.CarriesNoVersion` covers `pool_not_running`, `session_ended` and the overrun, the failures that no
 version is held to. The first failed start of a stretch of "met no pool" failures of an instance is logged at Error, and
 the sweep's "re-attempting start" line, the repeated failure and the sweep's outcome line are Debug while the stretch
@@ -2710,7 +2715,8 @@ verifies the type there ([the pool verifies a type before its first
 use](#the-pool-verifies-a-type-before-its-first-use)) and loads the assembly in the fresh process. That first arm can
 therefore outlast the bound, once for each new pool process; the lane cancels it, closes its scope and arms the trigger
 again at the next pass. When the trigger type's pool has no published replica, `StartAsync` fails at once with
-`session_ended` and the text "The pool process that ran this plugin is not running." and never waits for one; a start
+`session_ended` and the text "The pool process that ran this plugin is not running." (for a pool that connects from
+outside "The pool '{id}' that runs this plugin is not connected.") and never waits for one; a start
 that fails because the pool ended while it ran fails the same way. One waiter per pool asks the lane for a sync when a
 replica of that pool is published, so the failed starts of one pool share its waiter and a start for another pool has
 its own; it outlives the arm that started it and ends when the host stops, so a relaunch re-arms the triggers without
@@ -3224,7 +3230,15 @@ start the recovery before they bind instances.
 
 While the pool a pooled instance is assigned to has no published replica, the health this replica composes for the
 instance is `Faulted` with the cause `Pool` and the text "The pool '{id}' that runs this plugin is not running.",
-whatever the plugin's own report or a failed workload says, and a fault the replica reports for the instance is listed
+whatever the plugin's own report or a failed workload says; for a pool that connects from outside the text reads "The
+pool '{id}' that runs this plugin is not connected." followed by " Its last session ended at {time}." when the pool was
+published since the process started and by " It has not connected since the backend started." otherwise (the time
+comes from `IPoolPresence`, which the replica directory implements: the time of the last publish while a replica is
+published, the time the last session ended after it, the time the directory was created for a pool never published).
+A pool that has not been published since the process started is not reported until `PooledPlugin.PoolComesUp` (20 s)
+has passed since then, so the window between the start of the API and the first publish reads what the plugin's
+own report says (`Unknown` while it has none); a pool that was published and lost is reported at once. A fault the
+replica reports for the instance is listed
 in the system status's plugins box as an unhealthy instance with that cause, not as a fault. The cause is composed only
 from the live report of the replica that answers: the report a replica publishes to its peers carries a status and a
 text and no cause, so on a clustered host a peer composes the instance from that report as for any other plugin. The

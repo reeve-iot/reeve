@@ -705,7 +705,7 @@ another's tokens, configuration, egress grant and leases, and set its OAuth refr
 ([why](../architecture/plugins.md#the-pool-process-is-the-unit-of-isolation)).
 
 No health check reads the pool process: a replica whose pool does not start stays ready
-([what to alert on](observability.md#health-checks)).
+([the signals to watch instead](observability.md#health-checks)).
 
 Each replica runs the egress proxy of the pool. It listens on `127.0.0.1` on a free port,
 and the pool process shares the backend's network namespace, so it reaches the proxy there. A failure to bind the

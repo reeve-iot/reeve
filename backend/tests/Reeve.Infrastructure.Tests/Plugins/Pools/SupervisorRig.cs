@@ -19,7 +19,7 @@ internal sealed class SupervisorRig : IAsyncDisposable
         var poolOptions = new DefaultPoolOptions { HostPath = "Reeve.PluginHost.dll" };
         configure?.Invoke(poolOptions);
         loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
-        Replicas = new PoolReplicaDirectory(loggerFactory.CreateLogger<PoolReplicaDirectory>());
+        Replicas = new PoolReplicaDirectory(loggerFactory.CreateLogger<PoolReplicaDirectory>(), TimeProvider.System);
         Metrics = new PoolMetrics();
         Supervisor = new DefaultPoolSupervisor(
             Launcher,

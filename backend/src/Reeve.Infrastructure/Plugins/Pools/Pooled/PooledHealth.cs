@@ -5,7 +5,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed class PooledHealth(Func<Task<PluginHealthReport>> read, TimeProvider timeProvider)
+internal sealed class PooledHealth(Func<Task<PluginHealthReport>> read, Func<string> poolNotRunning, TimeProvider timeProvider)
 {
     private readonly object gate = new();
     private PluginHealthReport current = new(PluginHealthStatus.Unknown, null, timeProvider.GetUtcNow());
@@ -97,7 +97,7 @@ internal sealed class PooledHealth(Func<Task<PluginHealthReport>> read, TimeProv
     {
         PoolCallCodes.DeadlineExceeded => Unhealthy($"The plugin's health getter did not answer within {PoolDeadlines.Health.TotalSeconds:0} s."),
         PluginCallCodes.PluginFailed or PluginCallCodes.PluginArgumentInvalid or PluginCallCodes.PluginForwardedAgain => Unhealthy($"The plugin's health getter threw {exception.Message}"),
-        PoolCallCodes.SessionEnded => new PluginHealthReport(PluginHealthStatus.Faulted, PooledPlugin.PoolNotRunningMessage, timeProvider.GetUtcNow()),
+        PoolCallCodes.SessionEnded => new PluginHealthReport(PluginHealthStatus.Faulted, poolNotRunning(), timeProvider.GetUtcNow()),
         _ => Unhealthy($"The plugin's health could not be read: {exception.Message}"),
     };
 

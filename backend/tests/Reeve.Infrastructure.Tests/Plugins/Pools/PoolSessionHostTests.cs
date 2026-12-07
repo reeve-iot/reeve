@@ -167,7 +167,7 @@ public sealed class PoolSessionHostTests
         public Rig()
         {
             loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
-            Directory = new PoolReplicaDirectory(loggerFactory.CreateLogger<PoolReplicaDirectory>());
+            Directory = new PoolReplicaDirectory(loggerFactory.CreateLogger<PoolReplicaDirectory>(), TimeProvider.System);
             host = new PoolSessionHost(Directory, [], new FakeTimeProvider(), loggerFactory);
         }
 

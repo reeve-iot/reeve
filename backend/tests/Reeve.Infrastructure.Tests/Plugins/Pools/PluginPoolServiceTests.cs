@@ -37,7 +37,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     private readonly ISystemClock clock = Substitute.For<ISystemClock>();
     private readonly IConfigView<PluginTypeState> stateView = Substitute.For<IConfigView<PluginTypeState>>();
     private readonly IPooledTypeVerification verification = Substitute.For<IPooledTypeVerification>();
-    private readonly PoolReplicaDirectory directory = new(NullLogger<PoolReplicaDirectory>.Instance);
+    private readonly PoolReplicaDirectory directory = new(NullLogger<PoolReplicaDirectory>.Instance, TimeProvider.System);
     private readonly List<IDisposable> publications = [];
     private readonly string assemblyPath = Path.GetTempFileName();
     private readonly Guid actor = Guid.NewGuid();
@@ -203,7 +203,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     {
         var edge = PublishPool("edge");
         verification.EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException(PooledCallFailures.DescribeOverran(TypeId, PooledTypeVerification.DescribeBudget)));
+            .Returns(Task.FromException(PooledCallFailures.DescribeOverran(TypeId, "edge", PooledTypeVerification.DescribeBudget)));
 
         var act = () => AssignAsync("edge");
 

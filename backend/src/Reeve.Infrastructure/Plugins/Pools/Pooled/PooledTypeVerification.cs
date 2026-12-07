@@ -166,7 +166,7 @@ internal sealed class PooledTypeVerification(
     {
         if (replica.Lost.IsCancellationRequested)
         {
-            throw PooledCallFailures.PoolNotRunningForVerification(source.PluginTypeId, replica.PoolId, "the pool process ended");
+            throw PooledCallFailures.PoolNotRunningForVerification(source.PluginTypeId, replica.PoolId, PooledCallFailures.PoolEndedReason(replica.PoolId));
         }
 
         using var budget = new CancellationTokenSource(DescribeBudget, timeProvider);
@@ -183,21 +183,21 @@ internal sealed class PooledTypeVerification(
         }
         catch (PoolCallException exception) when (exception.Code == PoolCallCodes.SessionEnded)
         {
-            throw PooledCallFailures.PoolEndedDuringVerification(source.PluginTypeId);
+            throw PooledCallFailures.PoolEndedDuringVerification(source.PluginTypeId, replica.PoolId);
         }
         catch (PoolCallException exception) when (exception.Code == PoolCallCodes.DeadlineExceeded)
         {
-            throw PooledCallFailures.DescribeOverran(source.PluginTypeId, DescribeBudget);
+            throw PooledCallFailures.DescribeOverran(source.PluginTypeId, replica.PoolId, DescribeBudget);
         }
         catch (OperationCanceledException) when (budget.IsCancellationRequested || replica.Lost.IsCancellationRequested)
         {
             throw replica.Lost.IsCancellationRequested
-                ? PooledCallFailures.PoolEndedDuringVerification(source.PluginTypeId)
-                : PooledCallFailures.DescribeOverran(source.PluginTypeId, DescribeBudget);
+                ? PooledCallFailures.PoolEndedDuringVerification(source.PluginTypeId, replica.PoolId)
+                : PooledCallFailures.DescribeOverran(source.PluginTypeId, replica.PoolId, DescribeBudget);
         }
         catch (PoolCallException exception)
         {
-            throw PooledCallFailures.Map(exception);
+            throw PooledCallFailures.Map(exception, replica.PoolId);
         }
     }
 

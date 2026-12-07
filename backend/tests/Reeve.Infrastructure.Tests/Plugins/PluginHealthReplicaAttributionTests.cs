@@ -137,7 +137,7 @@ public sealed class PluginHealthReplicaAttributionTests
             published.Keys.Append(replicaId).Distinct().Select(id => new ReplicaMember(id, "8.2.3", Now)).ToArray(),
             new Dictionary<string, ReplicaStatusReport>(published, StringComparer.Ordinal), Now, TimeSpan.FromMinutes(15)));
         var view = new PluginHealthView(Substitute.For<IPluginFaultSnapshot>(), identity, clustered, roster, workloads, sessions, presence, TimeProvider.System,
-            NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.IPoolReplicas>(), new Reeve.Tests.Shared.FixedPoolAssignments(),
+            NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.IPoolPresence>(), new Reeve.Tests.Shared.FixedPoolAssignments(),
             new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])), NullLogger<PluginHealthView>.Instance);
 
         var clock = Substitute.For<ISystemClock>();

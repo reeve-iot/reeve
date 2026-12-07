@@ -75,7 +75,7 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
         InstallPoolFixture();
         SetConfig(("probe", probe.Path));
         HostServicesAre(fakes.Host);
-        directory = new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance);
+        directory = new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance, TimeProvider.System);
         metrics = new PoolMetrics();
         supervisor = new DefaultPoolSupervisor(
             launcher,

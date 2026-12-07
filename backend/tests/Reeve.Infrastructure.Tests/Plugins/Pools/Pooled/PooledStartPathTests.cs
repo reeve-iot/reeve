@@ -123,7 +123,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     {
         InstallPoolFixture();
         SetConfig();
-        manager = NewManager(pooledTypes: TypesWhoseStartFails(PooledCallFailures.PoolNotRunning()));
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(PooledCallFailures.PoolNotRunning(PoolIds.Default)));
 
         await RecoverAsync();
         await RecoverAsync();
@@ -136,7 +136,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     {
         InstallPoolFixture();
         SetConfig();
-        manager = NewManager(pooledTypes: TypesWhoseStartFails(PooledCallFailures.DescribeOverran(FixtureTypeId, PooledTypeVerification.DescribeBudget)));
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(PooledCallFailures.DescribeOverran(FixtureTypeId, PoolIds.Default, PooledTypeVerification.DescribeBudget)));
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
 
@@ -155,7 +155,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     {
         InstallPoolFixture();
         SetConfig();
-        manager = NewManager(pooledTypes: TypesWhoseStartFails(PooledCallFailures.PoolEndedDuringVerification(FixtureTypeId)));
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(PooledCallFailures.PoolEndedDuringVerification(FixtureTypeId, PoolIds.Default)));
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
 

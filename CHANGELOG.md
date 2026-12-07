@@ -28,7 +28,9 @@ Upgrading:
 - On a host with `Coordination:Clustered` unset, and on a clustered host whose roster read fails, a pooled plugin
   instance whose pool is not running now reads `Faulted` with the text "The pool '…' that runs this plugin is not
   running.", instead of a fault with the pool process's message. The system status carries the cause `Pool` and links
-  the instance to the plugin's diagnostics; the plugin page shows the status and the text only.
+  the instance to the plugin's diagnostics; the plugin page shows the status and the text only. A pool that has not
+  been published since the process started is reported only after 20 seconds; until then the instance keeps its
+  own report.
 - The `pool_not_running` fault texts of a plugin start and of a type's verification name the pool by its id ("the pool
   'default'") instead of "the default pool", and the log line of a start reads "started in pool default".
 

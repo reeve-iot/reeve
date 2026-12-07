@@ -53,7 +53,7 @@ internal sealed partial class PooledScope : IAsyncDisposable
     {
         if (!IsRunning)
         {
-            throw PooledCallFailures.PoolNotRunning();
+            throw PooledCallFailures.PoolNotRunning(PoolId);
         }
 
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, Ended);
@@ -70,11 +70,11 @@ internal sealed partial class PooledScope : IAsyncDisposable
         }
         catch (PoolCallException exception)
         {
-            throw PooledCallFailures.Map(exception);
+            throw PooledCallFailures.Map(exception, PoolId);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && Ended.IsCancellationRequested)
         {
-            throw PooledCallFailures.PoolNotRunning();
+            throw PooledCallFailures.PoolNotRunning(PoolId);
         }
     }
 

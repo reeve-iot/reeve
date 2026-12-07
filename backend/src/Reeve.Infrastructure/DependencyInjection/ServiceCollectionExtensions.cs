@@ -919,6 +919,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.PoolReplicaDirectory>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolReplicas>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolReplicaDirectory>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolPublications>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolReplicaDirectory>());
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolPresence>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolReplicaDirectory>());
         services.AddSingleton(_ => new Reeve.Infrastructure.Plugins.Pools.PoolMetrics());
         services.AddSingleton(sp => new Reeve.Infrastructure.Plugins.Pools.PoolSessionHost(
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolReplicaDirectory>(),

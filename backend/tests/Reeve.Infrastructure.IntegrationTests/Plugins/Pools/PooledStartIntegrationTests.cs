@@ -164,7 +164,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
 
     private DefaultPoolSupervisor NewSupervisor()
     {
-        directory = new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance);
+        directory = new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance, TimeProvider.System);
         metrics = new PoolMetrics();
         return new(
             launcher,

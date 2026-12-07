@@ -155,7 +155,7 @@ internal sealed class ScopeRig : IAsyncDisposable
 
     public static PooledScopes IdleScopes(IPoolReplicas replicas) =>
         new(
-            InertTypeVerification.Instance, PooledFactories.Hashes, replicas, new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance), new FixedPoolAssignments(), new PoolCalls(() => replicas), new PooledBindings(),
+            InertTypeVerification.Instance, PooledFactories.Hashes, replicas, new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance, TimeProvider.System), new FixedPoolAssignments(), new PoolCalls(() => replicas), new PooledBindings(),
             PooledEgressParts.WithoutGates, Options.Create(new PluginsOptions()), NullLogger<PooledScopes>.Instance);
 
     public ExtraPool AddPool(string poolId)

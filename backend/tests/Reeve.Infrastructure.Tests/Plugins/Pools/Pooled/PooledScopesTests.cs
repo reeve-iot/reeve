@@ -519,7 +519,7 @@ public sealed class PooledScopesTests
         var release = () => rig.Scopes.ReleaseTypeAsync(ScopeRig.TypeId, CancellationToken.None).WaitAsync(HangGuard);
 
         await release.Should().NotThrowAsync();
-        rig.Logs.Entries.Should().Contain(entry => entry.Level == LogLevel.Warning && entry.Message.Contains(ScopeRig.TypeId));
+        rig.Logs.Entries.Should().Contain(entry => entry.Level == LogLevel.Warning && entry.Message.Contains(ScopeRig.TypeId) && entry.Message.Contains("'default'"));
     }
 
     private const string SecondPool = "second";
