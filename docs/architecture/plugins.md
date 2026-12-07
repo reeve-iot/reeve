@@ -2420,7 +2420,8 @@ be retried. Every attempt opens the run's scope for the plugin type, or reuses i
   others, and an open that failed is not kept: the next execution opens again. An execution waits for the open under
   its own token, and for the replica as the open does. For the default pool an attempt that meets a pool still
   relaunching therefore waits for it inside the node's timeout instead of spending its attempts; the open for a pool
-  that connects from outside is bounded, as the paragraph on the bounded scope open describes. A scope that has ended,
+  that connects from outside is bounded, as [the paragraph that begins "A scope open waits for the
+  replica"](#the-manifest-holds-the-declaration-of-a-native-plugins-code) describes. A scope that has ended,
   or whose replica is no longer published, is closed in the background and replaced at the next execution.
 - The open is made from the assembly the backend chose for the plugin type. The proxy does not choose a path. A block
   carries the path it was registered with, so a run compiled before an update runs its blocks on the old assembly. If
@@ -3490,23 +3491,27 @@ at most 32 of the pool's 48 places. The calls on an instance carry the instance'
 `PoolDeadlines.Call` (30 s) for the starts and the ended calls, and `PooledDeadlines.Over` of the orchestrator's bound
 for a submit: the larger of `PoolDeadlines.Call` and the bound plus `PooledDeadlines.Slack` (10 s), so that the
 orchestrator's own timeout answers first. `IPooledScopes.OpenAsync` waits for a replica of the default pool under the
-caller's token only (the open for a pool that connects from outside is bounded, as the paragraph on the bounded scope
-open describes), so the flows run the open under a token that is also cancelled at the member's deadline, and the call
-that follows carries the same deadline. When that token fires during the open and the caller's own has not, a start or
-an ended call fails with the pool-not-running failure and a submit answers `Retry`, because nothing ran. The caller's
-token cancels the open and the call, and a cancelled call closes its scope in the background. A call that reaches its
-deadline fails with a `TimeoutException`, never with a cancellation the caller did not make.
+caller's token only (the open for a pool that connects from outside is bounded, as [the paragraph that begins "A scope
+open waits for the replica"](#the-manifest-holds-the-declaration-of-a-native-plugins-code) describes), so the flows run
+the open under a token that is also cancelled at the member's deadline, and the call that follows carries the same
+deadline. When that token fires during the open and the caller's own has not, a start or an ended call fails with the
+pool-not-running failure and a submit answers `Retry`, because nothing ran. The caller's token cancels the open and the
+call, and a cancelled call closes its scope in the background. A call that reaches its deadline fails with a
+`TimeoutException`, never with a cancellation the caller did not make.
 
 When the replica is lost during the open of a submit or between the open and the answer (a `session_ended` failure, or
 the scope's `Ended` token), the submit answers `Found` with the result `Retry("The plugin's process restarted. Submit
 this step again.")`. The flow is not ended, the answers the backend stored survive, and the next submit works on the
-relaunched pool: an open that meets a relaunch waits for the new replica inside the member's deadline. The
-orchestrator's own bound is shorter than that deadline by the slack, so a submit answers `Retry` on pool loss only when
-the new replica arrives within the orchestrator's bound; otherwise the orchestrator's bound fires first and the step
-ends timed out. That holds for configuration, options and action flows; the repair flow
-orchestrator runs no timer of its own, so a repair submit whose open outlives its bound of 3 minutes answers `Retry` at
-3 minutes 10 seconds. A start, an ended call and every other failure are thrown, and the orchestrators' existing paths
-handle them. Pool loss between steps needs nothing, because the backend holds the flow's state, not the pool.
+relaunched pool: for the default pool an open that meets a relaunch waits for the new replica inside the member's
+deadline. The orchestrator's own bound is shorter than that deadline by the slack, so a submit to the default pool
+answers `Retry` on pool loss only when the new replica arrives within the orchestrator's bound; otherwise the
+orchestrator's bound fires first and the step ends timed out. That holds for configuration, options and action flows;
+the repair flow orchestrator runs no timer of its own, so a repair submit to the default pool whose open outlives its
+bound of 3 minutes answers `Retry` at 3 minutes 10 seconds. For a pool that connects from outside the open ends at
+`PooledPlugin.PoolComesUp` (20 s) with the pool-not-running failure, and the flow answers its loss answer, so a submit
+answers `Retry` at that bound whether or not a replica arrived, unless the orchestrator's bound is shorter. A start,
+an ended call and every other failure are thrown, and the orchestrators' existing paths handle them. Pool loss between
+steps needs nothing, because the backend holds the flow's state, not the pool.
 
 The pool's refusals become the seam's lookup answers. `capability_missing` becomes `NoFlows`, `flow_unknown` becomes
 `UnknownFlow` and, from an action target, `instance_unknown` becomes `NotRunning`; a null step from a configuration
