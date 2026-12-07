@@ -69,7 +69,7 @@ public sealed partial class PluginInstanceManager(
     Reeve.Infrastructure.Plugins.Pools.Pooled.IPluginAssemblyHashes assemblyHashes,
     ISystemAlertBus? systemAlertBus = null,
     IPluginReloadGuard? reloadGuard = null,
-    IHostApplicationLifetime? lifetime = null) : IPluginInstanceManager, IOutputPluginsByType, IRunningPluginGrants, IRunningPluginInstances, IPluginFaultSnapshot, Reeve.Infrastructure.Plugins.Cluster.IPluginInstanceStarter
+    IHostApplicationLifetime? lifetime = null) : IPluginInstanceManager, IOutputPluginsByType, IRunningPluginGrants, IRunningPluginPools, IRunningPluginInstances, IPluginFaultSnapshot, Reeve.Infrastructure.Plugins.Cluster.IPluginInstanceStarter
 {
     internal static readonly TimeSpan DrainCaptureBudget = TimeSpan.FromSeconds(5);
     internal static readonly TimeSpan LifecycleCallBudget = PluginLifecycleCall.Budget;
@@ -699,9 +699,13 @@ public sealed partial class PluginInstanceManager(
             remedies.TryRemove(instanceId, out _);
             restartCounts.AddOrUpdate(instanceId, 0, (_, current) => current + 1);
             runtimeRecords.SetFinal(instanceId, pluginTypeId, loadedVersion, InstanceStatus.Running);
-            if (factory is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory)
+            if (starting is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPlugin { PoolId: { } poolId } pooled)
             {
-                LogPluginInstanceStartedDefaultPool(logger, instanceId, pluginTypeId);
+                LogPluginInstanceStartedInPool(logger, instanceId, pluginTypeId, poolId);
+                if (pooled.AssignedElsewhere() is { } assignedPoolId)
+                {
+                    _ = RequestReloadForPool(instanceId, assignedPoolId);
+                }
             }
             else
             {
@@ -1930,6 +1934,28 @@ public sealed partial class PluginInstanceManager(
         return scheduled;
     }
 
+    IReadOnlyList<MisplacedInstance> IRunningPluginPools.Misplaced()
+    {
+        List<MisplacedInstance> misplaced = [];
+        foreach (var (instanceId, entry) in runningPlugins)
+        {
+            if (entry.Plugin is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPlugin { PoolId: { } poolId } pooled
+                && pooled.AssignedElsewhere() is { } assignedPoolId)
+            {
+                misplaced.Add(new MisplacedInstance(instanceId, entry.PluginTypeId, poolId, assignedPoolId));
+            }
+        }
+
+        return misplaced;
+    }
+
+    bool IRunningPluginPools.TryRequestReloadForPool(Guid instanceId, string assignedPoolId, out Task<LaneAnswer> completion)
+    {
+        var (scheduled, requested) = RequestReloadForPool(instanceId, assignedPoolId);
+        completion = ObserveAnswerAsync(requested);
+        return scheduled;
+    }
+
     internal static bool GrantSnapshotMatches(PluginGrantSnapshot held, PluginEffectiveGrant current) =>
         !held.IsProvisional && held.Effective.Matches(current);
 
@@ -1985,7 +2011,7 @@ public sealed partial class PluginInstanceManager(
             lock (lane.Gate)
             {
                 if (lane.Pending.Any(op => !op.Superseded
-                    && op.Kind is LaneRequestKind.Start or LaneRequestKind.Restart or LaneRequestKind.Reload or LaneRequestKind.ReloadForGrant))
+                    && op.Kind is LaneRequestKind.Start or LaneRequestKind.Restart or LaneRequestKind.Reload or LaneRequestKind.ReloadForGrant or LaneRequestKind.ReloadForPool))
                     starting.Add(id);
             }
         }
@@ -2198,8 +2224,8 @@ public sealed partial class PluginInstanceManager(
     [LoggerMessage(Level = LogLevel.Debug, Message = "Recovery start for plugin instance {InstanceId} met no pool; the next sweep retries it.")]
     private static partial void LogRecoveryStartMetNoPool(ILogger logger, Exception exception, Guid instanceId);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} ({PluginTypeId}) started in the default pool.")]
-    private static partial void LogPluginInstanceStartedDefaultPool(ILogger logger, Guid instanceId, string pluginTypeId);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} ({PluginTypeId}) started in pool {PoolId}.")]
+    private static partial void LogPluginInstanceStartedInPool(ILogger logger, Guid instanceId, string pluginTypeId, string poolId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} ({PluginTypeId}) started in place.")]
     private static partial void LogPluginInstanceStartedInPlace(ILogger logger, Guid instanceId, string pluginTypeId);

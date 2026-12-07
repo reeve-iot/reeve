@@ -4,6 +4,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Reeve.Infrastructure.Automations.Seams;
+using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
@@ -765,5 +766,64 @@ public sealed class PooledWorkflowBlockPluginTests
     {
         rig.Scopes.OnExecute = (_, _, _) => Task.FromResult(Outputs(("Result", "fine")));
         ((JsonElement)(await ExecuteAsync(rig, factory, run))["Result"]!).GetString().Should().Be("fine");
+    }
+
+    [Fact]
+    public async Task A_block_of_a_type_in_the_second_pool_waits_for_that_pools_replica_and_runs_when_it_is_published()
+    {
+        await using var rig = await PooledBlockRig.StartAsync();
+        var second = rig.Scopes.AddPool("second");
+        rig.Scopes.Assignments.Assign(ScopeRig.TypeId, "second");
+        var factory = rig.Factory();
+        await using var run = rig.NewRun();
+
+        var execution = ExecuteAsync(rig, factory, run);
+        await rig.Scopes.ScopeWaits.WaitedAsync(1);
+        execution.IsCompleted.Should().BeFalse("only the default pool is published");
+        rig.Scopes.Opened.Should().BeEmpty();
+        await second.PublishAsync();
+        await execution.WaitAsync(HangGuard);
+
+        rig.Scopes.OpenedIn.Should().ContainSingle().Which.PoolId.Should().Be("second");
+        rig.Scopes.Executed.Should().ContainSingle();
+        second.Calls.CountOf(BlockTargets.Execute).Should().Be(1);
+        rig.Scopes.Calls.CountOf(BlockTargets.Execute).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_block_waiting_for_the_second_pool_ends_with_the_nodes_token()
+    {
+        await using var rig = await PooledBlockRig.StartAsync();
+        rig.Scopes.Assignments.Assign(ScopeRig.TypeId, "second");
+        var factory = rig.Factory();
+        await using var run = rig.NewRun();
+        using var cancel = new CancellationTokenSource();
+
+        var execution = ExecuteAsync(rig, factory, run, cancellationToken: cancel.Token);
+        await rig.Scopes.ScopeWaits.WaitedAsync(1);
+        await cancel.CancelAsync();
+
+        (await FailureAsync(() => execution)).Should().BeAssignableTo<OperationCanceledException>();
+        rig.Scopes.Opened.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_block_run_whose_type_moved_reopens_its_scope_in_the_second_pool_at_its_next_execution()
+    {
+        await using var rig = await PooledBlockRig.StartAsync();
+        var second = rig.Scopes.AddPool("second");
+        await second.PublishAsync();
+        var factory = rig.Factory();
+        await using var run = rig.NewRun();
+        await ExecuteAsync(rig, factory, run);
+        rig.Scopes.Assignments.Assign(ScopeRig.TypeId, "second");
+
+        var ended = await rig.Scopes.Scopes.EndMisplacedAsync(CancellationToken.None).WaitAsync(HangGuard);
+        await ExecuteAsync(rig, factory, run);
+
+        ended.Should().Be(1);
+        rig.Scopes.OpenedIn.Select(entry => entry.PoolId).Should().Equal(PoolIds.Default, "second");
+        rig.Scopes.Calls.CountOf(BlockTargets.Execute).Should().Be(1);
+        second.Calls.CountOf(BlockTargets.Execute).Should().Be(1);
     }
 }

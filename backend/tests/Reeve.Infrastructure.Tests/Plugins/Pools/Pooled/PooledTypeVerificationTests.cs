@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -30,6 +31,7 @@ public sealed class PooledTypeVerificationTests
     private readonly IAuditWriter audit = Substitute.For<IAuditWriter>();
     private readonly List<PooledTypeRefusal> raised = [];
     private readonly ScriptedPool pool = new();
+    private readonly RecordingLog<PooledTypeVerification> log = new();
     private readonly PooledTypeVerification verification;
 
     public PooledTypeVerificationTests()
@@ -42,7 +44,7 @@ public sealed class PooledTypeVerificationTests
     {
         var provider = new ServiceCollection().AddSingleton(audit).BuildServiceProvider();
         var built = new PooledTypeVerification(
-            clock, () => records, provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<PooledTypeVerification>.Instance);
+            clock, () => records, provider.GetRequiredService<IServiceScopeFactory>(), log);
         built.Refused += raised.Add;
         return built;
     }
@@ -351,6 +353,21 @@ public sealed class PooledTypeVerificationTests
     }
 
     [Fact]
+    public async Task A_refusal_with_a_code_of_the_pool_names_the_pool_once_in_the_failure_and_once_in_the_error_log()
+    {
+        pool.Fail(new PoolCallException(PluginCallCodes.TypeNotFound, "The assembly Verified exports no plugin type 'verified-type'."));
+
+        var refused = await Assert.ThrowsAsync<PooledPluginCallException>(
+            () => verification.EnsureAsync(pool.Publish(poolId: "edge"), Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the refusal");
+
+        refused.Message.Should().EndWith("Refused by the pool 'edge'.");
+        refused.Message.Split("'edge'").Should().HaveCount(2);
+        var line = log.At(LogLevel.Error).Should().ContainSingle().Subject;
+        line.Should().Contain(PluginCallCodes.TypeNotFound).And.Contain(TypeId);
+        line.Split("'edge'").Should().HaveCount(2);
+    }
+
+    [Fact]
     public async Task A_type_that_uses_a_missing_host_type_is_refused_with_its_names()
     {
         var replica = pool.Publish();
@@ -444,7 +461,7 @@ public sealed class PooledTypeVerificationTests
         var registrar = rig.Registrar([owner]);
         await registrar.RegisterBootAsync(CancellationToken.None);
 
-        registrar.Withdraw(new PooledTypeRefusal(PooledPartsRig.FixtureTypeId, owner.Version, owner.AssemblyPath, PluginCallCodes.DeclarationMismatch, "The plugin does not match its manifest at factory.displayName."));
+        registrar.Withdraw(new PooledTypeRefusal(PoolIds.Default, PooledPartsRig.FixtureTypeId, owner.Version, owner.AssemblyPath, PluginCallCodes.DeclarationMismatch, "The plugin does not match its manifest at factory.displayName."));
         await registrar.Withdrawn(PooledPartsRig.FixtureTypeId).GuardedAsync("the withdrawal");
 
         rig.Records.Read(PooledPartsRig.FixtureTypeId).Blocks.Should().Be(BlockSwapOutcome.NotSwapped(owner.Version, "The plugin does not match its manifest at factory.displayName."));
@@ -608,6 +625,94 @@ public sealed class PooledTypeVerificationTests
         pool.Requests.Should().HaveCount(4, "both declarations are described again");
     }
 
+    private const string OtherPool = "other";
+
+    private static readonly PluginDeclaration Installed = WithBlock(Block());
+
+    private static readonly PluginDeclaration Changed = WithBlock(Block() with { DisplayName = "Changed" });
+
+    [Fact]
+    public async Task A_type_refused_in_one_pool_is_described_again_in_another_pool_and_can_pass_there()
+    {
+        var refusingPool = pool.Publish();
+        pool.Answer(Described(Changed));
+        await Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(refusingPool, Source(Installed), CancellationToken.None)).GuardedAsync("the refusal in the default pool");
+        pool.Answer(Described(Installed));
+
+        await verification.EnsureAsync(pool.Publish(poolId: OtherPool), Source(Installed), CancellationToken.None).GuardedAsync("the verification in the other pool");
+
+        pool.Requests.Should().HaveCount(2, "the other pool is asked once, whatever the first pool answered");
+    }
+
+    [Fact]
+    public async Task A_refusal_kept_for_one_pool_does_not_answer_an_ensure_for_another_pools_replica()
+    {
+        pool.Answer(Described(Changed));
+        await Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(pool.Publish(), Source(Installed), CancellationToken.None)).GuardedAsync("the refusal in the default pool");
+
+        await Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(pool.Publish(poolId: OtherPool), Source(Installed), CancellationToken.None)).GuardedAsync("the refusal in the other pool");
+
+        pool.Requests.Should().HaveCount(2, "each pool is asked for itself");
+        raised.Select(refusal => refusal.PoolId).Should().Equal(PoolIds.Default, OtherPool);
+    }
+
+    [Fact]
+    public async Task A_pass_in_one_pool_does_not_clear_a_refusal_kept_for_another()
+    {
+        var refusingPool = pool.Publish();
+        pool.Answer(Described(Changed));
+        var kept = await Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(refusingPool, Source(Installed), CancellationToken.None)).GuardedAsync("the refusal in the default pool");
+        pool.Answer(Described(Installed));
+        await verification.EnsureAsync(pool.Publish(poolId: OtherPool), Source(Installed), CancellationToken.None).GuardedAsync("the pass in the other pool");
+
+        var again = await Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(refusingPool, Source(Installed), CancellationToken.None)).GuardedAsync("the kept refusal");
+
+        again.Message.Should().Be(kept.Message);
+        pool.Requests.Should().HaveCount(2, "the kept refusal of the default pool answers without a pool call");
+    }
+
+    [Fact]
+    public async Task A_refusal_names_the_pool_in_what_it_raises_and_records()
+    {
+        var logs = new RecordingLoggerProvider();
+        using var loggers = LoggerFactory.Create(builder => builder.AddProvider(logs).SetMinimumLevel(LogLevel.Trace));
+        var written = new List<AuditEntry>();
+        var recording = Substitute.For<IAuditWriter>();
+        recording.WriteAsync(Arg.Do<AuditEntry>(written.Add), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+        var provider = new ServiceCollection().AddSingleton(recording).BuildServiceProvider();
+        var naming = new PooledTypeVerification(
+            TimeProvider.System, () => records, provider.GetRequiredService<IServiceScopeFactory>(), loggers.CreateLogger<PooledTypeVerification>());
+        var refusals = new List<PooledTypeRefusal>();
+        naming.Refused += refusals.Add;
+        pool.Answer(Described(Changed));
+
+        var refused = await Assert.ThrowsAsync<PooledPluginCallException>(() => naming.EnsureAsync(pool.Publish(poolId: OtherPool), Source(Installed), CancellationToken.None)).GuardedAsync("the refusal");
+
+        refusals.Should().ContainSingle().Which.PoolId.Should().Be(OtherPool);
+        refused.VerificationProblem.Should().Contain($"'{OtherPool}'");
+        records.Occurrences.ForType(TypeId).Single().LatestReason.Should().Contain($"'{OtherPool}'");
+        var entry = written.Should().ContainSingle(item => item.Action == "plugin.load.rejected").Subject;
+        JsonSerializer.SerializeToElement(entry.Metadata).GetProperty("poolId").GetString().Should().Be(OtherPool);
+        logs.Entries.Should().ContainSingle(item => item.Level == LogLevel.Error).Which.Message.Should().Contain($"'{OtherPool}'");
+    }
+
+    [Fact]
+    public async Task Forget_clears_the_refusals_kept_in_both_pools()
+    {
+        var first = pool.Publish();
+        var second = pool.Publish(poolId: OtherPool);
+        pool.Answer(Described(Changed));
+        await Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(first, Source(Installed), CancellationToken.None)).GuardedAsync("the refusal in the default pool");
+        await Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(second, Source(Installed), CancellationToken.None)).GuardedAsync("the refusal in the other pool");
+
+        verification.Forget(TypeId);
+
+        pool.Answer(Described(Installed));
+        await verification.EnsureAsync(first, Source(Installed), CancellationToken.None).GuardedAsync("the verification in the default pool after the forgetting");
+        await verification.EnsureAsync(second, Source(Installed), CancellationToken.None).GuardedAsync("the verification in the other pool after the forgetting");
+        pool.Requests.Should().HaveCount(4);
+    }
+
     private static PluginTypeDescriptor Described(PluginDeclaration declaration) =>
         new(TypeId, declaration.Factory, declaration.Parts);
 
@@ -638,8 +743,8 @@ public sealed class PooledTypeVerificationTests
             }
         }
 
-        public PoolReplica Publish(CancellationToken lost = default) =>
-            new(PoolIds.Default, PoolReplicaId.New(), Environment.ProcessId, this, lost);
+        public PoolReplica Publish(CancellationToken lost = default, string poolId = PoolIds.Default) =>
+            new(poolId, PoolReplicaId.New(), Environment.ProcessId, this, lost);
 
         public Task WaitForRequestAsync() => requested.Task.WaitAsync(TimeSpan.FromSeconds(60));
 

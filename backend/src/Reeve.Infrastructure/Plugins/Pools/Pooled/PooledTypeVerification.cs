@@ -14,7 +14,7 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 internal sealed record PooledTypeSource(
     string PluginTypeId, string? Version, string AssemblyPath, string AssemblySha256, PluginDeclaration Declared);
 
-internal sealed record PooledTypeRefusal(string PluginTypeId, string? Version, string AssemblyPath, string Code, string Problem);
+internal sealed record PooledTypeRefusal(string PoolId, string PluginTypeId, string? Version, string AssemblyPath, string Code, string Problem);
 
 internal interface IPooledTypeVerification
 {
@@ -50,7 +50,7 @@ internal sealed class PooledTypeVerification(
     private readonly Lock sync = new();
     [SingleNodeState("The verification verdicts this process holds for the types of its own pool replicas, keyed by replica and declaration. A peer replica verifies against its own pools, and a restarted process starts with none and verifies each type again when it next uses it.")]
     private readonly Dictionary<PoolReplicaId, Dictionary<string, Task>> verdicts = [];
-    [SingleNodeState("The refusals this process raised for the declarations it verified. A refusal is kept on this replica only: a peer replica refuses from its own verification, and the refusal ends when the type is registered again, released, a later verification of the same file and declaration passes, or the process restarts.")]
+    [SingleNodeState("The refusals this process raised for the declarations it verified, keyed by type, pool, file and declaration. A refusal is kept on this replica only: a peer replica refuses from its own verification, and the refusal ends when the type is registered again, released, a later verification of the same file and declaration passes in the same pool, or the process restarts.")]
     private readonly Dictionary<string, PooledTypeRefusal> refusals = new(StringComparer.Ordinal);
     private readonly ConditionalWeakTable<PluginDeclaration, string> canonicalForms = new();
 
@@ -62,7 +62,7 @@ internal sealed class PooledTypeVerification(
         ArgumentNullException.ThrowIfNull(source);
         Task shared;
         TaskCompletionSource? mine = null;
-        var key = KeyOf(source);
+        var key = KeyOf(source, replica);
         lock (sync)
         {
             if (refusals.TryGetValue(key, out var kept))
@@ -116,17 +116,20 @@ internal sealed class PooledTypeVerification(
             if (PluginDeclarations.FirstDifference(source.Declared, PluginDeclarations.Of(answer)) is { } difference)
             {
                 refusal = new PooledTypeRefusal(
+                    replica.PoolId,
                     source.PluginTypeId,
                     source.Version,
                     source.AssemblyPath,
                     PluginCallCodes.DeclarationMismatch,
-                    NativePluginRefusals.DeclarationMismatchProblem(source.PluginTypeId, source.Version, difference));
+                    PooledCallFailures.RefusedInPool(
+                        NativePluginRefusals.DeclarationMismatchProblem(source.PluginTypeId, source.Version, difference), replica.PoolId));
             }
         }
         catch (PooledPluginCallException exception) when (JudgingCodes.Contains(exception.Code))
         {
             refusal = new PooledTypeRefusal(
-                source.PluginTypeId, source.Version, source.AssemblyPath, exception.Code, PoolCallLimits.CutMessage(exception.Message)!);
+                replica.PoolId, source.PluginTypeId, source.Version, source.AssemblyPath, exception.Code,
+                PooledCallFailures.RefusedInPool(PoolCallLimits.CutMessage(exception.Message)!, replica.PoolId));
         }
         catch (Exception exception)
         {
@@ -163,7 +166,7 @@ internal sealed class PooledTypeVerification(
     {
         if (replica.Lost.IsCancellationRequested)
         {
-            throw PooledCallFailures.PoolNotRunningForVerification(source.PluginTypeId, "the pool process ended");
+            throw PooledCallFailures.PoolNotRunningForVerification(source.PluginTypeId, replica.PoolId, "the pool process ended");
         }
 
         using var budget = new CancellationTokenSource(DescribeBudget, timeProvider);
@@ -227,7 +230,7 @@ internal sealed class PooledTypeVerification(
     private void Report(PooledTypeRefusal refusal)
     {
         logger.LogError(
-            "The plugin type '{PluginTypeId}' is refused in the pool ({Code}): {Problem}",
+            "The plugin type '{PluginTypeId}' is refused ({Code}): {Problem}",
             refusal.PluginTypeId, refusal.Code, refusal.Problem);
         try
         {
@@ -258,7 +261,7 @@ internal sealed class PooledTypeVerification(
             var writer = scope.ServiceProvider.GetRequiredService<IAuditWriter>();
             await writer.WriteAsync(new AuditEntry(
                 null, "plugin.load.rejected", "PluginType", null,
-                new { pluginTypeId = refusal.PluginTypeId, reason = refusal.Code })).ConfigureAwait(false);
+                new { pluginTypeId = refusal.PluginTypeId, poolId = refusal.PoolId, reason = refusal.Code })).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -303,6 +306,6 @@ internal sealed class PooledTypeVerification(
 
     private static string KeyPrefix(string pluginTypeId) => pluginTypeId.ToLowerInvariant() + "\n";
 
-    private string KeyOf(PooledTypeSource source) =>
-        KeyPrefix(source.PluginTypeId) + source.AssemblySha256.ToLowerInvariant() + "\n" + canonicalForms.GetValue(source.Declared, PluginDeclarations.Canonical);
+    private string KeyOf(PooledTypeSource source, PoolReplica replica) =>
+        KeyPrefix(source.PluginTypeId) + replica.PoolId + "\n" + source.AssemblySha256.ToLowerInvariant() + "\n" + canonicalForms.GetValue(source.Declared, PluginDeclarations.Canonical);
 }

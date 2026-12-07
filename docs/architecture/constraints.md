@@ -352,11 +352,11 @@ contract is synchronous there.
 ### The backend reaches a pool through one caller
 
 Backend code that calls into a pool keeps no replica object. It holds the `PoolReplicaId` and calls through `PoolCalls`,
-which looks the replica up with `IPoolReplicas.Find` at each call and fails the call with `session_ended` when the
+which looks the replica up with `IPoolReplicas.Find`, which the pool replica directory
+answers, at each call and fails the call with `session_ended` when the
 replica is not published, or when its `Lost` token is cancelled, without touching the session. A replica that
 `IPoolReplicas.Abandon` unpublished is therefore never called, although its `Lost` token fires only after the process
-was killed. `PoolCalls` is registered once and resolves the replicas at its first call, which breaks the dependency
-cycle between the pool supervisor and the host endpoints that call back into a pool. Only `PoolCalls` and the
+was killed. `PoolCalls` is registered once. Only `PoolCalls` and the
 supervisor call through a `PoolReplica`; a new caller takes `PoolCalls` and never a replica or a wrapper of its own.
 
 ### A host endpoint resolves its binding within the calling replica
@@ -368,16 +368,18 @@ the subject the request names is the binding's subject, and checks that the bind
 target accepts; the first two failures are refused `instance_unknown` and the third `facade_not_granted`, each before
 any handler runs. The lease, holder, OAuth refresh context and feed targets accept Instance bindings only, because a
 type scope holds no connection ownership, refresh context or state feed, and a new target that serves something only an
-instance owns says so with `BindingKinds.Instance`. The backend runs one pool, so the only other process that can hold a
-binding of the same subject is the pool process of another backend replica. Within one pool the backend cannot tell
-which binding's code made a call: plugin code can name any binding its pool hosts, so the unit of isolation is the pool
-process and never the instance or the scope ([the pool process is the unit of
-isolation](plugins.md#the-pool-process-is-the-unit-of-isolation)). The subject id names the instance or the scope, not
-the copy of it: every `PooledBinding` has a `BindingId` that the backend issues and sends in `plugin.create` or
-`plugin.scope.open`, and a copy that outlives its replacement therefore acts on nothing of the new copy. That check is
-the only one an endpoint makes of the binding meta: an endpoint set never makes its own (the refresh-context registry
-alone re-checks the binding under its lock, so that a set that raced a replacement does not land), and a new host call
-reaches the backend through `HostCalls` in the pool and `HostEndpoints.Handle` in the backend.
+instance owns says so with `BindingKinds.Instance`. A subject's bindings on one backend are in its type's assigned pool,
+and during a move also in the pool it left until the convergence ends them; any other process that holds a binding of
+the same subject is the pool process of another backend replica. Within one pool the backend cannot tell which binding's
+code made a call: plugin code can name any binding its pool hosts, so the unit of isolation is the pool process and
+never the instance or the scope
+([the pool process is the unit of isolation](plugins.md#the-pool-process-is-the-unit-of-isolation)). The subject id
+names the instance or the scope, not the copy of it: every `PooledBinding` has a `BindingId` that the backend issues and
+sends in `plugin.create` or `plugin.scope.open`, and a copy that outlives its replacement therefore acts on nothing of
+the new copy. That check is the only one an endpoint makes of the binding meta: an endpoint set never makes its own (the
+refresh-context registry alone re-checks the binding under its lock, so that a set that raced a replacement does not
+land), and a new host call reaches the backend through `HostCalls` in the pool and `HostEndpoints.Handle` in the
+backend.
 
 ### What a pooled binding has open in the backend is a handle keyed by the binding
 
@@ -881,6 +883,9 @@ A request reads configuration-derived state through `IConfigView<TState>`, or `I
 - A view read outside every scope (workflow blocks, scripting, plugin facades) is an action of its own, so two such reads may answer different generations.
 - A component built from several state types takes one pin, builds from it, installs through `DeferredActivation.ActivateAcrossTypes` and rebuilds on a new generation of any input type. A deferred walk covers every key of its type, never only the changed ones.
 - Reconcilers read the database only through `ReconcileDbContextFactory`, which binds the pass's snapshot and refuses saves. A reconciler's constructor graph never reaches `IClusterGenerations`: it takes no `IConfigView<>`, `IFeatureConfig<>` or `IConfigActionRunner`, because the library builds its generation store from the reconcilers and a cycle deadlocks start.
+- The plugin health view combines the pool assignment with the pool directory's live state, which no pin covers, so it
+  reads the assignment through `IPoolAssignments`, which answers the applied generation as the generation guard reads
+  it, and not through a view pinned to the request.
 - `GetInputPlugin` and `GetOutputPlugin` answer the ambient scope's pin, so they do not tell whether an instance runs. Use `IsInstanceRunning`, or the start's own answer (`StartInstanceWithResultAsync`).
 
 ### A configuration write is answered once every serving replica has applied it

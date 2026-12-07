@@ -174,7 +174,7 @@ public sealed class PooledReloadVerificationTests : PooledManagerTestBase, IAsyn
     {
         await StartRunningAsync();
         InstallTarget();
-        verification.Failure = PooledCallFailures.PoolNotRunningForVerification(FixtureTypeId, "the pool is not answering");
+        verification.Failure = PooledCallFailures.PoolNotRunningForVerification(FixtureTypeId, PoolIds.Default, "the pool is not answering");
 
         var result = await Reload();
 

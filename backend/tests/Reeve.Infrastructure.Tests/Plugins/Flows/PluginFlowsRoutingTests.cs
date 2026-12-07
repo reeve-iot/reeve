@@ -163,6 +163,7 @@ public sealed class PluginFlowsRoutingTests
             new Dictionary<string, string>(),
             PoolHostFakes.Create().Host,
             replicas,
+            new FixedPoolAssignments(),
             new PoolCalls(() => replicas),
             new PooledBindings(),
             TimeProvider.System,

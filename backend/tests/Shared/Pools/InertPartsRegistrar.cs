@@ -21,10 +21,11 @@ internal static class InertPartsRegistrar
         lifetime.ApplicationStopping.Returns(CancellationToken.None);
         var reloader = new AutomationTriggerReloader();
         var arms = new PooledTriggerArms(() => replicas, reloader, lifetime, NullLogger<PooledTriggerArms>.Instance);
-        var triggers = new PooledTriggerServices(Substitute.For<IPooledScopes>(), new PooledBindings(), replicas, arms, NullLoggerFactory.Instance);
+        var assignments = new FixedPoolAssignments();
+        var triggers = new PooledTriggerServices(Substitute.For<IPooledScopes>(), new PooledBindings(), replicas, assignments, arms, NullLoggerFactory.Instance);
         return new PooledPartsRegistrar(
             new NoInstalledAssemblies(), TestTypeRegistry.Create(), blocks, new TriggerPluginRegistry([], []), reloader, ledger, records,
-            new SafeModeState(false, null), triggers, slots, new PluginTypeActivationGate(), NullLogger<PooledPartsRegistrar>.Instance, []);
+            new SafeModeState(false, null), triggers, assignments, slots, new PluginTypeActivationGate(), NullLogger<PooledPartsRegistrar>.Instance, []);
     }
 
     private sealed class NoInstalledAssemblies : IPluginAssemblyPaths

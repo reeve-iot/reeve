@@ -117,7 +117,7 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
 
     private async Task<(IInputPlugin Input, PooledBinding Binding)> StartAsync(ProbeFile probe)
     {
-        var replica = await container.Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
+        var replica = await container.PoolDirectory.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
         await probe.WaitForLineAsync($"started {replica.ProcessId}");
         var binding = container.Bindings.FindInstance(_instanceId, replica.ReplicaId)
@@ -212,7 +212,7 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
         var feeds = DeviceReadIsGranted();
         var probe = NewProbe();
         SetConfig(("probe", probe.Path), ("feed", "state"));
-        var first = await Guarded(container.Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None), "the first pool replica");
+        var first = await Guarded(container.PoolDirectory.WaitForLocalAsync(PoolIds.Default, CancellationToken.None), "the first pool replica");
         _ = await StartAsync(probe);
         await feeds.PublishStateAsync("fixture-1", "{\"n\":1}");
         await Guarded(probe.WaitForLineAsync("feed:fixture-1:{\"n\":1}"), "the first state to reach the plugin");
@@ -225,7 +225,7 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
                 restarted.TrySetResult(result);
                 return result;
             });
-        var observed = new ObservedReplicas(container.Supervisor);
+        var observed = new ObservedReplicas(container.PoolDirectory);
         var recovery = container.NewLossRecovery(observingManager, observed);
         await recovery.StartAsync(CancellationToken.None);
         await Guarded(observed.FirstServedAsync(HangGuard), "the recovery to see the first pool replica");
@@ -233,7 +233,7 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
         container.Launcher.KillAll();
 
         RequireOk(await Guarded(restarted.Task, "the instance to restart in the relaunched pool"));
-        var second = await Guarded(container.Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None), "the relaunched pool replica");
+        var second = await Guarded(container.PoolDirectory.WaitForLocalAsync(PoolIds.Default, CancellationToken.None), "the relaunched pool replica");
         await Guarded(probe.WaitForLineAsync($"started {second.ProcessId}"), "the instance to start in the relaunched pool");
         await Guarded(feeds.State.Unsubscribed, "the old subscription to be released");
         await feeds.PublishStateAsync("fixture-1", "{\"n\":2}");

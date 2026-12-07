@@ -9,6 +9,7 @@ using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Plugins.Declarations;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 
@@ -29,15 +30,18 @@ internal static class PooledFactories
         PooledCallBudgets budgets,
         PooledHandles handles,
         int cacheMaxEntries,
-        string? version = null) =>
+        string? version = null,
+        IPoolAssignments? assignments = null,
+        IPooledTypeVerification? verification = null) =>
         new(
             descriptor.PluginTypeId,
             version,
             assemblyPath,
             PluginDeclarations.Of(descriptor),
-            InertTypeVerification.Instance,
+            verification ?? InertTypeVerification.Instance,
             Hashes,
             replicas,
+            assignments ?? new FixedPoolAssignments(),
             calls,
             bindings,
             timeProvider,
@@ -49,11 +53,13 @@ internal static class PooledFactories
             cacheMaxEntries);
 
     public static PooledPluginFactories FactoriesOver(
-        IPoolReplicas replicas, PoolCalls calls, PooledBindings bindings, TimeProvider timeProvider, PluginsOptions? options = null) =>
+        IPoolReplicas replicas, PoolCalls calls, PooledBindings bindings, TimeProvider timeProvider, PluginsOptions? options = null,
+        IPoolAssignments? assignments = null, IPooledTypeVerification? verification = null) =>
         new(
-            InertTypeVerification.Instance,
+            verification ?? InertTypeVerification.Instance,
             Hashes,
             replicas,
+            assignments ?? new FixedPoolAssignments(),
             calls,
             bindings,
             timeProvider,
@@ -70,11 +76,13 @@ internal static class PooledFactories
         TimeProvider timeProvider,
         PluginRegistry? registry = null,
         PluginsOptions? options = null,
-        Microsoft.Extensions.DependencyInjection.IServiceScopeFactory? installRecords = null) =>
+        Microsoft.Extensions.DependencyInjection.IServiceScopeFactory? installRecords = null,
+        IPoolAssignments? assignments = null,
+        IPooledTypeVerification? verification = null) =>
         new(
             registry ?? EmptyRegistry(timeProvider),
             NativeCatalogues.Over(options ?? new PluginsOptions(), installRecords ?? Reeve.Infrastructure.Tests.Plugins.EmptyInstallRecords.Scopes()),
-            FactoriesOver(replicas, calls, bindings, timeProvider, options));
+            FactoriesOver(replicas, calls, bindings, timeProvider, options, assignments, verification));
 
     public static PluginDeclaration MinimalDeclaration { get; } = new(
         PluginDeclarationSchema.Current,

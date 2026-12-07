@@ -10,6 +10,7 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.Tests.Shared;
 using ReeveWorkflow.Abstractions;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
@@ -24,7 +25,7 @@ internal static class InertTriggerServices
             new AutomationTriggerReloader(),
             new FakeHostLifetime(),
             NullLogger<PooledTriggerArms>.Instance);
-        return new PooledTriggerServices(Substitute.For<IPooledScopes>(), new PooledBindings(), replicas, arms, NullLoggerFactory.Instance);
+        return new PooledTriggerServices(Substitute.For<IPooledScopes>(), new PooledBindings(), replicas, new FixedPoolAssignments(), arms, NullLoggerFactory.Instance);
     }
 }
 
@@ -56,7 +57,7 @@ internal sealed class PooledTriggerRig : IAsyncDisposable
 
     public Func<string?, IReadOnlyDictionary<string, object?>?, CancellationToken, Task>? OnFire { get; set; }
 
-    public PooledTriggerServices Services => new(Scopes.Scopes, Scopes.Bindings, Scopes.Replicas, Scopes.Arms, Scopes.Loggers);
+    public PooledTriggerServices Services => new(Scopes.Scopes, Scopes.Bindings, Scopes.Replicas, Scopes.Assignments, Scopes.Arms, Scopes.Loggers);
 
     public PooledPartsOwner Owner { get; private set; } = null!;
 
@@ -79,8 +80,8 @@ internal sealed class PooledTriggerRig : IAsyncDisposable
         return rig;
     }
 
-    public PooledTriggerFactory Factory() =>
-        new(Owner, PooledTriggerFactoryTests.Descriptor(TriggerTypeId), Services);
+    public PooledTriggerFactory Factory(string? pluginTypeId = null) =>
+        new(pluginTypeId is null ? Owner : Owner with { PluginTypeId = pluginTypeId }, PooledTriggerFactoryTests.Descriptor(TriggerTypeId), Services);
 
     public Dictionary<string, string> Config(Guid triggerId) => new()
     {
@@ -89,9 +90,9 @@ internal sealed class PooledTriggerRig : IAsyncDisposable
         ["Token"] = "decrypted-token",
     };
 
-    public ITriggerPlugin NewPlugin(Guid triggerId)
+    public ITriggerPlugin NewPlugin(Guid triggerId, string? pluginTypeId = null)
     {
-        var plugin = Factory().Create(Config(triggerId));
+        var plugin = Factory(pluginTypeId).Create(Config(triggerId));
         lock (gate)
         {
             plugins.Add(plugin);

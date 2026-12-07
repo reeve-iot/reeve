@@ -99,11 +99,11 @@ public sealed class PooledLeaseEndToEndTests
             await cluster.AdvanceAsync(PooledLeaseLimits.LossBatchWindow);
             await cluster.Time.WaitForTimerAsync(TimeSpan.FromSeconds(2), lossDeadlines + 1);
             cluster.Slots.ValidRows(instance.LeaseKey).Should().Be(1, "the lease is not released while the pool may still act on it");
-            backend.Supervisor.Find(stopped.ReplicaId).Should().NotBeNull("the pool is still published until its deadline passes");
+            backend.Directory.Find(stopped.ReplicaId).Should().NotBeNull("the pool is still published until its deadline passes");
             cluster.Observed.Events.Should().NotContain(slot => slot.Kind == "release" && slot.Key == instance.LeaseKey);
 
             await cluster.AdvanceAsync(TimeSpan.FromMilliseconds(1999));
-            backend.Supervisor.Find(stopped.ReplicaId).Should().NotBeNull("the pool is given its whole 2 s");
+            backend.Directory.Find(stopped.ReplicaId).Should().NotBeNull("the pool is given its whole 2 s");
             cluster.Observed.Events.Should().NotContain(slot => slot.Kind == "release" && slot.Key == instance.LeaseKey);
 
             await cluster.AdvanceAsync(TimeSpan.FromMilliseconds(1));
@@ -112,7 +112,7 @@ public sealed class PooledLeaseEndToEndTests
 
             var release = cluster.Observed.Events.Single(slot => slot.Kind == "release" && slot.Key == instance.LeaseKey);
             release.ExitedProcessIds.Should().Contain(stopped.ProcessId);
-            backend.Supervisor.Find(stopped.ReplicaId).Should().BeNull();
+            backend.Directory.Find(stopped.ReplicaId).Should().BeNull();
             backend.Logs.Entries.Should().Contain(entry => entry.Level == LogLevel.Error && entry.Message.Contains("is abandoned: it did not acknowledge a lost connection lease"));
 
             await cluster.Time.WaitForTimerAsync(LeaseReplica.RestartDelay, restartDelays + 1);

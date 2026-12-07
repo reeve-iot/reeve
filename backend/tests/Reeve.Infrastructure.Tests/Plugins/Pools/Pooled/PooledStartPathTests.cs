@@ -393,7 +393,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_pooled_instance_is_logged_as_started_in_the_default_pool_and_not_in_an_isolated_context()
+    public async Task A_pooled_instance_is_logged_as_started_in_its_pool_and_not_in_an_isolated_context()
     {
         InstallPoolFixture();
         SetConfig();
@@ -402,7 +402,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
 
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
 
-        logger.Entries.Select(entry => entry.Message).Should().Contain(message => message.Contains("started in the default pool", StringComparison.Ordinal))
+        logger.Entries.Select(entry => entry.Message).Should().Contain(message => message.Contains("started in pool default", StringComparison.Ordinal))
             .And.NotContain(message => message.Contains("isolated ALC context", StringComparison.Ordinal) && message.Contains("started", StringComparison.Ordinal));
     }
 

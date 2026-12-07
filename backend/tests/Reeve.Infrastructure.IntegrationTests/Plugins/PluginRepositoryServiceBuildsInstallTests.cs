@@ -212,6 +212,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
             Reeve.Tests.Shared.InertTypeVerification.Instance,
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance),
             replicas,
+            new Reeve.Tests.Shared.FixedPoolAssignments(),
             new Reeve.Infrastructure.Plugins.Pools.PoolCalls(() => replicas),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledBindings(),
             TimeProvider.System,

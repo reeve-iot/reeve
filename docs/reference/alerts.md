@@ -479,7 +479,11 @@ Every counted alert has a box, named by its kind in the catalogue. A badge and t
 - A box that does not already ask for attention does so while an alert filed under it needs attention. A viewer who may see the kind may see the box, which is how `home.manage` opens the Certificates box for `tls.certificate_rejected`.
 - A box in `Unavailable` keeps its own state and fact and still shows the alerts filed under it.
 - Every box in `Attention` or `Unavailable` shows its alerts above its body, with a link to the area's alerts, so the certificate list stays under the alert. A new kind needs only a box in the catalogue. The roll box lists its own alerts.
-- A line of a box that stands for a kind (a replica, a provider, a plugin fault or secret wait, the unresolved secret references, the detached volumes awaiting a decision) is marked with the worst severity and a link to Alerts, and the alert is left out of the rows. An alert no line on screen claims is shown as a row.
+- A line of a box that stands for a kind (a replica, a provider, a plugin fault, a plugin instance listed as unhealthy
+  with the cause `Pool`, a secret wait, the unresolved secret references, the detached volumes awaiting a decision) is
+  marked with the worst severity and a link to Alerts, and the alert is left out of the rows. An instance listed with
+  the cause `Pool` claims its `plugin.load_fault` alert as a fault line does. An alert no line on screen claims is shown
+  as a row.
 
 ### Bubble and banner
 

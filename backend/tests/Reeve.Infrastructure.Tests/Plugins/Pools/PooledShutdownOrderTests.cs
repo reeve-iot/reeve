@@ -30,6 +30,7 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
     private readonly List<ProbeFile> probes = [];
     private readonly Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig partsRig = new();
     private DefaultPoolSupervisor? supervisor;
+    private PoolReplicaDirectory? directory;
     private IHost? host;
 
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
@@ -72,6 +73,7 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
         InstallPoolFixture();
         SetConfig(("probe", probe.Path));
         HostServicesAre(fakes.Host);
+        directory = new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance);
         supervisor = new DefaultPoolSupervisor(
             launcher,
             Options.Create(new PluginPoolsOptions
@@ -81,15 +83,16 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
             TimeProvider.System,
             NullLoggerFactory.Instance,
             [new BaselineHostEndpoints(new HostEndpoints(instances, NullLogger<HostEndpoints>.Instance))],
-            new TestHostApplicationLifetime());
+            new TestHostApplicationLifetime(),
+            directory);
         var types = PooledFactories.TypesOver(
-            supervisor, new PoolCalls(() => supervisor), instances, TimeProvider.System, options: new PluginsOptions { PluginsDirectory = _root });
+            directory, new PoolCalls(() => directory), instances, TimeProvider.System, options: new PluginsOptions { PluginsDirectory = _root });
         var manager = NewManager(pooledTypes: types);
         var spy = Substitute.For<IPluginInstanceManager>();
         spy.StopAllAsync(Arg.Any<CancellationToken>()).Returns(call => manager.StopAllAsync(call.Arg<CancellationToken>()));
         host = new HostBuilder().ConfigureServices(services => Register(services, spy)).Build();
         await host.StartAsync();
-        var replica = await supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
+        var replica = await directory.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
         instances.Bind(new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid(), replica.ReplicaId, fakes.Host));
         var runningWhenLost = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -110,7 +113,8 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
         var options = Options.Create(new PluginsOptions { PluginsDirectory = _root });
         services.AddLogging();
         services.AddSingleton(supervisor!);
-        services.AddSingleton<IPoolReplicas>(supervisor!);
+        services.AddSingleton<IPoolReplicas>(directory!);
+        services.AddSingleton<IPoolPublications>(directory!);
         services.AddSingleton(instances);
         services.AddSingleton(manager);
         services.AddSingleton(Registry);

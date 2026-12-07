@@ -126,7 +126,7 @@ public sealed class PooledEgressStartTests
         var manager = Substitute.For<IPluginInstanceManager>();
         manager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<CallResult>(new CallResult.Failed("restart is not part of this test", null)));
-        var observed = new ObservedReplicas(rig.Replicas);
+        var observed = new ObservedReplicas(rig.Publications);
         using var recovery = new PoolLossRecovery(observed, rig.Bindings, manager, NullLogger<PoolLossRecovery>.Instance);
         await recovery.StartAsync(CancellationToken.None);
         try
@@ -297,6 +297,8 @@ public sealed class PooledEgressStartTests
 
         public IPoolReplicas Replicas { get; }
 
+        public IPoolPublications Publications => replica;
+
         public PooledPluginFactory Factory { get; }
 
         public static async Task<Rig> StartAsync(bool bindFailsWhenReplacing = false) => new(await PooledEgressParts.StartAsync(), bindFailsWhenReplacing);
@@ -349,9 +351,21 @@ public sealed class PooledEgressStartTests
             new("p.type", new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [], [], [], false), new PluginPartsDescriptor([], [], []));
     }
 
-    private sealed class Replica(PoolReplica current) : IPoolReplicas
+    private sealed class Replica(PoolReplica current) : IPoolReplicas, IPoolPublications
     {
         private volatile bool withdrawn;
+
+        public IReadOnlyList<PoolReplica> Published => withdrawn ? [] : [current];
+
+        public IDisposable Observe(Action<PoolReplica> published)
+        {
+            if (!withdrawn)
+            {
+                published(current);
+            }
+
+            return new NoObservation();
+        }
 
         public void Withdraw() => withdrawn = true;
 

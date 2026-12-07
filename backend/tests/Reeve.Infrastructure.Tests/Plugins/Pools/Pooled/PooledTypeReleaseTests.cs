@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
+using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Xunit;
@@ -142,5 +143,32 @@ public sealed class PooledTypeReleaseTests : IDisposable
         public IReadOnlyCollection<PluginConfigField> ConfigurationSchema => [];
 
         public ITriggerPlugin Create(IReadOnlyDictionary<string, string> config) => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public async Task The_release_of_an_uninstalled_type_reaches_every_published_pool()
+    {
+        await using var pool = await ScopeRig.StartAsync();
+        var second = pool.AddPool("second");
+        await second.PublishAsync();
+        pool.Assignments.Assign(ScopeRig.TypeId, "second");
+
+        await pool.Scopes.ReleaseTypeAsync(ScopeRig.TypeId, CancellationToken.None).WaitAsync(HangGuard);
+
+        pool.ReleasedIn.Select(release => release.PoolId).Should().BeEquivalentTo([PoolIds.Default, "second"]);
+        pool.ReleasedIn.Should().OnlyContain(release => release.Request.PluginTypeId == ScopeRig.TypeId);
+    }
+
+    [Fact]
+    public async Task The_release_of_an_uninstalled_type_reaches_only_the_published_pool_when_the_other_has_no_replica()
+    {
+        await using var pool = await ScopeRig.StartAsync();
+        var second = pool.AddPool("second");
+        await second.PublishAsync();
+        await second.LoseAsync();
+
+        await pool.Scopes.ReleaseTypeAsync(ScopeRig.TypeId, CancellationToken.None).WaitAsync(HangGuard);
+
+        pool.ReleasedIn.Should().ContainSingle().Which.PoolId.Should().Be(PoolIds.Default);
     }
 }

@@ -167,7 +167,7 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
         GrantHttpOutbound(GrantedHost, ClosedHost);
         var probe = NewProbe();
         SetConfig(("probe", probe.Path), ("http", $"http://{GrantedHost}:{target.Port}/"));
-        var first = await container.Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
+        var first = await container.PoolDirectory.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
         RequireOk(await Guarded(manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None), "the instance to start"));
         await FetchAsync();
         container.Creates.Created.Count.Should().Be(1);
@@ -183,7 +183,7 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
                 restarted.TrySetResult(result);
                 return result;
             });
-        var observed = new ObservedReplicas(container.Supervisor);
+        var observed = new ObservedReplicas(container.PoolDirectory);
         var recovery = container.NewLossRecovery(forwarding, observed);
         await recovery.StartAsync(CancellationToken.None);
         await Guarded(observed.FirstServedAsync(HangGuard), "the loss recovery to take the replica");
@@ -194,7 +194,7 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
         }
 
         RequireOk(await Guarded(restarted.Task, "the instance to be restarted on the relaunched pool"));
-        var second = await container.Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
+        var second = await container.PoolDirectory.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
         await FetchAsync();
 
         second.ProcessId.Should().NotBe(first.ProcessId);
@@ -265,7 +265,7 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
 
     private async Task StartInstanceAsync()
     {
-        await container.Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
+        await container.PoolDirectory.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
         RequireOk(await Guarded(manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None), "the instance to start"));
     }
 

@@ -10,12 +10,12 @@ and [secrets and audit](secrets-and-audit.md).
 
 ### A native plugin is not contained
 
-A native plugin is a .NET assembly that runs in the default pool process, a child of the backend in its container. The
-process shares the backend's operating-system user, files and network, so the plugin can reach whatever that user can
-read or connect to, whatever its declared permissions say. The permission prompt is consent and an audit trail, not
-containment. Mitigation: install native plugins only from publishers you would let run any program on the server,
-prefer the sandboxed WASM lane for community code, and pin or trust signing keys. See
-[plugin trust](plugin-trust.md#the-two-lanes).
+A native plugin is a .NET assembly that runs in the pool process of its type (the default pool, a child of the backend
+in its container, unless the type is assigned to another pool). The process shares the backend's operating-system user,
+files and network, so the plugin can reach whatever that user can read or connect to, whatever its declared permissions
+say. The permission prompt is consent and an audit trail, not containment. Mitigation: install native plugins only from
+publishers you would let run any program on the server, prefer the sandboxed WASM lane for community code, and pin or
+trust signing keys. See [plugin trust](plugin-trust.md#the-two-lanes).
 
 ### A native plugin's manifest is not signed
 
@@ -56,8 +56,8 @@ binding, so a binding can name any binding its pool hosts on every `host.*` call
 names, that includes reading its tokens and configuration, using its egress grant, taking its leases and setting its
 OAuth refresh context; it can also read the proxy credentials of every binding in the process from memory, so one
 binding can borrow another's egress and file certificate reports for it. Proxy credentials isolate a binding only from
-other local processes. The backend runs one pool, the default, and every native type
-shares that process; no configuration separates two pooled types from each other. See
+other local processes. Every native type assigned to a pool shares that pool's process; no configuration separates two
+pooled types of one pool from each other. See
 [the pool process is the unit of isolation](../plugins.md#the-pool-process-is-the-unit-of-isolation).
 
 The proxy credentials are valid on the replica that supervises the binding only. They are drawn at each start or

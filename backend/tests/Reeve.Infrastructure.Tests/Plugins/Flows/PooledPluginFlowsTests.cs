@@ -889,6 +889,7 @@ public sealed class PooledPluginFlowsTests
                 new Dictionary<string, string>(),
                 PoolHostFakes.Create().Host,
                 replicas,
+                new FixedPoolAssignments(),
                 new PoolCalls(() => replicas),
                 new PooledBindings(),
                 TimeProvider.System,
@@ -969,6 +970,7 @@ public sealed class PooledPluginFlowsTests
                 new Dictionary<string, string>(),
                 PoolHostFakes.Create().Host,
                 replicas,
+                new FixedPoolAssignments(),
                 new PoolCalls(() => replicas),
                 new PooledBindings(),
                 TimeProvider.System,
@@ -1071,5 +1073,25 @@ public sealed class PooledPluginFlowsTests
             replica.ReplicaId == replicaId && !replica.Lost.IsCancellationRequested ? replica : null;
 
         public Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken) => Task.FromResult(replica);
+    }
+
+    [Fact]
+    public async Task A_submit_of_a_type_in_the_second_pool_answers_retry_at_its_deadline_while_only_default_is_published()
+    {
+        await using var rig = await FlowRig.StartAsync();
+        rig.Scope.Assignments.Assign(TypeId, "second");
+        var bound = TimeSpan.FromSeconds(40);
+        var deadline = PooledDeadlines.Over(bound);
+        var before = rig.Scope.Time.CreatedCount(deadline);
+
+        var submit = rig.ConfigSubmitAsync(ConfigContext(), bound: bound);
+        await rig.Scope.Time.WaitForTimerAsync(deadline, before + 1);
+        submit.IsCompleted.Should().BeFalse();
+        rig.Scope.Time.Advance(deadline);
+
+        var answer = await submit.WaitAsync(HangGuard);
+
+        answer.Value.Should().BeOfType<ConfigFlowResult.Retry>();
+        rig.Scope.Opened.Should().BeEmpty();
     }
 }

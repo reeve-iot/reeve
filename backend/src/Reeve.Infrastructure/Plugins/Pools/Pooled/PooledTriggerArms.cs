@@ -24,9 +24,11 @@ internal sealed partial class PooledTriggerArms(
     IHostApplicationLifetime lifetime,
     ILogger<PooledTriggerArms> logger)
 {
-    [SingleNodeState("The trigger arm of each binding this process holds in its own pool replica. A peer replica arms the triggers of its own bindings, and a restarted process starts with none and arms them again when it binds them.")]
+    [SingleNodeState("The trigger arm of each binding this process holds in the pool replica of its binding. A peer replica arms the triggers of its own bindings, and a restarted process starts with none and arms them again when it binds them.")]
     private readonly ConditionalWeakTable<PooledBinding, PooledTriggerArm> arms = [];
-    private int waiting;
+    private readonly Lock waitingGate = new();
+    [SingleNodeState("The pool ids this process waits for a replica of, each with one waiter that asks for a trigger sync once a replica is published. A peer replica waits for its own pools, and a restarted process starts with none and waits again when a start or an ended scope meets no replica.")]
+    private readonly HashSet<string> waiting = new(StringComparer.Ordinal);
 
     public PooledTriggerArm Add(PooledBinding binding, TriggerContext context)
     {
@@ -39,36 +41,50 @@ internal sealed partial class PooledTriggerArms(
 
     public void Remove(PooledBinding binding) => arms.Remove(binding);
 
-    public void AwaitReplica()
+    public void AwaitReplica(string poolId)
     {
-        if (Interlocked.CompareExchange(ref waiting, 1, 0) == 0)
+        bool added;
+        lock (waitingGate)
         {
-            _ = Task.Run(WaitAsync);
+            added = waiting.Add(poolId);
+        }
+
+        if (added)
+        {
+            _ = Task.Run(() => WaitAsync(poolId));
         }
     }
 
-    private async Task WaitAsync()
+    private async Task WaitAsync(string poolId)
     {
         try
         {
-            await replicas().WaitForLocalAsync(PoolIds.Default, lifetime.ApplicationStopping).ConfigureAwait(false);
+            await replicas().WaitForLocalAsync(poolId, lifetime.ApplicationStopping).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (lifetime.ApplicationStopping.IsCancellationRequested)
         {
-            Volatile.Write(ref waiting, 0);
+            Done(poolId);
             return;
         }
         catch (Exception exception)
         {
-            Volatile.Write(ref waiting, 0);
-            LogWaitFailed(logger, exception);
+            Done(poolId);
+            LogWaitFailed(logger, poolId, exception);
             return;
         }
 
-        Volatile.Write(ref waiting, 0);
+        Done(poolId);
         reloader.RequestSyncHere();
     }
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Waiting for a pool replica to ask for a trigger sync failed; the next sync pass re-arms lost triggers anyway.")]
-    private static partial void LogWaitFailed(ILogger logger, Exception exception);
+    private void Done(string poolId)
+    {
+        lock (waitingGate)
+        {
+            waiting.Remove(poolId);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Waiting for a replica of the pool {PoolId} to ask for a trigger sync failed; the next sync pass re-arms lost triggers anyway.")]
+    private static partial void LogWaitFailed(ILogger logger, string poolId, Exception exception);
 }

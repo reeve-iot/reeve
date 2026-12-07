@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -364,5 +365,44 @@ public sealed class PooledAlertSubscriberTests
         warning.Should().Contain("plugin_failed").And.Contain(nameof(PooledPluginCallException)).And.Contain("boom");
         warning.Should().Contain(ScopeRig.TypeId).And.Contain(PooledAlertRig.SubscriberName);
         rig.Log.Everything().Should().NotContain(line => line.Contains("9921") || line.Contains("fixture refuses"));
+    }
+
+    [Fact]
+    public async Task An_alert_for_a_type_in_the_second_pool_is_dropped_after_the_delivery_bound_while_only_default_is_published()
+    {
+        await using var rig = await PooledAlertRig.StartAsync();
+        rig.Scopes.Assignments.Assign(ScopeRig.TypeId, "second");
+        var subscriber = rig.NewSubscriber();
+        var armed = rig.Scopes.Time.CreatedCount(PooledAlertSubscriber.DeliveryBound);
+
+        await PublishAsync(subscriber, "elsewhere");
+        await rig.Scopes.Time.WaitForTimerAsync(PooledAlertSubscriber.DeliveryBound, armed + 1);
+        rig.Scopes.Time.Advance(PooledAlertSubscriber.DeliveryBound);
+        await rig.Log.WhenLoggedAsync(LogLevel.Warning).WaitAsync(Guard);
+
+        rig.Scopes.Opened.Should().BeEmpty();
+        rig.Log.At(LogLevel.Warning).Should().ContainSingle().Which
+            .Should().Contain("elsewhere").And.Contain(ScopeRig.TypeId).And.Contain(PooledAlertRig.SubscriberName);
+    }
+
+    [Fact]
+    public async Task The_next_alert_after_the_type_moved_is_delivered_in_the_second_pool_through_a_new_scope()
+    {
+        await using var rig = await PooledAlertRig.StartAsync();
+        var second = rig.Scopes.AddPool("second");
+        await second.PublishAsync();
+        var subscriber = rig.NewSubscriber();
+        await PublishAsync(subscriber, "before");
+        await rig.WaitForDeliveriesAsync(1);
+        rig.Scopes.Assignments.Assign(ScopeRig.TypeId, "second");
+
+        var ended = await rig.Scopes.Scopes.EndMisplacedAsync(CancellationToken.None).WaitAsync(Guard);
+        await PublishAsync(subscriber, "after");
+        await rig.WaitForDeliveriesAsync(2);
+
+        ended.Should().Be(1);
+        CodesOf(rig).Should().Equal("before", "after");
+        rig.Scopes.OpenedIn.Select(entry => entry.PoolId).Should().Equal(PoolIds.Default, "second");
+        rig.Activated.Should().HaveCount(2);
     }
 }

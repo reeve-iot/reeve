@@ -463,7 +463,7 @@ workflow.execute                          one span per execution
 The parent span is set to error status and tagged with `workflow.result` on non-success paths.
 
 **`Reeve.Infrastructure.Plugins.InstanceLane`** publishes one span per plugin instance lane operation, named
-`plugin.instance.<kind>` (`start`, `restart`, `stop`, `reload`, `reloadforgrant`, `forget`) and tagged
+`plugin.instance.<kind>` (`start`, `restart`, `stop`, `reload`, `reloadforgrant`, `reloadforpool`, `forget`) and tagged
 `reeve.plugin.instance_id`. The span covers the operation's wait behind earlier operations on that instance. It is the
 root of a trace of its own, because what a plugin starts in it outlives the caller; when a caller enqueued the
 operation inside a trace, the span carries a link to the caller's span. It is tagged `reeve.plugin.lane.result` (`ok`,
