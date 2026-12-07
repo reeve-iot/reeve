@@ -1,11 +1,9 @@
-using AwesomeAssertions;
-using Reeve.Application.Plugins;
-using Reeve.Infrastructure.Plugins;
 using Xunit;
+using AwesomeAssertions;
 
-namespace Reeve.Infrastructure.Tests.Plugins;
+namespace Reeve.PluginPackaging.Tests;
 
-public sealed class ParseManifestBuildsTests
+public sealed class PluginManifestReaderBuildsTests
 {
     private const string Hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
@@ -23,8 +21,8 @@ public sealed class ParseManifestBuildsTests
     }
     """;
 
-    private static Func<PluginRepositoryService.ManifestDocument> Parse(string tail, string loader = "\"dllAssetName\": \"Acme.dll\"") =>
-        () => PluginRepositoryService.ParseManifest(Manifest(tail, loader));
+    private static Func<PluginManifestDocument> Parse(string tail, string loader = "\"dllAssetName\": \"Acme.dll\"") =>
+        () => PluginManifestReader.Read(Manifest(tail, loader), new AcceptingHostRules());
 
     [Fact]
     public void A_list_manifest_parses_with_its_builds_and_no_top_level_hash_signature_or_floor()
@@ -45,7 +43,7 @@ public sealed class ParseManifestBuildsTests
         flat.Builds.Should().BeNull();
         flat.Sha256.Should().Be(Hash);
 
-        Parse("\"minBackendVersion\": \"1.0.0\"").Should().Throw<PluginInstallFailedException>()
+        Parse("\"minBackendVersion\": \"1.0.0\"").Should().Throw<PluginManifestException>()
             .Which.Reason.Should().Be("invalid_manifest");
     }
 
@@ -60,7 +58,7 @@ public sealed class ParseManifestBuildsTests
     [InlineData("\"compatibility\": {\"minAppVersion\":\"1.0.0\"}, \"builds\": [{\"targetFramework\":\"net10.0\",\"sha256\":\"" + Hash + "\"}]")]
     public void An_invalid_builds_declaration_is_refused_as_invalid_build_with_its_detail(string tail)
     {
-        var thrown = Parse(tail).Should().Throw<PluginInstallFailedException>().Which;
+        var thrown = Parse(tail).Should().Throw<PluginManifestException>().Which;
 
         thrown.Reason.Should().Be("invalid_build");
         thrown.Message.Should().NotBeNullOrWhiteSpace();
@@ -72,6 +70,6 @@ public sealed class ParseManifestBuildsTests
         var wasm = "\"loader\": \"wasm\", \"moduleAssetName\": \"m.wasm\", \"abiVersion\": \"1.0\"";
 
         Parse($"\"sha256\": \"{Hash}\", \"builds\": [{Build("net10.0")}]", wasm).Should()
-            .Throw<PluginInstallFailedException>().Which.Reason.Should().Be("invalid_build");
+            .Throw<PluginManifestException>().Which.Reason.Should().Be("invalid_build");
     }
 }
