@@ -301,6 +301,7 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         var calls = 0;
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var failure = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var publishReturned = new ManualResetEventSlim();
         var secondCall = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         starts.RecoverInstancesAsync(Arg.Any<Func<string, bool>>(), Arg.Any<CancellationToken>()).Returns(
             _ =>
@@ -308,6 +309,7 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
                 if (Interlocked.Increment(ref calls) == 1)
                 {
                     entered.TrySetResult();
+                    publishReturned.Wait(HangGuard).Should().BeTrue("the publish returns while the first recovery has not left its first call");
                     return failure.Task;
                 }
 
@@ -319,6 +321,7 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         await recovery.StartAsync(CancellationToken.None);
 
         await Task.Run(() => replicas.PublishIn(SecondPool)).WaitAsync(HangGuard);
+        publishReturned.Set();
         await entered.Task.WaitAsync(HangGuard);
         log.At(LogLevel.Error).Should().BeEmpty("the recovery is still pending after the publish returned");
         failure.SetException(new InvalidOperationException("the recovery failed"));
@@ -367,7 +370,7 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
     {
         public async ValueTask DisposeAsync()
         {
-            await service.StopAsync(CancellationToken.None);
+            await service.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
             service.Dispose();
         }
     }

@@ -163,17 +163,24 @@ public sealed partial class PluginInstanceManager(
         var enabledInstances = await instanceRows.LoadEnabledAsync(cancellationToken).ConfigureAwait(false);
         var ofType = enabledInstances.Where(instance => ofPluginType(instance.PluginTypeId)).ToList();
         var due = SelectInstancesNeedingRecovery(ofType).ToHashSet();
+        var runsInPoolByType = ofType
+            .Where(instance => due.Contains(instance.Id))
+            .Select(instance => instance.PluginTypeId)
+            .Distinct()
+            .ToDictionary(
+                pluginTypeId => pluginTypeId,
+                pluginTypeId => RunsInPool(ResolveAssemblyPathAndPin(pluginTypeId), pluginRegistry.FindRegistered(pluginTypeId)));
         var waiting = ofType
-            .Where(instance => due.Contains(instance.Id) && RunsInPool(instance.PluginTypeId))
+            .Where(instance => due.Contains(instance.Id) && runsInPoolByType[instance.PluginTypeId])
             .Select(instance => instance.Id)
             .Distinct()
             .ToList();
         return RequestRecoveryStarts(waiting, cancellationToken);
     }
 
-    private bool RunsInPool(string pluginTypeId) =>
-        ResolveAssemblyPathAndPin(pluginTypeId) is not PluginAssemblyPathSelection.Missing
-        || pluginRegistry.FindRegistered(pluginTypeId)?.Factory is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory;
+    private static bool RunsInPool(PluginAssemblyPathSelection resolved, RegisteredFactory? registered) =>
+        resolved is not PluginAssemblyPathSelection.Missing
+        || registered?.Factory is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory;
 
     private int RequestRecoveryStarts(IReadOnlyList<Guid> instanceIds, CancellationToken cancellationToken)
     {
@@ -462,7 +469,7 @@ public sealed partial class PluginInstanceManager(
             }
             else
             {
-                if (registered?.Factory is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory)
+                if (RunsInPool(resolved, registered))
                 {
                     var missing = Catalogue.NativePluginRefusals.AssemblyMissingProblem(pluginTypeId, registered.Version);
                     faultedPlugins[instanceId] = (pluginTypeId, missing);
