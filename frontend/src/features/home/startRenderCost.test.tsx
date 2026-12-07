@@ -144,7 +144,7 @@ async function quiesce(read: () => number): Promise<void> {
 
 function createClient() {
   return new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } },
   })
 }
 
@@ -395,8 +395,11 @@ describe('Start preferences-write fan-out', () => {
     })
 
     await screen.findByRole('region', { name: 'Favourites' })
+    await settleQueries(client)
     await quiesce(() => countsB.room)
 
+    expect(readPreferences(client).favoriteDeviceIds).toEqual([DEVICE_A_ID])
+    expect(screen.getByRole('region', { name: 'Favourites' })).toBeInTheDocument()
     expect(countsB.room).toBe(groupingBefore)
     expect(countsB.name).toBe(tileBodiesBefore)
   })
