@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 
-namespace Reeve.PluginDev.Observe;
+namespace Reeve.PluginObservation;
 
 public sealed record JsonDifference(string Path, string Owner, string Follower);
 

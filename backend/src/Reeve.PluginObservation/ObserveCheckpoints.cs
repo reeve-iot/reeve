@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Reeve.PluginDev.Observe;
+namespace Reeve.PluginObservation;
 
 public static class ObserveCheckpoints
 {

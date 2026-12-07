@@ -1,3 +1,4 @@
+using Reeve.PluginObservation;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -18,7 +19,6 @@ public sealed class DevicePipelineWorkloadSessionSink(
 
     internal const int MaxUnclaimedDataKindWarnings = 64;
     internal const int MaxUnclaimedDataKindLength = 256;
-    private const string CandidateMarkerSuffix = "-candidate";
     private static readonly EventId IngestorDispatchErrorEvent = new(8811, "WorkloadIngestorDispatchError");
     private readonly ConcurrentDictionary<Guid, byte> unresolvedWarned = new();
 
@@ -379,7 +379,7 @@ public sealed class DevicePipelineWorkloadSessionSink(
 
     private bool TryRouteCandidate(Guid instanceId, DiscoveredDeviceMessage discovered)
     {
-        if (!TryGetCandidateType(discovered.Capabilities, out var candidateType))
+        if (!AdapterFrameRouting.TryGetCandidateType(discovered.Capabilities, out var candidateType))
         {
             return false;
         }
@@ -400,34 +400,6 @@ public sealed class DevicePipelineWorkloadSessionSink(
             + "(accepted={Accepted}); not materialized.",
             instanceId, candidateType, accepted);
         return true;
-    }
-
-    private static bool TryGetCandidateType(string[]? capabilities, out string candidateType)
-    {
-        candidateType = string.Empty;
-        if (capabilities is null)
-        {
-            return false;
-        }
-
-        foreach (var capability in capabilities)
-        {
-            if (string.IsNullOrEmpty(capability) || !capability.EndsWith(CandidateMarkerSuffix, StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            var type = capability[..^CandidateMarkerSuffix.Length];
-            if (type.Length == 0)
-            {
-                continue;
-            }
-
-            candidateType = type;
-            return true;
-        }
-
-        return false;
     }
 
     private static Task ApplyDiscoveredAsync(IDeviceEventSink sink, DiscoveredDeviceMessage discovered, CancellationToken cancellationToken)

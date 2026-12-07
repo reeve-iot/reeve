@@ -820,21 +820,18 @@ Without a checkpoint source, a gap on a replica never closes: its view stays inc
 
 ### Proving your observer: `reeve-plugindev observe replay`
 
-The two rules above (apply state and stop, and share the code with the ingestor) are discipline, and nothing in the host enforces them. The kit does, against a Redis of its own:
+The two rules above (apply state and stop, and share the code with the ingestor) are discipline, and nothing in the host enforces them. The kit does, by simulating an owner and a follower in memory:
 
 ```
-reeve-plugindev observe replay --plugin <your.dll> --frames <frames.jsonl> --redis <host:port> \
-                               [--instance <guid>] [--timeout-seconds 30] \
-                               [--batch-interval-ms 5] [--poll-ms 20] [--allow-shared-redis]
+reeve-plugindev observe replay --plugin <your.dll> --frames <frames.jsonl> \
+                               [--instance <guid>] [--timeout-seconds 30]
 ```
 
-> **Never point it at a Redis anything else is using.** The replay is not a simulation. It writes real observation entries under the real keys, adds its instance to the instances set (which shrinks every real instance's share, so the next append trims real history), and deletes its instance's stream, cursor and checkpoint when it ends. With `--instance` naming a real instance it writes into and then wipes that instance's state. It therefore refuses a Redis that already holds any observation key or instance. `--allow-shared-redis` overrides the refusal, and you own what happens next. Start a throwaway container and give it that.
-
-It loads your plugin twice, as an owner and a follower, each with a host facade of its own, like two replicas holding two copies. The frames go through the owner's `IngestAdapterDataFrameAsync` and are appended by the host's own writer. The follower's `ObserveAsync` is called by the host's own reader reading them back out of Redis. The run fails when any of these happens:
+It loads your plugin twice, as an owner and a follower, each with a host facade of its own, like two replicas holding two copies. Each frame reaches the owner the way the host delivers it, decided by the same routing function the gateway calls: a private kind goes through `IngestAdapterDataFrameAsync`, `state` and `discovered` frames go through `IAdapterTelemetryIngestor` (`IngestDeviceStateAsync`, `IngestDiscoveredDeviceAsync`), a snapshot goes through the same two members entry by entry, and `health` goes to no plugin ingestor. A discovered device with a capability ending in `-candidate` goes to the host's discovery pipeline and never to your telemetry ingestor, so the replay does not give it to yours either. A plugin that opts into `ObservedTelemetry.State` therefore passes only when its telemetry ingestor and its observer build the same state, and a data-frame ingestor that ignores `state`, as its contract says, is not held against it. The frames of the kinds your plugin replicates are then handed, in order, to the follower's `ObserveAsync`, after one cold-start gap, as the host's reader opens it. The same rule the host uses decides which kinds those are: the data kinds in `ObservedDataKinds`, plus `state`, `discovered` and snapshot frames when `ObservedTelemetry` asks for them. The run fails when any of these happens:
 
 - The follower called a facade member that causes an effect (a device event, a command, a reply to the adapter, an issue, an audit row, a checkpoint hint). The verdict names the member. The refusal is recorded on the facade side as the call is made, so catching the exception in your observer does not hide it. The owner's facade allows the same calls, because the ingestor is meant to act.
 - The follower's state differs from the owner's. Both sides' `CreateCheckpointAsync` JSON is compared after the same frames, as data (property order and whitespace do not count), and the first differing path is printed with what each side had there.
-- The follower never received what the owner assigned within `--timeout-seconds`, or its observer threw on a frame instead of applying it. Every replicated frame has to have been observed before the run can pass.
+- The follower's observer threw on a frame, or did not finish applying one within `--timeout-seconds`. Every replicated frame has to have been applied before the run can pass.
 - The owner's checkpoint is empty, or the same before and after the replay, or the follower's is empty. A `CreateCheckpointAsync` returning a constant compares equal to itself on every run, so nothing it passes means anything. The two sides are not compared at all once one of these holds.
 
 Exit 0 passes, 3 is one of the failures above, and 2 is a usage error. These are usage errors rather than verdicts, because a run that hits them certifies nothing:
@@ -842,14 +839,18 @@ Exit 0 passes, 3 is one of the failures above, and 2 is a usage error. These are
 - A plugin with no `IAdapterObservationCheckpointSource`. Without one there is no state to compare, and nothing for a replica to close a gap with.
 - A frames file holding no kind the plugin replicates. A mistyped `kind` is the usual cause. The refusal prints the kinds the plugin opted into beside the kinds in the file.
 - Neither copy publishing a checkpoint at all. A source that answers `null` on both sides is the same hole as having no source. An owner that publishes something the follower cannot match is the verdict above, not this.
+- An option of the transport (`--redis`, `--allow-shared-redis`, `--batch-interval-ms`, `--poll-ms`). The replay has none.
+- A `--timeout-seconds` below 1 or above 86400.
 
-The frames file is JSON lines, one frame per line. A kind your plugin does not replicate reaches the owner's ingestor and goes no further, exactly as the gateway would treat it:
+The replay checks what your plugin must satisfy. It does not run the transport between replicas: the host's writer, its Redis streams, the share each replica gets, gaps after the first, trimming and checkpoint restore belong to the host and are tested there, so a pass here says nothing about them.
+
+The frames file is JSON lines, one frame per line. A kind your plugin does not replicate reaches the owner by the route above and goes no further, exactly as the gateway would treat it:
 
 ```
 {"kind":"sensorReading","messageId":"m1","receivedAtMs":1726531200001,"payload":{"sensor":"kitchen","value":21}}
 ```
 
-An ingestor that throws on a frame is logged as a warning and the replay carries on, as the gateway keeps a session whose sink threw. The frame is still replicated, so if your ingestor threw before applying it, the follower's state differs from the owner's and the run fails on that.
+An ingestor that throws on a frame is logged as a warning and the replay carries on, as the gateway keeps a session whose sink threw. The frame is still handed to the follower, so if your ingestor threw before applying it, the follower's state differs from the owner's and the run fails on that.
 
 The replay holds a replica to the owner, so it catches a replica that drifts. It cannot tell whether the owner itself is whole: if your ingestor builds the wrong state, a follower that builds the same wrong state passes. Completeness still rests on what your checkpoint vouches for.
 

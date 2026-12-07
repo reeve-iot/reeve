@@ -1,14 +1,12 @@
 using System.Text.Json;
 using AwesomeAssertions;
-using Reeve.Infrastructure.Workloads.Extension;
-using Reeve.Infrastructure.Workloads.HostBootstrap;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
 using Reeve.Workloads.Manifest;
-using static Reeve.Infrastructure.Tests.Workloads.Extension.ReeveValidatorCorpus;
+using static Reeve.PluginDeployment.Tests.ReeveValidatorCorpus;
 using Reeve.PluginDeployment;
 
-namespace Reeve.Infrastructure.Tests.Workloads.Extension;
+namespace Reeve.PluginDeployment.Tests;
 
 public sealed class ReeveManifestExtensionValidatorTests
 {

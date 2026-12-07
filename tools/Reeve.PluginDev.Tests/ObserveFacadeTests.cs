@@ -5,7 +5,7 @@ using Reeve.Contracts;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.PluginAbstractions.Repairs;
-using Reeve.PluginDev.Observe;
+using Reeve.PluginObservation;
 
 namespace Reeve.PluginDev.Tests;
 
@@ -178,5 +178,28 @@ public sealed class ObserveFacadeTests
     {
         call();
         return Task.CompletedTask;
+    }
+}
+
+public sealed class ObserveFacadeCompletenessTests
+{
+    public static TheoryData<Type> FacadeTypes =>
+    [
+        typeof(ObserveHostServices),
+        .. typeof(ObserveHostServices).GetNestedTypes(System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public),
+    ];
+
+    [Theory]
+    [MemberData(nameof(FacadeTypes))]
+    public void Every_facade_member_is_implemented_by_the_recorder(Type type)
+    {
+        var inherited = type.GetInterfaces()
+            .Where(i => i.Assembly.GetName().Name!.StartsWith("Reeve.", StringComparison.Ordinal))
+            .SelectMany(i => type.GetInterfaceMap(i).InterfaceMethods.Zip(type.GetInterfaceMap(i).TargetMethods)
+                .Where(pair => pair.Second.DeclaringType != type)
+                .Select(pair => $"{i.Name}.{pair.First.Name}"))
+            .ToList();
+
+        inherited.Should().BeEmpty("a member the recorder leaves to an interface default is an effect it never sees");
     }
 }

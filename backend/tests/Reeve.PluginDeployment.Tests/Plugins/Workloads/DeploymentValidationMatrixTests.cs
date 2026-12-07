@@ -1,12 +1,10 @@
 using System.Text.Json;
 using AwesomeAssertions;
-using Reeve.Infrastructure.Plugins.Workloads;
-using Reeve.Infrastructure.Workloads.Extension;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Manifest;
 using Reeve.PluginDeployment;
 
-namespace Reeve.Infrastructure.Tests.Plugins.Workloads;
+namespace Reeve.PluginDeployment.Tests;
 
 public sealed class DeploymentValidationMatrixTests
 {

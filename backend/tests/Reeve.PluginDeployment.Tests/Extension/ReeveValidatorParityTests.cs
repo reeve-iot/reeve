@@ -1,9 +1,8 @@
 using AwesomeAssertions;
-using Reeve.Infrastructure.Workloads.Extension;
-using static Reeve.Infrastructure.Tests.Workloads.Extension.ReeveValidatorCorpus;
+using static Reeve.PluginDeployment.Tests.ReeveValidatorCorpus;
 using Reeve.PluginDeployment;
 
-namespace Reeve.Infrastructure.Tests.Workloads.Extension;
+namespace Reeve.PluginDeployment.Tests;
 
 public sealed class ReeveValidatorParityTests
 {

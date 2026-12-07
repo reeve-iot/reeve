@@ -1,12 +1,9 @@
 using AwesomeAssertions;
-using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using Reeve.PluginDev.TestSupport;
-using StackExchange.Redis;
 
-namespace Reeve.PluginDev.IntegrationTests;
+namespace Reeve.PluginDev.Tests;
 
-[Collection("ObserveRedis")]
-public sealed class ObserveReplayTests(ObserveRedisFixture redis) : IDisposable
+public sealed class ObserveReplayTests : IDisposable
 {
     private readonly ObserveReplayHarness replay = new();
 
@@ -62,7 +59,7 @@ public sealed class ObserveReplayTests(ObserveRedisFixture redis) : IDisposable
             "--timeout-seconds", "10");
 
         output.Should().Contain("observations     : 3");
-        output.Should().Contain("verdict").And.NotContain("did not receive");
+        output.Should().Contain("verdict").And.NotContain("did not apply");
         exitCode.Should().Be(3, "the owner never applied the frame the follower did, and the kit must say so");
         output.Should().Contain("the follower's state differs from the owner's");
     }
@@ -80,35 +77,47 @@ public sealed class ObserveReplayTests(ObserveRedisFixture redis) : IDisposable
     [Fact]
     public async Task An_observer_that_never_finishes_applying_is_a_contract_violation_not_an_unhandled_failure()
     {
-        var (exitCode, output) = await ReplayAsync("PluginWithObserverSlow", Frames(("s1", 7)), "--timeout-seconds", "3");
+        var (exitCode, output) = await ReplayAsync("PluginWithObserverSlow", Frames(("s1", 7)), "--timeout-seconds", "1");
 
         exitCode.Should().Be(3, "3 is the tool's contract-violation code, and this is the violation the verb exists to report");
-        output.Should().Contain("3 seconds");
+        output.Should().Contain("1 seconds");
+    }
+
+    private const string StateFrame =
+        """{"kind":"state","messageId":"st1","receivedAtMs":1726531200010,"payload":{"externalId":"s9","telemetry":{"value":5}}}""";
+
+    [Fact]
+    public async Task A_state_frame_reaches_the_owner_through_the_telemetry_ingestor_and_an_agreeing_observer_passes()
+    {
+        var frames = Frames(("s1", 7)) + StateFrame + "\n";
+
+        var (exitCode, output) = await ReplayAsync("PluginWithObserver", frames);
+
+        exitCode.Should().Be(0, "the data-frame ingestor ignores state, as the host's routing never gives it one");
+        output.Should().Contain("replicated       : 2");
+        output.Should().Contain("PASS");
     }
 
     [Fact]
-    public async Task A_redis_that_already_holds_observation_state_is_refused_until_the_operator_says_so()
+    public async Task A_state_frame_the_observer_applies_differently_from_the_telemetry_ingestor_is_refused()
     {
-        var squatter = ObservationKeys.Stream(Guid.NewGuid());
-        using var connection = await ConnectionMultiplexer.ConnectAsync(redis.Endpoint);
-        await connection.GetDatabase().StringSetAsync(squatter, "someone else's instance");
-        try
-        {
-            var (refused, output) = await ReplayAsync("PluginWithObserver", Frames(("s1", 7)));
-            refused.Should().Be(2, "the kit writes and then deletes observation keys, so a live Redis is not its to chew on");
-            output.Should().Contain("--allow-shared-redis");
+        var (exitCode, output) = await ReplayAsync("PluginWithObserverStateDrifting", Frames(("s1", 7)) + StateFrame + "\n");
 
-            var (allowed, _) = await ReplayAsync("PluginWithObserver", Frames(("s1", 7)), "--allow-shared-redis");
-            allowed.Should().Be(0, "the refusal is a default, and an operator who means it may still run");
-        }
-        finally
-        {
-            await connection.GetDatabase().KeyDeleteAsync(squatter);
-        }
+        exitCode.Should().Be(3);
+        output.Should().Contain("the follower's state differs from the owner's at $.sensors.s9");
+    }
+
+    [Fact]
+    public async Task A_gap_handler_that_causes_an_effect_is_refused_and_the_member_is_named()
+    {
+        var (exitCode, output) = await ReplayAsync("PluginWithObserverGapEffectful", Frames(("s1", 7)));
+
+        exitCode.Should().Be(3);
+        output.Should().Contain("IDeviceEventSink.DeviceRemovedAsync");
     }
 
     private static string Frames(params (string Sensor, int Value)[] readings) => ObserveReplayHarness.Frames(readings);
 
     private Task<(int ExitCode, string Output)> ReplayAsync(string fixtureProject, string frames, params string[] extra) =>
-        replay.ReplayAsync(fixtureProject, frames, redis.Endpoint, extra);
+        replay.ReplayAsync(fixtureProject, frames, extra);
 }

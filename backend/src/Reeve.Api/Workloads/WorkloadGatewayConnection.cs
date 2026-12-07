@@ -7,6 +7,7 @@ using Reeve.Api.Http;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Observation;
+using Reeve.PluginObservation;
 
 namespace Reeve.Api.Workloads;
 
@@ -384,15 +385,23 @@ internal sealed class WorkloadGatewayConnection : IWorkloadSessionHandle, IAsync
 
     private async Task DispatchFrameAsync(SessionEnvelope envelope, CancellationToken token)
     {
-        switch (envelope.Type)
+        switch (AdapterFrameRouting.Of(envelope.Type, envelope.DataKind))
         {
-            case SessionFrameType.Snapshot:
+            case AdapterFrameRoute.Snapshot:
                 await HandleSnapshotAsync(envelope, token);
                 break;
-            case SessionFrameType.Data:
-                await HandleDataAsync(envelope, token);
+            case AdapterFrameRoute.State:
+            case AdapterFrameRoute.Discovered:
+            case AdapterFrameRoute.Health:
+                await RouteByDataKindAsync(envelope, envelope.DataKind!, token);
                 break;
-            case SessionFrameType.CommandResponse:
+            case AdapterFrameRoute.PrivateData:
+                await sink.OnDataAsync(InstanceId, envelope, token);
+                break;
+            case AdapterFrameRoute.ShapeHeuristic:
+                await RouteByShapeHeuristicAsync(envelope, token);
+                break;
+            case AdapterFrameRoute.CommandResponse:
                 if (SessionProtocol.TryReadPayload<AdapterCommandResponse>(envelope) is { IsSuccess: true, Payload: { } response })
                 {
                     await sink.OnCommandResponseAsync(InstanceId, response, token);
@@ -414,23 +423,6 @@ internal sealed class WorkloadGatewayConnection : IWorkloadSessionHandle, IAsync
                 new SnapshotPayloadEnvelope(snapshot.Devices ?? [], snapshot.States ?? []),
                 token);
         }
-    }
-
-    private async Task HandleDataAsync(SessionEnvelope envelope, CancellationToken token)
-    {
-        if (SessionDataKinds.IsWellKnown(envelope.DataKind))
-        {
-            await RouteByDataKindAsync(envelope, envelope.DataKind!, token);
-            return;
-        }
-
-        if (envelope.DataKind is { Length: > 0 })
-        {
-            await sink.OnDataAsync(InstanceId, envelope, token);
-            return;
-        }
-
-        await RouteByShapeHeuristicAsync(envelope, token);
     }
 
     private async Task RouteByDataKindAsync(SessionEnvelope envelope, string dataKind, CancellationToken token)

@@ -1,9 +1,8 @@
 using AwesomeAssertions;
-using Reeve.Infrastructure.Workloads.HostBootstrap;
 using Xunit;
 using Reeve.PluginDeployment;
 
-namespace Reeve.Infrastructure.Tests.Workloads.HostBootstrap;
+namespace Reeve.PluginDeployment.Tests;
 
 public sealed class WorkloadGatewayRouteTests
 {

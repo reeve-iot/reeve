@@ -1,12 +1,11 @@
 using System.Text.Json;
 using AwesomeAssertions;
-using Reeve.Infrastructure.Plugins.Workloads;
 using Reeve.PluginDev;
 using CorvusSchema = Corvus.Text.Json.Validator.JsonSchema;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Manifest;
 
-namespace Reeve.Infrastructure.Tests.Plugins.Workloads;
+namespace Reeve.PluginDeployment.Tests;
 
 public sealed class DeploymentSchemaValidationTests
 {

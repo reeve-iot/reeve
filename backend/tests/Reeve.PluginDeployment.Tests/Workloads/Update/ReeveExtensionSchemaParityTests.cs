@@ -1,16 +1,13 @@
 using System.Text.Json;
 using AwesomeAssertions;
-using Reeve.Infrastructure.Plugins.Workloads;
 using Reeve.PluginDev;
 using CorvusSchema = Corvus.Text.Json.Validator.JsonSchema;
-using Reeve.Infrastructure.Workloads;
-using Reeve.Infrastructure.Workloads.Extension;
 using Reeve.Workloads.Core;
 using Reeve.Workloads.Manifest;
 using Xunit;
 using Reeve.PluginDeployment;
 
-namespace Reeve.Infrastructure.Tests.Workloads.Update;
+namespace Reeve.PluginDeployment.Tests;
 
 public sealed class ReeveExtensionSchemaParityTests
 {

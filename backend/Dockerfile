@@ -33,6 +33,7 @@ COPY ["backend/src/Reeve.Infrastructure/ExtismRuntime.targets", "backend/src/Ree
 COPY ["backend/src/Reeve.PluginAbstractions/Reeve.PluginAbstractions.csproj", "backend/src/Reeve.PluginAbstractions/"]
 COPY ["backend/src/Reeve.PluginAuthoring/Reeve.PluginAuthoring.csproj", "backend/src/Reeve.PluginAuthoring/"]
 COPY ["backend/src/Reeve.PluginDeployment/Reeve.PluginDeployment.csproj", "backend/src/Reeve.PluginDeployment/"]
+COPY ["backend/src/Reeve.PluginObservation/Reeve.PluginObservation.csproj", "backend/src/Reeve.PluginObservation/"]
 COPY ["backend/src/Reeve.PluginHost/Reeve.PluginHost.csproj", "backend/src/Reeve.PluginHost/"]
 COPY ["backend/src/Reeve.PluginHost.Protocol/Reeve.PluginHost.Protocol.csproj", "backend/src/Reeve.PluginHost.Protocol/"]
 COPY ["backend/src/Reeve.PluginPackaging/Reeve.PluginPackaging.csproj", "backend/src/Reeve.PluginPackaging/"]

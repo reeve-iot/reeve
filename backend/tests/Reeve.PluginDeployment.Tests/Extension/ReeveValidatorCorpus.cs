@@ -2,7 +2,7 @@ using System.Text.Json;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Manifest;
 
-namespace Reeve.Infrastructure.Tests.Workloads.Extension;
+namespace Reeve.PluginDeployment.Tests;
 
 internal static class ReeveValidatorCorpus
 {

@@ -21,6 +21,7 @@
     <ProjectReference Include="..\Reeve.PluginAbstractions\Reeve.PluginAbstractions.csproj" />
     <ProjectReference Include="..\Reeve.PluginPackaging\Reeve.PluginPackaging.csproj" />
     <ProjectReference Include="..\Reeve.PluginDeployment\Reeve.PluginDeployment.csproj" />
+    <ProjectReference Include="..\Reeve.PluginObservation\Reeve.PluginObservation.csproj" />
     <ProjectReference Include="..\Reeve.PluginAuthoring\Reeve.PluginAuthoring.csproj" />
     <ProjectReference Include="..\Reeve.Discovery.Contracts\Reeve.Discovery.Contracts.csproj" />
     <ProjectReference Include="..\Reeve.PluginHost.Protocol\Reeve.PluginHost.Protocol.csproj" />

@@ -37,12 +37,6 @@
     <ReeveSdkWorkloadsPackage Include="Reeve.Workloads.Providers.Manual" />
   </ItemGroup>
 
-  <ItemGroup>
-    <ReeveSdkBoundaryExemption Include="Reeve.Application" Project="Reeve.PluginDev" RemovedBy="A8b" />
-    <ReeveSdkBoundaryExemption Include="Reeve.Infrastructure" Project="Reeve.PluginDev" RemovedBy="A8b" />
-    <ReeveSdkBoundaryExemption Include="Reeve.PluginHost" Project="Reeve.PluginDev" RemovedBy="A8b" />
-  </ItemGroup>
-
   <Target Name="ReeveReportSdkProject" Returns="@(_ReeveSdkProjectReport)">
     <ItemGroup>
       <_ReeveSdkProjectReport Include="$(MSBuildProjectName)" IsSdk="$(ReeveSdkProject)" UsesWorkloads="$(ReeveSdkWorkloads)" />

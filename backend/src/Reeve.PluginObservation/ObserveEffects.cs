@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 
-namespace Reeve.PluginDev.Observe;
+namespace Reeve.PluginObservation;
 
 public sealed class ObserveEffectException(string member) : InvalidOperationException(
     $"{member} causes an effect the owner's ingestor already caused; a replica's observer must apply state and stop.")

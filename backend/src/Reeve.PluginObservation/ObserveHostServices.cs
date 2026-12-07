@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Reeve.Adapters.Protocol;
@@ -9,7 +10,7 @@ using Reeve.PluginAbstractions.Automations;
 using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.PluginAbstractions.Repairs;
 
-namespace Reeve.PluginDev.Observe;
+namespace Reeve.PluginObservation;
 
 public sealed class ObserveHostServices(string replicaId, bool owns, ILogger logger, ObserveEffects effects)
     : IPluginHostServices, IDisposable
@@ -31,6 +32,8 @@ public sealed class ObserveHostServices(string replicaId, bool owns, ILogger log
     public PluginDeviceTypeScope GrantedDeviceTypes => PluginDeviceTypeScope.AllTypes;
 
     public T? TryGet<T>() where T : class => Facade(typeof(T)) as T;
+
+    public bool Has<T>() where T : class => TryGet<T>() is not null;
 
     public void Dispose() => _cache.Dispose();
 
@@ -234,6 +237,14 @@ public sealed class ObserveHostServices(string replicaId, bool owns, ILogger log
             effects.EffectTask($"{Store}.{nameof(SaveValueAsync)}");
 
         public Task<TValue?> GetValueAsync<TValue>(string integrationKey, string settingKey, CancellationToken cancellationToken) =>
+            Task.FromResult<TValue?>(default);
+
+        public Task SaveValueAsync<TValue>(string integrationKey, string settingKey, TValue value,
+            JsonTypeInfo<TValue> typeInfo, DateTimeOffset updatedAtUtc, CancellationToken cancellationToken) =>
+            effects.EffectTask($"{Store}.{nameof(SaveValueAsync)}");
+
+        public Task<TValue?> GetValueAsync<TValue>(string integrationKey, string settingKey,
+            JsonTypeInfo<TValue> typeInfo, CancellationToken cancellationToken) =>
             Task.FromResult<TValue?>(default);
     }
 

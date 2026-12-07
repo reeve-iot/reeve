@@ -128,8 +128,11 @@ the `Tls__TrustedCaCertificates` environment variable as a single-line PEM with 
 
 ### `observe replay`: prove an adapter observer
 
-Replays a frame file into two copies of your plugin over a real Redis and compares what the follower builds with what
-the owner builds. See [proving your observer](plugin-authoring.md#proving-your-observer-reeve-plugindev-observe-replay).
+Replays a frame file into two copies of your plugin in memory: the owner receives every frame the way the host delivers it
+(private kinds through the data-frame ingestor, `state`, `discovered` and snapshot frames through the telemetry
+ingestor), the follower observes the frames of the kinds the plugin replicates, and the tool compares what the follower builds with what the owner builds.
+It needs no Redis and has no transport options; the transport between replicas is the host's and is not covered by the
+replay. See [proving your observer](plugin-authoring.md#proving-your-observer-reeve-plugindev-observe-replay).
 
 ### `declare`: write what a build declares into its manifest
 

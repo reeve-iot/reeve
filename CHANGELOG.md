@@ -8,6 +8,9 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ### Breaking changes for plugins
 
+- **Breaking (plugin tooling):** `reeve-plugindev observe replay` is an in-memory simulation of an owner and a follower and
+  no longer needs a Redis. `--redis`, `--allow-shared-redis`, `--batch-interval-ms` and `--poll-ms` are gone, and passing
+  one exits 2. The replay does not cover the transport between replicas, which is the host's.
 - **Breaking (plugin tooling):** `reeve-plugindev validate --host-version` is now `--sdk-version`, and the old flag is
   refused. It defaults to the version of the `Reeve.PluginAbstractions` the tool carries, and `minBackendVersion` is
   compared with that SDK. `pack` and `validate` run the manifest checks that read only the document (WASM ABI, `hosts`
