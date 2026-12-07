@@ -1,9 +1,8 @@
 using System.Globalization;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
-using Reeve.PluginHost.Protocol.Session;
 
-namespace Reeve.PluginHost.Protocol.Plugins.Declarations;
+namespace Reeve.PluginPackaging.Declarations;
 
 public static class PluginDeclarationRules
 {
@@ -11,6 +10,7 @@ public static class PluginDeclarationRules
     public const int MaxTriggers = 64;
     public const int MaxAlertSubscribers = 64;
     public const int MaxListEntries = 256;
+    public const int MaxTextLength = 2048;
 
     public static string? Refusal(PluginDeclaration declaration)
     {
@@ -173,7 +173,7 @@ public static class PluginDeclarationRules
     }
 
     private static string? Text(string? text, string path) =>
-        text is { Length: > PoolCallLimits.MaxErrorMessageLength }
-            ? $"{path} is longer than {PoolCallLimits.MaxErrorMessageLength.ToString(CultureInfo.InvariantCulture)} characters."
+        text is { Length: > MaxTextLength }
+            ? $"{path} is longer than {MaxTextLength.ToString(CultureInfo.InvariantCulture)} characters."
             : null;
 }

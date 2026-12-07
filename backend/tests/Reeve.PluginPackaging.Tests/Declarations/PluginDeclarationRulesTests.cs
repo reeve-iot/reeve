@@ -1,17 +1,15 @@
 using AwesomeAssertions;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
-using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Plugins.Declarations;
-using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginPackaging.Declarations;
 using Xunit;
 
-namespace Reeve.PluginHost.Protocol.Tests.Plugins;
+namespace Reeve.PluginPackaging.Tests.Declarations;
 
 public sealed class PluginDeclarationRulesTests
 {
-    private static readonly string Long = new('x', PoolCallLimits.MaxErrorMessageLength);
-    private static readonly string TooLong = new('x', PoolCallLimits.MaxErrorMessageLength + 1);
+    private static readonly string Long = new('x', PluginDeclarationRules.MaxTextLength);
+    private static readonly string TooLong = new('x', PluginDeclarationRules.MaxTextLength + 1);
 
     private static PluginConfigField Field(string name = "f", IReadOnlyList<PluginConfigFieldOption>? options = null) =>
         new(name, "Field", PluginConfigFieldType.Select, false, false, null, null) { Options = options };

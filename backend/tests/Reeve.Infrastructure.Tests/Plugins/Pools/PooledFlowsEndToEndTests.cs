@@ -20,7 +20,7 @@ using Reeve.PluginAbstractions.Configuration;
 using Reeve.PluginAbstractions.Repairs;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Plugins.Declarations;
+using Reeve.PluginPackaging.Declarations;
 using Reeve.Tests.Shared;
 using Xunit;
 

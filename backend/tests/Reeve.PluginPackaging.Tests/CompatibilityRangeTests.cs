@@ -1,8 +1,8 @@
 using AwesomeAssertions;
-using Reeve.Application.Versioning;
+using Reeve.PluginPackaging;
 using Xunit;
 
-namespace Reeve.Application.Tests.Versioning;
+namespace Reeve.PluginPackaging.Tests;
 
 public class CompatibilityRangeTests
 {

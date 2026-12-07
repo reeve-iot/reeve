@@ -1,3 +1,3 @@
-namespace Reeve.PluginHost.Protocol.Plugins.Declarations;
+namespace Reeve.PluginPackaging.Declarations;
 
 public sealed record PluginDeclarationReading(PluginDeclaration? Declaration, string? Problem);

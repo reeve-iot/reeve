@@ -1,7 +1,7 @@
 using System.Text.Json.Serialization;
 using Reeve.PluginAbstractions;
 
-namespace Reeve.PluginHost.Protocol.Plugins;
+namespace Reeve.PluginPackaging.Declarations;
 
 public sealed record PluginPartsDescriptor(
     IReadOnlyList<BlockTypeDescriptor> Blocks,

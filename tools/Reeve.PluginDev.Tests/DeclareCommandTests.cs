@@ -5,8 +5,8 @@ using Reeve.PluginDev.Declare;
 using Reeve.PluginDev.TestSupport;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Plugins.Declarations;
 using Microsoft.Extensions.Logging.Abstractions;
+using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.PluginDev.Tests;
 

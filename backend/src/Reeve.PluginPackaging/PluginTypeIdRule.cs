@@ -1,4 +1,4 @@
-namespace Reeve.Application.Plugins;
+namespace Reeve.PluginPackaging;
 
 public static class PluginTypeIdRule
 {

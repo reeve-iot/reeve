@@ -1,4 +1,4 @@
-namespace Reeve.Application.Versioning;
+namespace Reeve.PluginPackaging;
 
 public readonly record struct CompatibilityRange(SemVer? MinInclusive, SemVer? MaxExclusive)
 {

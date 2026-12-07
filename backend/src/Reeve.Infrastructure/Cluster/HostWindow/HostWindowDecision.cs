@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Reeve.Application.Versioning;
+using Reeve.PluginPackaging;
 
 namespace Reeve.Infrastructure.Cluster.HostWindow;
 

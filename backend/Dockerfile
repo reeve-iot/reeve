@@ -34,6 +34,7 @@ COPY ["backend/src/Reeve.PluginAbstractions/Reeve.PluginAbstractions.csproj", "b
 COPY ["backend/src/Reeve.PluginAuthoring/Reeve.PluginAuthoring.csproj", "backend/src/Reeve.PluginAuthoring/"]
 COPY ["backend/src/Reeve.PluginHost/Reeve.PluginHost.csproj", "backend/src/Reeve.PluginHost/"]
 COPY ["backend/src/Reeve.PluginHost.Protocol/Reeve.PluginHost.Protocol.csproj", "backend/src/Reeve.PluginHost.Protocol/"]
+COPY ["backend/src/Reeve.PluginPackaging/Reeve.PluginPackaging.csproj", "backend/src/Reeve.PluginPackaging/"]
 COPY ["services/adapter-protocol/Reeve.Adapters.Protocol/Reeve.Adapters.Protocol.csproj", "services/adapter-protocol/Reeve.Adapters.Protocol/"]
 COPY ["services/adapter-protocol/Reeve.MatterBridge.Protocol/Reeve.MatterBridge.Protocol.csproj", "services/adapter-protocol/Reeve.MatterBridge.Protocol/"]
 ARG TARGETARCH

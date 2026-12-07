@@ -5,7 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
 
-namespace Reeve.PluginHost.Protocol.Plugins.Declarations;
+namespace Reeve.PluginPackaging.Declarations;
 
 public static class PluginDeclarations
 {

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Repositories;
 using Reeve.Application.Versioning;
 using Reeve.Infrastructure.Persistence;
+using Reeve.PluginPackaging;
 
 namespace Reeve.Infrastructure.Repositories;
 

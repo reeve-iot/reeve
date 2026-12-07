@@ -10,6 +10,7 @@ using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginAbstractions;
+using Reeve.PluginPackaging.Declarations;
 using Reeve.Tests.Shared;
 using Xunit;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;

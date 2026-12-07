@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 
-namespace Reeve.Application.Versioning;
+namespace Reeve.PluginPackaging;
 
 /// <summary>
 /// The canonical digest of every file in one native plugin build, the thing a build signature covers.

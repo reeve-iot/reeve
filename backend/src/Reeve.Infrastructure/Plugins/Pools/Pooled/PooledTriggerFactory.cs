@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginPackaging.Declarations;
 using ReeveWorkflow.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;

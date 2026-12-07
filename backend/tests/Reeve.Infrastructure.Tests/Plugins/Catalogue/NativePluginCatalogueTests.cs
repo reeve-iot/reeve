@@ -11,8 +11,9 @@ using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Plugins.Declarations;
 using System.Text.Json.Nodes;
+using Reeve.PluginPackaging;
+using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Catalogue;
 

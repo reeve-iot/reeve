@@ -3,9 +3,9 @@ using System.Collections.Frozen;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Reeve.PluginHost.Protocol.Plugins;
+namespace Reeve.PluginPackaging.Declarations;
 
-internal sealed class StrictStringEnumConverter<TEnum> : JsonConverter<TEnum>
+public sealed class StrictStringEnumConverter<TEnum> : JsonConverter<TEnum>
     where TEnum : struct, Enum
 {
     private static readonly JsonConverter<TEnum> Names = (JsonConverter<TEnum>)new JsonStringEnumConverter<TEnum>(namingPolicy: null, allowIntegerValues: false)

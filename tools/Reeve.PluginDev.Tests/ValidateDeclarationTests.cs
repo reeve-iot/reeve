@@ -5,7 +5,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginDev.TestSupport;
-using Reeve.PluginHost.Protocol.Plugins.Declarations;
+using Reeve.PluginPackaging.Declarations;
 using Reeve.Tests.Shared;
 
 namespace Reeve.PluginDev.Tests;

@@ -1,4 +1,4 @@
-namespace Reeve.PluginHost.Protocol.Plugins;
+namespace Reeve.PluginPackaging.Declarations;
 
 public sealed record PluginDeclaration(
     int SchemaVersion,

@@ -6,6 +6,7 @@
     <ProjectReference Include="..\Reeve.Contracts\Reeve.Contracts.csproj" />
     <ProjectReference Include="..\Reeve.Api.Contracts\Reeve.Api.Contracts.csproj" />
     <ProjectReference Include="..\Reeve.PluginAbstractions\Reeve.PluginAbstractions.csproj" />
+    <ProjectReference Include="..\Reeve.PluginPackaging\Reeve.PluginPackaging.csproj" />
     <PackageReference Include="Reeve.Workloads.Abstractions" />
   </ItemGroup>
 

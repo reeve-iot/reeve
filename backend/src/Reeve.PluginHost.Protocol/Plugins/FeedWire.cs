@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.PluginHost.Protocol.Plugins;
 

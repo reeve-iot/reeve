@@ -10,9 +10,9 @@ generated-file comparison) and the text says so. The others are conventions held
 
 `Reeve.Domain` references `Reeve.Contracts`, `Reeve.Api.Contracts` and no other Reeve project. `Reeve.Api.Contracts`
 references `Reeve.Contracts` only, and no plugin and no SDK project (`REEVE0007`) may reference it. `Reeve.PluginDev`
-reaches it through its exempted host references. `Reeve.Application` references Domain, Contracts, Api.Contracts and the
-plugin abstractions, never Infrastructure. `Reeve.Infrastructure` and `Reeve.Api` sit outermost and may reference
-inward.
+reaches it through its exempted host references. `Reeve.Application` references Domain, Contracts, Api.Contracts, the
+plugin abstractions and the plugin packaging contract, never Infrastructure. `Reeve.Infrastructure` and `Reeve.Api` sit
+outermost and may reference inward.
 
 MSBuild targets in `backend/Directory.Build.targets` fail the build on a forbidden edge. Each constrained layer
 declares the projects it may reference (`REEVE0001`) and the full `Reeve.*` assembly closure it may compile
@@ -49,6 +49,11 @@ or `ReeveWorkflow.` (compared without regard to case) and is not listed in `Reev
 `Directory.Build.targets`. Other NuGet packages are not restricted. A reference that violates the rule and has not yet
 been removed is named as a `ReeveSdkBoundaryExemption` item in the same file, one per project and reference. An
 exemption that matches no violation of its project fails that project's build.
+
+`Reeve.PluginPackaging` is one of those projects. It holds the packaging contract that the `pack` command writes and the
+host reads, so the format has one implementation: the `declared` section model with its reader and rules, the build
+digest, the builds reader, the target-framework reader, `SemVer` and the plugin type-id rule. It is not shared with a
+plugin's load context and is not published as a package, and it declares no `InternalsVisibleTo`.
 
 ### Hardware-bound integrations run beside the backend
 

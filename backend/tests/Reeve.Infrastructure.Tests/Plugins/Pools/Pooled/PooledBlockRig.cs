@@ -10,6 +10,7 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginPackaging.Declarations;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;

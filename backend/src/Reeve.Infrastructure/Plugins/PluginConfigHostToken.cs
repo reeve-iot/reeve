@@ -5,6 +5,7 @@ using Reeve.Application.Versioning;
 using Reeve.Infrastructure.Security;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.Infrastructure.Plugins;
 

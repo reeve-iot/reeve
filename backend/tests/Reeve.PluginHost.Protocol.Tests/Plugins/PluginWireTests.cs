@@ -7,6 +7,7 @@ using Reeve.PluginAbstractions.Discovery;
 using Reeve.PluginAbstractions.Repairs;
 using Reeve.PluginAbstractions.Views;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginPackaging.Declarations;
 using Xunit;
 
 namespace Reeve.PluginHost.Protocol.Tests.Plugins;

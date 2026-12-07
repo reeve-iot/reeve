@@ -4,6 +4,7 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Configuration;
 using Reeve.PluginAbstractions.Discovery;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.Infrastructure.Plugins;
 

@@ -2,11 +2,10 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Reeve.PluginAbstractions;
-using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Plugins.Declarations;
+using Reeve.PluginPackaging.Declarations;
 using Xunit;
 
-namespace Reeve.PluginHost.Protocol.Tests.Plugins;
+namespace Reeve.PluginPackaging.Tests.Declarations;
 
 public sealed class PluginDeclarationsTests
 {

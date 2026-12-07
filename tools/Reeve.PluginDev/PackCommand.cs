@@ -13,7 +13,8 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.PluginDev.Declare;
 using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Plugins.Declarations;
+using Reeve.PluginPackaging;
+using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.PluginDev;
 
@@ -146,9 +147,9 @@ internal static partial class PackCommand
                 };
                 if (signingKey is not null)
                 {
-                    var listing = Reeve.Application.Versioning.PluginBuildDigest.Compute(publishDir, entryName);
+                    var listing = Reeve.PluginPackaging.PluginBuildDigest.Compute(publishDir, entryName);
                     build["signature"] = Convert.ToBase64String(
-                        Ed25519.Sign(signingKey, Reeve.Application.Versioning.PluginBuildDigest.Payload(listing.Digest)));
+                        Ed25519.Sign(signingKey, Reeve.PluginPackaging.PluginBuildDigest.Payload(listing.Digest)));
                 }
                 builds.Add(build);
             }
@@ -196,7 +197,7 @@ internal static partial class PackCommand
         }
         catch (Exception ex) when (ex is PackException or ArgumentException or FormatException or JsonException or IOException
             or InvalidOperationException or KeyNotFoundException or CryptographicException or UnauthorizedAccessException or Win32Exception
-            or Reeve.Application.Versioning.PluginBuildDigestException or DeclareException)
+            or Reeve.PluginPackaging.PluginBuildDigestException or DeclareException)
         {
             Console.Error.WriteLine($"pack: {ex.Message}");
             return 1;

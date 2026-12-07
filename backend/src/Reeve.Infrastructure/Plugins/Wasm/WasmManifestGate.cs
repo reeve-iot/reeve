@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using Reeve.Application.Plugins;
 using Reeve.Domain.Entities;
 using Reeve.PluginAbstractions;
+using Reeve.PluginPackaging;
 
 namespace Reeve.Infrastructure.Plugins.Wasm;
 
@@ -28,7 +29,7 @@ internal static class WasmManifestGate
             return WasmGateResult.Decline("reserved_plugin_type_id", repeatsOnBoot: true);
         }
 
-        if (Reeve.Application.Plugins.PluginTypeIdRule.ClaimsReservedStorageNamespace(manifest.PluginTypeId))
+        if (Reeve.PluginPackaging.PluginTypeIdRule.ClaimsReservedStorageNamespace(manifest.PluginTypeId))
         {
             logger.LogError(
                 "WASM registration REFUSED for the install in '{Directory}': pluginTypeId '{PluginTypeId}' contains ':' "

@@ -22,7 +22,7 @@ using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Plugins.Declarations;
+using Reeve.PluginPackaging.Declarations;
 using ReeveWorkflow.Core.Hosting;
 using StackExchange.Redis;
 using Reeve.Infrastructure.Plugins;

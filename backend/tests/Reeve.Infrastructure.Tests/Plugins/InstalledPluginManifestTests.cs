@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
+using Reeve.PluginPackaging.Declarations;
 using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
@@ -286,8 +287,8 @@ public sealed class InstalledPluginManifestTests : IDisposable
         manifest.Should().NotBeNull();
         manifest!.DeclaredProblem.Should().BeNull();
         manifest.Declared.Should().NotBeNull();
-        Reeve.PluginHost.Protocol.Plugins.Declarations.PluginDeclarations
-            .FirstDifference(Reeve.PluginHost.Protocol.Plugins.Declarations.PluginDeclarations.Of(described), manifest.Declared!)
+        Reeve.PluginPackaging.Declarations.PluginDeclarations
+            .FirstDifference(Reeve.PluginPackaging.Declarations.PluginDeclarations.Of(described), manifest.Declared!)
             .Should().BeNull();
     }
 

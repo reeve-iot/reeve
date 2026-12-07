@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Application.Versioning;
 using Reeve.Infrastructure.Plugins;
+using Reeve.PluginPackaging;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;

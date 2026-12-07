@@ -20,6 +20,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Providers;
 using Reeve.Infrastructure.Repositories;
+using Reeve.PluginPackaging.Declarations;
 using Xunit;
 using Reeve.Infrastructure.Cluster.Mutex;
 
@@ -141,7 +142,7 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
     [Fact]
     public async Task An_artifact_with_a_trigger_type_declared_twice_is_refused_naming_the_check()
     {
-        var trigger = new Reeve.PluginHost.Protocol.Plugins.TriggerTypeDescriptor("fixture.twice", "Twice", "Declared twice.", [], []);
+        var trigger = new Reeve.PluginPackaging.Declarations.TriggerTypeDescriptor("fixture.twice", "Twice", "Declared twice.", [], []);
         await AssertPartsRefusedAsync(
             descriptor => descriptor with { Parts = descriptor.Parts with { Triggers = [trigger, trigger] } },
             "trigger type", "twice");
@@ -150,14 +151,14 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
     [Fact]
     public async Task An_artifact_with_an_alert_subscriber_declared_twice_is_refused_naming_the_check()
     {
-        var subscriber = new Reeve.PluginHost.Protocol.Plugins.AlertSubscriberDescriptor("FixtureSubscriber");
+        var subscriber = new Reeve.PluginPackaging.Declarations.AlertSubscriberDescriptor("FixtureSubscriber");
         await AssertPartsRefusedAsync(
             descriptor => descriptor with { Parts = descriptor.Parts with { AlertSubscribers = [subscriber, subscriber] } },
             "alert subscriber", "twice");
     }
 
     private async Task AssertPartsRefusedAsync(
-        Func<Reeve.PluginHost.Protocol.Plugins.PluginTypeDescriptor, Reeve.PluginHost.Protocol.Plugins.PluginTypeDescriptor> adjust,
+        Func<Reeve.PluginPackaging.Declarations.PluginTypeDescriptor, Reeve.PluginPackaging.Declarations.PluginTypeDescriptor> adjust,
         params string[] namedInTheProblem)
     {
         StageLayer("PluginWithDuplicateId", "DuplicateId.dll");

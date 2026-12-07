@@ -11,6 +11,7 @@ using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
+using Reeve.PluginPackaging;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Reload;
@@ -269,7 +270,7 @@ public sealed class ReloadGuardBracketTests
             => Reeve.Application.Versioning.CompatibilityEnforcementMode.Warn;
 
         public Reeve.Application.Versioning.CompatibilityDecision Evaluate(
-            Reeve.Application.Versioning.CompatibilityRange range, out string? reason)
+            Reeve.PluginPackaging.CompatibilityRange range, out string? reason)
         {
             reason = null;
             return Reeve.Application.Versioning.CompatibilityDecision.Allowed;

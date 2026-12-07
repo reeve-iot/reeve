@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace Reeve.Application.Versioning;
+namespace Reeve.PluginPackaging;
 
 public sealed record PluginBuildDeclaration(
     string? TargetFramework, string? Sha256, string? Signature, CompatibilityRange Compatibility)
@@ -120,7 +120,7 @@ public static partial class PluginBuildsReader
         return new PluginBuildsReading(result, IsList: true, null);
     }
 
-    internal static CompatibilityRange LowestFloor(IReadOnlyList<PluginBuildDeclaration> builds)
+    public static CompatibilityRange LowestFloor(IReadOnlyList<PluginBuildDeclaration> builds)
     {
         SemVer? lowest = null;
         foreach (var build in builds)

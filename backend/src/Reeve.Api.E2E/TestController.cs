@@ -12,6 +12,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions.ObjectStorage;
+using Reeve.PluginPackaging.Declarations;
 using Reeve.Workloads.Core;
 using Reeve.Workloads.EntityFrameworkCore.Persistence;
 using StackExchange.Redis;
@@ -560,12 +561,12 @@ public sealed class TestController : ControllerBase
             permissions = perms.Length > 0 ? perms : null,
             deviceTypes = (deviceTypes != null && deviceTypes.Count > 0) ? deviceTypes : null,
             deployment = deploymentSection,
-            declared = Reeve.PluginHost.Protocol.Plugins.Declarations.PluginDeclarations.ToNode(
-                new Reeve.PluginHost.Protocol.Plugins.PluginDeclaration(
-                    Reeve.PluginHost.Protocol.Plugins.Declarations.PluginDeclarationSchema.Current,
-                    new Reeve.PluginHost.Protocol.Plugins.PluginFactoryDescriptor(
+            declared = Reeve.PluginPackaging.Declarations.PluginDeclarations.ToNode(
+                new Reeve.PluginPackaging.Declarations.PluginDeclaration(
+                    Reeve.PluginPackaging.Declarations.PluginDeclarationSchema.Current,
+                    new Reeve.PluginPackaging.Declarations.PluginFactoryDescriptor(
                         displayName, description, Reeve.PluginAbstractions.PluginCategory.Output, [], [], [], [], [], false),
-                    new Reeve.PluginHost.Protocol.Plugins.PluginPartsDescriptor([], [], []))),
+                    new Reeve.PluginPackaging.Declarations.PluginPartsDescriptor([], [], []))),
         }, new System.Text.Json.JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull });
     }
 

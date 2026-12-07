@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Reeve.Application.Versioning;
+namespace Reeve.PluginPackaging;
 
 public static class CompatibilityManifest
 {

@@ -6,7 +6,8 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.PluginDev.Declare;
 using Reeve.PluginDev.Preflight;
 using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Plugins.Declarations;
+using Reeve.PluginPackaging;
+using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.PluginDev;
 
@@ -54,7 +55,7 @@ internal static class ValidateCommand
             await using var stream = File.OpenRead(manifestPath);
             using var doc = await JsonDocument.ParseAsync(stream);
             var root = doc.RootElement;
-            if (Reeve.Application.Versioning.CompatibilityManifest.FindUnparseableFloor(root) is { } badFloor)
+            if (Reeve.PluginPackaging.CompatibilityManifest.FindUnparseableFloor(root) is { } badFloor)
             {
                 var unparseable = new PreflightValidationFailure(
                     PreflightValidationFailure.Codes.MinBackendVersionFail,
@@ -64,7 +65,7 @@ internal static class ValidateCommand
                 return 3;
             }
             var selecting = new Reeve.Application.Versioning.HostRuntimeVersion(
-                hostRuntime.Major, Reeve.Application.Versioning.SemVer.TryParse(hostVersion, out var asked) ? asked : null);
+                hostRuntime.Major, Reeve.PluginPackaging.SemVer.TryParse(hostVersion, out var asked) ? asked : null);
             var entry = Reeve.Application.Versioning.PluginEntryResolver.ResolveManifest(root.GetRawText(), selecting).Entry;
             if (entry is Reeve.Application.Versioning.PluginEntry.Refused selectionRefusal)
             {
@@ -84,7 +85,7 @@ internal static class ValidateCommand
                 return 3;
             }
             if ((entry as Reeve.Application.Versioning.PluginEntry.Resolved)?.Build is { FrameworkMajor: { } selectedMajor } chosen
-                && Reeve.Application.Versioning.PluginTargetFrameworkReader.Read(dllPath)?.Major != selectedMajor)
+                && Reeve.PluginPackaging.PluginTargetFrameworkReader.Read(dllPath)?.Major != selectedMajor)
             {
                 var mismatch = new PreflightValidationFailure(
                     "dll_is_not_the_selected_build",
@@ -113,7 +114,7 @@ internal static class ValidateCommand
             return 1;
         }
 
-        if (Reeve.Application.Plugins.PluginTypeIdRule.IsPadded(manifest.PluginTypeId))
+        if (Reeve.PluginPackaging.PluginTypeIdRule.IsPadded(manifest.PluginTypeId))
         {
             var reason = new PreflightValidationFailure(
                 PreflightValidationFailure.Codes.PaddedTypeId,
@@ -123,7 +124,7 @@ internal static class ValidateCommand
             return 3;
         }
 
-        if (Reeve.Application.Plugins.PluginTypeIdRule.IsUnroutable(manifest.PluginTypeId))
+        if (Reeve.PluginPackaging.PluginTypeIdRule.IsUnroutable(manifest.PluginTypeId))
         {
             var reason = new PreflightValidationFailure(
                 PreflightValidationFailure.Codes.UnroutableTypeId,
@@ -133,7 +134,7 @@ internal static class ValidateCommand
             return 3;
         }
 
-        if (Reeve.Application.Plugins.PluginTypeIdRule.ClaimsReservedStorageNamespace(manifest.PluginTypeId))
+        if (Reeve.PluginPackaging.PluginTypeIdRule.ClaimsReservedStorageNamespace(manifest.PluginTypeId))
         {
             var reason = new PreflightValidationFailure(
                 PreflightValidationFailure.Codes.ReservedStorageNamespace,

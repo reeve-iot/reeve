@@ -21,6 +21,7 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Providers;
 using Reeve.Infrastructure.Repositories;
 using Reeve.Infrastructure.Versioning;
+using Reeve.PluginPackaging;
 using Xunit;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 

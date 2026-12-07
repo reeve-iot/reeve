@@ -1,4 +1,4 @@
-namespace Reeve.PluginHost.Protocol.Plugins.Declarations;
+namespace Reeve.PluginPackaging.Declarations;
 
 public static class PluginDeclarationSchema
 {

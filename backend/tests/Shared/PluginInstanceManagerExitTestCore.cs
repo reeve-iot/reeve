@@ -14,6 +14,7 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginAbstractions;
+using Reeve.PluginPackaging;
 
 namespace Reeve.Tests.Shared;
 

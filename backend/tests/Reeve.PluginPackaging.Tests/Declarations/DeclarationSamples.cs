@@ -1,8 +1,8 @@
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
-using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginPackaging.Declarations;
 
-namespace Reeve.PluginHost.Protocol.Tests.Plugins;
+namespace Reeve.PluginPackaging.Tests.Declarations;
 
 internal static class DeclarationSamples
 {

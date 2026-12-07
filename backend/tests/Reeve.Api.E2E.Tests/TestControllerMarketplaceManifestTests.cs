@@ -1,8 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Reeve.Infrastructure.Plugins.Workloads;
+using Reeve.PluginPackaging.Declarations;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
-using Reeve.PluginHost.Protocol.Plugins.Declarations;
 using Reeve.Workloads.Manifest;
 
 namespace Reeve.Api.E2E.Tests;
@@ -113,7 +113,7 @@ public class TestControllerMarketplaceManifestTests
         var reading = PluginDeclarations.Read(emitted.RootElement.GetProperty(PluginDeclarationSchema.Member));
 
         Assert.Null(reading.Problem);
-        var factory = Assert.IsType<Reeve.PluginHost.Protocol.Plugins.PluginFactoryDescriptor>(reading.Declaration!.Factory);
+        var factory = Assert.IsType<Reeve.PluginPackaging.Declarations.PluginFactoryDescriptor>(reading.Declaration!.Factory);
         Assert.Equal(DisplayName, factory.DisplayName);
         Assert.Equal(Description, factory.Description);
         Assert.Empty(factory.ConfigurationSchema);

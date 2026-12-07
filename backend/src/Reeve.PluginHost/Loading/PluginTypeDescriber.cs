@@ -8,6 +8,7 @@ using Reeve.PluginAbstractions.Discovery;
 using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginPackaging.Declarations;
 using ReeveWorkflow.Abstractions;
 
 namespace Reeve.PluginHost.Loading;

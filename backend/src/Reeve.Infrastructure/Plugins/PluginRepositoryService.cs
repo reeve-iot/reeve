@@ -24,6 +24,8 @@ using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Secrets;
 using Reeve.Infrastructure.Workloads.Consent;
 using Reeve.PluginAbstractions;
+using Reeve.PluginPackaging;
+using Reeve.PluginPackaging.Declarations;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Domain.DesiredSpec;
@@ -2318,7 +2320,7 @@ public sealed partial class PluginRepositoryService(
         Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime, Reeve.Application.Versioning.ICompatibilityEnforcer compatibilityEnforcer,
         bool unattended)
     {
-        if (Reeve.Application.Versioning.PluginBuildsReader.Read(manifestJson).IsList)
+        if (Reeve.PluginPackaging.PluginBuildsReader.Read(manifestJson).IsList)
         {
             var judgedBy = unattended && hostRuntime.WarnOnFloor
                 ? new Reeve.Application.Versioning.HostRuntimeVersion(hostRuntime.Major, hostRuntime.HostVersion)
@@ -2715,7 +2717,7 @@ public sealed partial class PluginRepositoryService(
                 $"pluginTypeId '{manifest.PluginTypeId}' is reserved: it is an api/plugins route segment or the platform's own plugin type id.");
         }
 
-        if (Reeve.Application.Plugins.PluginTypeIdRule.IsUnroutable(manifest.PluginTypeId))
+        if (Reeve.PluginPackaging.PluginTypeIdRule.IsUnroutable(manifest.PluginTypeId))
         {
             var reason = "unroutable_plugin_type_id";
             await auditWriter.WriteAsync(
@@ -2728,7 +2730,7 @@ public sealed partial class PluginRepositoryService(
                 + "Remove the separator and re-release the plugin.");
         }
 
-        if (Reeve.Application.Plugins.PluginTypeIdRule.ClaimsReservedStorageNamespace(manifest.PluginTypeId))
+        if (Reeve.PluginPackaging.PluginTypeIdRule.ClaimsReservedStorageNamespace(manifest.PluginTypeId))
         {
             var reason = "reserved_storage_namespace";
             await auditWriter.WriteAsync(
@@ -4550,7 +4552,7 @@ public sealed partial class PluginRepositoryService(
 
         var tags = await ociClient.ListTagsAsync(repo.Slug, token, cancellationToken);
         var ordered = tags
-            .Select(t => (Tag: t, Parsed: Reeve.Application.Versioning.SemVer.TryParse(t.TrimStart('v', 'V'), out var sv) ? sv : (Reeve.Application.Versioning.SemVer?)null))
+            .Select(t => (Tag: t, Parsed: Reeve.PluginPackaging.SemVer.TryParse(t.TrimStart('v', 'V'), out var sv) ? sv : (Reeve.PluginPackaging.SemVer?)null))
             .OrderByDescending(x => x.Parsed.HasValue)
             .ThenByDescending(x => x.Parsed ?? default)
             .Select(x => x.Tag);
@@ -4948,9 +4950,9 @@ public sealed partial class PluginRepositoryService(
 
         bool PluginTypeIdWasPadded = false,
 
-        IReadOnlyList<Reeve.Application.Versioning.PluginBuildDeclaration>? Builds = null,
+        IReadOnlyList<Reeve.PluginPackaging.PluginBuildDeclaration>? Builds = null,
 
-        Reeve.PluginHost.Protocol.Plugins.PluginDeclaration? Declared = null,
+        Reeve.PluginPackaging.Declarations.PluginDeclaration? Declared = null,
 
         string? DeclaredProblem = null);
 
@@ -4993,7 +4995,7 @@ public sealed partial class PluginRepositoryService(
 
     private async Task<IReadOnlyList<PluginConfigHostFault>> JudgeNativeDeclarationAsync(
         Guid actorUserId, PluginRepository repo, PluginRepositoryRelease release, ManifestDocument manifest,
-        string stagedPath, Reeve.PluginHost.Protocol.Plugins.PluginDeclaration declared, CancellationToken cancellationToken)
+        string stagedPath, Reeve.PluginPackaging.Declarations.PluginDeclaration declared, CancellationToken cancellationToken)
     {
         var parts = declared.Parts;
 
@@ -5066,19 +5068,19 @@ public sealed partial class PluginRepositoryService(
                 root.TryGetProperty(name, out var el) && el.ValueKind == JsonValueKind.String ? el.GetString() : null;
 
             var declaredPluginTypeId = ReadRequiredString("pluginTypeId");
-            var pluginTypeIdWasPadded = Reeve.Application.Plugins.PluginTypeIdRule.IsPadded(declaredPluginTypeId);
+            var pluginTypeIdWasPadded = Reeve.PluginPackaging.PluginTypeIdRule.IsPadded(declaredPluginTypeId);
             var pluginTypeId = declaredPluginTypeId.Trim();
 
             var version = ReadRequiredString("version");
             var displayName = ReadRequiredString("displayName");
 
-            var buildsReading = Reeve.Application.Versioning.PluginBuildsReader.Read(json);
+            var buildsReading = Reeve.PluginPackaging.PluginBuildsReader.Read(json);
             if (buildsReading.InvalidDetail is { } invalidBuilds)
                 throw new PluginInstallFailedException("invalid_build", invalidBuilds);
             var declaresBuilds = buildsReading.IsList;
-            if (Reeve.Application.Versioning.CompatibilityManifest.FindUnparseableFloor(root) is { } badFloor)
+            if (Reeve.PluginPackaging.CompatibilityManifest.FindUnparseableFloor(root) is { } badFloor)
                 throw new PluginInstallFailedException("invalid_manifest", $"Manifest field '{badFloor.Field}' ('{badFloor.Value}') is not a valid version.");
-            var sha256 = declaresBuilds ? string.Empty : Reeve.Application.Versioning.PluginBuildsReader.NormalizeSha256(ReadRequiredString("sha256"));
+            var sha256 = declaresBuilds ? string.Empty : Reeve.PluginPackaging.PluginBuildsReader.NormalizeSha256(ReadRequiredString("sha256"));
 
             var loader = Reeve.PluginAbstractions.PluginLoaderKind.Native;
             if (root.TryGetProperty("loader", out var loaderEl))

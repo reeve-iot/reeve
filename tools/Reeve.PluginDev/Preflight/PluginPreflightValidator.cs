@@ -6,6 +6,7 @@ using System.Reflection.PortableExecutable;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Alerts;
+using Reeve.PluginPackaging;
 using ReeveWorkflow.Abstractions;
 
 namespace Reeve.PluginDev.Preflight;
@@ -261,7 +262,7 @@ internal sealed class PluginPreflightValidator(
     {
         if (!string.IsNullOrWhiteSpace(manifest.MinBackendVersion))
         {
-            if (!Reeve.Application.Versioning.SemVer.TryParse(manifest.MinBackendVersion, out var min))
+            if (!Reeve.PluginPackaging.SemVer.TryParse(manifest.MinBackendVersion, out var min))
             {
                 return new PreflightValidationResult.Failure(
                     new PreflightValidationFailure(
@@ -269,7 +270,7 @@ internal sealed class PluginPreflightValidator(
                         new[] { $"Manifest minBackendVersion '{manifest.MinBackendVersion}' is not a valid version." }));
             }
 
-            if (!Reeve.Application.Versioning.SemVer.TryParse(hostVersion, out var actual))
+            if (!Reeve.PluginPackaging.SemVer.TryParse(hostVersion, out var actual))
             {
                 logger.LogDebug(
                     "Pre-flight: could not parse hostVersion '{Host}' as semver; skipping the minBackendVersion check.",

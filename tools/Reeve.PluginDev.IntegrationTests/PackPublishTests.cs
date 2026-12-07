@@ -2,7 +2,7 @@ using System.IO.Compression;
 using System.Text.Json;
 using AwesomeAssertions;
 using Reeve.PluginDev.TestSupport;
-using Reeve.PluginHost.Protocol.Plugins.Declarations;
+using Reeve.PluginPackaging.Declarations;
 using Reeve.Tests.Shared;
 using static Reeve.PluginDev.TestSupport.PackHarness;
 

@@ -8,8 +8,9 @@ using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Plugins;
-using Reeve.PluginHost.Protocol.Plugins.Declarations;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginPackaging;
+using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.PluginDev.Declare;
 

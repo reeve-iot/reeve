@@ -1,4 +1,4 @@
-namespace Reeve.Application.Versioning;
+namespace Reeve.PluginPackaging;
 
 public readonly record struct SemVer(int Major, int Minor, int Patch, string? Prerelease = null)
     : IComparable<SemVer>
