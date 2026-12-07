@@ -160,14 +160,16 @@ reeve-plugindev pack \
 ```
 
 - It publishes each evaluated target framework into `<out>/<tfm>/`, strips the host-shared assemblies and what is
-  reachable only through them, and writes `<out>/reeve-plugin.json` (with `builds`) and `<out>/layer.tar`.
+  reachable only through them, deletes the debug symbols (`.pdb`), and writes `<out>/reeve-plugin.json` (with
+  `builds`) and `<out>/layer.tar`.
 - `--version` defaults to the `GITHUB_REF_NAME` environment variable when `GITHUB_REF_TYPE` is `tag` (a `cast/v1.2.3`
   or `v1.2.3` tag is read as `1.2.3`), then to the manifest's `version`. Anything that is not SemVer is refused.
 - Exactly one of `--key` and `--unsigned` is required. `--unsigned` writes builds without a signature and prints a
   warning on stderr. A host that requires signatures refuses such a release. Any other host records it as unsigned
   and, on an update from a verified release, raises the critical `signature_dropped` anomaly.
 - `--key` is an Ed25519 private key in PEM, the file `openssl genpkey -algorithm Ed25519` writes. Each build's
-  signature covers the lowercase-hex SHA-256 of its entry assembly.
+  signature covers the listing of every file in that build's directory; see
+  [signing](../reference/plugin-distribution.md#signing).
 - `--signed-by` sets the manifest's `signedBy` label, replacing one in the committed manifest. Without it a committed
   `signedBy` is kept, and with neither, `--key` is refused. The host compares the label with the one on the trusted
   key and flags a release whose label differs from the previous one, so a repository that signs with the `reeve` key
@@ -260,8 +262,11 @@ oras push "$IMAGE:$VERSION" \
 `pack` signs inside, so nothing edits the manifest after it. The size check against the 50 MB extraction cap is also
 inside `pack`. Plugins without a sidecar skip step 1 and pass `--manifest reeve-plugin.json`.
 
-`tools/sign-plugin.sh <plugin.dll> <private-key.pem>` in the repository prints the base64 Ed25519 signature of a
-DLL's lowercase-hex SHA-256, which is the value of a flat manifest's `signature`. `pack` does the same for every build.
+`tools/sign-plugin.sh <build-directory> <private-key.pem>` in the repository prints the base64 Ed25519 signature
+`pack` writes for a build: the one over the listing of the directory's files. It refuses a directory that holds a
+`.pdb`, because the host does not extract debug symbols and such a signature never verifies. Given a single file
+(`<plugin.dll>` or `<module.wasm>`) it signs the file's lowercase-hex SHA-256 instead, the `signature` of a
+single-file artefact.
 
 ## Output streams
 
