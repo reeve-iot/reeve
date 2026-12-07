@@ -29,7 +29,7 @@ public sealed class ManagedHomeOptions
     public string? Currency { get; set; }
 }
 
-public static class ManagedHome
+public static partial class ManagedHome
 {
     public const int MaxNameLength = 200;
 
@@ -102,9 +102,8 @@ public static class ManagedHome
         return config =>
         {
             provider.Install(config);
-            logger.LogInformation(
-                "The managed home declares the name {Name}, time zone {TimeZoneId}, locale {Locale}, currency {Currency}, a geofence radius of {RadiusMeters} m and {Location}.",
-                config.Name, config.TimeZoneId, config.Locale ?? "none", config.Currency ?? "none", config.RadiusMeters,
+            LogManagedHomeDeclared(
+                logger, config.Name, config.TimeZoneId, config.Locale ?? "none", config.Currency ?? "none", config.RadiusMeters,
                 config.Latitude is null ? "no location" : "a location");
         };
     };
@@ -134,4 +133,7 @@ public static class ManagedHome
             return false;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The managed home declares the name {Name}, time zone {TimeZoneId}, locale {Locale}, currency {Currency}, a geofence radius of {RadiusMeters} m and {Location}.")]
+    private static partial void LogManagedHomeDeclared(ILogger logger, string name, string timeZoneId, string locale, string currency, double radiusMeters, string location);
 }

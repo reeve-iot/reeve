@@ -7,7 +7,7 @@ using Reeve.Infrastructure.Configuration;
 
 namespace Reeve.Infrastructure.Helpers;
 
-public sealed class HelperTimeTickOwnedUnit : IOwnedUnit
+public sealed partial class HelperTimeTickOwnedUnit : IOwnedUnit
 {
     public const string Key = "helper-time-tick";
 
@@ -52,7 +52,7 @@ public sealed class HelperTimeTickOwnedUnit : IOwnedUnit
             var now = _clock.UtcNow;
             foreach (var helperId in dependents)
                 _queue.Enqueue(new HelperEvaluationRequest(helperId, HelperTriggerSource.Time, now));
-            _logger.LogDebug("Helper time tick enqueued {Count} clock-dependent helper(s).", dependents.Count);
+            LogTickEnqueued(_logger, dependents.Count);
             return Task.CompletedTask;
         }, cancellationToken);
     }
@@ -72,9 +72,7 @@ public sealed class HelperTimeTickOwnedUnit : IOwnedUnit
 
         _cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var token = _cts.Token;
-        _logger.LogInformation(
-            "HelperTimeTickOwnedUnit started; clock-dependent helpers re-evaluate every {IntervalSeconds:F0}s.",
-            _interval.TotalSeconds);
+        LogUnitStarted(_logger, _interval.TotalSeconds);
 
         _loop = Task.Run(async () =>
         {
@@ -120,4 +118,10 @@ public sealed class HelperTimeTickOwnedUnit : IOwnedUnit
             _loop = null;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Helper time tick enqueued {Count} clock-dependent helper(s).")]
+    private static partial void LogTickEnqueued(ILogger logger, int count);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "HelperTimeTickOwnedUnit started; clock-dependent helpers re-evaluate every {IntervalSeconds:F0}s.")]
+    private static partial void LogUnitStarted(ILogger logger, double intervalSeconds);
 }

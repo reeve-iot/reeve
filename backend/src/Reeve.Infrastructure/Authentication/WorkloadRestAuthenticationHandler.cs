@@ -13,7 +13,7 @@ namespace Reeve.Infrastructure.Authentication;
 
 public sealed class WorkloadRestAuthenticationOptions : AuthenticationSchemeOptions { }
 
-public sealed class WorkloadRestAuthenticationHandler(
+public sealed partial class WorkloadRestAuthenticationHandler(
     IOptionsMonitor<WorkloadRestAuthenticationOptions> options,
     ILoggerFactory loggerFactory,
     UrlEncoder encoder,
@@ -53,9 +53,7 @@ public sealed class WorkloadRestAuthenticationHandler(
         var instance = await instanceRepository.GetByIdAsync(token.InstanceId, Context.RequestAborted);
         if (instance is null || instance.State == WorkloadInstanceState.Terminating)
         {
-            Logger.LogDebug(
-                "Refused workload token {TokenId}: its instance {InstanceId} is {State}.",
-                token.Id, token.InstanceId, instance is null ? "gone" : "terminating");
+            LogTokenInstanceUnavailable(Logger, token.Id, token.InstanceId, instance is null ? "gone" : "terminating");
             return AuthenticateResult.Fail("Workload instance is not available.");
         }
 
@@ -98,4 +96,7 @@ public sealed class WorkloadRestAuthenticationHandler(
         value = rest.TrimStart().ToString();
         return value.Length > 0;
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Refused workload token {TokenId}: its instance {InstanceId} is {State}.")]
+    private static partial void LogTokenInstanceUnavailable(ILogger logger, Guid tokenId, Guid instanceId, string state);
 }

@@ -201,7 +201,10 @@ public sealed class AdminDiagnosticsAccessApiTests : IDisposable
         var sentinel = $"sentinel-{Guid.NewGuid():N}";
         var logger = emitFactory.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Emit");
 
-        logger.LogInformation("integration sentinel: {Sentinel}", sentinel);
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.LogInformation("integration sentinel: {Sentinel}", sentinel);
+        }
 
         var bufferSnapshotAfterEmit = buffer.Snapshot(since: null, maxLines: 10_000, out _);
         bufferSnapshotAfterEmit.Should().Contain(e => e.Message.Contains(sentinel),

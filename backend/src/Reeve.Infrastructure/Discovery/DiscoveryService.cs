@@ -24,7 +24,7 @@ using CandidateEntity = Reeve.Domain.Entities.DiscoveredCandidate;
 
 namespace Reeve.Infrastructure.Discovery;
 
-public sealed class DiscoveryService : BackgroundService
+public sealed partial class DiscoveryService : BackgroundService
 {
     private static readonly TimeSpan AuditInterval = TimeSpan.FromHours(1);
     private readonly IServiceScopeFactory scopeFactory;
@@ -77,9 +77,7 @@ public sealed class DiscoveryService : BackgroundService
             logger.LogInformation("Safe mode is active. DiscoveryService is idle.");
             return;
         }
-        logger.LogInformation(
-            "DiscoveryService starting. Providers: {Count}. Interval: {Interval}s.",
-            providers.Count, options.IntervalSeconds);
+        LogDiscoveryServiceStarting(logger, providers.Count, options.IntervalSeconds);
 
         if (providers.Count == 0)
         {
@@ -102,11 +100,7 @@ public sealed class DiscoveryService : BackgroundService
         var activeProviders = GetActiveProviders();
 
         var pluginProviderCount = activeProviders.Count - providers.Count;
-        logger.LogDebug(
-            "Discovery scan starting with {Count} provider(s) on this replica: {CoreCount} core + " +
-            "{PluginCount} contributed by plugin instances RUNNING HERE. Providers from plugin instances " +
-            "loaded only on a peer replica do not participate in this scan.",
-            activeProviders.Count, providers.Count, pluginProviderCount);
+        LogScanStarting(logger, activeProviders.Count, providers.Count, pluginProviderCount);
         PruneAuditMap(systemClock.UtcNow);
 
         foreach (var provider in activeProviders)
@@ -120,8 +114,11 @@ public sealed class DiscoveryService : BackgroundService
                 sw.Stop();
 
                 metrics.RecordDiscoveryScanDuration(provider.ProviderType, sw.Elapsed.TotalSeconds);
-                logger.LogDebug("Provider '{Provider}' returned {Count} candidates in {Elapsed:F1}s.",
-                    provider.ProviderType, candidates.Count, sw.Elapsed.TotalSeconds);
+                if (logger.IsEnabled(LogLevel.Debug))
+                {
+                    var elapsedSeconds = sw.Elapsed.TotalSeconds;
+                    LogProviderReturned(logger, provider.ProviderType, candidates.Count, elapsedSeconds);
+                }
 
                 if (candidates.Count > 0)
                 {
@@ -130,7 +127,7 @@ public sealed class DiscoveryService : BackgroundService
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                logger.LogDebug("Discovery scan cancelled during provider '{Provider}'.", provider.ProviderType);
+                LogScanCancelled(logger, provider.ProviderType);
                 return;
             }
             catch (Exception ex)
@@ -318,4 +315,16 @@ public sealed class DiscoveryService : BackgroundService
         }
         return JsonSerializer.Serialize(safe);
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "DiscoveryService starting. Providers: {Count}. Interval: {Interval}s.")]
+    private static partial void LogDiscoveryServiceStarting(ILogger logger, int count, int interval);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Discovery scan starting with {Count} provider(s) on this replica: {CoreCount} core + {PluginCount} contributed by plugin instances RUNNING HERE. Providers from plugin instances loaded only on a peer replica do not participate in this scan.")]
+    private static partial void LogScanStarting(ILogger logger, int count, int coreCount, int pluginCount);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Provider '{Provider}' returned {Count} candidates in {Elapsed:F1}s.")]
+    private static partial void LogProviderReturned(ILogger logger, string provider, int count, double elapsed);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Discovery scan cancelled during provider '{Provider}'.")]
+    private static partial void LogScanCancelled(ILogger logger, string provider);
 }

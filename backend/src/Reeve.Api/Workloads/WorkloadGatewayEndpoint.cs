@@ -12,7 +12,7 @@ using Reeve.Infrastructure.Workloads.HostBootstrap;
 
 namespace Reeve.Api.Workloads;
 
-public static class WorkloadGatewayEndpoint
+public static partial class WorkloadGatewayEndpoint
 {
     public const string Route = WorkloadGatewayRoute.PathPrefix + "{instanceId}";
 
@@ -152,15 +152,13 @@ public static class WorkloadGatewayEndpoint
             }
             catch (Exception ex)
             {
-                logger.LogDebug(ex, "Failed to refund the workload handshake permit for {What} (non-fatal).", what);
+                LogPermitRefundFailed(logger, ex, what);
             }
         }
 
         async Task DeclineFencedAsync(string? reason)
         {
-            logger.LogInformation(
-                "Declining the workload session for instance {InstanceId}: {Reason}. The adapter will reconnect.",
-                routeInstanceId, reason);
+            LogSessionDeclined(logger, routeInstanceId, reason);
             await RecordAttemptBestEffortAsync(context, routeInstanceId, WorkloadSessionAttemptState.ReloadDeferred, reason, tokenVerified: true);
 
             await RefundHandshakePermitAsync("a fenced session");
@@ -226,9 +224,7 @@ public static class WorkloadGatewayEndpoint
 
             var registeredAt = time.GetTimestamp();
             var observationRegistration = await ReserveObservationAsync(observationFactory, routeInstanceId, registeredAt, connection, logger, context.RequestAborted);
-            logger.LogInformation(
-                "Workload session {SessionId} established for instance {InstanceId} (specHash {SpecHash}, appVersion {AppVersion}, protocol {ProtocolVersion}).",
-                connection.SessionId, routeInstanceId, hello.SpecHash, hello.AppVersion, hello.Protocol.Version);
+            LogSessionEstablished(logger, connection.SessionId, routeInstanceId, hello.SpecHash, hello.AppVersion, hello.Protocol.Version);
 
             await RecordAttemptBestEffortAsync(context, routeInstanceId, WorkloadSessionAttemptState.SessionLive, null, tokenVerified: true);
 
@@ -276,7 +272,7 @@ public static class WorkloadGatewayEndpoint
                 ? heartbeatCause
                 : connection.ServerCloseCause ?? receiveCause ?? WorkloadSessionDisconnectCause.ClientClosed;
             await RecordDisconnectBestEffortAsync(context, routeInstanceId, disconnectCause, null, tokenVerified: true);
-            logger.LogInformation("Workload session {SessionId} for instance {InstanceId} closed.", connection.SessionId, routeInstanceId);
+            LogWorkloadSessionClosed(logger, connection.SessionId, routeInstanceId);
         }
     }
 
@@ -366,7 +362,7 @@ public static class WorkloadGatewayEndpoint
         }
         catch (Exception ex)
         {
-            logger.LogDebug(ex, "The observation writer of workload session {SessionId} ended with an error.", sessionId);
+            LogObservationWriterFailed(logger, ex, sessionId);
         }
 
         try
@@ -623,4 +619,19 @@ public static class WorkloadGatewayEndpoint
         var logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Reeve.Workloads.Gateway");
         return RunSessionAsync(context, socket, routeInstanceId, rawToken, tokenInfo, source, rateLimiter, logger);
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Failed to refund the workload handshake permit for {What} (non-fatal).")]
+    private static partial void LogPermitRefundFailed(ILogger logger, Exception exception, string what);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Declining the workload session for instance {InstanceId}: {Reason}. The adapter will reconnect.")]
+    private static partial void LogSessionDeclined(ILogger logger, Guid instanceId, string? reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Workload session {SessionId} established for instance {InstanceId} (specHash {SpecHash}, appVersion {AppVersion}, protocol {ProtocolVersion}).")]
+    private static partial void LogSessionEstablished(ILogger logger, Guid sessionId, Guid instanceId, string specHash, string appVersion, string protocolVersion);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Workload session {SessionId} for instance {InstanceId} closed.")]
+    private static partial void LogWorkloadSessionClosed(ILogger logger, Guid sessionId, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The observation writer of workload session {SessionId} ended with an error.")]
+    private static partial void LogObservationWriterFailed(ILogger logger, Exception exception, Guid sessionId);
 }

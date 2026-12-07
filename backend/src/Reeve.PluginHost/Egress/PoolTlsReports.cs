@@ -150,7 +150,11 @@ internal sealed partial class PoolTlsReports : IAsyncDisposable
                     }
                 }
 
-                LogDropped(logger, exception.GetType().Name);
+                if (logger.IsEnabled(LogLevel.Debug))
+                {
+                    var error = exception.GetType().Name;
+                    LogDropped(logger, error);
+                }
             }
         }
     }

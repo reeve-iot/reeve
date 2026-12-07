@@ -8,7 +8,7 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Bootstrap;
 
-public sealed class ReplicaBootStateStore(
+public sealed partial class ReplicaBootStateStore(
     IServiceScopeFactory scopeFactory,
     ILogger<ReplicaBootStateStore> logger) : IReplicaBootStateStore
 {
@@ -53,7 +53,7 @@ public sealed class ReplicaBootStateStore(
         }
         catch (PostgresException pg) when (IsNotProvisionedYet(pg))
         {
-            logger.LogDebug("Replica boot-state table not provisioned yet ({SqlState}); reporting an empty fleet.", pg.SqlState);
+            LogEmptyFleetReported(logger, pg.SqlState);
             return [];
         }
         finally
@@ -82,7 +82,7 @@ public sealed class ReplicaBootStateStore(
         }
         catch (PostgresException pg) when (IsNotProvisionedYet(pg))
         {
-            logger.LogDebug("Replica boot-state table not provisioned yet ({SqlState}); reset is a no-op.", pg.SqlState);
+            LogResetSkipped(logger, pg.SqlState);
             return false;
         }
     }
@@ -103,7 +103,7 @@ public sealed class ReplicaBootStateStore(
         }
         catch (PostgresException pg) when (IsNotProvisionedYet(pg))
         {
-            logger.LogDebug("Replica boot-state table not provisioned yet ({SqlState}); remove is a no-op.", pg.SqlState);
+            LogRemoveSkipped(logger, pg.SqlState);
             return false;
         }
     }
@@ -123,7 +123,7 @@ public sealed class ReplicaBootStateStore(
         }
         catch (PostgresException pg) when (IsNotProvisionedYet(pg))
         {
-            logger.LogDebug("Replica boot-state table not provisioned yet ({SqlState}); remove is a no-op.", pg.SqlState);
+            LogRemoveSkipped(logger, pg.SqlState);
             return false;
         }
     }
@@ -144,7 +144,7 @@ public sealed class ReplicaBootStateStore(
         }
         catch (PostgresException pg) when (IsNotProvisionedYet(pg))
         {
-            logger.LogDebug("Replica boot-state table not provisioned yet ({SqlState}); liveness is not recorded.", pg.SqlState);
+            LogLivenessNotRecorded(logger, pg.SqlState);
         }
     }
 
@@ -153,4 +153,16 @@ public sealed class ReplicaBootStateStore(
         or "3F000"
         or "3D000"
         or "42703";
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Replica boot-state table not provisioned yet ({SqlState}); remove is a no-op.")]
+    private static partial void LogRemoveSkipped(ILogger logger, string sqlState);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Replica boot-state table not provisioned yet ({SqlState}); liveness is not recorded.")]
+    private static partial void LogLivenessNotRecorded(ILogger logger, string sqlState);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Replica boot-state table not provisioned yet ({SqlState}); reporting an empty fleet.")]
+    private static partial void LogEmptyFleetReported(ILogger logger, string sqlState);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Replica boot-state table not provisioned yet ({SqlState}); reset is a no-op.")]
+    private static partial void LogResetSkipped(ILogger logger, string sqlState);
 }

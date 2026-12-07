@@ -5,7 +5,7 @@ using Reeve.Cluster;
 
 namespace Reeve.Infrastructure.Helpers;
 
-public sealed class HelperDeviceRenameHandler : IHelperDeviceRenameHandler
+public sealed partial class HelperDeviceRenameHandler : IHelperDeviceRenameHandler
 {
     private readonly IClusterScopeAccessor _scopes;
     private readonly HelperGraphView _view;
@@ -48,11 +48,9 @@ public sealed class HelperDeviceRenameHandler : IHelperDeviceRenameHandler
             _queue.Enqueue(new HelperEvaluationRequest(helperId, HelperTriggerSource.Device, now));
         }
 
-        _logger.LogInformation(
-            "Device renamed from '{OldName}' to '{NewName}'; re-evaluating {Count} helper(s) that referenced " +
-            "the old name so their broken references become visible.",
-            oldFriendlyName,
-            newFriendlyName,
-            dependents.Count);
+        LogDeviceRenamed(_logger, oldFriendlyName, newFriendlyName, dependents.Count);
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Device renamed from '{OldName}' to '{NewName}'; re-evaluating {Count} helper(s) that referenced the old name so their broken references become visible.")]
+    private static partial void LogDeviceRenamed(ILogger logger, string oldName, string? newName, int count);
 }

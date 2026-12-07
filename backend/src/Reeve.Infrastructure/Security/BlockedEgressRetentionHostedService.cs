@@ -9,7 +9,7 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Security;
 
-public sealed class BlockedEgressRetentionHostedService(
+public sealed partial class BlockedEgressRetentionHostedService(
     IServiceScopeFactory scopeFactory,
     IOptions<EgressLogOptions> options,
     ISystemClock clock,
@@ -23,8 +23,7 @@ public sealed class BlockedEgressRetentionHostedService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        logger.LogInformation(
-            "Blocked-egress retention service starting with retention days: {RetentionDays}", options.RetentionDays);
+        LogBlockedEgressRetentionStarting(logger, options.RetentionDays);
 
         await PruneOnceAsync(stoppingToken);
 
@@ -50,8 +49,7 @@ public sealed class BlockedEgressRetentionHostedService(
 
             if (deletedCount > 0)
             {
-                logger.LogInformation(
-                    "Deleted {Count} blocked-egress events (LastSeenUtc before {Cutoff}).", deletedCount, cutoff);
+                LogEventsDeleted(logger, deletedCount, cutoff);
             }
 
             return deletedCount;
@@ -62,4 +60,10 @@ public sealed class BlockedEgressRetentionHostedService(
             return 0;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Blocked-egress retention service starting with retention days: {RetentionDays}")]
+    private static partial void LogBlockedEgressRetentionStarting(ILogger logger, int retentionDays);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Deleted {Count} blocked-egress events (LastSeenUtc before {Cutoff}).")]
+    private static partial void LogEventsDeleted(ILogger logger, int count, DateTimeOffset cutoff);
 }

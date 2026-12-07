@@ -17,7 +17,7 @@ using Reeve.Infrastructure.Persistence.SeedData;
 
 namespace Reeve.Infrastructure.Users;
 
-public sealed class OnboardingService(
+public sealed partial class OnboardingService(
     ReeveDbContext dbContext,
     Reeve.Infrastructure.Plugins.IDemoContentSeedRuns demoContentRuns,
     Reeve.Infrastructure.Plugins.IDemoContentPreflight demoContentPreflight,
@@ -105,7 +105,7 @@ public sealed class OnboardingService(
         catch (DbUpdateConcurrencyException race) when (DatabaseContention.IsLostOptimisticRace(race))
         {
             dbContext.ChangeTracker.Clear();
-            logger.LogDebug("Onboarding skip stamp for user {UserId} was not persisted; the account no longer exists.", userId);
+            LogSkipStampNotPersisted(logger, userId);
         }
     }
 
@@ -142,9 +142,7 @@ public sealed class OnboardingService(
                 dbContext.Homes.Add(home);
             }
 
-            logger.LogInformation(
-                "Onboarding for user {UserId} did not modify Home settings because the deployment manages them.",
-                userId);
+            LogHomeSettingsManaged(logger, userId);
         }
         else if (home is null)
         {
@@ -169,9 +167,7 @@ public sealed class OnboardingService(
         }
         else
         {
-            logger.LogInformation(
-                "Onboarding for user {UserId} did not modify Home settings (name/timezone) because the home was already configured by an earlier onboarding.",
-                userId);
+            LogHomeAlreadyConfigured(logger, userId);
         }
 
         async Task SaveAsync()
@@ -363,4 +359,13 @@ public sealed class OnboardingService(
 
         return (DefaultLocale, DefaultCurrency, timezone);
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Onboarding skip stamp for user {UserId} was not persisted; the account no longer exists.")]
+    private static partial void LogSkipStampNotPersisted(ILogger logger, Guid userId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Onboarding for user {UserId} did not modify Home settings because the deployment manages them.")]
+    private static partial void LogHomeSettingsManaged(ILogger logger, Guid userId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Onboarding for user {UserId} did not modify Home settings (name/timezone) because the home was already configured by an earlier onboarding.")]
+    private static partial void LogHomeAlreadyConfigured(ILogger logger, Guid userId);
 }

@@ -6,7 +6,7 @@ using ReeveWorkflow.Core.Model;
 
 namespace Reeve.Infrastructure.Workflows;
 
-public sealed class WorkflowJournalReconciler(
+public sealed partial class WorkflowJournalReconciler(
     IStrandedJournalEntryStore store,
     ReeveWorkflow.Core.Execution.WorkflowRunResumer runResumer,
     ReeveWorkflow.Core.Hosting.IWorkflowRunScopeFactory scopes,
@@ -59,9 +59,7 @@ public sealed class WorkflowJournalReconciler(
 
         if (stranded.Count == 0) return;
 
-        logger.LogInformation(
-            "Journal reconcile: {Count} journal entr(ies) are open over a run that has ended; closing them.",
-            stranded.Count);
+        LogOpenEntriesClosing(logger, stranded.Count);
 
         var refused = 0;
         foreach (var entry in stranded)
@@ -76,11 +74,7 @@ public sealed class WorkflowJournalReconciler(
                 continue;
             }
 
-            logger.LogInformation(
-                "Journal reconcile: entry {EntryId} is no longer open — this pass wrote {Status} unless something "
-                + "had ended it first. Its run {ExecutionId} ended as {StateStatus} at the latest, and the entry "
-                + "had been open since {OpenedAt}.",
-                entry.EntryId, status, entry.ExecutionId, entry.StateStatus, entry.OpenedAtUtc);
+            LogEntryNoLongerOpen(logger, entry.EntryId, status, entry.ExecutionId, entry.StateStatus, entry.OpenedAtUtc);
         }
 
         if (refused > 0)
@@ -112,4 +106,10 @@ public sealed class WorkflowJournalReconciler(
             return false;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Journal reconcile: {Count} journal entr(ies) are open over a run that has ended; closing them.")]
+    private static partial void LogOpenEntriesClosing(ILogger logger, int count);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Journal reconcile: entry {EntryId} is no longer open — this pass wrote {Status} unless something had ended it first. Its run {ExecutionId} ended as {StateStatus} at the latest, and the entry had been open since {OpenedAt}.")]
+    private static partial void LogEntryNoLongerOpen(ILogger logger, Guid entryId, WorkflowExecutionStatus status, Guid executionId, WorkflowExecutionStateStatus? stateStatus, DateTimeOffset openedAt);
 }
