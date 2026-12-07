@@ -20,7 +20,16 @@ internal sealed class SupervisorRig : IAsyncDisposable
         configure?.Invoke(poolOptions);
         loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
         Replicas = new PoolReplicaDirectory(loggerFactory.CreateLogger<PoolReplicaDirectory>());
-        Supervisor = new DefaultPoolSupervisor(Launcher, Options.Create(new PluginPoolsOptions { Default = poolOptions }), Time, loggerFactory, endpoints, Lifetime, Replicas);
+        Metrics = new PoolMetrics();
+        Supervisor = new DefaultPoolSupervisor(
+            Launcher,
+            Options.Create(new PluginPoolsOptions { Default = poolOptions }),
+            Time,
+            loggerFactory,
+            Lifetime,
+            Replicas,
+            new PoolSessionHost(Replicas, endpoints, Time, loggerFactory),
+            Metrics);
     }
 
     public TestHostApplicationLifetime Lifetime { get; } = new();
@@ -32,6 +41,8 @@ internal sealed class SupervisorRig : IAsyncDisposable
     public RecordingLoggerProvider Logs { get; } = new();
 
     public PoolReplicaDirectory Replicas { get; }
+
+    public PoolMetrics Metrics { get; }
 
     public DefaultPoolSupervisor Supervisor { get; }
 
@@ -83,6 +94,7 @@ internal sealed class SupervisorRig : IAsyncDisposable
         }
 
         Supervisor.Dispose();
+        Metrics.Dispose();
         loggerFactory.Dispose();
     }
 }

@@ -31,6 +31,7 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
     private readonly Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig partsRig = new();
     private DefaultPoolSupervisor? supervisor;
     private PoolReplicaDirectory? directory;
+    private PoolMetrics? metrics;
     private IHost? host;
 
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
@@ -57,6 +58,7 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
         {
             await launcher.KillAllAndWaitAsync();
             supervisor?.Dispose();
+            metrics?.Dispose();
             partsRig.Dispose();
             foreach (var probe in probes)
             {
@@ -74,6 +76,7 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
         SetConfig(("probe", probe.Path));
         HostServicesAre(fakes.Host);
         directory = new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance);
+        metrics = new PoolMetrics();
         supervisor = new DefaultPoolSupervisor(
             launcher,
             Options.Create(new PluginPoolsOptions
@@ -82,9 +85,14 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
             }),
             TimeProvider.System,
             NullLoggerFactory.Instance,
-            [new BaselineHostEndpoints(new HostEndpoints(instances, NullLogger<HostEndpoints>.Instance))],
             new TestHostApplicationLifetime(),
-            directory);
+            directory,
+            new PoolSessionHost(
+                directory,
+                [new BaselineHostEndpoints(new HostEndpoints(instances, NullLogger<HostEndpoints>.Instance))],
+                TimeProvider.System,
+                NullLoggerFactory.Instance),
+            metrics);
         var types = PooledFactories.TypesOver(
             directory, new PoolCalls(() => directory), instances, TimeProvider.System, options: new PluginsOptions { PluginsDirectory = _root });
         var manager = NewManager(pooledTypes: types);

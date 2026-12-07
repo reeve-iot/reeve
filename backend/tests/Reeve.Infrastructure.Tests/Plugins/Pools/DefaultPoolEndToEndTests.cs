@@ -23,14 +23,16 @@ public sealed class DefaultPoolEndToEndTests
             RestartDelay = TimeSpan.FromMilliseconds(100),
         };
         var directory = new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance);
+        using var metrics = new PoolMetrics();
         using var supervisor = new DefaultPoolSupervisor(
             new DotnetPoolProcessLauncher(),
             Options.Create(new PluginPoolsOptions { Default = pool }),
             TimeProvider.System,
             NullLoggerFactory.Instance,
-            [],
             new TestHostApplicationLifetime(),
-            directory);
+            directory,
+            new PoolSessionHost(directory, [], TimeProvider.System, NullLoggerFactory.Instance),
+            metrics);
         await supervisor.StartAsync(CancellationToken.None);
         try
         {
@@ -74,14 +76,16 @@ public sealed class DefaultPoolEndToEndTests
             RestartDelay = TimeSpan.FromMilliseconds(100),
         };
         var directory = new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance);
+        using var metrics = new PoolMetrics();
         using var supervisor = new DefaultPoolSupervisor(
             new DotnetPoolProcessLauncher(),
             Options.Create(new PluginPoolsOptions { Default = pool }),
             TimeProvider.System,
             NullLoggerFactory.Instance,
-            [],
             new TestHostApplicationLifetime(),
-            directory);
+            directory,
+            new PoolSessionHost(directory, [], TimeProvider.System, NullLoggerFactory.Instance),
+            metrics);
         await supervisor.StartAsync(CancellationToken.None);
         try
         {

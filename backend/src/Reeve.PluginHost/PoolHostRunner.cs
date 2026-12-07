@@ -11,7 +11,6 @@ namespace Reeve.PluginHost;
 
 public sealed partial class PoolHostRunner
 {
-    private const int LivenessMultiple = 3;
     private const int MinimumHeartbeatSeconds = 1;
     private const int MaximumHeartbeatSeconds = 30;
 
@@ -66,7 +65,7 @@ public sealed partial class PoolHostRunner
         }
 
         var heartbeat = TimeSpan.FromSeconds(ack.HeartbeatSeconds);
-        var options = new PoolSessionOptions { HeartbeatInterval = heartbeat, LivenessTimeout = heartbeat * LivenessMultiple };
+        var options = new PoolSessionOptions { HeartbeatInterval = heartbeat, LivenessTimeout = heartbeat * PoolLiveness.Multiple };
         var shutdownRequested = false;
         await using var session = new PoolSession(input, output, options, timeProvider, loggerFactory.CreateLogger<PoolSession>());
         session.Handle(

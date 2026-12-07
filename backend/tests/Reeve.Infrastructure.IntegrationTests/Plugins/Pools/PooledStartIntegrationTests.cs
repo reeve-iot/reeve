@@ -38,6 +38,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
     private readonly PoolHostFakes fakes = PoolHostFakes.Create();
     private readonly List<ProbeFile> probes = [];
     private DefaultPoolSupervisor? supervisor;
+    private PoolMetrics? metrics;
     private PoolReplicaDirectory? directory;
     private PluginInstanceManager? first;
     private PluginInstanceManager? second;
@@ -62,6 +63,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
         {
             await launcher.KillAllAndWaitAsync();
             supervisor?.Dispose();
+            metrics?.Dispose();
             foreach (var probe in probes)
             {
                 probe.Dispose();
@@ -163,6 +165,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
     private DefaultPoolSupervisor NewSupervisor()
     {
         directory = new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance);
+        metrics = new PoolMetrics();
         return new(
             launcher,
             Options.Create(new PluginPoolsOptions
@@ -171,9 +174,14 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
             }),
             TimeProvider.System,
             NullLoggerFactory.Instance,
-            [new BaselineHostEndpoints(new HostEndpoints(instances, NullLogger<HostEndpoints>.Instance))],
             new TestHostApplicationLifetime(),
-            directory);
+            directory,
+            new PoolSessionHost(
+                directory,
+                [new BaselineHostEndpoints(new HostEndpoints(instances, NullLogger<HostEndpoints>.Instance))],
+                TimeProvider.System,
+                NullLoggerFactory.Instance),
+            metrics);
     }
 
     private static readonly PoolEgressAccess NoGates = NewEgressAccess();

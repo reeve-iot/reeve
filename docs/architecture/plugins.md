@@ -708,6 +708,15 @@ replicas of any pool id, answers `null` for an id nothing published and lets a w
 publishes the default pool's replica in it and retires the default pool when the supervisor stops, which cancels the
 waits for it.
 
+One class, `PoolSessionHost`, holds what happens to a session once the pool has been accepted, whoever launched the
+pool: it builds the session with a liveness timeout of the heartbeat times `PoolLiveness.Multiple` (3), registers the
+host endpoints, publishes the replica under the pool id the request names, waits for the first of the session's end,
+the backend's stop and an abandonment, unpublishes the replica, and then either hands the session to the caller's stop
+(the backend is stopping, and `Lost` is signalled first) or awaits the caller's "the copies are gone" step and signals
+`Lost` after it, also when that step throws and also when a step right after the publish throws. The supervisor
+supplies what only it can know about a child process (the kill, the wait for the exit, the shutdown request) and the
+restart counting and delays; `PoolMetrics` is one singleton shared by the classes that count restarts.
+
 Every deadline, timer and lease validity the backend keeps for a pool uses only monotonic time from the `TimeProvider`
 of the backend's dependency-injection container, and the pool process uses the system's monotonic time, so moving the
 application clock moves neither.
