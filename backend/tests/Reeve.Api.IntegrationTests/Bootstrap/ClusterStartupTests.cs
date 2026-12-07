@@ -170,7 +170,7 @@ public sealed class ClusterStartupTests(ITestOutputHelper output) : IAsyncLifeti
     [Fact]
     public async Task A_join_refused_for_longer_than_the_start_up_budget_does_not_trip_the_watchdog()
     {
-        const string leaseTtl = "00:02:00";
+        const string leaseTtl = "01:00:00";
         const int maxStartupSeconds = 24;
         var replicaId = $"refused-{Guid.NewGuid():N}";
         using (var migration = Start(MigrationJobEnvironment("reeve-migrate"), "--migrate-only"))
@@ -178,7 +178,7 @@ public sealed class ClusterStartupTests(ITestOutputHelper output) : IAsyncLifeti
             (await migration.WaitForExitAsync(ProcessTimeout)).Should().Be(0, migration.Log);
         }
 
-        using (var previous = Start(ServingEnvironment(replicaId, leaseTtl, maxStartupSeconds: 60, out var previousPort)))
+        using (var previous = Start(LongLeaseEnvironment(replicaId, leaseTtl, maxStartupSeconds: 60, out var previousPort)))
         {
             (await previous.WaitUntilReadyAsync(previousPort, ProcessTimeout)).Should().BeTrue(previous.Log);
             previous.Kill();
@@ -188,8 +188,10 @@ public sealed class ClusterStartupTests(ITestOutputHelper output) : IAsyncLifeti
         await WaitUntilAsync(async () => await ClusterConnectionsAsync() == 0, "the dead process's connections to end");
         var heldEpoch = await MemberEpochAsync(replicaId);
         heldEpoch.Should().NotBeNull("the dead process left its member row, lease still valid");
+        var heldLeaseEnd = await MemberLeaseEndAsync(replicaId);
+        heldLeaseEnd.Should().NotBeNull();
 
-        using var joining = Start(ServingEnvironment(replicaId, leaseTtl, maxStartupSeconds, out var port));
+        using var joining = Start(LongLeaseEnvironment(replicaId, leaseTtl, maxStartupSeconds, out var port));
         try
         {
             await WaitUntilAsync(async () => joining.HasExited || await ClusterConnectionsAsync() > 0, "the join to begin");
@@ -199,9 +201,12 @@ public sealed class ClusterStartupTests(ITestOutputHelper output) : IAsyncLifeti
                 await Task.Delay(TimeSpan.FromMilliseconds(250));
             }
 
+            var epochAtEnd = await MemberEpochAsync(replicaId);
+            (await DatabaseClockIsBeforeAsync(heldLeaseEnd!.Value)).Should().BeTrue(
+                $"the lease the dead process held lapsed before the observation ended, so the join was no longer refused and this run proves nothing\n{joining.Log}");
             joining.HasExited.Should().BeFalse(joining.Log);
             joining.Log.Should().NotContain("Watchdog");
-            (await MemberEpochAsync(replicaId)).Should().Be(heldEpoch, "the join is still refused, so it waited through the budget");
+            epochAtEnd.Should().Be(heldEpoch, "the join is still refused, so it waited through the budget");
 
             await using (var connection = new NpgsqlConnection(fixture.PostgresConnectionString))
             {
@@ -238,6 +243,24 @@ public sealed class ClusterStartupTests(ITestOutputHelper output) : IAsyncLifeti
         await using var epoch = new NpgsqlCommand("SELECT epoch FROM reeve_cluster.member WHERE replica_id = @id", connection);
         epoch.Parameters.AddWithValue("id", replicaId);
         return await epoch.ExecuteScalarAsync() as long?;
+    }
+
+    private async Task<DateTime?> MemberLeaseEndAsync(string replicaId)
+    {
+        await using var connection = new NpgsqlConnection(fixture.PostgresConnectionString);
+        await connection.OpenAsync();
+        await using var leaseEnd = new NpgsqlCommand("SELECT lease_expires_at FROM reeve_cluster.member WHERE replica_id = @id", connection);
+        leaseEnd.Parameters.AddWithValue("id", replicaId);
+        return await leaseEnd.ExecuteScalarAsync() as DateTime?;
+    }
+
+    private async Task<bool> DatabaseClockIsBeforeAsync(DateTime instant)
+    {
+        await using var connection = new NpgsqlConnection(fixture.PostgresConnectionString);
+        await connection.OpenAsync();
+        await using var clock = new NpgsqlCommand("SELECT clock_timestamp() < @instant", connection);
+        clock.Parameters.Add(new NpgsqlParameter("instant", NpgsqlTypes.NpgsqlDbType.TimestampTz) { Value = instant });
+        return (bool)(await clock.ExecuteScalarAsync())!;
     }
 
     private async Task<string?> MemberStateAsync(string replicaId)
@@ -283,6 +306,14 @@ public sealed class ClusterStartupTests(ITestOutputHelper output) : IAsyncLifeti
 
     private Dictionary<string, string> MigrationJobEnvironment(string? replicaId) =>
         ChildHostEnvironment.MigrationJob(fixture, replicaId);
+
+    private Dictionary<string, string> LongLeaseEnvironment(string replicaId, string leaseTtl, int maxStartupSeconds, out int port)
+    {
+        var environment = ServingEnvironment(replicaId, leaseTtl, maxStartupSeconds, out port);
+        environment["Cluster__CommandPendingTtl"] = "03:00:00";
+        environment["Cluster__ProxyReadTimeout"] = "03:00:00";
+        return environment;
+    }
 
     private Dictionary<string, string> ServingEnvironment(string? replicaId, string leaseTtl, int maxStartupSeconds, out int port) =>
         ChildHostEnvironment.Serving(fixture, replicaId, leaseTtl, maxStartupSeconds, out port);
