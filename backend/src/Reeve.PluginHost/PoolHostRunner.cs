@@ -9,6 +9,8 @@ using Reeve.PluginHost.Types;
 
 namespace Reeve.PluginHost;
 
+internal sealed record PoolHostRun(int ExitCode, bool SessionAccepted, string? Refusal, string? HostBuild = null);
+
 public sealed partial class PoolHostRunner
 {
     private const int MinimumHeartbeatSeconds = 1;
@@ -33,7 +35,25 @@ public sealed partial class PoolHostRunner
 
     public async Task<int> RunAsync(Stream input, Stream output, PoolHostArguments arguments, CancellationToken cancellationToken)
     {
-        var hello = new PoolHello(PoolBuild.Current, arguments.PoolId, arguments.PoolReplicaId, Environment.ProcessId);
+        var run = await RunOnceAsync(input, output, arguments.PoolId, arguments.PoolReplicaId, cancellationToken).ConfigureAwait(false);
+        if (!run.SessionAccepted)
+        {
+            if (run.ExitCode == PoolHostExitCodes.HandshakeRefused)
+            {
+                LogHandshakeRefused(logger, run.Refusal, PoolBuild.Current, run.HostBuild!);
+            }
+            else if (run.ExitCode == PoolHostExitCodes.SessionLost)
+            {
+                LogHandshakeFailed(logger, run.Refusal!);
+            }
+        }
+
+        return run.ExitCode;
+    }
+
+    internal async Task<PoolHostRun> RunOnceAsync(Stream input, Stream output, string poolId, Guid replicaId, CancellationToken cancellationToken)
+    {
+        var hello = new PoolHello(PoolBuild.Current, poolId, replicaId, Environment.ProcessId);
         PoolHelloAck ack;
         try
         {
@@ -41,24 +61,22 @@ public sealed partial class PoolHostRunner
         }
         catch (PoolProtocolException exception)
         {
-            LogHandshakeFailed(logger, exception.Code);
-            return PoolHostExitCodes.SessionLost;
+            return new PoolHostRun(PoolHostExitCodes.SessionLost, false, exception.Code);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            return PoolHostExitCodes.Ok;
+            return new PoolHostRun(PoolHostExitCodes.Ok, false, null);
         }
 
         if (!ack.Accepted)
         {
-            LogHandshakeRefused(logger, ack.Refusal, PoolBuild.Current, ack.HostBuild);
-            return PoolHostExitCodes.HandshakeRefused;
+            return new PoolHostRun(PoolHostExitCodes.HandshakeRefused, false, ack.Refusal, ack.HostBuild);
         }
 
         if (ack.HeartbeatSeconds is < MinimumHeartbeatSeconds or > MaximumHeartbeatSeconds)
         {
             LogHeartbeatOutOfRange(logger, ack.HeartbeatSeconds);
-            return PoolHostExitCodes.SessionLost;
+            return new PoolHostRun(PoolHostExitCodes.SessionLost, true, null);
         }
 
         var heartbeat = TimeSpan.FromSeconds(ack.HeartbeatSeconds);
@@ -110,7 +128,7 @@ public sealed partial class PoolHostRunner
             LogSessionLost(logger, end);
         }
 
-        return exitCode;
+        return new PoolHostRun(exitCode, true, null);
     }
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The handshake failed with {Code}.")]

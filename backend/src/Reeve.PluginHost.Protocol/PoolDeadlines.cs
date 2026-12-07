@@ -10,6 +10,8 @@ public static class PoolDeadlines
 
     public static readonly TimeSpan SessionEndExit = TimeSpan.FromSeconds(15);
 
+    public static readonly TimeSpan SocketClose = TimeSpan.FromSeconds(2);
+
     public static readonly TimeSpan ScopeCloseWait = TimeSpan.FromSeconds(20);
 
     public static readonly TimeSpan Health = TimeSpan.FromSeconds(2);

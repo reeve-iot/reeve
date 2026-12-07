@@ -739,6 +739,36 @@ The launcher serializes pool launches, so that no pool process inherits another 
 process the backend starts while a pool is being launched can inherit them; that is accepted, because those are the
 backend's own children.
 
+### A pool host started with variables connects to the backend
+
+Started with no argument and with `REEVE_POOL_ID` set, the pool host runs in its connect mode instead of reading two
+inherited pipes. It inherits no handle, takes the working directory of its image and the environment of its container,
+and reads its settings once at start:
+
+| Variable | Meaning |
+|---|---|
+| `REEVE_POOL_ID` | The id of the pool, of the shape of a pool id (`^[a-z0-9-]{1,63}$`), and not `default` |
+| `REEVE_POOL_URL` | The absolute URL of the backend, with the scheme `ws`, `wss`, `http` or `https`; the last two are dialled as `ws` and `wss`, below the URL's own path |
+| `REEVE_POOL_TOKEN` | The pool's token |
+| `REEVE_POOL_TOKEN_FILE` | A file that holds the token; it is read once and one trailing newline is stripped |
+
+Exactly one of the two token variables is set, and a token has only visible ASCII characters. A setting that is wrong or
+missing ends the process with exit code 2 and a text on standard error that names the variable and never a value of the
+token; the settings object does not print the token. A missing or empty token file is the same error: the pool host does
+not wait for a secret that is not mounted yet, and the container's restart policy starts it again.
+
+The pool host mints one replica id when it starts and keeps it. It opens a WebSocket to the URL followed by
+`/ws/pools/{pool id}` (`PoolGatewayRoute.Prefix`) with the header `Authorization: Bearer {token}`, wraps the socket with
+`WebSocketStream.Create` (binary messages, the close timeout `PoolDeadlines.SocketClose`, 2 s) and runs the same hello,
+acknowledgement and session over that stream as over the pipes: the frame codec reads across message boundaries and
+beside a write, so the codec needs no adapter. Until a session was accepted every failure is retried after a delay from
+`ReconnectBackoff` (full jitter, base 500 ms, cap 30 s): the backend is not listening, an HTTP answer that is not the
+upgrade (401, 404, 409, 429, 503), a refused handshake (`build_mismatch`, `pool_already_connected`) and a failed one.
+Each attempt logs one Warning with the reason and the delay, never an Error and never the token. A stop signal while it
+dials or waits ends the process with 0. Once a session was accepted and ended the process returns the runner's exit code
+(4 for a session it did not end itself, 0 after a shutdown request) and does not dial again: the container's restart
+policy starts a fresh process, which mints a fresh replica id.
+
 ### Both sides are one build
 
 The pool says its build in the hello, and the backend compares it ordinally with its own. A different build is
@@ -3208,9 +3238,9 @@ The backend logs the exit code with the pool id when the process ends.
 |---|---|
 | 0 | The session was closed or the pool was asked to shut down |
 | 1 | The pool failed with an unexpected error |
-| 2 | The command line was invalid |
-| 3 | The backend refused the handshake |
-| 4 | The session was lost (a pipe broke, the heartbeat stopped or the protocol was violated), the handshake failed or timed out, or the backend asked for a heartbeat interval out of range |
+| 2 | The command line was invalid, or in the connect mode a setting was |
+| 3 | The backend refused the handshake (pipe mode; the connect mode retries a refusal until a session is accepted) |
+| 4 | The session was lost (a pipe or the socket broke, the heartbeat stopped or the protocol was violated), the handshake failed or timed out, or the backend asked for a heartbeat interval out of range |
 
 ### Stopping the backend stops the pool
 

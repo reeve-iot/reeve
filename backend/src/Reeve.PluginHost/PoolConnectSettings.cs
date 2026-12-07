@@ -1,0 +1,135 @@
+using System.Diagnostics.CodeAnalysis;
+
+namespace Reeve.PluginHost;
+
+internal sealed class PoolConnectSettings
+{
+    public const string PoolIdVariable = "REEVE_POOL_ID";
+    public const string UrlVariable = "REEVE_POOL_URL";
+    public const string TokenVariable = "REEVE_POOL_TOKEN";
+    public const string TokenFileVariable = "REEVE_POOL_TOKEN_FILE";
+
+    private const char FirstVisibleAscii = '!';
+    private const char LastVisibleAscii = '~';
+
+    private PoolConnectSettings(string poolId, Uri url, string token)
+    {
+        PoolId = poolId;
+        Url = url;
+        Token = token;
+    }
+
+    public string PoolId { get; }
+
+    public Uri Url { get; }
+
+    public string Token { get; }
+
+    public static bool TryRead(Func<string, string?> lookup, Func<string, string?> readFile, [NotNullWhen(true)] out PoolConnectSettings? settings, [NotNullWhen(false)] out string? error)
+    {
+        settings = null;
+        var poolId = lookup(PoolIdVariable);
+        if (poolId is null || !PoolHostArguments.IsPoolId(poolId) || poolId == PoolHostArguments.DefaultPoolId)
+        {
+            error = $"{PoolIdVariable} must match ^[a-z0-9-]{{1,63}}$ and must not be '{PoolHostArguments.DefaultPoolId}'.";
+            return false;
+        }
+
+        if (!TryReadUrl(lookup(UrlVariable), out var url))
+        {
+            error = $"{UrlVariable} must be an absolute URL with the scheme ws, wss, http or https.";
+            return false;
+        }
+
+        if (!TryReadToken(lookup, readFile, out var token, out error))
+        {
+            return false;
+        }
+
+        settings = new PoolConnectSettings(poolId, url, token);
+        return true;
+    }
+
+    public override string ToString() => $"Pool {PoolId} at {Url.Scheme}://{Url.Authority}";
+
+    private static bool TryReadUrl(string? value, [NotNullWhen(true)] out Uri? url)
+    {
+        url = null;
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var parsed))
+        {
+            return false;
+        }
+
+        var scheme = parsed.Scheme switch
+        {
+            "ws" or "http" => "ws",
+            "wss" or "https" => "wss",
+            _ => null,
+        };
+        if (scheme is null)
+        {
+            return false;
+        }
+
+        url = new UriBuilder(parsed) { Scheme = scheme }.Uri;
+        return true;
+    }
+
+    private static bool TryReadToken(Func<string, string?> lookup, Func<string, string?> readFile, [NotNullWhen(true)] out string? token, [NotNullWhen(false)] out string? error)
+    {
+        token = null;
+        var direct = lookup(TokenVariable);
+        var file = lookup(TokenFileVariable);
+        if (direct is not null && file is not null)
+        {
+            error = $"{TokenVariable} and {TokenFileVariable} are both set; set exactly one of them.";
+            return false;
+        }
+
+        if (direct is null && file is null)
+        {
+            error = $"One of {TokenVariable} and {TokenFileVariable} must be set.";
+            return false;
+        }
+
+        var source = direct is not null ? TokenVariable : TokenFileVariable;
+        var value = direct ?? ReadFile(file!, readFile);
+        if (value is null)
+        {
+            error = $"{TokenFileVariable} names a file that cannot be read.";
+            return false;
+        }
+
+        if (value.Length == 0)
+        {
+            error = $"{source} holds an empty token.";
+            return false;
+        }
+
+        if (value.Any(character => character is < FirstVisibleAscii or > LastVisibleAscii))
+        {
+            error = $"{source} holds a token with a character that cannot travel in an HTTP header.";
+            return false;
+        }
+
+        token = value;
+        error = null;
+        return true;
+    }
+
+    private static string? ReadFile(string path, Func<string, string?> readFile)
+    {
+        var content = readFile(path);
+        if (content is null)
+        {
+            return null;
+        }
+
+        if (content.EndsWith("\r\n", StringComparison.Ordinal))
+        {
+            return content[..^2];
+        }
+
+        return content.EndsWith('\n') ? content[..^1] : content;
+    }
+}

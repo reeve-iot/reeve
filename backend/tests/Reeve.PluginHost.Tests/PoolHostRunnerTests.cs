@@ -455,6 +455,65 @@ public sealed class PoolHostRunnerTests
         (await run.WaitAsync(TimeSpan.FromSeconds(60))).Should().Be(PoolHostExitCodes.SessionLost);
     }
 
+    [Fact]
+    public async Task The_pipe_entry_logs_a_refused_handshake_at_error()
+    {
+        await using var streams = new DuplexStreams();
+        var logs = new RecordingLoggerFactory();
+        var runner = new PoolHostRunner(new FakeTimeProvider(), logs, new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null));
+        var run = runner.RunAsync(streams.AInput, streams.AOutput, Arguments, CancellationToken.None);
+
+        await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, "another-build", HeartbeatSeconds, _ => null, new FakeTimeProvider(), CancellationToken.None);
+
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.HandshakeRefused);
+        logs.Entries.Should().ContainSingle(entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Error)
+            .Which.Message.Should().Contain(PoolRefusals.BuildMismatch);
+    }
+
+    [Fact]
+    public async Task The_pipe_entry_logs_a_failed_handshake_at_error()
+    {
+        await using var streams = new DuplexStreams();
+        var logs = new RecordingLoggerFactory();
+        var runner = new PoolHostRunner(new FakeTimeProvider(), logs, new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null));
+        var run = runner.RunAsync(streams.AInput, streams.AOutput, Arguments, CancellationToken.None);
+
+        await streams.BOutput.DisposeAsync();
+
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.SessionLost);
+        logs.Entries.Should().ContainSingle(entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Error)
+            .Which.Message.Should().Contain(PoolRefusals.HandshakeClosed);
+    }
+
+    [Fact]
+    public async Task A_single_run_reports_a_refusal_and_logs_nothing()
+    {
+        await using var streams = new DuplexStreams();
+        var logs = new RecordingLoggerFactory();
+        var runner = new PoolHostRunner(new FakeTimeProvider(), logs, new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null));
+        var run = runner.RunOnceAsync(streams.AInput, streams.AOutput, "garage", ReplicaId, CancellationToken.None);
+
+        await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, PoolBuild.Current, HeartbeatSeconds, _ => "pool_already_connected", new FakeTimeProvider(), CancellationToken.None);
+
+        var result = await run.WaitAsync(HangGuard);
+        result.Should().Be(new PoolHostRun(PoolHostExitCodes.HandshakeRefused, false, "pool_already_connected", PoolBuild.Current));
+        logs.Entries.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_single_run_reports_an_accepted_session_that_ended()
+    {
+        await using var streams = new DuplexStreams();
+        var logs = new RecordingLoggerFactory();
+        var runner = new PoolHostRunner(new FakeTimeProvider(), logs, new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null));
+        var run = runner.RunOnceAsync(streams.AInput, streams.AOutput, "garage", ReplicaId, CancellationToken.None);
+        await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, PoolBuild.Current, HeartbeatSeconds, _ => null, new FakeTimeProvider(), CancellationToken.None);
+
+        await streams.BOutput.DisposeAsync();
+
+        (await run.WaitAsync(HangGuard)).Should().Be(new PoolHostRun(PoolHostExitCodes.SessionLost, true, null));
+    }
+
     private sealed class Rig : IAsyncDisposable
     {
         private readonly DuplexStreams streams = new();

@@ -1,0 +1,235 @@
+using System.Buffers.Text;
+using System.Security.Cryptography;
+using AwesomeAssertions;
+using Xunit;
+
+namespace Reeve.PluginHost.Tests;
+
+public sealed class PoolConnectSettingsTests
+{
+    private const string PoolIdVariable = "REEVE_POOL_ID";
+    private const string UrlVariable = "REEVE_POOL_URL";
+    private const string TokenVariable = "REEVE_POOL_TOKEN";
+    private const string TokenFileVariable = "REEVE_POOL_TOKEN_FILE";
+
+    private readonly string token = NewToken();
+
+    [Fact]
+    public void A_complete_environment_with_a_token_is_read()
+    {
+        var read = Read(Environment_(token: token));
+
+        read.Error.Should().BeNull();
+        read.Settings!.PoolId.Should().Be("garage");
+        read.Settings.Url.Should().Be(new Uri("ws://backend.example:8080/base"));
+        read.Settings.Token.Should().Be(token);
+    }
+
+    [Fact]
+    public void A_token_file_is_read_once_and_one_trailing_newline_is_stripped()
+    {
+        var reads = new List<string>();
+        var variables = Environment_(tokenFile: "/run/secrets/pool-token");
+
+        var read = Read(variables, path =>
+        {
+            reads.Add(path);
+            return token + "\n";
+        });
+
+        read.Error.Should().BeNull();
+        read.Settings!.Token.Should().Be(token);
+        reads.Should().Equal("/run/secrets/pool-token");
+    }
+
+    [Fact]
+    public void A_carriage_return_before_the_trailing_newline_is_stripped_with_it()
+    {
+        var read = Read(Environment_(tokenFile: "/run/secrets/pool-token"), _ => token + "\r\n");
+
+        read.Settings!.Token.Should().Be(token);
+    }
+
+    [Fact]
+    public void A_token_file_that_holds_a_second_newline_is_refused_by_the_name_of_the_file_variable()
+    {
+        var read = Read(Environment_(tokenFile: "/run/secrets/pool-token"), _ => token + "\n\n");
+
+        read.Settings.Should().BeNull();
+        read.Error.Should().Contain(TokenFileVariable).And.NotContain(token);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("\n")]
+    public void A_token_file_that_is_missing_or_empty_is_refused_by_the_name_of_the_file_variable(string? content)
+    {
+        var read = Read(Environment_(tokenFile: "/run/secrets/pool-token"), _ => content);
+
+        read.Settings.Should().BeNull();
+        read.Error.Should().Contain(TokenFileVariable);
+    }
+
+    [Fact]
+    public void Both_token_variables_are_refused()
+    {
+        var read = Read(Environment_(token: token, tokenFile: "/run/secrets/pool-token"), _ => token);
+
+        read.Settings.Should().BeNull();
+        read.Error.Should().Contain(TokenVariable).And.Contain(TokenFileVariable).And.NotContain(token);
+    }
+
+    [Fact]
+    public void Neither_token_variable_is_refused()
+    {
+        var read = Read(Environment_());
+
+        read.Settings.Should().BeNull();
+        read.Error.Should().Contain(TokenVariable).And.Contain(TokenFileVariable);
+    }
+
+    [Fact]
+    public void An_empty_token_is_refused_by_the_name_of_the_token_variable()
+    {
+        var read = Read(Environment_(token: string.Empty));
+
+        read.Settings.Should().BeNull();
+        read.Error.Should().Contain(TokenVariable);
+    }
+
+    [Theory]
+    [InlineData("two words")]
+    [InlineData("tab\there")]
+    [InlineData("accenté")]
+    [InlineData("line\nbreak")]
+    public void A_token_that_cannot_travel_in_a_header_is_refused_without_its_value(string suffix)
+    {
+        var unusable = token + suffix;
+
+        var read = Read(Environment_(token: unusable));
+
+        read.Settings.Should().BeNull();
+        read.Error.Should().Contain(TokenVariable).And.NotContain(token).And.NotContain(unusable);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("Garage")]
+    [InlineData("under_score")]
+    [InlineData("garage\n")]
+    [InlineData("default")]
+    public void A_pool_id_that_is_missing_has_no_shape_or_is_the_default_is_refused_by_the_name_of_its_variable(string? poolId)
+    {
+        var variables = Environment_(token: token);
+        variables.Remove(PoolIdVariable);
+        if (poolId is not null)
+        {
+            variables[PoolIdVariable] = poolId;
+        }
+
+        var read = Read(variables);
+
+        read.Settings.Should().BeNull();
+        read.Error.Should().Contain(PoolIdVariable).And.NotContain(token);
+    }
+
+    [Fact]
+    public void A_pool_id_of_sixty_four_characters_is_refused_and_one_of_sixty_three_is_read()
+    {
+        var long_ = Environment_(token: token);
+        long_[PoolIdVariable] = new string('a', 64);
+        var allowed = Environment_(token: token);
+        allowed[PoolIdVariable] = new string('a', 63);
+
+        Read(long_).Error.Should().Contain(PoolIdVariable);
+        Read(allowed).Settings!.PoolId.Should().HaveLength(63);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("backend.example:8080")]
+    [InlineData("/ws/pools")]
+    [InlineData("ftp://backend.example")]
+    [InlineData("tcp://backend.example:8080")]
+    public void A_url_that_is_missing_relative_or_of_another_scheme_is_refused_by_the_name_of_its_variable(string? url)
+    {
+        var variables = Environment_(token: token);
+        variables.Remove(UrlVariable);
+        if (url is not null)
+        {
+            variables[UrlVariable] = url;
+        }
+
+        var read = Read(variables);
+
+        read.Settings.Should().BeNull();
+        read.Error.Should().Contain(UrlVariable).And.NotContain(token);
+    }
+
+    [Theory]
+    [InlineData("ws://backend.example", "ws")]
+    [InlineData("wss://backend.example", "wss")]
+    [InlineData("http://backend.example", "ws")]
+    [InlineData("https://backend.example", "wss")]
+    public void The_four_schemes_are_dialled_as_ws_or_wss(string url, string dialled)
+    {
+        var variables = Environment_(token: token);
+        variables[UrlVariable] = url;
+
+        Read(variables).Settings!.Url.Scheme.Should().Be(dialled);
+    }
+
+    [Fact]
+    public void The_settings_do_not_print_the_token()
+    {
+        var read = Read(Environment_(token: token));
+
+        read.Settings!.ToString().Should().NotContain(token);
+    }
+
+    [Fact]
+    public void The_error_texts_for_a_set_token_do_not_contain_it()
+    {
+        var refusals = new List<string?>();
+        foreach (var (variable, value) in new[] { (PoolIdVariable, "Bad_Id"), (UrlVariable, "not a url"), (TokenFileVariable, "/run/secrets/pool-token") })
+        {
+            var variables = Environment_(token: token);
+            variables[variable] = value;
+            refusals.Add(Read(variables, _ => token).Error);
+        }
+
+        refusals.Should().OnlyContain(error => error != null && !error.Contains(token));
+    }
+
+    private static string NewToken() => Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
+
+    private static Dictionary<string, string> Environment_(string? token = null, string? tokenFile = null)
+    {
+        var variables = new Dictionary<string, string>
+        {
+            [PoolIdVariable] = "garage",
+            [UrlVariable] = "ws://backend.example:8080/base",
+        };
+        if (token is not null)
+        {
+            variables[TokenVariable] = token;
+        }
+
+        if (tokenFile is not null)
+        {
+            variables[TokenFileVariable] = tokenFile;
+        }
+
+        return variables;
+    }
+
+    private static (PoolConnectSettings? Settings, string? Error) Read(Dictionary<string, string> variables, Func<string, string?>? readFile = null)
+    {
+        var read = PoolConnectSettings.TryRead(name => variables.GetValueOrDefault(name), readFile ?? (_ => null), out var settings, out var error);
+        read.Should().Be(settings is not null);
+        return (settings, error);
+    }
+}
