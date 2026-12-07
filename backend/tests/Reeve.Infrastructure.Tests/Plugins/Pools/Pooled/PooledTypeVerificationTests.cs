@@ -31,6 +31,7 @@ public sealed class PooledTypeVerificationTests
     private readonly IAuditWriter audit = Substitute.For<IAuditWriter>();
     private readonly List<PooledTypeRefusal> raised = [];
     private readonly ScriptedPool pool = new();
+    private readonly RecordingLog<PooledTypeVerification> log = new();
     private readonly PooledTypeVerification verification;
 
     public PooledTypeVerificationTests()
@@ -43,7 +44,7 @@ public sealed class PooledTypeVerificationTests
     {
         var provider = new ServiceCollection().AddSingleton(audit).BuildServiceProvider();
         var built = new PooledTypeVerification(
-            clock, () => records, provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<PooledTypeVerification>.Instance);
+            clock, () => records, provider.GetRequiredService<IServiceScopeFactory>(), log);
         built.Refused += raised.Add;
         return built;
     }
@@ -349,6 +350,21 @@ public sealed class PooledTypeVerificationTests
         refused.Message.Should().Contain(PluginCallCodes.TypeNotFound);
         records.Occurrences.ForType(TypeId).Should().ContainSingle().Which.LatestReason.Should().StartWith($"{PluginCallCodes.TypeNotFound}: ");
         raised.Should().ContainSingle().Which.Code.Should().Be(PluginCallCodes.TypeNotFound);
+    }
+
+    [Fact]
+    public async Task A_refusal_with_a_code_of_the_pool_names_the_pool_once_in_the_failure_and_once_in_the_error_log()
+    {
+        pool.Fail(new PoolCallException(PluginCallCodes.TypeNotFound, "The assembly Verified exports no plugin type 'verified-type'."));
+
+        var refused = await Assert.ThrowsAsync<PooledPluginCallException>(
+            () => verification.EnsureAsync(pool.Publish(poolId: "edge"), Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the refusal");
+
+        refused.Message.Should().EndWith("Refused by the pool 'edge'.");
+        refused.Message.Split("'edge'").Should().HaveCount(2);
+        var line = log.At(LogLevel.Error).Should().ContainSingle().Subject;
+        line.Should().Contain(PluginCallCodes.TypeNotFound).And.Contain(TypeId);
+        line.Split("'edge'").Should().HaveCount(2);
     }
 
     [Fact]

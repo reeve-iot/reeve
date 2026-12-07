@@ -260,17 +260,35 @@ public sealed class PluginPoolServiceTests : IDisposable
     [Fact]
     public async Task An_unreadable_assembly_on_this_replica_propagates_as_the_error_that_names_the_file_and_writes_nothing()
     {
-        var edge = PublishPool("edge");
-        verification.EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException(new PooledPluginCallException(
-                PluginCallCodes.AssemblyNotLoadable, "The assembly 'Acme.dll' of the plugin cannot be read.")));
+        PublishPool("edge");
+        File.Delete(assemblyPath);
 
         var act = () => AssignAsync("edge");
 
         var failure = (await act.Should().ThrowAsync<PooledPluginCallException>()).Which;
         failure.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
-        failure.Message.Should().Contain("Acme.dll");
+        failure.Message.Should().Contain(Path.GetFileName(assemblyPath));
+        await verification.DidNotReceiveWithAnyArgs().EnsureAsync(default!, default!, default);
         await AssertNothingWrittenAsync();
+    }
+
+    [Theory]
+    [InlineData("Edge")]
+    [InlineData("has space")]
+    [InlineData("")]
+    [InlineData("has_underscore")]
+    public async Task A_pool_id_of_the_wrong_shape_is_refused_as_unknown_before_the_database_is_asked(string poolId)
+    {
+        var unusable = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
+            .UseInMemoryDatabase($"pool-assign-{Guid.NewGuid():N}").Options);
+        await unusable.DisposeAsync();
+        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All);
+
+        var act = () => AssignAsync(poolId, service);
+
+        var refused = (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
+        refused.Code.Should().Be(PoolAssignmentRefusals.PoolUnknownCode);
+        await verification.DidNotReceiveWithAnyArgs().EnsureAsync(default!, default!, default);
     }
 
     [Fact]
@@ -284,7 +302,8 @@ public sealed class PluginPoolServiceTests : IDisposable
 
         var refused = (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
         refused.Code.Should().Be(PoolAssignmentRefusals.PoolNotAnsweringCode);
-        refused.Message.Should().Contain(TypeId).And.Contain("edge").And.Contain("The pool is busy.")
+        refused.Message.Should().StartWith($"The plugin type '{TypeId}' cannot be assigned to the pool 'edge': ")
+            .And.Contain("The pool is busy.").And.EndWith("Nothing was changed; try again.")
             .And.NotContain("not running").And.NotContain("did not answer");
         await AssertNothingWrittenAsync();
     }

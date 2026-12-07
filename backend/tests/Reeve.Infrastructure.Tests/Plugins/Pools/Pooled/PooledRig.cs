@@ -175,6 +175,7 @@ internal sealed class PooledRig : IAsyncDisposable
             }
             catch (Exception failure)
             {
+                copiesEnded = false;
                 failures.Add(failure);
             }
         }
@@ -381,5 +382,4 @@ internal sealed class PooledRig : IAsyncDisposable
                 ? Task.FromResult(found)
                 : new TaskCompletionSource<PoolReplica>().Task.WaitAsync(cancellationToken);
     }
-
 }

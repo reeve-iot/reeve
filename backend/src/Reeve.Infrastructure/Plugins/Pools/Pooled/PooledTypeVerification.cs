@@ -230,8 +230,8 @@ internal sealed class PooledTypeVerification(
     private void Report(PooledTypeRefusal refusal)
     {
         logger.LogError(
-            "The plugin type '{PluginTypeId}' is refused in the pool '{PoolId}' ({Code}): {Problem}",
-            refusal.PluginTypeId, refusal.PoolId, refusal.Code, refusal.Problem);
+            "The plugin type '{PluginTypeId}' is refused ({Code}): {Problem}",
+            refusal.PluginTypeId, refusal.Code, refusal.Problem);
         try
         {
             records().RecordOccurrence(

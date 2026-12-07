@@ -125,15 +125,35 @@ public sealed class PluginPoolAssignmentConvergenceTests : IDisposable
         await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
 
         run.IsCompleted.Should().BeFalse("the instance is still in another pool than the one its type is assigned to");
-        var warning = _log.At(LogLevel.Warning).Should().ContainSingle().Subject;
-        warning.Should().Contain(TypeT).And.Contain(instance.ToString()).And.Contain("'default'").And.Contain("'second'");
+        var warnings = _log.At(LogLevel.Warning);
+        warnings.Should().HaveCount(2, "one line for the failed move and one for the walk that is not settled");
+        warnings.Should().OnlyContain(line =>
+            line.Contains(TypeT, StringComparison.Ordinal) && line.Contains(instance.ToString(), StringComparison.Ordinal)
+            && line.Contains("'default'", StringComparison.Ordinal) && line.Contains("'second'", StringComparison.Ordinal));
         _log.At(LogLevel.Information).Should().BeEmpty();
         _time.Advance(RetryDelay);
         await run.WaitAsync(Bound);
 
         _running.Requests.Should().HaveCount(2);
-        _log.At(LogLevel.Warning).Should().ContainSingle("the second walk moved it");
+        _log.At(LogLevel.Warning).Should().HaveCount(2, "the second walk moved it and warned of nothing more");
         _log.At(LogLevel.Information).Should().ContainSingle().Which.Should().Contain(instance.ToString());
+    }
+
+    [Fact]
+    public async Task A_move_whose_start_failed_after_the_old_copy_stopped_warns_once_naming_instance_type_pools_and_result_and_the_walk_is_settled()
+    {
+        _records.MarkBootFinished();
+        var instance = Guid.NewGuid();
+        _running.Misplaced.Add(Misplaced(instance));
+        _running.FailAndLeave = true;
+
+        await Convergence().RunAsync(CancellationToken.None).WaitAsync(Bound);
+
+        _running.Requests.Should().HaveCount(1, "no second walk is due");
+        var warning = _log.At(LogLevel.Warning).Should().ContainSingle().Subject;
+        warning.Should().Contain(TypeT).And.Contain(instance.ToString()).And.Contain("'default'").And.Contain("'second'")
+            .And.Contain("the start failed");
+        _log.At(LogLevel.Information).Should().BeEmpty();
     }
 
     [Fact]
@@ -218,6 +238,8 @@ public sealed class PluginPoolAssignmentConvergenceTests : IDisposable
 
         public int Refusals { get; set; }
 
+        public bool FailAndLeave { get; set; }
+
         IReadOnlyList<MisplacedInstance> IRunningPluginPools.Misplaced() => [.. Misplaced];
 
         bool IRunningPluginPools.TryRequestReloadForPool(Guid instanceId, string assignedPoolId, out Task<PluginInstanceManager.LaneAnswer> completion)
@@ -225,6 +247,13 @@ public sealed class PluginPoolAssignmentConvergenceTests : IDisposable
             var instance = Misplaced.Single(each => each.InstanceId == instanceId);
             Requests.Add(instance);
             Order.Add("reload");
+            if (FailAndLeave)
+            {
+                Misplaced.Remove(instance);
+                completion = Task.FromResult(new PluginInstanceManager.LaneAnswer(new CallResult.Failed("the start failed", null), PluginInstanceManager.AnswerThrow.None, null));
+                return true;
+            }
+
             if (Refusals > 0)
             {
                 Refusals--;

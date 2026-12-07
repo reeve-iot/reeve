@@ -1,12 +1,19 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using NSubstitute;
+using Reeve.Application.Auditing;
 using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Plugins.Declarations;
+using Reeve.Tests.Shared;
+using Reeve.Tests.Shared.Fakes;
+using Reeve.PluginHost.Protocol.Session;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
@@ -14,13 +21,17 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifetime
 {
     private const string FixtureTypeId = "pool-fixture";
+    private const string InstalledVersion = "1.0.0";
+    private const string EchoBlockId = "pool-fixture.echo";
     private const string SecondPool = "second";
     private const string ThirdPool = "third";
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(15);
 
     private readonly RecordingLog<PluginPoolAssignmentConvergence> log = new();
+    private readonly RecordingLog<PooledTypeVerification> verificationLog = new();
     private readonly Reeve.Infrastructure.Tests.Plugins.Cluster.TimerLog convergenceTime = new();
+    private readonly PooledPartsRig partsRig = new();
     private PooledRig rig = null!;
     private PluginInstanceManager? manager;
 
@@ -38,6 +49,7 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
         }
 
         await rig.DisposeAsync();
+        partsRig.Dispose();
     }
 
     [Fact]
@@ -62,16 +74,26 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
     }
 
     [Fact]
-    public async Task An_instance_whose_type_the_second_pool_refuses_keeps_running_in_default_and_the_walk_stays_unsettled_with_the_refusal_reported_once()
+    public async Task An_instance_whose_type_the_second_pool_refuses_keeps_running_in_default_and_the_walk_stays_unsettled_with_the_refusal_reported_once_and_the_parts_of_the_type_withdrawn()
     {
         var second = await rig.AddPoolAsync(SecondPool);
-        await StartRunningAsync();
+        var verification = RealVerification();
+        var parts = new PluginPartsDescriptor(
+            [PooledPartsRig.FixtureBlock(EchoBlockId)], [PooledTriggerFactoryTests.Descriptor("pool-fixture.one")], [new AlertSubscriberDescriptor("Fixture.Alerts.One")]);
+        var registrar = RegistrarOf(parts);
+        await registrar.RegisterBootAsync(CancellationToken.None);
+        partsRig.Blocks.Find(EchoBlockId).Should().NotBeNull("the parts were registered before the refusal");
+        verification.Refused += registrar.Withdraw;
+        await StartRunningAsync(verification);
         rig.Assignments.Assign(FixtureTypeId, SecondPool);
-        rig.Verifications.RefuseIn(SecondPool, PooledCallFailures.Verification(PluginCallCodes.DeclarationMismatch, "The plugin does not match its manifest."));
+        second.Calls.FailCalls(LifecycleTargets.Describe, new PoolCallException(PluginCallCodes.TypeNotFound, "The assembly exports no plugin type 'pool-fixture'."));
         using var superseded = new CancellationTokenSource();
 
         var run = Convergence().RunAsync(superseded.Token);
         await convergenceTime.TimerWithDue(RetryDelay).WaitAsync(HangGuard);
+        await registrar.Withdrawn(FixtureTypeId).WaitAsync(HangGuard);
+        convergenceTime.Advance(RetryDelay);
+        await convergenceTime.TimerWithDue(RetryDelay * 2).WaitAsync(HangGuard);
 
         run.IsCompleted.Should().BeFalse("the walk left the instance misplaced");
         manager!.IsInstanceRunning(_instanceId).Should().BeTrue();
@@ -79,9 +101,16 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
         rig.Bindings.InstancesBoundTo(rig.ReplicaId).Should().Equal(_instanceId);
         second.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
         rig.Calls.CountOf(LifecycleTargets.Stop).Should().Be(0, "a refusal keeps the old copy");
-        rig.Verifications.VerifiedPools.Count(pool => pool == SecondPool).Should().Be(1, "the refusal is reached once and the reload does not go on");
-        log.At(LogLevel.Warning).Should().ContainSingle().Which
-            .Should().Contain(FixtureTypeId).And.Contain(_instanceId.ToString()).And.Contain("'default'").And.Contain("'second'");
+        second.Calls.CountOf(LifecycleTargets.Describe).Should().Be(1, "the refusal is kept and the second walk does not describe again");
+        partsRig.Blocks.Find(EchoBlockId).Should().BeNull();
+        partsRig.TriggerTypes.Find("pool-fixture.one").Should().BeNull();
+        partsRig.AlertSubscribers.Replacements.Last().Types.Should().BeEmpty();
+        verificationLog.At(LogLevel.Error).Should().ContainSingle();
+        await _audit.Received(1).WriteAsync(Arg.Is<AuditEntry>(entry => entry.Action == "plugin.load.rejected"), Arg.Any<CancellationToken>());
+        var warnings = log.At(LogLevel.Warning);
+        warnings.Should().NotBeEmpty().And.OnlyContain(line =>
+            line.Contains(FixtureTypeId, StringComparison.Ordinal) && line.Contains(_instanceId.ToString(), StringComparison.Ordinal)
+            && line.Contains("'default'", StringComparison.Ordinal) && line.Contains("'second'", StringComparison.Ordinal));
         Running.Misplaced().Should().ContainSingle();
         await superseded.CancelAsync();
         await run.WaitAsync(HangGuard);
@@ -115,16 +144,28 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
     }
 
     [Fact]
-    public async Task A_start_that_published_before_the_assignment_moved_is_moved_by_the_walk()
+    public async Task An_instance_whose_assigned_pool_is_published_but_overruns_the_describe_in_the_judgement_and_in_the_start_is_stopped_and_faulted_with_the_overrun_and_not_with_the_cause_pool_and_the_failure_is_counted()
     {
         var second = await rig.AddPoolAsync(SecondPool);
-        await StartRunningAsync();
+        await StartRunningAsync(RealVerification());
         rig.Assignments.Assign(FixtureTypeId, SecondPool);
+        second.Calls.FailCalls(LifecycleTargets.Describe, new PoolCallException(PoolCallCodes.DeadlineExceeded, "The call overran."));
 
         await Convergence().RunAsync(CancellationToken.None).WaitAsync(HangGuard);
 
-        PoolOfRunning().Should().Be(SecondPool);
-        second.Calls.CountOf(LifecycleTargets.Create).Should().Be(1);
+        manager!.IsInstanceRunning(_instanceId).Should().BeFalse("the old copy stopped and the start did not succeed");
+        rig.Calls.CountOf(LifecycleTargets.Stop).Should().Be(1);
+        second.Calls.CountOf(LifecycleTargets.Describe).Should().Be(2, "the judgement describes once and the start describes again");
+        second.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
+        var reason = manager.GetHealthSnapshot(_instanceId).FaultedReason;
+        reason.Should().Contain(FixtureTypeId).And.NotContain(PluginCallCodes.PoolNotRunning);
+        manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().Equal([_instanceId], "the first retry of a failed start is due at once");
+        _records.MarkBootFinished();
+        (await manager.RecoverEnabledInstancesAsync(CancellationToken.None).WaitAsync(HangGuard)).Should().Be(1);
+        await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);
+        manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().BeEmpty("the failure of the start was counted and the back-off is not due");
+        log.At(LogLevel.Warning).Should().ContainSingle().Which
+            .Should().Contain(FixtureTypeId).And.Contain(_instanceId.ToString()).And.Contain("'default'").And.Contain("'second'");
     }
 
     [Fact]
@@ -150,8 +191,11 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
         rig.Bindings.InstancesBoundTo(rig.ReplicaId).Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task Interleaving_a_start_that_published_before_the_walk_while_its_own_check_is_pending_is_moved_once_by_whichever_requests_first()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Interleaving_a_start_that_published_before_the_walk_while_its_own_check_is_pending_is_moved_once_with_either_the_walk_or_the_check_requesting_first(
+        bool checkRequestsFirst)
     {
         var second = await rig.AddPoolAsync(SecondPool);
         InstallPoolFixture();
@@ -165,9 +209,23 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
         await checkHold.Reached;
         rig.Assignments.Assign(FixtureTypeId, SecondPool);
         Running.Misplaced().Should().ContainSingle("the start published and its own check has not read the assignment yet");
+        var judging = rig.Verifications.HoldNextVerificationIn(SecondPool);
 
-        var walk = Convergence().RunAsync(CancellationToken.None);
-        checkHold.Release();
+        Task walk;
+        if (checkRequestsFirst)
+        {
+            checkHold.Release();
+            await judging.Reached;
+            walk = Convergence().RunAsync(CancellationToken.None);
+        }
+        else
+        {
+            walk = Convergence().RunAsync(CancellationToken.None);
+            checkHold.Release();
+            await judging.Reached;
+        }
+
+        judging.Release();
         RequireOk(await start.WaitAsync(HangGuard));
         await walk.WaitAsync(HangGuard);
         await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);
@@ -205,24 +263,38 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
         Running.Misplaced().Should().BeEmpty();
     }
 
+    private PooledPartsRegistrar RegistrarOf(PluginPartsDescriptor parts)
+    {
+        var owner = partsRig.Owner(
+            FixtureTypeId, Path.Combine(_root, "repo", InstalledVersion, "PluginForPool.dll"), InstalledVersion, parts);
+        return new PooledPartsRegistrar(
+            partsRig.Paths, TestTypeRegistry.Create(), partsRig.Blocks, partsRig.TriggerTypes, partsRig.Reloader, partsRig.Ledger, partsRig.Records,
+            new SafeModeState(false, null), InertTriggerServices.Create(), rig.Assignments, partsRig.AlertSubscribers, partsRig.Gate, partsRig.Log, [owner]);
+    }
+
     private IRunningPluginPools Running => manager!;
 
     private string? PoolOfRunning() => ((PooledPlugin)manager!.GetLoadedPlugin(_instanceId)!).PoolId;
 
-    private async Task StartRunningAsync()
+    private async Task StartRunningAsync(IPooledTypeVerification? verification = null)
     {
         InstallPoolFixture();
         SetConfig();
-        manager = NewManager(pooledTypes: Types());
+        manager = NewManager(pooledTypes: Types(verification));
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
         manager.IsInstanceRunning(_instanceId).Should().BeTrue();
         PoolOfRunning().Should().Be(PoolIds.Default);
     }
 
-    private PooledPluginTypes Types() =>
+    private PooledPluginTypes Types(IPooledTypeVerification? verification = null) =>
         PooledFactories.TypesOver(
             rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
-            options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: rig.Verifications);
+            options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: verification ?? rig.Verifications);
+
+    private PooledTypeVerification RealVerification() =>
+        new(
+            TimeProvider.System, () => _records,
+            new ServiceCollection().AddSingleton(_audit).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), verificationLog);
 
     private PluginPoolAssignmentConvergence Convergence()
     {

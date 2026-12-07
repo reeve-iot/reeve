@@ -39,6 +39,11 @@ public sealed class PluginPoolService(
         var typeId = factory.PluginTypeId;
         var folded = PluginTypeState.Fold(typeId);
 
+        if (!PluginPool.HasShape(poolId))
+        {
+            throw PoolAssignmentRefusals.PoolUnknown(typeId, poolId);
+        }
+
         if (poolId != PoolIds.Default && !await db.PluginPools.AnyAsync(pool => pool.Id == poolId, cancellationToken))
         {
             throw PoolAssignmentRefusals.PoolUnknown(typeId, poolId);

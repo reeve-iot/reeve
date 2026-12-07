@@ -17,6 +17,7 @@ internal sealed class RecordingPoolCaller(IPoolCaller inner) : IPoolCaller
     private readonly Dictionary<string, Hold> holds = [];
     private readonly Dictionary<string, Block> blocks = [];
     private readonly Dictionary<string, Action> answered = [];
+    private readonly Dictionary<string, Exception> failures = [];
 
     public IReadOnlyList<string> Targets
     {
@@ -77,6 +78,14 @@ internal sealed class RecordingPoolCaller(IPoolCaller inner) : IPoolCaller
         return hold;
     }
 
+    public void FailCalls(string target, Exception failure)
+    {
+        lock (gate)
+        {
+            failures[target] = failure;
+        }
+    }
+
     public void OnAnswered(string target, Action action)
     {
         lock (gate)
@@ -123,6 +132,7 @@ internal sealed class RecordingPoolCaller(IPoolCaller inner) : IPoolCaller
     {
         Hold? hold;
         Block? block;
+        Exception? failure;
         lock (gate)
         {
             targets.Add(target);
@@ -139,12 +149,18 @@ internal sealed class RecordingPoolCaller(IPoolCaller inner) : IPoolCaller
 
             holds.TryGetValue(target, out hold);
             blocks.TryGetValue(target, out block);
+            failures.TryGetValue(target, out failure);
         }
 
         block?.Pass();
         if (hold is not null)
         {
             await hold.PassAsync();
+        }
+
+        if (failure is not null)
+        {
+            throw failure;
         }
 
         var response = await inner.CallAsync(target, request, requestInfo, responseInfo, options, cancellationToken);

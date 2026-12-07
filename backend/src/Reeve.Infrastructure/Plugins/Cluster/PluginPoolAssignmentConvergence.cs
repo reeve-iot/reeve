@@ -112,6 +112,11 @@ internal sealed class PluginPoolAssignmentConvergence(
                         "Moving plugin instance {InstanceId} of '{PluginTypeId}' from pool '{PoolId}' to pool '{AssignedPoolId}' was cancelled.",
                         instance.InstanceId, instance.PluginTypeId, instance.PoolId, instance.AssignedPoolId);
                     break;
+                default:
+                    logger.LogWarning(
+                        "Moving plugin instance {InstanceId} of '{PluginTypeId}' from pool '{PoolId}' to pool '{AssignedPoolId}' ended with {Result}.",
+                        instance.InstanceId, instance.PluginTypeId, instance.PoolId, instance.AssignedPoolId, Describe(answer.Result));
+                    break;
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -121,4 +126,7 @@ internal sealed class PluginPoolAssignmentConvergence(
                 instance.InstanceId, instance.PluginTypeId, instance.PoolId, instance.AssignedPoolId);
         }
     }
+
+    private static string Describe(CallResult result) =>
+        result is CallResult.Failed failed ? $"a failure ({failed.Reason})" : $"the result {result.GetType().Name}";
 }

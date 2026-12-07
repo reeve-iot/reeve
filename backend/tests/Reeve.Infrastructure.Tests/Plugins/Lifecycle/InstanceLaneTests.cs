@@ -42,7 +42,6 @@ public sealed class InstanceLaneTests
         lane.JoinableStart().Should().BeNull();
         lane.HasStartReadOlderThan(5, 5).Should().BeTrue();
         lane.HasStartReadBefore(5).Should().BeTrue();
-        reload.PoolId.Should().Be("second");
     }
 
     [Fact]

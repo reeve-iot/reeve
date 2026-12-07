@@ -467,6 +467,7 @@ public sealed class PooledTriggerPluginTests
 
     private static async Task FailStartAsync(PooledTriggerRig rig, string pluginTypeId)
     {
+        await Task.Yield();
         var plugin = rig.NewPlugin(Guid.NewGuid(), pluginTypeId);
         var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => StartAsync(plugin, rig));
         failure.Code.Should().Be(PoolCallCodes.SessionEnded);
@@ -513,8 +514,11 @@ public sealed class PooledTriggerPluginTests
         await second.PublishAsync();
     }
 
-    [Fact]
-    public async Task Failed_starts_of_two_pools_whose_second_waiter_registers_with_the_directory_while_the_second_pool_publishes_leave_one_sync_and_the_default_waiter_pending()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Failed_starts_of_two_pools_whose_second_waiter_registers_with_the_directory_while_the_second_pool_publishes_leave_one_sync_and_the_default_waiter_pending(
+        bool registrationBeforeThePublishCompletes)
     {
         await using var rig = await PooledTriggerRig.StartAsync();
         var second = rig.Scopes.AddPool(SecondPool);
@@ -530,8 +534,16 @@ public sealed class PooledTriggerPluginTests
         await rig.Scopes.ReplicaWaits.WaitedAsync(2);
 
         var publish = second.PublishAsync();
-        releaseSecond();
-        await publish;
+        if (registrationBeforeThePublishCompletes)
+        {
+            releaseSecond();
+            await publish;
+        }
+        else
+        {
+            await publish;
+            releaseSecond();
+        }
 
         var secondWaiter = rig.Scopes.ReplicaWaits.ReturnedFor(SecondPool).Should().ContainSingle().Subject;
         (await secondWaiter.WaitAsync(Guard)).PoolId.Should().Be(SecondPool);

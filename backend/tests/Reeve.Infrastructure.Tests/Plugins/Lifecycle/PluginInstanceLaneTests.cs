@@ -718,8 +718,11 @@ public sealed class PluginInstanceLaneTests : PluginInstanceManagerExitTestBase
         var stop = manager.StopInstanceAsync(id, default);
         await plugin.StopEntered.Task.WaitAsync(ScriptedRowStore.Guard);
 
-        manager.RequestReloadForPool(id, "second").Scheduled.Should().BeTrue();
-        manager.RequestReloadForPool(id, "second").Scheduled.Should().BeFalse();
+        var first = manager.RequestReloadForPool(id, "second");
+        var duplicate = manager.RequestReloadForPool(id, "second");
+        first.Scheduled.Should().BeTrue();
+        duplicate.Scheduled.Should().BeFalse();
+        duplicate.Completion.Should().BeSameAs(first.Completion, "a duplicate waits for the outcome of the pending reload");
         manager.RequestReloadForPool(id, "third").Scheduled.Should().BeTrue();
 
         plugin.ReleaseStop.TrySetResult();

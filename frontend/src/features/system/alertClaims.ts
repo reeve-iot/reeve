@@ -17,6 +17,9 @@ export const alertsOfReplica = (alerts: readonly Alert[], replica: SystemStatusR
 export const alertsOfFault = (alerts: readonly Alert[], instanceId: string) =>
   alerts.filter((alert) => alert.kind === 'plugin.load_fault' && alert.parameters.pluginInstanceId === instanceId)
 
+export const alertsOfUnhealthy = (alerts: readonly Alert[], issue: { readonly cause: string, readonly instanceId: string }) =>
+  issue.cause === 'Pool' ? alertsOfFault(alerts, issue.instanceId) : []
+
 export const alertsOfSecretWait = (alerts: readonly Alert[], instanceId: string) =>
   alerts.filter((alert) => alert.kind === 'plugin.secret_unreadable' && alert.parameters.pluginInstanceId === instanceId)
 
@@ -38,7 +41,7 @@ export const unclaimedByReplicas = (alerts: readonly Alert[], replicas: readonly
 export const unclaimedByPlugins = (alerts: readonly Alert[], detail: PluginsDetail | null) =>
   alerts.filter((alert) => !detail || !(
     detail.faults.some((fault) => alertsOfFault([alert], fault.instanceId).length > 0)
-    || (detail.unhealthy ?? []).some((issue) => issue.cause === 'Pool' && alertsOfFault([alert], issue.instanceId).length > 0)
+    || (detail.unhealthy ?? []).some((issue) => alertsOfUnhealthy([alert], issue).length > 0)
     || detail.waitingForSecrets.some((wait) => alertsOfSecretWait([alert], wait.instanceId).length > 0)))
 
 export const unclaimedBySecrets = (alerts: readonly Alert[], detail: SecretsDetail | null) =>

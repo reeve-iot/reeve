@@ -100,10 +100,17 @@ internal sealed partial class PoolReplicaDirectory(ILogger<PoolReplicaDirectory>
             Action<string>? callback;
             lock (gate)
             {
-                callback = target.TakeAbandoned();
-                if (callback is not null && pools.TryGetValue(target.Replica.PoolId, out var state) && ReferenceEquals(state.Current, target))
+                if (pools.TryGetValue(target.Replica.PoolId, out var state) && ReferenceEquals(Live(state), target))
                 {
-                    state.Current = null;
+                    callback = target.TakeAbandoned();
+                    if (callback is not null)
+                    {
+                        state.Current = null;
+                    }
+                }
+                else
+                {
+                    callback = null;
                 }
             }
 

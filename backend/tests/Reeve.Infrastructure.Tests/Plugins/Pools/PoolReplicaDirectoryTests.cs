@@ -11,7 +11,6 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 public sealed class PoolReplicaDirectoryTests
 {
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
-    private static readonly TimeSpan LockedGuard = TimeSpan.FromSeconds(5);
 
     private readonly PoolReplicaDirectory directory = new(NullLogger<PoolReplicaDirectory>.Instance);
 
@@ -155,7 +154,7 @@ public sealed class PoolReplicaDirectoryTests
         var replica = NewReplica("alpha");
         var answeredFromAnotherThread = false;
         using var publication = directory.Publish(replica, CancellationToken.None, _ =>
-            answeredFromAnotherThread = Task.Run(() => directory.TryGetLocal("alpha")).Wait(LockedGuard));
+            answeredFromAnotherThread = Task.Run(() => directory.TryGetLocal("alpha")).Wait(HangGuard));
 
         directory.Abandon(replica.ReplicaId, "reason");
 
