@@ -18,7 +18,7 @@ public sealed class ManagedMediaPlaneOptions
     public bool? ForceTranscode { get; set; }
 }
 
-public static class ManagedMediaPlane
+public static partial class ManagedMediaPlane
 {
     public static StoredMediaPlaneSwitches Defaults { get; } = new(WebRtc: true, Fmp4: true, Transcoding: true, ForceTranscode: false);
 
@@ -45,8 +45,9 @@ public static class ManagedMediaPlane
     private static Func<IServiceProvider, Action<StoredMediaPlaneSwitches>> Changed => services =>
     {
         var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger($"Reeve.Managed.{FeatureKeys.MediaPlane}");
-        return switches => logger.LogInformation(
-            "The managed media-plane switches declare WebRTC {WebRtc}, fMP4 {Fmp4}, transcoding {Transcoding} and forced re-encoding {ForceTranscode}.",
-            switches.WebRtc, switches.Fmp4, switches.Transcoding, switches.ForceTranscode);
+        return switches => LogManagedSwitches(logger, switches.WebRtc, switches.Fmp4, switches.Transcoding, switches.ForceTranscode);
     };
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The managed media-plane switches declare WebRTC {WebRtc}, fMP4 {Fmp4}, transcoding {Transcoding} and forced re-encoding {ForceTranscode}.")]
+    private static partial void LogManagedSwitches(ILogger logger, bool webRtc, bool fmp4, bool transcoding, bool forceTranscode);
 }

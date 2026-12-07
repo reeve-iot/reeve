@@ -10,7 +10,7 @@ using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Automations;
 
-public sealed class TriggerRunDispatcher : IHostedService, IDisposable
+public sealed partial class TriggerRunDispatcher : IHostedService, IDisposable
 {
     internal const int NotificationWorkers = 2;
 
@@ -211,7 +211,7 @@ public sealed class TriggerRunDispatcher : IHostedService, IDisposable
 
         if (discarded > 0)
         {
-            _logger.LogInformation("Shutdown discarded {Count} queued trigger fire(s) whose run had not started.", discarded);
+            LogShutdownDiscardedFires(_logger, discarded);
         }
     }
 
@@ -237,7 +237,7 @@ public sealed class TriggerRunDispatcher : IHostedService, IDisposable
             if (item.Claim is not null && !await item.Claim(_stopping.Token))
             {
                 dispatch = false;
-                _logger.LogDebug("Trigger {TriggerId} of automation {AutomationId}: clustered fire claim was lost.", item.TriggerId, item.AutomationId);
+                LogFireClaimLost(_logger, item.TriggerId, item.AutomationId);
                 ReleaseTicket(item);
                 return;
             }
@@ -541,4 +541,10 @@ public sealed class TriggerRunDispatcher : IHostedService, IDisposable
 
         public void Release() => _own.TrySetResult();
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Shutdown discarded {Count} queued trigger fire(s) whose run had not started.")]
+    private static partial void LogShutdownDiscardedFires(ILogger logger, int count);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Trigger {TriggerId} of automation {AutomationId}: clustered fire claim was lost.")]
+    private static partial void LogFireClaimLost(ILogger logger, Guid triggerId, Guid automationId);
 }

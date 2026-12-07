@@ -19,7 +19,7 @@ public readonly record struct PresenceRead(WorkloadPresenceEntry? Entry, bool Un
     public static readonly PresenceRead Unreadable = new(null, true);
 }
 
-public sealed class WorkloadPresenceReader
+public sealed partial class WorkloadPresenceReader
 {
     private readonly IWorkloadPresenceStore presenceStore;
     private readonly ILogger<WorkloadPresenceReader> logger;
@@ -43,15 +43,15 @@ public sealed class WorkloadPresenceReader
         }
         catch (Exception exception)
         {
-            logger.LogDebug(exception,
-                "Presence read faulted for workload {InstanceId} — reporting the session as unreadable, "
-                + "which pauses the health gate and reports health Unknown rather than offline.",
-                instanceId);
+            LogPresenceReadFaulted(logger, exception, instanceId);
             return PresenceRead.Unreadable;
         }
 
         return entry is null ? PresenceRead.NoSession : new PresenceRead(entry, false);
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Presence read faulted for workload {InstanceId} — reporting the session as unreadable, which pauses the health gate and reports health Unknown rather than offline.")]
+    private static partial void LogPresenceReadFaulted(ILogger logger, Exception exception, Guid instanceId);
 }
 
 public sealed class PresenceHealthContributor : IWorkloadHealthContributor

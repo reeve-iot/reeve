@@ -19,7 +19,7 @@ internal enum MotionCloseOutcome
     Failed,
 }
 
-internal sealed class MotionStretchCloser : IDisposable
+internal sealed partial class MotionStretchCloser : IDisposable
 {
     private readonly IMotionStretchLedger ledger;
     private readonly IMotionCameraCheck cameras;
@@ -133,7 +133,7 @@ internal sealed class MotionStretchCloser : IDisposable
         if (!await CameraExistsAsync(cameraId, cancellationToken).ConfigureAwait(false))
         {
             await ledger.CompleteAsync(cameraId, stretchId, cancellationToken).ConfigureAwait(false);
-            logger.LogInformation("Camera {CameraId} no longer exists; motion stretch {StretchId} was dropped without a stop.", cameraId, stretchId);
+            LogStretchDroppedCameraGone(logger, cameraId, stretchId);
             return MotionCloseOutcome.Dropped;
         }
 
@@ -206,4 +206,7 @@ internal sealed class MotionStretchCloser : IDisposable
             }
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {CameraId} no longer exists; motion stretch {StretchId} was dropped without a stop.")]
+    private static partial void LogStretchDroppedCameraGone(ILogger logger, Guid cameraId, Guid stretchId);
 }

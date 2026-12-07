@@ -114,8 +114,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
             else if (!createdDeviceSource && source.DeviceType != deviceType)
             {
                 if (request.DescriptorFollows)
-                    logger.LogDebug("Source {ExternalId} reports {NewType} for logical device {LogicalId} ({OldType}); the model gate decides the type transition.",
-                        externalId, deviceType, aggregate.Id, aggregate.DeviceType);
+                    LogTypeTransitionDeferred(logger, externalId, deviceType, aggregate.Id, aggregate.DeviceType);
                 else
                     logger.LogWarning("Source {ExternalId} reports {NewType} without a descriptor; logical device {LogicalId} stays {OldType}.",
                         externalId, deviceType, aggregate.Id, aggregate.DeviceType);
@@ -156,9 +155,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
 
         if (!string.Equals(previousFriendlyName, aggregate.FriendlyName, StringComparison.Ordinal))
         {
-            logger.LogInformation(
-                "Logical device {LogicalDeviceId} follows its primary source's reported name: '{OldName}' -> '{NewName}'.",
-                aggregate.Id, previousFriendlyName, aggregate.FriendlyName);
+            LogFriendlyNameFollowsPrimary(logger, aggregate.Id, previousFriendlyName, aggregate.FriendlyName);
         }
 
         return new PluginDeviceRuntimeResolution(
@@ -448,4 +445,10 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
     {
         return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Source {ExternalId} reports {NewType} for logical device {LogicalId} ({OldType}); the model gate decides the type transition.")]
+    private static partial void LogTypeTransitionDeferred(ILogger logger, string externalId, string newType, Guid logicalId, string oldType);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Logical device {LogicalDeviceId} follows its primary source's reported name: '{OldName}' -> '{NewName}'.")]
+    private static partial void LogFriendlyNameFollowsPrimary(ILogger logger, Guid logicalDeviceId, string oldName, string newName);
 }

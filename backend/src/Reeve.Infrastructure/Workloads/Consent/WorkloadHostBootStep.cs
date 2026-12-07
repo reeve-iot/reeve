@@ -13,7 +13,7 @@ using Reeve.Workloads.Abstractions.Domain.Entities;
 
 namespace Reeve.Infrastructure.Workloads.Consent;
 
-public sealed class WorkloadHostBootStep(
+public sealed partial class WorkloadHostBootStep(
     IServiceScopeFactory scopes,
     IManagedWorkloadSettings managed,
     IHostApplicationLifetime lifetime,
@@ -77,7 +77,11 @@ public sealed class WorkloadHostBootStep(
                 seen = await phase.WaitForChangeAsync(seen, stop).ConfigureAwait(false);
             }
 
-            logger.LogInformation("The replica serves the managed workload settings ({Features}) now; the boot pass held for them runs again.", string.Join(", ", heldFor));
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                var features = string.Join(", ", heldFor);
+                LogManagedSettingsServed(logger, features);
+            }
             await RunPassAsync(scope.ServiceProvider, stop).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
@@ -171,4 +175,7 @@ public sealed class WorkloadHostBootStep(
 
     private static readonly IReadOnlyDictionary<string, string?> NoValues =
         new Dictionary<string, string?>(StringComparer.Ordinal);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The replica serves the managed workload settings ({Features}) now; the boot pass held for them runs again.")]
+    private static partial void LogManagedSettingsServed(ILogger logger, string features);
 }

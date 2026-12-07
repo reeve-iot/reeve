@@ -3,7 +3,7 @@ using Reeve.PluginAbstractions.Cameras;
 
 namespace Reeve.Infrastructure.Cameras.MediaPlane;
 
-public sealed class MediaPlaneIngestSessions(int capacity, ILogger<MediaPlaneIngestSessions> logger)
+public sealed partial class MediaPlaneIngestSessions(int capacity, ILogger<MediaPlaneIngestSessions> logger)
     : IAsyncDisposable
 {
     private readonly record struct Camera(Guid PluginInstanceId, string DeviceSourceId);
@@ -91,11 +91,15 @@ public sealed class MediaPlaneIngestSessions(int capacity, ILogger<MediaPlaneIng
 
         if (closing is not null)
         {
-            logger.LogInformation(
-                taken
-                    ? "The media plane renegotiated {SourceId}; the session it replaces is being ended."
-                    : "This replica is shutting down, so the negotiation it just finished for {SourceId} is being ended.",
-                deviceSourceId);
+            if (taken)
+            {
+                LogRenegotiatedSessionEnding(logger, deviceSourceId);
+            }
+            else
+            {
+                LogShutdownSessionEnding(logger, deviceSourceId);
+            }
+
             _ = CloseAsync(closing).AsTask();
         }
 
@@ -148,4 +152,10 @@ public sealed class MediaPlaneIngestSessions(int capacity, ILogger<MediaPlaneIng
             logger.LogWarning(failure, "A media-plane ingest session would not close.");
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The media plane renegotiated {SourceId}; the session it replaces is being ended.")]
+    private static partial void LogRenegotiatedSessionEnding(ILogger logger, string sourceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "This replica is shutting down, so the negotiation it just finished for {SourceId} is being ended.")]
+    private static partial void LogShutdownSessionEnding(ILogger logger, string sourceId);
 }

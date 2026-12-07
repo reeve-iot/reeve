@@ -9,7 +9,7 @@ using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Cluster;
 
-public sealed class MatterBridgeInboundFrameRelay : IMatterBridgeInboundFrameRelay, IDisposable
+public sealed partial class MatterBridgeInboundFrameRelay : IMatterBridgeInboundFrameRelay, IDisposable
 {
     public sealed record MatterBridgeInboundFrameHint(SessionEnvelope Envelope);
 
@@ -90,9 +90,7 @@ public sealed class MatterBridgeInboundFrameRelay : IMatterBridgeInboundFrameRel
     {
         if (_subscribers.IsEmpty)
         {
-            _logger.LogDebug(
-                "Received a forwarded Matter-bridge {DataKind} DATA frame with no local subscriber; ignoring.",
-                envelope.DataKind);
+            LogFrameWithoutSubscriber(_logger, envelope.DataKind);
             return;
         }
 
@@ -115,4 +113,7 @@ public sealed class MatterBridgeInboundFrameRelay : IMatterBridgeInboundFrameRel
     {
         public void Dispose() => owner._subscribers.TryRemove(key, out _);
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Received a forwarded Matter-bridge {DataKind} DATA frame with no local subscriber; ignoring.")]
+    private static partial void LogFrameWithoutSubscriber(ILogger logger, string? dataKind);
 }

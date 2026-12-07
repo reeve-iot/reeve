@@ -18,7 +18,7 @@ using Reeve.PluginAbstractions.Devices;
 
 namespace Reeve.Infrastructure.Integrations;
 
-public sealed class MatterBridgeIntegrationService(
+public sealed partial class MatterBridgeIntegrationService(
     ReeveDbContext dbContext,
     IntegrationSettingsStore settingsStore,
     IAuthorizationService authorizationService,
@@ -645,7 +645,7 @@ public sealed class MatterBridgeIntegrationService(
         }
         catch (Exception ex)
         {
-            logger.LogDebug(ex, "Could not read the cached Matter-bridge {Key} projection.", settingKey);
+            LogProjectionReadFailed(logger, ex, settingKey);
             return null;
         }
     }
@@ -910,4 +910,7 @@ public sealed class MatterBridgeIntegrationService(
     }
 
     private static string? Normalize(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Could not read the cached Matter-bridge {Key} projection.")]
+    private static partial void LogProjectionReadFailed(ILogger logger, Exception exception, string key);
 }

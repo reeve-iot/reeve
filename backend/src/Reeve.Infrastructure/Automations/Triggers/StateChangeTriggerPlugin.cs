@@ -13,7 +13,7 @@ using ReeveWorkflow.Abstractions;
 
 namespace Reeve.Infrastructure.Automations.Triggers;
 
-public sealed class StateChangeTriggerPlugin(
+public sealed partial class StateChangeTriggerPlugin(
     IDeviceStateFeed stateFeed,
     IReadOnlyDictionary<string, string> config,
     IServiceScopeFactory? scopeFactory = null,
@@ -150,9 +150,10 @@ public sealed class StateChangeTriggerPlugin(
     {
         if (!StateFreshnessGate.IsStale(snapshot, _clock, _staleTtl, _sourceTimeWindow, out var age)) return false;
 
-        _logger?.LogInformation(
-            "StateChange trigger: dropping stale state for device {DeviceId} before firing (source age {AgeSeconds:F1}s > TTL {TtlSeconds:F0}s).",
-            snapshot.LogicalDeviceId, age.TotalSeconds, _staleTtl.TotalSeconds);
+        if (_logger is not null)
+        {
+            LogStaleStateDropped(_logger, snapshot.LogicalDeviceId, age.TotalSeconds, _staleTtl.TotalSeconds);
+        }
         return true;
     }
 
@@ -257,6 +258,9 @@ public sealed class StateChangeTriggerPlugin(
         _stateLock.Dispose();
         return ValueTask.CompletedTask;
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "StateChange trigger: dropping stale state for device {DeviceId} before firing (source age {AgeSeconds:F1}s > TTL {TtlSeconds:F0}s).")]
+    private static partial void LogStaleStateDropped(ILogger logger, Guid deviceId, double ageSeconds, double ttlSeconds);
 }
 
 public sealed class StateChangeTriggerPluginFactory(

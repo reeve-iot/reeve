@@ -7,7 +7,7 @@ using Reeve.Cluster;
 
 namespace Reeve.Infrastructure.Cluster.HostWindow;
 
-public sealed class HostWindowCheck(
+public sealed partial class HostWindowCheck(
     IConfiguration configuration,
     IRecoveryReplicaIdentity replica,
     HostWindowIdentity identity,
@@ -29,9 +29,7 @@ public sealed class HostWindowCheck(
             throw new HostWindowRefusedException(verdict.Reason!);
         }
 
-        logger.LogInformation(
-            "Window check: {Count} other leased member(s), all inside this build's window ({Own}, from {RollFrom}).",
-            others.Count, identity.OwnVersion, identity.RollFrom ?? "this build only");
+        LogWindowCheckPassed(logger, others.Count, identity.OwnVersion, identity.RollFrom ?? "this build only");
     }
 
     public async Task RaiseFloorAsync(CancellationToken cancellationToken)
@@ -85,4 +83,7 @@ public sealed class HostWindowCheck(
             return [];
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Window check: {Count} other leased member(s), all inside this build's window ({Own}, from {RollFrom}).")]
+    private static partial void LogWindowCheckPassed(ILogger logger, int count, string own, string rollFrom);
 }

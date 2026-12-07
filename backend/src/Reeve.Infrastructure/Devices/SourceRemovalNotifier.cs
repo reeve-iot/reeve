@@ -28,7 +28,7 @@ public sealed class EfInstanceSourceReader(IServiceScopeFactory scopeFactory) : 
     }
 }
 
-public sealed class SourceRemovalNotifier(
+public sealed partial class SourceRemovalNotifier(
     IPluginInstanceManager plugins,
     IInstanceSourceReader sourceReader,
     IHostApplicationLifetime lifetime,
@@ -50,8 +50,11 @@ public sealed class SourceRemovalNotifier(
                 var plugin = plugins.GetPlugin(group.Key);
                 if (plugin is null)
                 {
-                    logger.LogInformation("Plugin instance {InstanceId} is not running on this replica; it was not told of the removal of {Count} sources.",
-                        group.Key, group.Count());
+                    if (logger.IsEnabled(LogLevel.Information))
+                    {
+                        var sourceCount = group.Count();
+                        LogInstanceNotRunningHere(logger, group.Key, sourceCount);
+                    }
                     continue;
                 }
 
@@ -145,7 +148,7 @@ public sealed class SourceRemovalNotifier(
             }
 
             await call.ConfigureAwait(false);
-            logger.LogInformation("Plugin instance {InstanceId} was told of the removal of {Count} sources.", instanceId, removedIds.Count);
+            LogInstanceToldOfRemoval(logger, instanceId, removedIds.Count);
         }
         catch (OperationCanceledException) when (linked.IsCancellationRequested)
         {
@@ -158,4 +161,10 @@ public sealed class SourceRemovalNotifier(
                 instanceId, string.Join(", ", removedIds), actorUserId, ex.GetType().Name);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} is not running on this replica; it was not told of the removal of {Count} sources.")]
+    private static partial void LogInstanceNotRunningHere(ILogger logger, Guid instanceId, int count);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} was told of the removal of {Count} sources.")]
+    private static partial void LogInstanceToldOfRemoval(ILogger logger, Guid instanceId, int count);
 }

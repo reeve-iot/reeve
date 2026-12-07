@@ -7,7 +7,7 @@ using ReeveWorkflow.Abstractions;
 
 namespace Reeve.Infrastructure.Automations.Triggers;
 
-public sealed class CameraObjectDetectedTriggerPlugin(
+public sealed partial class CameraObjectDetectedTriggerPlugin(
     IDeviceEventFeed eventFeed,
     IReadOnlyDictionary<string, string> config,
     ICooldownGate cooldownGate,
@@ -113,16 +113,17 @@ public sealed class CameraObjectDetectedTriggerPlugin(
 
         if (!await TryClaimAsync(payload, cancellationToken))
         {
-            logger?.LogDebug(
-                "Camera object trigger {TriggerId}: {ObjectClass} in {Zone} on device {DeviceId} falls inside "
-                + "the cooldown window; not firing.",
-                _triggerId, payload.ObjectClass, payload.Zone, _deviceId);
+            if (logger is not null)
+            {
+                LogObjectFireInsideCooldown(logger, _triggerId, payload.ObjectClass, payload.Zone, _deviceId);
+            }
             return;
         }
 
-        logger?.LogDebug(
-            "Camera object trigger {TriggerId}: firing on {ObjectClass} in {Zone} from device {DeviceId}.",
-            _triggerId, payload.ObjectClass, payload.Zone, _deviceId);
+        if (logger is not null)
+        {
+            LogObjectFiring(logger, _triggerId, payload.ObjectClass, payload.Zone, _deviceId);
+        }
 
         await _context.FireAsync(FireDedupKey.ForEventFire(snapshot), BuildEnvelope(snapshot), cancellationToken);
     }
@@ -157,6 +158,12 @@ public sealed class CameraObjectDetectedTriggerPlugin(
         eventFeed.Unsubscribe(OnEventAsync);
         return ValueTask.CompletedTask;
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Camera object trigger {TriggerId}: {ObjectClass} in {Zone} on device {DeviceId} falls inside the cooldown window; not firing.")]
+    private static partial void LogObjectFireInsideCooldown(ILogger logger, Guid? triggerId, string? objectClass, string? zone, Guid deviceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Camera object trigger {TriggerId}: firing on {ObjectClass} in {Zone} from device {DeviceId}.")]
+    private static partial void LogObjectFiring(ILogger logger, Guid? triggerId, string? objectClass, string? zone, Guid deviceId);
 }
 
 public sealed class CameraObjectDetectedTriggerPluginFactory(

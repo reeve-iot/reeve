@@ -7,7 +7,7 @@ using ReeveWorkflow.Abstractions;
 
 namespace Reeve.Infrastructure.Automations.Triggers;
 
-public sealed class CameraSoundDetectedTriggerPlugin(
+public sealed partial class CameraSoundDetectedTriggerPlugin(
     IDeviceEventFeed eventFeed,
     IReadOnlyDictionary<string, string> config,
     ICooldownGate cooldownGate,
@@ -82,16 +82,17 @@ public sealed class CameraSoundDetectedTriggerPlugin(
 
         if (!await TryClaimAsync(payload, cancellationToken))
         {
-            logger?.LogDebug(
-                "Camera sound trigger {TriggerId}: {SoundClass} on device {DeviceId} falls inside the cooldown "
-                + "window; not firing.",
-                _triggerId, payload.SoundClass, _deviceId);
+            if (logger is not null)
+            {
+                LogSoundFireInsideCooldown(logger, _triggerId, payload.SoundClass, _deviceId);
+            }
             return;
         }
 
-        logger?.LogDebug(
-            "Camera sound trigger {TriggerId}: firing on {SoundClass} from device {DeviceId}.",
-            _triggerId, payload.SoundClass, _deviceId);
+        if (logger is not null)
+        {
+            LogSoundFiring(logger, _triggerId, payload.SoundClass, _deviceId);
+        }
 
         await _context.FireAsync(FireDedupKey.ForEventFire(snapshot), BuildEnvelope(snapshot), cancellationToken);
     }
@@ -121,6 +122,12 @@ public sealed class CameraSoundDetectedTriggerPlugin(
         eventFeed.Unsubscribe(OnEventAsync);
         return ValueTask.CompletedTask;
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Camera sound trigger {TriggerId}: {SoundClass} on device {DeviceId} falls inside the cooldown window; not firing.")]
+    private static partial void LogSoundFireInsideCooldown(ILogger logger, Guid? triggerId, string? soundClass, Guid deviceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Camera sound trigger {TriggerId}: firing on {SoundClass} from device {DeviceId}.")]
+    private static partial void LogSoundFiring(ILogger logger, Guid? triggerId, string? soundClass, Guid deviceId);
 }
 
 public static class SoundClassList
