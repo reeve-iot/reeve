@@ -50,6 +50,11 @@ removes the whole class of ghost-presence bugs that last-will and retained-birth
 removes broker access control for sidecars, and gives one transport instead of two with precise
 per-attempt diagnostics. A manual operator exposes nothing beyond the backend URL they already expose.
 
+When a plugin instance starts, each of its workload sessions whose socket this replica holds is asked to reconnect for
+a fresh snapshot. That includes a session whose presence was evicted for missed heartbeats while its socket stayed
+open, so the start does not wait for the orphan check to close it. A session a peer replica holds is left to that
+replica.
+
 Standing obligations on a sidecar:
 
 - **After every reconnect it pushes a full device and telemetry snapshot before resuming incremental

@@ -310,7 +310,7 @@ one before running.
 
 | Endpoint | Effect |
 | --- | --- |
-| `POST /api/test/reset` | Truncates application and auth data except the migration ledger, clears cached sessions, disables the preserved plugin instance rows (the platform-owned one aside) so the recovery sweep restarts nothing, stops running plugin instances so no stale loop writes device metadata, waits for the outage records those stops queue, and leaves each spec to enable the instance it needs. It then re-runs the initializer to restore migration-seeded rows and the bootstrap administrator, and resets the clock |
+| `POST /api/test/reset` | Truncates application and auth data except the migration ledger, clears cached sessions, disables the preserved plugin instance rows (the platform-owned one aside) so the recovery sweep restarts nothing, stops running plugin instances so no stale loop writes device metadata, waits for the outage records those stops queue, and leaves each spec to enable the instance it needs. It takes every table's exclusive lock without waiting and, when one is held, releases the rest and waits for that one alone, so it never holds a table a concurrent reader needs next. It then re-runs the initializer to restore migration-seeded rows and the bootstrap administrator, and resets the clock |
 | `POST /api/test/clock` | Sets the clock to an absolute instant, body `{ "nowUtc": "…" }` |
 | `POST /api/test/time/advance?seconds=N` | Advances the clock |
 
@@ -319,6 +319,10 @@ automation-management permission, and defaults to debug mode so execution logs a
 
 The test clock is frozen by default, so the session-outage pass never marks a source in an end-to-end run: every
 `LastSeenAtUtc` equals the pass's read instant and the bound is strict.
+
+The workload gateway reads the same clock. Moving it forward past the 90-second heartbeat liveness window evicts the
+simulator's session from presence while its socket stays open. The next spec's plugin start asks that socket to
+reconnect, so that spec waits only for the simulator's reconnect.
 
 ## Determinism
 
