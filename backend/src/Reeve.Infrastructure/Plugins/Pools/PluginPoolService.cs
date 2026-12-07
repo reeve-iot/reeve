@@ -10,6 +10,7 @@ using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.PluginHost.Protocol.Session;
 using ApplicationAuditEntry = Reeve.Application.Auditing.AuditEntry;
 
 namespace Reeve.Infrastructure.Plugins.Pools;
@@ -106,9 +107,9 @@ public sealed class PluginPoolService(
         {
             throw PoolAssignmentRefusals.VerificationRefused(pluginTypeId, poolId, verdict.VerificationProblem!);
         }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        catch (PooledPluginCallException failure)
         {
-            throw PoolAssignmentRefusals.PoolNotAnswering(pluginTypeId, poolId);
+            throw PoolAssignmentRefusals.PoolNotAnswering(pluginTypeId, poolId, PoolCallLimits.CutMessage(failure.VerificationProblem ?? failure.Message)!);
         }
     }
 }

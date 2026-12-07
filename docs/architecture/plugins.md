@@ -65,8 +65,8 @@ A create fills a required configuration field the request leaves out with the de
 because only the server loads the factory and a manifest may declare no schema. A value sent blank is still refused, and
 an update is never filled, because it replaces a configuration the client already holds. The server fills the default
 because every client would otherwise need the same fix. Deleting the last instance of an installed type keeps its grant
-and recorded consent; the type's uninstall removes them, and the type's pool assignment with them. A bundled type, which has no installation record and is never
-uninstalled, loses its grant with its last instance.
+and recorded consent; the type's uninstall removes them, and the type's pool assignment with them. A bundled type,
+which has no installation record and is never uninstalled, loses its grant with its last instance.
 
 Deployment parameters are the caller's alone: an instance added without parameters resolves the author's defaults. The
 install's parameters are not copied onto the grant, because every writer of the consent and the rows would have to keep
@@ -477,7 +477,7 @@ running instance. The third block lists what is cut while a type moves.
 | The request | The assignment already names the pool, or the type has no row and the pool is `default` | The request is answered | Nothing is written, nothing is verified and nothing stops |
 | The request | The pool has no published replica | `pool_not_connected` | Nothing is written and nothing stops |
 | The request | The pool's verification of the type refuses the build (a verdict) | `verification_refused`, with the verification's problem text, which ends with the pool's name | Nothing is written and nothing stops. The refusal is recorded as every refusal of a verification is, each naming the pool: the Error log, the occurrence on the type's registration and the audit `plugin.load.rejected`. It is kept for that pool. The type's blocks, triggers and alert subscribers are not withdrawn, because the type serves in its own pool. The occurrence is keyed by replica, incarnation, subject and version, without the pool, so refusals of one version by two pools show as one occurrence with the summed count and the reason of the pool that refused last; nothing clears the occurrence until the process restarts, and the kept refusal ends when the type is registered again, when it is released, when a later verification of the same file and declaration passes in the same pool, or at the restart |
-| The request | The verification was not answered: the pool was not running (`pool_not_running`), its session ended (`session_ended`) or the describe overran its deadline | `pool_not_answering` | Nothing is written and nothing stops |
+| The request | The verification was not answered: the pool was not running (`pool_not_running`), its session ended (`session_ended`) or the describe overran its deadline | `pool_not_answering`, with the failure's text | Nothing is written and nothing stops |
 | The convergence, per running instance | The assigned pool verifies the type | The instance is moved: the old copy stops and the start binds in the assigned pool | The instance's log names the pool it started in |
 | The convergence, per running instance | The assigned pool refuses the build (a verdict) | The instance is kept running in its pool | The cause is named in the instance's log, in the occurrence and in the audit `plugin.load.rejected`; the walk logs a Warning and repeats until the assigned pool accepts the type or the assignment changes |
 | The convergence, per running instance | The verification could not be made, or the assigned pool is not running | The old copy stops, and the start meets no pool: the instance reads `Faulted` with the cause `Pool`, no failure is counted and nothing backs off | The instance starts at the recovery sweep after the pool is back (every 60 s, each attempt waiting up to 20 s for the pool) |

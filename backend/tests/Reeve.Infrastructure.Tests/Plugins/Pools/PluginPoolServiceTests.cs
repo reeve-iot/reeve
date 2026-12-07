@@ -178,7 +178,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         var refused = (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
         refused.Code.Should().Be(PoolAssignmentRefusals.VerificationRefusedCode);
         refused.Message.Should().Contain(problem);
-        verification.DidNotReceiveWithAnyArgs().Forget(default!);
+        await verification.Received(1).EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>());
         (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).PoolId.Should().Be("far");
         (await db.AuditEntries.CountAsync()).Should().Be(0);
     }
@@ -212,7 +212,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_target_whose_call_fails_for_another_reason_is_refused_as_not_answering()
+    public async Task A_failure_that_is_not_a_failure_of_the_pool_call_is_not_turned_into_a_refusal()
     {
         var edge = PublishPool("edge");
         verification.EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>())
@@ -220,8 +220,35 @@ public sealed class PluginPoolServiceTests : IDisposable
 
         var act = () => AssignAsync("edge");
 
-        (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which.Code
-            .Should().Be(PoolAssignmentRefusals.PoolNotAnsweringCode);
+        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Be("boom");
+        await AssertNothingWrittenAsync();
+    }
+
+    [Fact]
+    public async Task A_refusal_as_not_answering_carries_the_text_of_the_failure()
+    {
+        var edge = PublishPool("edge");
+        verification.EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(PooledCallFailures.PoolNotRunningForVerification(TypeId, "edge", "the pool process ended")));
+
+        var act = () => AssignAsync("edge");
+
+        (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which.Message
+            .Should().Contain("the pool process ended");
+    }
+
+    [Fact]
+    public async Task A_cancellation_of_the_caller_while_the_verification_is_pending_propagates_and_writes_nothing()
+    {
+        var edge = PublishPool("edge");
+        using var cancellation = new CancellationTokenSource();
+        verification.EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromCanceled(call.Arg<CancellationToken>()));
+        await cancellation.CancelAsync();
+
+        var act = () => Sut().AssignAsync(actor, TypeId, "edge", cancellation.Token).WaitAsync(HangGuard);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
         await AssertNothingWrittenAsync();
     }
 

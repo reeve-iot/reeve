@@ -19,8 +19,8 @@ public static class PoolAssignmentRefusals
     public static PoolAssignmentRefusedException PoolNotConnected(string pluginTypeId, string poolId) =>
         new(PoolNotConnectedCode, $"The plugin type '{pluginTypeId}' cannot be assigned to the pool '{poolId}': the pool is not connected. Start the pool and try again.");
 
-    public static PoolAssignmentRefusedException PoolNotAnswering(string pluginTypeId, string poolId) =>
-        new(PoolNotAnsweringCode, $"The plugin type '{pluginTypeId}' cannot be assigned to the pool '{poolId}': the pool did not answer the verification. Try again when the pool is running.");
+    public static PoolAssignmentRefusedException PoolNotAnswering(string pluginTypeId, string poolId, string problem) =>
+        new(PoolNotAnsweringCode, $"The plugin type '{pluginTypeId}' cannot be assigned to the pool '{poolId}': the pool did not answer the verification. {problem} Try again when the pool is running.");
 
     public static PoolAssignmentRefusedException VerificationRefused(string pluginTypeId, string poolId, string problem) =>
         new(VerificationRefusedCode, $"The plugin type '{pluginTypeId}' cannot be assigned to the pool '{poolId}': the pool refused the type. {problem}");

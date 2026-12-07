@@ -31,7 +31,6 @@ namespace Reeve.Infrastructure.IntegrationTests.Plugins.Pools;
 [Collection("InfrastructureIntegration")]
 public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClassFixture<ClusterCaptureWorld>, IDisposable
 {
-    private const string PluginTypeId = "acme-pooled";
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
     private static readonly DateTimeOffset Moment = new(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
 
@@ -52,52 +51,55 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
     [Fact]
     public async Task An_assignment_to_a_connected_pool_that_verifies_writes_the_row_and_the_audit_in_one_save_and_one_change_log_entry()
     {
+        var pluginTypeId = NewTypeId();
         var pool = await NewPoolAsync();
         PublishPool(pool);
         var actor = Guid.NewGuid();
 
         var entries = await world.CapturedAsync(async db =>
         {
-            await new TypeUnderTest(this).Service(db).AssignAsync(actor, PluginTypeId, pool).WaitAsync(HangGuard);
+            await new TypeUnderTest(this, pluginTypeId).Service(db).AssignAsync(actor, pluginTypeId, pool).WaitAsync(HangGuard);
         });
 
-        entries.Should().Equal([("plugin_pool_assignment", PluginTypeId)], "the one save wrote one assignment row");
+        entries.Should().Equal([("plugin_pool_assignment", pluginTypeId)], "the one save wrote one assignment row");
         await using var scope = world.Scope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync(a => a.PluginTypeId == PluginTypeId)).PoolId.Should().Be(pool);
+        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync(a => a.PluginTypeId == pluginTypeId)).PoolId.Should().Be(pool);
         var audit = await db.AuditEntries.AsNoTracking()
             .SingleAsync(entry => entry.EventType == PluginPoolService.AssignedAuditEvent && entry.UserId == actor);
-        audit.MetadataJson.Should().Contain(PluginTypeId).And.Contain(pool);
+        audit.MetadataJson.Should().Contain(pluginTypeId).And.Contain(pool);
     }
 
     [Fact]
     public async Task Assigning_a_type_back_to_the_default_pool_removes_its_row()
     {
+        var pluginTypeId = NewTypeId();
         var pool = await NewPoolAsync();
         PublishPool(pool);
         PublishPool(PoolIds.Default);
-        await world.CapturedAsync(db => new TypeUnderTest(this).Service(db).AssignAsync(Guid.NewGuid(), PluginTypeId, pool).WaitAsync(HangGuard));
+        await world.CapturedAsync(db => new TypeUnderTest(this, pluginTypeId).Service(db).AssignAsync(Guid.NewGuid(), pluginTypeId, pool).WaitAsync(HangGuard));
 
         var entries = await world.CapturedAsync(db =>
-            new TypeUnderTest(this).Service(db).AssignAsync(Guid.NewGuid(), PluginTypeId, PoolIds.Default).WaitAsync(HangGuard));
+            new TypeUnderTest(this, pluginTypeId).Service(db).AssignAsync(Guid.NewGuid(), pluginTypeId, PoolIds.Default).WaitAsync(HangGuard));
 
-        entries.Should().Equal([("plugin_pool_assignment", PluginTypeId)], "removing the row is a change of the aggregate");
+        entries.Should().Equal([("plugin_pool_assignment", pluginTypeId)], "removing the row is a change of the aggregate");
         await using var scope = world.Scope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        (await db.PluginPoolAssignments.AsNoTracking().CountAsync(a => a.PluginTypeId == PluginTypeId)).Should().Be(0);
+        (await db.PluginPoolAssignments.AsNoTracking().CountAsync(a => a.PluginTypeId == pluginTypeId)).Should().Be(0);
     }
 
     [Fact]
     public async Task A_pool_id_with_no_row_is_refused_as_unknown_and_writes_nothing()
     {
+        var pluginTypeId = NewTypeId();
         PublishPool("never-registered");
         await using var scope = world.Scope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
 
-        var act = () => new TypeUnderTest(this).Service(db).AssignAsync(Guid.NewGuid(), PluginTypeId, "never-registered").WaitAsync(HangGuard);
+        var act = () => new TypeUnderTest(this, pluginTypeId).Service(db).AssignAsync(Guid.NewGuid(), pluginTypeId, "never-registered").WaitAsync(HangGuard);
 
         (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which.Code.Should().Be(PoolAssignmentRefusals.PoolUnknownCode);
-        (await db.PluginPoolAssignments.AsNoTracking().CountAsync(a => a.PluginTypeId == PluginTypeId)).Should().Be(0);
+        (await db.PluginPoolAssignments.AsNoTracking().CountAsync(a => a.PluginTypeId == pluginTypeId)).Should().Be(0);
     }
 
     [Fact]
@@ -119,6 +121,8 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
 
         await act.Should().ThrowAsync<DbUpdateException>();
     }
+
+    private static string NewTypeId() => $"acme-pooled-{Guid.NewGuid():N}"[..30];
 
     private async Task<string> NewPoolAsync()
     {
@@ -146,7 +150,7 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
         private readonly PluginPoolAssignmentTests owner;
         private readonly PluginRegistry registry;
 
-        public TypeUnderTest(PluginPoolAssignmentTests owner)
+        public TypeUnderTest(PluginPoolAssignmentTests owner, string pluginTypeId)
         {
             this.owner = owner;
             var factory = new PooledPluginFactories(
@@ -162,9 +166,9 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
                     Options.Create(new PluginsOptions()),
                     new PooledCallBudgets(Options.Create(new DeviceOnboardingServiceOptions()), Options.Create(new WorkloadObservationReplicationOptions())),
                     new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance))
-                .Create(PluginTypeId, "1.0.0", owner.assemblyPath, Declaration);
+                .Create(pluginTypeId, "1.0.0", owner.assemblyPath, Declaration);
             registry = new PluginRegistry(
-                new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [PluginTypeId] = factory },
+                new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [pluginTypeId] = factory },
                 new DiscoveryMatcherIndex([]));
         }
 
