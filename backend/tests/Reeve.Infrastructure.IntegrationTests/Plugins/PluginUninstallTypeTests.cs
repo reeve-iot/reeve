@@ -78,6 +78,24 @@ public sealed class PluginUninstallTypeTests
     }
 
     [Fact]
+    public async Task It_removes_the_pool_assignment_of_the_type_and_leaves_the_assignment_of_another()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        db.PluginInstallations.Add(NewInstallation(PluginTypeId));
+        db.PluginInstallations.Add(NewInstallation(OtherPluginTypeId));
+        db.PluginPools.Add(new PluginPool("edge", "Edge", "hash", DateTimeOffset.UnixEpoch));
+        db.PluginPoolAssignments.Add(new PluginPoolAssignment(PluginTypeId, "edge", DateTimeOffset.UnixEpoch));
+        db.PluginPoolAssignments.Add(new PluginPoolAssignment(OtherPluginTypeId, "edge", DateTimeOffset.UnixEpoch));
+        await db.SaveChangesAsync();
+
+        await CreateService(db).UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
+
+        db.ChangeTracker.Clear();
+        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).PluginTypeId.Should().Be(OtherPluginTypeId,
+            "an assignment that outlived its type would put the next install of the same id in a pool nobody chose for it");
+    }
+
+    [Fact]
     public async Task It_deletes_the_artifact_BEFORE_it_evicts()
     {
         await using var db = await TestDbContextFactory.CreateAsync();

@@ -2066,6 +2066,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<Reeve.Application.Plugins.IPluginMarketplaceService>(sp => sp.GetRequiredService<PluginMarketplaceService>());
         services.AddScoped<PluginMarketplaceService>();
         services.AddScoped<Reeve.Application.Plugins.IPluginPermissionsService, Reeve.Infrastructure.Plugins.PluginPermissionsService>();
+        services.AddScoped<Reeve.Application.Plugins.IPluginPoolService, Reeve.Infrastructure.Plugins.Pools.PluginPoolService>();
         services.AddReeveJob<PluginRepositorySyncJob>(PluginRepositorySyncJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
 
         RegisterAutomationPlugins(services);

@@ -65,7 +65,7 @@ A create fills a required configuration field the request leaves out with the de
 because only the server loads the factory and a manifest may declare no schema. A value sent blank is still refused, and
 an update is never filled, because it replaces a configuration the client already holds. The server fills the default
 because every client would otherwise need the same fix. Deleting the last instance of an installed type keeps its grant
-and recorded consent; the type's uninstall removes them. A bundled type, which has no installation record and is never
+and recorded consent; the type's uninstall removes them, and the type's pool assignment with them. A bundled type, which has no installation record and is never
 uninstalled, loses its grant with its last instance.
 
 Deployment parameters are the caller's alone: an instance added without parameters resolves the author's defaults. The
@@ -459,6 +459,33 @@ end, waited for at most 30 seconds. An uninstall withdraws the plugin's slots on
 The subscribers of a native type are slots built from the manifest's declaration, and a retired slot's scope in the pool
 is closed before its facade is disposed ([the backend delivers an alert to a pooled subscriber through its
 slot](#the-backend-delivers-an-alert-to-a-pooled-subscriber-through-its-slot)).
+
+### A move reports
+
+A move of a type from one pool to another has two roads with different rules. The request that assigns the type
+refuses before it writes, and the table's first block lists its refusals in the order of the checks: the first check that
+fails is the answer, the assignment is not written and nothing stops. The convergence that follows a written assignment
+does what a reload does, with the assigned pool as its target, and the table's second block lists what it reports per
+running instance. The third block lists what is cut while a type moves.
+
+| Where | What was found | What it reports | What follows |
+|---|---|---|---|
+| The request | The capability `plugin-install` is switched off | The refusal of the capability switch | Nothing is written and nothing stops; the permission is not asked |
+| The request | The caller lacks the permission `integrations.manage`, or the type is not installed or not offered by this replica | The refusal of the permission, or the type is not found | Nothing is written and nothing stops |
+| The request | The type is not a native type that runs in a pool | `type_not_pooled` | Nothing is written and nothing stops |
+| The request | The pool is not `default` and has no row of `plugin_pools` | `pool_unknown` | Nothing is written and nothing stops |
+| The request | The assignment already names the pool, or the type has no row and the pool is `default` | The request is answered | Nothing is written, nothing is verified and nothing stops |
+| The request | The pool has no published replica | `pool_not_connected` | Nothing is written and nothing stops |
+| The request | The pool's verification of the type refuses the build (a verdict) | `verification_refused`, with the verification's problem text, which ends with the pool's name | Nothing is written and nothing stops. The refusal is recorded as every refusal of a verification is, each naming the pool: the Error log, the occurrence on the type's registration and the audit `plugin.load.rejected`. It is kept for that pool. The type's blocks, triggers and alert subscribers are not withdrawn, because the type serves in its own pool. The occurrence is keyed by replica, incarnation, subject and version, without the pool, so refusals of one version by two pools show as one occurrence with the summed count and the reason of the pool that refused last; nothing clears the occurrence until the process restarts, and the kept refusal ends when the type is registered again, when it is released, when a later verification of the same file and declaration passes in the same pool, or at the restart |
+| The request | The verification was not answered: the pool was not running (`pool_not_running`), its session ended (`session_ended`) or the describe overran its deadline | `pool_not_answering` | Nothing is written and nothing stops |
+| The convergence, per running instance | The assigned pool verifies the type | The instance is moved: the old copy stops and the start binds in the assigned pool | The instance's log names the pool it started in |
+| The convergence, per running instance | The assigned pool refuses the build (a verdict) | The instance is kept running in its pool | The cause is named in the instance's log, in the occurrence and in the audit `plugin.load.rejected`; the walk logs a Warning and repeats until the assigned pool accepts the type or the assignment changes |
+| The convergence, per running instance | The verification could not be made, or the assigned pool is not running | The old copy stops, and the start meets no pool: the instance reads `Faulted` with the cause `Pool`, no failure is counted and nothing backs off | The instance starts at the recovery sweep after the pool is back (every 60 s, each attempt waiting up to 20 s for the pool) |
+| While the type moves | A workflow block is executing in the old pool | The execution fails with the retryable `plugin-pool-lost` | The run reopens the block's scope once per call |
+| While the type moves | An alert is being delivered to a subscriber of the type | The alert is dropped and logged | The subscriber opens a new scope at its next alert |
+| While the type moves | A flow call is in progress | The call answers `Retry` | The next call goes to the assigned pool |
+
+The texts of the five refusals have one home, `PoolAssignmentRefusals`; each names the type and the pool.
 
 ### A changed artifact on disk is flagged, never reloaded by itself
 
@@ -1706,6 +1733,13 @@ captured for the cluster by its type id; the pool rows are not captured, because
 from the database.
 
 #### Moving a type
+
+The request that assigns a type is `IPluginPoolService.AssignAsync` (`PluginPoolService`); no controller reaches it. It
+refuses before it writes: [a move reports](#a-move-reports) lists each refusal in the order of the checks. The one
+verification it waits for is the type's verification in the target pool, bounded by the verification's own deadline (a
+describe, 30 s). The row and the audit entry `plugin.pool.assigned` (the type, the pool it left and the pool it
+entered) are written in one save, a row being removed when the pool is `default`. The assignment carries no version
+check and no window check: the change-log type is additive.
 
 A change of the assignment moves what runs in the old pool. The deferred work of the `plugin_pool_assignment`
 generation runs `PluginPoolAssignmentConvergence`, shaped as the grant's: safe mode applies nothing, it waits for the

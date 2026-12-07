@@ -1108,6 +1108,14 @@ public sealed class PluginManagementService(
             dbContext.PluginGrants.RemoveRange(grants);
         }
 
+        var poolAssignments = await dbContext.PluginPoolAssignments
+            .Where(a => a.PluginTypeId == loweredTypeId)
+            .ToListAsync(ct);
+        if (poolAssignments.Count > 0)
+        {
+            dbContext.PluginPoolAssignments.RemoveRange(poolAssignments);
+        }
+
         var subscriptions = await dbContext.PluginAutoUpdateSubscriptions
             .Where(s => s.PluginTypeId.Trim().ToLower() == loweredTypeId)
             .ToListAsync(ct);

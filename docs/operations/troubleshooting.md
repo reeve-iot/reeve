@@ -272,6 +272,8 @@ update refused at the gate answers 422 with the code. What to do for each:
   repeats, and the sweep's "re-attempting start" line is Debug as well after the first. A start whose own create or
   start call, or whose verification, was running when the pool ended (`session_ended`) is a failure of the instance and
   backs off. See the row about plugins that read `Faulted` for a pool that does not come up.
+  When the pool a type is assigned to changes, what an instance and a request report is listed in
+  [a move reports](../architecture/plugins.md#a-move-reports).
 - `deadline_exceeded` in a text that says the type could not be verified: the pool did not describe the type within
   30 s. It is not a refusal of the plugin either: nothing is kept and a workflow block fails with `plugin-pool-lost`,
   but the start is a failure of the instance and backs off, because the pool is up and keeps a thread in the plugin's

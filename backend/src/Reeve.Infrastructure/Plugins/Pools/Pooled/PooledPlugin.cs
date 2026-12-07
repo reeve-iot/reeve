@@ -237,10 +237,25 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
             }
         }
 
+        var assemblySha256 = await VerifyTypeInAsync(
+            running, verification, hashes, pluginTypeId, version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
+        return (running, assemblySha256);
+    }
+
+    internal static async Task<string> VerifyTypeInAsync(
+        PoolReplica replica,
+        IPooledTypeVerification verification,
+        PluginAssemblyHashes hashes,
+        string pluginTypeId,
+        string? version,
+        string assemblyPath,
+        PluginDeclaration declared,
+        CancellationToken cancellationToken)
+    {
         var assemblySha256 = await hashes.OfAsync(assemblyPath, cancellationToken).ConfigureAwait(false);
         await verification.EnsureAsync(
-            running, new PooledTypeSource(pluginTypeId, version, assemblyPath, assemblySha256, declared), cancellationToken).ConfigureAwait(false);
-        return (running, assemblySha256);
+            replica, new PooledTypeSource(pluginTypeId, version, assemblyPath, assemblySha256, declared), cancellationToken).ConfigureAwait(false);
+        return assemblySha256;
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)

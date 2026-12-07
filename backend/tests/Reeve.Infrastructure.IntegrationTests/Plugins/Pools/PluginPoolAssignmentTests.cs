@@ -1,0 +1,181 @@
+using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using NSubstitute;
+using Reeve.Application.Abstractions;
+using Reeve.Application.Authorization;
+using Reeve.Application.Generations;
+using Reeve.Application.Plugins;
+using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Configuration.Managed;
+using Reeve.Infrastructure.Discovery.Matchers;
+using Reeve.Infrastructure.IntegrationTests.ClusterCapture;
+using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Onboarding;
+using Reeve.Infrastructure.Workloads.Gateway.Observation;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Plugins.Declarations;
+using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Session;
+using Reeve.Tests.Shared;
+using Xunit;
+
+namespace Reeve.Infrastructure.IntegrationTests.Plugins.Pools;
+
+[Collection("InfrastructureIntegration")]
+public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClassFixture<ClusterCaptureWorld>, IDisposable
+{
+    private const string PluginTypeId = "acme-pooled";
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+    private static readonly DateTimeOffset Moment = new(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
+
+    private readonly PoolReplicaDirectory directory = new(NullLogger<PoolReplicaDirectory>.Instance);
+    private readonly List<IDisposable> publications = [];
+    private readonly string assemblyPath = Path.GetTempFileName();
+
+    public void Dispose()
+    {
+        foreach (var publication in publications)
+        {
+            publication.Dispose();
+        }
+
+        File.Delete(assemblyPath);
+    }
+
+    [Fact]
+    public async Task An_assignment_to_a_connected_pool_that_verifies_writes_the_row_and_the_audit_in_one_save_and_one_change_log_entry()
+    {
+        var pool = await NewPoolAsync();
+        PublishPool(pool);
+        var actor = Guid.NewGuid();
+
+        var entries = await world.CapturedAsync(async db =>
+        {
+            await new TypeUnderTest(this).Service(db).AssignAsync(actor, PluginTypeId, pool).WaitAsync(HangGuard);
+        });
+
+        entries.Should().Equal([("plugin_pool_assignment", PluginTypeId)], "the one save wrote one assignment row");
+        await using var scope = world.Scope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync(a => a.PluginTypeId == PluginTypeId)).PoolId.Should().Be(pool);
+        var audit = await db.AuditEntries.AsNoTracking()
+            .SingleAsync(entry => entry.EventType == PluginPoolService.AssignedAuditEvent && entry.UserId == actor);
+        audit.MetadataJson.Should().Contain(PluginTypeId).And.Contain(pool);
+    }
+
+    [Fact]
+    public async Task Assigning_a_type_back_to_the_default_pool_removes_its_row()
+    {
+        var pool = await NewPoolAsync();
+        PublishPool(pool);
+        PublishPool(PoolIds.Default);
+        await world.CapturedAsync(db => new TypeUnderTest(this).Service(db).AssignAsync(Guid.NewGuid(), PluginTypeId, pool).WaitAsync(HangGuard));
+
+        var entries = await world.CapturedAsync(db =>
+            new TypeUnderTest(this).Service(db).AssignAsync(Guid.NewGuid(), PluginTypeId, PoolIds.Default).WaitAsync(HangGuard));
+
+        entries.Should().Equal([("plugin_pool_assignment", PluginTypeId)], "removing the row is a change of the aggregate");
+        await using var scope = world.Scope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        (await db.PluginPoolAssignments.AsNoTracking().CountAsync(a => a.PluginTypeId == PluginTypeId)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_pool_id_with_no_row_is_refused_as_unknown_and_writes_nothing()
+    {
+        PublishPool("never-registered");
+        await using var scope = world.Scope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+
+        var act = () => new TypeUnderTest(this).Service(db).AssignAsync(Guid.NewGuid(), PluginTypeId, "never-registered").WaitAsync(HangGuard);
+
+        (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which.Code.Should().Be(PoolAssignmentRefusals.PoolUnknownCode);
+        (await db.PluginPoolAssignments.AsNoTracking().CountAsync(a => a.PluginTypeId == PluginTypeId)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Deleting_a_pool_row_that_an_assignment_names_is_refused_by_the_database()
+    {
+        var pool = await NewPoolAsync();
+        await using (var seed = world.Scope())
+        {
+            var db = seed.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            db.PluginPoolAssignments.Add(new PluginPoolAssignment($"held-by-{pool}", pool, Moment));
+            await db.SaveChangesAsync();
+        }
+
+        await using var scope = world.Scope();
+        var context = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        context.PluginPools.Remove(await context.PluginPools.SingleAsync(p => p.Id == pool));
+
+        var act = () => context.SaveChangesAsync();
+
+        await act.Should().ThrowAsync<DbUpdateException>();
+    }
+
+    private async Task<string> NewPoolAsync()
+    {
+        var id = $"pool-{Guid.NewGuid():N}"[..20];
+        await using var scope = world.Scope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        db.PluginPools.Add(new PluginPool(id, "Pool", "hash", Moment));
+        await db.SaveChangesAsync();
+        return id;
+    }
+
+    private void PublishPool(string poolId)
+    {
+        var replica = new PoolReplica(poolId, PoolReplicaId.New(), Environment.ProcessId, Substitute.For<IPoolCaller>(), CancellationToken.None);
+        publications.Add(directory.Publish(replica, CancellationToken.None, _ => { }));
+    }
+
+    private sealed class TypeUnderTest
+    {
+        private static readonly PluginDeclaration Declaration = new(
+            PluginDeclarationSchema.Current,
+            new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [], [], [], true),
+            new PluginPartsDescriptor([], [], []));
+
+        private readonly PluginPoolAssignmentTests owner;
+        private readonly PluginRegistry registry;
+
+        public TypeUnderTest(PluginPoolAssignmentTests owner)
+        {
+            this.owner = owner;
+            var factory = new PooledPluginFactories(
+                    InertTypeVerification.Instance,
+                    new PluginAssemblyHashes(NullLogger<PluginAssemblyHashes>.Instance),
+                    owner.directory,
+                    new FixedPoolAssignments(),
+                    new PoolCalls(() => owner.directory),
+                    new PooledBindings(),
+                    TimeProvider.System,
+                    null!,
+                    NullLoggerFactory.Instance,
+                    Options.Create(new PluginsOptions()),
+                    new PooledCallBudgets(Options.Create(new DeviceOnboardingServiceOptions()), Options.Create(new WorkloadObservationReplicationOptions())),
+                    new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance))
+                .Create(PluginTypeId, "1.0.0", owner.assemblyPath, Declaration);
+            registry = new PluginRegistry(
+                new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [PluginTypeId] = factory },
+                new DiscoveryMatcherIndex([]));
+        }
+
+        public PluginPoolService Service(ReeveDbContext db)
+        {
+            var clock = Substitute.For<ISystemClock>();
+            clock.UtcNow.Returns(Moment);
+            var view = Substitute.For<IConfigView<PluginTypeState>>();
+            view.TryGet().Returns((PluginTypeState?)null);
+            return new PluginPoolService(
+                db, Substitute.For<IAuthorizationService>(), clock, registry, owner.directory, view, DeploymentCapabilities.All);
+        }
+    }
+}
