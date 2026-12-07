@@ -11,15 +11,15 @@ using Reeve.PluginPackaging.Versioning;
 
 namespace Reeve.PluginDev;
 
-internal static class ValidateCommand
+public static class ValidateCommand
 {
-    internal static string DefaultSdkVersion => ToolSdkVersion.Current
+    public static string DefaultSdkVersion => ToolSdkVersion.Current
         ?? throw new InvalidOperationException("This reeve-plugindev carries a Reeve.PluginAbstractions without a version.");
 
     public static async Task<int> RunAsync(string[] args, ILogger log, ILoggerFactory loggerFactory)
         => await RunAsync(args, log, loggerFactory, Environment.Version.Major);
 
-    internal static async Task<int> RunAsync(
+    public static async Task<int> RunAsync(
         string[] args, ILogger log, ILoggerFactory loggerFactory, int runtimeMajor)
     {
         var parsed = CommandLineArgs.Parse(args);

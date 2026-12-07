@@ -20,6 +20,17 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 - **Breaking:** the plugin host no longer provides `Reeve.Workloads.Abstractions` or `Reeve.Pipeline` to plugins. A
   plugin that uses either must reference it itself and ship it.
 
+### Added
+
+- `IOAuthRefreshContextSink` and `OAuthRefreshContextRegistry.EnterOwnerScope(Guid, IOAuthRefreshContextSink)` in
+  `Reeve.PluginAbstractions`. The host enters the owner scope around an instance's lifecycle calls; a plugin's own test
+  can enter it to capture the refresh context its `StartAsync` registers.
+
+### Changed
+
+- `Reeve.MatterBridge.Protocol` is no longer published to nuget.org. It is the host's wire contract with the Matter
+  bridge sidecar, and no plugin references it.
+
 ## [1.3.0] - 2026-12-06
 
 Upgrading from 1.2.0:

@@ -7,7 +7,7 @@ using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.PluginDev;
 
-internal static class DeclareCommand
+public static class DeclareCommand
 {
     internal const string Usage = "reeve-plugindev declare --manifest <path>";
 

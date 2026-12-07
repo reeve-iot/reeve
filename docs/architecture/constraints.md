@@ -61,7 +61,7 @@ the grammar and conflicts of `hosts` tokens (`PluginHostTokenRules`, `PluginConf
 caller's `IPluginManifestHostRules`, because its parser and the Reeve extension validator live in the host; `pack` and
 `validate` pass the host's rule, so they judge the section as the install does. A refusal is a
 `PluginManifestException` with a reason code. It is not shared with a
-plugin's load context and is not published as a package, and it declares no `InternalsVisibleTo`.
+plugin's load context and is not published as a package.
 
 ### Hardware-bound integrations run beside the backend
 
@@ -238,11 +238,14 @@ A plugin ships a configuration schema plus server-driven views rendered generica
 capability or kind, never on plugin identity. Author-supplied text is rendered quarantined and attributed to the
 author, never as product copy.
 
-### Published packages open their internals only to the host
+### SDK projects grant their internals to nobody
 
-A library package published for outside code grants `InternalsVisibleTo` only to the host assemblies declared in
-`ReevePackageInternalsVisibleTo` (`Reeve.PluginAbstractions` to `Reeve.Infrastructure` and `Reeve.PluginHost`),
-never to a test assembly. `REEVE0006` fails `dotnet pack` for an undeclared name.
+A project marked `ReeveSdkProject` has no `InternalsVisibleTo`: not to the host, not to a test assembly. Whatever the
+host or a test needs from an SDK project is public API a plugin author could use, or it lives in the host. `REEVE0006`
+fails the build of an SDK project that grants `InternalsVisibleTo` through an `InternalsVisibleTo` item, an
+`AssemblyAttribute` item or a `[assembly: InternalsVisibleTo]` in a compiled source file. The same code fails
+`dotnet pack` of any other package that grants it through an `InternalsVisibleTo` or `AssemblyAttribute` item.
+`Reeve.PluginDev` is an executable tool that only its test projects reference, so the types they use are public.
 
 ### Plugin contracts are append-only and move in lockstep
 

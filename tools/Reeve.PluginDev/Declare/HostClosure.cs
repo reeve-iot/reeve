@@ -4,7 +4,7 @@ using Reeve.PluginPackaging.Loading;
 
 namespace Reeve.PluginDev.Declare;
 
-internal sealed class HostClosure
+public sealed class HostClosure
 {
     private readonly HashSet<string> names;
 

@@ -14,9 +14,9 @@ using Reeve.Workloads.Providers.Manual;
 
 namespace Reeve.PluginDev;
 
-internal static class DeployCommand
+public static class DeployCommand
 {
-    internal const string PlaceholderToken = "rwt_PLACEHOLDER";
+    public const string PlaceholderToken = "rwt_PLACEHOLDER";
 
     public static Task<int> RunAsync(string[] args, ILogger log)
     {
@@ -114,9 +114,9 @@ internal static class DeployCommand
         return 1;
     }
 
-    internal readonly record struct SchemaOutcome(bool IsValid, IReadOnlyList<string> Failures, string SchemaSource);
+    public readonly record struct SchemaOutcome(bool IsValid, IReadOnlyList<string> Failures, string SchemaSource);
 
-    internal static SchemaOutcome ValidateDeploymentAgainstSchema(JsonElement deployment, string? schemaPathOverride = null)
+    public static SchemaOutcome ValidateDeploymentAgainstSchema(JsonElement deployment, string? schemaPathOverride = null)
         => ValidateAgainstSchema(deployment, schemaPathOverride);
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Corvus.Text.Json.Validator.JsonSchema> SchemaCache = new();
@@ -289,7 +289,7 @@ internal static class DeployCommand
         return 0;
     }
 
-    internal static IWorkloadArtifactRendererRegistry BuildRendererRegistry()
+    public static IWorkloadArtifactRendererRegistry BuildRendererRegistry()
     {
         var renderers = new IWorkloadArtifactRenderer[]
         {
@@ -301,7 +301,7 @@ internal static class DeployCommand
         return new WorkloadArtifactRendererRegistry(renderers);
     }
 
-    internal static bool TryMapProvider(
+    public static bool TryMapProvider(
         string arg, out WorkloadArtifactFormatId format, out WorkloadProviderId provider, out string label)
     {
         switch (arg.Trim().ToLowerInvariant())

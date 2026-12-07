@@ -11,7 +11,7 @@ using ReeveWorkflow.Abstractions;
 
 namespace Reeve.PluginDev.Preflight;
 
-internal sealed class PluginPreflightValidator(
+public sealed class PluginPreflightValidator(
     ILogger<PluginPreflightValidator> logger,
     int runtimeMajor)
 {
@@ -287,7 +287,7 @@ internal sealed class PluginPreflightValidator(
         return PreflightValidationResult.Success.Instance;
     }
 
-    internal static string? MapInterfaceToCapability(string? interfaceFullName)
+    public static string? MapInterfaceToCapability(string? interfaceFullName)
     {
         return interfaceFullName switch
         {

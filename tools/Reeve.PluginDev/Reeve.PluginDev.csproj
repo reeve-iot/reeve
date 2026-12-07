@@ -20,11 +20,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="Reeve.PluginDev.Tests" />
-    <InternalsVisibleTo Include="Reeve.PluginDev.IntegrationTests" />
-  </ItemGroup>
-
-  <ItemGroup>
     <ProjectReference Include="..\..\backend\src\Reeve.PluginPackaging\Reeve.PluginPackaging.csproj" />
     <ProjectReference Include="..\..\backend\src\Reeve.Application\Reeve.Application.csproj" />
     <ProjectReference Include="..\..\backend\src\Reeve.Infrastructure\Reeve.Infrastructure.csproj" />

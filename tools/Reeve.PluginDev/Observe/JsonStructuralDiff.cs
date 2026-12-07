@@ -3,9 +3,9 @@ using System.Text.Json.Nodes;
 
 namespace Reeve.PluginDev.Observe;
 
-internal sealed record JsonDifference(string Path, string Owner, string Follower);
+public sealed record JsonDifference(string Path, string Owner, string Follower);
 
-internal static class JsonStructuralDiff
+public static class JsonStructuralDiff
 {
     private const string Missing = "(absent)";
 

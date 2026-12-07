@@ -26,7 +26,7 @@ repositories. They are listed in `Directory.Packages.props` and are never refere
 | `Reeve.Ble.Decoding` | Transport-agnostic BLE advertisement decoding: encrypted MiBeacon and unencrypted BTHome v2 payloads, a rotating-telemetry accumulator and a raw GAP parser. | nothing | none |
 | `ContractsCodegen` (`backend/contracts-codegen`) | The generator that writes the frontend's Zod mirrors of the contract types into `frontend/src/contracts/generated/`. CI fails when the committed files differ from its output. | Contracts, Api.Contracts | `Areas/`, `Zod/` |
 | `Reeve.Adapters.Protocol` | The wire protocol between the host and an out-of-process adapter. | nothing | `services/adapter-protocol/` |
-| `Reeve.MatterBridge.Protocol` | The wire protocol between the host and the Matter bridge sidecar. | Adapters.Protocol, Contracts | `services/adapter-protocol/` |
+| `Reeve.MatterBridge.Protocol` | The wire protocol between the host and the Matter bridge sidecar. Not published. | Adapters.Protocol, Contracts | `services/adapter-protocol/` |
 | `Reeve.Adapters.Protocol.MockGateway` | Mock workload-gateway conformance fixtures for adapter and sidecar session clients, for plugin repositories' tests. | Adapters.Protocol | `services/adapter-protocol/` |
 | `Reeve.Egress` | The outbound-HTTP code both the backend and the pool process load: the redirect handler (including the rule that keeps a GitLab request inside its project), recorded-path redaction, certificate pinning, the listed-root certificate check, the record of a rejected certificate, the cap of a request's HTTP version at HTTP/2 and TLS options without session resumption. | PluginAbstractions | none |
 | `Reeve.PluginPackaging` | The packaging contract of a plugin build, which `pack` writes and the host reads: the `declared` section (its records, strict reader and rules, and the factory and parts descriptors it carries), the build digest a signature covers, the builds reader, the target-framework reader, `SemVer` with `CompatibilityRange` and the manifest compatibility reader, the plugin type-id rule, the build selector (`PluginBuildSelector`), the host-token and WASM ABI rules, and the strict manifest reader (`PluginManifestReader`, which asks the caller's `IPluginManifestHostRules` only to judge the `deployment` section). An SDK project; not published, and referenced by no plugin. | PluginAbstractions | `Declarations/` |
@@ -63,9 +63,10 @@ are Android workload projects and are not part of `Reeve.slnx`; see [mobile.md](
   Api.Contracts type touches the first three.
 - Domain references Contracts and Api.Contracts. It reads contract enums and value types so that a canonical
   capability has one spelling. It takes no dependency on EF Core, ASP.NET or any database provider.
-- Nine projects ship as packages: Contracts, PluginAbstractions, PluginAuthoring, Discovery.Contracts,
-  Ble.Decoding, Adapters.Protocol, MatterBridge.Protocol, Adapters.Protocol.MockGateway and the `Reeve.PluginDev`
-  tool. The list is the set the release workflow packs (`.github/workflows/release.yml`).
+- Eight projects ship as packages: Contracts, PluginAbstractions, PluginAuthoring, Discovery.Contracts,
+  Ble.Decoding, Adapters.Protocol, Adapters.Protocol.MockGateway and the `Reeve.PluginDev` tool.
+  `Reeve.MatterBridge.Protocol` is the host's wire contract with the Matter bridge sidecar and is not published.
+  The list is the set the release workflow packs (`.github/workflows/release.yml`).
 - `Reeve.Ble.Decoding` is a standalone package. The backend does not reference it; the ESPHome and Bluetooth plugins do.
 - PluginAuthoring is a convenience, not a trust boundary. The host validates everything a plugin produces
   regardless of which helper built it.

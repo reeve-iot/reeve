@@ -14,7 +14,7 @@ using Reeve.Workloads.Providers.Docker;
 
 namespace Reeve.PluginDev;
 
-internal static class DeploySpecBuilder
+public static class DeploySpecBuilder
 {
     internal const string PlaceholderGatewayUrl = "wss://reeve.example.local/workloads/gw";
 
@@ -22,7 +22,7 @@ internal static class DeploySpecBuilder
 
     private static readonly WorkloadResourceNamerRegistry Namers = new([DockerResourceNamer.Instance]);
 
-    internal static WorkloadDesiredSpec Build(
+    public static WorkloadDesiredSpec Build(
         WorkloadManifest workload,
         IReadOnlyList<WorkloadManifest> allWorkloads,
         WorkloadProviderId provider,

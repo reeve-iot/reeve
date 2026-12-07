@@ -409,7 +409,7 @@ internal sealed partial class PoolInstance(
 
     private Task InOwnerScope(Func<CancellationToken, Task> call, CancellationToken cancellationToken)
     {
-        using (OAuthRefreshContextRegistry.EnterOwnerScope(instanceId, forwardRefreshContext))
+        using (OAuthRefreshContextRegistry.EnterOwnerScope(instanceId, new ForwardingRefreshContextSink(forwardRefreshContext)))
         {
             return call(cancellationToken);
         }

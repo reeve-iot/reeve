@@ -2,11 +2,11 @@ using System.Reflection;
 
 namespace Reeve.PluginDev;
 
-internal static class EmbeddedSchema
+public static class EmbeddedSchema
 {
     private const string ResourceName = "Reeve.PluginDev.deployment.schema.json";
 
-    internal static string Read()
+    public static string Read()
     {
         var assembly = Assembly.GetExecutingAssembly();
         using var stream = assembly.GetManifestResourceStream(ResourceName)

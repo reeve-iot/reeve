@@ -10,7 +10,7 @@ internal static class ObserveExitCodes
     public const int Contract = 3;
 }
 
-internal static class ObserveCommand
+public static class ObserveCommand
 {
     public const int DefaultTimeoutSeconds = ObserveReplayOptions.DefaultTimeoutSeconds;
 

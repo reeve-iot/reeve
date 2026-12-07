@@ -2,7 +2,7 @@ using Reeve.PluginAbstractions;
 
 namespace Reeve.PluginDev.Observe;
 
-internal sealed class ObserveRecordingConsumer(IAdapterObservationConsumer inner) : IAdapterObservationConsumer
+public sealed class ObserveRecordingConsumer(IAdapterObservationConsumer inner) : IAdapterObservationConsumer
 {
     private readonly Lock _lock = new();
     private readonly Dictionary<ObservationGapReason, int> _gaps = [];

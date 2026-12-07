@@ -2,13 +2,13 @@ using System.Collections.Concurrent;
 
 namespace Reeve.PluginDev.Observe;
 
-internal sealed class ObserveEffectException(string member) : InvalidOperationException(
+public sealed class ObserveEffectException(string member) : InvalidOperationException(
     $"{member} causes an effect the owner's ingestor already caused; a replica's observer must apply state and stop.")
 {
     public string Member { get; } = member;
 }
 
-internal sealed class ObserveEffects(bool refuse)
+public sealed class ObserveEffects(bool refuse)
 {
     private readonly ConcurrentQueue<string> _calls = new();
 

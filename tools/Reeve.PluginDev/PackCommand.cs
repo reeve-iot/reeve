@@ -18,12 +18,12 @@ namespace Reeve.PluginDev;
 
 internal sealed class PackException(string message) : Exception(message);
 
-internal static partial class PackCommand
+public static partial class PackCommand
 {
     private const long DefaultLayerCapBytes = 50L * 1024L * 1024L;
     private const string StagingPrefix = ".pack-staging-";
     private static readonly SignatureAlgorithm Ed25519 = SignatureAlgorithm.Ed25519;
-    internal delegate Task<string> ProcessRunner(string file, IEnumerable<string> arguments, string workingDirectory);
+    public delegate Task<string> ProcessRunner(string file, IEnumerable<string> arguments, string workingDirectory);
 
     [GeneratedRegex(@"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$")]
     private static partial Regex StrictSemVer();
