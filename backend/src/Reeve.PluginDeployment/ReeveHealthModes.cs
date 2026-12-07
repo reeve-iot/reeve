@@ -1,6 +1,6 @@
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 
-namespace Reeve.Infrastructure.Workloads.Extension;
+namespace Reeve.PluginDeployment;
 
 public static class ReeveHealthModes
 {

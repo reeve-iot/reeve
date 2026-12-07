@@ -25,6 +25,7 @@ using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Testing;
 using Xunit;
 using Reeve.Infrastructure.Cluster.Mutex;
+using Reeve.PluginDeployment;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 
@@ -376,7 +377,7 @@ public sealed class PluginManagementServiceSecretParameterPolicyTests
         var source = Substitute.For<IWorkloadDeploymentContextSource>();
         var deployment = Reeve.Workloads.Manifest.DeploymentManifestParser.Parse(
             System.Text.Json.JsonElement.Parse(ManifestJson),
-            Reeve.Infrastructure.Workloads.Extension.ReeveManifestExtensionValidator.Registered, out var errors);
+            Reeve.PluginDeployment.ReeveManifestExtensionValidator.Registered, out var errors);
         errors.Should().BeEmpty();
         source.GetForGroupAsync(TypeId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<WorkloadDeploymentContext?>(new() { GroupId = TypeId, Deployment = deployment! }));

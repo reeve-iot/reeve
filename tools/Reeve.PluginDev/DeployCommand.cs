@@ -1,7 +1,5 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
-using Reeve.Contracts.Workloads;
-using Reeve.Infrastructure.Plugins.Workloads;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Rendering;
 using Reeve.Workloads.Core.Rendering;
@@ -11,6 +9,7 @@ using Reeve.Workloads.Providers.Docker.Rendering;
 using Reeve.Workloads.Providers.Kubernetes;
 using Reeve.Workloads.Providers.Kubernetes.Rendering;
 using Reeve.Workloads.Providers.Manual;
+using Reeve.PluginDeployment;
 
 namespace Reeve.PluginDev;
 
@@ -64,7 +63,7 @@ public static class DeployCommand
             return 1;
         }
 
-        DeploymentManifestParser.Parse(section.Element, Reeve.Infrastructure.Workloads.Extension.ReeveManifestExtensionValidator.Registered, out var parserErrors);
+        DeploymentManifestParser.Parse(section.Element, ReeveManifestExtensionValidator.Registered, out var parserErrors);
 
         var schemaPath = parsed.GetValueOrDefault("schema");
         SchemaOutcome schema;
@@ -138,7 +137,7 @@ public static class DeployCommand
         }
         else
         {
-            schemaText = EmbeddedSchema.Read();
+            schemaText = DeploymentSchemas.Deployment;
             source = "embedded deployment.schema.json (published)";
         }
 
@@ -188,7 +187,7 @@ public static class DeployCommand
             return 1;
         }
 
-        var deployment = DeploymentManifestParser.Parse(section.Element, Reeve.Infrastructure.Workloads.Extension.ReeveManifestExtensionValidator.Registered, out var parserErrors);
+        var deployment = DeploymentManifestParser.Parse(section.Element, ReeveManifestExtensionValidator.Registered, out var parserErrors);
         if (parserErrors.Count > 0 || deployment is null)
         {
             Console.Error.WriteLine("FAIL — the deployment section is invalid; run 'deploy validate' for details. Problems:");
@@ -201,7 +200,7 @@ public static class DeployCommand
         }
 
         var rawGatewayUrl = parsed.GetValueOrDefault("gateway-url") ?? DeploySpecBuilder.PlaceholderGatewayUrl;
-        var gatewayUrl = Reeve.Infrastructure.Workloads.HostBootstrap.ArtifactGatewayUrl.Normalize(rawGatewayUrl) ?? rawGatewayUrl;
+        var gatewayUrl = WorkloadGatewayRoute.TryParseBase(rawGatewayUrl, out var parsedGatewayUrl) ? parsedGatewayUrl.ToString() : rawGatewayUrl;
         var pluginTypeId = parsed.GetValueOrDefault("plugin-type-id") ?? DeploySpecBuilder.DefaultPluginTypeId;
         var revealToken = parsed.ContainsKey("reveal-token");
 
@@ -221,7 +220,7 @@ public static class DeployCommand
             RevealedCredentials = revealToken
                 ? new Dictionary<string, string>(StringComparer.Ordinal)
                 {
-                    [Reeve.Infrastructure.Workloads.HostBootstrap.ReeveCredentials.GatewayToken] = PlaceholderToken,
+                    [ReeveCredentials.GatewayToken] = PlaceholderToken,
                 }
                 : new Dictionary<string, string>(StringComparer.Ordinal),
             ExternalSecretMode = !revealToken,
@@ -240,7 +239,7 @@ public static class DeployCommand
         Console.WriteLine($"  token:       {(revealToken ? $"{PlaceholderToken} (author placeholder — NOT a real token)" : "external-secret mode (no token emitted)")}");
         Console.WriteLine();
 
-        var trustedCaCertificates = Reeve.Infrastructure.Configuration.TlsOptions.Normalize(
+        var trustedCaCertificates = TrustedCaBundle.Normalize(
             Environment.GetEnvironmentVariable("Tls__TrustedCaCertificates"));
         foreach (var workload in deployment.Workloads.OrderBy(w => w.Id, StringComparer.Ordinal))
         {

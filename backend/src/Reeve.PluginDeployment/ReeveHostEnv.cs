@@ -2,7 +2,7 @@ using System.Text.Json;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
 
-namespace Reeve.Infrastructure.Workloads.HostBootstrap;
+namespace Reeve.PluginDeployment;
 
 public static class ReeveHostEnv
 {

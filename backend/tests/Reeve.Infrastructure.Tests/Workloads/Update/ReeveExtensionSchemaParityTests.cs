@@ -8,6 +8,7 @@ using Reeve.Infrastructure.Workloads.Extension;
 using Reeve.Workloads.Core;
 using Reeve.Workloads.Manifest;
 using Xunit;
+using Reeve.PluginDeployment;
 
 namespace Reeve.Infrastructure.Tests.Workloads.Update;
 

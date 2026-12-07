@@ -2,6 +2,7 @@ using Reeve.Application.Configuration;
 using Reeve.Application.Workloads;
 using Reeve.Infrastructure.Workloads.HostBootstrap;
 using Reeve.Workloads.Abstractions;
+using Reeve.PluginDeployment;
 
 namespace Reeve.Infrastructure.Workloads;
 

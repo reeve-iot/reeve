@@ -120,7 +120,7 @@ reeve-plugindev deploy render <manifest> --provider kubernetes|compose|manual [-
 ```
 
 `validate` checks the manifest's `deployment` section offline against the published `deployment.schema.json`
-(embedded in the tool, `--schema` overrides it) and the backend's strict parser. It prints PASS or FAIL with pointer
+(embedded in the tool, `--schema` overrides it), the strict parser of the `reeve-workloads` library and the Reeve extension validator. It prints PASS or FAIL with pointer
 paths, and exits 0 when valid and 1 when not. `render` produces the deployment artifacts (Kubernetes objects, a
 Compose service or Helm values) from the same desired-spec and renderer registry the backend's Manual provider uses. A
 revealed token is the placeholder `rwt_PLACEHOLDER`, never a real credential. Extra trusted root certificates come from

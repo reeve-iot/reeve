@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Reeve.PluginPackaging.Tests;
 
-internal sealed class AcceptingHostRules : IPluginManifestHostRules
+internal sealed class RecordingDeploymentRule
 {
     public List<string> Calls { get; } = [];
 

@@ -1,7 +1,6 @@
 using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
-using Reeve.Infrastructure.Workloads.HostBootstrap;
 
-namespace Reeve.Infrastructure.Workloads;
+namespace Reeve.PluginDeployment;
 
 public static class ReeveBootstrapValueProvider
 {

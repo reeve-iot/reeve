@@ -247,7 +247,7 @@ public static class ValidateCommand
 
         try
         {
-            return (null, PluginManifestReader.Read(manifest.ToJsonString(), new PluginManifestHostRules()), isSource);
+            return (null, PluginManifestReader.Read(manifest.ToJsonString(), section => Reeve.PluginDeployment.PluginDeploymentRule.Refuse(section, out _)), isSource);
         }
         catch (PluginManifestException ex)
         {

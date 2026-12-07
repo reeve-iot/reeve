@@ -1,5 +1,6 @@
 using System.Globalization;
 using Reeve.Infrastructure.Workloads.HostBootstrap;
+using Reeve.PluginDeployment;
 
 namespace Reeve.Infrastructure.Workloads.Gateway;
 

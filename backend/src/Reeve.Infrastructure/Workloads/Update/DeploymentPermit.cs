@@ -3,6 +3,7 @@ using Reeve.Infrastructure.Workloads.Extension;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain;
+using Reeve.PluginDeployment;
 
 namespace Reeve.Infrastructure.Workloads.Update;
 

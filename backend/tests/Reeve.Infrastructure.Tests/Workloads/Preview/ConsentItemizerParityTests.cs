@@ -29,6 +29,7 @@ using Reeve.Workloads.Providers.Docker;
 using Reeve.Workloads.Domain.DesiredSpec;
 using Reeve.Workloads.Domain.Network;
 using Reeve.Workloads.Domain;
+using Reeve.PluginDeployment;
 namespace Reeve.Infrastructure.Tests.Workloads.Preview;
 
 public sealed class ConsentItemizerParityTests

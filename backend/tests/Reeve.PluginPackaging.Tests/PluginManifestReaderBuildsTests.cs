@@ -22,7 +22,7 @@ public sealed class PluginManifestReaderBuildsTests
     """;
 
     private static Func<PluginManifestDocument> Parse(string tail, string loader = "\"dllAssetName\": \"Acme.dll\"") =>
-        () => PluginManifestReader.Read(Manifest(tail, loader), new AcceptingHostRules());
+        () => PluginManifestReader.Read(Manifest(tail, loader), new RecordingDeploymentRule().RefuseDeployment);
 
     [Fact]
     public void A_list_manifest_parses_with_its_builds_and_no_top_level_hash_signature_or_floor()

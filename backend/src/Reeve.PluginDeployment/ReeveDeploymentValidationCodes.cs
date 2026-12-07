@@ -1,4 +1,4 @@
-namespace Reeve.Infrastructure.Workloads.Extension;
+namespace Reeve.PluginDeployment;
 
 public static class ReeveDeploymentValidationCodes
 {

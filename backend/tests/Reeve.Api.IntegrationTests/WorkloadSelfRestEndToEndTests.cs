@@ -22,6 +22,7 @@ using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Abstractions.Providers;
 using Xunit;
 using Reeve.Workloads.Providers.Docker;
+using Reeve.PluginDeployment;
 
 namespace Reeve.Api.IntegrationTests;
 

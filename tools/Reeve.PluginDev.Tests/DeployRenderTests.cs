@@ -14,6 +14,7 @@ using Reeve.Workloads.Providers.Docker.Rendering;
 using Reeve.Workloads.Providers.Kubernetes;
 using Reeve.Workloads.Providers.Kubernetes.Rendering;
 using Reeve.Workloads.Providers.Manual;
+using Reeve.PluginDeployment;
 
 namespace Reeve.PluginDev.Tests;
 
@@ -29,7 +30,7 @@ public sealed class DeployRenderTests
     private static (WorkloadManifest workload, IReadOnlyList<WorkloadManifest> all) LoadBluetooth()
     {
         var section = DeployManifestLoader.Load(Path.Combine(FixtureDir, "deployment-bluetooth.json"));
-        var deployment = DeploymentManifestParser.Parse(section.Element, Reeve.Infrastructure.Workloads.Extension.ReeveManifestExtensionValidator.Registered, out var errors);
+        var deployment = DeploymentManifestParser.Parse(section.Element, Reeve.PluginDeployment.ReeveManifestExtensionValidator.Registered, out var errors);
         errors.Should().BeEmpty("the bluetooth fixture is a valid example");
         deployment.Should().NotBeNull();
         return (deployment!.Workloads[0], deployment.Workloads);
@@ -241,7 +242,7 @@ public sealed class DeployRenderTests
     {
         RevealedCredentials = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            [Reeve.Infrastructure.Workloads.HostBootstrap.ReeveCredentials.GatewayToken] = token,
+            [Reeve.PluginDeployment.ReeveCredentials.GatewayToken] = token,
         },
         ExternalSecretMode = false,
     };

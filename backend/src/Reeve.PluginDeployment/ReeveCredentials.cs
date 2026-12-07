@@ -1,4 +1,4 @@
-namespace Reeve.Infrastructure.Workloads.HostBootstrap;
+namespace Reeve.PluginDeployment;
 
 public static class ReeveCredentials
 {

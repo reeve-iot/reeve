@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Reeve.PluginAbstractions;
 using Reeve.PluginPackaging.Declarations;
+using Reeve.PluginDeployment;
 
 namespace Reeve.Infrastructure.Plugins;
 
@@ -136,7 +137,7 @@ public sealed partial record InstalledPluginManifest(
             if (root.TryGetProperty("deployment", out var deploymentEl))
             {
                 var parsed = Reeve.Workloads.Manifest.DeploymentManifestParser.Parse(
-                    deploymentEl, Reeve.Infrastructure.Workloads.Extension.ReeveManifestExtensionValidator.Registered, out var deployErrors);
+                    deploymentEl, Reeve.PluginDeployment.ReeveManifestExtensionValidator.Registered, out var deployErrors);
                 if (deployErrors.Count == 0)
                     deployment = parsed;
                 else

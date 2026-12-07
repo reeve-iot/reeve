@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Reeve.Infrastructure.Workloads.Extension;
 using static Reeve.Infrastructure.Tests.Workloads.Extension.ReeveValidatorCorpus;
+using Reeve.PluginDeployment;
 
 namespace Reeve.Infrastructure.Tests.Workloads.Extension;
 

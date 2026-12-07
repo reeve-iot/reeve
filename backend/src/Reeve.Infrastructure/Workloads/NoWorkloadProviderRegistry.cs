@@ -1,5 +1,6 @@
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Providers;
+using Reeve.PluginDeployment;
 
 namespace Reeve.Infrastructure.Workloads;
 

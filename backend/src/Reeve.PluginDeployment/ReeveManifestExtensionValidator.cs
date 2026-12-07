@@ -3,7 +3,7 @@ using System.Text.Json;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Manifest;
 
-namespace Reeve.Infrastructure.Workloads.Extension;
+namespace Reeve.PluginDeployment;
 
 public sealed class ReeveManifestExtensionValidator : IWorkloadExtensionValidator
 {

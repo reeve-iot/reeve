@@ -6,6 +6,7 @@ using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
 using Reeve.Workloads.Manifest;
 using static Reeve.Infrastructure.Tests.Workloads.Extension.ReeveValidatorCorpus;
+using Reeve.PluginDeployment;
 
 namespace Reeve.Infrastructure.Tests.Workloads.Extension;
 

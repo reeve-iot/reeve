@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 
-namespace Reeve.Infrastructure.Workloads.Extension;
+namespace Reeve.PluginDeployment;
 
 public sealed record ReeveWorkloadExtension
 {

@@ -164,7 +164,7 @@ public static partial class PackCommand
             if (Encoding.UTF8.GetByteCount(manifestText) > PluginManifestLimits.MaxManifestBytes)
                 throw new PackException($"manifest_too_large: the manifest pack writes exceeds the {PluginManifestLimits.MaxManifestBytes} byte limit of the backend.");
             PluginManifestDocument written;
-            try { written = PluginManifestReader.Read(manifestJson, new PluginManifestHostRules()); }
+            try { written = PluginManifestReader.Read(manifestJson, section => Reeve.PluginDeployment.PluginDeploymentRule.Refuse(section, out _)); }
             catch (PluginManifestException ex)
             {
                 throw new PackException($"The backend would refuse the written manifest ({ex.Reason}): {ex.Message}");

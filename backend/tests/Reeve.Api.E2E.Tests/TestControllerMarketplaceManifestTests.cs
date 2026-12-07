@@ -4,13 +4,14 @@ using Reeve.Infrastructure.Plugins.Workloads;
 using Reeve.PluginPackaging.Declarations;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Manifest;
+using Reeve.PluginDeployment;
 
 namespace Reeve.Api.E2E.Tests;
 
 public class TestControllerMarketplaceManifestTests
 {
     private static readonly IReadOnlyList<IWorkloadExtensionValidator> HostValidators =
-        Reeve.Infrastructure.Workloads.Extension.ReeveManifestExtensionValidator.Registered;
+        Reeve.PluginDeployment.ReeveManifestExtensionValidator.Registered;
 
     private const string PluginTypeId = "acme-widget";
     private const string Version = "1.2.3";

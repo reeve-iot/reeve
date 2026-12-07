@@ -27,7 +27,7 @@ public sealed class PluginManifestReaderDocumentRulesTests
         Native($",\"permissions\":[\"http.outbound\"],\"hosts\":[{string.Join(",", hosts.Select(h => $"\"{h}\""))}]");
 
     private static PluginManifestException Refusal(string manifest) =>
-        FluentAct(() => PluginManifestReader.Read(manifest, new AcceptingHostRules()));
+        FluentAct(() => PluginManifestReader.Read(manifest, new RecordingDeploymentRule().RefuseDeployment));
 
     private static PluginManifestException FluentAct(Action act) => act.Should().Throw<PluginManifestException>().Which;
 
@@ -43,7 +43,7 @@ public sealed class PluginManifestReaderDocumentRulesTests
     [Fact]
     public void A_wasm_abi_of_the_current_major_is_accepted()
     {
-        PluginManifestReader.Read(Wasm("1.7.3"), new AcceptingHostRules()).AbiVersion.Should().Be("1.7.3");
+        PluginManifestReader.Read(Wasm("1.7.3"), new RecordingDeploymentRule().RefuseDeployment).AbiVersion.Should().Be("1.7.3");
     }
 
     [Fact]
@@ -80,7 +80,7 @@ public sealed class PluginManifestReaderDocumentRulesTests
     public void Valid_hosts_entries_are_accepted_and_a_repeated_one_is_listed_once()
     {
         var document = PluginManifestReader.Read(
-            WithHosts("example.com", "example.com", "*.example.org:8080", "config:Broker:url"), new AcceptingHostRules());
+            WithHosts("example.com", "example.com", "*.example.org:8080", "config:Broker:url"), new RecordingDeploymentRule().RefuseDeployment);
 
         document.Permissions.Hosts.Should().Equal("example.com", "*.example.org:8080", "config:Broker:url");
     }
@@ -88,10 +88,10 @@ public sealed class PluginManifestReaderDocumentRulesTests
     [Fact]
     public void A_hosts_entry_is_refused_before_the_deployment_section_is_offered_to_the_caller()
     {
-        var rules = new AcceptingHostRules { DeploymentRefusal = "deployment refused" };
+        var rules = new RecordingDeploymentRule { DeploymentRefusal = "deployment refused" };
         var manifest = Native(",\"permissions\":[\"http.outbound\"],\"hosts\":[\"10.0.0.1\"],\"deployment\":{}");
 
-        var thrown = FluentAct(() => PluginManifestReader.Read(manifest, rules));
+        var thrown = FluentAct(() => PluginManifestReader.Read(manifest, rules.RefuseDeployment));
 
         thrown.Message.Should().NotBe("deployment refused");
         rules.Calls.Should().BeEmpty();
@@ -100,10 +100,10 @@ public sealed class PluginManifestReaderDocumentRulesTests
     [Fact]
     public void A_deployment_section_is_refused_once_the_hosts_are_valid()
     {
-        var rules = new AcceptingHostRules { DeploymentRefusal = "deployment refused" };
+        var rules = new RecordingDeploymentRule { DeploymentRefusal = "deployment refused" };
         var manifest = Native(",\"permissions\":[\"http.outbound\"],\"hosts\":[\"example.com\"],\"deployment\":{}");
 
-        FluentAct(() => PluginManifestReader.Read(manifest, rules)).Message.Should().Be("deployment refused");
+        FluentAct(() => PluginManifestReader.Read(manifest, rules.RefuseDeployment)).Message.Should().Be("deployment refused");
     }
 
     [Fact]
@@ -113,7 +113,7 @@ public sealed class PluginManifestReaderDocumentRulesTests
         var declaration = new PluginDeclaration(PluginDeclarationSchema.Current, factory, new PluginPartsDescriptor([], [], []));
         var manifest = Native($",\"{PluginDeclarationSchema.Member}\":{PluginDeclarations.ToNode(declaration)!.ToJsonString()}");
 
-        var document = PluginManifestReader.Read(manifest, new AcceptingHostRules());
+        var document = PluginManifestReader.Read(manifest, new RecordingDeploymentRule().RefuseDeployment);
 
         document.Declared.Should().BeNull();
         document.DeclaredProblem.Should().NotBeNullOrEmpty();
@@ -126,7 +126,7 @@ public sealed class PluginManifestReaderDocumentRulesTests
         var declaration = new PluginDeclaration(PluginDeclarationSchema.Current, factory, new PluginPartsDescriptor([], [], []));
         var manifest = Native($",\"{PluginDeclarationSchema.Member}\":{PluginDeclarations.ToNode(declaration)!.ToJsonString()}");
 
-        var document = PluginManifestReader.Read(manifest, new AcceptingHostRules());
+        var document = PluginManifestReader.Read(manifest, new RecordingDeploymentRule().RefuseDeployment);
 
         document.DeclaredProblem.Should().BeNull();
         document.Declared.Should().NotBeNull();

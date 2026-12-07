@@ -76,7 +76,8 @@ Usage:
                                plugin code. Prints the structured result without uploading anything.
   reeve-plugindev deploy validate <manifest> [--schema <path>]
                                Validate the manifest's `deployment` section OFFLINE against the published
-                               deployment.schema.json (embedded; --schema overrides) + the strict backend parser.
+                               deployment.schema.json (embedded; --schema overrides), the strict parser of the reeve-workloads
+                               library and the Reeve extension validator.
                                Clear PASS/FAIL with pointer-path errors. Exit 0 = valid, 1 = invalid.
   reeve-plugindev deploy render <manifest> --provider kubernetes|compose|manual [--out <dir>]
                                [--gateway-url <url>] [--reveal-token] [--params <json>] [--plugin-type-id <id>]

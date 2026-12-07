@@ -26,6 +26,7 @@ using Reeve.Workloads.Domain.DesiredSpec;
 using Reeve.Workloads.Domain.Network;
 using Reeve.Infrastructure.Workloads.Consent;
 using Reeve.Infrastructure.Workloads.HostBootstrap;
+using Reeve.PluginDeployment;
 namespace Reeve.Infrastructure.Workloads.Preview;
 
 public sealed class WorkloadInstallPreviewService : IWorkloadInstallPreviewService
@@ -404,7 +405,7 @@ public sealed class WorkloadInstallPreviewService : IWorkloadInstallPreviewServi
                 return ResolvedPreview.NotOk("This release declares no managed workloads — there is nothing to consent to.");
             }
 
-            deployment = DeploymentManifestParser.Parse(deploymentEl, Reeve.Infrastructure.Workloads.Extension.ReeveManifestExtensionValidator.Registered, out var errors);
+            deployment = DeploymentManifestParser.Parse(deploymentEl, Reeve.PluginDeployment.ReeveManifestExtensionValidator.Registered, out var errors);
             if (errors.Count > 0)
             {
                 return ResolvedPreview.NotOk(

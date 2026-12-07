@@ -37,6 +37,7 @@ using Xunit;
 using Reeve.Workloads.Domain.DesiredSpec;
 using Reeve.Workloads.Domain.Network;
 using Reeve.Workloads.Domain;
+using Reeve.PluginDeployment;
 namespace Reeve.Infrastructure.IntegrationTests.Workloads.Kubernetes;
 
 public sealed class KubernetesReconcileAttachmentPinGateTests

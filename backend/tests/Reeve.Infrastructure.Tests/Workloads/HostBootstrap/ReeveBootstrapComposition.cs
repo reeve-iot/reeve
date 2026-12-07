@@ -29,6 +29,7 @@ using Reeve.Workloads.Manifest;
 using Reeve.Workloads.Providers.Docker.Rendering;
 using Reeve.Workloads.Providers.Kubernetes.Rendering;
 using Reeve.Workloads.Testing;
+using Reeve.PluginDeployment;
 
 namespace Reeve.Infrastructure.Tests.Workloads.HostBootstrap;
 

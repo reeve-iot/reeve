@@ -50,6 +50,18 @@ or `ReeveWorkflow.` (compared without regard to case) and is not listed in `Reev
 been removed is named as a `ReeveSdkBoundaryExemption` item in the same file, one per project and reference. An
 exemption that matches no violation of its project fails that project's build.
 
+The `Reeve.Workloads.*` packages (`ReeveSdkWorkloadsPackage`) are allowed only in a project that also sets
+`ReeveSdkWorkloads=true`, and no project without that property may reference one that sets it. `Reeve.PluginDeployment`
+and the tool that reads and renders a sidecar's deployment section set it; `Reeve.PluginAbstractions`, `Reeve.Contracts`,
+`Reeve.PluginAuthoring`, `Reeve.Adapters.Protocol`, `Reeve.Discovery.Contracts` and `Reeve.PluginPackaging` do not, so a
+plugin never receives a Workloads dependency through them. A project that is packable as a library (`IsPackable` not
+`false`, `PackAsTool` not `true`) is refused if it sets the property.
+
+`Reeve.PluginDeployment` holds what a sidecar's deployment section and Reeve extension mean: the extension validator
+and model, the variables and credential a sidecar receives, the gateway route and the bundle format of
+`trustedCaCertificates`, the shipped provider descriptors, the deployment rule of the manifest reader
+(`PluginDeploymentRule`) and the published `deployment.schema.json`, embedded in the assembly from `schemas/`.
+
 `Reeve.PluginPackaging` is one of those projects. It holds the packaging contract that the `pack` command writes and the
 host reads, so the format has one implementation: the `declared` section model with its reader and rules, the build
 digest, the builds reader, the target-framework reader, `SemVer`, the plugin type-id rule, the build selector and the
@@ -57,9 +69,9 @@ strict manifest reader. The manifest reader checks everything the document alone
 the manifest's fields, asset names, hashes, builds, signature fields, permissions and device scopes, the WASM ABI,
 the grammar and conflicts of `hosts` tokens (`PluginHostTokenRules`, `PluginConfigHostToken`, `SsrfHostPattern`), the
 `declared` section's shape and the factory rules a `declared` factory must meet (`PluginFactoryRules`). `pack`,
-`validate` and the install run these checks through the same code. Only the `deployment` section is judged by the
-caller's `IPluginManifestHostRules`, because its parser and the Reeve extension validator live in the host; `pack` and
-`validate` pass the host's rule, so they judge the section as the install does. A refusal is a
+`validate` and the install run these checks through the same code. The `deployment` section is judged by the
+`PluginDeploymentRule` of `Reeve.PluginDeployment`, which the caller passes to the reader as a delegate, because the
+reader is AOT-compatible and takes no Workloads dependency; `pack`, `validate` and the install pass the same rule. A refusal is a
 `PluginManifestException` with a reason code. It is not shared with a
 plugin's load context and is not published as a package.
 

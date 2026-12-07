@@ -32,6 +32,7 @@ COPY ["backend/src/Reeve.Infrastructure/Reeve.Infrastructure.csproj", "backend/s
 COPY ["backend/src/Reeve.Infrastructure/ExtismRuntime.targets", "backend/src/Reeve.Infrastructure/"]
 COPY ["backend/src/Reeve.PluginAbstractions/Reeve.PluginAbstractions.csproj", "backend/src/Reeve.PluginAbstractions/"]
 COPY ["backend/src/Reeve.PluginAuthoring/Reeve.PluginAuthoring.csproj", "backend/src/Reeve.PluginAuthoring/"]
+COPY ["backend/src/Reeve.PluginDeployment/Reeve.PluginDeployment.csproj", "backend/src/Reeve.PluginDeployment/"]
 COPY ["backend/src/Reeve.PluginHost/Reeve.PluginHost.csproj", "backend/src/Reeve.PluginHost/"]
 COPY ["backend/src/Reeve.PluginHost.Protocol/Reeve.PluginHost.Protocol.csproj", "backend/src/Reeve.PluginHost.Protocol/"]
 COPY ["backend/src/Reeve.PluginPackaging/Reeve.PluginPackaging.csproj", "backend/src/Reeve.PluginPackaging/"]
@@ -49,6 +50,7 @@ COPY backend/ backend/
 COPY tools/third-party-notices/ tools/third-party-notices/
 COPY tools/analyzers/ tools/analyzers/
 COPY services/adapter-protocol/ services/adapter-protocol/
+COPY schemas/deployment.schema.json schemas/deployment.schema.json
 ARG VERSION=""
 ARG FILE_VERSION=""
 ARG REEVE_ROLL_FROM=""

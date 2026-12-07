@@ -9,6 +9,7 @@
     <AssemblyName>reeve-plugindev</AssemblyName>
     <PackAsTool>true</PackAsTool>
     <ReeveSdkProject>true</ReeveSdkProject>
+    <ReeveSdkWorkloads>true</ReeveSdkWorkloads>
     <ToolCommandName>reeve-plugindev</ToolCommandName>
     <PackageId>Reeve.PluginDev</PackageId>
     <Description>Reeve plugin development tool: watches a plugin project, rebuilds on change, asks the host to reload the plugin, validates a manifest and assembly the way the host does without uploading, and packs a release.</Description>
@@ -21,6 +22,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\backend\src\Reeve.PluginPackaging\Reeve.PluginPackaging.csproj" />
+    <ProjectReference Include="..\..\backend\src\Reeve.PluginDeployment\Reeve.PluginDeployment.csproj" />
     <ProjectReference Include="..\..\backend\src\Reeve.Application\Reeve.Application.csproj" />
     <ProjectReference Include="..\..\backend\src\Reeve.Infrastructure\Reeve.Infrastructure.csproj" />
     <ProjectReference Include="..\..\backend\src\Reeve.PluginHost\Reeve.PluginHost.csproj" />
@@ -29,13 +31,15 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Logging.Console" />
     <PackageReference Include="NSec.Cryptography" />
+    <PackageReference Include="Reeve.Workloads.Abstractions" />
+    <PackageReference Include="Reeve.Workloads.Manifest" />
+    <PackageReference Include="Reeve.Workloads.Core" />
+    <PackageReference Include="Reeve.Workloads.Domain" />
+    <PackageReference Include="Reeve.Workloads.Providers.Docker" />
+    <PackageReference Include="Reeve.Workloads.Providers.Kubernetes" />
+    <PackageReference Include="Reeve.Workloads.Providers.Manual" />
     <PackageReference Include="Corvus.Text.Json.Validator" />
     <PackageReference Include="System.Reflection.MetadataLoadContext" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <EmbeddedResource Include="..\..\schemas\deployment.schema.json"
-                      LogicalName="Reeve.PluginDev.deployment.schema.json" />
   </ItemGroup>
 
   <Target Name="ReeveDropCorvusAnalyzer" BeforeTargets="CoreCompile">

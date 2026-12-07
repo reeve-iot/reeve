@@ -2,6 +2,7 @@ using Reeve.Adapters.Protocol.Session;
 using Reeve.Infrastructure.Workloads.Extension;
 using Reeve.Infrastructure.Workloads.Gateway.Cluster;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
+using Reeve.PluginDeployment;
 
 namespace Reeve.Infrastructure.Workloads.Gateway.Observation;
 

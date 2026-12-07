@@ -19,9 +19,9 @@ public static partial class PluginManifestReader
     [GeneratedRegex("^[a-f0-9]{64}$")]
     private static partial Regex Sha256Regex { get; }
 
-    public static PluginManifestDocument Read(string json, IPluginManifestHostRules hostRules)
+    public static PluginManifestDocument Read(string json, Func<JsonElement, string?> refuseDeployment)
     {
-        ArgumentNullException.ThrowIfNull(hostRules);
+        ArgumentNullException.ThrowIfNull(refuseDeployment);
 
         if (string.IsNullOrWhiteSpace(json))
             throw Invalid("Manifest payload is empty.");
@@ -146,7 +146,7 @@ public static partial class PluginManifestReader
             JsonElement? deployment = null;
             if (root.TryGetProperty("deployment", out var deploymentEl))
             {
-                if (hostRules.RefuseDeployment(deploymentEl) is { } deploymentRefusal)
+                if (refuseDeployment(deploymentEl) is { } deploymentRefusal)
                     throw Invalid(deploymentRefusal);
                 deployment = deploymentEl.Clone();
             }

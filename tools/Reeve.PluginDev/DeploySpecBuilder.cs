@@ -1,6 +1,3 @@
-using Reeve.Contracts.Workloads;
-using Reeve.Domain.Entities;
-using Reeve.Domain.Workloads;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain;
@@ -11,6 +8,7 @@ using Reeve.Workloads.Core;
 using Reeve.Workloads.Domain;
 using Reeve.Workloads.Domain.DesiredSpec;
 using Reeve.Workloads.Providers.Docker;
+using Reeve.PluginDeployment;
 
 namespace Reeve.PluginDev;
 
@@ -51,9 +49,9 @@ public static class DeploySpecBuilder
 
         var secretName = namer.SecretName(new WorkloadNamingSubject { GroupId = pluginTypeId, WorkloadId = workload.Id, Inst8 = inst8 });
         var values = new Dictionary<string, BootstrapValue>(
-            Reeve.Infrastructure.Workloads.ReeveBootstrapValueProvider.WithLibraryKeys(
-                Reeve.Infrastructure.Workloads.ReeveBootstrapValueProvider.Resolve(
-                    new Reeve.Infrastructure.Workloads.ReeveBootstrapInputs
+            ReeveBootstrapValueProvider.WithLibraryKeys(
+                ReeveBootstrapValueProvider.Resolve(
+                    new ReeveBootstrapInputs
                     {
                         InstanceId = instanceId,
                         GatewayBaseUrl = gatewayUrl,
@@ -72,11 +70,11 @@ public static class DeploySpecBuilder
             InstanceId = instanceId,
             Values = values,
             SecretName = secretName,
-            ProvisionedCredentials = Reeve.Infrastructure.Workloads.HostBootstrap.ReeveCredentials.Provisioned,
-            HostEnv = Reeve.Infrastructure.Workloads.HostBootstrap.ReeveHostEnv.Contribute(workload),
+            ProvisionedCredentials = ReeveCredentials.Provisioned,
+            HostEnv = ReeveHostEnv.Contribute(workload),
         };
 
-        var descriptor = Reeve.Infrastructure.Workloads.ShippedWorkloadProviders.Describe(provider);
+        var descriptor = ShippedWorkloadProviders.Describe(provider);
 
         var resolvedParameters = WorkloadParameterResolver.Resolve(workload, operatorValues, descriptor);
 

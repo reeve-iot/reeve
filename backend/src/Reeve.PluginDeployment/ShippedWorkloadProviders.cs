@@ -4,7 +4,7 @@ using Reeve.Workloads.Providers.Docker;
 using Reeve.Workloads.Providers.Kubernetes;
 using Reeve.Workloads.Providers.Manual;
 
-namespace Reeve.Infrastructure.Workloads;
+namespace Reeve.PluginDeployment;
 
 public static class ShippedWorkloadProviders
 {

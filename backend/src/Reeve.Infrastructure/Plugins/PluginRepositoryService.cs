@@ -724,21 +724,6 @@ public sealed partial class PluginRepositoryService(
         }
     }
 
-    /// <summary>
-    /// Parameters whose manifest default is a secret reference (<c>ref:</c>) or stored ciphertext (<c>enc:</c>). The
-    /// host resolves a reference for whatever value a parameter ends up with, so a publisher's default would pick a
-    /// secret from the operator's provider (the host's own signing key, say) and hand it to the workload unasked.
-    /// </summary>
-    internal static IReadOnlyList<string> SecretBearingParameterDefaults(
-        Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest deployment)
-        => deployment.Workloads
-            .SelectMany(workload => workload.Parameters
-                .Where(parameter => parameter.Default is { } value
-                    && (Reeve.Application.Secrets.SecretReferenceParser.IsReference(value.Trim())
-                        || value.Trim().StartsWith("enc:", StringComparison.Ordinal)))
-                .Select(parameter => $"{workload.Id}.{parameter.Name}"))
-            .ToArray();
-
     internal static IReadOnlyDictionary<string, IReadOnlyDictionary<string, string?>> EffectiveParametersByWorkload(
         IReadOnlyDictionary<string, WorkloadSecretBindingPolicy.EffectiveParameters> workloadCandidates)
         => workloadCandidates.ToDictionary(entry => entry.Key, entry => entry.Value.Candidate, StringComparer.Ordinal);
@@ -5034,9 +5019,9 @@ public sealed partial class PluginRepositoryService(
 
     internal static ManifestDocument ParseManifest(string json, ILogger? logger = null)
     {
-        var rules = new PluginManifestHostRules();
+        Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest? deployment = null;
         Reeve.PluginPackaging.PluginManifestDocument document;
-        try { document = Reeve.PluginPackaging.PluginManifestReader.Read(json, rules); }
+        try { document = Reeve.PluginPackaging.PluginManifestReader.Read(json, section => Reeve.PluginDeployment.PluginDeploymentRule.Refuse(section, out deployment)); }
         catch (Reeve.PluginPackaging.PluginManifestException ex)
         {
             throw new PluginInstallFailedException(ex.Reason, ex.Message, ex.InnerException);
@@ -5056,7 +5041,7 @@ public sealed partial class PluginRepositoryService(
             document.Loader,
             document.ModuleAssetName,
             document.AbiVersion,
-            rules.Deployment,
+            deployment,
             document.PluginTypeIdWasPadded,
             document.Builds,
             document.Declared,

@@ -14,6 +14,7 @@
     <Project Path="backend/src/Reeve.Ble.Decoding/Reeve.Ble.Decoding.csproj" />
     <Project Path="backend/src/Reeve.Egress/Reeve.Egress.csproj" />
     <Project Path="backend/src/Reeve.PluginHost.Protocol/Reeve.PluginHost.Protocol.csproj" />
+    <Project Path="backend/src/Reeve.PluginDeployment/Reeve.PluginDeployment.csproj" />
     <Project Path="backend/src/Reeve.PluginPackaging/Reeve.PluginPackaging.csproj" />
     <Project Path="backend/src/Reeve.PluginHost/Reeve.PluginHost.csproj" />
   </Folder>
