@@ -9,6 +9,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.External;
+using static Reeve.Api.IntegrationTests.PoolDial;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Handshake;
 using Reeve.PluginHost.Protocol.Messages;
@@ -22,8 +23,6 @@ namespace Reeve.Api.IntegrationTests;
 [Collection("IntegrationTests")]
 public sealed class PoolGatewayWebSocketTests
 {
-    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
-
     private readonly ReeveApiFactory factory;
 
     public PoolGatewayWebSocketTests(ReeveApiFactory factory)
@@ -155,11 +154,9 @@ public sealed class PoolGatewayWebSocketTests
         var token = await InsertPoolAsync(factory, poolId);
         var minted = Guid.NewGuid();
 
-        using var socket = await ConnectAsync(factory, poolId, token);
-        await using var stream = WebSocketStream.Create(socket, WebSocketMessageType.Binary, PoolDeadlines.SocketClose);
-        var ack = await PoolHandshake.SendHelloAsync(stream, stream, new PoolHello(PoolBuild.Current, poolId, minted, 4242), TimeProvider.System, CancellationToken.None).WaitAsync(HangGuard);
+        await using var dial = await DialAsync(factory, poolId, token, minted);
 
-        ack.Accepted.Should().BeTrue();
+        dial.Ack.Accepted.Should().BeTrue();
         var replica = await factory.Services.GetRequiredService<IPoolReplicas>().WaitForLocalAsync(poolId, CancellationToken.None).WaitAsync(HangGuard);
         replica.PoolId.Should().Be(poolId);
         replica.ReplicaId.Value.Should().Be(minted);
@@ -179,11 +176,9 @@ public sealed class PoolGatewayWebSocketTests
         await FailureOfAsync(host, garage, bearer: null);
         await FailureOfAsync(host, garage, unknownToken);
         await FailureOfAsync(host, garage, orchardToken);
-        using var socket = await ConnectAsync(host, garage, garageToken);
-        await using var stream = WebSocketStream.Create(socket, WebSocketMessageType.Binary, PoolDeadlines.SocketClose);
-        var ack = await PoolHandshake.SendHelloAsync(stream, stream, new PoolHello(PoolBuild.Current, garage, Guid.NewGuid(), 4242), TimeProvider.System, CancellationToken.None).WaitAsync(HangGuard);
+        await using var dial = await DialAsync(host, garage, garageToken);
 
-        ack.Accepted.Should().BeTrue();
+        dial.Ack.Accepted.Should().BeTrue();
         var events = logs.Events;
         foreach (var secret in new[] { garageToken, orchardToken, unknownToken })
         {
@@ -205,10 +200,9 @@ public sealed class PoolGatewayWebSocketTests
         var host = factory.WithWebHostBuilder(_ => { });
         var poolId = NewPoolId();
         var token = await InsertPoolAsync(host, poolId);
-        using var socket = await ConnectAsync(host, poolId, token);
-        await using var stream = WebSocketStream.Create(socket, WebSocketMessageType.Binary, PoolDeadlines.SocketClose);
-        var ack = await PoolHandshake.SendHelloAsync(stream, stream, new PoolHello(PoolBuild.Current, poolId, Guid.NewGuid(), 4242), TimeProvider.System, CancellationToken.None).WaitAsync(HangGuard);
-        ack.Accepted.Should().BeTrue();
+        await using var dial = await DialAsync(host, poolId, token);
+        var stream = dial.Stream;
+        dial.Ack.Accepted.Should().BeTrue();
         var shutdownSeen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var session = new PoolSession(stream, stream, new PoolSessionOptions(), TimeProvider.System, NullLogger.Instance);
         session.Handle(
@@ -231,8 +225,6 @@ public sealed class PoolGatewayWebSocketTests
         end.Should().Be(PoolSessionEnd.PeerClosed);
     }
 
-    private static string NewPoolId() => $"pool-{Guid.NewGuid():N}"[..20];
-
     private static async Task<string> InsertPoolAsync(WebApplicationFactory<Program> host, string poolId)
     {
         var token = PoolTokens.Generate();
@@ -241,36 +233,5 @@ public sealed class PoolGatewayWebSocketTests
         database.PluginPools.Add(new PluginPool(poolId, poolId, token.Hash, DateTimeOffset.UtcNow));
         await database.SaveChangesAsync();
         return token.Raw;
-    }
-
-    private static async Task<WebSocket> ConnectAsync(WebApplicationFactory<Program> host, string poolId, string? bearer)
-    {
-        var client = host.Server.CreateWebSocketClient();
-        if (bearer is not null)
-        {
-            client.ConfigureRequest = request => request.Headers.Authorization = $"Bearer {bearer}";
-        }
-
-        var baseAddress = host.Server.BaseAddress;
-        var builder = new UriBuilder(baseAddress)
-        {
-            Scheme = baseAddress.Scheme == "https" ? "wss" : "ws",
-            Path = $"{PoolGatewayRoute.Prefix}{poolId}",
-        };
-        return await client.ConnectAsync(builder.Uri, CancellationToken.None);
-    }
-
-    private static async Task<string> FailureOfAsync(WebApplicationFactory<Program> host, string poolId, string? bearer)
-    {
-        try
-        {
-            using var socket = await ConnectAsync(host, poolId, bearer);
-        }
-        catch (InvalidOperationException exception)
-        {
-            return exception.Message;
-        }
-
-        return "the dial was accepted";
     }
 }

@@ -1828,9 +1828,9 @@ from the database.
 #### Creating, rotating and deleting a pool
 
 `IPluginPoolService` has four more requests, answered by `PluginPoolService` and reached by
-`PluginPoolsController`. The three that change something check the capability `PluginInstall` and then the permission `IntegrationsManage`,
-as the assignment does; the list needs the permission only. The codes and texts of a refused request live in
-`PoolRequestRefusals`; the exception is `PluginPoolRefusedException`.
+`PluginPoolsController`. The three that change something check the capability `PluginInstall` and then the permission
+`IntegrationsManage`, as the assignment does; the list needs the permission only. The codes and texts of a refused
+request live in `PoolRequestRefusals`; the exception is `PluginPoolRefusedException`.
 
 | Request | What it does | Refusals |
 | --- | --- | --- |
@@ -1850,8 +1850,9 @@ The two answers that hold a token are exempt from response compression and carry
 | `DELETE api/plugins/pools/{id}` | 204 |
 
 A refused request is answered with the refusal's code as `errorCode` and its text as the detail: `pool_unknown` is 404;
-`pool_id_invalid`, `pool_name_invalid` and `pool_reserved` are 400; `pool_exists`, `pool_has_types` and `pools_clustered`
-are 409.
+`pool_id_invalid`, `pool_name_invalid` and `pool_reserved` are 400; `pool_exists`, `pool_has_types` and
+`pools_clustered` are 409. A blank or missing `id` or `name` reaches the service and is refused as `pool_id_invalid` or
+`pool_name_invalid`; a code the controller does not map is answered as a 500.
 
 A rotation and a deletion commit before they close the session. The gateway takes the pool's close stamp before it reads
 the token's hash and a close advances the stamp, so a dial that read the old hash either took its stamp before the

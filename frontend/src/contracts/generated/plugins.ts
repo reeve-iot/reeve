@@ -676,8 +676,8 @@ export const pluginPermissionsResponseSchema = z.object({
 export type PluginPermissionsResponse = z.infer<typeof pluginPermissionsResponseSchema>
 
 export const pluginPoolCreateRequestSchema = z.object({
-  id: z.string(),
-  name: z.string(),
+  id: z.string().nullable().optional(),
+  name: z.string().nullable().optional(),
 })
 export type PluginPoolCreateRequest = z.infer<typeof pluginPoolCreateRequestSchema>
 

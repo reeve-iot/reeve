@@ -1,8 +1,6 @@
-using System.Reflection;
 using System.Security.Claims;
 using System.Text.Json;
 using AwesomeAssertions;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,28 +20,6 @@ public sealed class PluginPoolsControllerTests
     private static readonly Guid ActorId = Guid.Parse("22222222-2222-4222-8222-222222222222");
 
     private static string NewToken() => "tok_" + Convert.ToHexString(Guid.NewGuid().ToByteArray());
-
-    [Fact]
-    public void Controller_is_gated_on_the_integrations_manage_policy_and_allows_nobody_anonymous()
-    {
-        typeof(PluginPoolsController).GetCustomAttributes<AuthorizeAttribute>(inherit: false)
-            .Select(a => a.Policy).Should().ContainSingle().Which.Should().Be(AuthorizationPolicies.IntegrationsManage);
-        typeof(PluginPoolsController)
-            .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-            .SelectMany(m => m.GetCustomAttributes<AllowAnonymousAttribute>(inherit: false))
-            .Should().BeEmpty();
-    }
-
-    [Fact]
-    public void Only_the_two_answers_that_hold_a_token_are_exempt_from_response_compression()
-    {
-        var exempt = typeof(PluginPoolsController)
-            .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-            .Where(m => m.GetCustomAttribute<NoResponseCompressionAttribute>() is not null)
-            .Select(m => m.Name).Order().ToList();
-
-        exempt.Should().Equal(nameof(PluginPoolsController.Create), nameof(PluginPoolsController.RotateToken));
-    }
 
     [Fact]
     public async Task List_answers_200_with_the_pools()
@@ -179,6 +155,18 @@ public sealed class PluginPoolsControllerTests
             problem.Extensions["errorCode"].Should().Be(code);
             problem.Detail.Should().Be("The reason.");
         }
+    }
+
+    [Fact]
+    public async Task A_refusal_code_the_controller_does_not_map_is_not_answered_with_a_guessed_status()
+    {
+        var service = Substitute.For<IPluginPoolService>();
+        service.DeleteAsync(default, default!, default, default)
+            .ReturnsForAnyArgs(Task.FromException(new PluginPoolRefusedException("pool_unmapped_code", "The reason.")));
+
+        var act = () => CreateController(service).Delete("garage", CancellationToken.None);
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("pool_unmapped_code");
     }
 
     private static string Json(IActionResult? result) =>

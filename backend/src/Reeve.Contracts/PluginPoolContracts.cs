@@ -12,7 +12,7 @@ public sealed record PluginPoolResponse(
     string? Build);
 
 /// <summary>Request body for creating a pool that connects from outside.</summary>
-public sealed record PluginPoolCreateRequest(string Id, string Name);
+public sealed record PluginPoolCreateRequest(string? Id, string? Name);
 
 /// <summary>The created pool and its token. The token is shown here once and never again; it is left out of
 /// <see cref="object.ToString"/>.</summary>

@@ -1,8 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
 using AwesomeAssertions;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Contracts;
@@ -13,13 +13,13 @@ using Reeve.PluginHost.Protocol.Handshake;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Session;
 using Xunit;
+using static Reeve.Api.IntegrationTests.PoolDial;
 
 namespace Reeve.Api.IntegrationTests;
 
 [Collection("IntegrationTests")]
 public sealed class PluginPoolsApiTests : IDisposable
 {
-    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
     private static readonly Guid DefaultUserId = TestAuthHandler.UserId;
     private static readonly string DefaultUserName = TestAuthHandler.UserName;
 
@@ -75,6 +75,24 @@ public sealed class PluginPoolsApiTests : IDisposable
         remaining!.Select(p => p.Id).Should().NotContain(poolId);
     }
 
+    [Theory]
+    [InlineData("""{ "id": "garage", "name": "" }""", "pool_name_invalid")]
+    [InlineData("""{ "id": "garage", "name": "   " }""", "pool_name_invalid")]
+    [InlineData("""{ "id": "garage" }""", "pool_name_invalid")]
+    [InlineData("""{ "id": "", "name": "Garage" }""", "pool_id_invalid")]
+    [InlineData("""{ "id": "   ", "name": "Garage" }""", "pool_id_invalid")]
+    [InlineData("""{ "name": "Garage" }""", "pool_id_invalid")]
+    public async Task A_blank_or_missing_id_or_name_is_refused_by_the_service_with_its_code(string body, string code)
+    {
+        await ArrangeAdministratorAsync();
+
+        using var response = await client.PostAsync("/api/plugins/pools", new StringContent(body, Encoding.UTF8, "application/json"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        problem.GetProperty("errorCode").GetString().Should().Be(code);
+    }
+
     [Fact]
     public async Task A_user_without_integrations_manage_is_refused()
     {
@@ -98,11 +116,11 @@ public sealed class PluginPoolsApiTests : IDisposable
         await ArrangeAdministratorAsync();
         var poolId = NewPoolId();
         var create = await client.PostAsJsonAsync("/api/plugins/pools", new PluginPoolCreateRequest(poolId, "Garage"));
+        create.StatusCode.Should().Be(HttpStatusCode.Created);
         var first = (await create.Content.ReadFromJsonAsync<PluginPoolCreatedResponse>())!.Token;
-        using var socket = await ConnectAsync(factory, poolId, first);
-        await using var stream = WebSocketStream.Create(socket, WebSocketMessageType.Binary, PoolDeadlines.SocketClose);
-        var ack = await PoolHandshake.SendHelloAsync(stream, stream, new PoolHello(PoolBuild.Current, poolId, Guid.NewGuid(), 4242), TimeProvider.System, CancellationToken.None).WaitAsync(HangGuard);
-        ack.Accepted.Should().BeTrue();
+        await using var dial = await DialAsync(factory, poolId, first);
+        var stream = dial.Stream;
+        dial.Ack.Accepted.Should().BeTrue();
         await factory.Services.GetRequiredService<IPoolReplicas>().WaitForLocalAsync(poolId, CancellationToken.None).WaitAsync(HangGuard);
         await using var session = new PoolSession(stream, stream, new PoolSessionOptions(), TimeProvider.System, NullLogger.Instance);
         var run = session.RunAsync(CancellationToken.None);
@@ -121,38 +139,5 @@ public sealed class PluginPoolsApiTests : IDisposable
     private async Task ArrangeAdministratorAsync()
     {
         TestAuthHandler.UserId = await factory.CreateUserAsync($"admin-{Guid.NewGuid():N}", SeedIds.AdministratorRoleId);
-    }
-
-    private static string NewPoolId() => $"pool-{Guid.NewGuid():N}"[..20];
-
-    private static async Task<WebSocket> ConnectAsync(WebApplicationFactory<Program> host, string poolId, string? bearer)
-    {
-        var webSocketClient = host.Server.CreateWebSocketClient();
-        if (bearer is not null)
-        {
-            webSocketClient.ConfigureRequest = request => request.Headers.Authorization = $"Bearer {bearer}";
-        }
-
-        var baseAddress = host.Server.BaseAddress;
-        var builder = new UriBuilder(baseAddress)
-        {
-            Scheme = baseAddress.Scheme == "https" ? "wss" : "ws",
-            Path = $"{PoolGatewayRoute.Prefix}{poolId}",
-        };
-        return await webSocketClient.ConnectAsync(builder.Uri, CancellationToken.None);
-    }
-
-    private static async Task<string> FailureOfAsync(WebApplicationFactory<Program> host, string poolId, string? bearer)
-    {
-        try
-        {
-            using var socket = await ConnectAsync(host, poolId, bearer);
-        }
-        catch (InvalidOperationException exception)
-        {
-            return exception.Message;
-        }
-
-        return "the dial was accepted";
     }
 }

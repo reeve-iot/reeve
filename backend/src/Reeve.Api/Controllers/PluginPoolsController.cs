@@ -41,7 +41,7 @@ public sealed class PluginPoolsController(IPluginPoolService poolService) : Reev
     {
         try
         {
-            var created = await poolService.CreateAsync(CurrentUserId, request.Id, request.Name, cancellationToken: cancellationToken);
+            var created = await poolService.CreateAsync(CurrentUserId, request.Id!, request.Name!, cancellationToken: cancellationToken);
             return StatusCode(StatusCodes.Status201Created, new PluginPoolCreatedResponse(ToResponse(created.Pool), created.Token));
         }
         catch (PluginPoolRefusedException exception)
@@ -97,7 +97,9 @@ public sealed class PluginPoolsController(IPluginPoolService poolService) : Reev
             PoolRequestRefusals.PoolUnknownCode => StatusCodes.Status404NotFound,
             PoolRequestRefusals.PoolIdInvalidCode or PoolRequestRefusals.PoolNameInvalidCode
                 or PoolRequestRefusals.PoolReservedCode => StatusCodes.Status400BadRequest,
-            _ => StatusCodes.Status409Conflict,
+            PoolRequestRefusals.PoolExistsCode or PoolRequestRefusals.PoolHasTypesCode
+                or PoolRequestRefusals.PoolsClusteredCode => StatusCodes.Status409Conflict,
+            _ => throw new InvalidOperationException($"The refusal code '{exception.Code}' has no status."),
         };
         return StatusCode(status, CreateProblemWithCode(status, exception.Code, exception.Message));
     }
