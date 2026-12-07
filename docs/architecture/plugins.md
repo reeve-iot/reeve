@@ -3491,10 +3491,11 @@ at most 32 of the pool's 48 places. The calls on an instance carry the instance'
 for a submit: the larger of `PoolDeadlines.Call` and the bound plus `PooledDeadlines.Slack` (10 s), so that the
 orchestrator's own timeout answers first. `IPooledScopes.OpenAsync` waits for a replica of the default pool under the
 caller's token only (the open for a pool that connects from outside is bounded, as the paragraph on the bounded scope
-open describes), so the flows run the open under a token that is also cancelled at the member's deadline, and the call that follows carries the same deadline. When that token fires during the open and the caller's
-own has not, a start or an ended call fails with the pool-not-running failure and a submit answers `Retry`, because
-nothing ran. The caller's token cancels the open and the call, and a cancelled call closes its scope in the background.
-A call that reaches its deadline fails with a `TimeoutException`, never with a cancellation the caller did not make.
+open describes), so the flows run the open under a token that is also cancelled at the member's deadline, and the call
+that follows carries the same deadline. When that token fires during the open and the caller's own has not, a start or
+an ended call fails with the pool-not-running failure and a submit answers `Retry`, because nothing ran. The caller's
+token cancels the open and the call, and a cancelled call closes its scope in the background. A call that reaches its
+deadline fails with a `TimeoutException`, never with a cancellation the caller did not make.
 
 When the replica is lost during the open of a submit or between the open and the answer (a `session_ended` failure, or
 the scope's `Ended` token), the submit answers `Found` with the result `Retry("The plugin's process restarted. Submit
