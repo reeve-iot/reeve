@@ -1827,8 +1827,8 @@ from the database.
 
 #### Creating, rotating and deleting a pool
 
-`IPluginPoolService` has four more requests, answered by `PluginPoolService`; no controller reaches them.
-The three that change something check the capability `PluginInstall` and then the permission `IntegrationsManage`,
+`IPluginPoolService` has four more requests, answered by `PluginPoolService` and reached by
+`PluginPoolsController`. The three that change something check the capability `PluginInstall` and then the permission `IntegrationsManage`,
 as the assignment does; the list needs the permission only. The codes and texts of a refused request live in
 `PoolRequestRefusals`; the exception is `PluginPoolRefusedException`.
 
@@ -1838,6 +1838,20 @@ as the assignment does; the list needs the permission only. The codes and texts 
 | `RotateTokenAsync` | replaces the hash and writes `plugin.pool.token-rotated` in one save, then closes the pool's session, and answers the new raw token once | `pool_unknown` |
 | `DeleteAsync` | removes the row and writes `plugin.pool.deleted` in one save, then closes the pool's session | `pool_unknown`, `pool_has_types` (the type ids sorted, ten named and the count of the rest) |
 | `ListAsync` | answers `default` first and then the rows by id, with the presence of each pool from `IPoolPresence`: connected, since when (null for a pool not published since the boot), the replica and the build of a connected pool | none |
+
+The controller sits at `api/plugins/pools` behind the policy `integrations.manage` and answers the requests as follows.
+The two answers that hold a token are exempt from response compression and carry the token once.
+
+| Route | Answer |
+| --- | --- |
+| `GET api/plugins/pools` | 200, the list (`PluginPoolResponse`) |
+| `POST api/plugins/pools` with `{ id, name }` | 201, the pool and its `token` (`PluginPoolCreatedResponse`) |
+| `POST api/plugins/pools/{id}/token` | 200, the new `token` (`PluginPoolTokenResponse`) |
+| `DELETE api/plugins/pools/{id}` | 204 |
+
+A refused request is answered with the refusal's code as `errorCode` and its text as the detail: `pool_unknown` is 404;
+`pool_id_invalid`, `pool_name_invalid` and `pool_reserved` are 400; `pool_exists`, `pool_has_types` and `pools_clustered`
+are 409.
 
 A rotation and a deletion commit before they close the session. The gateway takes the pool's close stamp before it reads
 the token's hash and a close advances the stamp, so a dial that read the old hash either took its stamp before the

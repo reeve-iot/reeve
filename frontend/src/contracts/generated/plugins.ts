@@ -675,6 +675,34 @@ export const pluginPermissionsResponseSchema = z.object({
 })
 export type PluginPermissionsResponse = z.infer<typeof pluginPermissionsResponseSchema>
 
+export const pluginPoolCreateRequestSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+})
+export type PluginPoolCreateRequest = z.infer<typeof pluginPoolCreateRequestSchema>
+
+export const pluginPoolResponseSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  connectsFromOutside: z.boolean(),
+  connected: z.boolean(),
+  since: z.iso.datetime({ offset: true }).nullable(),
+  replicaId: guidSchema.nullable(),
+  build: z.string().nullable(),
+})
+export type PluginPoolResponse = z.infer<typeof pluginPoolResponseSchema>
+
+export const pluginPoolCreatedResponseSchema = z.object({
+  pool: pluginPoolResponseSchema,
+  token: z.string(),
+})
+export type PluginPoolCreatedResponse = z.infer<typeof pluginPoolCreatedResponseSchema>
+
+export const pluginPoolTokenResponseSchema = z.object({
+  token: z.string(),
+})
+export type PluginPoolTokenResponse = z.infer<typeof pluginPoolTokenResponseSchema>
+
 export const pluginReloadPreviewResponseSchema = z.object({
   loadedSha: z.string().nullable(),
   pendingSha: z.string().nullable(),
