@@ -19,6 +19,7 @@ using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Xunit;
 
@@ -243,12 +244,48 @@ public sealed class PluginPoolServiceTests : IDisposable
         var edge = PublishPool("edge");
         using var cancellation = new CancellationTokenSource();
         verification.EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>())
-            .Returns(call => Task.FromCanceled(call.Arg<CancellationToken>()));
-        await cancellation.CancelAsync();
+            .Returns(call =>
+            {
+                cancellation.Cancel();
+                return Task.FromCanceled(call.Arg<CancellationToken>());
+            });
 
         var act = () => Sut().AssignAsync(actor, TypeId, "edge", cancellation.Token).WaitAsync(HangGuard);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
+        await verification.Received(1).EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>());
+        await AssertNothingWrittenAsync();
+    }
+
+    [Fact]
+    public async Task An_unreadable_assembly_on_this_replica_propagates_as_the_error_that_names_the_file_and_writes_nothing()
+    {
+        var edge = PublishPool("edge");
+        verification.EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new PooledPluginCallException(
+                PluginCallCodes.AssemblyNotLoadable, "The assembly 'Acme.dll' of the plugin cannot be read.")));
+
+        var act = () => AssignAsync("edge");
+
+        var failure = (await act.Should().ThrowAsync<PooledPluginCallException>()).Which;
+        failure.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
+        failure.Message.Should().Contain("Acme.dll");
+        await AssertNothingWrittenAsync();
+    }
+
+    [Fact]
+    public async Task A_pool_that_answers_the_verification_call_with_a_failure_is_refused_as_not_answering_in_neutral_words()
+    {
+        var edge = PublishPool("edge");
+        verification.EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new PooledPluginCallException(PoolCallCodes.Busy, "The pool is busy.")));
+
+        var act = () => AssignAsync("edge");
+
+        var refused = (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
+        refused.Code.Should().Be(PoolAssignmentRefusals.PoolNotAnsweringCode);
+        refused.Message.Should().Contain(TypeId).And.Contain("edge").And.Contain("The pool is busy.")
+            .And.NotContain("not running").And.NotContain("did not answer");
         await AssertNothingWrittenAsync();
     }
 
