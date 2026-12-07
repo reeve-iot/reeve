@@ -253,7 +253,7 @@ public sealed class PoolLossRecoveryTests : IAsyncDisposable
         var publishing = Task.Run(async () =>
         {
             await go.Task;
-            return directory.Publish(replica, lost.Token, _ => { });
+            return directory.Publish(replica, _ => { }, lost.Token);
         });
         var starting = Task.Run(async () =>
         {

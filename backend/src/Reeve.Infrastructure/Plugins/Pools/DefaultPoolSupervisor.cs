@@ -225,12 +225,12 @@ internal sealed partial class DefaultPoolSupervisor(
         {
             publication = directory.Publish(
                 replica,
-                session.Ended,
                 reason =>
                 {
                     LogAbandoned(logger, PoolIds.Default, replicaId.Value, LogValue.Safe(reason)!);
                     abandonment.TrySetResult();
-                });
+                },
+                session.Ended);
             LogPublished(logger, PoolIds.Default, replicaId.Value, process.ProcessId);
             var stopRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             await using var registration = stoppingToken.Register(() => stopRequested.TrySetResult());

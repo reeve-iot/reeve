@@ -29,7 +29,7 @@ public sealed class PluginPoolService(
 
     public async Task AssignAsync(
         Guid actorUserId, string pluginTypeId, string poolId,
-        CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+        CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         deploymentCapabilities.Ensure(CapabilitySwitches.PluginInstall, caller, "Assigning a plugin type to a pool is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);

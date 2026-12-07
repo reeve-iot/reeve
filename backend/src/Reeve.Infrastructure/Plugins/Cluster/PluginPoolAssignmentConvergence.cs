@@ -13,7 +13,7 @@ public interface IPluginPoolAssignmentConvergence
     Task RunAsync(CancellationToken superseded);
 }
 
-internal sealed class PluginPoolAssignmentConvergence(
+internal sealed partial class PluginPoolAssignmentConvergence(
     IMisplacedScopes scopes,
     IRunningPluginPools instances,
     PluginRuntimeRecords runtimeRecords,
@@ -29,7 +29,7 @@ internal sealed class PluginPoolAssignmentConvergence(
     {
         if (safeMode.IsActive)
         {
-            logger.LogDebug("Plugin pool assignment convergence: safe mode is active, so nothing is moved.");
+            LogSafeModeNothingMoved(logger);
             return;
         }
 
@@ -58,8 +58,8 @@ internal sealed class PluginPoolAssignmentConvergence(
             if (left.Count == 0)
                 return false;
 
-            logger.LogWarning(
-                "Plugin pool assignment convergence: {Count} plugin instance(s) still run in another pool than the one their type is assigned to ({Instances}); trying again later.",
+            LogInstancesStillMisplaced(
+                logger,
                 left.Count,
                 string.Join("; ", left.Select(instance =>
                     $"instance {instance.InstanceId} of '{instance.PluginTypeId}' runs in pool '{instance.PoolId}' and is assigned to pool '{instance.AssignedPoolId}'")));
@@ -67,7 +67,7 @@ internal sealed class PluginPoolAssignmentConvergence(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogWarning(ex, "Plugin pool assignment convergence: moving the plugin instances onto the pools of their types failed; trying again later.");
+            LogMovingInstancesFailed(logger, ex);
             return true;
         }
     }
@@ -102,31 +102,44 @@ internal sealed class PluginPoolAssignmentConvergence(
             switch (answer.Result)
             {
                 case CallResult.Ok ok:
-                    logger.LogInformation(
-                        "Moved plugin instance {InstanceId} of '{PluginTypeId}' from pool '{PoolId}' to pool '{AssignedPoolId}' ({Version}).",
-                        instance.InstanceId, instance.PluginTypeId, instance.PoolId, instance.AssignedPoolId, ok.Version);
+                    LogInstanceMoved(logger, instance.InstanceId, instance.PluginTypeId, instance.PoolId, instance.AssignedPoolId, ok.Version);
                     break;
                 case CallResult.Cancelled:
                 case CallResult.Refused { Kind: RefusalKind.Stopping }:
-                    logger.LogDebug(
-                        "Moving plugin instance {InstanceId} of '{PluginTypeId}' from pool '{PoolId}' to pool '{AssignedPoolId}' was cancelled.",
-                        instance.InstanceId, instance.PluginTypeId, instance.PoolId, instance.AssignedPoolId);
+                    LogInstanceMoveCancelled(logger, instance.InstanceId, instance.PluginTypeId, instance.PoolId, instance.AssignedPoolId);
                     break;
                 default:
-                    logger.LogWarning(
-                        "Moving plugin instance {InstanceId} of '{PluginTypeId}' from pool '{PoolId}' to pool '{AssignedPoolId}' ended with {Result}.",
-                        instance.InstanceId, instance.PluginTypeId, instance.PoolId, instance.AssignedPoolId, Describe(answer.Result));
+                    LogInstanceMoveEndedUnexpectedly(logger, instance.InstanceId, instance.PluginTypeId, instance.PoolId, instance.AssignedPoolId, Describe(answer.Result));
                     break;
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogWarning(
-                ex, "Moving plugin instance {InstanceId} of '{PluginTypeId}' from pool '{PoolId}' to pool '{AssignedPoolId}' failed.",
-                instance.InstanceId, instance.PluginTypeId, instance.PoolId, instance.AssignedPoolId);
+            LogInstanceMoveFailed(logger, ex, instance.InstanceId, instance.PluginTypeId, instance.PoolId, instance.AssignedPoolId);
         }
     }
 
     private static string Describe(CallResult result) =>
         result is CallResult.Failed failed ? $"a failure ({failed.Reason})" : $"the result {result.GetType().Name}";
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin pool assignment convergence: safe mode is active, so nothing is moved.")]
+    private static partial void LogSafeModeNothingMoved(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Plugin pool assignment convergence: {Count} plugin instance(s) still run in another pool than the one their type is assigned to ({Instances}); trying again later.")]
+    private static partial void LogInstancesStillMisplaced(ILogger logger, int count, string instances);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Plugin pool assignment convergence: moving the plugin instances onto the pools of their types failed; trying again later.")]
+    private static partial void LogMovingInstancesFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Moved plugin instance {InstanceId} of '{PluginTypeId}' from pool '{PoolId}' to pool '{AssignedPoolId}' ({Version}).")]
+    private static partial void LogInstanceMoved(ILogger logger, Guid instanceId, string pluginTypeId, string poolId, string assignedPoolId, string? version);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Moving plugin instance {InstanceId} of '{PluginTypeId}' from pool '{PoolId}' to pool '{AssignedPoolId}' was cancelled.")]
+    private static partial void LogInstanceMoveCancelled(ILogger logger, Guid instanceId, string pluginTypeId, string poolId, string assignedPoolId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Moving plugin instance {InstanceId} of '{PluginTypeId}' from pool '{PoolId}' to pool '{AssignedPoolId}' ended with {Result}.")]
+    private static partial void LogInstanceMoveEndedUnexpectedly(ILogger logger, Guid instanceId, string pluginTypeId, string poolId, string assignedPoolId, string result);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Moving plugin instance {InstanceId} of '{PluginTypeId}' from pool '{PoolId}' to pool '{AssignedPoolId}' failed.")]
+    private static partial void LogInstanceMoveFailed(ILogger logger, Exception exception, Guid instanceId, string pluginTypeId, string poolId, string assignedPoolId);
 }

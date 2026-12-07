@@ -28,7 +28,7 @@ public sealed partial class PluginInstanceManager
         private int _superseded;
         private bool _completed;
 
-        internal LaneOperation(LaneRequestKind kind, PluginEffectiveGrant? grant = null, CancellationToken hostStopping = default, string? poolId = null)
+        internal LaneOperation(LaneRequestKind kind, PluginEffectiveGrant? grant = null, string? poolId = null, CancellationToken hostStopping = default)
         {
             Kind = kind;
             Grant = grant;
@@ -207,7 +207,7 @@ public sealed partial class PluginInstanceManager
                 return (false, Task.FromResult(DirectOutcome(LaneRequestKind.ReloadForGrant, new CallResult.NotApplicable())));
             if (lane.Pending.Count == 0 && !runningPlugins.ContainsKey(id))
                 return (false, Task.FromResult(DirectOutcome(LaneRequestKind.ReloadForGrant, new CallResult.NotApplicable())));
-            operation = new LaneOperation(LaneRequestKind.ReloadForGrant, current, StoppingToken);
+            operation = new LaneOperation(LaneRequestKind.ReloadForGrant, current, hostStopping: StoppingToken);
             completion = Enqueue(id, lane, operation);
         }
         return (true, completion);

@@ -19,7 +19,7 @@ public sealed class PoolReplicaDirectoryTests
     {
         var replica = NewReplica("alpha");
 
-        using var publication = directory.Publish(replica, CancellationToken.None, _ => { });
+        using var publication = directory.Publish(replica, _ => { }, CancellationToken.None);
 
         directory.TryGetLocal("alpha").Should().BeSameAs(replica);
         directory.TryGetLocal("beta").Should().BeNull();
@@ -31,8 +31,8 @@ public sealed class PoolReplicaDirectoryTests
         var alpha = NewReplica("alpha");
         var beta = NewReplica("beta");
 
-        using var first = directory.Publish(alpha, CancellationToken.None, _ => { });
-        using var second = directory.Publish(beta, CancellationToken.None, _ => { });
+        using var first = directory.Publish(alpha, _ => { }, CancellationToken.None);
+        using var second = directory.Publish(beta, _ => { }, CancellationToken.None);
 
         directory.TryGetLocal("alpha").Should().BeSameAs(alpha);
         directory.TryGetLocal("beta").Should().BeSameAs(beta);
@@ -49,10 +49,10 @@ public sealed class PoolReplicaDirectoryTests
         var alpha = NewReplica("alpha");
         var beta = NewReplica("beta");
 
-        using var other = directory.Publish(alpha, CancellationToken.None, _ => { });
+        using var other = directory.Publish(alpha, _ => { }, CancellationToken.None);
 
         waitingForBeta.IsCompleted.Should().BeFalse("a publication of another pool does not complete it");
-        using var own = directory.Publish(beta, CancellationToken.None, _ => { });
+        using var own = directory.Publish(beta, _ => { }, CancellationToken.None);
         (await waitingForBeta.WaitAsync(HangGuard)).Should().BeSameAs(beta);
     }
 
@@ -68,16 +68,16 @@ public sealed class PoolReplicaDirectoryTests
         await cancelled.Invoking(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<OperationCanceledException>();
         waiting.IsCompleted.Should().BeFalse();
         var replica = NewReplica("alpha");
-        using var publication = directory.Publish(replica, CancellationToken.None, _ => { });
+        using var publication = directory.Publish(replica, _ => { }, CancellationToken.None);
         (await waiting.WaitAsync(HangGuard)).Should().BeSameAs(replica);
     }
 
     [Fact]
     public void A_second_publish_for_a_published_pool_is_refused()
     {
-        using var first = directory.Publish(NewReplica("alpha"), CancellationToken.None, _ => { });
+        using var first = directory.Publish(NewReplica("alpha"), _ => { }, CancellationToken.None);
 
-        var second = () => directory.Publish(NewReplica("alpha"), CancellationToken.None, _ => { });
+        var second = () => directory.Publish(NewReplica("alpha"), _ => { }, CancellationToken.None);
 
         second.Should().Throw<InvalidOperationException>();
     }
@@ -85,10 +85,10 @@ public sealed class PoolReplicaDirectoryTests
     [Fact]
     public void A_pool_can_publish_again_once_its_publication_is_disposed()
     {
-        directory.Publish(NewReplica("alpha"), CancellationToken.None, _ => { }).Dispose();
+        directory.Publish(NewReplica("alpha"), _ => { }, CancellationToken.None).Dispose();
         var next = NewReplica("alpha");
 
-        using var publication = directory.Publish(next, CancellationToken.None, _ => { });
+        using var publication = directory.Publish(next, _ => { }, CancellationToken.None);
 
         directory.TryGetLocal("alpha").Should().BeSameAs(next);
     }
@@ -98,7 +98,7 @@ public sealed class PoolReplicaDirectoryTests
     {
         using var ended = new CancellationTokenSource();
         var replica = NewReplica("alpha");
-        using var publication = directory.Publish(replica, ended.Token, _ => { });
+        using var publication = directory.Publish(replica, _ => { }, ended.Token);
 
         await ended.CancelAsync();
 
@@ -113,7 +113,7 @@ public sealed class PoolReplicaDirectoryTests
     {
         var reasons = new List<string>();
         var replica = NewReplica("alpha");
-        using var publication = directory.Publish(replica, CancellationToken.None, reasons.Add);
+        using var publication = directory.Publish(replica, reasons.Add, CancellationToken.None);
 
         directory.Abandon(replica.ReplicaId, "the lease check failed");
         directory.Abandon(replica.ReplicaId, "again");
@@ -128,7 +128,7 @@ public sealed class PoolReplicaDirectoryTests
     {
         var reasons = new List<string>();
         var replica = NewReplica("alpha");
-        using var publication = directory.Publish(replica, CancellationToken.None, reasons.Add);
+        using var publication = directory.Publish(replica, reasons.Add, CancellationToken.None);
 
         directory.Abandon(PoolReplicaId.New(), "not this one");
 
@@ -141,7 +141,7 @@ public sealed class PoolReplicaDirectoryTests
     {
         var reasons = new List<string>();
         var replica = NewReplica("alpha");
-        directory.Publish(replica, CancellationToken.None, reasons.Add).Dispose();
+        directory.Publish(replica, reasons.Add, CancellationToken.None).Dispose();
 
         directory.Abandon(replica.ReplicaId, "too late");
 
@@ -153,8 +153,8 @@ public sealed class PoolReplicaDirectoryTests
     {
         var replica = NewReplica("alpha");
         var answeredFromAnotherThread = false;
-        using var publication = directory.Publish(replica, CancellationToken.None, _ =>
-            answeredFromAnotherThread = Task.Run(() => directory.TryGetLocal("alpha")).Wait(HangGuard));
+        using var publication = directory.Publish(replica, _ =>
+            answeredFromAnotherThread = Task.Run(() => directory.TryGetLocal("alpha")).Wait(HangGuard), CancellationToken.None);
 
         directory.Abandon(replica.ReplicaId, "reason");
 
@@ -165,10 +165,10 @@ public sealed class PoolReplicaDirectoryTests
     public void Disposing_a_publication_does_not_unpublish_a_later_replica_of_the_pool()
     {
         using var ended = new CancellationTokenSource();
-        var old = directory.Publish(NewReplica("alpha"), ended.Token, _ => { });
+        var old = directory.Publish(NewReplica("alpha"), _ => { }, ended.Token);
         ended.Cancel();
         var next = NewReplica("alpha");
-        using var current = directory.Publish(next, CancellationToken.None, _ => { });
+        using var current = directory.Publish(next, _ => { }, CancellationToken.None);
 
         old.Dispose();
 
@@ -183,7 +183,7 @@ public sealed class PoolReplicaDirectoryTests
         var replica = NewReplica("alpha");
         using var early = directory.Observe(before.Add);
 
-        using var publication = directory.Publish(replica, CancellationToken.None, _ => { });
+        using var publication = directory.Publish(replica, _ => { }, CancellationToken.None);
         using var late = directory.Observe(after.Add);
 
         before.Should().Equal(replica);
@@ -200,7 +200,7 @@ public sealed class PoolReplicaDirectoryTests
         using var throwing = logged.Observe(_ => throw new InvalidOperationException("observer failed"));
         using var next = logged.Observe(seen.Add);
 
-        using var publication = logged.Publish(replica, CancellationToken.None, _ => { });
+        using var publication = logged.Publish(replica, _ => { }, CancellationToken.None);
 
         seen.Should().Equal(replica);
         recording.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Error && entry.Message.Contains("alpha"));
@@ -211,8 +211,8 @@ public sealed class PoolReplicaDirectoryTests
     {
         var recording = new RecordingLoggerProvider();
         var logged = NewDirectory(recording);
-        using var first = logged.Publish(NewReplica("alpha"), CancellationToken.None, _ => { });
-        using var second = logged.Publish(NewReplica("beta"), CancellationToken.None, _ => { });
+        using var first = logged.Publish(NewReplica("alpha"), _ => { }, CancellationToken.None);
+        using var second = logged.Publish(NewReplica("beta"), _ => { }, CancellationToken.None);
         var called = new List<string>();
 
         var register = () => logged.Observe(replica =>
@@ -232,7 +232,7 @@ public sealed class PoolReplicaDirectoryTests
         var seen = new List<PoolReplica>();
         directory.Observe(seen.Add).Dispose();
 
-        using var publication = directory.Publish(NewReplica("alpha"), CancellationToken.None, _ => { });
+        using var publication = directory.Publish(NewReplica("alpha"), _ => { }, CancellationToken.None);
 
         seen.Should().BeEmpty();
     }
@@ -252,7 +252,7 @@ public sealed class PoolReplicaDirectoryTests
     public async Task A_retired_pool_still_answers_a_replica_that_is_published()
     {
         var replica = NewReplica("alpha");
-        using var publication = directory.Publish(replica, CancellationToken.None, _ => { });
+        using var publication = directory.Publish(replica, _ => { }, CancellationToken.None);
 
         directory.Retire("alpha");
 
@@ -273,7 +273,7 @@ public sealed class PoolReplicaDirectoryTests
         var publisher = Task.Run(() =>
         {
             start.SignalAndWait(HangGuard);
-            return directory.Publish(replica, CancellationToken.None, _ => { });
+            return directory.Publish(replica, _ => { }, CancellationToken.None);
         });
 
         using var publication = await publisher.WaitAsync(HangGuard);
@@ -291,7 +291,7 @@ public sealed class PoolReplicaDirectoryTests
             var countWhenDisposed = -1;
             var racing = new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance);
             var replica = NewReplica("alpha");
-            var publication = racing.Publish(replica, CancellationToken.None, _ => Interlocked.Increment(ref calls));
+            var publication = racing.Publish(replica, _ => Interlocked.Increment(ref calls), CancellationToken.None);
             using var start = new Barrier(3);
 
             var abandoning = Enumerable.Range(0, 2).Select(_ => Task.Run(() =>
@@ -337,7 +337,7 @@ public sealed class PoolReplicaDirectoryTests
         var publishing = Task.Run(() =>
         {
             start.SignalAndWait(HangGuard);
-            publication = directory.Publish(replica, CancellationToken.None, _ => { });
+            publication = directory.Publish(replica, _ => { }, CancellationToken.None);
         });
 
         await Task.WhenAll(observing, publishing).WaitAsync(HangGuard);

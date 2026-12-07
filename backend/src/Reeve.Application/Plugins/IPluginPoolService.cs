@@ -6,7 +6,7 @@ public interface IPluginPoolService
 {
     Task AssignAsync(
         Guid actorUserId, string pluginTypeId, string poolId,
-        CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor);
+        CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
 }
 
 public sealed class PoolAssignmentRefusedException(string code, string message) : Exception(message)

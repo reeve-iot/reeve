@@ -250,7 +250,7 @@ public sealed class PluginPoolServiceTests : IDisposable
                 return Task.FromCanceled(call.Arg<CancellationToken>());
             });
 
-        var act = () => Sut().AssignAsync(actor, TypeId, "edge", cancellation.Token).WaitAsync(HangGuard);
+        var act = () => Sut().AssignAsync(actor, TypeId, "edge", cancellationToken: cancellation.Token).WaitAsync(HangGuard);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
         await verification.Received(1).EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>());
@@ -384,7 +384,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     private PoolReplica PublishPool(string poolId)
     {
         var replica = new PoolReplica(poolId, PoolReplicaId.New(), Environment.ProcessId, Substitute.For<IPoolCaller>(), CancellationToken.None);
-        publications.Add(directory.Publish(replica, CancellationToken.None, _ => { }));
+        publications.Add(directory.Publish(replica, _ => { }, CancellationToken.None));
         return replica;
     }
 

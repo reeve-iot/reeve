@@ -350,7 +350,7 @@ internal sealed class ScopeRig : IAsyncDisposable
             _ = session.Ended.Register(() => lost.Cancel());
             run = session.RunAsync(stop.Token);
             caller = new GatedPoolCaller(session, rig.Time);
-            publication = rig.Supervisor.Replicas.Publish(new PoolReplica(poolId, replicaId, process.ProcessId, caller, lost.Token), session.Ended, _ => { });
+            publication = rig.Supervisor.Replicas.Publish(new PoolReplica(poolId, replicaId, process.ProcessId, caller, lost.Token), _ => { }, session.Ended);
             Replica = rig.replicas.Find(replicaId)!;
         }
 

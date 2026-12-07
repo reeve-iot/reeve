@@ -137,7 +137,7 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
     private void PublishPool(string poolId)
     {
         var replica = new PoolReplica(poolId, PoolReplicaId.New(), Environment.ProcessId, Substitute.For<IPoolCaller>(), CancellationToken.None);
-        publications.Add(directory.Publish(replica, CancellationToken.None, _ => { }));
+        publications.Add(directory.Publish(replica, _ => { }, CancellationToken.None));
     }
 
     private sealed class TypeUnderTest

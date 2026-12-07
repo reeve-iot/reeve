@@ -118,7 +118,7 @@ internal sealed partial class PoolReplicaDirectory(ILogger<PoolReplicaDirectory>
         }
     }
 
-    public PoolPublication Publish(PoolReplica replica, CancellationToken sessionEnded, Action<string> abandoned)
+    public PoolPublication Publish(PoolReplica replica, Action<string> abandoned, CancellationToken sessionEnded)
     {
         PoolPublication publication;
         TaskCompletionSource<PoolReplica> waiters;
@@ -131,7 +131,7 @@ internal sealed partial class PoolReplicaDirectory(ILogger<PoolReplicaDirectory>
                 throw new InvalidOperationException($"The pool '{replica.PoolId}' already has a published replica.");
             }
 
-            publication = new PoolPublication(this, replica, sessionEnded, abandoned);
+            publication = new PoolPublication(this, replica, abandoned, sessionEnded);
             state.Current = publication;
             waiters = state.Waiter;
             state.Waiter = NewWaiter();
@@ -251,7 +251,7 @@ internal sealed class PoolPublication : IDisposable
     private readonly PoolReplicaDirectory directory;
     private Action<string>? abandoned;
 
-    internal PoolPublication(PoolReplicaDirectory directory, PoolReplica replica, CancellationToken sessionEnded, Action<string> abandoned)
+    internal PoolPublication(PoolReplicaDirectory directory, PoolReplica replica, Action<string> abandoned, CancellationToken sessionEnded)
     {
         this.directory = directory;
         Replica = replica;
