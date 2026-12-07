@@ -224,7 +224,7 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
         SeedRunningInstanceAwaitingUpdate(FloorAboveHost);
 
         var act = async () => await CreateService(CompatibilityEnforcementMode.Enforce)
-            .InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);
+            .InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
         var failure = (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which;
         failure.Reason.Should().Be("incompatible_host_version");
@@ -237,7 +237,7 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
         SeedRunningInstanceAwaitingUpdate(FloorAboveHost);
 
         var act = async () => await CreateService(CompatibilityEnforcementMode.Enforce)
-            .InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);
+            .InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
         await act.Should().ThrowAsync<PluginInstallFailedException>();
 
         await ociClient.DidNotReceive().PullBlobAsync(
@@ -254,7 +254,7 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
         SeedRunningInstanceAwaitingUpdate(FloorAboveHost);
 
         var act = async () => await CreateService(CompatibilityEnforcementMode.Warn)
-            .InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);
+            .InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
         await act.Should().NotThrowAsync();
         var grant = await db.PluginGrants.AsNoTracking().SingleAsync();
@@ -273,7 +273,7 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
                 "2.0.0"));
 
         var response = await CreateService(CompatibilityEnforcementMode.Warn)
-            .InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);
+            .InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
         response.RequiresRestart.Should().BeFalse("a restart re-runs the same comparison and refuses again");
         response.HostUpgradeReason.Should().NotBeNull()
@@ -286,7 +286,7 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
         SeedRunningInstanceAwaitingUpdate("2.30.0");
 
         var act = async () => await CreateService(CompatibilityEnforcementMode.Enforce)
-            .InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);
+            .InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
         await act.Should().NotThrowAsync();
     }
@@ -297,7 +297,7 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
         SeedRunningInstanceAwaitingUpdate(minBackendVersion: null);
 
         var act = async () => await CreateService(CompatibilityEnforcementMode.Enforce)
-            .InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);
+            .InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
         await act.Should().NotThrowAsync();
     }
@@ -308,7 +308,7 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
         SeedRunningInstanceAwaitingUpdate(FloorAboveHost);
 
         var act = async () => await CreateService(CompatibilityEnforcementMode.Enforce)
-            .InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);
+            .InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
         await act.Should().ThrowAsync<PluginInstallFailedException>();
 
         await auditWriter.Received().WriteAsync(

@@ -33,12 +33,12 @@ public sealed class PersonalAccessTokenService(
     private readonly ILogger<PersonalAccessTokenService> logger = logger;
     private readonly IDeploymentCapabilities capabilities = capabilities;
 
-    public Task<PatIssueResult> IssueAsync(Guid userId, string name, DateTimeOffset? expiresAtUtc, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public Task<PatIssueResult> IssueAsync(Guid userId, string name, DateTimeOffset? expiresAtUtc, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
-        return IssueAsync(new PatIssueRequest(userId, name, expiresAtUtc), cancellationToken, caller);
+        return IssueAsync(new PatIssueRequest(userId, name, expiresAtUtc), caller, cancellationToken);
     }
 
-    public async Task<PatIssueResult> IssueAsync(PatIssueRequest request, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task<PatIssueResult> IssueAsync(PatIssueRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.PersonalAccessTokens, caller, "Creating a personal access token is refused.");
         if (request.UserId == Guid.Empty)
@@ -184,7 +184,7 @@ public sealed class PersonalAccessTokenService(
         return true;
     }
 
-    public async Task<IReadOnlyList<Guid>> RevokeAllForUserAsync(Guid userId, PatAudit audit, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task<IReadOnlyList<Guid>> RevokeAllForUserAsync(Guid userId, PatAudit audit, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.UserManagement, caller, "Revoking every token of a user is refused.");
         ArgumentNullException.ThrowIfNull(audit);

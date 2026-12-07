@@ -17,5 +17,5 @@ internal sealed class ScriptHostServicesFactory(
 {
     public IScriptHostServices Create(Guid ownerUserId, Guid executionId, ILogger logger, CancellationToken cancellationToken,
         Reeve.Infrastructure.Plugins.IWorkflowHttpCallRecorder? httpCallRecorder = null) =>
-        new ScriptHostServices(ownerUserId, executionId, logger, cancellationToken, scopeFactory, httpClientFactory, httpCallRecorder);
+        new ScriptHostServices(ownerUserId, executionId, logger, scopeFactory, httpClientFactory, httpCallRecorder, cancellationToken);
 }

@@ -1515,7 +1515,7 @@ public sealed class WorkloadsControllerTests
         intentProvider.GetActiveIntentIdAsync(plugin, Arg.Any<CancellationToken>()).Returns((Guid?)null);
         var info = new WorkloadTokenInfo(Guid.NewGuid(), instance.Id, "rwt_abcd", Now, null, null, IsActive: true);
         Guid? capturedActor = null;
-        tokenService.RotateAsync(instance.Id, Arg.Any<Guid?>(), null, Arg.Any<CancellationToken>())
+        tokenService.RotateAsync(instance.Id, Arg.Any<Guid?>(), null, cancellationToken: Arg.Any<CancellationToken>())
             .Returns(new WorkloadTokenMintResult("rwt_freshsecret", info))
             .AndDoes(ci => capturedActor = ci.ArgAt<Guid?>(1));
 
@@ -1534,7 +1534,7 @@ public sealed class WorkloadsControllerTests
         var result = await CreateController().RotateToken(Guid.NewGuid(), CancellationToken.None);
 
         result.Should().BeOfType<NotFoundObjectResult>();
-        await tokenService.DidNotReceive().RotateAsync(Arg.Any<Guid>(), Arg.Any<Guid?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>());
+        await tokenService.DidNotReceive().RotateAsync(Arg.Any<Guid>(), Arg.Any<Guid?>(), Arg.Any<DateTimeOffset?>(), cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -1552,7 +1552,7 @@ public sealed class WorkloadsControllerTests
         var body = result.Should().BeOfType<ConflictObjectResult>().Subject
             .Value.Should().BeOfType<WorkloadCommandConflictResponse>().Subject;
         body.ActiveIntentId.Should().Be(intentId);
-        await tokenService.DidNotReceive().RotateAsync(Arg.Any<Guid>(), Arg.Any<Guid?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>());
+        await tokenService.DidNotReceive().RotateAsync(Arg.Any<Guid>(), Arg.Any<Guid?>(), Arg.Any<DateTimeOffset?>(), cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -1564,7 +1564,7 @@ public sealed class WorkloadsControllerTests
         repository.GetByIdAsync(instance.Id, Arg.Any<CancellationToken>()).Returns(instance);
         intentProvider.GetActiveIntentIdAsync(plugin, Arg.Any<CancellationToken>()).Returns((Guid?)null);
         var info = new WorkloadTokenInfo(Guid.NewGuid(), instance.Id, "rwt_abcd", Now, null, null, IsActive: true);
-        tokenService.RotateAsync(instance.Id, Arg.Any<Guid?>(), null, Arg.Any<CancellationToken>())
+        tokenService.RotateAsync(instance.Id, Arg.Any<Guid?>(), null, cancellationToken: Arg.Any<CancellationToken>())
             .Returns(new WorkloadTokenMintResult("rwt_freshsecret", info));
 
         var result = await CreateController().RotateToken(instance.Id, CancellationToken.None);
@@ -1573,7 +1573,7 @@ public sealed class WorkloadsControllerTests
             .Value.Should().BeOfType<WorkloadTokenRotateResponse>().Subject;
         body.RawToken.Should().Be("rwt_freshsecret");
         body.Token.Id.Should().Be(info.Id);
-        await tokenService.Received(1).RotateAsync(instance.Id, Arg.Any<Guid?>(), null, Arg.Any<CancellationToken>());
+        await tokenService.Received(1).RotateAsync(instance.Id, Arg.Any<Guid?>(), null, cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]

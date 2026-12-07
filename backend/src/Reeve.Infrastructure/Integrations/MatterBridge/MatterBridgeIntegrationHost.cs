@@ -1775,7 +1775,7 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
                     MatterBridgeSessionFrames.CreateCommissioningRequestCommand(request),
                     request, ct).ConfigureAwait(false);
 
-                await AwaitConfirmationAsync(completion, ct, "remove-fabric").ConfigureAwait(false);
+                await AwaitConfirmationAsync(completion, "remove-fabric", ct).ConfigureAwait(false);
             }
             finally
             {
@@ -1830,7 +1830,7 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
                     MatterBridgeSessionFrames.CreateCommissioningRequestCommand(request),
                     request, ct).ConfigureAwait(false);
 
-                return await AwaitConfirmationAsync(completion, ct, actionName).ConfigureAwait(false);
+                return await AwaitConfirmationAsync(completion, actionName, ct).ConfigureAwait(false);
             }
             finally
             {
@@ -1843,8 +1843,8 @@ internal sealed class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost
 
         private async Task<T> AwaitConfirmationAsync<T>(
             TaskCompletionSource<T> completion,
-            CancellationToken ct,
-            string actionName)
+            string actionName,
+            CancellationToken ct)
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(commissioningReplyTimeoutMs), TimeProvider);
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);

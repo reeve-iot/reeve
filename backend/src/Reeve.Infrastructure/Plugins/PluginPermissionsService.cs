@@ -56,8 +56,8 @@ public sealed class PluginPermissionsService(
 
     public async Task<PluginPermissionsResponse> UpdatePermissionsAsync(
         Guid actorUserId, string pluginTypeId,
-        UpdatePluginPermissionsRequest request, CancellationToken cancellationToken = default,
-        CapabilityCaller caller = CapabilityCaller.Actor)
+        UpdatePluginPermissionsRequest request, CapabilityCaller caller = CapabilityCaller.Actor,
+        CancellationToken cancellationToken = default)
     {
         deploymentCapabilities.Ensure(CapabilitySwitches.PluginInstall, caller, "Changing the permissions granted to a plugin type is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);

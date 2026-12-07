@@ -42,7 +42,7 @@ public sealed class TotpService(
     private readonly LoginAttemptGate attemptGate = attemptGate;
     private readonly ILogger<TotpService> logger = logger;
 
-    public async Task<TotpEnrollmentResponse> BeginEnrollmentAsync(Guid userId, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task<TotpEnrollmentResponse> BeginEnrollmentAsync(Guid userId, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.AccountSelfService, caller, "Enrolling two-factor authentication is refused.");
         var now = systemClock.UtcNow;
@@ -89,7 +89,7 @@ public sealed class TotpService(
         return new TotpEnrollmentResponse(secretBase32, qrCodeUrl, rawBackupCodes);
     }
 
-    public async Task ConfirmEnrollmentAsync(Guid userId, string totp, Func<bool>? commitGate = null, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task ConfirmEnrollmentAsync(Guid userId, string totp, Func<bool>? commitGate = null, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.AccountSelfService, caller, "Confirming two-factor enrolment is refused.");
         var enrollment = await dbContext.UserTotpEnrollments
@@ -284,7 +284,7 @@ public sealed class TotpService(
         }
     }
 
-    public async Task DisableAsync(Guid userId, string? currentPassword, Func<bool>? commitGate = null, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task DisableAsync(Guid userId, string? currentPassword, Func<bool>? commitGate = null, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.AccountSelfService, caller, "Removing two-factor authentication is refused.");
         var user = await dbContext.Users
@@ -453,7 +453,7 @@ public sealed class TotpService(
         };
     }
 
-    public Task<string> CreateChallengeAsync(Guid userId, string primaryMethod, string? bindingChallenge, CancellationToken cancellationToken = default, FederatedSessionLink? federation = null)
+    public Task<string> CreateChallengeAsync(Guid userId, string primaryMethod, string? bindingChallenge, FederatedSessionLink? federation = null, CancellationToken cancellationToken = default)
     {
         var token = challengeStore.CreateChallenge(userId, primaryMethod, bindingChallenge, federation);
         return Task.FromResult(token);

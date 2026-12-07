@@ -74,7 +74,7 @@ public sealed class WebAuthnService : IWebAuthnService
     public async Task<WebAuthnBeginEnrollmentResult> BeginEnrollmentAsync(
         Guid userId,
         string friendlyName,
-        CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+        CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.AccountSelfService, caller, "Enrolling a passkey is refused.");
         EnsureConfigured();
@@ -124,7 +124,7 @@ public sealed class WebAuthnService : IWebAuthnService
         string enrollmentChallengeToken,
         string attestationResponseJson,
         Func<bool>? commitGate = null,
-        CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+        CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.AccountSelfService, caller, "Enrolling a passkey is refused.");
         EnsureConfigured();
@@ -449,7 +449,7 @@ public sealed class WebAuthnService : IWebAuthnService
         Guid userId,
         Guid credentialId,
         string newFriendlyName,
-        CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+        CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.AccountSelfService, caller, "Renaming a passkey is refused.");
         ValidateFriendlyName(newFriendlyName);
@@ -468,7 +468,7 @@ public sealed class WebAuthnService : IWebAuthnService
         Guid credentialId,
         string? currentPassword,
         Func<bool>? commitGate = null,
-        CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+        CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.AccountSelfService, caller, "Removing a passkey is refused.");
         var user = await dbContext.Users
@@ -523,7 +523,7 @@ public sealed class WebAuthnService : IWebAuthnService
     public async Task<int> AdminClearAllAsync(
         Guid targetUserId,
         Guid adminUserId,
-        CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+        CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.UserManagement, caller, "Clearing a user's passkeys is refused.");
         var now = systemClock.UtcNow;

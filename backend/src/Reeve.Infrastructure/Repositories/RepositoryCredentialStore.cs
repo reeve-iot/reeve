@@ -40,7 +40,7 @@ internal sealed class RepositoryCredentialStore : IRepositoryCredentialStore
         protector = dataProtectionProvider.CreateProtector(KeyDerivationPurpose);
     }
 
-    public async Task<RepositoryCredentialDto> CreateAsync(Guid userId, string host, string label, string plaintextToken, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task<RepositoryCredentialDto> CreateAsync(Guid userId, string host, string label, string plaintextToken, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.CustomRepositories, caller, "Creating a repository credential is refused.");
         if (string.IsNullOrWhiteSpace(plaintextToken))
@@ -70,7 +70,7 @@ internal sealed class RepositoryCredentialStore : IRepositoryCredentialStore
         return rows.Select(ToDto).ToArray();
     }
 
-    public async Task DeleteAsync(Guid userId, Guid credentialId, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task DeleteAsync(Guid userId, Guid credentialId, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.CustomRepositories, caller, "Deleting a repository credential is refused.");
         var credential = await db.RepositoryCredentials

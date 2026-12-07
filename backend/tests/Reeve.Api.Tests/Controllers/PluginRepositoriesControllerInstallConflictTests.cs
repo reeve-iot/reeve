@@ -22,7 +22,7 @@ public sealed class PluginRepositoriesControllerInstallConflictTests
     public async Task Install_in_progress_is_a_409_carrying_its_error_code()
     {
         var service = Substitute.For<IPluginRepositoryService>();
-        service.InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), Arg.Any<CancellationToken>())
+        service.InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), cancellationToken: Arg.Any<CancellationToken>())
             .ThrowsAsyncForAnyArgs(new PluginInstallFailedException(
                 PluginInstallFailedException.InstallInProgressReason,
                 "Another install of 'matter' is already running."));
@@ -41,7 +41,7 @@ public sealed class PluginRepositoriesControllerInstallConflictTests
     public async Task Host_builds_mixed_is_a_409_carrying_its_error_code()
     {
         var service = Substitute.For<IPluginRepositoryService>();
-        service.InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), Arg.Any<CancellationToken>())
+        service.InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), cancellationToken: Arg.Any<CancellationToken>())
             .ThrowsAsyncForAnyArgs(new PluginInstallFailedException(
                 PluginInstallFailedException.HostBuildsMixedReason,
                 "The live replicas run different host builds."));
@@ -58,7 +58,7 @@ public sealed class PluginRepositoriesControllerInstallConflictTests
     public async Task Approving_a_parked_update_across_two_host_builds_is_a_409()
     {
         var service = Substitute.For<IPluginMarketplaceService>();
-        service.ApproveAutoUpdateAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        service.ApproveAutoUpdateAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), cancellationToken: Arg.Any<CancellationToken>())
             .ThrowsAsyncForAnyArgs(new PluginInstallFailedException(
                 PluginInstallFailedException.HostBuildsMixedReason,
                 "The live replicas run different host builds."));
@@ -80,10 +80,10 @@ public sealed class PluginRepositoriesControllerInstallConflictTests
         var failure = new PluginInstallFailedException(
             PluginInstallFailedException.InstanceDeletedReason, "Plugin instance was deleted while its update was being prepared.");
         var repositories = Substitute.For<IPluginRepositoryService>();
-        repositories.InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), Arg.Any<CancellationToken>())
+        repositories.InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), cancellationToken: Arg.Any<CancellationToken>())
             .ThrowsAsyncForAnyArgs(failure);
         var marketplace = Substitute.For<IPluginMarketplaceService>();
-        marketplace.ApproveAutoUpdateAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        marketplace.ApproveAutoUpdateAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), cancellationToken: Arg.Any<CancellationToken>())
             .ThrowsAsyncForAnyArgs(failure);
         var approvals = new PluginAutoUpdateController(marketplace)
         {
@@ -106,7 +106,7 @@ public sealed class PluginRepositoriesControllerInstallConflictTests
     public async Task An_unrecognised_install_failure_still_maps_to_422()
     {
         var service = Substitute.For<IPluginRepositoryService>();
-        service.InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), Arg.Any<CancellationToken>())
+        service.InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), cancellationToken: Arg.Any<CancellationToken>())
             .ThrowsAsyncForAnyArgs(new PluginInstallFailedException("invalid_manifest", "Manifest root must be an object."));
 
         var result = await CreateController(service).Install(RepoId, Request(), CancellationToken.None);

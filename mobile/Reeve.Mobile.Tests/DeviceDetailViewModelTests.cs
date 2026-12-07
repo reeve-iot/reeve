@@ -1922,7 +1922,7 @@ internal sealed class RangeRecordingApiClient : IReeveApiClient
     public Task<TypedDeviceDetailResponse> GetDeviceAsync(Guid deviceId, CancellationToken cancellationToken = default)
         => Task.FromResult(TestData.CreateDeviceDetail(deviceId, canControl: true));
 
-    public Task<DeviceHistoryResponse> GetDeviceHistoryAsync(Guid deviceId, string? metricName = null, CancellationToken cancellationToken = default, DateTimeOffset? fromUtc = null, DateTimeOffset? toUtc = null, int? limit = null)
+    public Task<DeviceHistoryResponse> GetDeviceHistoryAsync(Guid deviceId, string? metricName = null, DateTimeOffset? fromUtc = null, DateTimeOffset? toUtc = null, int? limit = null, CancellationToken cancellationToken = default)
     {
         if (fromUtc is not null || toUtc is not null)
         {
@@ -1990,7 +1990,7 @@ internal sealed class DualMetricRecordingApiClient : IReeveApiClient
     public Task<TypedDeviceDetailResponse> GetDeviceAsync(Guid deviceId, CancellationToken cancellationToken = default)
         => Task.FromResult(TestData.CreateDeviceDetail(deviceId, canControl: false));
 
-    public Task<DeviceHistoryResponse> GetDeviceHistoryAsync(Guid deviceId, string? metricName = null, CancellationToken cancellationToken = default, DateTimeOffset? fromUtc = null, DateTimeOffset? toUtc = null, int? limit = null)
+    public Task<DeviceHistoryResponse> GetDeviceHistoryAsync(Guid deviceId, string? metricName = null, DateTimeOffset? fromUtc = null, DateTimeOffset? toUtc = null, int? limit = null, CancellationToken cancellationToken = default)
     {
         if (string.Equals(metricName, "humidity", StringComparison.OrdinalIgnoreCase))
         {

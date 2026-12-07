@@ -36,7 +36,7 @@ internal static class StepUpTestHelpers
         using var scope = factory.Services.CreateScope();
         var totpService = scope.ServiceProvider.GetRequiredService<ITotpService>();
 
-        var enrollment = await totpService.BeginEnrollmentAsync(userId, CancellationToken.None);
+        var enrollment = await totpService.BeginEnrollmentAsync(userId, cancellationToken: CancellationToken.None);
         await totpService.ConfirmEnrollmentAsync(userId, factory.ComputeTotp(enrollment.Secret), cancellationToken: CancellationToken.None);
 
         var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();

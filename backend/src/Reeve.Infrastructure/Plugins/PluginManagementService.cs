@@ -790,7 +790,7 @@ public sealed class PluginManagementService(
         Guid actorUserId, PluginInstance instance, CancellationToken markLost, CancellationToken ct)
     {
         var instanceId = instance.Id;
-        PluginOperationAbandonedException.ThrowIfLost(markLost, "stopping the plugin instance for its delete");
+        PluginOperationAbandonedException.ThrowIfLost("stopping the plugin instance for its delete", markLost);
 
         await pluginInstanceManager.StopInstanceAsync(instanceId, ct);
 

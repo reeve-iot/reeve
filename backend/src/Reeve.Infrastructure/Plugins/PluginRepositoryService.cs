@@ -1650,7 +1650,7 @@ public sealed partial class PluginRepositoryService(
         bool stopping = false)
     {
         var load = await LoadNativeInstanceAsync(
-            pluginInstanceManager, instanceId, isEnabled, targetVersion, registration, logger, cancellationToken, inSafeMode);
+            pluginInstanceManager, instanceId, isEnabled, targetVersion, registration, logger, inSafeMode, cancellationToken);
         return ClassifyNativeInstance(
             pluginInstanceManager, instanceId, targetVersion, load,
             new NativeActivationTail(registration), logger, stopping);
@@ -1663,8 +1663,8 @@ public sealed partial class PluginRepositoryService(
         string targetVersion,
         Runtime.ActivationCall? registration,
         ILogger logger,
-        CancellationToken cancellationToken,
-        bool inSafeMode)
+        bool inSafeMode,
+        CancellationToken cancellationToken)
     {
         if (!isEnabled || instanceId is not { } id)
             return null;
@@ -1781,7 +1781,7 @@ public sealed partial class PluginRepositoryService(
         {
             loads.Add((id, await LoadNativeInstanceAsync(
                 pluginInstanceManager, id, enabled.Contains(id) || running.Contains(id), targetVersion, registration,
-                logger, cancellationToken, inSafeMode)));
+                logger, inSafeMode, cancellationToken)));
         }
 
         var tail = afterLoads is null
@@ -1829,7 +1829,7 @@ public sealed partial class PluginRepositoryService(
         return repos.Select(r => MapRepoToDto(r, trustedKeys)).ToArray();
     }
 
-    public async Task<PluginRepositoryDto> AddRepositoryAsync(Guid actorUserId, AddPluginRepositoryRequest request, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task<PluginRepositoryDto> AddRepositoryAsync(Guid actorUserId, AddPluginRepositoryRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.CustomRepositories, caller, "Adding a plugin repository is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
@@ -1875,7 +1875,7 @@ public sealed partial class PluginRepositoryService(
         return MapRepoToDto(repo, await trustedKeysSource.ReadAsync(cancellationToken));
     }
 
-    public async Task DeleteRepositoryAsync(Guid actorUserId, Guid repositoryId, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task DeleteRepositoryAsync(Guid actorUserId, Guid repositoryId, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
 
@@ -1899,7 +1899,7 @@ public sealed partial class PluginRepositoryService(
             cancellationToken);
     }
 
-    public async Task SyncRepositoryAsync(Guid actorUserId, Guid repositoryId, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task SyncRepositoryAsync(Guid actorUserId, Guid repositoryId, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
 
@@ -1960,7 +1960,7 @@ public sealed partial class PluginRepositoryService(
             if (handle.Lost.IsCancellationRequested)
             {
                 logger.LogInformation("Plugin sync: {LockKey} was lost; the next trigger redoes the pass.", lockKey);
-                if (waitForLock) PluginOperationAbandonedException.ThrowIfLost(handle.Lost, "saving the sync");
+                if (waitForLock) PluginOperationAbandonedException.ThrowIfLost("saving the sync", handle.Lost);
                 return;
             }
 
@@ -2350,8 +2350,8 @@ public sealed partial class PluginRepositoryService(
     }
 
     public Task<InstallPluginFromRepositoryResponse> InstallAsync(
-        Guid actorUserId, Guid repositoryId, InstallPluginFromRepositoryRequest request, CancellationToken cancellationToken = default,
-        CapabilityCaller caller = CapabilityCaller.Actor)
+        Guid actorUserId, Guid repositoryId, InstallPluginFromRepositoryRequest request, CapabilityCaller caller = CapabilityCaller.Actor,
+        CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.PluginInstall, caller, "Installing or updating a plugin type is refused.");
         return InstallWithLockAsync(actorUserId, repositoryId, request, isAutoUpdate: false, cancellationToken, caller);
@@ -3031,7 +3031,7 @@ public sealed partial class PluginRepositoryService(
             throw new PluginInstallFailedException("invalid_asset_name", "Resolved DLL path escapes the plugin install root.");
         }
 
-        PluginOperationAbandonedException.ThrowIfLost(installLockLost, "its download");
+        PluginOperationAbandonedException.ThrowIfLost("its download", installLockLost);
 
         using var exclusiveActivation = interceptForWorkloadUpdate
             ? null
@@ -3148,7 +3148,7 @@ public sealed partial class PluginRepositoryService(
             }),
             cancellationToken);
 
-        PluginOperationAbandonedException.ThrowIfLost(installLockLost, "writing its manifest and configuration");
+        PluginOperationAbandonedException.ThrowIfLost("writing its manifest and configuration", installLockLost);
 
         await File.WriteAllTextAsync(
             Path.Combine(layerStaging.Directory, InstalledPluginManifest.FileName),
@@ -3276,7 +3276,7 @@ public sealed partial class PluginRepositoryService(
             await db.SaveChangesAsync(cancellationToken);
         }
 
-        PluginOperationAbandonedException.ThrowIfLost(installLockLost, "committing its record");
+        PluginOperationAbandonedException.ThrowIfLost("committing its record", installLockLost);
 
         try
         {
@@ -3789,7 +3789,7 @@ public sealed partial class PluginRepositoryService(
     {
         await using var updateStart = await HoldUpdateStartAsync(pluginTypeId, pluginInstanceId, isAutoUpdate, cancellationToken);
         await EnsurePreparedWorkloadMembersUnchangedAsync(pluginTypeId, preparedWorkloadMemberIds, cancellationToken);
-        PluginOperationAbandonedException.ThrowIfLost(updateStart.Lost, "starting the update");
+        PluginOperationAbandonedException.ThrowIfLost("starting the update", updateStart.Lost);
 
         var installation = Reeve.Domain.Entities.PluginInstallationPrecedence.Pick(
             await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken), pluginTypeId);
@@ -3897,7 +3897,7 @@ public sealed partial class PluginRepositoryService(
                 : UpdateStagingAnswer.InstalledButParametersNotApplied);
         }
 
-        PluginOperationAbandonedException.ThrowIfLost(updateStart.Lost, "starting the update cohort");
+        PluginOperationAbandonedException.ThrowIfLost("starting the update cohort", updateStart.Lost);
 
         var cohortInitiator = workloadUpdateInitiator as Reeve.Workloads.Abstractions.Update.IWorkloadUpdateCohortInitiator;
         if (cohortInitiator is null)
@@ -3987,7 +3987,7 @@ public sealed partial class PluginRepositoryService(
              """, cancellationToken);
     }
 
-    public async Task<PluginRepositoryDto> SetSigningKeyAsync(Guid actorUserId, Guid repositoryId, SetPluginRepositorySigningKeyRequest request, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task<PluginRepositoryDto> SetSigningKeyAsync(Guid actorUserId, Guid repositoryId, SetPluginRepositorySigningKeyRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.CustomRepositories, caller, "Setting or clearing a repository signing key is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);

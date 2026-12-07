@@ -41,7 +41,7 @@ public sealed class EgressBoundaryAttributionServiceTests
         var act = () => service.AddRepositoryAsync(
             actor,
             new AddBlueprintRepositoryRequest("bp", "https://evil.example.com/repo", "main", "Community", RawUrlTemplate: null),
-            CancellationToken.None);
+            cancellationToken: CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidBlueprintRepositoryUrlException>();
 
@@ -65,7 +65,7 @@ public sealed class EgressBoundaryAttributionServiceTests
         var act = () => service.AddRepositoryAsync(
             actor,
             new AddWidgetRepositoryRequest("w", "https://evil.example.com/repo", "main", "Community", Provider: "Release"),
-            CancellationToken.None);
+            cancellationToken: CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidWidgetRepositoryUrlException>();
 

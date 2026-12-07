@@ -386,14 +386,14 @@ public sealed class InfrastructureDeviceEventSinkCameraMotionTests
         Func<Func<Task>?> beforeHealthWrite) : IPluginDeviceRuntimeService
     {
         public Task NotifyRehomedAsync(
-            Guid oldDeviceId, Guid targetDeviceId, CancellationToken cancellationToken = default,
-            Action<Func<CancellationToken, Task>>? deferPush = null) =>
-            inner.NotifyRehomedAsync(oldDeviceId, targetDeviceId, cancellationToken, deferPush);
+            Guid oldDeviceId, Guid targetDeviceId, Action<Func<CancellationToken, Task>>? deferPush = null,
+            CancellationToken cancellationToken = default) =>
+            inner.NotifyRehomedAsync(oldDeviceId, targetDeviceId, deferPush, cancellationToken);
 
         public Task<PluginDeviceRuntimeResolution> SyncDiscoveredDeviceAsync(
             PluginDeviceRuntimeDiscoveryRequest request, IReadOnlyCollection<ContractDeviceCapabilityDto> capabilities, ContractSourceHealth health,
-            CancellationToken cancellationToken = default, Action<Func<CancellationToken, Task>>? deferPush = null) =>
-            inner.SyncDiscoveredDeviceAsync(request, capabilities, health, cancellationToken, deferPush);
+            Action<Func<CancellationToken, Task>>? deferPush = null, CancellationToken cancellationToken = default) =>
+            inner.SyncDiscoveredDeviceAsync(request, capabilities, health, deferPush, cancellationToken);
 
         public Task<PluginDeviceRuntimeResolution?> FindByExternalIdAsync(Guid pluginInstanceId, string externalId, CancellationToken cancellationToken = default)
         {
@@ -404,8 +404,8 @@ public sealed class InfrastructureDeviceEventSinkCameraMotionTests
         }
 
         public async Task RecordSourceHealthAsync(
-            Guid logicalDeviceId, Guid sourceId, ContractSourceHealth health, DateTimeOffset? timestamp = null, CancellationToken cancellationToken = default,
-            Action<Func<CancellationToken, Task>>? deferPush = null)
+            Guid logicalDeviceId, Guid sourceId, ContractSourceHealth health, DateTimeOffset? timestamp = null, Action<Func<CancellationToken, Task>>? deferPush = null,
+            CancellationToken cancellationToken = default)
         {
             if (beforeHealthWrite() is { } hook)
             {
@@ -413,7 +413,7 @@ public sealed class InfrastructureDeviceEventSinkCameraMotionTests
                 return;
             }
 
-            await inner.RecordSourceHealthAsync(logicalDeviceId, sourceId, health, timestamp, cancellationToken, deferPush);
+            await inner.RecordSourceHealthAsync(logicalDeviceId, sourceId, health, timestamp, deferPush, cancellationToken);
         }
 
         public Task<int> ReassertSourceHealthAsync(
@@ -555,7 +555,7 @@ public sealed class InfrastructureDeviceEventSinkCameraMotionTests
             var sourceId = await other.DeviceSources.Where(s => s.PluginInstanceId == instanceId && s.ExternalId == Cam).Select(s => s.Id).SingleAsync();
             using var scope = provider.CreateScope();
             await scope.ServiceProvider.GetRequiredService<IPluginDeviceRuntimeService>()
-                .RecordSourceHealthAsync(CamId, sourceId, ContractSourceHealth.Offline, At, CancellationToken.None);
+                .RecordSourceHealthAsync(CamId, sourceId, ContractSourceHealth.Offline, At, cancellationToken: CancellationToken.None);
             provider.GetRequiredService<DeviceIngestViewCache>().InvalidateAll();
         }
 

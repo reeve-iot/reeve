@@ -253,7 +253,7 @@ public sealed class RepairFlowOrchestrator(
             var issue = await services.GetRequiredService<IAlertLookup>().FindAsync(session.IssueId, cancellationToken);
             if (issue is not null)
             {
-                await services.GetRequiredService<IAlertRegistry>().ClearAsync(issue.Fingerprint, clock.UtcNow, cancellationToken);
+                await services.GetRequiredService<IAlertRegistry>().ClearAsync(issue.Fingerprint, clock.UtcNow, cancellationToken: cancellationToken);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

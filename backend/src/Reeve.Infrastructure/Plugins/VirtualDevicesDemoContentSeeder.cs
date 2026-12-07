@@ -230,8 +230,8 @@ public sealed class VirtualDevicesDemoContentSeeder(
                     IsEnabled: true,
                     AcknowledgedAnomalies: [PluginAnomalyCodes.UnsignedInstall],
                     WorkloadConsentAcknowledged: true),
-                cancellationToken,
-                caller: CapabilityCaller.System);
+                caller: CapabilityCaller.System,
+                cancellationToken: cancellationToken);
         }
         catch (Exception ex) when (IsNotCallerCancellation(ex, cancellationToken))
         {

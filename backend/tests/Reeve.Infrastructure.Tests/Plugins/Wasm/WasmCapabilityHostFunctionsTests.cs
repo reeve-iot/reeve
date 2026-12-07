@@ -302,7 +302,7 @@ public sealed class WasmCapabilityHostFunctionsTests
         await guestCall.CancelAsync();
 
         var req = JsonSerializer.Serialize(new { action = "sent", entityType = "notification" });
-        var reply = await Task.Run(() => WasmAbi.WithGuestCall(guestCall.Token, () => sut.InvokeCapability("audit_write", req)))
+        var reply = await Task.Run(() => WasmAbi.WithGuestCall(() => sut.InvokeCapability("audit_write", req), guestCall.Token))
             .WaitAsync(TimeSpan.FromSeconds(10));
 
         var env = ParseEnvelope(reply);

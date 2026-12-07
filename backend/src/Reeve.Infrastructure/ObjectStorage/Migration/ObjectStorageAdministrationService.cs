@@ -183,7 +183,7 @@ internal sealed class ObjectStorageAdministrationService : IObjectStorageAdminis
         _logger.LogInformation("Object storage provider '{Provider}' removed.", LogValue.Safe(name));
     }
 
-    public async Task<SwitchBackendResult> StartSwitchAsync(SwitchBackendRequest request, CancellationToken ct = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task<SwitchBackendResult> StartSwitchAsync(SwitchBackendRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken ct = default)
     {
         _capabilities.Ensure(CapabilitySwitches.HostOperations, caller, "Switching the object storage backend is refused.");
         ArgumentNullException.ThrowIfNull(request);
@@ -395,7 +395,7 @@ internal sealed class ObjectStorageAdministrationService : IObjectStorageAdminis
         }
     }
 
-    public async Task<long> PurgeOldBackendAsync(CancellationToken ct = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task<long> PurgeOldBackendAsync(CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken ct = default)
     {
         _capabilities.Ensure(CapabilitySwitches.HostOperations, caller, "Purging the old object storage backend is refused.");
         using var scope = _scopeFactory.CreateScope();
@@ -476,7 +476,7 @@ internal sealed class ObjectStorageAdministrationService : IObjectStorageAdminis
     }
 
     public async Task<ObjectStorageMigrationStateDto> AbortMigrationAsync(
-        Guid actorUserId, CancellationToken ct = default, CapabilityCaller caller = CapabilityCaller.Actor)
+        Guid actorUserId, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken ct = default)
     {
         _capabilities.Ensure(CapabilitySwitches.HostOperations, caller, "Aborting the object storage migration is refused.");
         using (var scope = _scopeFactory.CreateScope())

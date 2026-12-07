@@ -35,7 +35,7 @@ public sealed class WorkloadInstallPreviewController(
         }
 
         var result = await previewService.GetConsentPreviewAsync(
-            request.RepositoryId, request.Version.Trim(), request.Parameters, cancellationToken, request.Provider);
+            request.RepositoryId, request.Version.Trim(), request.Parameters, request.Provider, cancellationToken);
         return Ok(result);
     }
 

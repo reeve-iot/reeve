@@ -175,7 +175,7 @@ public sealed class PluginRepositoryServiceHostBuildGateTests : IDisposable
         () => CreateService().InstallAsync(
             actorId, repoId,
             new InstallPluginFromRepositoryRequest(version, "Host Build Agent", AcknowledgedAnomalies: new[] { "unsigned_install" }),
-            CancellationToken.None));
+            cancellationToken: CancellationToken.None));
 
     private Task Pulled() => ociClient.Received().PullBlobAsync(
         Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<long?>(), Arg.Any<CancellationToken>());

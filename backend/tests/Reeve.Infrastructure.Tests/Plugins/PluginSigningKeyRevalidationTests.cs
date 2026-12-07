@@ -206,7 +206,7 @@ public sealed class PluginSigningKeyRevalidationTests : IDisposable
     private async Task<SignatureStatus> StatusAfterAsync(string? newKey)
     {
         await CreateService().SetSigningKeyAsync(actorId, repoId,
-            new SetPluginRepositorySigningKeyRequest(newKey, newKey is null ? null : "reeve"), default);
+            new SetPluginRepositorySigningKeyRequest(newKey, newKey is null ? null : "reeve"), cancellationToken: default);
         return (await db.PluginInstallations.AsNoTracking().SingleAsync(i => i.Id == installationId)).SignatureStatus;
     }
 

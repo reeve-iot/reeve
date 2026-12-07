@@ -31,7 +31,7 @@ public sealed class ReplicaIdConflictAlertReconcilerTests
 
         await fixture.ReconcileAsync();
 
-        await fixture.Alerts.Received(1).ClearAsync("fingerprint", Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+        await fixture.Alerts.Received(1).ClearAsync("fingerprint", Arg.Any<DateTimeOffset>(), cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -60,7 +60,7 @@ public sealed class ReplicaIdConflictAlertReconcilerTests
 
         await fixture.ReconcileAsync();
 
-        await fixture.Alerts.Received(1).ClearAsync("fingerprint", Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+        await fixture.Alerts.Received(1).ClearAsync("fingerprint", Arg.Any<DateTimeOffset>(), cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -222,7 +222,7 @@ public sealed class ReplicaIdConflictAlertReconcilerTests
         var clearAt = (DateTimeOffset)clear.GetArguments()[1]!;
         raised.Count(request => request.RaisedAtUtc < clearAt).Should().BeGreaterThan(1);
         raised.Count(request => request.RaisedAtUtc > clearAt).Should().BeGreaterThan(1);
-        await fixture.Alerts.Received(1).ClearAsync("fingerprint", Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+        await fixture.Alerts.Received(1).ClearAsync("fingerprint", Arg.Any<DateTimeOffset>(), cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]

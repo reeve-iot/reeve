@@ -96,7 +96,7 @@ public sealed class WorkloadOrchestratorSettingsController(
         WriteAsync(
             async () =>
             {
-                await orchestratorSettingsWriter.SetReconciliationPausedAsync(request.Paused, cancellationToken);
+                await orchestratorSettingsWriter.SetReconciliationPausedAsync(request.Paused, cancellationToken: cancellationToken);
                 logger.LogInformation(
                     "Workload reconciliation was {State} through the settings API; instances stay as they are until it is resumed.",
                     request.Paused ? "paused" : "resumed");

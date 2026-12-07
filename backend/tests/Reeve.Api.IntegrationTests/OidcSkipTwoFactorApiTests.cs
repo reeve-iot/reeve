@@ -281,7 +281,7 @@ public sealed class OidcSkipTwoFactorApiTests : IDisposable
         using (var scope = oidcFactory.Services.CreateScope())
         {
             var totpService = scope.ServiceProvider.GetRequiredService<ITotpService>();
-            var enrollment = await totpService.BeginEnrollmentAsync(userId, CancellationToken.None);
+            var enrollment = await totpService.BeginEnrollmentAsync(userId, cancellationToken: CancellationToken.None);
             var code = new Totp(Base32Encoding.ToBytes(enrollment.Secret), step: 30, OtpHashMode.Sha1, totpSize: 6)
                 .ComputeTotp(factory.Clock.UtcNow.UtcDateTime);
             await totpService.ConfirmEnrollmentAsync(userId, code, cancellationToken: CancellationToken.None);

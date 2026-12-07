@@ -28,8 +28,8 @@ public sealed class RecoveryRestartCoordinator(
 
     public async Task<RecoveryRestartOutcome> RequestRestartAsync(
         string? requestedReplicaId,
-        CancellationToken cancellationToken = default,
-        CapabilityCaller caller = CapabilityCaller.Actor)
+        CapabilityCaller caller = CapabilityCaller.Actor,
+        CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.HostOperations, caller, "Restarting a replica is refused.");
         var self = identity.ReplicaId;

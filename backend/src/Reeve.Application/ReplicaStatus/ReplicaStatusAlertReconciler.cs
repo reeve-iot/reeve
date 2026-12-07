@@ -88,7 +88,7 @@ public sealed class ReplicaStatusAlertReconciler(
         {
             try
             {
-                if (await alerts.ClearAsync(stale.Fingerprint, now, cancellationToken).ConfigureAwait(false))
+                if (await alerts.ClearAsync(stale.Fingerprint, now, cancellationToken: cancellationToken).ConfigureAwait(false))
                     cleared++;
             }
             catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)

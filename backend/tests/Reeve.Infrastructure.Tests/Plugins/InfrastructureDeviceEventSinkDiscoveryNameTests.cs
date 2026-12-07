@@ -31,7 +31,7 @@ public sealed class InfrastructureDeviceEventSinkDiscoveryNameTests
                 Arg.Do<PluginDeviceRuntimeDiscoveryRequest>(r => request = r),
                 Arg.Any<IReadOnlyCollection<DeviceCapabilityDto>>(),
                 Arg.Any<SourceHealth>(),
-                Arg.Any<CancellationToken>(), Arg.Any<Action<Func<CancellationToken, Task>>?>())
+                Arg.Any<Action<Func<CancellationToken, Task>>?>(), Arg.Any<CancellationToken>())
             .Returns((PluginDeviceRuntimeResolution)null!);
 
         var serviceProvider = Substitute.For<IServiceProvider>();

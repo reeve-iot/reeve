@@ -393,7 +393,7 @@ public sealed class BlueprintRepositorySyncRunnerTests
             new DatabaseObjectStorageBackend(storageDb, encryptor, BackendCapReader.CreateForTests()));
         var service = BuildService(db, provider, handler);
 
-        await service.SyncRepositoryAsync(OwnerUserId, repo.Id, CancellationToken.None);
+        await service.SyncRepositoryAsync(OwnerUserId, repo.Id, cancellationToken: CancellationToken.None);
         db.ClearBoth();
         (await db.BlueprintCacheEntries.CountAsync(e => e.RepositoryId == repo.Id))
             .Should().Be(1, "the first manual sync must populate the live cache");
@@ -403,7 +403,7 @@ public sealed class BlueprintRepositorySyncRunnerTests
         await db.SaveChangesAsync();
         db.ClearBoth();
 
-        await service.SyncRepositoryAsync(OwnerUserId, repo.Id, CancellationToken.None);
+        await service.SyncRepositoryAsync(OwnerUserId, repo.Id, cancellationToken: CancellationToken.None);
 
         db.ClearBoth();
         (await db.BlueprintCacheEntries.CountAsync(e => e.RepositoryId == repo.Id))

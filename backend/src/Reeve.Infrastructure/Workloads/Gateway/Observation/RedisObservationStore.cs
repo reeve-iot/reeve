@@ -39,7 +39,7 @@ public sealed class RedisObservationStore : IObservationViewStore
     internal long Conflicts => _transactions.Conflicts;
 
     public Task<ObservationOpenResult> OpenAsync(Guid instanceId, Guid sessionId, long? generation, string opt, bool force,
-        CancellationToken ct = default, string? nonce = null) =>
+        string? nonce = null, CancellationToken ct = default) =>
         _chain.OpenAsync(instanceId, sessionId, generation, opt, force, nonce, ct);
 
     public Task<long> ReserveGenerationAsync(Guid instanceId, Guid sessionId, CancellationToken ct = default) =>

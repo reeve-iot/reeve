@@ -42,7 +42,7 @@ public sealed class AdminController(IAdministrationService administrationService
 
         try
         {
-            return Ok(await administrationService.CreateUserAsync(userId, request, cancellationToken));
+            return Ok(await administrationService.CreateUserAsync(userId, request, cancellationToken: cancellationToken));
         }
         catch (PasswordPolicyViolationException exception)
         {
@@ -80,7 +80,7 @@ public sealed class AdminController(IAdministrationService administrationService
 
         try
         {
-            await administrationService.DeleteUserAsync(userId, id, cancellationToken);
+            await administrationService.DeleteUserAsync(userId, id, cancellationToken: cancellationToken);
             return NoContent();
         }
         catch (UserNotFoundException)
@@ -120,7 +120,7 @@ public sealed class AdminController(IAdministrationService administrationService
 
         try
         {
-            var updated = await administrationService.UpdateUserAsync(userId, id, request, cancellationToken);
+            var updated = await administrationService.UpdateUserAsync(userId, id, request, cancellationToken: cancellationToken);
             return Ok(updated);
         }
         catch (UserNotFoundException)
@@ -181,7 +181,7 @@ public sealed class AdminController(IAdministrationService administrationService
 
         try
         {
-            return Ok(await administrationService.CreateRoleAsync(userId, request, cancellationToken));
+            return Ok(await administrationService.CreateRoleAsync(userId, request, cancellationToken: cancellationToken));
         }
         catch (ArgumentException exception)
         {
@@ -203,7 +203,7 @@ public sealed class AdminController(IAdministrationService administrationService
 
         try
         {
-            await administrationService.DeleteRoleAsync(userId, id, cancellationToken);
+            await administrationService.DeleteRoleAsync(userId, id, cancellationToken: cancellationToken);
             return NoContent();
         }
         catch (RoleNotFoundException)
@@ -230,7 +230,7 @@ public sealed class AdminController(IAdministrationService administrationService
 
         try
         {
-            return Ok(await administrationService.UpdateRoleAsync(userId, id, request, cancellationToken));
+            return Ok(await administrationService.UpdateRoleAsync(userId, id, request, cancellationToken: cancellationToken));
         }
         catch (RoleNotFoundException)
         {
@@ -274,7 +274,7 @@ public sealed class AdminController(IAdministrationService administrationService
 
         try
         {
-            return Ok(await administrationService.UpdateUserRolesAsync(userId, id, request, cancellationToken));
+            return Ok(await administrationService.UpdateUserRolesAsync(userId, id, request, cancellationToken: cancellationToken));
         }
         catch (UserNotFoundException)
         {
@@ -311,7 +311,7 @@ public sealed class AdminController(IAdministrationService administrationService
 
         try
         {
-            return Ok(await administrationService.LinkExternalIdentityAsync(userId, id, request, cancellationToken));
+            return Ok(await administrationService.LinkExternalIdentityAsync(userId, id, request, cancellationToken: cancellationToken));
         }
         catch (UserNotFoundException)
         {
@@ -346,7 +346,7 @@ public sealed class AdminController(IAdministrationService administrationService
 
         try
         {
-            return Ok(await administrationService.UnlinkExternalIdentityAsync(userId, id, linkId, cancellationToken));
+            return Ok(await administrationService.UnlinkExternalIdentityAsync(userId, id, linkId, cancellationToken: cancellationToken));
         }
         catch (UserNotFoundException)
         {
@@ -422,7 +422,7 @@ public sealed class AdminController(IAdministrationService administrationService
 
         try
         {
-            return Ok(await administrationService.UpdateUserDeviceAccessAsync(userId, id, deviceId, request, cancellationToken));
+            return Ok(await administrationService.UpdateUserDeviceAccessAsync(userId, id, deviceId, request, cancellationToken: cancellationToken));
         }
         catch (UserNotFoundException)
         {
@@ -478,7 +478,7 @@ public sealed class AdminController(IAdministrationService administrationService
 
         try
         {
-            return Ok(await administrationService.SetUserDeviceTimeWindowsAsync(userId, id, deviceId, request, cancellationToken));
+            return Ok(await administrationService.SetUserDeviceTimeWindowsAsync(userId, id, deviceId, request, cancellationToken: cancellationToken));
         }
         catch (UserNotFoundException)
         {
@@ -530,7 +530,7 @@ public sealed class AdminController(IAdministrationService administrationService
 
         try
         {
-            return Ok(await administrationService.UpdateUserSceneAccessAsync(userId, id, sceneId, request, cancellationToken));
+            return Ok(await administrationService.UpdateUserSceneAccessAsync(userId, id, sceneId, request, cancellationToken: cancellationToken));
         }
         catch (UserNotFoundException)
         {
@@ -586,7 +586,7 @@ public sealed class AdminController(IAdministrationService administrationService
 
         try
         {
-            return Ok(await administrationService.SetUserSceneTimeWindowsAsync(userId, id, sceneId, request, cancellationToken));
+            return Ok(await administrationService.SetUserSceneTimeWindowsAsync(userId, id, sceneId, request, cancellationToken: cancellationToken));
         }
         catch (UserNotFoundException)
         {

@@ -96,7 +96,7 @@ public sealed class PluginInstallationArtifactSnapshotTests : IDisposable
     {
         SeedOciRelease();
 
-        await CreateService().InstallAsync(actorId, repoId, InstallRequest(), CancellationToken.None);
+        await CreateService().InstallAsync(actorId, repoId, InstallRequest(), cancellationToken: CancellationToken.None);
 
         var record = await ReadRecordAsync();
         record.ArtifactSha256.Should().Be(LayerBlobDigest,
@@ -110,7 +110,7 @@ public sealed class PluginInstallationArtifactSnapshotTests : IDisposable
     {
         SeedOciRelease();
 
-        await CreateService().InstallAsync(actorId, repoId, InstallRequest(), CancellationToken.None);
+        await CreateService().InstallAsync(actorId, repoId, InstallRequest(), cancellationToken: CancellationToken.None);
 
         var record = await ReadRecordAsync();
         var stored = await storage.GetBytesAsync(PluginArtifactStore.KeyFor(record.ArtifactSha256!), CancellationToken.None);
@@ -124,7 +124,7 @@ public sealed class PluginInstallationArtifactSnapshotTests : IDisposable
     {
         SeedOciRelease();
 
-        await CreateService().InstallAsync(actorId, repoId, InstallRequest(), CancellationToken.None);
+        await CreateService().InstallAsync(actorId, repoId, InstallRequest(), cancellationToken: CancellationToken.None);
 
         var record = await ReadRecordAsync();
         var manifest = JsonSerializer.Deserialize<JsonElement>(record.ArtifactManifestJson!);
@@ -138,7 +138,7 @@ public sealed class PluginInstallationArtifactSnapshotTests : IDisposable
     {
         SeedOciRelease();
 
-        await CreateService().InstallAsync(actorId, repoId, InstallRequest(), CancellationToken.None);
+        await CreateService().InstallAsync(actorId, repoId, InstallRequest(), cancellationToken: CancellationToken.None);
 
         db.PluginRepositoryReleases.RemoveRange(await db.PluginRepositoryReleases.ToListAsync());
         db.PluginRepositories.RemoveRange(await db.PluginRepositories.ToListAsync());

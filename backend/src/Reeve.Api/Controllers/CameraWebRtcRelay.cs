@@ -57,8 +57,8 @@ internal sealed class CameraWebRtcRelay(
             await transport.SendAsync(CameraSignalCodec.FormatIceServers(viewerIceServers), negotiating.Token)
                 .ConfigureAwait(false);
 
-            var fromViewer = FromViewerAsync(session, transport, negotiating.Token, viewerIceServers, hostEnded.Task);
-            var toViewer = ToViewerAsync(transport, negotiating.Token, hostEnded);
+            var fromViewer = FromViewerAsync(session, transport, viewerIceServers, hostEnded.Task, negotiating.Token);
+            var toViewer = ToViewerAsync(transport, hostEnded, negotiating.Token);
 
             var first = await Task.WhenAny(fromViewer, toViewer).ConfigureAwait(false);
             if (first == toViewer && hostEnded.Task.IsCompleted && !cancellationToken.IsCancellationRequested
@@ -105,8 +105,8 @@ internal sealed class CameraWebRtcRelay(
     }
 
     private async Task FromViewerAsync(
-        ICameraWebRtcSession session, ICameraSignalTransport transport, CancellationToken cancellationToken,
-        ViewerIceServers? viewerIceServers, Task hostEnded)
+        ICameraWebRtcSession session, ICameraSignalTransport transport, ViewerIceServers? viewerIceServers,
+        Task hostEnded, CancellationToken cancellationToken)
     {
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -153,7 +153,7 @@ internal sealed class CameraWebRtcRelay(
     }
 
     private async Task ToViewerAsync(
-        ICameraSignalTransport transport, CancellationToken cancellationToken, TaskCompletionSource hostEnded)
+        ICameraSignalTransport transport, TaskCompletionSource hostEnded, CancellationToken cancellationToken)
     {
         while (true)
         {

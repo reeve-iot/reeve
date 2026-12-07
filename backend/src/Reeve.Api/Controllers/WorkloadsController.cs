@@ -603,7 +603,7 @@ public sealed class WorkloadsController(
         }
 
         var actorUserId = TryGetCurrentUserId(out var uid) ? uid : (Guid?)null;
-        var result = await tokenService.RotateAsync(id, actorUserId, expiresAtUtc: null, cancellationToken);
+        var result = await tokenService.RotateAsync(id, actorUserId, expiresAtUtc: null, cancellationToken: cancellationToken);
         return Ok(new WorkloadTokenRotateResponse(result.RawToken, result.Token));
     }
 

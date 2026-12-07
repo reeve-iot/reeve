@@ -68,7 +68,7 @@ internal sealed partial class PooledLeases(
                 return new LeaseAcquireResponse(null, 0);
             }
 
-            var entry = new Entry(Guid.NewGuid().ToString("N"), binding, timed, binding.ReplicaId, replicaLost, timeProvider.GetTimestamp());
+            var entry = new Entry(Guid.NewGuid().ToString("N"), binding, timed, binding.ReplicaId, timeProvider.GetTimestamp(), replicaLost);
             Enter(entry);
             entered = true;
             Arm(entry);
@@ -554,7 +554,7 @@ internal sealed partial class PooledLeases(
         HostStopping,
     }
 
-    private sealed class Entry(string id, PooledBinding binding, ITimedConnectionLease lease, PoolReplicaId replicaId, CancellationToken replicaLost, long listedAt)
+    private sealed class Entry(string id, PooledBinding binding, ITimedConnectionLease lease, PoolReplicaId replicaId, long listedAt, CancellationToken replicaLost)
     {
         public string Id { get; } = id;
 

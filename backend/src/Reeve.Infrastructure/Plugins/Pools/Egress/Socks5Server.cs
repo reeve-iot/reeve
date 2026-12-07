@@ -265,7 +265,7 @@ internal sealed partial class Socks5Server(
             return;
         }
 
-        var connection = new Socks5Connection(accepted, authority, handshakeTimeout, ReleasePending, timeProvider, logger, stopToken, wrongCredentials);
+        var connection = new Socks5Connection(accepted, authority, handshakeTimeout, ReleasePending, timeProvider, logger, wrongCredentials, stopToken);
         lock (gate)
         {
             if (open.Add(connection) && open.Count == 1)

@@ -19,7 +19,7 @@ public interface IWorkloadOrchestratorSettingsWriter
 
     Task SaveSelectionAsync(WorkloadOrchestratorConfig selection, CancellationToken cancellationToken = default);
 
-    Task SetReconciliationPausedAsync(bool paused, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor);
+    Task SetReconciliationPausedAsync(bool paused, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
 
     Task<bool> SeedIfNeverSavedAsync(WorkloadOrchestratorSettings settings, CancellationToken cancellationToken = default);
 }
@@ -59,7 +59,7 @@ public sealed class WorkloadOrchestratorSettingsWriter(
     public Task SaveSelectionAsync(WorkloadOrchestratorConfig selection, CancellationToken cancellationToken = default) =>
         ApplyAsync(stored => WorkloadSettingsChange.ReplaceSelection(rules, stored, selection), judged: true, cancellationToken);
 
-    public async Task SetReconciliationPausedAsync(bool paused, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task SetReconciliationPausedAsync(bool paused, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.WorkloadOperations, caller, "Pausing or resuming workload reconciliation is refused.");
         await ApplyAsync(stored => WorkloadSettingsChange.SetPaused(stored, paused), judged: false, cancellationToken).ConfigureAwait(false);

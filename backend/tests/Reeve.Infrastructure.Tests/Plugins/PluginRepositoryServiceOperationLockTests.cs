@@ -114,7 +114,7 @@ public sealed class PluginRepositoryServiceOperationLockTests : IAsyncDisposable
         var pacing = new TimerSignallingTimeProvider();
         using var cts = new CancellationTokenSource();
 
-        var sync = Service(rig.Provider, timeProvider: pacing).SyncRepositoryAsync(actorId, repoId, cts.Token);
+        var sync = Service(rig.Provider, timeProvider: pacing).SyncRepositoryAsync(actorId, repoId, cancellationToken: cts.Token);
         await pacing.TimerCreated.WaitAsync(MutexRig.Bound);
         await cts.CancelAsync();
 

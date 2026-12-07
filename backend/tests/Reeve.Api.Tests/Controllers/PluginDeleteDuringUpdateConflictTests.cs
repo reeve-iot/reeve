@@ -66,7 +66,7 @@ public sealed class PluginDeleteDuringUpdateConflictTests
     public async Task Delete_repository_during_an_update_answers_409()
     {
         var service = Substitute.For<IPluginRepositoryService>();
-        service.DeleteRepositoryAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+        service.DeleteRepositoryAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), cancellationToken: Arg.Any<CancellationToken>())
             .ThrowsAsyncForAnyArgs(PluginUpdateInProgressException.ForRepository(TargetId, IntentId));
         var controller = WithUser(new PluginRepositoriesController(service, Substitute.For<IHostApplicationLifetime>()));
 

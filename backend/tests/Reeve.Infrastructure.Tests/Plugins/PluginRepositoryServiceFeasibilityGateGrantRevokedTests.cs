@@ -217,7 +217,7 @@ public sealed class PluginRepositoryServiceFeasibilityGateGrantRevokedTests : ID
         SeedRecordSurvivesGrantRevoked();
 
         var thrown = await Record.ExceptionAsync(
-            () => CreateService().InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None));
+            () => CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None));
 
         thrown.Should().BeOfType<PluginInstallFailedException>(
                 "the record survives the grant's revocation and still proves this candidate cannot hold a "

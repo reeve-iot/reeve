@@ -110,14 +110,14 @@ public sealed partial class PluginInstanceManager(
 
     public async Task StartInstanceAsync(Guid instanceId, CancellationToken cancellationToken)
     {
-        var answer = await AwaitStartAsync(instanceId, cancellationToken, LaneRole.OwnerThrowing).ConfigureAwait(false);
+        var answer = await AwaitStartAsync(instanceId, LaneRole.OwnerThrowing, cancellationToken).ConfigureAwait(false);
         Deliver(answer, cancellationToken);
     }
 
     public async Task<CallResult> StartInstanceWithResultAsync(Guid instanceId, CancellationToken cancellationToken) =>
-        (await AwaitStartAsync(instanceId, cancellationToken, LaneRole.OwnerResult).ConfigureAwait(false)).Result;
+        (await AwaitStartAsync(instanceId, LaneRole.OwnerResult, cancellationToken).ConfigureAwait(false)).Result;
 
-    private async Task<LaneAnswer> AwaitStartAsync(Guid id, CancellationToken ct, LaneRole ownerRole)
+    private async Task<LaneAnswer> AwaitStartAsync(Guid id, LaneRole ownerRole, CancellationToken ct)
     {
         if (ct.IsCancellationRequested)
             return LaneAnswers.ForOwnCancel(LaneRequestKind.Start, ownerRole, IsStopping);
@@ -590,7 +590,7 @@ public sealed partial class PluginInstanceManager(
 
             var systemUserId = await systemUserResolver.GetSystemUserIdAsync(cancellationToken).ConfigureAwait(false);
             var (repositoryId, requestedPermissions, provisional) = await ResolveRequestedAsync(
-                builtInRequested, pluginTypeId, cancellationToken, logFailure: true).ConfigureAwait(false);
+                builtInRequested, pluginTypeId, logFailure: true, cancellationToken: cancellationToken).ConfigureAwait(false);
 
             if (factory is Wasm.WasmPluginFactoryProxy)
             {
@@ -651,8 +651,8 @@ public sealed partial class PluginInstanceManager(
                 : factory.Create(instanceId, config, hostServices);
 
             var starting = plugin;
-            await CallPluginAsync(instanceId, nameof(IReevePlugin.StartAsync), LifecycleDeadline(), cancellationToken,
-                token => starting.StartAsync(token)).ConfigureAwait(false);
+            await CallPluginAsync(instanceId, nameof(IReevePlugin.StartAsync), LifecycleDeadline(), token => starting.StartAsync(token),
+                cancellationToken).ConfigureAwait(false);
             started = true;
             inPluginCode = false;
             await ActivateWorkloadIngestionAsync(instanceId).ConfigureAwait(false);
@@ -668,7 +668,7 @@ public sealed partial class PluginInstanceManager(
             var snapshot = PluginGrantSnapshot.Of(hostServices) is { } grantSnapshot
                 ? WithProvisionalResolver(
                     grantSnapshot, provisional,
-                    async ct => await ResolveRequestedAsync(builtInRequested, pluginTypeId, ct, logFailure: false).ConfigureAwait(false))
+                    async ct => await ResolveRequestedAsync(builtInRequested, pluginTypeId, logFailure: false, cancellationToken: ct).ConfigureAwait(false))
                 : null;
             var entry = (plugin, eventSink, pluginTypeId, assemblyPath, factory, hostServices,
                 Interlocked.Increment(ref _nextIncarnation));
@@ -934,7 +934,7 @@ public sealed partial class PluginInstanceManager(
         var deadline = LifecycleDeadline();
         try
         {
-            await CallPluginAsync(instanceId, nameof(IReevePlugin.StopAsync), deadline, cancellationToken, plugin.StopAsync).ConfigureAwait(false);
+            await CallPluginAsync(instanceId, nameof(IReevePlugin.StopAsync), deadline, plugin.StopAsync, cancellationToken).ConfigureAwait(false);
         }
         catch (PluginLifecycleOverrunException overrun)
         {
@@ -957,8 +957,8 @@ public sealed partial class PluginInstanceManager(
             return;
         try
         {
-            await CallPluginAsync(instanceId, nameof(IReevePlugin.DisposeAsync), deadline, CancellationToken.None,
-                _ => plugin.DisposeAsync().AsTask()).ConfigureAwait(false);
+            await CallPluginAsync(instanceId, nameof(IReevePlugin.DisposeAsync), deadline, _ => plugin.DisposeAsync().AsTask(),
+                CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -974,15 +974,15 @@ public sealed partial class PluginInstanceManager(
     }
 
     private Task CallPluginAsync(
-        Guid instanceId, string member, DateTimeOffset deadline, CancellationToken cancellationToken, Func<CancellationToken, Task> call)
+        Guid instanceId, string member, DateTimeOffset deadline, Func<CancellationToken, Task> call, CancellationToken cancellationToken)
     {
         using (PluginOAuthRefreshContexts.EnterOwnerScope(instanceId))
-            return PluginLifecycleCall.RunAsync(call, member, deadline - _timeProvider.GetUtcNow(), cancellationToken,
-                _timeProvider, logger, $"plugin instance {instanceId}", abandoned => abandonedCalls.Track(instanceId, abandoned));
+            return PluginLifecycleCall.RunAsync(call, member, deadline - _timeProvider.GetUtcNow(), _timeProvider,
+                logger, $"plugin instance {instanceId}", abandoned => abandonedCalls.Track(instanceId, abandoned), cancellationToken);
     }
 
     private async Task<(Guid RepositoryId, PluginManifestPermissions Requested, bool Provisional)> ResolveRequestedAsync(
-        PluginManifestPermissions builtInRequested, string pluginTypeId, CancellationToken cancellationToken, bool logFailure)
+        PluginManifestPermissions builtInRequested, string pluginTypeId, bool logFailure, CancellationToken cancellationToken)
     {
         try
         {
@@ -1243,7 +1243,7 @@ public sealed partial class PluginInstanceManager(
         Task? abandonedStop = null;
         try
         {
-            await CallPluginAsync(instanceId, nameof(IReevePlugin.StopAsync), deadline, cancellationToken, entry.Plugin.StopAsync)
+            await CallPluginAsync(instanceId, nameof(IReevePlugin.StopAsync), deadline, entry.Plugin.StopAsync, cancellationToken)
                 .ConfigureAwait(false);
             logger.LogInformation("Plugin instance {InstanceId} stopped.", instanceId);
         }
@@ -1264,8 +1264,8 @@ public sealed partial class PluginInstanceManager(
             if (abandonedStop is not null)
                 DisposePluginOnceCallEnds(abandonedStop, entry.Plugin, instanceId, stopAfterLateStart: false);
             else
-                await CallPluginAsync(instanceId, nameof(IReevePlugin.DisposeAsync), deadline, CancellationToken.None,
-                    _ => entry.Plugin.DisposeAsync().AsTask()).ConfigureAwait(false);
+                await CallPluginAsync(instanceId, nameof(IReevePlugin.DisposeAsync), deadline, _ => entry.Plugin.DisposeAsync().AsTask(),
+                    CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex)
         {

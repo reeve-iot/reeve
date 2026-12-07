@@ -120,7 +120,7 @@ public sealed class WasmRegistrarOutcomeTests : IDisposable
         _targetable = FakeTargetableTypes.Cancelling(caller);
         Describes(WasmPluginKind.Trigger);
 
-        var act = () => Register(caller.Token);
+        var act = () => Register(ct: caller.Token);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
         _registry.Find(TypeId).Should().BeSameAs(factory, "the rows are read before the registry changes");
@@ -461,7 +461,7 @@ public sealed class WasmRegistrarOutcomeTests : IDisposable
             return Task.FromException<WasmPluginDescriptor>(new OperationCanceledException(cts.Token));
         });
 
-        var act = () => Register(cts.Token);
+        var act = () => Register(ct: cts.Token);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
         _records.Occurrences.ForType(TypeId).Should().BeEmpty();
@@ -554,7 +554,7 @@ public sealed class WasmRegistrarOutcomeTests : IDisposable
     }
 
     private async Task<WasmRegisterOutcome> Register(
-        CancellationToken ct = default, string abiVersion = "1.0.0", bool writeModule = true, WasmRegistrar? registrar = null)
+        string abiVersion = "1.0.0", bool writeModule = true, WasmRegistrar? registrar = null, CancellationToken ct = default)
     {
         var dir = NewDirectory();
         File.WriteAllText(Path.Combine(dir, InstalledPluginManifest.FileName), $$"""

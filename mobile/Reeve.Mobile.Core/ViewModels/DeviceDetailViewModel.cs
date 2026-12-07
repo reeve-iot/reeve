@@ -227,7 +227,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
             await updatesClient.StartAsync(cancellationToken);
             var ticket = ++lastTicket;
             var detailTask = apiClient.GetDeviceAsync(deviceId, cancellationToken);
-            var historyTask = apiClient.GetDeviceHistoryAsync(deviceId, null, cancellationToken);
+            var historyTask = apiClient.GetDeviceHistoryAsync(deviceId, null, cancellationToken: cancellationToken);
             var detail = await detailTask;
             areaLabelsTask = TryReadAreaLabelsAsync(detail, cancellationToken);
             var history = await historyTask;
@@ -1859,7 +1859,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
             else
             {
                 var history = await apiClient.GetDeviceHistoryAsync(
-                    deviceId, metric, cancellationToken, fromUtc: now - TimeSpan.FromHours(24), toUtc: now, limit: HistorySampleLimit);
+                    deviceId, metric, fromUtc: now - TimeSpan.FromHours(24), toUtc: now, limit: HistorySampleLimit, cancellationToken: cancellationToken);
                 ChartSeries = HistoryChartSeries.FromTelemetry(history.Telemetry, metric);
             }
         }
@@ -1883,7 +1883,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
         try
         {
             var history = await apiClient.GetDeviceHistoryAsync(
-                deviceId, metric, cancellationToken, fromUtc: now - TimeSpan.FromHours(24), toUtc: now, limit: HistorySampleLimit);
+                deviceId, metric, fromUtc: now - TimeSpan.FromHours(24), toUtc: now, limit: HistorySampleLimit, cancellationToken: cancellationToken);
             var series = HistoryChartSeries.FromTelemetry(history.Telemetry, metric);
             HumidityChartSeries = series;
             HasHumiditySeries = series.Points.Count > 0;

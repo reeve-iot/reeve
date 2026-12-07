@@ -165,8 +165,8 @@ public sealed class ResourceIndexSyncServiceTests : IDisposable
 
         var blueprintId = (await db.BlueprintRepositories.SingleAsync()).Id;
         var widgetId = (await db.WidgetRepositories.SingleAsync()).Id;
-        await blueprintRepos.Received(1).SyncRepositoryAsync(null, blueprintId, Arg.Any<CancellationToken>(), Reeve.Application.Configuration.CapabilityCaller.System);
-        await widgetRepos.Received(1).SyncRepositoryAsync(null, widgetId, Arg.Any<CancellationToken>(), Reeve.Application.Configuration.CapabilityCaller.System);
+        await blueprintRepos.Received(1).SyncRepositoryAsync(null, blueprintId, Reeve.Application.Configuration.CapabilityCaller.System, Arg.Any<CancellationToken>());
+        await widgetRepos.Received(1).SyncRepositoryAsync(null, widgetId, Reeve.Application.Configuration.CapabilityCaller.System, Arg.Any<CancellationToken>());
     }
 
     [Fact]

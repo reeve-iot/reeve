@@ -33,7 +33,7 @@ public sealed class CollapseJobHandler(
         foreach (var removed in collapsed.RemovedSources)
             await DeviceReportRejectionAlerts.ClearStoredAsync(registries.Create(request.PluginInstanceId), removed.ExternalId, logger, cancellationToken).ConfigureAwait(false);
         foreach (var oldDeviceId in collapsed.OldDeviceIds)
-            await AnnounceAsync(() => runtime.NotifyRehomedAsync(oldDeviceId, collapsed.NewDeviceId, cancellationToken), oldDeviceId).ConfigureAwait(false);
+            await AnnounceAsync(() => runtime.NotifyRehomedAsync(oldDeviceId, collapsed.NewDeviceId, cancellationToken: cancellationToken), oldDeviceId).ConfigureAwait(false);
         return collapsed.EventId;
     }
 

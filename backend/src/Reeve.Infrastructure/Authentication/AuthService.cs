@@ -152,7 +152,7 @@ public sealed class AuthService(
                 }
 
                 var challengeToken = await totpService.CreateChallengeAsync(
-                    user.Id, "password", ChallengeBinding.Compute(request.BindingVerifier), cancellationToken);
+                    user.Id, "password", ChallengeBinding.Compute(request.BindingVerifier), cancellationToken: cancellationToken);
                 var remainingBackupCodes = await backupCodeService.GetRemainingCountAsync(user.Id, cancellationToken);
                 var availableMethods = BuildAvailableMethods(totpConfirmed, webAuthnActive, remainingBackupCodes > 0);
                 dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), user.Id, "auth.login.2fa_required", "auth", "2FA challenge issued.", null, now));
@@ -286,7 +286,7 @@ public sealed class AuthService(
         return remaining <= AuthConstants.LowBackupCodeThreshold;
     }
 
-    public async Task ChangePasswordAsync(Guid userId, string currentPassword, string newPassword, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task ChangePasswordAsync(Guid userId, string currentPassword, string newPassword, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         deploymentCapabilities.Ensure(CapabilitySwitches.AccountSelfService, caller, "Changing the password is refused.");
         var user = await dbContext.Users
@@ -321,7 +321,7 @@ public sealed class AuthService(
     }
 
     public async Task CreatePasswordAsync(
-        Guid userId, string newPassword, Func<bool>? commitGate = null, CancellationToken cancellationToken = default, CapabilityCaller caller = CapabilityCaller.Actor)
+        Guid userId, string newPassword, Func<bool>? commitGate = null, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         deploymentCapabilities.Ensure(CapabilitySwitches.AccountSelfService, caller, "Creating a password is refused.");
         var user = await dbContext.Users
@@ -771,8 +771,8 @@ public sealed class AuthService(
                 user.Id,
                 "oidc",
                 bindingChallenge,
-                cancellationToken,
-                new FederatedSessionLink(provider.Id, exchangeResult.IdpRefreshToken, exchangeResult.IdpAccessTokenExpiresAt));
+                new FederatedSessionLink(provider.Id, exchangeResult.IdpRefreshToken, exchangeResult.IdpAccessTokenExpiresAt),
+                cancellationToken);
             var oidcBackupCodesAvailable = await backupCodeService.HasUnusedCodesAsync(user.Id, cancellationToken);
             availableMethods = BuildAvailableMethods(oidcTotpConfirmed, oidcWebAuthnActive, oidcBackupCodesAvailable);
         }

@@ -16,8 +16,8 @@ internal static class PluginLifecycleCall
     internal static readonly TimeSpan Floor = TimeSpan.FromSeconds(1);
 
     internal static async Task RunAsync(
-        Func<CancellationToken, Task> call, string member, TimeSpan budget, CancellationToken cancellationToken,
-        TimeProvider time, ILogger logger, string owner, Action<Task>? onAbandoned = null)
+        Func<CancellationToken, Task> call, string member, TimeSpan budget, TimeProvider time,
+        ILogger logger, string owner, Action<Task>? onAbandoned = null, CancellationToken cancellationToken = default)
     {
         var callCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var running = Task.Run(() => call(callCancellation.Token), CancellationToken.None);
@@ -60,7 +60,7 @@ internal static class PluginLifecycleCall
         Task? stillRunning = null;
         try
         {
-            await RunAsync(call, member, Budget, CancellationToken.None, time, logger, owner).ConfigureAwait(false);
+            await RunAsync(call, member, Budget, time, logger, owner, cancellationToken: CancellationToken.None).ConfigureAwait(false);
         }
         catch (PluginLifecycleOverrunException overrun)
         {

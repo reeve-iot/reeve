@@ -192,8 +192,8 @@ public class WorkloadTokenService(
         Guid instanceId,
         Guid? actorUserId = null,
         DateTimeOffset? expiresAtUtc = null,
-        CancellationToken cancellationToken = default,
-        CapabilityCaller caller = CapabilityCaller.Actor)
+        CapabilityCaller caller = CapabilityCaller.Actor,
+        CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.WorkloadOperations, caller, "Rotating a workload token is refused.");
         if (instanceId == Guid.Empty)
@@ -285,8 +285,8 @@ public class WorkloadTokenService(
     public async Task<WorkloadTokenRevocationResult> RevokeAllForInstanceAsync(
         Guid instanceId,
         Guid? actorUserId = null,
-        CancellationToken cancellationToken = default,
-        CapabilityCaller caller = CapabilityCaller.Actor)
+        CapabilityCaller caller = CapabilityCaller.Actor,
+        CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.WorkloadOperations, caller, "Revoking workload tokens is refused.");
         if (instanceId == Guid.Empty)
@@ -332,8 +332,8 @@ public class WorkloadTokenService(
         Guid instanceId,
         Guid tokenId,
         Guid? actorUserId = null,
-        CancellationToken cancellationToken = default,
-        CapabilityCaller caller = CapabilityCaller.Actor)
+        CapabilityCaller caller = CapabilityCaller.Actor,
+        CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.WorkloadOperations, caller, "Revoking a workload token is refused.");
         if (instanceId == Guid.Empty || tokenId == Guid.Empty)
