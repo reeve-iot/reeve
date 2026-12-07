@@ -471,9 +471,10 @@ public sealed partial class PluginInstanceManager(
             {
                 if (RunsInPool(resolved, registered))
                 {
-                    var missing = Catalogue.NativePluginRefusals.AssemblyMissingProblem(pluginTypeId, registered.Version);
+                    var version = registered?.Version;
+                    var missing = Catalogue.NativePluginRefusals.AssemblyMissingProblem(pluginTypeId, version);
                     faultedPlugins[instanceId] = (pluginTypeId, missing);
-                    return Faulted(instanceId, pluginTypeId, registered.Version, registered.Version, missing,
+                    return Faulted(instanceId, pluginTypeId, version, version, missing,
                         occurrenceReason: $"{Catalogue.NativePluginRefusals.AssemblyMissing}: {missing}");
                 }
 
