@@ -4,6 +4,7 @@ using AwesomeAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Reeve.Api.Controllers;
 using Reeve.Api.Http;
@@ -169,10 +170,123 @@ public sealed class PluginPoolsControllerTests
         (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("pool_unmapped_code");
     }
 
+    public static TheoryData<string, int> AssignmentRefusals => new()
+    {
+        { PoolAssignmentRefusals.PoolUnknownCode, 404 },
+        { PoolAssignmentRefusals.TypeNotPooledCode, 409 },
+        { PoolAssignmentRefusals.PoolNotConnectedCode, 409 },
+        { PoolAssignmentRefusals.PoolNotAnsweringCode, 409 },
+        { PoolAssignmentRefusals.VerificationRefusedCode, 409 },
+        { PoolAssignmentRefusals.AssignmentChangedCode, 409 },
+    };
+
+    [Theory]
+    [MemberData(nameof(AssignmentRefusals))]
+    public async Task Each_refusal_of_an_assignment_is_answered_with_its_status_and_code(string code, int status)
+    {
+        var service = Substitute.For<IPluginPoolService>();
+        service.AssignAsync(default, default!, default!, default, default)
+            .ReturnsForAnyArgs(Task.FromException(new PoolAssignmentRefusedException(code, "The reason.")));
+
+        var answer = await CreateController(service).Assign("garage", "acme.lamp", CancellationToken.None);
+
+        var objectResult = answer.Should().BeAssignableTo<ObjectResult>().Subject;
+        objectResult.StatusCode.Should().Be(status);
+        var problem = objectResult.Value.Should().BeOfType<ProblemDetails>().Subject;
+        problem.Extensions["errorCode"].Should().Be(code);
+        problem.Detail.Should().Be("The reason.");
+    }
+
+    [Fact]
+    public async Task Pool_refusals_of_the_assignment_request_use_the_pool_request_table()
+    {
+        var service = Substitute.For<IPluginPoolService>();
+        service.AssignAsync(default, default!, default!, default, default).ReturnsForAnyArgs(
+            Task.FromException(new PluginPoolRefusedException(PoolRequestRefusals.PoolsClusteredCode, "The reason.")));
+
+        var answer = await CreateController(service).Assign("garage", "acme.lamp", CancellationToken.None);
+
+        var objectResult = answer.Should().BeAssignableTo<ObjectResult>().Subject;
+        objectResult.StatusCode.Should().Be(409);
+        objectResult.Value.Should().BeOfType<ProblemDetails>().Subject
+            .Extensions["errorCode"].Should().Be(PoolRequestRefusals.PoolsClusteredCode);
+    }
+
+    [Fact]
+    public async Task An_assignment_answers_204()
+    {
+        var service = Substitute.For<IPluginPoolService>();
+
+        var result = await CreateController(service).Assign("garage", "acme.lamp", CancellationToken.None);
+
+        result.Should().BeOfType<NoContentResult>();
+        await service.Received(1).AssignAsync(
+            ActorId, "acme.lamp", "garage", CapabilityCaller.Actor, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task An_unknown_type_answers_404()
+    {
+        var service = Substitute.For<IPluginPoolService>();
+        service.AssignAsync(default, default!, default!, default, default)
+            .ReturnsForAnyArgs(Task.FromException(new PluginTypeNotFoundException("acme.lamp")));
+
+        var result = await CreateController(service).Assign("garage", "acme.lamp", CancellationToken.None);
+
+        var objectResult = result.Should().BeAssignableTo<ObjectResult>().Subject;
+        objectResult.StatusCode.Should().Be(404);
+        objectResult.Value.Should().BeOfType<ProblemDetails>();
+    }
+
+    [Fact]
+    public async Task Files_this_host_cannot_read_answer_500_with_their_code_and_text_and_are_logged_as_an_error()
+    {
+        var failure = new PluginFilesUnreadableException("The file 'lib/net11.0/Acme.dll' cannot be read.");
+        var service = Substitute.For<IPluginPoolService>();
+        service.AssignAsync(default, default!, default!, default, default).ReturnsForAnyArgs(Task.FromException(failure));
+        var logger = new RecordingLogger();
+
+        var result = await CreateController(service, logger).Assign("garage", "acme.lamp", CancellationToken.None);
+
+        var objectResult = result.Should().BeAssignableTo<ObjectResult>().Subject;
+        objectResult.StatusCode.Should().Be(500);
+        var problem = objectResult.Value.Should().BeOfType<ProblemDetails>().Subject;
+        problem.Extensions["errorCode"].Should().Be("plugin_files_unreadable");
+        problem.Detail.Should().Be(failure.Message);
+        logger.Entries.Should().ContainSingle().Which.Should().Be((LogLevel.Error, (Exception?)failure));
+    }
+
+    [Fact]
+    public async Task An_unmapped_assignment_code_throws()
+    {
+        var service = Substitute.For<IPluginPoolService>();
+        service.AssignAsync(default, default!, default!, default, default).ReturnsForAnyArgs(
+            Task.FromException(new PoolAssignmentRefusedException("assignment_unmapped_code", "The reason.")));
+
+        var act = () => CreateController(service).Assign("garage", "acme.lamp", CancellationToken.None);
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message
+            .Should().Contain("assignment_unmapped_code");
+    }
+
+    private sealed class RecordingLogger : ILogger<PluginPoolsController>
+    {
+        public List<(LogLevel Level, Exception? Exception)> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => Entries.Add((logLevel, exception));
+    }
+
     private static string Json(IActionResult? result) =>
         JsonSerializer.Serialize((result as ObjectResult)?.Value, JsonSerializerOptions.Web);
 
-    private static PluginPoolsController CreateController(IPluginPoolService service)
+    private static PluginPoolsController CreateController(
+        IPluginPoolService service, ILogger<PluginPoolsController>? logger = null)
     {
         var httpContext = new DefaultHttpContext
         {
@@ -181,7 +295,7 @@ public sealed class PluginPoolsControllerTests
             RequestServices = new ServiceCollection().BuildServiceProvider(),
         };
 
-        return new PluginPoolsController(service)
+        return new PluginPoolsController(service, logger ?? new RecordingLogger())
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };

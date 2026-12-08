@@ -10,9 +10,11 @@ namespace Reeve.Api.Controllers;
 [ApiController]
 [Route("api/plugins/pools")]
 [Authorize(Policy = AuthorizationPolicies.IntegrationsManage)]
-public sealed class PluginPoolsController(IPluginPoolService poolService) : ReeveControllerBase
+public sealed partial class PluginPoolsController(
+    IPluginPoolService poolService, ILogger<PluginPoolsController> logger) : ReeveControllerBase
 {
     private readonly IPluginPoolService poolService = poolService;
+    private readonly ILogger<PluginPoolsController> logger = logger;
 
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<PluginPoolResponse>>(StatusCodes.Status200OK)]
@@ -87,6 +89,41 @@ public sealed class PluginPoolsController(IPluginPoolService poolService) : Reev
         }
     }
 
+    [HttpPut("{id}/types/{pluginTypeId}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> Assign(string id, string pluginTypeId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await poolService.AssignAsync(CurrentUserId, pluginTypeId, id, cancellationToken: cancellationToken);
+            return NoContent();
+        }
+        catch (PluginPoolRefusedException exception)
+        {
+            return Refused(exception);
+        }
+        catch (PoolAssignmentRefusedException exception)
+        {
+            return AssignmentRefused(exception);
+        }
+        catch (PluginTypeNotFoundException)
+        {
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Plugin type not found"));
+        }
+        catch (PluginFilesUnreadableException exception)
+        {
+            LogFilesUnreadable(logger, exception);
+            return StatusCode(
+                StatusCodes.Status500InternalServerError,
+                CreateProblemWithCode(
+                    StatusCodes.Status500InternalServerError, PluginFilesUnreadableException.Code, exception.Message));
+        }
+    }
+
     private static PluginPoolResponse ToResponse(PluginPoolView view) =>
         new(view.Id, view.Name, view.ConnectsFromOutside, view.Connected, view.Since, view.ReplicaId, view.Build);
 
@@ -103,4 +140,20 @@ public sealed class PluginPoolsController(IPluginPoolService poolService) : Reev
         };
         return StatusCode(status, CreateProblemWithCode(status, exception.Code, exception.Message));
     }
+
+    private ObjectResult AssignmentRefused(PoolAssignmentRefusedException exception)
+    {
+        var status = exception.Code switch
+        {
+            PoolAssignmentRefusals.PoolUnknownCode => StatusCodes.Status404NotFound,
+            PoolAssignmentRefusals.TypeNotPooledCode or PoolAssignmentRefusals.PoolNotConnectedCode
+                or PoolAssignmentRefusals.PoolNotAnsweringCode or PoolAssignmentRefusals.VerificationRefusedCode
+                or PoolAssignmentRefusals.AssignmentChangedCode => StatusCodes.Status409Conflict,
+            _ => throw new InvalidOperationException($"The refusal code '{exception.Code}' has no status."),
+        };
+        return StatusCode(status, CreateProblemWithCode(status, exception.Code, exception.Message));
+    }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "A plugin type's files cannot be read on this host, so its assignment to a pool was not made.")]
+    private static partial void LogFilesUnreadable(ILogger logger, Exception exception);
 }

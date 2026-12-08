@@ -473,17 +473,17 @@ reports per running instance. The third block lists what is cut while a type mov
 |---|---|---|---|
 | The request | The capability `plugin-install` is switched off | The refusal of the capability switch | Nothing is written and nothing stops; the permission is not asked |
 | The request | The caller lacks the permission `integrations.manage` | The refusal of the permission | Nothing is written and nothing stops |
-| The request | The host is clustered, whatever the pool, `default` included | `pools_clustered` | Nothing is read, nothing is written and nothing stops |
-| The request | The type is not installed or not offered by this replica | The type is not found | Nothing is written and nothing stops |
-| The request | The type is not a native type that runs in a pool | `type_not_pooled` | Nothing is written and nothing stops |
-| The request | The pool is not `default` and has no row of `plugin_pools` | `pool_unknown` | Nothing is written and nothing stops |
-| The request | The assignment already names the pool, or the type has no row and the pool is `default` | The request is answered | Nothing is written, nothing is verified and nothing stops |
-| The request | The pool has no published replica | `pool_not_connected` | Nothing is written and nothing stops |
-| The request | The type's assembly cannot be read on this replica | Not a refusal of the pool: the request fails with `PluginFilesUnreadableException` (`plugin_files_unreadable`), whose text names the file | Nothing is written and nothing stops |
-| The request | The pool's verification of the type refuses the build (a verdict) | `verification_refused`, with the verification's problem text, which ends with the pool's name | Nothing is written and nothing stops. The refusal is recorded as every refusal of a verification is, each naming the pool: the Error log, the occurrence on the type's registration and the audit `plugin.load.rejected`. It is kept for that pool. The type's blocks, triggers and alert subscribers are not withdrawn, because the type serves in its own pool. The occurrence is keyed by replica, incarnation, subject and version, without the pool, so refusals of one version by two pools show as one occurrence with the summed count and the reason of the pool that refused last; nothing clears the occurrence until the process restarts, and the kept refusal ends when the type is registered again, when it is released, when a later verification of the same file and declaration passes in the same pool, or at the restart |
-| The request | The verification call to the pool failed: the pool was not running (`pool_not_running`), its session ended (`session_ended`), the describe overran its deadline, or the pool answered the call with a failure that is no verdict (such as `busy`) | `pool_not_answering`, with the failure's text | Nothing is written and nothing stops |
-| The request | Another request wrote the type's assignment between this request's read and its save: the same type was assigned for the first time, or the row was moved or removed | `assignment_changed` | Nothing is changed by this request and it writes no audit entry; no lock is taken and nothing is retried, the operator reads the assignment and tries again |
-| The request | The pool was deleted between this request's read and its save | `pool_unknown` | Nothing is written and no audit entry is made |
+| The request | The host is clustered, whatever the pool, `default` included | `pools_clustered`, 409 | Nothing is read, nothing is written and nothing stops |
+| The request | The type is not installed or not offered by this replica | The type is not found, 404 | Nothing is written and nothing stops |
+| The request | The type is not a native type that runs in a pool | `type_not_pooled`, 409 | Nothing is written and nothing stops |
+| The request | The pool is not `default` and has no row of `plugin_pools` | `pool_unknown`, 404 | Nothing is written and nothing stops |
+| The request | The assignment already names the pool, or the type has no row and the pool is `default` | The request is answered, 204 | Nothing is written, nothing is verified and nothing stops |
+| The request | The pool has no published replica | `pool_not_connected`, 409 | Nothing is written and nothing stops |
+| The request | The type's assembly cannot be read on this replica | Not a refusal of the pool: the request fails with `PluginFilesUnreadableException` (`plugin_files_unreadable`, 500), whose text names the file | Nothing is written and nothing stops |
+| The request | The pool's verification of the type refuses the build (a verdict) | `verification_refused`, 409, with the verification's problem text, which ends with the pool's name | Nothing is written and nothing stops. The refusal is recorded as every refusal of a verification is, each naming the pool: the Error log, the occurrence on the type's registration and the audit `plugin.load.rejected`. It is kept for that pool. The type's blocks, triggers and alert subscribers are not withdrawn, because the type serves in its own pool. The occurrence is keyed by replica, incarnation, subject and version, without the pool, so refusals of one version by two pools show as one occurrence with the summed count and the reason of the pool that refused last; nothing clears the occurrence until the process restarts, and the kept refusal ends when the type is registered again, when it is released, when a later verification of the same file and declaration passes in the same pool, or at the restart |
+| The request | The verification call to the pool failed: the pool was not running (`pool_not_running`), its session ended (`session_ended`), the describe overran its deadline, or the pool answered the call with a failure that is no verdict (such as `busy`) | `pool_not_answering`, 409, with the failure's text | Nothing is written and nothing stops |
+| The request | Another request wrote the type's assignment between this request's read and its save: the same type was assigned for the first time, or the row was moved or removed | `assignment_changed`, 409 | Nothing is changed by this request and it writes no audit entry; no lock is taken and nothing is retried, the operator reads the assignment and tries again |
+| The request | The pool was deleted between this request's read and its save | `pool_unknown`, 404 | Nothing is written and no audit entry is made |
 | The convergence, per running instance | The assigned pool verifies the type | The instance is moved: the old copy stops and the start binds in the assigned pool | The instance's log names the pool it started in |
 | The convergence, per running instance | The assigned pool refuses the build (a verdict) | The instance is kept running in its pool | The cause is named in the instance's log, in the occurrence and in the audit `plugin.load.rejected`. As for any refusal in the pool a type is assigned to, the type's workflow blocks, trigger types and alert subscribers are withdrawn ([the pool verifies a type before its first use](#the-pool-verifies-a-type-before-its-first-use)). The failed move logs a Warning that names the instance, the type, both pools and the result, and the walk logs a second one for the instance it left misplaced and repeats until the assigned pool accepts the type or the assignment changes |
 | The convergence, per running instance | The assigned pool is not running | The old copy stops, and the start meets no pool: the instance reads `Faulted`, with the cause `Pool` on a host that reads its own live report, no failure is counted and nothing backs off | The failed move logs a Warning that names the instance, the type, both pools and the result. The instance starts when the pool is published, and otherwise at the recovery sweep after the pool is back (every 60 s, each attempt waiting up to 20 s for the pool) |
@@ -491,6 +491,13 @@ reports per running instance. The third block lists what is cut while a type mov
 | While the type moves | A workflow block is executing in the old pool | The execution fails with the retryable `plugin-pool-lost` | The run reopens the block's scope once per call |
 | While the type moves | An alert is being delivered to a subscriber of the type | The alert is dropped and logged | The subscriber opens a new scope at its next alert |
 | While the type moves | A flow call is in progress | The call answers `Retry` | The next call goes to the assigned pool |
+
+The assignment answers `pool_unknown` as 404 and `type_not_pooled`, `pool_not_connected`, `pool_not_answering`,
+`verification_refused`, `assignment_changed` and `pools_clustered` as 409, each with the code as `errorCode` and the
+refusal's text as the detail. A type that is not found is answered 404, as the permissions of a type are. Files of the
+type that this host cannot read are answered 500 with `errorCode` `plugin_files_unreadable` and the exception's text,
+which names the file by its path within the build; the controller logs that answer at Error. A code the controller does
+not map is answered as a 500 by the handler.
 
 The texts of the six refusals of the assignment have one home, `PoolAssignmentRefusals`; each names the type and the
 pool. `pools_clustered` is the refusal of `PoolRequestRefusals`.
@@ -1792,16 +1799,17 @@ refusals each answers are described with the pool that connects from outside
 
 #### Moving a type
 
-The request that assigns a type is `IPluginPoolService.AssignAsync` (`PluginPoolService`); no controller reaches it. It
-refuses before it writes: [a move reports](#a-move-reports) lists each refusal in the order of the checks. The one
-verification it waits for is the type's verification in the target pool, bounded by the verification's own deadline (a
-describe, 30 s). The row and the audit entry `plugin.pool.assigned` (the type, the pool it left and the pool it
-entered) are written in one save, a row being removed when the pool is `default`. A clustered host refuses the request
-with `pools_clustered` before it reads anything, a move to `default` included: a rolling window exists only on a
-clustered host, and a build of 1.3.0 does not read the table: after a roll back it runs every type in `default`
-whatever a row says. The assignment carries no version check and no window check: the change-log type is additive, and
-a host that runs several replicas without `Coordination:Clustered`, which is a misconfiguration, has a replica of 1.3.0
-that ignores an assignment.
+The request that assigns a type is `IPluginPoolService.AssignAsync` (`PluginPoolService`), which `PluginPoolsController`
+reaches with `PUT api/plugins/pools/{id}/types/{pluginTypeId}`, no body, answered 204; `{id}` may be `default`, which
+moves the type back. A repeated request is answered 204 again. It refuses before it writes: [a move
+reports](#a-move-reports) lists each refusal in the order of the checks. The one verification it waits for is the type's
+verification in the target pool, bounded by the verification's own deadline (a describe, 30 s). The row and the audit
+entry `plugin.pool.assigned` (the type, the pool it left and the pool it entered) are written in one save, a row being
+removed when the pool is `default`. A clustered host refuses the request with `pools_clustered` before it reads
+anything, a move to `default` included: a rolling window exists only on a clustered host, and a build of 1.3.0 does not
+read the table: after a roll back it runs every type in `default` whatever a row says. The assignment carries no version
+check and no window check: the change-log type is additive, and a host that runs several replicas without
+`Coordination:Clustered`, which is a misconfiguration, has a replica of 1.3.0 that ignores an assignment.
 
 Two requests that meet are arbitrated by the database, with no lock and no retry. The row's primary key catches two
 first assignments of one type, and the row's pool id is its concurrency token, so a request that updates or removes a
@@ -3537,8 +3545,6 @@ of 1.3.0 does not read it.
 
 ### What an external pool does not do
 
-- A type cannot be assigned to an extra pool through the API: the assign request has no controller, so a pool that
-  connects from outside is listed and connected but runs no plugin.
 - The pool does not fetch a type's files: it opens an assembly by the backend's absolute path, which a pool in
   another container does not see, so the backend serves it no plugin files.
 - The pool has no egress of its own: the SOCKS5 proxy listens on loopback and the grant names that loopback address,
