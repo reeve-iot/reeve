@@ -79,7 +79,8 @@ Redis answers PING within `Redis:StartupWaitSeconds` and reports version 8.4 or 
 
 No check reads the pool process, so that one crashing plugin does not take the replica out of rotation. A replica whose
 pool does not start stays ready; its signals are the `Faulted` instances (on a host with `Coordination:Clustered`
-unset, the system status line of each pooled instance with the cause `Pool`, linking to the plugin's diagnostics), the
+unset, or a clustered host whose roster read fails, the system status line of each pooled instance with the cause
+`Pool`, linking to the plugin's diagnostics), the
 Error entry `Pool default replica … ended` (or `Pool default could not be run.` when the launch itself throws, with no
 `ended` entry after it) and `PluginPoolRestarting`.
 

@@ -396,16 +396,17 @@ contract is synchronous there.
 
 ### The backend reaches a pool through one caller
 
-Two owners keep a replica object, each for the shutdown request only: `DefaultPoolSupervisor` for the default pool, with
-the caller `PoolSessionHost` hands it at a stop, and `ExternalPoolSessions` for a pool that connects from outside, with
-the replica `PoolSessionHost` hands it at publication. No other backend code keeps one: every other caller holds the
-`PoolReplicaId` and calls through `PoolCalls`, which looks the replica up with `IPoolReplicas.Find`, which the pool
-replica directory answers, at each call and fails the call with `session_ended` when the replica is not published, or
-when its `Lost` token is cancelled, without touching the session. A replica that `IPoolReplicas.Abandon` unpublished is
-therefore never called, although its `Lost` token fires only after the process was killed, or, for a pool that connects
-from outside, after its grace. `PoolCalls` is registered once. Apart from the two owners above, only `PoolCalls` calls
-through a `PoolReplica`.
-A new caller takes `PoolCalls` and never a replica or a wrapper of its own.
+Two owners receive the replica from `PoolSessionHost`, which keeps none, and call through it for the shutdown request
+only: `DefaultPoolSupervisor` for the default pool, with the caller `PoolSessionHost` hands it at a stop, and
+`ExternalPoolSessions` for a pool that connects from outside, with the replica `PoolSessionHost` hands it at
+publication; the latter also reads its `Lost` token when it admits a hello, which is no call. No other caller keeps
+one: every other caller holds the `PoolReplicaId` and calls through `PoolCalls`, which looks the replica up with
+`IPoolReplicas.Find`, which the pool replica directory answers, at each call and fails the call with `session_ended`
+when the replica is not published, or when its `Lost` token is cancelled, without touching the session. A replica that
+`IPoolReplicas.Abandon` unpublished is therefore never called, although its `Lost` token fires only after the process
+was killed, or, for a pool that connects from outside, after its grace. `PoolCalls` is registered once. Apart from the
+two owners above, only `PoolCalls` calls through a `PoolReplica`. A new caller takes `PoolCalls` and never a replica
+or a wrapper of its own.
 
 ### A host endpoint resolves its binding within the calling replica
 

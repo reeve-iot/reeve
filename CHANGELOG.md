@@ -60,6 +60,10 @@ Upgrading:
   assembly does not load or a host type it needs is missing) is refused with a text that ends with "Refused by the
   pool '…'.", naming the pool; for the default pool it reads "Refused by the pool 'default'.". The faulted
   instance's health, the type's registration occurrence and the failure of a block read it.
+- A plugin instance that waits for its pool because the pool had no replica is started when the pool is published
+  again, not only at the next recovery sweep.
+- The text of a flow call that reached its deadline ("The pool '…' did not answer the flow call within its deadline.")
+  and the Warning for an alert that a pooled subscriber dropped because its pool published no replica name the pool.
 - `Reeve.MatterBridge.Protocol` is no longer published to nuget.org. It is the host's wire contract with the Matter
   bridge sidecar, and no plugin references it.
 
