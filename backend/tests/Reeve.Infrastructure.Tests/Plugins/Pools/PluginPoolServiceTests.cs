@@ -280,6 +280,34 @@ public sealed class PluginPoolServiceTests : IDisposable
         await AssertNothingWrittenAsync();
     }
 
+    [Fact]
+    public async Task A_pool_that_could_not_fetch_the_files_answers_pool_not_answering_with_its_text()
+    {
+        var edge = PublishPool("edge");
+        verification.EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new PooledPluginCallException(PluginCallCodes.FilesUnavailable, "The pool could not fetch the file 'bin/Acme.dll' of the plugin build.")));
+
+        var act = () => AssignAsync("edge");
+
+        var refused = (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
+        refused.Code.Should().Be(PoolAssignmentRefusals.PoolNotAnsweringCode);
+        refused.Message.Should().Contain("bin/Acme.dll");
+        await AssertNothingWrittenAsync();
+    }
+
+    [Fact]
+    public async Task A_build_this_host_cannot_list_propagates_as_the_error_that_names_the_file_and_writes_nothing()
+    {
+        var edge = PublishPool("edge");
+        verification.EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new PluginFilesUnreadableException("The file 'bin/Acme.dll' of the plugin build cannot be read.")));
+
+        var act = () => AssignAsync("edge");
+
+        (await act.Should().ThrowAsync<PluginFilesUnreadableException>()).Which.Message.Should().Contain("bin/Acme.dll");
+        await AssertNothingWrittenAsync();
+    }
+
     [Theory]
     [InlineData("Edge")]
     [InlineData("has space")]

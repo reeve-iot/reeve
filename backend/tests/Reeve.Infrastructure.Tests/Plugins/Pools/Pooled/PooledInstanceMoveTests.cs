@@ -74,6 +74,40 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
     }
 
     [Fact]
+    public async Task A_type_moved_to_a_pool_that_connects_from_outside_starts_there_from_that_pools_copy()
+    {
+        var second = await rig.AddPoolAsync(SecondPool);
+        rig.Assignments.Assign(FixtureTypeId, SecondPool);
+
+        await StartAsync();
+
+        PoolOfRunning().Should().Be(SecondPool);
+        var create = second.Calls.RequestsTo<CreateInstanceRequest>(LifecycleTargets.Create).Should().ContainSingle().Which;
+        create.Grant.FilesDigest.Should().NotBeNullOrEmpty();
+        create.Grant.AssemblyPath.Should().Be("PluginForPool.dll", "the pool is told the entry within the build, never the backend's directory");
+        Directory.EnumerateFiles(second.FilesRoot, "PluginForPool.dll", SearchOption.AllDirectories).Should().ContainSingle("the pool holds its own copy");
+        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_type_moved_back_to_the_default_pool_starts_from_the_backends_path()
+    {
+        var second = await rig.AddPoolAsync(SecondPool);
+        rig.Assignments.Assign(FixtureTypeId, SecondPool);
+        await StartAsync();
+        PoolOfRunning().Should().Be(SecondPool);
+        rig.Assignments.Assign(FixtureTypeId, PoolIds.Default);
+
+        await Convergence().RunAsync(CancellationToken.None).WaitAsync(HangGuard);
+
+        PoolOfRunning().Should().Be(PoolIds.Default);
+        var create = rig.Calls.RequestsTo<CreateInstanceRequest>(LifecycleTargets.Create).Should().ContainSingle().Which;
+        create.Grant.FilesDigest.Should().BeNull();
+        create.Grant.AssemblyPath.Should().StartWith(_root).And.EndWith("PluginForPool.dll");
+        second.Calls.CountOf(LifecycleTargets.Create).Should().Be(1);
+    }
+
+    [Fact]
     public async Task An_instance_whose_type_the_second_pool_refuses_keeps_running_in_default_and_the_walk_stays_unsettled_with_the_refusal_reported_once_and_the_parts_of_the_type_withdrawn()
     {
         var second = await rig.AddPoolAsync(SecondPool);
@@ -278,6 +312,15 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
 
     private string? PoolOfRunning() => ((PooledPlugin)manager!.GetLoadedPlugin(_instanceId)!).PoolId;
 
+    private async Task StartAsync()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        manager = NewManager(pooledTypes: Types());
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
+        manager.IsInstanceRunning(_instanceId).Should().BeTrue();
+    }
+
     private async Task StartRunningAsync(IPooledTypeVerification? verification = null)
     {
         InstallPoolFixture();
@@ -291,11 +334,11 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
     private PooledPluginTypes Types(IPooledTypeVerification? verification = null) =>
         PooledFactories.TypesOver(
             rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
-            options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: verification ?? rig.Verifications);
+            options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: verification ?? rig.Verifications, offers: rig.Offers);
 
     private PooledTypeVerification RealVerification() =>
         new(
-            TimeProvider.System, new PoolCalls(() => rig.Replicas), () => _records,
+            TimeProvider.System, new PoolCalls(() => rig.Replicas), rig.Offers, () => _records,
             new ServiceCollection().AddSingleton(_audit).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), verificationLog);
 
     private PluginPoolAssignmentConvergence Convergence()

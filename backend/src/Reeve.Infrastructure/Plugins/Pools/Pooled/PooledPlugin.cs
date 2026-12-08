@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
+using Reeve.Infrastructure.Plugins.Pools.Files;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Adapters;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras;
 using Reeve.PluginAbstractions;
@@ -32,6 +33,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
     private readonly PluginDeclaration declared;
     private readonly IPooledTypeVerification verification;
     private readonly PluginAssemblyHashes hashes;
+    private readonly IPoolFileOffers offers;
     private readonly IReadOnlyDictionary<string, string> config;
     private readonly IPluginHostServices host;
     private readonly IPoolReplicas replicas;
@@ -60,6 +62,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         PluginDeclaration declared,
         IPooledTypeVerification verification,
         PluginAssemblyHashes hashes,
+        IPoolFileOffers offers,
         IReadOnlyDictionary<string, string> config,
         IPluginHostServices host,
         IPoolReplicas replicas,
@@ -84,6 +87,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         this.declared = declared;
         this.verification = verification;
         this.hashes = hashes;
+        this.offers = offers;
         this.config = config;
         this.host = host;
         this.replicas = replicas;
@@ -137,6 +141,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
     {
         var (running, assemblySha256) = await VerifyTypeAsync(
             replicas, timeProvider, verification, hashes, pluginTypeId, assignments.PoolOf(pluginTypeId), version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
+        var offer = await offers.ForAsync(running, pluginTypeId, assemblyPath, cancellationToken).ConfigureAwait(false);
         poolId = running.PoolId;
         var replicaId = running.ReplicaId;
         var bound = new PooledBinding(PooledBindingKind.Instance, pluginTypeId, InstanceId, replicaId, host);
@@ -166,7 +171,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
             var created = await InvokeAsync(
                 replicaId,
                 LifecycleTargets.Create,
-                CreateRequest(bound, settings, assemblySha256),
+                CreateRequest(bound, settings, assemblySha256, offer),
                 PoolPluginJson.Default.CreateInstanceRequest,
                 PoolPluginJson.Default.CreateInstanceResponse,
                 PluginLifecycleCall.Budget,
@@ -496,12 +501,12 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
             new PoolCallOptions(PoolDeadlines.Health, Class: PoolCallClass.Urgent),
             CancellationToken.None).ConfigureAwait(false);
 
-    private CreateInstanceRequest CreateRequest(PooledBinding bound, PoolEgressSettings? settings, string assemblySha256) =>
+    private CreateInstanceRequest CreateRequest(PooledBinding bound, PoolEgressSettings? settings, string assemblySha256, PoolFileOffer offer) =>
         new(
             InstanceId,
             bound.BindingId,
             config,
-            ScopeGrants.From(pluginTypeId, assemblyPath, assemblySha256, host, PooledFacades.NamesHeldBy(host, PooledBindingKind.Instance), settings, cacheMaxEntries, null));
+            ScopeGrants.From(pluginTypeId, offer.AssemblyPath, assemblySha256, host, PooledFacades.NamesHeldBy(host, PooledBindingKind.Instance), settings, cacheMaxEntries, offer.FilesDigest));
 
     private static HashSet<string> ContractsOf(InstanceCapabilities capabilities)
     {

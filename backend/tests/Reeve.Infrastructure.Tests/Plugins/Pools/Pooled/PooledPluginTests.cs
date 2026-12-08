@@ -148,7 +148,7 @@ public sealed class PooledPluginTests
     private static PooledTypeVerification RealVerification(PooledRig rig)
     {
         var provider = new ServiceCollection().AddSingleton(Substitute.For<IAuditWriter>()).BuildServiceProvider();
-        return new PooledTypeVerification(TimeProvider.System, new PoolCalls(() => rig.Replicas), () => TestPluginRuntimeRecords.Create(), provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<PooledTypeVerification>.Instance);
+        return new PooledTypeVerification(TimeProvider.System, new PoolCalls(() => rig.Replicas), InertFileOffers.Instance, () => TestPluginRuntimeRecords.Create(), provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<PooledTypeVerification>.Instance);
     }
 
     [Fact]

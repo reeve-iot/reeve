@@ -12,6 +12,7 @@ using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
+using Reeve.Infrastructure.Plugins.Pools.Files;
 using Reeve.Infrastructure.Plugins.Pools.Leases;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Storage;
@@ -78,12 +79,14 @@ internal sealed class ScopeRig : IAsyncDisposable
             new TriggerHostEndpoints(hostEndpoints, Arms),
         ];
         supervisor = Supervisor = new SupervisorRig(options => options.HeartbeatSeconds = SessionHeartbeatSeconds, endpoints);
-        Scopes = new PooledScopes(Time, Verification, PooledFactories.Hashes, ScopeWaits, replicas, Assignments, calls, Bindings, parts.Access, Options.Create(new PluginsOptions { CacheMaxEntries = cacheMaxEntries }), loggers.CreateLogger<PooledScopes>());
+        Scopes = new PooledScopes(Time, Verification, PooledFactories.Hashes, new PoolFileOffers(FileLists, NullLogger<PoolFileOffers>.Instance), ScopeWaits, replicas, Assignments, calls, Bindings, parts.Access, Options.Create(new PluginsOptions { CacheMaxEntries = cacheMaxEntries }), loggers.CreateLogger<PooledScopes>());
     }
 
     public SupervisorRig Supervisor { get; }
 
     public FaultingTypeVerification Verification { get; } = new();
+
+    public FakeFileLists FileLists { get; } = new();
 
     public FakeHostLifetime Lifetime { get; } = new();
 
@@ -157,7 +160,7 @@ internal sealed class ScopeRig : IAsyncDisposable
 
     public static PooledScopes IdleScopes(IPoolReplicas replicas) =>
         new(
-            TimeProvider.System, InertTypeVerification.Instance, PooledFactories.Hashes, replicas, new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance, TimeProvider.System), new FixedPoolAssignments(), new PoolCalls(() => replicas), new PooledBindings(),
+            TimeProvider.System, InertTypeVerification.Instance, PooledFactories.Hashes, InertFileOffers.Instance, replicas, new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance, TimeProvider.System), new FixedPoolAssignments(), new PoolCalls(() => replicas), new PooledBindings(),
             PooledEgressParts.WithoutGates, Options.Create(new PluginsOptions()), NullLogger<PooledScopes>.Instance);
 
     public ExtraPool AddPool(string poolId)

@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Reeve.Application.Plugins;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
@@ -542,6 +543,56 @@ public sealed class PooledScopesTests
         second.Calls.CountOf(ScopeRig.EchoTarget).Should().Be(1);
         rig.Calls.CountOf(ScopeRig.EchoTarget).Should().Be(0);
         rig.Calls.CountOf(ScopeTargets.Open).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task The_grant_of_an_open_in_a_pool_that_connects_from_outside_carries_the_digest_and_the_entry_within_the_build_while_the_scope_is_held_under_the_backends_path()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        var second = rig.AddPool(SecondPool);
+        await second.PublishAsync();
+        rig.Assignments.Assign(ScopeRig.TypeId, SecondPool);
+        var request = rig.RequestFor();
+
+        await rig.OpenAsync(request);
+
+        var grant = rig.Opened.Should().ContainSingle().Which.Grant;
+        grant.AssemblyPath.Should().Be(FakeFileLists.EntryInBuild);
+        grant.FilesDigest.Should().Be(FakeFileLists.Digest);
+        rig.Scopes.OpenAssemblyPaths().Should().ContainSingle().Which.Should().Be(request.AssemblyPath);
+    }
+
+    [Fact]
+    public async Task The_grant_of_an_open_in_the_default_pool_carries_the_backends_path_and_no_digest()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        var request = rig.RequestFor();
+
+        await rig.OpenAsync(request);
+
+        var grant = rig.Opened.Should().ContainSingle().Which.Grant;
+        grant.AssemblyPath.Should().Be(request.AssemblyPath);
+        grant.FilesDigest.Should().BeNull();
+        rig.FileLists.Calls.Should().Be(0);
+        rig.Scopes.OpenAssemblyPaths().Should().ContainSingle().Which.Should().Be(request.AssemblyPath);
+    }
+
+    [Fact]
+    public async Task An_open_whose_build_cannot_be_listed_opens_no_binding_and_no_egress()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        var second = rig.AddPool(SecondPool);
+        await second.PublishAsync();
+        rig.Assignments.Assign(ScopeRig.TypeId, SecondPool);
+        rig.FileLists.Fail(new PluginFilesUnreadableException("The file 'bin/Verified.dll' of the plugin build cannot be read."));
+
+        var open = () => rig.OpenAsync();
+
+        (await open.Should().ThrowAsync<PluginFilesUnreadableException>()).Which.Message.Should().Contain("bin/Verified.dll");
+        rig.Opened.Should().BeEmpty();
+        second.Calls.CountOf(ScopeTargets.Open).Should().Be(0);
+        rig.Scopes.OpenAssemblyPaths().Should().BeEmpty();
+        rig.Cleanup.Calls.Should().BeEmpty("no binding was made, so none was unbound");
     }
 
     [Fact]

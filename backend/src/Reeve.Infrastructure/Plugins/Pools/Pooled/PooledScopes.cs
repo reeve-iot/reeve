@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
+using Reeve.Infrastructure.Plugins.Pools.Files;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
@@ -27,6 +28,7 @@ internal sealed partial class PooledScopes(
     TimeProvider timeProvider,
     IPooledTypeVerification verification,
     PluginAssemblyHashes hashes,
+    IPoolFileOffers offers,
     IPoolReplicas replicas,
     IPoolPublications publications,
     IPoolAssignments assignments,
@@ -94,6 +96,7 @@ internal sealed partial class PooledScopes(
         var hash = await hashes.OfAsync(request.AssemblyPath, cancellationToken).ConfigureAwait(false);
         await verification.EnsureAsync(
             replica, new PooledTypeSource(request.PluginTypeId, request.Version, request.AssemblyPath, hash, request.Declared), cancellationToken).ConfigureAwait(false);
+        var offer = await offers.ForAsync(replica, request.PluginTypeId, request.AssemblyPath, cancellationToken).ConfigureAwait(false);
         var bound = new PooledBinding(PooledBindingKind.Type, request.PluginTypeId, request.SubjectId, replica.ReplicaId, request.HostServices);
         var settings = egress.Open(bound);
         ScopeGrant grant;
@@ -101,13 +104,13 @@ internal sealed partial class PooledScopes(
         {
             grant = ScopeGrants.From(
                 request.PluginTypeId,
-                request.AssemblyPath,
+                offer.AssemblyPath,
                 hash,
                 request.HostServices,
                 PooledFacades.NamesHeldBy(request.HostServices, PooledBindingKind.Type),
                 settings,
                 pluginsOptions.Value.CacheMaxEntries,
-                null);
+                offer.FilesDigest);
             bindings.Bind(bound);
             held[bound.BindingId] = (bound, request.AssemblyPath);
             _ = bound.Ended.Register(() => held.TryRemove(bound.BindingId, out _));

@@ -220,6 +220,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
         var factories = new PooledPluginFactories(
             Reeve.Tests.Shared.InertTypeVerification.Instance,
             hashes,
+            Reeve.Tests.Shared.InertFileOffers.Instance,
             activeReplicas,
             new Reeve.Tests.Shared.FixedPoolAssignments(),
             calls,

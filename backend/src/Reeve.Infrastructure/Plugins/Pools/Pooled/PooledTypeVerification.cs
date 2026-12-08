@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Auditing;
 using Reeve.Infrastructure.Plugins.Catalogue;
+using Reeve.Infrastructure.Plugins.Pools.Files;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -28,6 +29,7 @@ internal interface IPooledTypeVerification
 internal sealed class PooledTypeVerification(
     TimeProvider timeProvider,
     PoolCalls calls,
+    IPoolFileOffers offers,
     Func<PluginRuntimeRecords> records,
     IServiceScopeFactory scopeFactory,
     ILogger<PooledTypeVerification> logger) : IPooledTypeVerification
@@ -170,6 +172,7 @@ internal sealed class PooledTypeVerification(
             throw PooledCallFailures.PoolNotRunningForVerification(source.PluginTypeId, replica.PoolId, PooledCallFailures.PoolEndedReason(replica.PoolId));
         }
 
+        var offer = await offers.ForAsync(replica, source.PluginTypeId, source.AssemblyPath, replica.Lost).ConfigureAwait(false);
         using var budget = new CancellationTokenSource(DescribeBudget, timeProvider);
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(budget.Token, replica.Lost);
         try
@@ -177,7 +180,7 @@ internal sealed class PooledTypeVerification(
             return await calls.CallAsync(
                 replica.ReplicaId,
                 LifecycleTargets.Describe,
-                new DescribeTypeRequest(source.AssemblyPath, source.PluginTypeId, null),
+                new DescribeTypeRequest(offer.AssemblyPath, source.PluginTypeId, offer.FilesDigest),
                 PoolPluginJson.Default.DescribeTypeRequest,
                 PoolPluginJson.Default.PluginTypeDescriptor,
                 new PoolCallOptions(DescribeBudget, Class: PoolCallClass.Urgent),

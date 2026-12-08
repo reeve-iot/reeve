@@ -1189,6 +1189,11 @@ grant names the facades the host services hold except connection ownership, whic
 `host.lease.*` target refuses its binding `facade_not_granted`. When the grant cannot be built, the egress grant is
 closed, nothing is bound and nothing is sent.
 
+The scope asks `PoolFileOffers` for the offer of the type's build after the verification and before the egress grant
+and the binding, so a build that cannot be listed opens nothing and the caller gets the `PluginFilesUnreadableException`
+that names the file. The grant carries the offer's assembly path and files digest; the scope's own record of the
+assembly it runs keeps the backend's path.
+
 The open call is a normal call, not an urgent one, with no owner, as an instance's lifecycle calls, and the 30 s
 `PoolDeadlines.Call`. An open the pool refused unbinds and sends no close. An open that ends without the pool's answer,
 because its caller cancelled it or its deadline passed, unbinds at once and sends a close for the binding in the
@@ -1646,8 +1651,10 @@ the reason of a redescribe result, the message of the health report from a start
 name and error message of a test notification result, and the type, the identifier and the suggested plugin type of a
 discovered candidate and the node id and fabric id of a commission result.
 
-Starting the plugin reads the pool of its type once, waits for the local replica of that pool, opens the instance's
-egress credentials, binds the instance to the replica before it calls `plugin.create` with the 30 s lifecycle budget, so
+Starting the plugin reads the pool of its type once, waits for the local replica of that pool, asks `PoolFileOffers`
+what the pool is told about the build ([what a pool is told about a
+build](#what-a-pool-is-told-about-a-build-and-the-two-calls-that-serve-it)), opens the instance's egress credentials,
+binds the instance to the replica before it calls `plugin.create` with the 30 s lifecycle budget, so
 host calls made while the plugin is created are accepted, then calls `plugin.start` with the same budget; a failure
 attempts `plugin.dispose` once while the instance is still bound, so the plugin's log of the failure and the host calls
 of its dispose are served, and unbinds the instance afterwards. A start that is cancelled, which includes one that hit
@@ -1705,8 +1712,12 @@ The manifest's `declared` section is a claim about the assembly beside it, and t
 the assembly. `IPooledTypeVerification` checks the claim before the first use of a type on a pool process:
 `PooledPlugin` before `plugin.create` and `PooledScopes` before `plugin.scope.open`, so nothing creates an instance or
 opens a type scope from an assembly that was not described. Both pass the type, its version, the assembly path, the
-SHA-256 of the file and the declaration the backend built the type from. The check sends `plugin.describe` on the urgent
-lane with a budget of 30 s (`PooledTypeVerification.DescribeBudget`) and compares the answer with the declaration
+SHA-256 of the file and the declaration the backend built the type from. The check asks `PoolFileOffers` what the
+pool is told about the build, after its check of a lost replica and before it creates its budget, so listing a large
+build spends none of it, and sends `plugin.describe` on the urgent lane with a budget of 30 s
+(`PooledTypeVerification.DescribeBudget`), naming the assembly as the offer says: the backend's path and no digest for
+the default pool, the entry within the build and the digest for a pool that connects from outside. It compares the
+answer with the declaration
 through `PluginDeclarations.FirstDifference`, which leaves out the schema version at the top and so lets a manifest of a
 later schema version match.
 
@@ -1744,7 +1755,9 @@ stays until the process restarts: ending the refusal, by a match, a reinstall or
 match in another pool does not touch it. The instances of the type fault with the refusal's text and the recovery
 retries them as it retries any start.
 
-A failure that does not judge the artifact keeps nothing: `pool_not_running` (a replica that was already lost when the
+A failure that does not judge the artifact keeps nothing: a `PluginFilesUnreadableException` (this host cannot list the
+build, so no describe is sent and the use fails with the text that names the file), `plugin_files_unavailable` (the pool
+could not fetch or check the files), `pool_not_running` (a replica that was already lost when the
 describe was to be sent, or a pool that has not come up), `deadline_exceeded` (the pool '{id}' did not describe the
 type within 30 s), `session_ended` (the pool ended while the describe was running; the text names the pool for every
 pool), `busy` and `handler_failed`, a fault of the
