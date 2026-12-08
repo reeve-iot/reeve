@@ -557,8 +557,11 @@ official publisher's key is built in and trusted from first boot. The operator c
 credentials are encrypted, never returned by an API, sent only to that repository's hosts and dropped on a
 cross-host redirect. See [Plugin distribution](plugin-distribution.md).
 
-Every plugin declares the minimum host version it needs. It is checked at install, reload and cold start. By
-default an incompatible plugin is refused. A warning mode, for an operator's own install only, logs and loads it.
+Every plugin declares the minimum Reeve SDK it needs (`minSdkVersion`), and Reeve provides one SDK version. The floor is
+checked at install, reload and cold start: the plugin runs when the SDK is in the same major and at least the floor. By
+default an incompatible plugin is refused. A warning mode, for an operator's own install only, logs and loads one whose
+floor is above the provided SDK (`sdk_too_old`); a plugin of another SDK major, one with no floor and one signed with a
+retired algorithm are refused in both modes.
 Auto-update never takes a version the running host cannot satisfy. It takes the newest compatible version, or
 holds the subscription with the host as the reason. A native plugin instance loaded under the warning that then fails to start
 is faulted as `sdk_too_old`. The host does not fall back to an earlier version.
@@ -567,7 +570,7 @@ A native plugin whose entry assembly targets a newer .NET major than the host ru
 422 `target_framework_unsupported` and is audited as `plugin.install.failed`. Boot, reload and hot registration
 write a `plugin.load.rejected` audit, and a reload leaves the running copy running. `reeve-plugindev validate`
 reports the same refusal. A release can list several `builds`, one per target framework. The host loads the
-highest framework it can run among the builds whose host floor it meets. Under `Plugins:RequireSignature` the
+highest framework it can run among the builds whose SDK floor it meets. Under `Plugins:RequireSignature` the
 selected build of an installed type that has no signing information is refused.
 
 ### Updates and lifecycle

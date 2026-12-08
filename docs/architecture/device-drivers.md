@@ -439,4 +439,4 @@ All three are published NuGet packages; a plugin compiles against a released ver
 - [integrations.md](integrations.md): sidecars, the session plane and protocol-level traps.
 - [development/plugin-authoring.md](../development/plugin-authoring.md): the authoring guide, lifecycle,
   configuration and discovery matchers.
-- [development/plugin-testkit.md](../development/plugin-testkit.md): testing a driver.
+- [The SDK's test kit](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-testkit.md): testing a driver.

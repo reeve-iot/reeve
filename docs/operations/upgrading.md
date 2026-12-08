@@ -6,10 +6,10 @@ The rules below describe how later releases move: which roll replica by replica,
 
 ## Version compatibility
 
-Every backend assembly reports one host version, set in `backend/Directory.Build.props`. It is the host's capability and contract line: the number a plugin manifest's `minBackendVersion` and a widget or blueprint's `compatibility.minAppVersion` are checked against. It is not a marketing version.
+Every backend assembly reports one host version, set in `backend/Directory.Build.props`. It is the host's capability and contract line: the number a widget or blueprint's `compatibility.minAppVersion` is checked against, and the line `ReeveRollFrom` is measured on. It is not a marketing version. A plugin's floor is not checked against it: a plugin names the Reeve SDK it was built on, and the backend also reports the SDK it provides (`sdkVersion` in the system status), see [plugin compatibility](#plugin-compatibility).
 
-- A release build reports its tag (`1.0.0`). A build from another commit reports the version in `backend/Directory.Build.props` with build metadata after a `+`. The compatibility check drops the metadata, so such a build of `1.0.0` meets a `minBackendVersion` of `1.0.0`.
-- A stable image reports a release version. A release-candidate image reports its `-rc.N` version, and a prerelease label sorts below the equal release, so a release candidate of `1.1.0` does not meet a `minBackendVersion` of `1.1.0`.
+- A release build reports its tag (`1.0.0`). A build from another commit reports the version in `backend/Directory.Build.props` with build metadata after a `+`. The compatibility check drops the metadata, so such a build of `1.0.0` meets a `minAppVersion` of `1.0.0`.
+- A stable image reports a release version. A release-candidate image reports its `-rc.N` version, and a prerelease label sorts below the equal release, so a release candidate of `1.1.0` does not meet a `minAppVersion` of `1.1.0`.
 - `/version` shows what a backend reports.
 
 
@@ -17,7 +17,7 @@ Every backend assembly reports one host version, set in `backend/Directory.Build
 
 A build also carries `ReeveRollFrom`, the oldest host build it may serve beside. It is a plain `X.Y.Z` at or below the build's own core, and the build fails to compile otherwise. Empty means the exact build only. A build accepts every build whose version is at least its `ReeveRollFrom`, with build metadata ignored. The window has no upper bound.
 
-A release sets it with a `<ReeveRollFrom>` property in `backend/Directory.Build.props`, or with the `REEVE_ROLL_FROM` build argument of the backend Dockerfile, and states it in its [changelog](../../CHANGELOG.md) entry. Release 1.0.0 has no predecessor, leaves it unset, and runs only beside builds of its own version. Release 1.0.1 sets it to 1.0.0, so an upgrade from 1.0.0 rolls. Because 1.0.0 serves only beside its own build, going back from 1.0.1 to 1.0.0 is a full stop, and a 1.0.0 replica that restarts during that roll refuses until it is replaced. Release 1.1.0 sets it to 1.0.1, so an upgrade from 1.0.1 rolls, and so does going back to 1.0.1 while the floor stays at 1.0.1. Release 1.2.0 sets it to 1.1.0, so an upgrade from 1.1.0 rolls, and so does going back to 1.1.0. Release 1.3.0 sets it to 1.2.0, so an upgrade from 1.2.0 rolls, and so does going back to 1.2.0.
+A release sets it with a `<ReeveRollFrom>` property in `backend/Directory.Build.props`, or with the `REEVE_ROLL_FROM` build argument of the backend Dockerfile, and states it in its [changelog](../../CHANGELOG.md) entry. Release 1.0.0 has no predecessor, leaves it unset, and runs only beside builds of its own version. Release 1.0.1 sets it to 1.0.0, so an upgrade from 1.0.0 rolls. Because 1.0.0 serves only beside its own build, going back from 1.0.1 to 1.0.0 is a full stop, and a 1.0.0 replica that restarts during that roll refuses until it is replaced. Release 1.1.0 sets it to 1.0.1, so an upgrade from 1.0.1 rolls, and so does going back to 1.0.1 while the floor stays at 1.0.1. Release 1.2.0 sets it to 1.1.0, so an upgrade from 1.1.0 rolls, and so does going back to 1.1.0. Release 1.3.0 sets it to 1.2.0, so an upgrade from 1.2.0 rolls, and so does going back to 1.2.0. The release that takes the plugin SDK as packages from its own repository sets it to its own core, so upgrading to it is a full stop ([the plugin SDK](#the-plugin-sdk-comes-from-its-own-repository)).
 
 Whether a release rolls follows from that window:
 
@@ -32,18 +32,15 @@ To check before starting, compare the running version (`/version`, or the Cluste
 - Back up retained workload volumes. Mark the claims worth keeping with the storage-retention annotation before the chart upgrade, or a pruning sync deletes them.
 - Pin the release with a chart version from the registry, which fixes the chart and its images together, or with an image tag. Do not use `latest`. On a mutable tag with `imagePullPolicy: Always`, a pod re-created during the upgrade pulls whatever the tag points to by then.
 - Check that no plugin update or install is running. While host builds are split, an install or update answers `409 host_builds_mixed`. One already running finishes or halts first ([a plugin update that halts](#a-plugin-update-that-halts)).
-- Update every native plugin to a release that carries a declaration (packed with Reeve.PluginDev 1.3.0 or later)
-  before you upgrade the platform. The backend reads a native plugin's code from the `declared` section of its
-  manifest, and an install or update answers 409 `host_builds_mixed` while host builds are split. A plugin that was
-  not updated stays installed with its grant, consent, files and workloads, but its type is refused with
-  `declaration_missing` at boot: every instance reads `Faulted` with the text that says to update the plugin, its
-  devices read Offline and the device list shows them without the plugin's name, and an auto-update offers no release
-  that was synced before the upgrade and has no declaration. Update it after the upgrade from a release that has one
-  ([troubleshooting](troubleshooting.md#a-native-plugin-type-the-backend-refuses)). A plugin that has no such release
-  yet does not hold the upgrade back: it stays installed, its instances faulted, until you update it. An auto-update
-  that follows patch releases takes no release of a higher minor, so a plugin whose declared release raises the
-  minor is updated by hand. [The changelog](../../CHANGELOG.md) holds a query, in its upgrade notes for 1.3.0, that
-  lists the native plugins an installation holds without a declaration.
+- Know which of your plugins have a release built on the Reeve SDK 1.4.0 or later, and what each plugin's publisher
+  has released. This release [takes the plugin SDK as packages](#the-plugin-sdk-comes-from-its-own-repository): a
+  plugin built before it is refused with `sdk_floor_missing` or `signature_retired` until you update it, and the
+  upgrade is a full stop. Its instances read `Faulted`, its devices read Offline, and its grant, consent, files and
+  workloads stay; updating the plugin is the whole repair. A native plugin must also carry a declaration (a `declared`
+  section in its manifest, which a release built on the SDK has). One that lacks it stays installed with its type
+  refused as `declaration_missing`, and an auto-update offers no release that was synced without one
+  ([troubleshooting](troubleshooting.md#a-native-plugin-type-the-backend-refuses)). An auto-update that follows patch
+  releases takes no release of a higher minor, so a plugin whose release raises the minor is updated by hand.
 - Check that the fleet is healthy: every replica `active` on the Cluster tab and no `cluster.start_refused` alert.
 - Confirm someone holds `workloads.approve`, so a workload that asks for consent can be approved.
 - Read the changelog of every release in between, for a prerequisite or a behaviour that differs while the builds are mixed.
@@ -82,6 +79,44 @@ The backend applies pending migrations at boot, then runs the reference-data see
 ### Plugin signatures move to ML-DSA-65
 
 This release verifies plugin signatures with ML-DSA-65 only. It is a full stop: builds one release back read the key columns the migration drops and replaces, and the fields renamed from `publicKeyEd25519` to `publicKeyMlDsa65` (the repository REST contracts, a resource index's publisher block) are refused by an older build as unknown keys. A `Managed:TrustedKeys` entry keeps its `Key` setting, whose value must now be an ML-DSA-65 key. Before the upgrade, replace Ed25519 keys in your own `Managed:TrustedKeys`, and in a resource index you publish, with ML-DSA-65 keys (2604 base64 characters). After it, trusted keys you added through the API are gone, a repository's pinned key that is the old official key is cleared, any other pinned Ed25519 key refuses that repository's releases (the repository's panel says so) until you pin an ML-DSA-65 key. A plugin release whose manifest carries an Ed25519 signature, at the top level or on any build, was signed before the SDK split with an algorithm Reeve no longer accepts. Reeve recognises it from the manifest text alone and refuses it with the reason `signature_retired`, whatever `Plugins:RequireSignature` says and whatever verdict was recorded for it: it does not load, it is not restored on a replica that lacks its files after a restart (the boot log names the reason and asks you to update the plugin), and this holds on every deployment shape, with or without a plugin volume, and for single-file and builds-list releases. Its recorded verdict is neither read nor rewritten to decide this. For a native plugin, an update check still treats the installed release as signed: a candidate that is unsigned, or that no trusted key verifies, raises `signature_dropped`, and auto-update parks it for your approval. WASM candidates are not covered by the update anomaly rules. A release with no `minSdkVersion` and no Ed25519 signature keeps `sdk_floor_missing`. The fix is to update the plugin to a release its publisher signed with ML-DSA-65, not to upgrade Reeve again.
+
+### The plugin SDK comes from its own repository
+
+The plugin SDK (`Reeve.PluginAbstractions`, `Reeve.PluginAuthoring`, `Reeve.Contracts` and the adapter protocol,
+packaging, deployment and observation libraries) is released from [its own
+repository](https://github.com/reeve-iot/reeve-sdk), and this release takes it as the 1.4.0 packages. Reeve provides one
+SDK version, which the system status shows beside the application version. Adopting it changes what an installation
+accepts and what it stores:
+
+- **Full stop.** The release's `ReeveRollFrom` equals its own core, so no older build serves beside it. Stop the fleet
+  and start it on this release ([the full stop](#the-full-stop)). Plugin manifests this release stores carry
+  `minSdkVersion`, which an older build reads as an unknown field.
+- **Plugins built before the split are refused.** A manifest without `minSdkVersion` is refused with
+  `sdk_floor_missing`, at install, at load and in an auto-update; a manifest signed with Ed25519 is refused with
+  `signature_retired` ([plugin signatures](#plugin-signatures-move-to-ml-dsa-65)). Neither is cured by upgrading Reeve
+  again: update the plugin to a release built on SDK 1.4.0 or later. An auto-update subscription takes it on the next
+  repository sync, and a subscription held for such a plugin is judged again on every sync. A plugin whose publisher has
+  not released such a build stays refused. `Repositories:CompatibilityEnforcement=Warn` does not admit a plugin without a
+  floor.
+- **Trusted keys.** The migration deletes the trusted keys added through the API, and the shipped official key is
+  replaced. Keys in your own `Managed:TrustedKeys` and in a resource index you publish must be ML-DSA-65 keys before the
+  upgrade ([plugin signatures](#plugin-signatures-move-to-ml-dsa-65)).
+- **Stored user scripts.** A script of a workflow or automation that names a REST type of the device, scene, room,
+  home or workflow services, or reads a member the SDK records dropped, no longer compiles. Edit the script before or after the upgrade. `--compilation-sweep` lists the workflows that fail
+  ([what happens on its own](#what-happens-on-its-own)). The scripts' `Host` surface returns the SDK records, which the
+  script imports (`Reeve.Contracts.Devices`, `.Scenes`, `.Household` and `.Automations`):
+
+  | A script that names | Names now |
+  |---|---|
+  | `TypedDeviceSummaryResponse`, `TypedDeviceDetailResponse` | `DeviceSummary`, `DeviceDetail` |
+  | `DeviceCommandResponse`, `DeviceCommandLogResponse` | `DeviceCommandResult`, `DeviceCommandLogEntry` |
+  | `DeviceHistoryQuery`, `DeviceHistoryResponse` | `DeviceHistoryFilter`, `DeviceHistory` |
+  | `SceneSummaryResponse`, `SceneResponse`, `SceneActivationResult` | `SceneSummary`, `SceneDetail`, `SceneActivation` |
+  | `RoomResponse`, `HomeResponse` | `Room`, `Home` |
+  | `CreateWorkflowRequest`, `UpdateWorkflowRequest` | `NewWorkflow`, `WorkflowUpdate` |
+
+  The members `BasicTilePreferences` (devices), `Icon` and `Color` (scenes), and `Icon` and `SortOrder` (rooms) do not
+  exist on the records. Anything else in a record keeps its name.
 
 ### Migrations that refuse
 
@@ -340,7 +375,7 @@ A reload the judgement refuses before it stops the instance leaves the running c
 
 A WASM instance whose installed version requires a configuration field its saved configuration lacks, with no default, does not start. Its health reads `Faulted` and names the fields. A required field with a default is filled at start without saving it.
 
-A plugin's minimum host version is derived from the plugin SDK its build resolved. Bumping the SDK raises that floor silently: nothing fails at build or publish, and the plugin refuses to install on an older host. A freshly published plugin that will not install on a host that ran it before is almost always this.
+A plugin's floor, `minSdkVersion`, is derived from the plugin SDK its build resolved. Bumping the SDK raises that floor silently: nothing fails at build or publish, and the plugin refuses to install on a Reeve that provides an older SDK (`sdk_too_old`). A freshly published plugin that will not install on a Reeve that ran it before is almost always this; upgrade Reeve to a release that provides the SDK.
 
 An existing installation does not gain a newly requested permission on upgrade. The new code path is denied until an administrator re-grants it, so a plugin missing a capability degrades to an actionable unhealthy state. A release that newly marks a permission as required parks instead of installing.
 
