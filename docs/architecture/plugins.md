@@ -479,7 +479,7 @@ reports per running instance. The third block lists what is cut while a type mov
 | The request | The pool is not `default` and has no row of `plugin_pools` | `pool_unknown`, 404 | Nothing is written and nothing stops |
 | The request | The assignment already names the pool, or the type has no row and the pool is `default` | The request is answered, 204 | Nothing is written, nothing is verified and nothing stops |
 | The request | The pool has no published replica | `pool_not_connected`, 409 | Nothing is written and nothing stops |
-| The request | The type's assembly cannot be read on this replica, or its build cannot be listed or offered to a pool that connects from outside | Not a refusal of the pool: the request fails with `PluginFilesUnreadableException` (`plugin_files_unreadable`, 500), whose text says what could not be read; a text that names a file names it by its path within the build, never a directory of the host | Nothing is written and nothing stops |
+| The request | The type's assembly cannot be read on this replica, or its build cannot be listed or offered to a pool that connects from outside | Not a refusal of the pool: the request fails with `PluginFilesUnreadableException` (`plugin_files_unreadable`, 500), whose text says what is wrong with the build's files; a text that names a file names it by its path within the build, never a directory of the host | Nothing is written and nothing stops |
 | The request | The pool's verification of the type refuses the build (a verdict) | `verification_refused`, 409, with the verification's problem text, which ends with the pool's name | Nothing is written and nothing stops. The refusal is recorded as every refusal of a verification is, each naming the pool: the Error log, the occurrence on the type's registration and the audit `plugin.load.rejected`. It is kept for that pool. The type's blocks, triggers and alert subscribers are not withdrawn, because the type serves in its own pool. The occurrence is keyed by replica, incarnation, subject and version, without the pool, so refusals of one version by two pools show as one occurrence with the summed count and the reason of the pool that refused last; nothing clears the occurrence until the process restarts, and the kept refusal ends when the type is registered again, when it is released, when a later verification of the same file and declaration passes in the same pool, or at the restart |
 | The request | The verification call to the pool failed: the pool was not running (`pool_not_running`), its session ended (`session_ended`), the describe overran its deadline, or the pool answered the call with a failure that is no verdict (such as `busy`, or `plugin_files_unavailable` when it could not fetch or check the build's files) | `pool_not_answering`, 409, with the failure's text | Nothing is written and nothing stops |
 | The request | Another request wrote the type's assignment between this request's read and its save: the same type was assigned for the first time, or the row was moved or removed | `assignment_changed`, 409 | Nothing is changed by this request and it writes no audit entry; no lock is taken and nothing is retried, the operator reads the assignment and tries again |
@@ -496,9 +496,9 @@ The assignment answers `pool_unknown` as 404 and `type_not_pooled`, `pool_not_co
 `verification_refused`, `assignment_changed` and `pools_clustered` as 409, each with the code as `errorCode` and the
 refusal's text as the detail. A type that is not found is answered 404, as the permissions of a type are. Files of the
 type that this host cannot read are answered 500 with `errorCode` `plugin_files_unreadable` and the exception's text,
-which says what could not be read; a text that names a file names it by its path within the build, never a directory of
-the host; the controller logs that answer at Error. A code the controller does not map is answered as a 500 by the
-handler.
+which says what is wrong with the build's files; a text that names a file names it by its path within the build, never a
+directory of the host; the controller logs that answer at Error. A code the controller does not map is answered as a 500
+by the handler.
 
 The texts of the six refusals of the assignment have one home, `PoolAssignmentRefusals`; each names the type and the
 pool. `pools_clustered` is the refusal of `PoolRequestRefusals`.
@@ -1760,18 +1760,17 @@ retries them as it retries any start.
 
 A failure that does not judge the artifact keeps nothing: a `PluginFilesUnreadableException` (this host cannot list the
 build, so no describe is sent and the use fails with the text that names the file), `plugin_files_unavailable` (the pool
-could not fetch or check the files), `pool_not_running` (a replica that was already lost when the
-describe was to be sent, or a pool that has not come up), `deadline_exceeded` (the pool '{id}' did not describe the
-type within 30 s), `session_ended` (the pool ended while the describe was running; the text names the pool for every
-pool), `busy` and `handler_failed`, a fault of the
-pool's handler, fail the use that asked, and the next use describes again. A block whose first use meets a lost,
-absent or overrunning pool (`pool_not_running`, `session_ended`, `deadline_exceeded`) fails with the retryable
-`plugin-pool-lost` and the verification's text; a block that meets `plugin_files_unavailable` fails with a
-non-retryable block failure whose text starts with that code, and one that meets a build this host cannot list fails
-with the exception that names the file. A hot install and the release of a type forget
-the type's verdicts and its refusal. A text that an assembly builds from its runtime environment differs from the packed
-declaration on some hosts and is refused at its first use with `declaration_mismatch`, so a plugin builds its declared
-texts from constants ([the declaration](../development/plugin-authoring.md#the-declaration)).
+could not fetch or check the files), `pool_not_running` (a replica that was already lost when the describe was to be
+sent, or a pool that has not come up), `deadline_exceeded` (the pool '{id}' did not describe the type within 30 s),
+`session_ended` (the pool ended while the build was listed or the describe was running; the text names the pool for
+every pool), `busy` and `handler_failed`, a fault of the pool's handler, fail the use that asked, and the next use
+describes again. A block whose first use meets a lost, absent or overrunning pool (`pool_not_running`, `session_ended`,
+`deadline_exceeded`) fails with the retryable `plugin-pool-lost` and the verification's text; a block that meets
+`plugin_files_unavailable` fails with a non-retryable block failure whose text starts with that code, and one that meets
+a build this host cannot list fails with the exception that names the file. A hot install and the release of a type
+forget the type's verdicts and its refusal. A text that an assembly builds from its runtime environment differs from the
+packed declaration on some hosts and is refused at its first use with `declaration_mismatch`, so a plugin builds its
+declared texts from constants ([the declaration](../development/plugin-authoring.md#the-declaration)).
 
 ### The pool process is the unit of isolation
 
@@ -1853,10 +1852,11 @@ to an assignment answers `pool_has_types` with the types read again, and the ses
 The row is removed with the type's last instance when the type does not stay installed, in the save that removes its
 grants and its consent, and by the full uninstall. Both removals are tracked removes, because a bulk delete would write
 no change-log entry. A move that overtook either of them wins: the uninstall answers the 409 of a lost race and removes
-nothing, and the removal with the last instance fails its save, so the instance stays `Deleting` and the deletion is
-repeated. Both need an uninstall inside the verification of a move, which is rare. An assignment whose type is
-uninstalled between the request's check and its save leaves a row for a type that is not installed, and nothing detects
-it; the pool cannot be deleted until the operator installs the type, moves it to `default` or uninstalls it.
+nothing, and the removal with the last instance fails its save, so the instance stays `Deleting` and the operator
+repeats the deletion. Both need an uninstall inside the verification of a move, which is rare. An assignment whose type
+is uninstalled between the request's check and its save leaves a row for a type that is not installed, and nothing
+detects it; the pool cannot be deleted until the operator installs the type again, because the move and the uninstall of
+a type that is not installed answer not found. The type can then be moved to `default` or uninstalled.
 
 A change of the assignment moves what runs in the old pool. The deferred work of the `plugin_pool_assignment`
 generation runs `PluginPoolAssignmentConvergence`, shaped as the grant's: safe mode applies nothing, it waits for the
@@ -1905,8 +1905,8 @@ nor the generation's activation, the start asks its plugin whether the type is a
 itself, without waiting for it, because the wait would be for the operation that asks. The start's check and the walk
 cover both orders: whichever finds the instance published and misplaced requests the reload, and the other joins it.
 
-Each instance moves on its own lane, so while a move runs the type has instances in two pools, and an instance stays in
-the old pool until it has moved, so while the assigned pool refuses the type it stays there. The
+Each instance moves on its own lane, so while a move runs the type has instances in two pools. An instance whose
+assigned pool refuses the type (a verdict) stays in the old pool; the other outcomes are in the table of the move. The
 `IOutputPluginLocator` of an instance lists the running outputs of its type that run in its own pool process, so an
 instance that has not moved yet is not returned to one that has, and the reverse; the locator does not reach across
 pools ([the host facade](../development/plugin-authoring.md#using-the-host-facade)).
@@ -3391,7 +3391,7 @@ decides after it, in this order:
 | The token of another pool | 401, the same text | Warning: the pool and the pool the token belongs to | HTTP 401 |
 | The upgrade is accepted and no hello arrives within `PoolHandshake.Timeout` (10 s), or the first frame is not a hello | the handshake ends with `handshake_timeout` and no acknowledgement, or the acknowledgement refuses with `hello_expected` | Warning: the pool and the code | a failed handshake, or the refusal's code |
 | The pool closes the connection before its hello, or the acknowledgement cannot be written | the handshake ends with `handshake_closed` and no acknowledgement | Warning: the pool and the code | a closed connection |
-| The hello names another build | the acknowledgement refuses with `build_mismatch` | Warning: the pool, the code, the pool's build (control characters removed, cut to 128 characters) and the backend's build | the code, and in the connect mode both builds |
+| The hello names another build | the acknowledgement refuses with `build_mismatch` | Warning: the pool, the code, the pool's build (control, line and paragraph separator and format characters removed, cut to 128 characters) and the backend's build | the code, and in the connect mode both builds |
 | The host began to stop after the upgrade | `backend_stopping` | Warning: the pool and the code | the code |
 | The hello names another pool than the route, or the pool was closed after the close stamp the gateway took | `pool_unexpected` | Warning: the pool and the code | the code |
 | The replica id the hello names belongs to a replica published now or to a slot the backend holds, one in its grace or one still in its handshake | `replica_unexpected` | Warning: the pool and the code | the code |
@@ -3505,8 +3505,10 @@ upgrade (401, 404, 409, 429, 503), a refused handshake (`build_mismatch`, `pool_
 Each attempt logs one Warning with the reason and the delay, never an Error and never the token, and the pool's log
 is where the status of a failed dial is read. A reason names what failed: the HTTP status of the upgrade, a host name
 of `REEVE_POOL_URL` that could not be resolved, or the refusal of the handshake. The reason of a `build_mismatch`
-names this pool's build and the backend's, and the backend's Warning for the refused session names both builds too,
-the pool's build cut to 128 characters and stripped of control characters, as it is read from the hello.
+names this pool's build and the backend's, and the backend's Warning for the refused session names both builds too. A
+build read from the other side, the pool's from the hello and the backend's from the acknowledgement, is logged with its
+control, line and paragraph separator and format characters removed and cut to 128 characters, by one function both
+ends share.
 When the backend accepted the handshake the pool logs one Information line with the pool id, the replica id and the
 backend's build, before the session runs. A stop signal while it dials, waits or runs ends the process with 0 after
 one Information line that says so, which is not the line of a shutdown the backend requested. After a

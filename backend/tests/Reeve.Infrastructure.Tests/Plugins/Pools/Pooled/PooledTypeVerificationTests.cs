@@ -635,6 +635,20 @@ public sealed class PooledTypeVerificationTests
     }
 
     [Fact]
+    public async Task A_describe_the_pool_could_not_fetch_the_files_for_fails_a_block_without_retry_and_with_the_code_first()
+    {
+        pool.Fail(new PoolCallException(PluginCallCodes.FilesUnavailable, "The files of the plugin could not be fetched from the backend."));
+
+        var unavailable = await Assert.ThrowsAsync<PooledPluginCallException>(
+            () => verification.EnsureAsync(pool.Publish(), Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the failure");
+
+        var failure = PooledBlockFailures.Map(unavailable, EchoId);
+        failure.Should().BeOfType<PooledBlockException>().Which.Message.Should().StartWith($"{PluginCallCodes.FilesUnavailable}:").And.Contain("could not be fetched");
+        PooledCallFailures.MetNoPool(unavailable).Should().BeFalse();
+        records.Occurrences.ForType(TypeId).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_success_for_another_file_leaves_the_kept_refusal_of_the_registered_one()
     {
         var replica = pool.Publish();
