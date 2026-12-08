@@ -1,8 +1,10 @@
 # Changelog
 
-All notable changes to Reeve are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
-and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The SDK a Reeve provides is what a plugin
-manifest's SDK floor is checked against. The WebAssembly plugin ABI carries its own version, see [wit/README.md](https://github.com/reeve-iot/reeve-sdk/blob/main/wit/README.md) in the SDK repository.
+All notable changes to Reeve are documented in this file. The format follows [Keep a
+Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to [Semantic
+Versioning](https://semver.org/spec/v2.0.0.html). The SDK a Reeve provides is what a plugin manifest's SDK floor is
+checked against. The WebAssembly plugin ABI carries its own version, see
+[wit/README.md](https://github.com/reeve-iot/reeve-sdk/blob/main/wit/README.md) in the SDK repository.
 
 ## [Unreleased]
 
@@ -28,18 +30,19 @@ Upgrading:
   Offline. Update it to a release built on SDK 1.4.0 or later and signed with ML-DSA-65: an auto-update subscription
   takes it on the next repository sync, and a held subscription is judged again on every sync. A plugin whose publisher
   has not released such a build stays refused. A host upgrade does not cure either refusal.
-- **Plugin signatures are ML-DSA-65 only.** The host verifies a plugin signature with ML-DSA-65 over the `reeve-build-v2`
-  or `reeve-file-v2` payload, which covers the manifest, and refuses `reeve-build-v1` payloads (`signature_invalid`).
-  Trusted keys, repository pins, index publisher keys and the key a verdict names are now 2604-character ML-DSA-65
-  keys: the settings and API fields `publicKeyEd25519` are named `publicKeyMlDsa65` (a resource index's publisher block
-  uses the same name), and `Managed:TrustedKeys` entries must be ML-DSA-65 keys; replace yours in the change that deploys this release, while
-  the fleet is stopped (the build before it refuses an ML-DSA-65 key and exits with 78, this one an Ed25519 key). The
-  migration deletes the trusted keys an operator added through the API (an Ed25519 key can verify nothing), replaces the
-  shipped official key, clears a repository's pin that is the old official key and keeps any other pin (a pin that is not an ML-DSA-65 key refuses every
-  release of that repository until you replace it), clears index proposals and verifying keys, and sets every `Verified`
-  verdict to `VerificationFailed`. A platform whose crypto provider has no ML-DSA (never the published images) refuses
-  to start with `Plugins:RequireSignature` or `Plugins:RequireSignatureWasm` on, and records `ml_dsa_unsupported`
-  otherwise. [Upgrading](docs/operations/upgrading.md#plugin-signatures-move-to-ml-dsa-65) has the details.
+- **Plugin signatures are ML-DSA-65 only.** The host verifies a plugin signature with ML-DSA-65 over the
+  `reeve-build-v2` or `reeve-file-v2` payload, which covers the manifest, and refuses `reeve-build-v1` payloads
+  (`signature_invalid`). Trusted keys, repository pins, index publisher keys and the key a verdict names are now
+  2604-character ML-DSA-65 keys: the settings and API fields `publicKeyEd25519` are named `publicKeyMlDsa65` (a resource
+  index's publisher block uses the same name), and `Managed:TrustedKeys` entries must be ML-DSA-65 keys; replace yours
+  in the change that deploys this release, while the fleet is stopped (the build before it refuses an ML-DSA-65 key and
+  exits with 78, this one an Ed25519 key). The migration deletes the trusted keys an operator added through the API (an
+  Ed25519 key can verify nothing), replaces the shipped official key, clears a repository's pin that is the old official
+  key and keeps any other pin (a pin that is not an ML-DSA-65 key refuses every release of that repository until you
+  replace it), clears index proposals and verifying keys, and sets every `Verified` verdict to `VerificationFailed`. A
+  platform whose crypto provider has no ML-DSA (never the published images) refuses to start with
+  `Plugins:RequireSignature` or `Plugins:RequireSignatureWasm` on, and records `ml_dsa_unsupported` otherwise.
+  [Upgrading](docs/operations/upgrading.md#plugin-signatures-move-to-ml-dsa-65) has the details.
 - **Stored user scripts may stop compiling.** The scripts of workflows and automations get the SDK records
   (`Reeve.Contracts.Devices`, `.Scenes`, `.Household` and `.Automations`, which scripts import) in place of the REST
   types of the device, scene, room, home and workflow services. A script that names `TypedDeviceSummaryResponse`,
@@ -50,10 +53,11 @@ Upgrading:
 ### Breaking changes for plugins
 
 - **Breaking:** a plugin names the SDK it needs. The manifest field `minSdkVersion` replaces `minBackendVersion` in a
-  committed manifest and in every build of a released one, and a plugin carries no application version range: a
-  manifest that declares `minSdkVersion` beside `minBackendVersion` or a `compatibility` block is invalid. A widget keeps its
-  `minBackendVersion`, and a blueprint's `minPlatformVersion` is informational. The SDK, the `reeve-plugindev` tool, the plugin template and the
-  test kit are released from the SDK repository; its changelog lists what changed for plugin authors.
+  committed manifest and in every build of a released one, and a plugin carries no application version range: a manifest
+  that declares `minSdkVersion` beside `minBackendVersion` or a `compatibility` block is invalid. A widget keeps its
+  `minBackendVersion`, and a blueprint's `minPlatformVersion` is informational. The SDK, the `reeve-plugindev` tool, the
+  plugin template and the test kit are released from the SDK repository; its changelog lists what changed for plugin
+  authors.
 - **Breaking:** the `Reeve.Contracts` package no longer carries the SPA and mobile DTOs, which are host-internal and now
   live in the unpublished `Reeve.Api.Contracts`, and no longer depends on `Reeve.Workloads.Abstractions`. The
   plugin-facing types are unchanged apart from the facade records scripts and plugins receive. A consumer outside a
@@ -69,8 +73,6 @@ Upgrading:
   `sdk_floor_missing`, and records whether a host upgrade cures it; an auto-update hold persists that, so a plugin
   built for a newer SDK major is released by an upgrade and one built for an older major is not.
   `Repositories:CompatibilityEnforcement=Warn` keeps its meaning for `sdk_too_old` only.
-- The install and load reason `incompatible_host_version` is gone. A refusal by the floor carries one of the `sdk_*`
-  codes above; an API client that matched the old reason matches these.
 - A build whose floor is below, or in another major than, the SDK recorded in its signed `deps.json` is refused with
   `sdk_floor_below_build` once its signature verifies.
 - The system status response carries `sdkVersion`, the status page shows it beside the application version, and the
@@ -78,6 +80,8 @@ Upgrading:
 
 ### Changed
 
+- The install and load reason `incompatible_host_version` is gone. A refusal by the floor carries one of the `sdk_*`
+  codes of the Added section; an API client that matched the old reason matches these.
 - The frontend image no longer runs as root. nginx keeps its PID file in `/tmp`, so the chart drops the `/var/run`
   volume of the frontend pod, and redirects carry a relative `Location`.
 - `Reeve.MatterBridge.Protocol` is no longer published to nuget.org. It is the host's wire contract with the Matter
@@ -269,15 +273,15 @@ Upgrading from 1.2.0:
   pre-flight warns on an older cluster. A plugin update that omits the parameter keeps the profile the instance's
   workloads stored, and the update wizard prefills it. The consent screen names the profile, and the
   `PrivilegedInstall` switch covers it as the widening code `appArmorProfile`.
-- `reeve-plugindev declare` writes what a build declares into its manifest's `declared` section, and
-  `reeve-plugindev validate` compares the section with the code (`declaration_mismatch`, `declaration_failed`); it reads
-  the section as the install reads it: a section the install's reading of the manifest refuses is refused as
-  `invalid_declaration`, and a built manifest (one that names `builds` or whose `sha256` is not the placeholder, as the
-  manifest `pack` writes) without it as `declaration_missing`. A source manifest (the placeholder and no `builds`,
-  wherever it lies, the build directory's copy included) without it passes with a note on standard error. The tool's
-  reading of the section does not judge the parts as the install does: it passes a trigger type id or an alert
-  subscriber name declared twice, and a block with a port that is both an input and an output or a shape the workflow
-  library refuses, which the install refuses. See [the CLI
+- `reeve-plugindev declare` writes what a build declares into its manifest's `declared` section, and `reeve-plugindev
+  validate` compares the section with the code (`declaration_mismatch`, `declaration_failed`); it reads the section as
+  the install reads it: a section the install's reading of the manifest refuses is refused as `invalid_declaration`, and
+  a built manifest (one that names `builds` or whose `sha256` is not the placeholder, as the manifest `pack` writes)
+  without it as `declaration_missing`. A source manifest (the placeholder and no `builds`, wherever it lies, the build
+  directory's copy included) without it passes with a note on standard error. The tool's reading of the section does not
+  judge the parts as the install does: it passes a trigger type id or an alert subscriber name declared twice, and a
+  block with a port that is both an input and an output or a shape the workflow library refuses, which the install
+  refuses. See [the CLI
   reference](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-dev-cli.md#declare-write-what-a-build-declares-into-its-manifest).
 - `reeve-plugindev pack` loads every build with the plugin host's describer and writes the result as the manifest's
   `declared` section. It refuses a build that needs an assembly it does not ship and the plugin host does not provide

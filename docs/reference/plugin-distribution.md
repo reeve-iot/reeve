@@ -382,7 +382,7 @@ A manifest states which hosts it runs on in two places, and the host checks both
   is refused as `sdk_floor_below_build`.
 
 Widgets and blueprints are not plugin manifests. A widget's `minBackendVersion` is checked against the application
-version and drives the gallery's compatibility chip. A blueprint's `minPlatformVersion` is shown to the user and checked
+version and drives the gallery's compatibility filter. A blueprint's `minPlatformVersion` is shown to the user and checked
 by nothing.
 
 Two checks on a plugin's references remain, because they depend on what the running host provides.
@@ -600,7 +600,7 @@ The reason also sets the HTTP status of an install. `release_not_found` and `rep
 | A previously verified plugin drops to unsigned after a key change | Setting or clearing a key revalidates that repository immediately | Deliberate — a stale verified status would raise a false critical on the next update |
 | An update stops with a conflict and a list of changes | An anomaly between the installed version and the candidate | Review each item, then re-call the install with acknowledgements |
 | An auto-updating plugin is stuck on an old version | The subscription parked on an anomaly | Approve or reject from the instance page or the marketplace |
-| A plugin refuses to load after a host upgrade | Its `minSdkVersion` is in another SDK major than this Reeve provides, or it has none (`sdk_major_mismatch`, `sdk_floor_missing`), or its manifest carries an Ed25519 signature (`signature_retired`) | For the SDK codes the audit names the floor and the SDK this Reeve provides, and `signature_retired` names the retired signature; the publisher ships a release built on that SDK, and switching enforcement to warn does not admit it |
+| A plugin refuses to load after a host upgrade | Its `minSdkVersion` is in another SDK major than this Reeve provides, or it has none (`sdk_major_mismatch`, `sdk_floor_missing`), or its manifest carries an Ed25519 signature (`signature_retired`) | For the SDK codes the audit names the SDK this Reeve provides (and the floor, when the plugin has one), and `signature_retired` says the release carries a signature Reeve no longer accepts; the publisher ships a release built on that SDK, and switching enforcement to warn does not admit it |
 | A newly published plugin refuses to install, with a message that it needs a newer Reeve SDK | It was built against a newer SDK package than this Reeve provides (`sdk_too_old`) | Upgrade Reeve to a release that provides the SDK, or ask the publisher for a release built against an older SDK |
 | A WASM module is skipped at install or boot | Its declared ABI major version is not the host's (1) | Rebuild against a supported SDK |
 | A repository sync fails with a rate-limit reason | The anonymous upstream quota is exhausted | Configure a token for that provider, or wait |

@@ -188,10 +188,10 @@ same host and port.
 
 Cause: the official publisher key is not in force. First-party releases are signed with it and the host trusts it by
 default, so this means it was revoked on the Trusted keys page, or `Managed:TrustedKeys` is declared and does not list
-it. Fix: trust it again, or list it under `Trusted`
-([the official publisher key](reference/plugin-distribution.md#the-official-publisher-key-is-built-in)). With
-`CompatibilityEnforcement=Warn` a plugin whose SDK floor is above the SDK this Reeve provides in the same major (`sdk_too_old`) still installs, and the first-run seed names the
-compatibility reason; with `Enforce` the install is refused.
+it. Fix: trust it again, or list it under `Trusted` ([the official publisher
+key](reference/plugin-distribution.md#the-official-publisher-key-is-built-in)). With `CompatibilityEnforcement=Warn` a
+plugin whose SDK floor is above the SDK this Reeve provides in the same major (`sdk_too_old`) still installs, and the
+first-run seed names the compatibility reason; with `Enforce` the install is refused.
 
 ### A plugin auto-update is on hold with "Needs a newer Reeve backend"
 
@@ -207,8 +207,8 @@ Cause: the plugin was built and signed before the plugin SDK moved to its own re
 `minSdkVersion` (it names `minBackendVersion`, or nothing), which reads `sdk_floor_missing`, or it carries an Ed25519
 signature, which reads `signature_retired`. A manifest with both reads `signature_retired`. Reeve refuses such a release
 at install, at load and on a replica that restores it, whatever `Plugins:RequireSignature` and
-`Repositories:CompatibilityEnforcement` say. The instances read `Faulted`, and the installation record, grant and consent
-stay.
+`Repositories:CompatibilityEnforcement` say. The instances read `Faulted`, and the installation record, grant and
+consent stay.
 
 Fix: update the plugin to a release its publisher built on SDK 1.4.0 or later and signed with ML-DSA-65. An auto-update
 subscription takes it on the next repository sync. Upgrading Reeve again does not cure it, and neither does a trusted

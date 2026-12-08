@@ -248,7 +248,7 @@ the SDK recorded in its signed `deps.json` is refused with `sdk_floor_below_buil
 
 The application version has its own role. `<Version>` in `backend/Directory.Build.props` is the host version: the line
 `ReeveRollFrom` and the rolling window are measured on, and the version a widget's or blueprint's own range
-(`minBackendVersion` on a widget, which drives the gallery's compatibility chip) is checked against. Adopting a new SDK
+(`minBackendVersion` on a widget, which drives the gallery's compatibility filter) is checked against. Adopting a new SDK
 major is an application minor release. The Matter bridge protocol library under `services/adapter-protocol/` imports the
 host's `Directory.Build.props`, so a build without `-p:Version` stamps it with the host version. The gate parses SemVer
 build metadata away, but a prerelease label sorts below the bound, so a release candidate of `X.Y.Z` does not meet a

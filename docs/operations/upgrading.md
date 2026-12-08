@@ -32,13 +32,13 @@ To check before starting, compare the running version (`/version`, or the Cluste
 - Back up retained workload volumes. Mark the claims worth keeping with the storage-retention annotation before the chart upgrade, or a pruning sync deletes them.
 - Pin the release with a chart version from the registry, which fixes the chart and its images together, or with an image tag. Do not use `latest`. On a mutable tag with `imagePullPolicy: Always`, a pod re-created during the upgrade pulls whatever the tag points to by then.
 - Check that no plugin update or install is running. While host builds are split, an install or update answers `409 host_builds_mixed`. One already running finishes or halts first ([a plugin update that halts](#a-plugin-update-that-halts)).
-- Know which of your plugins have a release built on the Reeve SDK 1.4.0 or later, and what each plugin's publisher
-  has released. This release [takes the plugin SDK as packages](#the-plugin-sdk-comes-from-its-own-repository): a
-  plugin built before it is refused with `sdk_floor_missing` or `signature_retired` until you update it, and the
-  upgrade is a full stop. Its instances read `Faulted`, its devices read Offline, and its grant, consent, files and
-  workloads stay; updating the plugin is the whole repair. A native plugin must also carry a declaration (a `declared`
-  section in its manifest, which a release built on the SDK has). One that lacks it stays installed with its type
-  refused as `declaration_missing`, and an auto-update offers no release that was synced without one
+- Know which of your plugins have a release built on the Reeve SDK 1.4.0 or later, and what each plugin's publisher has
+  released. This release [takes the plugin SDK as packages](#the-plugin-sdk-comes-from-its-own-repository): a plugin
+  built before it is refused with `sdk_floor_missing` or `signature_retired` until you update it, and the upgrade is a
+  full stop. Its instances read `Faulted`, its devices read Offline, and its installation record, grant and consent
+  stay; updating the plugin is the whole repair. A native plugin must also carry a declaration (a `declared` section in
+  its manifest, which a release built on the SDK has). One that lacks it stays installed with its type refused as
+  `declaration_missing`, and an auto-update offers no release that was synced without one
   ([troubleshooting](troubleshooting.md#a-native-plugin-type-the-backend-refuses)). An auto-update that follows patch
   releases takes no release of a higher minor, so a plugin whose release raises the minor is updated by hand.
 - Check that the fleet is healthy: every replica `active` on the Cluster tab and no `cluster.start_refused` alert.
@@ -78,7 +78,7 @@ The backend applies pending migrations at boot, then runs the reference-data see
 
 ### Plugin signatures move to ML-DSA-65
 
-This release verifies plugin signatures with ML-DSA-65 only. It is a full stop: builds one release back read the key columns the migration drops and replaces, and the fields renamed from `publicKeyEd25519` to `publicKeyMlDsa65` (the repository REST contracts, a resource index's publisher block) are refused by an older build as unknown keys. A `Managed:TrustedKeys` entry keeps its `Key` setting, whose value must now be an ML-DSA-65 key. Replace Ed25519 keys in your own `Managed:TrustedKeys` with ML-DSA-65 keys (2604 base64 characters) in the same change that deploys this release, while the fleet is stopped: the build before it refuses an ML-DSA-65 key there and exits with code 78, and this release refuses an Ed25519 key the same way. In a resource index you publish, put the ML-DSA-65 key under `publicKeyMlDsa65` once the hosts that read the index run this release, because an older build refuses that field. After the upgrade, trusted keys you added through the API are gone, a repository's pinned key that is the old official key is cleared, any other pinned Ed25519 key refuses that repository's releases (the repository's panel says so) until you pin an ML-DSA-65 key. A plugin release whose manifest carries an Ed25519 signature, at the top level or on any build, was signed before the SDK split with an algorithm Reeve no longer accepts. Reeve recognises it from the manifest text alone and refuses it with the reason `signature_retired`, whatever `Plugins:RequireSignature` says and whatever verdict was recorded for it: it does not load, it is not restored on a replica that lacks its files after a restart (the boot log names the reason and asks you to update the plugin), and this holds on every deployment shape, with or without a plugin volume, and for single-file and builds-list releases. Its recorded verdict is neither read nor rewritten to decide this. For a native plugin, an update check still treats the installed release as signed: a candidate that is unsigned, or that no trusted key verifies, raises `signature_dropped`, and auto-update parks it for your approval. WASM candidates are not covered by the update anomaly rules. A release with no `minSdkVersion` and no Ed25519 signature keeps `sdk_floor_missing`. The fix is to update the plugin to a release its publisher signed with ML-DSA-65, not to upgrade Reeve again.
+This release verifies plugin signatures with ML-DSA-65 only. It is a full stop: builds one release back read the key columns the migration drops and replaces, and the fields renamed from `publicKeyEd25519` to `publicKeyMlDsa65` (the repository REST contracts, a resource index's publisher block) carry the new name, which an older build does not read. A `Managed:TrustedKeys` entry keeps its `Key` setting, whose value must now be an ML-DSA-65 key. Replace Ed25519 keys in your own `Managed:TrustedKeys` with ML-DSA-65 keys (2604 base64 characters) in the same change that deploys this release, while the fleet is stopped: the build before it refuses an ML-DSA-65 key there and exits with code 78, and this release refuses an Ed25519 key the same way. In a resource index you publish, an older build ignores a publisher block without `publicKeyEd25519` and this release one without `publicKeyMlDsa65`, each with a sync warning, so the block may carry both fields across the upgrade. After the upgrade, trusted keys you added through the API are gone, a repository's pinned key that is the old official key is cleared, any other pinned Ed25519 key refuses that repository's releases (the repository's panel says so) until you pin an ML-DSA-65 key. A plugin release whose manifest carries an Ed25519 signature, at the top level or on any build, was signed before the SDK split with an algorithm Reeve no longer accepts. Reeve recognises it from the manifest text alone and refuses it with the reason `signature_retired`, whatever `Plugins:RequireSignature` says and whatever verdict was recorded for it: it does not load, it is not restored on a replica that lacks its files after a restart (the boot log names the reason and asks you to update the plugin), and this holds on every deployment shape, with or without a plugin volume, and for single-file and builds-list releases. Its recorded verdict is neither read nor rewritten to decide this. For a native plugin, an update check still treats the installed release as signed: a candidate that is unsigned, or that no trusted key verifies, raises `signature_dropped`, and auto-update parks it for your approval. WASM candidates are not covered by the update anomaly rules. A release with no `minSdkVersion` and no Ed25519 signature keeps `sdk_floor_missing`. The fix is to update the plugin to a release its publisher signed with ML-DSA-65, not to upgrade Reeve again.
 
 ### The plugin SDK comes from its own repository
 
@@ -96,17 +96,18 @@ accepts and what it stores:
   `signature_retired` ([plugin signatures](#plugin-signatures-move-to-ml-dsa-65)). Neither is cured by upgrading Reeve
   again: update the plugin to a release built on SDK 1.4.0 or later. An auto-update subscription takes it on the next
   repository sync, and a subscription held for such a plugin is judged again on every sync. A plugin whose publisher has
-  not released such a build stays refused. `Repositories:CompatibilityEnforcement=Warn` does not admit a plugin without a
-  floor.
+  not released such a build stays refused. `Repositories:CompatibilityEnforcement=Warn` does not admit a plugin without
+  a floor.
 - **Trusted keys.** The migration deletes the trusted keys added through the API, and the shipped official key is
   replaced. Keys in your own `Managed:TrustedKeys` become ML-DSA-65 keys in the change that deploys this release, while
-  the fleet is stopped, and a resource index you publish carries one once the hosts that read it run this release
-  ([plugin signatures](#plugin-signatures-move-to-ml-dsa-65)).
-- **Stored user scripts.** A script of a workflow or automation that names a REST type of the device, scene, room,
-  home or workflow services, or reads a member the SDK records dropped, no longer compiles. Edit the script after the upgrade: before it, the new
-  names do not exist and the edit is saved as a draft that does not compile. `--compilation-sweep` lists the workflows
-  that fail ([what happens on its own](#what-happens-on-its-own)). The scripts' `Host` surface returns the SDK records, which the
-  script imports (`Reeve.Contracts.Devices`, `.Scenes`, `.Household` and `.Automations`):
+  the fleet is stopped, and a resource index you publish carries `publicKeyMlDsa65` (an older build ignores it, with a
+  sync warning) ([plugin signatures](#plugin-signatures-move-to-ml-dsa-65)).
+- **Stored user scripts.** A script of a workflow or automation that names a REST type of the device, scene, room, home
+  or workflow services, or reads a member the SDK records dropped, no longer compiles. Edit the script after the
+  upgrade: before it, the new names do not exist and the edit is saved as a draft that does not compile.
+  `--compilation-sweep` lists the workflows that fail ([what happens on its own](#what-happens-on-its-own)). The
+  scripts' `Host` surface returns the SDK records, which the script imports (`Reeve.Contracts.Devices`, `.Scenes`,
+  `.Household` and `.Automations`):
 
   | A script that names | Names now |
   |---|---|
@@ -120,9 +121,9 @@ accepts and what it stores:
   Nested types a script may name are renamed too: `EffectiveDeviceAccessResponse` to `EffectiveDeviceAccess`,
   `UnmappedPropertyResponse` to `DeviceUnmappedProperty`, `DeviceCapabilityResponse` to `DeviceCapability`,
   `DeviceLastEventResponse` to `DeviceLastEvent`, `DeviceTelemetrySampleResponse` to `DeviceTelemetrySample`,
-  `DeviceStateEventResponse` to `DeviceStateEvent`, `SceneDeviceActionResponse` to `SceneAction`, `SkippedSceneAction` to
-  `SceneActionSkip` and `SkippedSceneActionReason` to `SceneActionSkipReason`. The old types were positional records and
-  the new ones take `required init` members, so `new CreateWorkflowRequest(...)` becomes an object initializer on
+  `DeviceStateEventResponse` to `DeviceStateEvent`, `SceneDeviceActionResponse` to `SceneAction`, `SkippedSceneAction`
+  to `SceneActionSkip` and `SkippedSceneActionReason` to `SceneActionSkipReason`. The old types were positional records
+  and the new ones take `required init` members, so `new CreateWorkflowRequest(...)` becomes an object initializer on
   `NewWorkflow`.
 
   The members `BasicTilePreferences` (devices), `Icon` and `Color` (scenes), and `Icon` and `SortOrder` (rooms) do not
