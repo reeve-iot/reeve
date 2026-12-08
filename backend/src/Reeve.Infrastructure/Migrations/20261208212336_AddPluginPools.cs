@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Reeve.Infrastructure.Migrations;
 
 /// <inheritdoc />
-public partial class _20261206215311_AddPluginPools : Migration
+public partial class _20261208212336_AddPluginPools : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
