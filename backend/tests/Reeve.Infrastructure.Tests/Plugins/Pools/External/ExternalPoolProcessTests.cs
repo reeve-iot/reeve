@@ -24,6 +24,7 @@ using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.Infrastructure.Plugins.Runtime;
+using Reeve.PluginPackaging;
 using Reeve.PluginPackaging.Loading;
 using Reeve.PluginPackaging.Declarations;
 using Reeve.Tests.Shared;
@@ -145,14 +146,16 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
 
         var fetched = BuildsIn(process.FilesDirectory).Should().ContainSingle().Subject;
         Fingerprint(fetched).Should().Equal(BuildFilesOf(installed));
-        await AssertHealthyAsync(id);
+        var plugin = (PooledPlugin)manager.GetLoadedPlugin(id)!;
+        await plugin.HealthSettled.WaitAsync(HangGuard);
 
         var away = installed + ".away";
         Directory.Move(installed, away);
         try
         {
-            Directory.Exists(installed).Should().BeFalse();
-            await AssertHealthyAsync(id);
+            plugin.GetHealth();
+            await plugin.HealthSettled.WaitAsync(HangGuard);
+            plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
         }
         finally
         {
@@ -166,7 +169,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         assignments.Assign(LazyTypeId, External);
         var process = await container.StartExternalPoolAsync(External);
         await container.ExternalReplicaAsync(External);
-        InstallLazyFixture();
+        var installed = InstallLazyFixture();
         var first = AddLazyInstance();
         RequireOk(await manager.StartInstanceWithResultAsync(first, CancellationToken.None).WaitAsync(HangGuard));
         var fetched = BuildsIn(process.FilesDirectory).Should().ContainSingle().Subject;
@@ -177,6 +180,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
 
         var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
         failed.Reason.Should().Contain(NeverLoadedFile).And.Contain("Restart the pool");
+        failed.Reason.Should().NotContain(process.FilesDirectory).And.NotContain(installed);
         manager.GetLoadedPlugin(second).Should().BeNull();
         await AssertHealthyAsync(first);
     }
@@ -205,10 +209,8 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         var second = await container.StartExternalPoolAsync(External, filesBase);
         var secondReplica = await container.ExternalReplicaAsync(External);
 
-        second.FilesDirectory.Should().Be(first.FilesDirectory);
         secondReplica.ReplicaId.Should().NotBe(firstReplica.ReplicaId);
-        Directory.Exists(second.FilesDirectory).Should().BeTrue();
-        BuildsIn(second.FilesDirectory).Should().BeEmpty();
+        Directory.EnumerateFileSystemEntries(second.FilesDirectory).Should().BeEmpty("a fresh pool process starts with an empty directory");
         RequireOk(await manager.StartInstanceWithResultAsync(AddLazyInstance(), CancellationToken.None).WaitAsync(HangGuard));
         BuildsIn(second.FilesDirectory).Should().ContainSingle();
     }
@@ -359,16 +361,18 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
             : [];
 
     private static IReadOnlyDictionary<string, string> BuildFilesOf(string installed) =>
-        Fingerprint(installed).Where(file => file.Key is not ("reeve-plugin.json" or ".artifact-sha256")).ToDictionary();
+        PluginBuildDigest.Files(installed).ToDictionary(file => file.RelativePath, file => Sha256Of(file.FullPath));
 
     private static IReadOnlyDictionary<string, string> Fingerprint(string directory) =>
         Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).ToDictionary(
             file => Path.GetRelativePath(directory, file).Replace('\\', '/'),
-            file =>
-            {
-                using var stream = File.OpenRead(file);
-                return Convert.ToHexString(SHA256.HashData(stream));
-            });
+            Sha256Of);
+
+    private static string Sha256Of(string file)
+    {
+        using var stream = File.OpenRead(file);
+        return Convert.ToHexString(SHA256.HashData(stream));
+    }
 
     private sealed class GraceClock : TimeProvider
     {

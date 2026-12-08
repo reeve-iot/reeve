@@ -1,34 +1,47 @@
 using System.Collections;
 using System.Diagnostics;
 using System.Text;
-using Reeve.PluginHost;
-using Reeve.PluginHost.Files;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
 internal sealed class ConnectedPoolProcess : IAsyncDisposable
 {
-    private const string FilesDirectoryVariable = "REEVE_POOL_FILES_DIR";
+    public const string PoolIdVariable = "REEVE_POOL_ID";
+    public const string UrlVariable = "REEVE_POOL_URL";
+    public const string TokenVariable = "REEVE_POOL_TOKEN";
+    public const string FilesDirectoryVariable = "REEVE_POOL_FILES_DIR";
 
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     private readonly Process process;
+    private readonly string poolId;
+    private readonly string filesRoot;
     private int disposed;
     private readonly object gate = new();
     private readonly StringBuilder error = new();
     private readonly List<(string Fragment, int Count, TaskCompletionSource Seen)> waiters = [];
     private readonly TaskCompletionSource exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private ConnectedPoolProcess(Process process, string? filesBase, string filesDirectory)
+    private ConnectedPoolProcess(Process process, string poolId, string? filesBase, string filesRoot)
     {
         this.process = process;
+        this.poolId = poolId;
+        this.filesRoot = filesRoot;
         FilesBase = filesBase;
-        FilesDirectory = filesDirectory;
     }
 
     public string? FilesBase { get; }
 
-    public string FilesDirectory { get; }
+    public string FilesDirectory
+    {
+        get
+        {
+            var folders = Directory.GetDirectories(filesRoot);
+            return folders.Length == 1
+                ? Path.Combine(folders[0], poolId)
+                : throw new InvalidOperationException($"The pool has not prepared its files directory under '{filesRoot}' ({folders.Length} folders).");
+        }
+    }
 
     public int ProcessId => process.Id;
 
@@ -104,8 +117,7 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
         }
 
         var started = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
-        var filesDirectory = PoolFileDirectory.Resolve(variables.GetValueOrDefault("REEVE_POOL_ID", ""), startInfo.Environment[FilesDirectoryVariable]).Path;
-        var result = new ConnectedPoolProcess(started, filesBase, filesDirectory);
+        var result = new ConnectedPoolProcess(started, variables.GetValueOrDefault(PoolIdVariable, ""), filesBase, Path.GetFullPath(startInfo.Environment[FilesDirectoryVariable]!));
         started.ErrorDataReceived += (_, args) =>
         {
             if (args.Data is not null)

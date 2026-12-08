@@ -168,13 +168,13 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         externalTokens.Add(token);
         var variables = new Dictionary<string, string>
         {
-            ["REEVE_POOL_ID"] = poolId,
-            ["REEVE_POOL_URL"] = externalGateway.Address.ToString(),
-            ["REEVE_POOL_TOKEN"] = token,
+            [ConnectedPoolProcess.PoolIdVariable] = poolId,
+            [ConnectedPoolProcess.UrlVariable] = externalGateway.Address.ToString(),
+            [ConnectedPoolProcess.TokenVariable] = token,
         };
         if (filesBase is not null)
         {
-            variables["REEVE_POOL_FILES_DIR"] = filesBase;
+            variables[ConnectedPoolProcess.FilesDirectoryVariable] = filesBase;
         }
 
         var process = ConnectedPoolProcess.Start(variables);
