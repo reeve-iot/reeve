@@ -79,6 +79,10 @@ The backend applies pending migrations at boot, then runs the reference-data see
 
 **Plugin installs wait for the artifact store.** While the plugin artifact store migrates, plugin approvals and installs answer 503. Rejecting an update is not blocked. It advances the baseline without installing.
 
+### Plugin signatures move to ML-DSA-65
+
+This release verifies plugin signatures with ML-DSA-65 only. It is a full stop: builds one release back read the key columns the migration drops and replaces, and the settings renamed from `publicKeyEd25519` to `publicKeyMlDsa65` (a `Managed:TrustedKeys` entry, a resource index's publisher block) are refused by an older build as unknown keys. Before the upgrade, replace Ed25519 keys in your own `Managed:TrustedKeys`, and in a resource index you publish, with ML-DSA-65 keys (2604 base64 characters). After it, trusted keys you added through the API are gone, a repository's pinned Ed25519 key refuses its releases until you pin an ML-DSA-65 key, and every installed plugin signed with Ed25519 reads `VerificationFailed` until it is updated to a release its publisher signed with ML-DSA-65; with `Plugins:RequireSignature` on, it does not load until then. The fix is to update the plugin, not to upgrade Reeve again.
+
 ### Migrations that refuse
 
 A migration that meets data it cannot resolve stops rather than guess, and applies nothing. The changelog names a release whose migration can do that, with the query that finds the offending rows beforehand.

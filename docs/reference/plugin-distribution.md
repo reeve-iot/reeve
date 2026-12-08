@@ -14,7 +14,7 @@ trust actually shipped?* It answers nothing about what the code does.
 | Mechanism | What it proves |
 |---|---|
 | Digest or hash verification | The bytes are the bytes the manifest or index named. |
-| Ed25519 signature | The keyholder you trusted produced this artifact. |
+| ML-DSA-65 signature | The keyholder you trusted produced this artifact. |
 | Anomaly confirmation | The identity behind this release changed since the version you are running. |
 | Permission grant | What the plugin asked for, and what you allowed it to ask the host for. |
 
@@ -104,27 +104,33 @@ operator has approved by name. The built-in repository host allowlist is `github
 Signing is opt-in. Reeve runs no key infrastructure, and the takeover threat is handled by the update-review
 dialog.
 
-A manifest may carry a base64 Ed25519 `signature`. What it signs depends on what the artefact is:
+A manifest may carry a base64 ML-DSA-65 `signature` (FIPS 204, pure mode, empty context; 3309 bytes, 4412 base64 characters). Ed25519 signatures are not accepted. What it signs depends on what the artefact is, and in both cases the signature covers the manifest as well as the files:
 
 - **A native build** is every file the load context can reach: the entry assembly, its third-party assemblies, its
   `.deps.json` and the native libraries of every runtime identifier. The signature is over the UTF-8 bytes of
-  `reeve-build-v1:` followed by the lowercase hex SHA-256 of the build's file listing. The listing has one line per
+  `reeve-build-v2:`, the lowercase hex SHA-256 of the build's file listing, a colon and the manifest digest. The listing has one line per
   regular file below the build directory (`netN.0/` in a list, the layer's top for a flat release), in the format
   `sha256sum` prints (`<hex>  <relative path>`, `/`-separated, each line ending in `\n`), ordered by the path's bytes.
   `reeve-plugin.json` and `.artifact-sha256` at the top are left out, because the host writes them. A build holding
   a symbolic link, or a path with a backslash or a line break, cannot be listed and fails verification.
   Debug symbols are not part of a build: the host does not extract a `.pdb` file, so it hashes a layer that carries
   one without it, and a signature that covers the `.pdb` reads `VerificationFailed`. `reeve-plugindev pack` deletes
-  the `.pdb` files a publish writes before it signs and writes the layer, and `tools/sign-plugin.sh` refuses a build
-  directory that holds one.
-  `reeve-plugindev pack` and `tools/sign-plugin.sh <build-directory> <key>` produce the signature.
+  the `.pdb` files a publish writes before it signs and writes the layer.
+  `reeve-plugindev pack` produces the signature.
 - **A single file** (a WASM module, or a build that is its entry assembly and nothing else, as a GitHub or GitLab
-  release is) may instead be signed over the UTF-8 lowercase hex of the file's SHA-256, not over the raw bytes.
+  release is) is signed over the UTF-8 bytes of `reeve-file-v2:`, the lowercase hex SHA-256 of the file, a colon and the manifest digest.
 
-A signature over the entry assembly alone, on a build that holds other files, vouches for none of them: whoever can
-publish to the repository could swap a dependency under it. Such a build reads `Unsigned` with the reason
-`signature_entry_only`, so `Plugins:RequireSignature` refuses it and a previously verified plugin's update raises
-the dropped-signature anomaly. Re-pack the release with a current `pack` to sign the whole build.
+The manifest digest is the lowercase hex SHA-256 of the RFC 8785 canonical JSON of `reeve-plugin.json` without any
+`signature` and `manifestSha256` member and, for a native build, with `builds` reduced to that build's own entry, so a
+signature covers the top-level fields, the build's own floor and hash, and nothing of the other builds. Changing a
+signed byte of the manifest after signing fails verification. A native manifest without a `builds` list cannot carry a
+verifiable signature.
+
+A `reeve-build-v1:` signature, an Ed25519 signature (reason `signature_ed25519_unsupported`) and a signature over the
+entry assembly alone all read `VerificationFailed`. Re-sign the release with a current `reeve-plugindev pack`.
+
+A verified build whose `minSdkVersion` is below, or in another major than, the `Reeve.PluginAbstractions` version its
+signed `deps.json` names is refused at install and at load as `sdk_floor_below_build`.
 
 The host checks the same listing at install, at every revalidation and every time it loads the plugin, so a file
 added, removed or replaced after install also fails verification.
@@ -151,11 +157,12 @@ builds or in none; a mix is `invalid_build`.
 ### Generating and using a key
 
 ```bash
-openssl genpkey -algorithm Ed25519 -out private.pem
-openssl pkey -in private.pem -pubout -outform DER | tail -c 32 | base64 -w0
+openssl genpkey -algorithm ML-DSA-65 -out private.pem
+openssl pkey -in private.pem -pubout -outform DER | tail -c 1952 | base64 -w0
 ```
 
-Fingerprints are SHA-256 over the raw 32 key bytes, so they match `base64 -d | sha256sum`. Keep the
+OpenSSL 3.5 or later writes the key. The public key is the 1952 raw bytes (2604 base64 characters). Fingerprints are
+SHA-256 over the raw key bytes, so they match `base64 -d | sha256sum`. Keep the
 private key out of source control and out of the database.
 
 ### The trusted key list
@@ -190,14 +197,14 @@ key's history across two.
 
 ### The official publisher key is built in
 
-The host build carries the official Reeve publisher's Ed25519 public key and trusts it from the first boot, with
+The host build carries the official Reeve publisher's ML-DSA-65 public key and trusts it from the first boot, with
 no operator action. The trust is rooted in the host build, not in the index: the official index advertises the
 same key, but that copy stays a proposal like any other index's.
 
 | | |
 |---|---|
-| Key | `cBRVRW8USjsP1GEff8x7fynepDJlyamt4Y05VY2//I8=` |
-| Fingerprint | `SHA256:ec63b8d4e789af9258bffab05315ed1e3b9c6c19887061bb67d8f56b252ba91a` |
+| Key | 2604 base64 characters, in `SeedIds.OfficialPublisherPublicKeyMlDsa65` |
+| Fingerprint | `SHA256:aa7195d284e3e1fdb8bc6b6ab426c5279d8a050b0a36b0155f3feb6570bfb97c` |
 | Signer label | `reeve` |
 
 It is an ordinary row of the trusted key list, created with the database schema. The Trusted keys page shows it as

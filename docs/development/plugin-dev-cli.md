@@ -174,7 +174,7 @@ reeve-plugindev pack \
 - Exactly one of `--key` and `--unsigned` is required. `--unsigned` writes builds without a signature and prints a
   warning on stderr. A host that requires signatures refuses such a release. Any other host records it as unsigned
   and, on an update from a verified release, raises the critical `signature_dropped` anomaly.
-- `--key` is an Ed25519 private key in PEM, the file `openssl genpkey -algorithm Ed25519` writes. Each build's
+- `--key` is an ML-DSA-65 private key in PEM, the file `openssl genpkey -algorithm ML-DSA-65` writes. Each build's
   signature covers the listing of every file in that build's directory; see
   [signing](../reference/plugin-distribution.md#signing).
 - `--signed-by` sets the manifest's `signedBy` label, replacing one in the committed manifest. Without it a committed
@@ -222,7 +222,7 @@ If the plugin has a sidecar, the image digest goes into a copy of the manifest b
 manifest the backend's manifest parser refuses, and a `sha256:REPLACED_BY_CI` digest is one.
 
 This is the shape of the GitHub Actions step in the plugin template. The repository secret
-`REEVE_PLUGIN_SIGNING_KEY` holds the Ed25519 private key in PEM form, and the repository variable
+`REEVE_PLUGIN_SIGNING_KEY` holds the ML-DSA-65 private key in PEM form, and the repository variable
 `REEVE_PLUGIN_SIGNED_BY` holds the label of your trusted signing key. A third-party publisher sets its own label. The
 `reeve` label belongs to the official key.
 
@@ -269,11 +269,6 @@ oras push "$IMAGE:$VERSION" \
 `pack` signs inside, so nothing edits the manifest after it. The size check against the 50 MB extraction cap is also
 inside `pack`. Plugins without a sidecar skip step 1 and pass `--manifest reeve-plugin.json`.
 
-`tools/sign-plugin.sh <build-directory> <private-key.pem>` in the repository prints the base64 Ed25519 signature
-`pack` writes for a build: the one over the listing of the directory's files. It refuses a directory that holds a
-`.pdb`, because the host does not extract debug symbols and such a signature never verifies. Given a single file
-(`<plugin.dll>` or `<module.wasm>`) it signs the file's lowercase-hex SHA-256 instead, the `signature` of a
-single-file artefact.
 
 ## Output streams
 

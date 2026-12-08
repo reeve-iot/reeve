@@ -81,8 +81,13 @@ SDK_VERSION="$(sed -n 's:.*<ReeveSdkVersion>\(.*\)</ReeveSdkVersion>.*:\1:p' "${
 [[ -n "${SDK_VERSION}" ]] || fail "ReeveSdkVersion is not set in Directory.Packages.props"
 dotnet tool install Reeve.PluginDev --version "${SDK_VERSION}" --tool-path "${TMP}/plugindev" --add-source https://api.nuget.org/v3/index.json >"${TMP}/tool-install.log" 2>&1 \
   || { tail -30 "${TMP}/tool-install.log" >&2; fail "Reeve.PluginDev ${SDK_VERSION} did not install"; }
+BEFORE_DECLARE="$(sha256sum "${TMP}/unpacked/reeve-plugin.json" | cut -d' ' -f1)"
 "${TMP}/plugindev/reeve-plugindev" declare --manifest "${TMP}/unpacked/reeve-plugin.json" \
   || fail "declare refused ${PLUGIN_REPO}:${PLUGIN_VERSION}"
+if [ "$(sha256sum "${TMP}/unpacked/reeve-plugin.json" | cut -d' ' -f1)" != "${BEFORE_DECLARE}" ] \
+  && jq -e '[.. | objects | .signature? | strings] | length > 0' "${TMP}/unpacked/reeve-plugin.json" >/dev/null; then
+  fail "declare changed the signed manifest of ${PLUGIN_REPO}:${PLUGIN_VERSION}; the signature covers the manifest, so the release must already carry its declared block"
+fi
 
 SCHEMA_VERSION="$(jq -r '.declared.schemaVersion // empty' "${TMP}/unpacked/reeve-plugin.json")"
 [ -n "${SCHEMA_VERSION}" ] || fail "declare left no declared.schemaVersion in the manifest of ${PLUGIN_REPO}:${PLUGIN_VERSION}"

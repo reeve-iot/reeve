@@ -19,6 +19,19 @@ Upgrading:
   `VerificationFailed` on every host, and stays so. Pack it with this release's Reeve.PluginDev and publish it again
   under a new version. A host needs no upgrade to verify the new release.
 
+- **Plugin signatures are ML-DSA-65 only.** The host verifies a plugin signature with ML-DSA-65 over the `reeve-build-v2`
+  or `reeve-file-v2` payload, which covers the manifest, and refuses Ed25519 signatures and `reeve-build-v1` payloads
+  (reasons `signature_ed25519_unsupported` and `signature_invalid`). Trusted keys, repository pins, index publisher keys
+  and the key a verdict names are now 2604-character ML-DSA-65 keys: the settings and API fields `publicKeyEd25519`
+  are named `publicKeyMlDsa65` (a resource index's publisher block uses the same name), and `Managed:TrustedKeys`
+  entries must be ML-DSA-65 keys. The migration deletes the trusted keys an operator added (an Ed25519 key can verify
+  nothing), replaces the shipped official key, keeps a repository's pinned key as it is (a pin that is not an ML-DSA-65
+  key refuses every release of that repository until you replace it), clears index proposals and verifying keys, and sets
+  every `Verified` verdict to `VerificationFailed`. A plugin signed with Ed25519 stays refused under
+  `Plugins:RequireSignature` until you update it to a release signed with ML-DSA-65. A platform whose crypto provider has
+  no ML-DSA (never the published images) refuses to start with `Plugins:RequireSignature` or
+  `Plugins:RequireSignatureWasm` on, and records `ml_dsa_unsupported` otherwise.
+
 - **Full stop.** This release has `ReeveRollFrom` equal to its own core, so no older build serves beside it: stop the
   fleet and start it on this release. Plugin manifests stored by this release carry `minSdkVersion`, which an older
   build reads as an unknown field. Every installed plugin built before the SDK split is refused with

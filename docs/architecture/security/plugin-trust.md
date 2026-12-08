@@ -32,8 +32,8 @@ containment** ([constraint](../constraints.md#a-native-plugin-is-trusted-code-no
 
 ## Signing
 
-Releases are signed with Ed25519: a native build over the digest of its file listing, a single file over its SHA-256
-([the exact payloads](../../reference/plugin-distribution.md#signing)). Verification runs **before** the
+Releases are signed with ML-DSA-65 (FIPS 204, verified through the platform's `MLDsa`): a native build over the digest of its file listing, a single file over its SHA-256,
+each together with the digest of the manifest ([the exact payloads](../../reference/plugin-distribution.md#signing)). Verification runs **before** the
 anomaly acknowledgement, so consent, acknowledged anomalies and auto-update approval can never bypass
 a signature requirement.
 
@@ -54,6 +54,10 @@ a signature requirement.
   verdicts on the same wake (and on a managed list's reload, which is local to each replica), so the next start after a
   revoke or a trust is judged again. The cluster-bus wake is best effort: a replica that misses it keeps those verdicts
   until the entry file changes or the replica restarts.
+- An Ed25519 signature, a `reeve-build-v1:` payload and a signature over a manifest that changed after signing all read
+  `VerificationFailed`, never `Unsigned`. A platform whose crypto provider has no ML-DSA-65 verifies nothing: the host
+  refuses to start while `Plugins:RequireSignature` or `Plugins:RequireSignatureWasm` is on, and otherwise records
+  `ml_dsa_unsupported`.
 - A repository with no key at all yields "unsigned", never "verified".
 - A key a publisher's index advertises is only a proposal: whoever can replace the index could replace the
   key, so only an operator trusts or pins one. A proposed key rotation waits for the operator rather than

@@ -46,7 +46,7 @@ export function PluginRepositorySigningKeyPanel({
   const trustMutation = useMutation({
     mutationFn: () =>
       apiClient.pluginTrustedKeys.trust({
-        publicKeyEd25519: repo.proposedPublicKeyEd25519 ?? '',
+        publicKeyMlDsa65: repo.proposedPublicKeyMlDsa65 ?? '',
         signedByIdentifier: repo.proposedSignedByIdentifier ?? null,
       }),
     onSuccess: () => onChanged(),
@@ -56,7 +56,7 @@ export function PluginRepositorySigningKeyPanel({
 
   const replacePinnedKey = () =>
     mutation.mutate({
-      publicKeyEd25519: repo.proposedPublicKeyEd25519 ?? null,
+      publicKeyMlDsa65: repo.proposedPublicKeyMlDsa65 ?? null,
       signedByIdentifier: repo.proposedSignedByIdentifier ?? null,
     })
 
@@ -70,12 +70,12 @@ export function PluginRepositorySigningKeyPanel({
     setValidationError(error)
     if (error) return
     mutation.mutate({
-      publicKeyEd25519: manualKey.trim(),
+      publicKeyMlDsa65: manualKey.trim(),
       signedByIdentifier: manualSignedBy.trim() === '' ? null : manualSignedBy.trim(),
     })
   }
 
-  const clearKey = () => mutation.mutate({ publicKeyEd25519: null, signedByIdentifier: null })
+  const clearKey = () => mutation.mutate({ publicKeyMlDsa65: null, signedByIdentifier: null })
 
   const chipColor =
     state === 'Pinned' || (state === 'Proposed' && trustedGlobally)
@@ -221,14 +221,14 @@ export function PluginRepositorySigningKeyPanel({
             trusted publisher list is ignored for this repository. Leave it empty to use the list.
           </Typography>
           <TextField
-            label="Public key (base64, Ed25519)"
+            label="Public key (base64, ML-DSA-65)"
             size="small"
             fullWidth
             value={manualKey}
             onChange={(e) => { setManualKey(e.target.value); setValidationError(null) }}
             error={Boolean(validationError)}
-            helperText={validationError ?? '44 base64 characters (32 bytes).'}
-            slotProps={{ htmlInput: { spellCheck: false, autoCapitalize: 'none', 'aria-label': 'Public key (base64, Ed25519)' } }}
+            helperText={validationError ?? '2604 base64 characters (1952 bytes).'}
+            slotProps={{ htmlInput: { spellCheck: false, autoCapitalize: 'none', 'aria-label': 'Public key (base64, ML-DSA-65)' } }}
           />
           <TextField
             label="Signed by (optional label)"
@@ -243,13 +243,13 @@ export function PluginRepositorySigningKeyPanel({
             <Button variant="contained" size="small" onClick={saveManual} disabled={keyWriteBlocked}>
               Save key
             </Button>
-            {repo.publicKeyEd25519 && (
+            {repo.publicKeyMlDsa65 && (
               <Button variant="outlined" size="small" color="error" onClick={clearKey} disabled={keyWriteBlocked}>
                 Clear key
               </Button>
             )}
           </Stack>
-          {repo.publicKeyEd25519 && (
+          {repo.publicKeyMlDsa65 && (
             <Typography variant="caption" color="textSecondary" data-testid="clear-key-warning">
               {activeTrustedKeys > 0
                 ? 'Clearing the override hands this repository back to your trusted publisher list. If no trusted key signed a release, it is recorded as Unsigned again.'

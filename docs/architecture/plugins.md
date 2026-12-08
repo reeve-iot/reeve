@@ -164,7 +164,7 @@ signature and floor is read through one resolver
 
 ### Signing is opt-in over the artifact hash, and the trusted key list is global
 
-A manifest may carry an Ed25519 signature over the build's file-listing digest, or a single file's hash. Verification always runs and its outcome
+A manifest may carry an ML-DSA-65 signature over the build's file-listing digest, or a single file's hash, together with the manifest's digest. Verification always runs and its outcome
 (verified, unsigned or failed) is always recorded on the instance; the enforcement setting decides only
 whether a non-verified install is refused. Operators trust publisher keys in one global list, and an active
 key there verifies releases in any repository, including ones added later. A per-repository pin is exclusive:

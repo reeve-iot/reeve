@@ -458,7 +458,7 @@ providers that were stored before the section was declared. A secret declared in
 | `Trusted` | Keys that verify a release in every repository without a key of its own, in the order written. Each has a `Key`, an optional `Signer` (at most 200 characters) and an optional `Note` (at most 500 characters) |
 | `Revoked` | The blocklist an instance start applies to a stored installation key. A plugin whose recorded verifying key is listed does not load under `Plugins:RequireSignature`, unless a repository's pinned key or a trusted key verifies it |
 
-- A key is 44 base64 characters in canonical spelling that decode to 32 bytes (an Ed25519 public key).
+- A key is 2604 base64 characters in canonical spelling that decode to 1952 bytes (an ML-DSA-65 public key).
 - These are refused by the position and name of the setting (`Trusted:1:Key`, `Revoked:0:Key`), and the reason never carries the value: any other spelling, a key listed twice in one list, a key both trusted and revoked, and a key the section does not define.
 - A key dropped from `Trusted` and not listed in `Revoked` is untrusted and blocks nothing.
 - The panel lists both lists read-only. A repository's pinned key stays editable. Only accepting an index's proposed key, which adds a trusted key, is refused.

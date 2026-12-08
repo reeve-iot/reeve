@@ -45,7 +45,7 @@ Reference only the published packages: the plugin abstractions, the contracts, t
 | `capabilities` | no | Strings naming what the plugin provides: `input`, `output`, `notification`, `trigger` or `block`. `reeve-plugindev validate` refuses a declared `input`, `output` or `notification` the factory's plugin type does not implement, and the marketplace filters on the list. |
 | `sha256` | yes, unless `builds` | Lowercase hex digest of the artifact. |
 | `builds` | no | One entry per target framework, written by `reeve-plugindev pack`. See [publishing builds](#publishing-builds-for-several-runtimes-reeve-plugindev-pack). |
-| `signature` | no | Base64 Ed25519 over the artifact hash. See [distribution](../reference/plugin-distribution.md#signing). |
+| `signature` | no | Base64 ML-DSA-65 over the build or file digest and the manifest digest. See [distribution](../reference/plugin-distribution.md#signing). |
 | `signedBy` | no | Free-form publisher label. |
 | `permissions` | no | See [permissions](#permissions). |
 | `compatibility` | no | `minAppVersion` inclusive, `maxAppVersion` exclusive. |
@@ -235,7 +235,7 @@ A plugin project lists its frameworks in `<TargetFrameworks>`, plural even for o
 
 ```bash
 reeve-plugindev pack --project src/MyPlugin/MyPlugin.csproj [--manifest <path>] [--out reeve-plugin-pack] \
-    (--key <ed25519-private-key.pem> [--signed-by <label>] | --unsigned) [--version <semver>]
+    (--key <ml-dsa-65-private-key.pem> [--signed-by <label>] | --unsigned) [--version <semver>]
 ```
 
 The tool is the `Reeve.PluginDev` dotnet tool, published on nuget.org at the SDK's version. It needs the .NET 11 and ASP.NET Core 11 runtimes. Install and CI steps, including the release recipe that fetches the key and checks the signed manifest, are in the [CLI reference](plugin-dev-cli.md#install).
