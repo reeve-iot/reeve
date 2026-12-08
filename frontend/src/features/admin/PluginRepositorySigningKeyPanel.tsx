@@ -122,6 +122,13 @@ export function PluginRepositorySigningKeyPanel({
         )}
       </Typography>
 
+      {(state === 'Pinned' || state === 'RotationProposed') && !repo.publicKeyFingerprint && (
+        <Alert severity="warning" sx={{ mb: 2 }} data-testid="pinned-key-unusable">
+          The pinned key is not an ML-DSA-65 key and verifies nothing, so releases from this repository are refused
+          as VerificationFailed. Replace it with the publisher’s ML-DSA-65 key.
+        </Alert>
+      )}
+
       {(state === 'Pinned' || state === 'RotationProposed') && repo.publicKeyFingerprint && (
         <Box sx={{ mb: 2 }}>
           <Typography variant="caption" color="textSecondary">

@@ -73,6 +73,21 @@ describe('PluginRepositorySigningKeyPanel', () => {
     expect(screen.getByTestId('pinned-fingerprint')).toHaveTextContent(FP_A)
   })
 
+  it('says a pinned key that is not an ML-DSA-65 key verifies nothing, and stays quiet for a usable one', () => {
+    wrap(<PluginRepositorySigningKeyPanel
+      repo={repo({ signingKeyState: 'Pinned', publicKeyMlDsa65: 'c2hvcnQ=', publicKeyFingerprint: null })}
+      onChanged={() => {}} />)
+
+    expect(screen.getByTestId('pinned-key-unusable')).toHaveTextContent(/not an ML-DSA-65 key/i)
+    cleanup()
+
+    wrap(<PluginRepositorySigningKeyPanel
+      repo={repo({ signingKeyState: 'Pinned', publicKeyMlDsa65: KEY_A, publicKeyFingerprint: FP_A })}
+      onChanged={() => {}} />)
+
+    expect(screen.queryByTestId('pinned-key-unusable')).toBeNull()
+  })
+
   it('accepting a proposal trusts the publisher key globally, not just here', async () => {
     const spy = vi.spyOn(apiClient.pluginTrustedKeys, 'trust').mockResolvedValue({
       id: 'k1',

@@ -465,9 +465,9 @@ providers that were stored before the section was declared. A secret declared in
 - `Plugins:VerifiedPublicKeys` is not affected. It drives only the Verified badge.
 
 The official Reeve publisher key that the host trusts by default is a row of the panel's list, so a declared list
-replaces it too. To keep first-party releases verified, list it:
-`{ "Key": "cBRVRW8USjsP1GEff8x7fynepDJlyamt4Y05VY2//I8=", "Signer": "reeve" }`
-(see [the official publisher key](../reference/plugin-distribution.md#the-official-publisher-key-is-built-in)).
+replaces it too. To keep first-party releases verified, list it under `Trusted` with the signer `reeve`, and the 2604-character
+ML-DSA-65 key from [the official publisher key](../reference/plugin-distribution.md#the-official-publisher-key-is-built-in)
+as its `Key`. Check the fingerprint shown there against the Trusted keys page before you rely on it.
 
 ### How a change applies
 
