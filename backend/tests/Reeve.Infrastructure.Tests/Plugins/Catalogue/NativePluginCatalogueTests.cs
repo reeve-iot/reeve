@@ -72,12 +72,14 @@ public sealed class NativePluginCatalogueTests : IDisposable
                 File.Copy(source, path, overwrite: true);
             else
                 File.WriteAllText(path, "not a managed assembly");
-            declared.Add(new JsonObject
+            var build = new JsonObject
             {
                 ["targetFramework"] = $"net{framework}.0",
                 ["sha256"] = new string('a', 64),
-                ["minSdkVersion"] = floor,
-            });
+            };
+            if (floor is not null)
+                build["minSdkVersion"] = floor;
+            declared.Add(build);
         }
 
         manifest["builds"] = declared;
@@ -418,6 +420,7 @@ public sealed class NativePluginCatalogueTests : IDisposable
             { $"{sdk.Major}.{sdk.Minor + 1}.0", runtime, "sdk_too_old", true },
             { $"{sdk.Major + 1}.0.0", runtime, "sdk_major_mismatch", true },
             { $"{sdk.Major - 1}.9.0", runtime, "sdk_major_mismatch", false },
+            { null, runtime, "sdk_floor_missing", false },
             { $"{sdk.Major}.0.0", runtime + 50, "target_framework_unsupported", true },
         };
     }

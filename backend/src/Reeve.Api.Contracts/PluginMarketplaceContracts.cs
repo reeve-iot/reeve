@@ -104,5 +104,5 @@ public sealed record AutoUpdateSubscriptionDto(
     string? PendingApprovalVersion = null,
     IReadOnlyList<PluginUpdateAnomalyDto>? PendingApprovalAnomalies = null,
     DateTimeOffset? PendingApprovalDetectedUtc = null,
-    bool PendingApprovalIsHostHold = false,
+    bool PendingApprovalIsRefusalHold = false,
     bool PendingApprovalHoldCuredByUpgrade = false);

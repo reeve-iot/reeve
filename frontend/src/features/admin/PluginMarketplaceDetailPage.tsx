@@ -666,7 +666,7 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
   const hasPending = Boolean(subscription?.pendingApprovalVersion)
   const pendingVersion = subscription?.pendingApprovalVersion ?? ''
   const pendingAnomalies = subscription?.pendingApprovalAnomalies ?? []
-  const hostHold = subscription?.pendingApprovalIsHostHold === true
+  const hostHold = subscription?.pendingApprovalIsRefusalHold === true
   const deviceTypeHold = deviceTypeChoiceText(pendingAnomalies)
   const configFields = usePluginConfigFields(pluginTypeId, latestManifest, [
     ...latestReqHosts,

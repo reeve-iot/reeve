@@ -468,7 +468,7 @@ public sealed class PluginMarketplaceService(
         PendingApprovalVersion: sub.PendingApprovalVersion,
         PendingApprovalAnomalies: ParseAnomalyDtos(sub.PendingApprovalAnomaliesJson),
         PendingApprovalDetectedUtc: sub.PendingApprovalDetectedUtc,
-        PendingApprovalIsHostHold: AutoUpdateHostGate.IsRefusalHold(sub),
+        PendingApprovalIsRefusalHold: AutoUpdateHostGate.IsRefusalHold(sub),
         PendingApprovalHoldCuredByUpgrade: AutoUpdateHostGate.IsHostHold(sub));
 
     public async Task<AutoUpdateSubscriptionDto> ApproveAutoUpdateAsync(

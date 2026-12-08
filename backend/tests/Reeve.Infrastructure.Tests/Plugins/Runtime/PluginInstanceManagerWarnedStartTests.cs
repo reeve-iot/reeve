@@ -39,7 +39,7 @@ public sealed class PluginInstanceManagerWarnedStartTests : PluginInstanceManage
     private sealed class UnmetFloorPaths(Reeve.PluginPackaging.SemVer floor) : IPluginAssemblyPaths
     {
         public PluginAssemblyPathSelection Resolve(string pluginTypeId) =>
-            new PluginAssemblyPathSelection.Resolved("", null, false) { UnmetFloor = floor, ProvidedSdk = Reeve.Application.Versioning.LoadedSdkVersion.Current };
+            new PluginAssemblyPathSelection.Resolved("", null, false) { UnmetFloor = new UnmetSdkFloor(floor, Reeve.Application.Versioning.LoadedSdkVersion.Current) };
 
         public (string? Pin, bool ReadFailed) ReadPinnedInstalledVersion(string pluginTypeId) => (null, false);
     }
@@ -115,6 +115,30 @@ public sealed class PluginInstanceManagerWarnedStartTests : PluginInstanceManage
         var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
         failed.UpgradeHostCures.Should().BeTrue();
         manager.GetHostUpgradeRequired(_instanceId).Should().NotBeNull();
+    }
+
+    private sealed class RefusingTypes(bool upgradeCures) : Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes
+    {
+        public Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection FactoryAt(string pluginTypeId, string assemblyPath) =>
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Refused("sdk_too_old", "the plugin needs a newer SDK", RepeatsOnBoot: true)
+            {
+                UpgradeHostCures = upgradeCures,
+            };
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_start_whose_type_selection_is_refused_asks_for_the_upgrade_only_when_one_cures_it(bool upgradeCures)
+    {
+        AssemblyPathsOverride = new SwitchablePaths { Selection = new PluginAssemblyPathSelection.Resolved("/plugins/acme.dll", "1.0.0", false) };
+        var manager = NewManager(new StubFactory(), pooledTypes: new RefusingTypes(upgradeCures));
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, default);
+
+        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
+        failed.UpgradeHostCures.Should().Be(upgradeCures);
+        (manager.GetHostUpgradeRequired(_instanceId) is not null).Should().Be(upgradeCures);
     }
 
     [Fact]

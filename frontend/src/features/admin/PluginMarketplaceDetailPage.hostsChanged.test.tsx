@@ -54,7 +54,7 @@ const heldForHosts: AutoUpdateSubscription = {
     { code: 'hosts_changed', severity: 'warning', previous: 'api.example.com', candidate: `API.example.com,${TOKEN}` },
   ],
   pendingApprovalDetectedUtc: '2026-07-08T10:00:00Z',
-  pendingApprovalIsHostHold: false,
+  pendingApprovalIsRefusalHold: false,
   pendingApprovalHoldCuredByUpgrade: false,
 }
 

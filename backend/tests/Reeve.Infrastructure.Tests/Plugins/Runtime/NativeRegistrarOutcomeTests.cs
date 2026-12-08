@@ -103,6 +103,7 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
         var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
 
         outcome.Registered.Should().Be(expected == ActivationRemedy.None);
+        outcome.UpgradeHostCures.Should().Be(expected == ActivationRemedy.UpgradeHost);
         ActivationRemedyFunction.Classify(
             ActivationOutcome.Ran(Version, [outcome.Call], hostFailure: null, stopping: false), partsAfterRestart: null)
             .Remedy.Should().Be(expected);

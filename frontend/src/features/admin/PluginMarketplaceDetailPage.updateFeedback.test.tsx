@@ -61,7 +61,7 @@ const cleanSubscription: AutoUpdateSubscription = {
   pendingApprovalVersion: null,
   pendingApprovalAnomalies: [],
   pendingApprovalDetectedUtc: null,
-  pendingApprovalIsHostHold: false,
+  pendingApprovalIsRefusalHold: false,
   pendingApprovalHoldCuredByUpgrade: false,
 }
 

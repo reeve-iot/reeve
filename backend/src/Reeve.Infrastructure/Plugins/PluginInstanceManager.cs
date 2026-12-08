@@ -42,9 +42,7 @@ public abstract record PluginInstalledAssemblyResolution
     private PluginInstalledAssemblyResolution() { }
     public sealed record Found(string Path) : PluginInstalledAssemblyResolution
     {
-        public Reeve.PluginPackaging.SemVer? UnmetFloor { get; init; }
-
-        public Reeve.PluginPackaging.SemVer? ProvidedSdk { get; init; }
+        public UnmetSdkFloor? UnmetFloor { get; init; }
     }
     public sealed record Refused(Reeve.Application.Versioning.PluginEntry.Refused Reason) : PluginInstalledAssemblyResolution;
     public sealed record Missing : PluginInstalledAssemblyResolution;
@@ -429,6 +427,8 @@ public sealed partial class PluginInstanceManager(
                 {
                     case Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Refused typeRefusal:
                         faultedPlugins[instanceId] = (pluginTypeId, typeRefusal.Problem);
+                        if (typeRefusal.UpgradeHostCures)
+                            MarkHostUpgradeRequired(instanceId, typeRefusal.Problem);
                         return FaultedByRefusal(instanceId, pluginTypeId, pin, typeRefusal);
                     case Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Selected selected:
                         factory = selected.Factory;
@@ -837,7 +837,7 @@ public sealed partial class PluginInstanceManager(
     }
 
     private static string? UnmetFloorWarning(PluginAssemblyPathSelection.Resolved? selected) =>
-        selected is { UnmetFloor: { } floor, ProvidedSdk: { } provided } ? SdkCompatibility.Judge(provided, floor).Message : null;
+        selected?.UnmetFloor?.Message;
 
     private Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection SelectNativeType(
         Guid instanceId, string pluginTypeId, string assemblyPath)
@@ -1060,7 +1060,7 @@ public sealed partial class PluginInstanceManager(
             case InstalledManifestOutcome.Chosen:
             {
                 var chosen = (Reeve.Application.Versioning.PluginEntry.Resolved)choice.Entry!;
-                return new PluginInstalledAssemblyResolution.Found(chosen.EntryPath) { UnmetFloor = chosen.UnmetFloor, ProvidedSdk = chosen.UnmetFloor is null ? null : host.SdkVersion };
+                return new PluginInstalledAssemblyResolution.Found(chosen.EntryPath) { UnmetFloor = chosen.UnmetFloor is { } unmet ? new UnmetSdkFloor(unmet, host.SdkVersion) : null };
             }
             case InstalledManifestOutcome.EntryRefused:
                 return new PluginInstalledAssemblyResolution.Refused((Reeve.Application.Versioning.PluginEntry.Refused)choice.Entry!);

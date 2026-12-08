@@ -49,7 +49,7 @@ const heldWith = (anomalies: PluginUpdateAnomaly[]): AutoUpdateSubscription => (
   pendingApprovalVersion: '2.0.0',
   pendingApprovalAnomalies: anomalies,
   pendingApprovalDetectedUtc: '2026-07-08T10:00:00Z',
-  pendingApprovalIsHostHold: false,
+  pendingApprovalIsRefusalHold: false,
   pendingApprovalHoldCuredByUpgrade: false,
 })
 

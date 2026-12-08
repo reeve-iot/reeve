@@ -122,7 +122,7 @@ function mockUpdates(opts: {
         baselineVersion: '1.0.0',
         lastCheckedUtc: null,
         lastAppliedVersion: null,
-        pendingApprovalIsHostHold: false,
+        pendingApprovalIsRefusalHold: false,
         pendingApprovalHoldCuredByUpgrade: false,
       })
     }),
@@ -140,7 +140,7 @@ function mockUpdates(opts: {
         baselineVersion: '1.0.0',
         lastCheckedUtc: null,
         lastAppliedVersion: null,
-        pendingApprovalIsHostHold: false,
+        pendingApprovalIsRefusalHold: false,
         pendingApprovalHoldCuredByUpgrade: false,
       })
     }),

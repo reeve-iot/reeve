@@ -162,10 +162,10 @@ public sealed class AutoUpdateHostGateTests
         AutoUpdateHostGate.IsHostHold(held).Should().BeTrue();
         AutoUpdateHostGate.IsHostHold(anomalous).Should().BeFalse();
         var heldDto = PluginMarketplaceService.ToDto(held);
-        heldDto.PendingApprovalIsHostHold.Should().BeTrue();
+        heldDto.PendingApprovalIsRefusalHold.Should().BeTrue();
         heldDto.PendingApprovalHoldCuredByUpgrade.Should().BeTrue();
         var anomalousDto = PluginMarketplaceService.ToDto(anomalous);
-        anomalousDto.PendingApprovalIsHostHold.Should().BeFalse();
+        anomalousDto.PendingApprovalIsRefusalHold.Should().BeFalse();
         anomalousDto.PendingApprovalHoldCuredByUpgrade.Should().BeFalse();
     }
     [Theory]
@@ -182,7 +182,7 @@ public sealed class AutoUpdateHostGateTests
         refusal.Reason.Should().Be("sdk_major_mismatch");
         AutoUpdateHostGate.IsHostHold(parked).Should().Be(cured);
         var dto = PluginMarketplaceService.ToDto(parked);
-        dto.PendingApprovalIsHostHold.Should().BeTrue();
+        dto.PendingApprovalIsRefusalHold.Should().BeTrue();
         dto.PendingApprovalHoldCuredByUpgrade.Should().Be(cured);
     }
 
@@ -195,7 +195,7 @@ public sealed class AutoUpdateHostGateTests
 
         var dto = PluginMarketplaceService.ToDto(parked);
 
-        dto.PendingApprovalIsHostHold.Should().BeTrue();
+        dto.PendingApprovalIsRefusalHold.Should().BeTrue();
         dto.PendingApprovalHoldCuredByUpgrade.Should().BeFalse();
     }
 }
