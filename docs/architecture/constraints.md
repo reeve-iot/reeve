@@ -885,10 +885,10 @@ A request from a peer over the member ask still reaches a fenced replica, and it
 
 An endpoint that holds a request open until its client leaves (a WebSocket, a live stream) ends on `IHostApplicationLifetime.ApplicationStopping`, not on `RequestAborted` alone. Kestrel waits for open requests before any hosted service stops, so one that ignores the stop holds the whole shutdown timeout on every rollout. Send a WebSocket a going-away close first and cancel its loops afterwards. A bounded response such as a download is not ended early, and a body cut for any reason other than the client leaving aborts the connection. `ShutdownAwareRequest` in `Reeve.Api/Http` is the shared helper. It is internal to `Reeve.Api`, so an endpoint mapped from a plugin or library follows the rule only by being written to it.
 
-The pool gateway is the one place this budget has a stated exception. A dial that was upgraded and has not finished its
-handshake when the backend stops is answered `backend_stopping` when its handshake ends, at the latest at the handshake
-timeout of 10 s, so a stop can wait that long for it. A stop meets such a handshake only when a token holder's dial
-stalls at that instant, and the wait is bounded.
+The pool gateway is the one place this budget has a stated exception. The stop does not end a dial that was upgraded
+and has not finished its handshake. A hello that arrives after the stop is answered `backend_stopping`, and a dial that
+sends none ends with `handshake_timeout` at the handshake timeout of 10 s, so a stop can wait that long for it. A stop
+meets such a handshake only when a token holder's dial stalls at that instant, and the wait is bounded.
 
 ### Postgres arbitrates ownership; windows are Redis claims
 
