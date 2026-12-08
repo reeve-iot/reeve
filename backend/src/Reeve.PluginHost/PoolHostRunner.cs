@@ -54,7 +54,7 @@ public sealed partial class PoolHostRunner
         return run.ExitCode;
     }
 
-    internal async Task<PoolHostRun> RunOnceAsync(Stream input, Stream output, string poolId, Guid replicaId, CancellationToken cancellationToken)
+    internal async Task<PoolHostRun> RunOnceAsync(Stream input, Stream output, string poolId, Guid replicaId, CancellationToken cancellationToken, Action<string>? accepted = null)
     {
         var hello = new PoolHello(PoolBuild.Current, poolId, replicaId, Environment.ProcessId);
         PoolHelloAck ack;
@@ -82,6 +82,7 @@ public sealed partial class PoolHostRunner
             return new PoolHostRun(PoolHostExitCodes.SessionLost, true, null);
         }
 
+        accepted?.Invoke(ack.HostBuild);
         var heartbeat = TimeSpan.FromSeconds(ack.HeartbeatSeconds);
         var options = new PoolSessionOptions { HeartbeatInterval = heartbeat, LivenessTimeout = heartbeat * PoolLiveness.Multiple };
         var shutdownRequested = false;

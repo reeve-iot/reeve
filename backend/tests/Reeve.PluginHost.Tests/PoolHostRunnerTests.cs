@@ -514,6 +514,23 @@ public sealed class PoolHostRunnerTests
         (await run.WaitAsync(HangGuard)).Should().Be(new PoolHostRun(PoolHostExitCodes.SessionLost, true, null));
     }
 
+    [Fact]
+    public async Task The_pipe_mode_logs_nothing_when_its_handshake_is_accepted()
+    {
+        await using var streams = new DuplexStreams();
+        var logs = new RecordingLoggerFactory();
+        var runner = new PoolHostRunner(new FakeTimeProvider(), logs, new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null));
+        var run = runner.RunAsync(streams.AInput, streams.AOutput, Arguments, CancellationToken.None);
+        await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, PoolBuild.Current, HeartbeatSeconds, _ => null, new FakeTimeProvider(), CancellationToken.None).WaitAsync(HangGuard);
+        await using var host = new PoolSession(streams.BInput, streams.BOutput, new PoolSessionOptions(), new FakeTimeProvider(), NullLogger.Instance);
+        _ = host.RunAsync(CancellationToken.None);
+        await host.CallAsync(PoolTargets.Shutdown, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty).WaitAsync(HangGuard);
+        await streams.BOutput.DisposeAsync();
+
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.Ok);
+        logs.Entries.Where(entry => entry.Category == typeof(PoolHostRunner).FullName).Should().BeEmpty();
+    }
+
     private sealed class Rig : IAsyncDisposable
     {
         private readonly DuplexStreams streams = new();

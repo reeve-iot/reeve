@@ -56,6 +56,8 @@ internal sealed partial class ExternalPoolSessions(
         internal TaskCompletionSource Finished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
+    private const int MaxLoggedBuildLength = 128;
+
     private readonly Lock gate = new();
     private readonly Dictionary<string, Slot> slots = new(StringComparer.Ordinal);
     private readonly Dictionary<string, long> closeStamps = new(StringComparer.Ordinal);
@@ -119,7 +121,14 @@ internal sealed partial class ExternalPoolSessions(
             Free(slot);
             if (result.Refusal is { } refusal)
             {
-                LogRefused(logger, poolId, refusal);
+                if (refusal == PoolRefusals.BuildMismatch && result.Hello is { } refused)
+                {
+                    LogBuildMismatch(logger, poolId, refusal, PrintableBuild(refused.Build), PoolBuild.Current);
+                }
+                else
+                {
+                    LogRefused(logger, poolId, refusal);
+                }
             }
 
             return;
@@ -211,6 +220,12 @@ internal sealed partial class ExternalPoolSessions(
     }
 
     public void Dispose() => stoppingRegistration.Dispose();
+
+    private static string PrintableBuild(string build)
+    {
+        var stripped = new string(build.Where(character => !char.IsControl(character)).ToArray());
+        return PoolCallLimits.CutTo(stripped, MaxLoggedBuildLength);
+    }
 
     private string? Admit(Slot slot, PoolHello hello, long closeStamp)
     {
@@ -395,6 +410,9 @@ internal sealed partial class ExternalPoolSessions(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Pool {PoolId} refused a session: {Refusal}.")]
     private static partial void LogRefused(ILogger logger, string poolId, string refusal);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Pool {PoolId} refused a session: {Refusal}. The pool is build {PoolBuild}, this backend is build {BackendBuild}.")]
+    private static partial void LogBuildMismatch(ILogger logger, string poolId, string refusal, string poolBuild, string backendBuild);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Pool {PoolId} session failed.")]
     private static partial void LogSessionFailed(ILogger logger, Exception exception, string poolId);

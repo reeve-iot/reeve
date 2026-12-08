@@ -1,4 +1,6 @@
 using System.Buffers.Text;
+using System.Net;
+using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
 using AwesomeAssertions;
@@ -264,6 +266,80 @@ public sealed class ConnectedPoolHostTests
     }
 
     [Fact]
+    public async Task An_accepted_session_is_logged_with_the_replica_and_the_backends_build_while_the_session_runs()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Start();
+        var handshake = await rig.AcceptAsync(await rig.Gateway.NextAsync(), _ => null);
+        await using var host = rig.StartServerSession(handshake.Stream);
+        await host.Session.CallAsync(PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse).WaitAsync(HangGuard);
+
+        Func<RecordingLoggerFactory.Entry, bool> acceptedLine = entry => entry.Level == LogLevel.Information && entry.Category.EndsWith(nameof(ConnectedPoolHost), StringComparison.Ordinal) && entry.Message.Contains("accepted", StringComparison.Ordinal);
+        await rig.Logs.WaitForAsync(acceptedLine).WaitAsync(HangGuard);
+        var line = rig.Logs.Entries.Single(acceptedLine).Message;
+
+        rig.Run!.IsCompleted.Should().BeFalse("the session still runs");
+        line.Should().Contain("garage").And.Contain(rig.Host!.ReplicaId.ToString()).And.Contain(PoolBuild.Current);
+        line.Should().NotContain(rig.Token);
+        await host.EndAsync();
+        await rig.Run.WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task A_stop_signal_is_logged_once_before_the_process_ends()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Start();
+        var accepted = await rig.AcceptAsync(await rig.Gateway.NextAsync(), _ => null);
+        await using var host = rig.StartServerSession(accepted.Stream);
+        await host.Session.CallAsync(PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse).WaitAsync(HangGuard);
+
+        await rig.StopAsync();
+        var exitCode = await rig.Run!.WaitAsync(HangGuard);
+
+        var stops = rig.Logs.Entries.Where(entry => entry.Level == LogLevel.Information && entry.Message.Contains("stop signal", StringComparison.Ordinal)).ToList();
+        exitCode.Should().Be(PoolHostExitCodes.Ok);
+        stops.Should().ContainSingle().Which.Message.Should().Contain("garage").And.NotContain("to shut down").And.NotContain(rig.Token);
+    }
+
+    [Fact]
+    public async Task A_build_mismatch_names_both_builds_in_its_one_warning()
+    {
+        const string BackendBuild = "backend-build-9";
+        await using var rig = await Rig.StartAsync();
+        rig.Start();
+        var connection = await rig.Gateway.NextAsync();
+        await using var stream = await connection.AcceptAsync();
+        var result = await PoolHandshake.AcceptAsync(stream, stream, BackendBuild, 5, _ => null, rig.ServerTime, CancellationToken.None).WaitAsync(HangGuard);
+        await rig.Time.WhenTimerCreated(Rig.FirstDelay).WaitAsync(HangGuard);
+
+        await rig.StopAsync();
+        await rig.Run!.WaitAsync(HangGuard);
+
+        result.Refusal.Should().Be(PoolRefusals.BuildMismatch);
+        var warning = rig.Logs.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Warning).Which.Message;
+        warning.Should().Contain(PoolRefusals.BuildMismatch).And.Contain(PoolBuild.Current).And.Contain(BackendBuild);
+        warning.Should().NotContain(rig.Token);
+    }
+
+    [Theory]
+    [InlineData(SocketError.HostNotFound, null)]
+    [InlineData(SocketError.TryAgain, null)]
+    [InlineData(SocketError.NoData, null)]
+    [InlineData(null, HttpRequestError.NameResolutionError)]
+    public void A_host_name_that_does_not_resolve_is_named_as_such(SocketError? socketError, HttpRequestError? requestError)
+    {
+        using var socket = new ClientWebSocket();
+        Exception failure = socketError is { } code
+            ? new HttpRequestException(HttpRequestError.ConnectionError, "dial", new SocketException((int)code))
+            : new HttpRequestException(requestError!.Value, "dial");
+
+        var reason = ConnectedPoolHost.DescribeDialFailure(socket, new WebSocketException("dial", failure));
+
+        reason.Should().Contain("host name").And.Contain("REEVE_POOL_URL").And.Contain("could not be resolved");
+    }
+
+    [Fact]
     public async Task A_refused_dial_logs_one_warning_and_no_error()
     {
         await using var rig = await Rig.StartAsync();
@@ -292,15 +368,24 @@ public sealed class ConnectedPoolHostTests
         var refused = await rig.AcceptAsync(await rig.Gateway.NextAsync(), _ => "pool_already_connected");
         await rig.Time.WhenTimerCreated(Rig.SecondDelay).WaitAsync(HangGuard);
         rig.Time.Advance(Rig.SecondDelay);
+        var mismatchConnection = await rig.Gateway.NextAsync();
+        await using var mismatchStream = await mismatchConnection.AcceptAsync();
+        var mismatched = await PoolHandshake.AcceptAsync(mismatchStream, mismatchStream, "another-backend-build", 5, _ => null, rig.ServerTime, CancellationToken.None).WaitAsync(HangGuard);
+        await rig.Time.WhenTimerCreated(Rig.ThirdDelay).WaitAsync(HangGuard);
+        rig.Time.Advance(Rig.ThirdDelay);
         var accepted = await rig.AcceptAsync(await rig.Gateway.NextAsync(), _ => null);
         await using var host = rig.StartServerSession(accepted.Stream);
         await host.Session.CallAsync(PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse).WaitAsync(HangGuard);
+        await rig.StopAsync();
         await host.EndAsync();
         await rig.Run!.WaitAsync(HangGuard);
 
         var lines = rig.Logs.Entries.Select(entry => entry.Message + entry.Exception).ToList();
 
         refused.Result.Accepted.Should().BeFalse();
+        mismatched.Refusal.Should().Be(PoolRefusals.BuildMismatch);
+        lines.Should().Contain(line => line.Contains("another-backend-build", StringComparison.Ordinal));
+        lines.Should().Contain(line => line.Contains("stop signal", StringComparison.Ordinal));
         lines.Should().NotBeEmpty();
         lines.Any(line => line.Contains(rig.Token, StringComparison.Ordinal)).Should().BeFalse("no log line holds a secret");
     }
@@ -405,6 +490,7 @@ public sealed class ConnectedPoolHostTests
     {
         public static readonly TimeSpan FirstDelay = TimeSpan.FromMilliseconds(250);
         public static readonly TimeSpan SecondDelay = TimeSpan.FromMilliseconds(500);
+        public static readonly TimeSpan ThirdDelay = TimeSpan.FromMilliseconds(1000);
 
         private readonly CancellationTokenSource stop = new();
         private readonly PoolConnectSettings settings;

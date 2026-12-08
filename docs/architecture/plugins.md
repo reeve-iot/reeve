@@ -3487,7 +3487,13 @@ backend wraps its side the same way. Until a session was accepted every failure 
 `ReconnectBackoff` (full jitter, base 500 ms, cap 30 s): the backend is not listening, an HTTP answer that is not the
 upgrade (401, 404, 409, 429, 503), a refused handshake (`build_mismatch`, `pool_already_connected`) and a failed one.
 Each attempt logs one Warning with the reason and the delay, never an Error and never the token, and the pool's log
-is where the status of a failed dial is read. A stop signal while it dials or waits ends the process with 0. After a
+is where the status of a failed dial is read. A reason names what failed: the HTTP status of the upgrade, a host name
+of `REEVE_POOL_URL` that could not be resolved, or the refusal of the handshake. The reason of a `build_mismatch`
+names this pool's build and the backend's, and the backend's Warning for the refused session names both builds too,
+the pool's build cut to 128 characters and stripped of control characters, as it is read from the hello.
+When the backend accepted the handshake the pool logs one Information line with the pool id, the replica id and the
+backend's build, before the session runs. A stop signal while it dials, waits or runs ends the process with 0 after
+one Information line that says so, which is not the line of a shutdown the backend requested. After a
 session was accepted and ended, the process exits and does not dial again: the container's restart policy starts a
 fresh process, which mints a fresh replica id.
 
