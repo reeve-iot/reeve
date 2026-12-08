@@ -1498,45 +1498,46 @@ feeds](#a-pooled-instances-device-state-feeds), and the six lease and holder tar
 lease](#a-pooled-plugin-holds-its-connection-lease-through-the-backend), and `host.metrics.report` records a pool's
 plugin meters on the replica's mirrors (see the paragraph on plugin metrics above); `host.tls.roots` answers from the
 backend's TLS options to any binding of the calling replica, with no grant, because the roots are public certificates.
-Apart from `host.metrics.report`, which belongs to the session and carries no binding, a call resolves its binding among
-the bindings of the replica it arrived from. The backend gives every binding a binding id,
-`plugin.create` carries it for an instance and `plugin.scope.open` for a scope, and the pool sends it as the request
-meta `binding` (the id in `N` format) of every host call, the log batches included. `HostEndpoints.Handle` checks, in
-this order and before any handler runs, that the meta holds a binding id of this replica, that the id the request names
-(the instance id, or the subject id of a scope) is the subject of that binding, and that the kind of the binding is one
-the target accepts. A call whose meta holds no binding, a value that is not a `Guid` in that format, the id of a binding
-that is gone, such as a previous copy that is still running in the pool, or the id of a binding whose subject is not the
-one the request names is refused `instance_unknown`; the message names no instance. A binding has a kind, Instance or
-Type. An Instance binding belongs to a plugin instance, and its subject is the instance id; a Type binding belongs to a
-type scope, and its subject is the subject id the scope was opened with; a new Instance binding replaces the bound one
-of the same subject, which is ended and cleaned up, while a Type binding never replaces anything and is ended when it is
-unbound or its replica is lost. Every target accepts both kinds except these: the `host.lease.*` and `host.holder.*`
-targets, `host.oauth.refresh-context.set` and `.clear`, the `host.feed.*` targets and `host.camera.signal` accept
-Instance bindings only, and `host.trigger.fire` and `host.block.secret.reveal` accept Type bindings only. A target
-refuses a binding of the other kind `facade_not_granted`. A copy that outlives its replacement therefore reaches none of
-the new copy's leases, handles, subscriptions or refresh context. The OAuth refresh context registered through
-`host.oauth.refresh-context.set` belongs to the binding that registered it: the clear of another binding, or the unbind
-of a replaced one, leaves it in place. In the pool, the host services of an instance are closed once the plugin's
-dispose has returned or thrown: every host call made through them afterwards throws `ObjectDisposedException` without
-reaching the backend. Abandoning the dispose call closes nothing: a dispose that never returns leaves the host services
-open for as long as the plugin's dispose runs, until it returns or the pool process ends, and the backend's binding
-check alone stops such a copy. A facade that throws fails only that call, so the session carries on, and the failure
-travels as a code with string data. `HostFaultMapping` maps `PluginPermissionDeniedException` to `permission_denied`
-(data `permission`), `PeerPluginNotAvailableException` to `peer_not_available` (data `pluginTypeId` and, when its
-message has one, `detail`), `PeerPluginAmbiguousException` to `peer_ambiguous` (data `pluginTypeId` and `matchCount`),
-`PeerInvokeException` to `peer_failed`, a `CryptographicException` or a type derived from it, such as an unprotect of
-data protected under a lost key ring, to `cryptography_failed` with its message and no data, an `ArgumentException` or a
-type derived from it to `argument_invalid`, and `NotSupportedException` and `InvalidOperationException` themselves,
-never a derived type, to `not_supported` and `invalid_operation`. A `PoolCallException` keeps its code and data. An
-`OperationCanceledException` that a facade throws while the call itself is not cancelled means the host cancelled the
-work, for example on its own timeout: it is answered `host_cancelled` with the exception's message and no data. Once the
-call itself is cancelled, by the caller or by the deadline, nothing a facade throws is mapped or logged, because nobody
-waits for the answer. With the call live, anything else is `host_failed` with the exception's type name and message and
-no stack trace, inner exception or other text. Only `host_failed` is logged on the backend, at Error with the exception,
-the target and the subject id and never the request; the mapped faults are expected outcomes and are not logged. A call
-refused `instance_unknown` or `facade_not_granted` for the kind of a binding writes one Debug entry with the target and
-the subject id. In the pool, `HostCalls` turns the code back into the SDK exception of the same type, with the message,
-and the type id and match count for the peer exceptions: `host_cancelled` becomes an `OperationCanceledException`,
+Apart from `host.metrics.report`, `plugin.files.list` and `plugin.files.read`, which belong to the session and carry no
+binding, a call resolves its binding among the bindings of the replica it arrived from. The backend gives every binding
+a binding id, `plugin.create` carries it for an instance and `plugin.scope.open` for a scope, and the pool sends it as
+the request meta `binding` (the id in `N` format) of every host call, the log batches included. `HostEndpoints.Handle`
+checks, in this order and before any handler runs, that the meta holds a binding id of this replica, that the id the
+request names (the instance id, or the subject id of a scope) is the subject of that binding, and that the kind of the
+binding is one the target accepts. A call whose meta holds no binding, a value that is not a `Guid` in that format, the
+id of a binding that is gone, such as a previous copy that is still running in the pool, or the id of a binding whose
+subject is not the one the request names is refused `instance_unknown`; the message names no instance. A binding has a
+kind, Instance or Type. An Instance binding belongs to a plugin instance, and its subject is the instance id; a Type
+binding belongs to a type scope, and its subject is the subject id the scope was opened with; a new Instance binding
+replaces the bound one of the same subject, which is ended and cleaned up, while a Type binding never replaces anything
+and is ended when it is unbound or its replica is lost. Every target accepts both kinds except these: the `host.lease.*`
+and `host.holder.*` targets, `host.oauth.refresh-context.set` and `.clear`, the `host.feed.*` targets and
+`host.camera.signal` accept Instance bindings only, and `host.trigger.fire` and `host.block.secret.reveal` accept Type
+bindings only. A target refuses a binding of the other kind `facade_not_granted`. A copy that outlives its replacement
+therefore reaches none of the new copy's leases, handles, subscriptions or refresh context. The OAuth refresh context
+registered through `host.oauth.refresh-context.set` belongs to the binding that registered it: the clear of another
+binding, or the unbind of a replaced one, leaves it in place. In the pool, the host services of an instance are closed
+once the plugin's dispose has returned or thrown: every host call made through them afterwards throws
+`ObjectDisposedException` without reaching the backend. Abandoning the dispose call closes nothing: a dispose that never
+returns leaves the host services open for as long as the plugin's dispose runs, until it returns or the pool process
+ends, and the backend's binding check alone stops such a copy. A facade that throws fails only that call, so the session
+carries on, and the failure travels as a code with string data. `HostFaultMapping` maps
+`PluginPermissionDeniedException` to `permission_denied` (data `permission`), `PeerPluginNotAvailableException` to
+`peer_not_available` (data `pluginTypeId` and, when its message has one, `detail`), `PeerPluginAmbiguousException` to
+`peer_ambiguous` (data `pluginTypeId` and `matchCount`), `PeerInvokeException` to `peer_failed`, a
+`CryptographicException` or a type derived from it, such as an unprotect of data protected under a lost key ring, to
+`cryptography_failed` with its message and no data, an `ArgumentException` or a type derived from it to
+`argument_invalid`, and `NotSupportedException` and `InvalidOperationException` themselves, never a derived type, to
+`not_supported` and `invalid_operation`. A `PoolCallException` keeps its code and data. An `OperationCanceledException`
+that a facade throws while the call itself is not cancelled means the host cancelled the work, for example on its own
+timeout: it is answered `host_cancelled` with the exception's message and no data. Once the call itself is cancelled, by
+the caller or by the deadline, nothing a facade throws is mapped or logged, because nobody waits for the answer. With
+the call live, anything else is `host_failed` with the exception's type name and message and no stack trace, inner
+exception or other text. Only `host_failed` is logged on the backend, at Error with the exception, the target and the
+subject id and never the request; the mapped faults are expected outcomes and are not logged. A call refused
+`instance_unknown` or `facade_not_granted` for the kind of a binding writes one Debug entry with the target and the
+subject id. In the pool, `HostCalls` turns the code back into the SDK exception of the same type, with the message, and
+the type id and match count for the peer exceptions: `host_cancelled` becomes an `OperationCanceledException`,
 `cryptography_failed` a `CryptographicException`, `deadline_exceeded` a `TimeoutException`, `request_too_large` an
 `ArgumentException` that names the target and the frame limit, and any other code, or a code whose data lacks a member
 it needs, a `HostCallFailedException` that names the target and carries the code and the data. The detail of a
@@ -3558,10 +3559,38 @@ read, the build holds no entry, a path is longer than 512 characters, or the lis
 than 768 KiB. The text of every refusal names a file by its path within the build and never a directory of the host;
 the full path goes to a Warning log line of the backend.
 
+### What a pool is told about a build and the two calls that serve it
+
+`PoolFileOffers` decides what a pool is told about a build. The request that names a type's assembly (the describe, the
+scope grant, the instance create) takes the assembly from it. For a replica of the default pool the offer is the
+assembly's path and no digest, and nothing is listed. For a replica of a pool that connects from outside the offer is
+the entry's path within the build and the digest of the build's file list; the backend lists the build, keeps the list
+under the replica's id and the digest together with the type id, and logs at Information, once per digest and replica,
+the pool, the type, the number of files, their bytes and the digest. Which pools fetch is decided there and nowhere
+else. The offers are state of this process: they are dropped when the replica's session ends, and a new session of the
+same replica is served nothing until the build is offered to it again.
+
+A pool reads an offered build with two calls, `plugin.files.list` and `plugin.files.read`. Neither carries a binding,
+because a describe runs before any binding exists, and neither goes through the binding check of the other host calls:
+the rule is that the backend named the build to that replica. A request names the type id and the digest, and `read`
+a path in the build and an offset.
+
+| Call | Answer | Bound |
+|---|---|---|
+| `plugin.files.list` | The offered list: path, size and SHA-256 of each file | The type id and digest must match an offer made to this replica, else `plugin_files_not_offered` |
+| `plugin.files.read` | At most 256 KiB at the offset, and whether the file ended there | The same match; the path must be in the offered list (compared ordinally) and the offset between 0 and the listed size, else `plugin_files_not_offered`; a file that is gone or cannot be read is `plugin_files_unreadable` |
+
+A type id longer than 512 characters, a digest that is not 64 lowercase hexadecimal characters and a path longer than
+512 characters are refused with `plugin_files_not_offered` before any lookup. A path from the pool is looked up in the
+offered list and never joined to a directory, so `..`, an absolute path and the name of a file the host wrote into the
+directory are not in it. The two calls answer no directory of the host: every answer is built from a file's path within
+the build, its size and its hash, and the text of a refusal names a file by that path. A refusal is logged at Debug
+only; the backend's log names the full path of a file that cannot be read.
+
 ### What an external pool does not do
 
-- The pool does not fetch a type's files: it opens an assembly by the backend's absolute path, which a pool in
-  another container does not see, so the backend serves it no plugin files.
+- The pool host does not fetch the files it is offered: it opens an assembly by the backend's absolute path, which a
+  pool in another container does not see.
 - The pool has no egress of its own: the SOCKS5 proxy listens on loopback and the grant names that loopback address,
   which in a pool's own network namespace reaches nothing; no address reachable from another container can be
   configured.

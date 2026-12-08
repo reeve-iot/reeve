@@ -1,5 +1,6 @@
 using Reeve.Application.Plugins;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Files;
 
@@ -22,4 +23,10 @@ internal static class PluginFileFailures
 
     public static PluginFilesUnreadableException ListTooLarge() =>
         new($"The list of the plugin build's files is larger than {PluginFilesLimits.MaxListBytes} bytes. Publish the plugin with fewer or shorter-named files.");
+
+    public static PoolCallException NotOfferedToPool() =>
+        new(PluginFilesCodes.NotOffered, "The plugin build is not offered to this pool.");
+
+    public static PoolCallException UnreadableForPool(string pathInBuild) =>
+        new(PluginFilesCodes.Unreadable, FileCannotBeRead(pathInBuild).Message);
 }
