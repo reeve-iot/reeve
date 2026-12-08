@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Reeve.PluginHost.Files;
 using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Metrics;
 using Reeve.PluginHost.Protocol;
@@ -21,12 +22,14 @@ public sealed partial class PoolHostRunner
     private readonly ILoggerFactory loggerFactory;
     private readonly IReadOnlyList<IPoolInstanceEndpoints> endpointSets;
     private readonly IReadOnlyList<IPoolTypeEndpoints> typeEndpointSets;
+    private readonly PoolFileDirectory? filesDirectory;
     private readonly ILogger logger;
 
-    internal PoolHostRunner(TimeProvider timeProvider, ILoggerFactory loggerFactory, PoolExitBound exitBound, IReadOnlyList<IPoolInstanceEndpoints>? endpointSets = null, IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null)
+    internal PoolHostRunner(TimeProvider timeProvider, ILoggerFactory loggerFactory, PoolExitBound exitBound, IReadOnlyList<IPoolInstanceEndpoints>? endpointSets = null, IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null, PoolFileDirectory? filesDirectory = null)
     {
         this.timeProvider = timeProvider;
         this.exitBound = exitBound;
+        this.filesDirectory = filesDirectory;
         this.loggerFactory = loggerFactory;
         this.endpointSets = endpointSets ?? PoolEndpointSets.All;
         this.typeEndpointSets = typeEndpointSets ?? PoolEndpointSets.Types;
@@ -99,6 +102,7 @@ public sealed partial class PoolHostRunner
             });
 
         using var caller = new GatedPoolCaller(session, timeProvider);
+        await using var files = new PoolPluginFiles(filesDirectory, caller, timeProvider, loggerFactory.CreateLogger<PoolPluginFiles>());
         await using var meters = new PluginMeterForwarder(caller, timeProvider, loggerFactory.CreateLogger<PluginMeterForwarder>());
         await using var instances = new PoolInstanceHost(caller, timeProvider, loggerFactory);
         await using var types = new PoolTypeHost(caller, instances, timeProvider, loggerFactory);

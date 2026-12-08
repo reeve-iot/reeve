@@ -19,7 +19,9 @@ namespace gives it the backend's network, loopback included, and one who mounts 
 volume gives it those files. Either way the plugin can reach whatever its process can read or connect to, whatever its
 declared permissions say. The permission prompt is consent and an audit trail, not containment. Mitigation: install
 native plugins only from publishers you would let run any program on the server, prefer the sandboxed WASM lane for
-community code, and pin or trust signing keys. See [plugin trust](plugin-trust.md#the-two-lanes).
+community code, and pin or trust signing keys. A pool that connects from outside empties
+`reeve-pool-files/{pool id}` below the directory `REEVE_POOL_FILES_DIR` names, the temporary directory when it is
+unset, each time it starts. See [plugin trust](plugin-trust.md#the-two-lanes).
 
 ### A native plugin's manifest is not signed
 

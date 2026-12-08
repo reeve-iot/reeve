@@ -3443,8 +3443,10 @@ container, and reads its settings once at start. The names of the variables live
 | `REEVE_POOL_URL` | The absolute URL of the backend, with the scheme `ws`, `wss`, `http` or `https`; the last two are dialled as `ws` and `wss`, below the URL's own path |
 | `REEVE_POOL_TOKEN` | The pool's token |
 | `REEVE_POOL_TOKEN_FILE` | A file that holds the token; it is read once and one trailing newline is stripped |
+| `REEVE_POOL_FILES_DIR` | Optional. An absolute path below which the pool keeps the plugin files it fetches (below); the temporary directory when unset |
 
-Exactly one of the two token variables is set, and a token has only visible ASCII characters. A setting that is wrong
+Exactly one of the two token variables is set, and a token has only visible ASCII characters. A value of
+`REEVE_POOL_FILES_DIR` that is set and not an absolute path is a setting that is wrong. A setting that is wrong
 or missing ends the process with exit code 2 and a text on standard error that names the variable and never a value
 of the token; the settings object does not print the token. A missing or empty token file is the same error: the pool
 host does not wait for a secret that is not mounted yet, and the container's restart policy starts it again. The two
@@ -3586,6 +3588,39 @@ offered list and never joined to a directory, so `..`, an absolute path and the 
 directory are not in it. The two calls answer no directory of the host: every answer is built from a file's path within
 the build, its size and its hash, and the text of a refusal names a file by that path. A refusal is logged at Debug
 only; the backend's log names the full path of a file that cannot be read.
+
+### The pool's directory for plugin files and its fetch
+
+`PoolFileDirectory` resolves the directory of a pool that connects from outside as `reeve-pool-files/{pool id}` below
+the value of `REEVE_POOL_FILES_DIR`, or below the temporary directory of the process when the variable is unset. Before
+its first dial the pool host deletes that directory with everything in it and creates it, for its owner only where the
+platform has file modes; it touches nothing beside it, so a directory shared with other files loses only that folder.
+It refuses to start, with exit code 2 and a line on standard error that names the directory, when the directory or the
+folder `reeve-pool-files` is a link, or cannot be prepared. The process that runs a pool with the pipes creates no
+directory. A directory is emptied at the start of the process and at no other time: an uninstall, an update and a
+release leave what was fetched, and the process ends with its session, so the files of a version stay until the next
+start of the pool. A second process started on one directory empties it, and the first then refuses its next load
+by the check below; one pool process uses one directory.
+
+`PoolPluginFiles` fetches a build the backend offered, by the type id and the digest it was told. The first caller
+starts the fetch and callers that arrive meanwhile share it; each waits with its own token, so a caller that gives
+up ends only its wait, and the fetch goes on until it ends or the session does. A fetch that failed is forgotten and
+the next caller starts another. The fetch calls `plugin.files.list`, refuses a list that is empty, holds a path twice,
+a negative size or a path that is not relative, `/`-separated, free of an empty, `.` or `..` segment, a backslash and a
+control character, at most 512 characters and inside the directory when resolved, and then reads each file with
+`plugin.files.read` from offset zero, one chunk at a time, into `{guid}.partial`. A chunk that is empty without ending
+the file, more bytes than the listed size, another size at the end or another SHA-256 fails the fetch and removes the
+partial directory; a complete one is renamed to `{guid}`. A directory on disk is named by a fresh GUID and never by a
+type id or a digest. Every call has the deadline `PoolDeadlines.Call` and the normal class, carries no owner and no
+binding. Every failure, the pool's own and the backend's refusal as the pool read it, is a call failure with the code
+`plugin_files_unavailable`, which is no verdict on the build.
+
+The fetched build answers the full path of a listed path and refuses one that is not listed, and `Check` hashes every
+listed file again: a missing file, another size, another hash or a file in the directory that is not listed fails with
+a text that names the file by its path within the build and says to restart the pool. The pool neither deletes the
+directory nor fetches it again. The pool host logs at Information a fetched build (the type, the number of files, their
+bytes, the time and the name of the directory) and at Warning a failed fetch or check (the type and the reason); no
+line holds a token or a path of the backend, and none names a directory but by its own name.
 
 ### What an external pool does not do
 

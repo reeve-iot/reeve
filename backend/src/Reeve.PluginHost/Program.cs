@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
 using Reeve.Adapters.Protocol.Session.Client;
 using Reeve.PluginHost;
+using Reeve.PluginHost.Files;
 
 Environment.Exit(await RunHostAsync(args));
 return 0;
@@ -18,9 +19,19 @@ static async Task<int> RunHostAsync(string[] args)
             return PoolHostExitCodes.BadArguments;
         }
 
+        try
+        {
+            settings.FilesDirectory.Prepare();
+        }
+        catch (PoolFileDirectoryException exception)
+        {
+            await Console.Error.WriteLineAsync(exception.Message);
+            return PoolHostExitCodes.BadArguments;
+        }
+
         return await RunUntilStoppedAsync((loggerFactory, stop) =>
         {
-            var runner = new PoolHostRunner(TimeProvider.System, loggerFactory, exitBound);
+            var runner = new PoolHostRunner(TimeProvider.System, loggerFactory, exitBound, filesDirectory: settings.FilesDirectory);
             return new ConnectedPoolHost(settings, TimeProvider.System, loggerFactory, runner, new ReconnectBackoff()).RunAsync(stop);
         });
     }

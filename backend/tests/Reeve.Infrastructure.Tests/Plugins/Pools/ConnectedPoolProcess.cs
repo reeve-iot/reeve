@@ -7,6 +7,8 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
 internal sealed class ConnectedPoolProcess : IAsyncDisposable
 {
+    private const string FilesDirectoryVariable = "REEVE_POOL_FILES_DIR";
+
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     private readonly Process process;
@@ -16,10 +18,13 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
     private readonly List<(string Fragment, int Count, TaskCompletionSource Seen)> waiters = [];
     private readonly TaskCompletionSource exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private ConnectedPoolProcess(Process process)
+    private ConnectedPoolProcess(Process process, string? filesBase)
     {
         this.process = process;
+        FilesBase = filesBase;
     }
+
+    public string? FilesBase { get; }
 
     public int ProcessId => process.Id;
 
@@ -87,8 +92,15 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
             startInfo.Environment[variable.Key] = variable.Value;
         }
 
+        string? filesBase = null;
+        if (!variables.ContainsKey(FilesDirectoryVariable))
+        {
+            filesBase = Path.Combine(Path.GetTempPath(), "pool-files-" + Guid.NewGuid().ToString("N"));
+            startInfo.Environment[FilesDirectoryVariable] = filesBase;
+        }
+
         var started = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
-        var result = new ConnectedPoolProcess(started);
+        var result = new ConnectedPoolProcess(started, filesBase);
         started.ErrorDataReceived += (_, args) =>
         {
             if (args.Data is not null)
@@ -134,6 +146,10 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
         }
 
         process.Dispose();
+        if (FilesBase is not null && Directory.Exists(FilesBase))
+        {
+            Directory.Delete(FilesBase, recursive: true);
+        }
     }
 
     private static int Occurrences(string text, string fragment)

@@ -76,6 +76,82 @@ public sealed class ConnectedPoolProcessTests
         process.ErrorText.Should().Contain("REEVE_POOL_URL");
     }
 
+    [Fact]
+    public async Task A_files_directory_that_is_a_link_ends_the_process_with_exit_code_2_and_a_line_that_names_it()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "pool-files-link-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var target = Path.Combine(root, "target");
+            Directory.CreateDirectory(target);
+            await File.WriteAllTextAsync(Path.Combine(target, "kept.txt"), "kept");
+            var filesDirectory = Path.Combine(root, "base", "reeve-pool-files", "garage");
+            Directory.CreateDirectory(Path.GetDirectoryName(filesDirectory)!);
+            Directory.CreateSymbolicLink(filesDirectory, target);
+            var variables = new Dictionary<string, string>
+            {
+                ["REEVE_POOL_ID"] = "garage",
+                ["REEVE_POOL_URL"] = "ws://127.0.0.1:9",
+                ["REEVE_POOL_TOKEN"] = token,
+                ["REEVE_POOL_FILES_DIR"] = Path.Combine(root, "base"),
+            };
+            await using var process = ConnectedPoolProcess.Start(variables);
+
+            var exitCode = await process.ExitCodeAsync();
+
+            exitCode.Should().Be(2);
+            process.ErrorText.Should().Contain(filesDirectory);
+            process.ErrorText.Contains(token, StringComparison.Ordinal).Should().BeFalse("the error text holds no secret");
+            File.ReadAllText(Path.Combine(target, "kept.txt")).Should().Be("kept");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task The_files_directory_is_emptied_before_the_first_dial()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "pool-files-empty-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var filesDirectory = Path.Combine(root, "reeve-pool-files", "garage");
+            Directory.CreateDirectory(filesDirectory);
+            await File.WriteAllTextAsync(Path.Combine(filesDirectory, "stale.dll"), "stale");
+            await File.WriteAllTextAsync(Path.Combine(root, "reeve-pool-files", "beside.txt"), "kept");
+            await using var gateway = await LoopbackPoolGateway.StartAsync();
+            var variables = Variables(gateway);
+            variables["REEVE_POOL_FILES_DIR"] = root;
+            await using var process = ConnectedPoolProcess.Start(variables);
+
+            await gateway.NextAsync();
+
+            Directory.EnumerateFileSystemEntries(filesDirectory).Should().BeEmpty();
+            File.Exists(Path.Combine(root, "reeve-pool-files", "beside.txt")).Should().BeTrue();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Two_processes_of_one_pool_id_started_without_the_variable_use_directories_of_their_own()
+    {
+        await using var gateway = await LoopbackPoolGateway.StartAsync();
+        await using var first = ConnectedPoolProcess.Start(Variables(gateway));
+        await using var second = ConnectedPoolProcess.Start(Variables(gateway));
+
+        await gateway.NextAsync();
+        await gateway.NextAsync();
+
+        first.FilesBase.Should().NotBeNull();
+        second.FilesBase.Should().NotBeNull().And.NotBe(first.FilesBase);
+        Directory.Exists(Path.Combine(first.FilesBase!, "reeve-pool-files", "garage")).Should().BeTrue();
+        Directory.Exists(Path.Combine(second.FilesBase!, "reeve-pool-files", "garage")).Should().BeTrue();
+    }
+
     private Dictionary<string, string> Variables(LoopbackPoolGateway gateway) => new()
     {
         ["REEVE_POOL_ID"] = "garage",

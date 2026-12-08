@@ -5,6 +5,7 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Tests.Files;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Tests;
 using Reeve.PluginHost.Protocol.Session;
@@ -63,6 +64,7 @@ internal sealed class PoolRig : IAsyncDisposable
     public PoolInstanceHost Host { get; }
     public PoolTypeHost Types { get; }
     public TypeProbeEndpoints TypeProbe { get; } = new();
+    public ScriptedPluginFiles Files { get; } = new();
     public Func<CameraSignalRequest, string?> SignalRefusal { get; set; } = _ => null;
 
     public static async Task<PoolRig> StartAsync(
@@ -409,6 +411,7 @@ internal sealed class PoolRig : IAsyncDisposable
 
     private void RegisterBackend()
     {
+        Files.Register(Pair.A);
         Pair.A.Handle(BaselineTargets.Log, PoolPluginJson.Default.LogBatch, PoolProtocolJson.Default.PoolEmpty, async (request, _, _) =>
         {
             Record(request);
