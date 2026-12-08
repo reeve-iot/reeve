@@ -179,6 +179,9 @@ public sealed class PluginPoolsApiTests : IDisposable
         using var response = await client.PutAsync($"/api/plugins/pools/{NewPoolId()}/types/no.such.type", null);
 
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        problem.GetProperty("title").GetString().Should().Be("Plugin type not found");
+        problem.TryGetProperty("errorCode", out _).Should().BeFalse();
     }
 
     [Fact]

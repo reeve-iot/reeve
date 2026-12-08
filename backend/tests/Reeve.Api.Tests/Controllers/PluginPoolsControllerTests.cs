@@ -253,7 +253,10 @@ public sealed class PluginPoolsControllerTests
         var problem = objectResult.Value.Should().BeOfType<ProblemDetails>().Subject;
         problem.Extensions["errorCode"].Should().Be("plugin_files_unreadable");
         problem.Detail.Should().Be(failure.Message);
-        logger.Entries.Should().ContainSingle().Which.Should().Be((LogLevel.Error, (Exception?)failure));
+        var entry = logger.Entries.Should().ContainSingle().Subject;
+        entry.Level.Should().Be(LogLevel.Error);
+        entry.Exception.Should().BeSameAs(failure);
+        entry.Message.Should().Contain("acme.lamp").And.Contain("garage");
     }
 
     [Fact]
@@ -271,7 +274,7 @@ public sealed class PluginPoolsControllerTests
 
     private sealed class RecordingLogger : ILogger<PluginPoolsController>
     {
-        public List<(LogLevel Level, Exception? Exception)> Entries { get; } = [];
+        public List<(LogLevel Level, Exception? Exception, string Message)> Entries { get; } = [];
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
@@ -279,7 +282,7 @@ public sealed class PluginPoolsControllerTests
 
         public void Log<TState>(
             LogLevel logLevel, EventId eventId, TState state, Exception? exception,
-            Func<TState, Exception?, string> formatter) => Entries.Add((logLevel, exception));
+            Func<TState, Exception?, string> formatter) => Entries.Add((logLevel, exception, formatter(state, exception)));
     }
 
     private static string Json(IActionResult? result) =>

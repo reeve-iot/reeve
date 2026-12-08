@@ -116,7 +116,7 @@ public sealed partial class PluginPoolsController(
         }
         catch (PluginFilesUnreadableException exception)
         {
-            LogFilesUnreadable(logger, exception);
+            LogFilesUnreadable(logger, exception, pluginTypeId, id);
             return StatusCode(
                 StatusCodes.Status500InternalServerError,
                 CreateProblemWithCode(
@@ -154,6 +154,6 @@ public sealed partial class PluginPoolsController(
         return StatusCode(status, CreateProblemWithCode(status, exception.Code, exception.Message));
     }
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "A plugin type's files cannot be read on this host, so its assignment to a pool was not made.")]
-    private static partial void LogFilesUnreadable(ILogger logger, Exception exception);
+    [LoggerMessage(Level = LogLevel.Error, Message = "The files of the plugin type {PluginTypeId} cannot be read on this host, so its assignment to the pool {PoolId} was not made.")]
+    private static partial void LogFilesUnreadable(ILogger logger, Exception exception, string pluginTypeId, string poolId);
 }
