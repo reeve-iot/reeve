@@ -1133,8 +1133,8 @@ a plugin built only against the SDK cannot raise one.
 A scope belongs to a load context that every scope of the same plugin type and the same assembly SHA-256 shares: the
 type id is compared ignoring case and the pool does not hash the assembly, it keys on the SHA-256 the backend sent. The
 first open of such a pair loads the grant's assembly path into a new collectible load context (`PluginLoadContext`) when
-the grant has no files digest. When it has one, the first open hashes every file of the build against the digest and
-loads the entry of the pool's own fetched copy instead ([the
+the grant has no files digest. When it has one, the first open checks every file of the build against the file list it
+was fetched with, by size and SHA-256, and loads the entry of the pool's own fetched copy instead ([the
 fetch](#the-pools-directory-for-plugin-files-and-its-fetch)). A load failure is answered as it is for an instance,
 `assembly_not_loadable`, and leaves no context behind. An assembly in which only some types cannot be loaded is not a
 load failure: the pool goes on with the types that loaded and logs the number of those that did not once per load; only

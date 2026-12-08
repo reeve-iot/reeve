@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Reeve.PluginHost.Files;
 using Reeve.PluginPackaging.Declarations;
 using Microsoft.Extensions.Logging;
@@ -514,7 +515,7 @@ internal sealed class PoolRig : IAsyncDisposable
 
 internal sealed class LoadedLocations : IDisposable
 {
-    private readonly System.Collections.Concurrent.ConcurrentBag<string> locations = [];
+    private readonly ConcurrentBag<string> locations = [];
 
     public LoadedLocations() => AppDomain.CurrentDomain.AssemblyLoad += Record;
 
