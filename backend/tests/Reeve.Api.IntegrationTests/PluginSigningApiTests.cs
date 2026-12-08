@@ -11,6 +11,7 @@ using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
+using Reeve.PluginPackaging;
 
 namespace Reeve.Api.IntegrationTests;
 
@@ -54,10 +55,9 @@ public sealed class PluginSigningApiTests : IDisposable
 
     private string SignDll(byte[] dllBytes)
     {
-        var hashBytes = SHA256.HashData(dllBytes);
-        var hexHash = Convert.ToHexString(hashBytes).ToLowerInvariant();
-        var payload = Encoding.UTF8.GetBytes(hexHash);
-        return Convert.ToBase64String(testPrivateKey.SignData(payload));
+        var hexHash = Convert.ToHexString(SHA256.HashData(dllBytes)).ToLowerInvariant();
+        var manifestDigest = PluginManifestDigest.Compute(CreateManifest(hexHash, null, "test-signer"));
+        return Convert.ToBase64String(testPrivateKey.SignData(PluginBuildDigest.SingleFilePayload(hexHash, manifestDigest)));
     }
 
     private async Task<(Guid RepoId, string Version, byte[] DllBytes, string ActualSha256)>
@@ -141,7 +141,7 @@ public sealed class PluginSigningApiTests : IDisposable
         });
 
     [Fact]
-    public async Task test_install_of_a_flat_native_release_cannot_verify_and_persists_status_verification_failed()
+    public async Task test_install_with_valid_signature_persists_status_verified()
     {
         await SeedAdministratorAsync();
         var (repoId, version, dllBytes, _) = await SeedSignedRepoAsync(includeSignatureInManifest: true);
@@ -152,7 +152,7 @@ public sealed class PluginSigningApiTests : IDisposable
             new InstallPluginFromRepositoryRequest(version, "Signed Plugin", IsEnabled: false));
 
         response.StatusCode.Should().Be(HttpStatusCode.Created,
-            because: "a flat native release cannot carry a verifiable signature but installs when RequireSignature is false (default)");
+            because: "a validly-signed plugin must install when RequireSignature is false (default)");
 
         var result = await response.Content.ReadFromJsonAsync<InstallPluginFromRepositoryResponse>();
         result.Should().NotBeNull();
@@ -162,10 +162,10 @@ public sealed class PluginSigningApiTests : IDisposable
         var installation = await db.PluginInstallations.FirstOrDefaultAsync(i => i.PluginTypeId == fixturePluginTypeId);
         installation.Should().NotBeNull(
             because: "install writes the durable record, not an instance — the operator adds instances afterwards");
-        installation!.SignatureStatus.Should().Be(SignatureStatus.VerificationFailed,
-            because: "a native release without a builds list has nothing a signature can be verified over");
-        installation.VerifyingPublicKeyMlDsa65.Should().BeNull(
-            because: "the verifying key must only be set when Verified");
+        installation!.SignatureStatus.Should().Be(SignatureStatus.Verified,
+            because: "a single-file signature over the release's DLL and manifest must result in Verified status");
+        installation.VerifyingPublicKeyMlDsa65.Should().Be(testPublicKeyBase64,
+            because: "the verifying public key must be stored for the trust badge");
     }
 
     [Fact]
@@ -278,7 +278,7 @@ public sealed class PluginSigningApiTests : IDisposable
     }
 
     [Fact]
-    public async Task test_audit_entries_emitted_for_a_flat_native_release_whose_signature_cannot_verify()
+    public async Task test_audit_entries_emitted_for_valid_signature()
     {
         await SeedAdministratorAsync();
         var (repoId, version, dllBytes, _) = await SeedSignedRepoAsync(includeSignatureInManifest: true);
@@ -294,11 +294,11 @@ public sealed class PluginSigningApiTests : IDisposable
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
 
         var sigAudit = await db.AuditEntries
-            .Where(a => a.EventType == "plugin.signature.rejected")
+            .Where(a => a.EventType == "plugin.signature.verified")
             .OrderByDescending(a => a.CreatedAtUtc)
             .FirstOrDefaultAsync();
 
-        sigAudit.Should().NotBeNull(because: "plugin.signature.rejected audit must be emitted when the signature cannot be verified");
+        sigAudit.Should().NotBeNull(because: "plugin.signature.verified audit must be emitted on verified install");
     }
 
     [Fact]

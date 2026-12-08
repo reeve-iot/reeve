@@ -208,19 +208,38 @@ public sealed class PluginBuildVerifierTests : IDisposable
     }
 
     [Fact]
-    public void A_flat_layer_is_one_build_in_the_layer_root_its_hash_is_checked_and_it_cannot_carry_a_verifiable_signature()
+    public void A_flat_layer_that_is_its_entry_alone_verifies_as_a_single_file_and_its_hash_is_checked()
     {
         var bytes = Assembly("Flat", ".NETCoreApp,Version=v10.0");
-        File.WriteAllBytes(Path.Combine(_layer, Entry), bytes);
-        string Flat(string hash) => $"{{\"dllAssetName\":\"{Entry}\",\"sha256\":\"{hash}\",\"signature\":\"{_key.SignPayload(bytes)}\"}}";
+        var entry = Path.Combine(_layer, Entry);
+        File.WriteAllBytes(entry, bytes);
+        string Flat(string hash, string signature) => $"{{\"dllAssetName\":\"{Entry}\",\"sha256\":\"{hash}\",\"signature\":\"{signature}\"}}";
+        var unsigned = Flat(Hash(bytes), "");
+        var signed = Flat(Hash(bytes), _key.SignSingleFile(unsigned, entry));
 
-        var ok = Verify(Flat(Hash(bytes)), _key);
+        var ok = Verify(signed, _key);
 
         ok.IsList.Should().BeFalse();
-        ok.Builds.Single().EntryPath.Should().Be(Path.Combine(_layer, Entry));
+        ok.Builds.Single().EntryPath.Should().Be(entry);
+        ok.Signature.Status.Should().Be(SignatureStatus.Verified);
+        PluginBuildVerifier.Revalidate(signed, _layer, Entry, null, [_key.Candidate()]).Status.Should().Be(SignatureStatus.Verified);
+        Verify_Throws(Flat(new string('0', 64), ""), _key).Reason.Should().Be("invalid_build");
+    }
+
+    [Fact]
+    public void A_flat_layer_with_more_than_its_entry_cannot_carry_a_verifiable_signature()
+    {
+        var bytes = Assembly("Flat", ".NETCoreApp,Version=v10.0");
+        var entry = Path.Combine(_layer, Entry);
+        File.WriteAllBytes(entry, bytes);
+        File.WriteAllText(Path.Combine(_layer, "other.dll"), "x");
+        var unsigned = $"{{\"dllAssetName\":\"{Entry}\",\"sha256\":\"{Hash(bytes)}\",\"signature\":\"\"}}";
+        var signed = unsigned.Replace("\"signature\":\"\"", $"\"signature\":\"{_key.SignSingleFile(unsigned, entry)}\"");
+
+        var ok = Verify(signed, _key);
+
         ok.Signature.Status.Should().Be(SignatureStatus.VerificationFailed);
-        ok.Signature.Reason.Should().Be(PluginSignatureVerifier.ManifestInvalid);
-        Verify_Throws(Flat(new string('0', 64)), _key).Reason.Should().Be("invalid_build");
+        ok.Signature.Reason.Should().Be(PluginSignatureVerifier.FlatLayerNotSingleFile);
     }
 
     [Fact]

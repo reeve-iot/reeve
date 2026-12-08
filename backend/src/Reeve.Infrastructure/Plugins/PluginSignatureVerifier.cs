@@ -1,4 +1,6 @@
 using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Reeve.Application.Versioning;
 using Reeve.Domain.Entities;
 using Reeve.PluginPackaging;
@@ -30,6 +32,8 @@ internal static class PluginSignatureVerifier
 
     public const string KeyInvalid = "key_invalid";
 
+    public const string FlatLayerNotSingleFile = "flat_layer_not_single_file";
+
     private const int Ed25519SignatureLength = 64;
 
     public static bool JudgesArtifact(string? reason) =>
@@ -59,9 +63,7 @@ internal static class PluginSignatureVerifier
                 return new SignatureVerificationResult(SignatureStatus.VerificationFailed, ArtifactUnreadable);
             }
 
-            return VerifyAgainstCandidates(
-                key => SdkSignatureVerifier.VerifySingleFile(key, digest, manifestJson, manifestSignature!.Trim()),
-                manifestSignedBy, candidates);
+            return VerifySingleFileDigest(digest, manifestJson, manifestSignature, manifestSignedBy, candidates, platformSupported);
         }
         catch (Exception)
         {
@@ -112,7 +114,16 @@ internal static class PluginSignatureVerifier
             string digest;
             try
             {
-                digest = PluginBuildDigest.Compute(Path.GetDirectoryName(fullEntry)!, Path.GetFileName(fullEntry)).Digest;
+                var listing = PluginBuildDigest.Compute(Path.GetDirectoryName(fullEntry)!, Path.GetFileName(fullEntry));
+                if (string.IsNullOrEmpty(targetFramework))
+                {
+                    if (!listing.EntryOnly)
+                        return new SignatureVerificationResult(SignatureStatus.VerificationFailed, FlatLayerNotSingleFile);
+                    var fileHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(fullEntry))).ToLowerInvariant();
+                    return VerifySingleFileDigest(fileHash, manifestJson, manifestSignature, manifestSignedBy, candidates, platformSupported);
+                }
+
+                digest = listing.Digest;
             }
             catch (PluginBuildDigestException)
             {
@@ -123,9 +134,7 @@ internal static class PluginSignatureVerifier
                 return new SignatureVerificationResult(SignatureStatus.VerificationFailed, ArtifactUnreadable);
             }
 
-            return VerifyAgainstCandidates(
-                key => SdkSignatureVerifier.VerifyBuild(key, digest, manifestJson, targetFramework ?? "", manifestSignature!.Trim()),
-                manifestSignedBy, candidates);
+            return VerifyBuildDigest(digest, manifestJson, targetFramework, manifestSignature, manifestSignedBy, candidates, platformSupported);
         }
         catch (Exception)
         {
@@ -151,7 +160,39 @@ internal static class PluginSignatureVerifier
             : null;
     }
 
-    private static bool IsEd25519Signature(string signature)
+    public static bool TryStripRetiredAlgorithmSignatures(string? manifestJson, out string stripped)
+    {
+        stripped = manifestJson ?? "";
+        if (string.IsNullOrWhiteSpace(manifestJson))
+            return false;
+        try
+        {
+            if (JsonNode.Parse(manifestJson) is not JsonObject root)
+                return false;
+            var holders = root["builds"] is JsonArray builds ? builds.OfType<JsonObject>().ToList() : [root];
+            var found = false;
+            foreach (var holder in holders)
+            {
+                if (holder["signature"] is JsonValue value
+                    && value.TryGetValue<string>(out var signature)
+                    && IsEd25519Signature(signature.Trim()))
+                {
+                    holder.Remove("signature");
+                    found = true;
+                }
+            }
+
+            if (found)
+                stripped = root.ToJsonString();
+            return found;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    internal static bool IsEd25519Signature(string signature)
     {
         var buffer = new byte[signature.Length / 4 * 3 + 3];
         return Convert.TryFromBase64String(signature, buffer, out var written) && written == Ed25519SignatureLength;

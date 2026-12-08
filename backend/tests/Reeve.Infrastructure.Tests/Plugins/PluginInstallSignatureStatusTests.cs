@@ -2,6 +2,7 @@ using System.Text;
 using AwesomeAssertions;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
+using Reeve.PluginPackaging;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
@@ -109,17 +110,69 @@ public sealed class PluginInstallSignatureStatusTests : IDisposable
         Resolve(manifestSignature, _publicKeyBase64, requireSignature).Blocks.Should().Be(blocks);
     }
 
-    [Fact]
-    public void A_native_artifact_without_a_builds_list_cannot_verify_and_blocks_when_signatures_are_required()
+    private (SignatureVerificationResult Result, bool Blocks) ResolveNative(
+        string dllPath, string? signature, string? publicKey, bool requireSignature = true) =>
+        PluginRepositoryService.ResolveInstallSignature(
+            dllPath, isWasm: false, manifestJson: Manifest,
+            manifestSignature: signature, manifestSignedBy: null,
+            candidates: publicKey is null ? [] : [new SigningKeyCandidate(publicKey, null)],
+            requireSignature: requireSignature, requireSignatureWasm: false);
+
+    private string StageSingleFileNative(params string[] otherFiles)
     {
-        var native = PluginRepositoryService.ResolveInstallSignature(
-            _dllPath, isWasm: false, manifestJson: Manifest,
-            manifestSignature: Sign(DllBytes), manifestSignedBy: null,
-            candidates: [new SigningKeyCandidate(_publicKeyBase64, null)],
-            requireSignature: true, requireSignatureWasm: false);
+        var directory = Path.Combine(_buildDir, $"native-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        var dll = Path.Combine(directory, "Reeve.Plugins.Fixture.dll");
+        File.WriteAllBytes(dll, DllBytes);
+        foreach (var other in otherFiles)
+            File.WriteAllText(Path.Combine(directory, other), "other");
+        return dll;
+    }
+
+    [Fact]
+    public void A_native_release_that_is_its_entry_alone_is_verified_as_a_single_file_and_passes_when_signatures_are_required()
+    {
+        var dll = StageSingleFileNative();
+
+        var native = ResolveNative(dll, _key.SignSingleFile(Manifest, dll), _publicKeyBase64);
+
+        native.Result.Status.Should().Be(SignatureStatus.Verified);
+        native.Result.VerifyingPublicKeyMlDsa65.Should().Be(_publicKeyBase64);
+        native.Blocks.Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_native_single_file_release_signed_for_other_bytes_is_refused_when_signatures_are_required()
+    {
+        var dll = StageSingleFileNative();
+
+        var native = ResolveNative(dll, Sign(Encoding.UTF8.GetBytes("other")), _publicKeyBase64);
 
         native.Result.Status.Should().Be(SignatureStatus.VerificationFailed);
-        native.Result.Reason.Should().Be(PluginSignatureVerifier.ManifestInvalid);
+        native.Result.Reason.Should().Be(PluginSignatureVerifier.SignatureInvalid);
+        native.Blocks.Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_native_single_file_release_signed_as_a_build_does_not_verify()
+    {
+        var dll = StageSingleFileNative();
+        var asBuild = _key.SignPayload(PluginBuildDigest.Payload(
+            PluginBuildDigest.Compute(Path.GetDirectoryName(dll)!, Path.GetFileName(dll)).Digest,
+            PluginManifestDigest.Compute(Manifest)));
+
+        ResolveNative(dll, asBuild, _publicKeyBase64).Result.Status.Should().Be(SignatureStatus.VerificationFailed);
+    }
+
+    [Fact]
+    public void A_flat_native_layer_with_more_than_its_entry_is_refused_even_with_a_signature_over_the_entry()
+    {
+        var dll = StageSingleFileNative("extra.dll");
+
+        var native = ResolveNative(dll, _key.SignSingleFile(Manifest, dll), _publicKeyBase64);
+
+        native.Result.Status.Should().Be(SignatureStatus.VerificationFailed);
+        native.Result.Reason.Should().Be(PluginSignatureVerifier.FlatLayerNotSingleFile);
         native.Blocks.Should().BeTrue();
     }
 
@@ -149,6 +202,13 @@ public sealed class PluginInstallSignatureStatusTests : IDisposable
     {
         PluginRepositoryService.PredictSignatureStatus(Sign(DllBytes), hasCandidateKey: true)
             .Should().Be(SignatureStatus.Verified);
+    }
+
+    [Fact]
+    public void Parking_prediction_expects_VerificationFailed_for_a_signature_of_the_retired_algorithm()
+    {
+        PluginRepositoryService.PredictSignatureStatus(Convert.ToBase64String(new byte[64]), hasCandidateKey: true)
+            .Should().Be(SignatureStatus.VerificationFailed);
     }
 
     [Fact]
