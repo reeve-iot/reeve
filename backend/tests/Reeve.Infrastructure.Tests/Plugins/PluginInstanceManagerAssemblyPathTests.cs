@@ -45,6 +45,7 @@ public sealed class PluginInstanceManagerAssemblyPathTests : IDisposable
               "version": "1.0.0",
               "displayName": "Acme",
               "dllAssetName": "{{entryDll}}",
+              "minSdkVersion": "1.0.0",
               "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
             }
             """);
@@ -89,7 +90,7 @@ public sealed class PluginInstanceManagerAssemblyPathTests : IDisposable
         var runtimeMajor = Reeve.Application.Versioning.HostRuntimeVersion.Current.Major;
         WriteTargetFrameworkAssembly(entry, $".NETCoreApp,Version=v{runtimeMajor + 1}.0");
         File.WriteAllText(Path.Combine(installDir, InstalledPluginManifest.FileName), """
-            {"pluginTypeId":"future","version":"1.0.0","dllAssetName":"Reeve.Plugins.Future.dll"}
+            {"pluginTypeId":"future","version":"1.0.0","minSdkVersion":"1.0.0","dllAssetName":"Reeve.Plugins.Future.dll"}
             """);
 
         PluginInstanceManager.ResolveInstalledAssemblyPath(
@@ -107,7 +108,7 @@ public sealed class PluginInstanceManagerAssemblyPathTests : IDisposable
         WriteTargetFrameworkAssembly(Path.Combine(nested, "Reeve.Plugins.Future.dll"),
             $".NETCoreApp,Version=v{Reeve.Application.Versioning.HostRuntimeVersion.Current.Major}.0");
         File.WriteAllText(Path.Combine(installDir, InstalledPluginManifest.FileName), """
-            {"pluginTypeId":"future","version":"1.0.0","dllAssetName":"Missing.dll"}
+            {"pluginTypeId":"future","version":"1.0.0","minSdkVersion":"1.0.0","dllAssetName":"Missing.dll"}
             """);
 
         PluginInstanceManager.ResolveInstalledAssemblyPath(
@@ -145,6 +146,7 @@ public sealed class PluginInstanceManagerAssemblyPathTests : IDisposable
               "version": "{{version}}",
               "displayName": "Acme",
               "dllAssetName": "{{entryDll}}",
+              "minSdkVersion": "1.0.0",
               "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
             }
             """);

@@ -15,6 +15,10 @@ public sealed class PluginBuildsReaderTests
         + (signature is null ? "" : ",\"signature\":\"" + signature + "\"")
         + (floor is null ? "" : ",\"minSdkVersion\":\"" + floor + "\"") + "}";
 
+    private static readonly string Sig10 = Convert.ToBase64String(Enumerable.Repeat((byte)10, 3309).ToArray());
+
+    private static readonly string Sig11 = Convert.ToBase64String(Enumerable.Repeat((byte)11, 3309).ToArray());
+
     private static string List(string builds, string extraTopLevel = "") =>
         "{\"pluginTypeId\":\"p\",\"dllAssetName\":\"P.dll\"" + extraTopLevel + ",\"builds\":[" + builds + "]}";
 
@@ -52,12 +56,12 @@ public sealed class PluginBuildsReaderTests
     public void The_release_facts_of_a_list_carry_the_lowest_floor_and_a_signature_marker_but_no_single_hash()
     {
         var facts = PluginEntryResolver.ReadRelease(List(
-            Build("net10.0", Hash10, "sig10", "7.5.0") + "," + Build("net11.0", Hash11, "sig11", "8.0.0")));
+            Build("net10.0", Hash10, Sig10, "1.2.0") + "," + Build("net11.0", Hash11, Sig11, "1.4.0")));
 
         facts.Sha256.Should().BeNull();
         facts.Signature.Should().NotBeNullOrEmpty("a signed list reads as signed for the marketplace chip and the update prediction");
-        facts.Signature.Should().NotBe("sig10").And.NotBe("sig11", "the marker is never a value a file could be verified against");
-        facts.Compatibility.Should().Be(new CompatibilityRange(new SemVer(7, 5, 0), null));
+        facts.Signature.Should().NotBe(Sig10).And.NotBe(Sig11, "the marker is never a value a file could be verified against");
+        facts.SdkFloor.Should().Be(new SemVer(1, 2, 0));
     }
 
     [Fact]

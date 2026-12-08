@@ -86,7 +86,7 @@ public sealed class StartBuildsFromTheGenerationTests : PluginInstanceManagerExi
         builder.DefineDynamicModule("main");
         using (var stream = File.Create(entry)) builder.Save(stream);
         File.WriteAllText(Path.Combine(install, InstalledPluginManifest.FileName),
-            "{\"pluginTypeId\":\"lazy-dependency\",\"version\":\"1.0.0\",\"dllAssetName\":\"Reeve.Plugins.Future.dll\"}");
+            "{\"pluginTypeId\":\"lazy-dependency\",\"version\":\"1.0.0\",\"minSdkVersion\":\"1.0.0\",\"dllAssetName\":\"Reeve.Plugins.Future.dll\"}");
 
         var id = Guid.NewGuid();
         Publish(id, enabled: true, revision: 1);

@@ -1030,7 +1030,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         installation.SetSignature(SignatureStatus.Verified, publicKey);
         installation.SetArtifactSnapshot(
             new string('a', 64),
-            $$"""{"pluginTypeId":"{{FixtureTypeId}}","version":"1.0.0","dllAssetName":"PluginForPool.dll","signature":"{{signature}}"}""");
+            $$"""{"pluginTypeId":"{{FixtureTypeId}}","version":"1.0.0","minSdkVersion":"1.0.0","dllAssetName":"PluginForPool.dll","signature":"{{signature}}"}""");
         db.SaveChanges();
     }
 

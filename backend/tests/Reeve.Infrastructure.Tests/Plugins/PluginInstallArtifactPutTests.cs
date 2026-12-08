@@ -260,6 +260,7 @@ public sealed class PluginInstallArtifactPutTests : IDisposable
       "displayName": "Zigbee2MQTT",
       "dllAssetName": "{{DllAssetName}}",
       "declared": {{PluginFixtureEntry.DeclaredSection}},
+      "minSdkVersion": "1.0.0",
       "sha256": "{{BareAssemblyDigest}}"
     }
     """;

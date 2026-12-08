@@ -45,6 +45,14 @@ public sealed class InstalledPluginFilesBuildSelectionTests : IDisposable
         File.WriteAllText(path, "not a managed assembly");
     }
 
+    private static string Opaque(byte fill) => Convert.ToBase64String(Enumerable.Repeat(fill, 3309).ToArray());
+
+    private static readonly string SigA = Opaque(1);
+
+    private static readonly string SigB = Opaque(2);
+
+    private static readonly string SigFlat = Opaque(3);
+
     private static string Build(int framework, string floor) =>
         $$"""{"targetFramework":"net{{framework}}.0","sha256":"{{Hash}}","minSdkVersion":"{{floor}}"}""";
 
@@ -89,14 +97,15 @@ public sealed class InstalledPluginFilesBuildSelectionTests : IDisposable
     }
 
     [Theory]
-    [InlineData(10, "sig-a")]
-    [InlineData(11, "sig-b")]
-    public void The_signing_information_of_a_listed_release_is_the_selected_builds_never_a_neighbours(int framework, string expected)
+    [InlineData(10)]
+    [InlineData(11)]
+    public void The_signing_information_of_a_listed_release_is_the_selected_builds_never_a_neighbours(int framework)
     {
+        var expected = framework == 10 ? SigA : SigB;
         var release = $$"""
             {"dllAssetName":"P.dll","builds":[
-             {"targetFramework":"net10.0","sha256":"{{Hash}}","signature":"sig-a"},
-             {"targetFramework":"net11.0","sha256":"{{Hash}}","signature":"sig-b"}]}
+             {"targetFramework":"net10.0","sha256":"{{Hash}}","minSdkVersion":"1.0.0","signature":"{{SigA}}"},
+             {"targetFramework":"net11.0","sha256":"{{Hash}}","minSdkVersion":"1.0.0","signature":"{{SigB}}"}]}
             """;
         var selected = new PluginEntry.Resolved("/p/net.dll")
         {
@@ -109,7 +118,7 @@ public sealed class InstalledPluginFilesBuildSelectionTests : IDisposable
     [Fact]
     public void A_release_that_does_not_declare_the_selected_build_gives_it_no_signature_so_it_verifies_as_unsigned()
     {
-        var release = $$"""{"dllAssetName":"P.dll","builds":[{"targetFramework":"net10.0","sha256":"{{Hash}}","signature":"sig-a"}]}""";
+        var release = $$"""{"dllAssetName":"P.dll","builds":[{"targetFramework":"net10.0","sha256":"{{Hash}}","minSdkVersion":"1.0.0","signature":"{{SigA}}"}]}""";
         var selected = new PluginEntry.Resolved("/p/net11.dll")
         {
             Build = new PluginBuildDeclaration("net11.0", Hash, "from-disk", null),
@@ -121,9 +130,9 @@ public sealed class InstalledPluginFilesBuildSelectionTests : IDisposable
     [Fact]
     public void A_flat_releases_signature_is_its_own()
     {
-        var release = $$"""{"dllAssetName":"P.dll","sha256":"{{Hash}}","signature":"flat-sig"}""";
+        var release = $$"""{"dllAssetName":"P.dll","sha256":"{{Hash}}","minSdkVersion":"1.0.0","signature":"{{SigFlat}}"}""";
 
-        InstalledPluginFiles.SignatureOfSelectedBuild(release, new PluginEntry.Resolved("/p/P.dll")).Should().Be("flat-sig");
+        InstalledPluginFiles.SignatureOfSelectedBuild(release, new PluginEntry.Resolved("/p/P.dll")).Should().Be(SigFlat);
     }
 
     [Fact]

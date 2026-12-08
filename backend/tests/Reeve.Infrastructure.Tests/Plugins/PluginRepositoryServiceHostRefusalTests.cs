@@ -38,10 +38,10 @@ public sealed class PluginRepositoryServiceHostRefusalTests
     [Fact]
     public void The_floor_named_is_the_selected_builds_not_the_lowest_across_all_builds()
     {
-        var refusal = Refusal(Listed(Build(10, "2.0.0"), Build(11, "1.0.0")), runtime: 10, host: "0.5.0");
+        var refusal = Refusal(Listed(Build(10, "1.9.0"), Build(11, "1.0.0")), runtime: 10, host: "0.5.0");
 
-        refusal!.Value.Reason.Should().Be("incompatible_host_version");
-        refusal.Value.Detail.Should().Contain("2.0.0").And.NotContain(">= 1.0.0");
+        refusal!.Value.Reason.Should().Be("sdk_too_old");
+        refusal.Value.Detail.Should().Contain("1.9.0").And.NotContain("SDK 1.0.0");
     }
 
     [Fact]
@@ -56,18 +56,16 @@ public sealed class PluginRepositoryServiceHostRefusalTests
         Refusal("""{"pluginTypeId":"p","builds":[]}""", runtime: 10, host: "1.0.0").Should().BeNull();
     }
 
-    [Fact]
-    public void A_flat_release_is_still_judged_by_the_compatibility_enforcer()
+    [Theory]
+    [InlineData("9.0.0", "sdk_major_mismatch", "SDK 9.x")]
+    [InlineData("1.9.0", "sdk_too_old", "1.9.0")]
+    public void A_flat_release_is_judged_by_its_sdk_floor(string floor, string reason, string named)
     {
-        var enforcer = Substitute.For<ICompatibilityEnforcer>();
-        enforcer.Evaluate(Arg.Any<CompatibilityRange>(), out Arg.Any<string?>())
-            .Returns(call => { call[1] = "requires backend >= 9.0.0."; return CompatibilityDecision.Blocked; });
-
         var refusal = PluginRepositoryService.HostRefusal(
-            """{"pluginTypeId":"p","dllAssetName":"P.dll","minSdkVersion":"9.0.0"}""", "p", "1.0.0",
-            Host(10, "1.0.0"), enforcer, unattended: false);
+            $$"""{"pluginTypeId":"p","dllAssetName":"P.dll","minSdkVersion":"{{floor}}"}""", "p", "1.0.0",
+            Host(10, "1.0.0"), Substitute.For<ICompatibilityEnforcer>(), unattended: false);
 
-        refusal!.Value.Reason.Should().Be("incompatible_host_version");
-        refusal.Value.Detail.Should().Contain("requires backend >= 9.0.0.");
+        refusal!.Value.Reason.Should().Be(reason);
+        refusal.Value.Detail.Should().Contain(named);
     }
 }

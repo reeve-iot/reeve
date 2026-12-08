@@ -221,7 +221,7 @@ public sealed class ScriptHostServicesTests
 
         var result = await _sut.ActivateSceneAsync(sceneId);
 
-        result.Should().BeSameAs(expected);
+        result.Should().BeEquivalentTo(PluginFacadeRecordMapper.ToRecord(expected));
         await _sceneService.Received(1).ActivateSceneAsync(_ownerUserId, sceneId, Arg.Any<CancellationToken>());
     }
 

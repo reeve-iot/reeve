@@ -29,7 +29,7 @@ public sealed class CSharpScriptEnvironmentTests
         using var compiler = new CSharpScriptCompiler();
         const string code = """
             var devices = await Host.ListDevicesAsync(CancellationToken);
-            TypedDeviceSummaryResponse? first = devices.FirstOrDefault();
+            DeviceSummary? first = devices.FirstOrDefault();
             Output["count"] = devices.Count;
             """;
 
@@ -70,6 +70,10 @@ public sealed class CSharpScriptEnvironmentTests
             "Reeve.PluginAbstractions",
             "Reeve.Contracts",
             "Reeve.Contracts.Devices.Canonical",
+            "Reeve.Contracts.Devices",
+            "Reeve.Contracts.Scenes",
+            "Reeve.Contracts.Household",
+            "Reeve.Contracts.Automations",
         };
 
         var actualImports = CSharpScriptEnvironment.Imports.ToHashSet(StringComparer.Ordinal);
@@ -173,10 +177,10 @@ public sealed class CSharpScriptEnvironmentTests
 
         var control = members.Single(m => m.Name == "ControlDeviceAsync");
         control.Signature.Should().Be(
-            "Task<DeviceCommandResponse> ControlDeviceAsync(Guid deviceId, CanonicalDeviceCommandRequest command)");
+            "Task<DeviceCommandResult> ControlDeviceAsync(Guid deviceId, CanonicalDeviceCommandRequest command)");
 
         var list = members.Single(m => m.Name == "ListDevicesAsync");
-        list.Signature.Should().Be("Task<IReadOnlyCollection<TypedDeviceSummaryResponse>> ListDevicesAsync()");
+        list.Signature.Should().Be("Task<IReadOnlyCollection<DeviceSummary>> ListDevicesAsync()");
 
         members.Should().NotBeEmpty().And.OnlyContain(m => !m.Signature.Contains("Reeve.") && !m.Signature.Contains("ReeveWorkflow."));
         members.Should().NotBeEmpty().And.OnlyContain(m => !m.Signature.Contains("CancellationToken cancellationToken"));

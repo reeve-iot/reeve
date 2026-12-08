@@ -66,6 +66,7 @@ public sealed class PluginRepositoryServiceStagedUpdateGrantTests : IDisposable
       "displayName": "Acme agent",
       "dllAssetName": "{{DllAssetName}}",
       "declared": {{PluginFixtureEntry.DeclaredSection}},
+      "minSdkVersion": "1.0.0",
       "sha256": "{{PluginFixtureEntry.Sha256}}",
       "permissions": ["http.outbound"],
       "hosts": ["api.example.com"],

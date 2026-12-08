@@ -2697,10 +2697,22 @@ public sealed partial class MatterBridgeIntegrationHostTests
     private static void ConfigureSceneList(ISceneControlAccess scenes, IReadOnlyCollection<SceneSummary> entries)
     {
         scenes
-            .WithSceneServiceAsync(Arg.Any<Func<ISceneService, CancellationToken, Task<IReadOnlyCollection<SceneSummaryResponse>>>>(), Arg.Any<CancellationToken>())
-            .Returns(_ => Task.FromResult<IReadOnlyCollection<SceneSummaryResponse>>(
-                entries.Select(e => new SceneSummaryResponse(
-                    e.Id, e.Name, null, null, null, e.Enabled, 1, null, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch)).ToList()));
+            .WithSceneServiceAsync(Arg.Any<Func<ISceneService, CancellationToken, Task<IReadOnlyCollection<Reeve.Contracts.Scenes.SceneSummary>>>>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult<IReadOnlyCollection<Reeve.Contracts.Scenes.SceneSummary>>(
+                entries.Select(e => new Reeve.Contracts.Scenes.SceneSummary
+                {
+                    Id = e.Id,
+                    Name = e.Name,
+                    IsEnabled = e.Enabled,
+                    ActionCount = 1,
+                    CreatedAtUtc = DateTimeOffset.UnixEpoch,
+                    UpdatedAtUtc = DateTimeOffset.UnixEpoch,
+                    Description = null,
+                    LastActivatedAtUtc = null,
+                    ModelFindingCount = 0,
+                    ModelWarningCount = 0,
+                    MissingDeviceActionCount = 0,
+                }).ToList()));
     }
 
     private static TypedDeviceSummaryResponse SummaryFor(string name, DeviceType type) => new(

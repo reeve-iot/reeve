@@ -163,7 +163,7 @@ public sealed class PooledPluginTypesFactoryAtTests : IDisposable
     {
         var assemblyPath = PackedInstalls.Stage(root, Guid.NewGuid(), "1.0.1", "PluginForPool", "PluginForPool.dll", "pool-fixture");
         File.WriteAllText(Path.Combine(Path.GetDirectoryName(assemblyPath)!, "reeve-plugin.json"),
-            """{"pluginTypeId":"pool-fixture","version":"9.9.9","dllAssetName":"PluginForPool.dll"}""");
+            """{"pluginTypeId":"pool-fixture","version":"9.9.9","minSdkVersion":"1.0.0","dllAssetName":"PluginForPool.dll"}""");
 
         var selection = Types(PooledFactories.EmptyRegistry(TimeProvider.System)).FactoryAt("pool-fixture", assemblyPath);
 
@@ -393,7 +393,7 @@ public sealed class PooledPluginTypesFactoryAtTests : IDisposable
         installation.SetSignature(Reeve.Domain.Entities.SignatureStatus.Verified, publicKey);
         installation.SetArtifactSnapshot(
             new string('a', 64),
-            $$"""{"pluginTypeId":"{{pluginTypeId}}","version":"{{version}}","dllAssetName":"PluginForPool.dll","signature":"{{signature}}"}""");
+            $$"""{"pluginTypeId":"{{pluginTypeId}}","version":"{{version}}","minSdkVersion":"1.0.0","dllAssetName":"PluginForPool.dll","signature":"{{signature}}"}""");
         db.SaveChanges();
         return scopes;
     }

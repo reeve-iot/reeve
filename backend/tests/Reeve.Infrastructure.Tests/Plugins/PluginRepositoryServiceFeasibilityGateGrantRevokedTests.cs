@@ -57,6 +57,7 @@ public sealed class PluginRepositoryServiceFeasibilityGateGrantRevokedTests : ID
       "displayName": "Revoked Grant Agent",
       "dllAssetName": "{{DllAssetName}}",
       "declared": {{PluginFixtureEntry.DeclaredSection}},
+      "minSdkVersion": "1.0.0",
       "sha256": "{{LayerDigest}}",
       "deployment": {
         "schemaVersion": 1,

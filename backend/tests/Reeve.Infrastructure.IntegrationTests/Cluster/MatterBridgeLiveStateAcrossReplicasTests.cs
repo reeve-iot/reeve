@@ -362,8 +362,8 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests(RedisContainerFixtu
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(_ => DateTimeOffset.UtcNow);
         var scenes = Substitute.For<ISceneControlAccess>();
-        scenes.WithSceneServiceAsync(Arg.Any<Func<ISceneService, CancellationToken, Task<IReadOnlyCollection<SceneSummaryResponse>>>>(), Arg.Any<CancellationToken>())
-            .Returns(_ => Task.FromResult<IReadOnlyCollection<SceneSummaryResponse>>([]));
+        scenes.WithSceneServiceAsync(Arg.Any<Func<ISceneService, CancellationToken, Task<IReadOnlyCollection<Reeve.Contracts.Scenes.SceneSummary>>>>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult<IReadOnlyCollection<Reeve.Contracts.Scenes.SceneSummary>>([]));
         return new MatterBridgeIntegrationHost.RunningLink(
             new MatterBridgeOptions(true, "integration", Guid.Parse(BridgeSystemUser)), new TestHostServices(read, scenes),
             Substitute.For<IServiceScopeFactory>(), clock, null!, events, feed, relay, pressRelay ?? new LocalMatterBridgeButtonPressRelay(),

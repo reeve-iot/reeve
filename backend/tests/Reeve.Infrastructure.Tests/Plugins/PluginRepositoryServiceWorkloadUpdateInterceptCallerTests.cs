@@ -57,6 +57,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateInterceptCallerTests : 
       "displayName": "Seam Probe Agent",
       "dllAssetName": "{{DllAssetName}}",
       "declared": {{PluginFixtureEntry.DeclaredSection}},
+      "minSdkVersion": "1.0.0",
       "sha256": "{{PluginFixtureEntry.Sha256}}",
       "deployment": {
         "schemaVersion": 1,

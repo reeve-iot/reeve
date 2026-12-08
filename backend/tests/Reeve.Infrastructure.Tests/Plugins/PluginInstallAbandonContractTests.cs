@@ -361,6 +361,7 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
 
     private static string ManifestJson(string version) => $$"""
         { "pluginTypeId": "{{PluginTypeId}}", "version": "{{version}}", "displayName": "Zigbee2MQTT", "dllAssetName": "{{DllAssetName}}", "declared": {{PluginFixtureEntry.DeclaredSection}},
+          "minSdkVersion": "1.0.0",
           "sha256": "{{PluginFixtureEntry.Sha256}}" }
         """;
 
