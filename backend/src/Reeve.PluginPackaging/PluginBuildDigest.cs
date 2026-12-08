@@ -25,6 +25,18 @@ public static class PluginBuildDigest
 
     public static PluginBuildListing Compute(string buildDirectory, string entryFileName)
     {
+        var files = Files(buildDirectory);
+        var digest = DigestOf(files.Select(file =>
+        {
+            using var stream = File.OpenRead(file.FullPath);
+            return (Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant(), file.RelativePath);
+        }));
+        var entryOnly = files.Count == 1 && string.Equals(files[0].RelativePath, entryFileName, StringComparison.Ordinal);
+        return new PluginBuildListing(digest, files.Count, entryOnly);
+    }
+
+    public static IReadOnlyList<PluginBuildFile> Files(string buildDirectory)
+    {
         var root = Path.GetFullPath(buildDirectory);
         var options = new EnumerationOptions
         {
@@ -52,19 +64,15 @@ public static class PluginBuildDigest
         }
 
         files.Sort((a, b) => a.Utf8.AsSpan().SequenceCompareTo(b.Utf8));
+        return files.Select(file => new PluginBuildFile(file.Relative, file.FullPath)).ToList();
+    }
 
+    public static string DigestOf(IEnumerable<(string Sha256, string RelativePath)> files)
+    {
         var listing = new StringBuilder();
         foreach (var file in files)
-        {
-            string hash;
-            using (var stream = File.OpenRead(file.FullPath))
-                hash = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-            listing.Append(hash).Append("  ").Append(file.Relative).Append('\n');
-        }
-
-        var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(listing.ToString()))).ToLowerInvariant();
-        var entryOnly = files.Count == 1 && string.Equals(files[0].Relative, entryFileName, StringComparison.Ordinal);
-        return new PluginBuildListing(digest, files.Count, entryOnly);
+            listing.Append(file.Sha256).Append("  ").Append(file.RelativePath).Append('\n');
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(listing.ToString()))).ToLowerInvariant();
     }
 
     public static byte[] Payload(string digest) => Encoding.UTF8.GetBytes(PayloadPrefix + digest);
@@ -77,5 +85,7 @@ public static class PluginBuildDigest
 /// <param name="FileCount">Number of files the listing covers.</param>
 /// <param name="EntryOnly">The build is the entry assembly and nothing else, so a signature over the entry alone covers it.</param>
 public sealed record PluginBuildListing(string Digest, int FileCount, bool EntryOnly);
+
+public sealed record PluginBuildFile(string RelativePath, string FullPath);
 
 public sealed class PluginBuildDigestException(string message) : Exception(message);

@@ -3543,6 +3543,20 @@ ids; the operator deletes the pools on a host that is not clustered or unsets `C
 the stored pools only. Creating a pool carries no version check and no window check: the table is additive, and a build
 of 1.3.0 does not read it.
 
+### The file list of a build
+
+`IPluginFileLists` lists the build of a pooled type: the build directory is the directory of the entry assembly, so an
+entry under a framework directory lists that directory only. The list holds every regular file of the build below that
+directory, as `PluginBuildDigest.Files` enumerates them (the two files the host writes itself left out, a link or an
+ambiguous path refused), with each file's path within the build, its length and its SHA-256, and the entry's path. The
+digest of the list is the build digest a signature covers (`PluginBuildDigest.DigestOf`). A file's hash is kept per
+full path while its length and last write time are unchanged, in this process only.
+
+The list is refused with a `PluginFilesUnreadableException` when the directory cannot be enumerated, a file cannot be
+read, the build holds no entry, a path is longer than 512 characters, or the list serialized for the wire is larger
+than 768 KiB. The text of every refusal names a file by its path within the build and never a directory of the host;
+the full path goes to a Warning log line of the backend.
+
 ### What an external pool does not do
 
 - The pool does not fetch a type's files: it opens an assembly by the backend's absolute path, which a pool in

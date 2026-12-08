@@ -33,4 +33,36 @@ public sealed class PluginBuildDigestTests : IDisposable
         listing.FileCount.Should().Be(3);
         listing.EntryOnly.Should().BeFalse();
     }
+
+    [Fact]
+    public void The_digest_of_the_listed_files_is_the_digest_compute_answers()
+    {
+        Directory.CreateDirectory(Path.Combine(_dir, "sub"));
+        Directory.CreateDirectory(Path.Combine(_dir, "runtimes", "linux"));
+        File.WriteAllText(Path.Combine(_dir, "a.dll"), "a");
+        File.WriteAllText(Path.Combine(_dir, "reeve-plugin.json"), "manifest");
+        File.WriteAllText(Path.Combine(_dir, ".artifact-sha256"), "marker");
+        File.WriteAllText(Path.Combine(_dir, "sub", "z.txt"), "z");
+        File.WriteAllText(Path.Combine(_dir, "sub", "reeve-plugin.json"), "nested manifest");
+        File.WriteAllText(Path.Combine(_dir, "runtimes", "linux", ".artifact-sha256"), "nested marker");
+
+        var files = PluginBuildDigest.Files(_dir);
+        var digest = PluginBuildDigest.DigestOf(files.Select(file => (Hash(File.ReadAllBytes(file.FullPath)), file.RelativePath)));
+
+        files.Select(file => file.RelativePath).Should().Equal(
+            "a.dll", "runtimes/linux/.artifact-sha256", "sub/reeve-plugin.json", "sub/z.txt");
+        digest.Should().Be(PluginBuildDigest.Compute(_dir, "a.dll").Digest);
+    }
+
+    [Fact]
+    public void A_link_in_the_build_is_refused_by_the_listing()
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(Path.Combine(_dir, "a.dll"), "a");
+        File.CreateSymbolicLink(Path.Combine(_dir, "link.dll"), Path.Combine(_dir, "a.dll"));
+
+        var act = () => PluginBuildDigest.Files(_dir);
+
+        act.Should().Throw<PluginBuildDigestException>().WithMessage("*link.dll*");
+    }
 }
