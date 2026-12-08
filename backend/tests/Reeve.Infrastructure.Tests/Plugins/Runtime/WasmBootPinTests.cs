@@ -155,6 +155,7 @@ public sealed class WasmBootPinTests : IDisposable
               "version": "{{version}}",
               "displayName": "Wasm",
               "loader": "wasm",
+              "minSdkVersion": "1.0.0",
               "moduleAssetName": "plugin.wasm",
               "abiVersion": "1.0.0",
               "permissions": [],

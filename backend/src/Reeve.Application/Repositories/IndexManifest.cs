@@ -12,7 +12,7 @@ public sealed record IndexManifest(
 
 public sealed record IndexPublisher(
     string? Name,
-    string PublicKeyEd25519,
+    string PublicKeyMlDsa65,
     string? SignedBy);
 
 public sealed record IndexEntry(
@@ -137,10 +137,10 @@ public static class IndexManifestParser
             return null;
         }
 
-        var rawKey = ReadString(el, "publicKeyEd25519")?.Trim();
+        var rawKey = ReadString(el, "publicKeyMlDsa65")?.Trim();
         if (string.IsNullOrWhiteSpace(rawKey))
         {
-            warning = "index 'publisher' block declares no 'publicKeyEd25519'; ignoring it.";
+            warning = "index 'publisher' block declares no 'publicKeyMlDsa65'; ignoring it.";
             return null;
         }
 
@@ -155,9 +155,9 @@ public static class IndexManifestParser
             return null;
         }
 
-        if (keyBytes.Length != 32)
+        if (keyBytes.Length != 1952)
         {
-            warning = $"index 'publisher' public key must decode to 32 bytes (got {keyBytes.Length}); ignoring it.";
+            warning = $"index 'publisher' public key must decode to 1952 bytes (got {keyBytes.Length}); ignoring it.";
             return null;
         }
 

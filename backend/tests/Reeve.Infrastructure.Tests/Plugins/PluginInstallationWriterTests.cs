@@ -201,7 +201,7 @@ public sealed class PluginInstallationWriterTests : IDisposable
 
         var record = await db.PluginInstallations.SingleAsync();
         record.SignatureStatus.Should().Be(SignatureStatus.Verified);
-        record.VerifyingPublicKeyEd25519.Should().Be("key-a");
+        record.VerifyingPublicKeyMlDsa65.Should().Be("key-a");
     }
 
     [Fact]
@@ -220,7 +220,7 @@ public sealed class PluginInstallationWriterTests : IDisposable
 
         var record = await db.PluginInstallations.SingleAsync();
         record.SignatureStatus.Should().Be(SignatureStatus.Unsigned);
-        record.VerifyingPublicKeyEd25519.Should().BeNull("a downgrade to unsigned must not leave a green badge");
+        record.VerifyingPublicKeyMlDsa65.Should().BeNull("a downgrade to unsigned must not leave a green badge");
     }
 
     [Fact]
@@ -240,7 +240,7 @@ public sealed class PluginInstallationWriterTests : IDisposable
         record.InstalledVersion.Should().Be("1.1.0");
         record.UpdatedAtUtc.Should().Be(Now.AddHours(1));
         record.SignatureStatus.Should().Be(SignatureStatus.Unknown);
-        record.VerifyingPublicKeyEd25519.Should().BeNull("nothing verified the version now on the record");
+        record.VerifyingPublicKeyMlDsa65.Should().BeNull("nothing verified the version now on the record");
     }
 
     [Fact]
@@ -261,7 +261,7 @@ public sealed class PluginInstallationWriterTests : IDisposable
         record.InstalledVersion.Should().Be("1.1.0");
         record.UpdatedAtUtc.Should().Be(Now.AddHours(1));
         record.SignatureStatus.Should().Be(SignatureStatus.Verified);
-        record.VerifyingPublicKeyEd25519.Should().Be("key-b");
+        record.VerifyingPublicKeyMlDsa65.Should().Be("key-b");
     }
 
     [Fact]
@@ -280,7 +280,7 @@ public sealed class PluginInstallationWriterTests : IDisposable
 
         var record = await db.PluginInstallations.SingleAsync();
         record.SignatureStatus.Should().Be(SignatureStatus.Unsigned);
-        record.VerifyingPublicKeyEd25519.Should().BeNull();
+        record.VerifyingPublicKeyMlDsa65.Should().BeNull();
         record.UpdatedAtUtc.Should().Be(Now, "re-verifying an unchanged version installed nothing");
     }
 
@@ -300,7 +300,7 @@ public sealed class PluginInstallationWriterTests : IDisposable
         var record = await db.PluginInstallations.SingleAsync();
         record.InstalledVersion.Should().Be("1.0.0");
         record.SignatureStatus.Should().Be(SignatureStatus.Verified);
-        record.VerifyingPublicKeyEd25519.Should().Be("key-a");
+        record.VerifyingPublicKeyMlDsa65.Should().Be("key-a");
         record.UpdatedAtUtc.Should().Be(Now);
     }
 
@@ -369,7 +369,7 @@ public sealed class PluginInstallationWriterTests : IDisposable
 
         var record = await db.PluginInstallations.SingleAsync();
         record.SignatureStatus.Should().Be(SignatureStatus.Unknown);
-        record.VerifyingPublicKeyEd25519.Should().BeNull();
+        record.VerifyingPublicKeyMlDsa65.Should().BeNull();
     }
 
     [Fact]
@@ -393,7 +393,7 @@ public sealed class PluginInstallationWriterTests : IDisposable
         var record = await db.PluginInstallations.SingleAsync();
         record.InstalledVersion.Should().Be("1.1.0");
         record.SignatureStatus.Should().Be(SignatureStatus.Verified);
-        record.VerifyingPublicKeyEd25519.Should().Be("key-b", "the staged key verified the version now on the record");
+        record.VerifyingPublicKeyMlDsa65.Should().Be("key-b", "the staged key verified the version now on the record");
     }
 
     [Fact]
@@ -414,7 +414,7 @@ public sealed class PluginInstallationWriterTests : IDisposable
         var record = await db.PluginInstallations.SingleAsync();
         record.InstalledVersion.Should().Be("1.2.0");
         record.SignatureStatus.Should().Be(SignatureStatus.Unknown);
-        record.VerifyingPublicKeyEd25519.Should().BeNull("nothing verified the version now on the record");
+        record.VerifyingPublicKeyMlDsa65.Should().BeNull("nothing verified the version now on the record");
     }
 
     [Fact]
@@ -456,7 +456,7 @@ public sealed class PluginInstallationWriterTests : IDisposable
 
         var record = await db.PluginInstallations.SingleAsync();
         record.SignatureStatus.Should().Be(SignatureStatus.Unsigned);
-        record.VerifyingPublicKeyEd25519.Should().BeNull("a non-Verified verdict carries no key");
+        record.VerifyingPublicKeyMlDsa65.Should().BeNull("a non-Verified verdict carries no key");
     }
 
     [Fact]
@@ -499,7 +499,7 @@ public sealed class PluginInstallationWriterTests : IDisposable
 
         record = await db.PluginInstallations.SingleAsync();
         record.SignatureStatus.Should().Be(SignatureStatus.Verified);
-        record.VerifyingPublicKeyEd25519.Should().Be("key-b");
+        record.VerifyingPublicKeyMlDsa65.Should().Be("key-b");
     }
 
     [Fact]

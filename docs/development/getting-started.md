@@ -9,8 +9,9 @@ change must keep are in [constraints](../architecture/constraints.md), and the p
 The .NET 11 SDK, Node.js 26 and Docker with Compose. The Android head also needs the `maui-android` workload and
 JDK 21. Everything restores from nuget.org and npmjs.com, so no package feed or token is needed.
 
-Every project, the SDK packages included, targets `net11.0` only (the properties in the root `Directory.Build.props`)
-and compiles with runtime async.
+Every project targets `net11.0` only (the properties in the root `Directory.Build.props`) and compiles with runtime
+async. The plugin SDK packages come from [the SDK repository](https://github.com/reeve-iot/reeve-sdk) at the one
+version in `ReeveSdkVersion`.
 
 ## Repository shape
 
@@ -20,18 +21,13 @@ and compiles with runtime async.
 | `backend/src/Reeve.Application` | Use cases and interfaces. No infrastructure |
 | `backend/src/Reeve.Infrastructure` | EF Core over TimescaleDB, MQTT, authentication, plugin host, workflow engine |
 | `backend/src/Reeve.Api` | Controllers, SignalR hubs, composition root |
-| `backend/src/Reeve.Contracts` | The canonical device model, device events and the DTOs plugins can reach; published as an SDK package |
-| `backend/src/Reeve.Api.Contracts` | The other DTOs shared across the backend and the mobile core and mirrored in the SPA; not published |
-| `backend/src/Reeve.PluginAbstractions` | Plugin interfaces and shared plugin models |
-| `backend/src/Reeve.PluginAuthoring` | Driver conveniences: canonical value maps, unit converters, typed device builders |
-| `backend/src/Reeve.PluginPackaging` | The packaging contract `pack` writes and the host reads: the `declared` section, build digest, builds reader, `SemVer`; not published |
+| `backend/src/Reeve.Api.Contracts` | The DTOs shared across the backend and the mobile core and mirrored in the SPA; not published |
 | `frontend/src` | `features/` (domain slices), `lib/` (HTTP, query, stores), `contracts/` (DTO mirrors), `test/` (fixtures, handlers, render helpers) |
 | `mobile/Reeve.Mobile.Core` | Pure MVVM. No MAUI dependency, fully testable |
 | `mobile/Reeve.Mobile` | MAUI UI bound to Core view models. Android |
-| `services/` | Adapter and bridge microservices, plus the shared wire-protocol contract packages they and their client plugins compile against |
+| `services/` | The Matter bridge microservice and its wire-protocol contract |
 | `deploy/` | Docker Compose stacks, Helm chart, operator scripts |
-| `tools/` | Plugin development CLI and repository tooling |
-| `templates/` | The `dotnet new` plugin template |
+| `tools/` | Repository tooling: benchmarks, the roll harness, conformance generators |
 | `docs/` | Architecture, operations, reference and development documentation |
 
 `Reeve.slnx` references the backend, service, tool and test projects and the mobile core and test projects; the two Android workload projects under `mobile/` are built separately. There is no plugin source in this tree. Every
@@ -172,6 +168,6 @@ page, an operator procedure under [operations](../operations/README.md).
 
 Plugins live in their own repositories and compile against the released SDK packages, never against a local project
 reference. Start with the [plugin contribution kit](plugin-contribution-kit.md). The
-[development CLI](plugin-dev-cli.md) and [test kit](plugin-testkit.md) are documented beside it, and
+[development CLI](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-dev-cli.md) and [test kit](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-testkit.md) are documented in the SDK repository, and
 [plugin trust](../architecture/security/plugin-trust.md) explains what operators look for before they trust a
 publisher.

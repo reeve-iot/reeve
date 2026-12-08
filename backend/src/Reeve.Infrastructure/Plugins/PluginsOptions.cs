@@ -47,13 +47,21 @@ public sealed class PluginsOptions
     public TimeSpan InstanceSweepInterval { get; set; } = TimeSpan.FromSeconds(60);
 }
 
-internal sealed class PluginsOptionsValidator : IValidateOptions<PluginsOptions>
+internal sealed class PluginsOptionsValidator(Func<bool>? mlDsaSupported = null) : IValidateOptions<PluginsOptions>
 {
     private static readonly TimeSpan Minimum = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan Maximum = TimeSpan.FromHours(1);
 
     public ValidateOptionsResult Validate(string? name, PluginsOptions options)
     {
+        if ((options.RequireSignature || options.RequireSignatureWasm)
+            && !(mlDsaSupported ?? (() => Reeve.PluginPackaging.PluginSignatureVerifier.IsSupported))())
+        {
+            return ValidateOptionsResult.Fail(
+                "Plugins:RequireSignature or Plugins:RequireSignatureWasm is on, but this platform's crypto provider has no "
+                + "ML-DSA-65, so no plugin signature can be verified. Run the published Reeve image, or turn the enforcement off.");
+        }
+
         if (options.CacheMaxEntries < 1)
             return ValidateOptionsResult.Fail($"Plugins:CacheMaxEntries must be at least 1. Got '{options.CacheMaxEntries}'.");
 

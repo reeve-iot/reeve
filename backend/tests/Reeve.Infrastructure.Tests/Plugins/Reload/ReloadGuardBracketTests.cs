@@ -42,7 +42,7 @@ public sealed class ReloadGuardBracketTests
         var entryPath = Path.Combine(install, "Reeve.Plugins.Future.dll");
         WriteTargetFrameworkAssembly(entryPath, runtimeMajor + 1);
         File.WriteAllText(Path.Combine(install, InstalledPluginManifest.FileName),
-            "{\"pluginTypeId\":\"plugin.test\",\"version\":\"1.0.0\",\"dllAssetName\":\"Reeve.Plugins.Future.dll\"}");
+            "{\"pluginTypeId\":\"plugin.test\",\"version\":\"1.0.0\",\"minSdkVersion\":\"1.0.0\",\"dllAssetName\":\"Reeve.Plugins.Future.dll\"}");
         var log = new List<string>();
         var audit = Substitute.For<IAuditWriter>();
         using var services = new ServiceCollection().AddScoped(_ => audit).BuildServiceProvider();
@@ -58,7 +58,6 @@ public sealed class ReloadGuardBracketTests
             Substitute.For<IPluginHostServicesFactory>(), Substitute.For<IPluginSystemUserResolver>(),
             Substitute.For<Reeve.Application.Abstractions.ISystemClock>(), NullLogger<PluginInstanceManager>.Instance,
             new Reeve.Application.Telemetry.DomainMetrics(new NoOpMeterFactory()),
-            new AllowAllCompatibilityEnforcer(),
             new TablePluginInstanceRowStore(services.GetRequiredService<IServiceScopeFactory>()), TimeProvider.System,
             new Reeve.Infrastructure.Cluster.ReplicaEligibility(),
             PermissivePluginGenerationGuard.Instance, runtimeRecords,
@@ -175,7 +174,6 @@ public sealed class ReloadGuardBracketTests
             Substitute.For<Reeve.Application.Abstractions.ISystemClock>(),
             NullLogger<PluginInstanceManager>.Instance,
             new Reeve.Application.Telemetry.DomainMetrics(new NoOpMeterFactory()),
-            new AllowAllCompatibilityEnforcer(),
             systemAlertBus: null,
             reloadGuard: guard,
             instanceRows: new TablePluginInstanceRowStore(Substitute.For<IServiceScopeFactory>()),
@@ -262,19 +260,6 @@ public sealed class ReloadGuardBracketTests
         public PluginHealthReport GetHealth() => new(PluginHealthStatus.Healthy, null, DateTimeOffset.UtcNow);
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
-
-    private sealed class AllowAllCompatibilityEnforcer : Reeve.Application.Versioning.ICompatibilityEnforcer
-    {
-        public Reeve.Application.Versioning.CompatibilityEnforcementMode Mode
-            => Reeve.Application.Versioning.CompatibilityEnforcementMode.Warn;
-
-        public Reeve.Application.Versioning.CompatibilityDecision Evaluate(
-            Reeve.PluginPackaging.CompatibilityRange range, out string? reason)
-        {
-            reason = null;
-            return Reeve.Application.Versioning.CompatibilityDecision.Allowed;
-        }
     }
 
     private sealed class NoOpMeterFactory : System.Diagnostics.Metrics.IMeterFactory

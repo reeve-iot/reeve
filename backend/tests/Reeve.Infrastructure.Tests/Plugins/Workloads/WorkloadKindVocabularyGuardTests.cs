@@ -15,9 +15,6 @@ public sealed partial class WorkloadKindVocabularyGuardTests
 
     private const string Digest = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
 
-    private static readonly string SchemaPath =
-        Path.Combine(AppContext.BaseDirectory, "Plugins", "Workloads", "deployment.schema.json");
-
     [GeneratedRegex("^[a-z][a-z-]*$", RegexOptions.CultureInvariant)]
     private static partial Regex WireGrammar { get; }
 
@@ -87,27 +84,5 @@ public sealed partial class WorkloadKindVocabularyGuardTests
         summary.Should().NotBeNull();
         summary!.WorkloadKinds.Should().ContainSingle().Which.Should().Be(wire,
             $"the summary projection (KindToWire) must spell WorkloadKind.{kind} as '{wire}'");
-    }
-
-    [Fact]
-    public void Schema_kind_enum_matches_the_attribute_wires_exactly()
-    {
-        var attributeWires = Enum.GetValues<WorkloadKind>()
-            .Select(AttributeWire)
-            .ToHashSet(StringComparer.Ordinal);
-
-        File.Exists(SchemaPath).Should().BeTrue(
-            $"the schema must be copied to the test output at {SchemaPath}");
-
-        using var schemaDoc = JsonDocument.Parse(File.ReadAllText(SchemaPath));
-        var kindEnum = schemaDoc.RootElement
-            .GetProperty("$defs").GetProperty("workload")
-            .GetProperty("properties").GetProperty("kind")
-            .GetProperty("enum");
-        var schemaWires = kindEnum.EnumerateArray().Select(e => e.GetString()!).ToHashSet(StringComparer.Ordinal);
-
-        schemaWires.Should().BeEquivalentTo(attributeWires,
-            "the deployment.schema.json 'kind' enum must be EXACTLY the WorkloadKind wire vocabulary — " +
-            "no missing kind, no phantom kind (single-source-of-truth).");
     }
 }

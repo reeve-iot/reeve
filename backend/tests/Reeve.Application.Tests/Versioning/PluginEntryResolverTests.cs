@@ -29,7 +29,7 @@ public sealed class PluginEntryResolverTests
         var path = CreateAssembly($".NETCoreApp,Version=v{runtimeMajor + 1}.0");
         try
         {
-            var json = $$"""{"dllAssetName":"{{Path.GetFileName(path)}}","sha256":"digest","signature":"sig","minBackendVersion":"1.0.0"}""";
+            var json = $$"""{"dllAssetName":"{{Path.GetFileName(path)}}","sha256":"digest","signature":"sig","minSdkVersion":"1.0.0"}""";
 
             var result = PluginEntryResolver.Resolve(json, Path.GetDirectoryName(path)!, new HostRuntimeVersion(runtimeMajor));
 
@@ -46,27 +46,36 @@ public sealed class PluginEntryResolverTests
         var path = CreateAssembly($".NETCoreApp,Version=v{runtimeMajor}.0");
         try
         {
-            var json = $$"""{"dllAssetName":"{{Path.GetFileName(path)}}","sha256":"digest","signature":"sig","minBackendVersion":"1.0.0"}""";
+            var json = $$"""{"dllAssetName":"{{Path.GetFileName(path)}}","sha256":"digest","signature":"sig","minSdkVersion":"1.0.0"}""";
 
             var result = PluginEntryResolver.Resolve(json, Path.GetDirectoryName(path)!, new HostRuntimeVersion(runtimeMajor));
 
             result.Entry.Should().BeOfType<PluginEntry.Resolved>().Which.EntryPath.Should().Be(path);
-            result.Release.Should().Be(new PluginReleaseFacts("digest", "sig", new CompatibilityRange(new SemVer(1, 0, 0), null)));
+            result.Release.Should().Be(new PluginReleaseFacts("digest", "sig", new CompatibilityRange(null, null))
+            {
+                SdkFloor = new SemVer(1, 0, 0),
+            });
         }
         finally { File.Delete(path); }
     }
 
     private const string Hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
-    private static string TwoBuilds(string floor10 = "7.5.0", string floor11 = "8.0.0") =>
+    private static readonly string Sig10 = Convert.ToBase64String(Enumerable.Repeat((byte)10, 3309).ToArray());
+
+    private static readonly string Sig11 = Convert.ToBase64String(Enumerable.Repeat((byte)11, 3309).ToArray());
+
+    private static string FloorAboveHost => $"{LoadedSdkVersion.Current.Major}.{LoadedSdkVersion.Current.Minor + 1}.0";
+
+    private static string TwoBuilds(string floor10 = "1.0.0", string floor11 = "1.0.0") =>
         "{\"dllAssetName\":\"Plugin.dll\",\"builds\":["
-        + "{\"targetFramework\":\"net10.0\",\"sha256\":\"" + Hash + "\",\"signature\":\"sig10\",\"minBackendVersion\":\"" + floor10 + "\"},"
-        + "{\"targetFramework\":\"net11.0\",\"sha256\":\"" + Hash + "\",\"signature\":\"sig11\",\"minBackendVersion\":\"" + floor11 + "\"}]}";
+        + "{\"targetFramework\":\"net10.0\",\"sha256\":\"" + Hash + "\",\"signature\":\"" + Sig10 + "\",\"minSdkVersion\":\"" + floor10 + "\"},"
+        + "{\"targetFramework\":\"net11.0\",\"sha256\":\"" + Hash + "\",\"signature\":\"" + Sig11 + "\",\"minSdkVersion\":\"" + floor11 + "\"}]}";
 
     [Fact]
     public void A_list_manifest_with_a_malformed_build_is_refused_as_invalid_while_the_release_facts_survive()
     {
-        var json = """{"dllAssetName":"Plugin.dll","builds":[{"targetFramework":"net10.0","sha256":"x","signature":"sig","minBackendVersion":"1.0.0"}]}""";
+        var json = """{"dllAssetName":"Plugin.dll","builds":[{"targetFramework":"net10.0","sha256":"x","signature":"sig","minSdkVersion":"1.0.0"}]}""";
 
         var result = PluginEntryResolver.ResolveManifest(json, HostRuntimeVersion.Current);
 
@@ -74,15 +83,17 @@ public sealed class PluginEntryResolverTests
     }
 
     [Theory]
-    [InlineData(10, "9.0.0", "net10.0", "sig10")]
-    [InlineData(11, "8.0.0", "net11.0", "sig11")]
-    [InlineData(11, "7.9.0", "net10.0", "sig10")]
+    [InlineData(10, false, "net10.0", 10)]
+    [InlineData(11, false, "net11.0", 11)]
+    [InlineData(11, true, "net10.0", 10)]
     public void A_list_manifest_resolves_to_the_selected_builds_entry_and_carries_that_builds_signature(
-        int runtimeMajor, string hostVersion, string framework, string signature)
+        int runtimeMajor, bool newerBuildFloorAboveHost, string framework, int signedAs)
     {
-        var host = new HostRuntimeVersion(runtimeMajor, SemVer.TryParse(hostVersion, out var v) ? v : null);
+        var signature = signedAs == 10 ? Sig10 : Sig11;
+        var host = new HostRuntimeVersion(runtimeMajor);
 
-        var entry = PluginEntryResolver.ResolveManifest(TwoBuilds(), host, "/plugins/repo/1.0.0").Entry;
+        var entry = PluginEntryResolver.ResolveManifest(
+            TwoBuilds(floor11: newerBuildFloorAboveHost ? FloorAboveHost : "1.0.0"), host, "/plugins/repo/1.0.0").Entry;
 
         var resolved = entry.Should().BeOfType<PluginEntry.Resolved>().Subject;
         resolved.EntryPath.Should().Be(Path.Combine("/plugins/repo/1.0.0", framework, "Plugin.dll"));
@@ -94,7 +105,7 @@ public sealed class PluginEntryResolverTests
     {
         var json = TwoBuilds().Replace("net10.0", "net12.0");
 
-        var entry = PluginEntryResolver.ResolveManifest(json, new HostRuntimeVersion(10, new SemVer(9, 0, 0))).Entry;
+        var entry = PluginEntryResolver.ResolveManifest(json, new HostRuntimeVersion(10)).Entry;
 
         entry.Should().Be(new PluginEntry.Refused(PluginEntryRefusal.TargetFrameworkUnsupported, 11));
     }
@@ -102,11 +113,11 @@ public sealed class PluginEntryResolverTests
     [Fact]
     public void A_list_manifest_whose_floors_the_host_misses_is_refused_with_a_message_naming_the_floor()
     {
-        var entry = PluginEntryResolver.ResolveManifest(TwoBuilds("7.5.0", "8.0.0"), new HostRuntimeVersion(10, new SemVer(7, 0, 0))).Entry;
+        var entry = PluginEntryResolver.ResolveManifest(TwoBuilds(FloorAboveHost, FloorAboveHost), new HostRuntimeVersion(10)).Entry;
 
         var refused = entry.Should().BeOfType<PluginEntry.Refused>().Subject;
-        refused.Reason.Should().Be("incompatible_host_version");
-        refused.Describe().Should().Contain("7.5.0");
+        refused.Reason.Should().Be("sdk_too_old");
+        refused.Describe().Should().Contain(FloorAboveHost);
         refused.UpgradeHostCures.Should().BeTrue();
     }
 
@@ -114,9 +125,9 @@ public sealed class PluginEntryResolverTests
     public void Under_warn_the_unmet_floor_travels_with_the_loaded_build_so_the_load_can_be_audited()
     {
         var entry = PluginEntryResolver.ResolveManifest(
-            TwoBuilds("7.5.0", "8.0.0"), new HostRuntimeVersion(10, new SemVer(7, 0, 0), WarnOnFloor: true)).Entry;
+            TwoBuilds(FloorAboveHost, FloorAboveHost), new HostRuntimeVersion(10, WarnOnFloor: true)).Entry;
 
-        entry.Should().BeOfType<PluginEntry.Resolved>().Which.UnmetFloor.Should().Be(new SemVer(7, 5, 0));
+        entry.Should().BeOfType<PluginEntry.Resolved>().Which.UnmetFloor.Should().Be(new SemVer(LoadedSdkVersion.Current.Major, LoadedSdkVersion.Current.Minor + 1, 0));
     }
 
     [Fact]
@@ -128,7 +139,7 @@ public sealed class PluginEntryResolverTests
         File.Move(CreateAssembly($".NETCoreApp,Version=v{runtimeMajor + 1}.0"), Path.Combine(directory, "net10.0", "Plugin.dll"));
         try
         {
-            var result = PluginEntryResolver.Resolve(TwoBuilds(), directory, new HostRuntimeVersion(10, new SemVer(9, 0, 0)));
+            var result = PluginEntryResolver.Resolve(TwoBuilds(), directory, new HostRuntimeVersion(10));
 
             result.Entry.Should().Be(new PluginEntry.Refused(PluginEntryRefusal.TargetFrameworkUnsupported, runtimeMajor + 1));
         }
@@ -138,23 +149,53 @@ public sealed class PluginEntryResolverTests
     [Fact]
     public void A_wasm_manifest_has_no_native_entry_and_is_never_refused_for_it()
     {
-        var json = """{"loader":"wasm","moduleAssetName":"m.wasm","sha256":"digest","signature":"sig","compatibility":{"minAppVersion":"2.0.0","maxAppVersion":"3.0.0"}}""";
+        var json = """{"loader":"wasm","moduleAssetName":"m.wasm","sha256":"digest","signature":"sig"}""";
 
         var result = PluginEntryResolver.Resolve(json, Path.GetTempPath(), HostRuntimeVersion.Current);
 
         result.Entry.Should().Be(new PluginEntry.NotNative());
-        result.Release.Should().Be(new PluginReleaseFacts(
-            "digest", "sig", new CompatibilityRange(new SemVer(2, 0, 0), new SemVer(3, 0, 0))));
+        result.Release.Should().Be(new PluginReleaseFacts("digest", "sig", new CompatibilityRange(null, null)));
+    }
+
+    [Fact]
+    public void The_wasm_floor_is_judged_on_its_own_and_not_by_the_native_resolution()
+    {
+        var sdk = LoadedSdkVersion.Current;
+        string Wasm(string? floor) =>
+            $$"""{"loader":"wasm","moduleAssetName":"m.wasm"{{(floor is null ? "" : $",\"minSdkVersion\":\"{floor}\"")}}}""";
+
+        PluginEntryResolver.JudgeWasmFloor(Wasm($"{sdk.Major}.0.0"), HostRuntimeVersion.Current).Should().BeNull();
+        PluginEntryResolver.JudgeWasmFloor(Wasm(null), HostRuntimeVersion.Current)!.Reason.Should().Be("sdk_floor_missing");
+        PluginEntryResolver.JudgeWasmFloor(Wasm($"{sdk.Major + 1}.0.0"), HostRuntimeVersion.Current)!.Reason.Should().Be("sdk_major_mismatch");
+        PluginEntryResolver.JudgeWasmFloor(Wasm($"{sdk.Major}.{sdk.Minor + 1}.0"), HostRuntimeVersion.Current)!.Reason.Should().Be("sdk_too_old");
+        PluginEntryResolver.JudgeWasmFloor(Wasm($"{sdk.Major}.{sdk.Minor + 1}.0"), new HostRuntimeVersion(10, WarnOnFloor: true)).Should().BeNull();
+        PluginEntryResolver.ResolveManifest(Wasm(null), HostRuntimeVersion.Current).Entry.Should().Be(new PluginEntry.NotNative());
+    }
+
+    [Fact]
+    public void A_flat_native_manifest_is_refused_at_load_for_a_missing_floor_or_another_major_and_resolved_with_the_unmet_floor_under_warn()
+    {
+        var sdk = LoadedSdkVersion.Current;
+        string Flat(string? floor) =>
+            $$"""{"dllAssetName":"P.dll"{{(floor is null ? "" : $",\"minSdkVersion\":\"{floor}\"")}}}""";
+        var tooNew = $"{sdk.Major}.{sdk.Minor + 1}.0";
+
+        PluginEntryResolver.ResolveManifest(Flat(null), HostRuntimeVersion.Current).Entry
+            .Should().BeOfType<PluginEntry.Refused>().Which.Reason.Should().Be("sdk_floor_missing");
+        PluginEntryResolver.ResolveManifest(Flat($"{sdk.Major + 1}.0.0"), HostRuntimeVersion.Current).Entry
+            .Should().BeOfType<PluginEntry.Refused>().Which.Reason.Should().Be("sdk_major_mismatch");
+        PluginEntryResolver.ResolveManifest(Flat(tooNew), new HostRuntimeVersion(10, WarnOnFloor: true)).Entry
+            .Should().BeOfType<PluginEntry.Resolved>().Which.UnmetFloor.Should().Be(new SemVer(sdk.Major, sdk.Minor + 1, 0));
     }
 
     [Fact]
     public void A_native_manifest_naming_no_entry_is_refused_as_invalid_with_no_empty_path()
     {
-        var result = PluginEntryResolver.Resolve("""{"sha256":"digest","minBackendVersion":"1.0.0"}""",
+        var result = PluginEntryResolver.Resolve("""{"sha256":"digest","minSdkVersion":"1.0.0"}""",
             Path.GetTempPath(), HostRuntimeVersion.Current);
 
         result.Entry.Should().Be(new PluginEntry.Refused(PluginEntryRefusal.InvalidManifest));
-        result.Release.Compatibility.MinInclusive.Should().Be(new SemVer(1, 0, 0));
+        result.Release.SdkFloor.Should().Be(new SemVer(1, 0, 0));
     }
 
     [Theory]

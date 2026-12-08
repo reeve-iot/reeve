@@ -21,8 +21,6 @@ change must not break are in [architecture](../architecture/README.md).
 |---|---|
 | [plugin-contribution-kit.md](plugin-contribution-kit.md) | From template to a published release |
 | [plugin-authoring.md](plugin-authoring.md) | Writing a plugin, starting with the traps a first author hits |
-| [plugin-dev-cli.md](plugin-dev-cli.md) | The `reeve-plugindev` command line tool |
-| [plugin-testkit.md](plugin-testkit.md) | Testing a plugin against the host's contracts |
 | [json-source-generation.md](json-source-generation.md) | Source-generated JSON metadata for stored values and session-plane payloads |
 | [client-value-flows.md](client-value-flows.md) | Plugin-supplied values that a client displays or edits |
 | [flow-end-hook.md](flow-end-hook.md) | What a plugin hears when a configuration flow ends |

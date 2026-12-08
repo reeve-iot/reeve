@@ -3,6 +3,8 @@ using AwesomeAssertions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Reeve.Contracts;
+using Reeve.Application.Plugins;
+using Reeve.Contracts.Devices;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -23,7 +25,7 @@ public sealed class DeviceFacadeTests
         var probe = rig.NewProbe();
         var instance = rig.NewInstance(("probe", probe.Path), ("facade", "devices.visible"));
         var read = Grant<IDeviceReadAccess>(instance);
-        IReadOnlyCollection<TypedDeviceSummaryResponse> devices = [Summary("Lamp", "a"), Summary("Fan", 1.5)];
+        IReadOnlyCollection<DeviceSummary> devices = [Summary("Lamp", "a"), Summary("Fan", 1.5)];
         read.GetVisibleDevicesAsync(Arg.Any<CancellationToken>()).Returns(devices);
 
         await instance.Plugin.StartAsync(CancellationToken.None);
@@ -40,7 +42,7 @@ public sealed class DeviceFacadeTests
         var probe = rig.NewProbe();
         var instance = rig.NewInstance(("probe", probe.Path), ("facade", "devices.visible"), ("facade-user", UserId.ToString()));
         var read = Grant<IDeviceReadAccess>(instance);
-        IReadOnlyCollection<TypedDeviceSummaryResponse> devices = [Summary("Lamp", "a")];
+        IReadOnlyCollection<DeviceSummary> devices = [Summary("Lamp", "a")];
         read.GetVisibleDevicesForUserAsync(UserId, Arg.Any<CancellationToken>()).Returns(devices);
 
         await instance.Plugin.StartAsync(CancellationToken.None);
@@ -61,8 +63,8 @@ public sealed class DeviceFacadeTests
             ("facade-user", UserId.ToString()),
             ("facade-arg", id.ToString()));
         var read = Grant<IDeviceReadAccess>(instance);
-        IReadOnlyCollection<TypedDeviceSummaryResponse> summaries = [Summary("Lamp", "a"), Summary("Fan", 1.5), Summary("Plug", true)];
-        IReadOnlyCollection<TypedDeviceDetailResponse> details = [Detail(id, "a", 1.5, true)];
+        IReadOnlyCollection<DeviceSummary> summaries = [Summary("Lamp", "a"), Summary("Fan", 1.5), Summary("Plug", true)];
+        IReadOnlyCollection<DeviceDetail> details = [Detail(id, "a", 1.5, true)];
         read.GetVisibleDevicesAsync(Arg.Any<CancellationToken>()).Returns(summaries);
         read.GetVisibleDevicesForUserAsync(UserId, Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>()).Returns(details);
 
@@ -87,7 +89,7 @@ public sealed class DeviceFacadeTests
             ("facade-arg", string.Join(',', ids)));
         var read = Grant<IDeviceReadAccess>(instance);
         IReadOnlyCollection<Guid>? received = null;
-        IReadOnlyCollection<TypedDeviceDetailResponse> details = [Detail(ids[0], "a")];
+        IReadOnlyCollection<DeviceDetail> details = [Detail(ids[0], "a")];
         read.GetVisibleDevicesForUserAsync(UserId, Arg.Do<IReadOnlyCollection<Guid>>(value => received = value.ToList()), Arg.Any<CancellationToken>()).Returns(details);
 
         await instance.Plugin.StartAsync(CancellationToken.None);
@@ -103,7 +105,7 @@ public sealed class DeviceFacadeTests
         var probe = rig.NewProbe();
         var instance = rig.NewInstance(("probe", probe.Path), ("facade", "devices.get"), ("facade-device", DeviceId.ToString()));
         var read = Grant<IDeviceReadAccess>(instance);
-        read.GetDeviceAsync(DeviceId, Arg.Any<CancellationToken>()).Returns((TypedDeviceDetailResponse?)null);
+        read.GetDeviceAsync(DeviceId, Arg.Any<CancellationToken>()).Returns((DeviceDetail?)null);
 
         await instance.Plugin.StartAsync(CancellationToken.None);
 
@@ -301,7 +303,7 @@ public sealed class DeviceFacadeTests
             ("facade", "devices.visible,devices.get"),
             ("facade-device", DeviceId.ToString()));
         var read = Grant<IDeviceReadAccess>(instance);
-        IReadOnlyCollection<TypedDeviceSummaryResponse> huge = [Summary(new string('x', 1_100_000), "a")];
+        IReadOnlyCollection<DeviceSummary> huge = [Summary(new string('x', 1_100_000), "a")];
         read.GetVisibleDevicesAsync(Arg.Any<CancellationToken>()).Returns(huge);
         read.GetDeviceAsync(DeviceId, Arg.Any<CancellationToken>()).Returns(Detail(DeviceId, "a"));
 
@@ -357,7 +359,7 @@ public sealed class DeviceFacadeTests
                 throw;
             }
 
-            return (IReadOnlyCollection<TypedDeviceSummaryResponse>)[];
+            return (IReadOnlyCollection<DeviceSummary>)[];
         });
 
         try
@@ -407,19 +409,20 @@ public sealed class DeviceFacadeTests
 
     private static EffectiveDeviceAccessResponse Access(Guid id) => new(id, true, true, "role", null);
 
-    private static DeviceCommandResponse Answer() =>
-        new(Guid.NewGuid(), DeviceId, "power", "Completed", null, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
+    private static DeviceCommandResult Answer() =>
+        PluginFacadeRecordMapper.ToRecord(
+            new DeviceCommandResponse(Guid.NewGuid(), DeviceId, "power", "Completed", null, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
 
-    private static TypedDeviceSummaryResponse Summary(string name, object? value) =>
-        new(
+    private static DeviceSummary Summary(string name, object? value) =>
+        PluginFacadeRecordMapper.ToRecord(new TypedDeviceSummaryResponse(
             Guid.NewGuid(), "src", name, "Light", "Online", null, null, null, null, null, null, null, "Fresh", true, Access(DeviceId),
-            [new UnmappedPropertyResponse("k", "K", "string", value, null, null, null, false, null, null)]);
+            [new UnmappedPropertyResponse("k", "K", "string", value, null, null, null, false, null, null)]));
 
-    private static TypedDeviceDetailResponse Detail(Guid id, params object?[] values) =>
-        new(
+    private static DeviceDetail Detail(Guid id, params object?[] values) =>
+        PluginFacadeRecordMapper.ToRecord(new TypedDeviceDetailResponse(
             id, "src", "Lamp", "Light", "Online", null, null, null, null, null, null, null, "Fresh", null, true, [], Access(id),
             values.Select((value, index) => new UnmappedPropertyResponse($"k{index}", "K", "string", value, null, null, null, false, null, null)).ToList(),
-            []);
+            []));
 
     private sealed record Outcome(bool Failed, string Json)
     {

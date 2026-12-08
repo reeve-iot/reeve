@@ -1,3 +1,4 @@
+using Reeve.Contracts.Scenes;
 using System.Text.Json;
 using Reeve.Contracts;
 using Reeve.PluginAbstractions;
@@ -36,7 +37,7 @@ internal sealed class DataHostEndpoints(HostEndpoints endpoints, PooledBindings 
     private static async Task<SceneListResponse> ScenesListAsync(PooledBinding binding, InstanceRef request, CancellationToken cancellationToken)
     {
         var scenes = await HostEndpoints.Facade<ISceneControlAccess>(binding)
-            .WithSceneServiceAsync<IReadOnlyCollection<SceneSummaryResponse>>((service, token) => service.GetScenesAsync(token), cancellationToken)
+            .WithSceneServiceAsync<IReadOnlyCollection<SceneSummary>>((service, token) => service.GetScenesAsync(token), cancellationToken)
             .ConfigureAwait(false);
         return new SceneListResponse(PoolContractJson.ToElement(scenes));
     }

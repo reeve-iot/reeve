@@ -3,7 +3,6 @@ using System.Text;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using NSec.Cryptography;
 using NSubstitute;
 using Reeve.Application.Plugins;
 using Reeve.Domain.Entities;
@@ -19,8 +18,7 @@ namespace Reeve.Infrastructure.Tests.Plugins.Wasm;
 public sealed class WasmRegistrarSignatureTests : IDisposable
 {
     private const string TypeId = "wasm-signed";
-    private static readonly SignatureAlgorithm Ed25519 = SignatureAlgorithm.Ed25519;
-    private readonly Key _key = Key.Create(Ed25519, new KeyCreationParameters { ExportPolicy = KeyExportPolicies.AllowPlaintextExport });
+    private readonly MlDsaTestKey _key = new();
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "WasmRegistrarSignatureTests_" + Guid.NewGuid().ToString("N"));
 
     public void Dispose()
@@ -29,7 +27,7 @@ public sealed class WasmRegistrarSignatureTests : IDisposable
         try { Directory.Delete(_dir, recursive: true); } catch (IOException) { }
     }
 
-    private string PublicKey => Convert.ToBase64String(_key.PublicKey.Export(KeyBlobFormat.RawPublicKey));
+    private string PublicKey => _key.PublicKeyBase64;
 
     private InstalledPluginManifest SignedInstall(bool embedPublicKey)
     {
@@ -37,21 +35,23 @@ public sealed class WasmRegistrarSignatureTests : IDisposable
         var module = Path.Combine(_dir, "signed.wasm");
         File.WriteAllBytes(module, [0x00, 0x61, 0x73, 0x6D, 0x01]);
         var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(module))).ToLowerInvariant();
-        var signature = Convert.ToBase64String(Ed25519.Sign(_key, Encoding.UTF8.GetBytes(hash)));
         var publicKey = embedPublicKey ? $",\"publicKey\": \"{PublicKey}\"" : "";
-        File.WriteAllText(Path.Combine(_dir, "reeve-plugin.json"), $$"""
+        var unsigned = $$"""
             {
               "pluginTypeId": "{{TypeId}}",
               "version": "1.0.0",
               "displayName": "Wasm",
               "loader": "wasm",
+              "minSdkVersion": "1.0.0",
               "moduleAssetName": "signed.wasm",
               "abiVersion": "1.0.0",
               "permissions": [],
-              "sha256": "{{hash}}",
-              "signature": "{{signature}}"{{publicKey}}
+              "sha256": "{{hash}}"{{publicKey}}
             }
-            """);
+            """;
+        var signed = System.Text.Json.Nodes.JsonNode.Parse(unsigned)!.AsObject();
+        signed["signature"] = _key.SignSingleFile(unsigned, module);
+        File.WriteAllText(Path.Combine(_dir, "reeve-plugin.json"), signed.ToJsonString());
         return InstalledPluginManifest.TryRead(_dir)!;
     }
 
@@ -84,7 +84,7 @@ public sealed class WasmRegistrarSignatureTests : IDisposable
             Microsoft.Extensions.Options.Options.Create(new PluginsOptions { RequireSignatureWasm = true }),
             NullLogger<WasmRegistrar>.Instance,
             new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), TestTypeRegistry.Create(),
-            runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
+            runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), Reeve.Application.Versioning.HostRuntimeVersion.Current);
     }
 
     private static PluginRegistry EmptyRegistry() =>

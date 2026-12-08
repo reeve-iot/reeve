@@ -8,9 +8,9 @@ namespace Reeve.Infrastructure.Tests.Plugins;
 
 public sealed class PluginSigningKeyResolverTests
 {
-    private const string RepoKey = "cBRVRW8USjsP1GEff8x7fynepDJlyamt4Y05VY2//I8=";
-    private const string TrustedA = "kR5nJ0nXqCPmL8vQ3sT7yW1zA4bE6gH9jK2mN5pR8uY=";
-    private const string TrustedB = "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=";
+    private static readonly string RepoKey = FillerKey.Of(3);
+    private static readonly string TrustedA = FillerKey.Of(1);
+    private static readonly string TrustedB = FillerKey.Of(2);
 
     private static TrustedSigningKey Key(string k, string? signedBy = "reeve", bool revoked = false)
     {
@@ -34,7 +34,7 @@ public sealed class PluginSigningKeyResolverTests
         var c = PluginSigningKeyResolver.Resolve(RepoKey, "operator", TrustedKeysConfig.Empty);
 
         c.Should().ContainSingle();
-        c[0].PublicKeyEd25519.Should().Be(RepoKey);
+        c[0].PublicKeyMlDsa65.Should().Be(RepoKey);
         c[0].SignedByIdentifier.Should().Be("operator");
     }
 
@@ -43,7 +43,7 @@ public sealed class PluginSigningKeyResolverTests
     {
         var c = PluginSigningKeyResolver.Resolve(null, null, Config(Key(TrustedA), Key(TrustedB)));
 
-        c.Select(x => x.PublicKeyEd25519).Should().BeEquivalentTo([TrustedA, TrustedB]);
+        c.Select(x => x.PublicKeyMlDsa65).Should().BeEquivalentTo([TrustedA, TrustedB]);
     }
 
     [Fact]
@@ -51,7 +51,7 @@ public sealed class PluginSigningKeyResolverTests
     {
         var c = PluginSigningKeyResolver.Resolve(RepoKey, "operator", Config(Key(TrustedA)));
 
-        c.Select(x => x.PublicKeyEd25519).Should().Equal([RepoKey],
+        c.Select(x => x.PublicKeyMlDsa65).Should().Equal([RepoKey],
             "an explicit per-repository pin is an override, so nothing else may verify that repository");
     }
 
@@ -60,7 +60,7 @@ public sealed class PluginSigningKeyResolverTests
     {
         var c = PluginSigningKeyResolver.Resolve(null, null, Config(Key(TrustedA, revoked: true), Key(TrustedB)));
 
-        c.Select(x => x.PublicKeyEd25519).Should().BeEquivalentTo([TrustedB],
+        c.Select(x => x.PublicKeyMlDsa65).Should().BeEquivalentTo([TrustedB],
             "revocation must actually withdraw verification power, not merely annotate the row");
     }
 
@@ -90,8 +90,8 @@ public sealed class PluginSigningKeyResolverTests
         var oneWay = PluginSigningKeyResolver.Resolve(null, null, Config(newer, older));
         var theOther = PluginSigningKeyResolver.Resolve(null, null, Config(older, newer));
 
-        oneWay.Select(x => x.PublicKeyEd25519).Should().Equal(theOther.Select(x => x.PublicKeyEd25519));
-        oneWay.Select(x => x.PublicKeyEd25519).Should().Equal([TrustedA, TrustedB],
+        oneWay.Select(x => x.PublicKeyMlDsa65).Should().Equal(theOther.Select(x => x.PublicKeyMlDsa65));
+        oneWay.Select(x => x.PublicKeyMlDsa65).Should().Equal([TrustedA, TrustedB],
             "trusted keys are offered oldest-trust-first regardless of fetch order");
     }
 

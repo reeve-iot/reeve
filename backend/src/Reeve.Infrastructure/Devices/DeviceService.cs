@@ -6,6 +6,7 @@ using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
 using Reeve.PluginAbstractions.Devices;
 using Reeve.Application.Devices;
+using Reeve.Application.Plugins;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Application.Devices.Canonical;
 using Reeve.Application.Telemetry;
@@ -21,6 +22,7 @@ using Npgsql;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
+using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
 namespace Reeve.Infrastructure.Devices;
 
@@ -38,7 +40,7 @@ public sealed class DeviceService(
     ILogger<DeviceService> logger,
     SessionLossReader sessionLoss,
     ReeveReadDbContext? readDbContext = null,
-    Microsoft.Extensions.Options.IOptions<Reeve.Infrastructure.Configuration.AutomationFreshnessOptions>? freshnessOptions = null) : IDeviceService, IPrivilegedDeviceCommandDispatcher, ICommandAssignmentPreflight, ISourceTargetedCommandDispatcher
+    Microsoft.Extensions.Options.IOptions<Reeve.Infrastructure.Configuration.AutomationFreshnessOptions>? freshnessOptions = null) : IDeviceService, Reeve.PluginAbstractions.Devices.IDeviceService, IPrivilegedDeviceCommandDispatcher, ICommandAssignmentPreflight, ISourceTargetedCommandDispatcher
 {
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
 
@@ -1652,4 +1654,24 @@ public sealed class DeviceService(
         }
     }
 
+    async Task<IReadOnlyCollection<Reeve.Contracts.Devices.DeviceSummary>> Reeve.PluginAbstractions.Devices.IDeviceService.GetTypedDevicesAsync(Guid userId, CancellationToken cancellationToken) =>
+        (await GetTypedDevicesAsync(userId, cancellationToken)).ToRecords();
+
+    async Task<Reeve.Contracts.Devices.DeviceDetail> Reeve.PluginAbstractions.Devices.IDeviceService.GetTypedDeviceAsync(Guid userId, Guid deviceId, CancellationToken cancellationToken) =>
+        PluginFacadeRecordMapper.ToRecord(await GetTypedDeviceAsync(userId, deviceId, cancellationToken));
+
+    async Task<IReadOnlyCollection<Reeve.Contracts.Devices.DeviceDetail>> Reeve.PluginAbstractions.Devices.IDeviceService.GetTypedDevicesBulkAsync(Guid userId, IReadOnlyCollection<Guid> deviceIds, CancellationToken cancellationToken) =>
+        (await GetTypedDevicesBulkAsync(userId, deviceIds, cancellationToken)).ToRecords();
+
+    async Task<Reeve.Contracts.Devices.DeviceHistory> Reeve.PluginAbstractions.Devices.IDeviceService.GetDeviceHistoryAsync(Guid userId, Guid deviceId, Reeve.Contracts.Devices.DeviceHistoryFilter query, CancellationToken cancellationToken) =>
+        PluginFacadeRecordMapper.ToRecord(await GetDeviceHistoryAsync(userId, deviceId, PluginFacadeRecordMapper.ToDto(query), cancellationToken));
+
+    async Task<Reeve.Contracts.Devices.DeviceCommandResult> Reeve.PluginAbstractions.Devices.IDeviceService.SendCanonicalCommandAsync(Guid userId, Guid deviceId, CanonicalDeviceCommandRequest request, CancellationToken cancellationToken, string? idempotencyKey) =>
+        PluginFacadeRecordMapper.ToRecord(await SendCanonicalCommandAsync(userId, deviceId, request, cancellationToken, idempotencyKey));
+
+    async Task<Reeve.Contracts.Devices.DeviceCommandResult> Reeve.PluginAbstractions.Devices.IDeviceService.SendCanonicalCommandFromValuesAsync(Guid userId, Guid deviceId, IReadOnlyDictionary<string, JsonElement> values, CancellationToken cancellationToken, string? idempotencyKey) =>
+        PluginFacadeRecordMapper.ToRecord(await SendCanonicalCommandFromValuesAsync(userId, deviceId, values, cancellationToken, idempotencyKey));
+
+    async Task<Reeve.Contracts.Devices.DeviceCommandResult> Reeve.PluginAbstractions.Devices.IDeviceService.SetRawPropertiesAsync(Guid userId, Guid deviceId, IReadOnlyDictionary<string, JsonElement> properties, CancellationToken cancellationToken, string? idempotencyKey) =>
+        PluginFacadeRecordMapper.ToRecord(await SetRawPropertiesAsync(userId, deviceId, properties, cancellationToken, idempotencyKey));
 }

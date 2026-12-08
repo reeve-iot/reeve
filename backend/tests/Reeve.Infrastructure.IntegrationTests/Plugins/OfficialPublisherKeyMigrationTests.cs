@@ -17,7 +17,7 @@ public sealed class OfficialPublisherKeyMigrationTests
 
         var trusted = await TrustedKeysConfigLoader.LoadAsync(db);
         trusted.Trusted.Should().ContainSingle(k =>
-            k.PublicKeyEd25519 == SeedIds.OfficialPublisherPublicKeyEd25519 && k.SignedByIdentifier == SeedIds.OfficialPublisherSignedBy);
+            k.PublicKeyMlDsa65 == SeedIds.OfficialPublisherPublicKeyMlDsa65 && k.SignedByIdentifier == SeedIds.OfficialPublisherSignedBy);
         trusted.Revoked.Should().BeEmpty();
     }
 }

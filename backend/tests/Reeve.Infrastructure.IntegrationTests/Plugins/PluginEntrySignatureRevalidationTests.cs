@@ -65,9 +65,8 @@ public sealed class PluginEntrySignatureRevalidationTests
         var root = Path.Combine(Path.GetTempPath(), "reeve-revalidate-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         var runtimeMajor = Reeve.Application.Versioning.HostRuntimeVersion.Current.Major;
-        using var key = NSec.Cryptography.Key.Import(NSec.Cryptography.SignatureAlgorithm.Ed25519,
-            Enumerable.Repeat((byte)5, 32).ToArray(), NSec.Cryptography.KeyBlobFormat.RawPrivateKey);
-        var publicKey = Convert.ToBase64String(key.PublicKey.Export(NSec.Cryptography.KeyBlobFormat.RawPublicKey));
+        using var key = System.Security.Cryptography.MLDsa.GenerateKey(System.Security.Cryptography.MLDsaAlgorithm.MLDsa65);
+        var publicKey = Convert.ToBase64String(key.ExportMLDsaPublicKey());
         try
         {
             var repo = new PluginRepository(repositoryId, $"registry.example/revalidate-{repositoryId:N}",
@@ -107,7 +106,7 @@ public sealed class PluginEntrySignatureRevalidationTests
 
     private static void AddListInstall(
         ReeveDbContext db, Guid repositoryId, string root, string typeId, string version, int runtimeMajor,
-        NSec.Cryptography.Key key, bool tamper)
+        System.Security.Cryptography.MLDsa key, bool tamper)
     {
         var installDir = Path.Combine(root, repositoryId.ToString("D"), version);
         var builds = new List<string>();
@@ -115,14 +114,26 @@ public sealed class PluginEntrySignatureRevalidationTests
         {
             var bytes = ManagedAssembly(typeId, major);
             var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
-            var signature = Convert.ToBase64String(NSec.Cryptography.SignatureAlgorithm.Ed25519.Sign(key, System.Text.Encoding.UTF8.GetBytes(hash)));
-            builds.Add($"{{\"targetFramework\":\"net{major}.0\",\"sha256\":\"{hash}\",\"signature\":\"{signature}\",\"minBackendVersion\":\"0.0.1\"}}");
+            builds.Add($"{{\"targetFramework\":\"net{major}.0\",\"sha256\":\"{hash}\",\"minSdkVersion\":\"1.4.0\"}}");
             Directory.CreateDirectory(Path.Combine(installDir, $"net{major}.0"));
-            File.WriteAllBytes(Path.Combine(installDir, $"net{major}.0", "Plugin.dll"),
-                tamper && major == runtimeMajor ? ManagedAssembly("Replaced", major) : bytes);
+            File.WriteAllBytes(Path.Combine(installDir, $"net{major}.0", "Plugin.dll"), bytes);
         }
 
-        var manifest = $$"""{"pluginTypeId":"{{typeId}}","version":"{{version}}","displayName":"{{typeId}}","loader":"native","dllAssetName":"Plugin.dll","builds":[{{string.Join(",", builds)}}]}""";
+        var unsigned = $$"""{"pluginTypeId":"{{typeId}}","version":"{{version}}","displayName":"{{typeId}}","loader":"native","dllAssetName":"Plugin.dll","builds":[{{string.Join(",", builds)}}]}""";
+        var manifestNode = System.Text.Json.Nodes.JsonNode.Parse(unsigned)!.AsObject();
+        for (var i = 0; i < 2; i++)
+        {
+            var framework = $"net{(i == 0 ? runtimeMajor - 1 : runtimeMajor)}.0";
+            var payload = Reeve.PluginPackaging.PluginBuildDigest.Payload(
+                Reeve.PluginPackaging.PluginBuildDigest.Compute(Path.Combine(installDir, framework), "Plugin.dll").Digest,
+                Reeve.PluginPackaging.PluginManifestDigest.Compute(unsigned, framework));
+            manifestNode["builds"]![i]!["signature"] = Convert.ToBase64String(key.SignData(payload));
+        }
+
+        if (tamper)
+            File.WriteAllBytes(Path.Combine(installDir, $"net{runtimeMajor}.0", "Plugin.dll"), ManagedAssembly("Replaced", runtimeMajor));
+
+        var manifest = manifestNode.ToJsonString();
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
             Guid.NewGuid(), repositoryId, version, DateTimeOffset.UnixEpoch, manifest,
             $"registry.example/revalidate:{version}", new string('a', 64), false, DateTimeOffset.UnixEpoch));
@@ -153,7 +164,7 @@ public sealed class PluginEntrySignatureRevalidationTests
         }
 
         var sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(Path.Combine(installDir, dllName)))).ToLowerInvariant();
-        var manifest = $$"""{"pluginTypeId":"{{typeId}}","version":"{{version}}","displayName":"{{typeId}}","sha256":"{{sha256}}","loader":"native","dllAssetName":"{{dllName}}"}""";
+        var manifest = $$"""{"pluginTypeId":"{{typeId}}","version":"{{version}}","displayName":"{{typeId}}","sha256":"{{sha256}}","loader":"native","minSdkVersion":"{{DeclaredManifests.MinSdkVersion}}","dllAssetName":"{{dllName}}"}""";
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
             Guid.NewGuid(), repositoryId, version, DateTimeOffset.UnixEpoch, manifest,
             $"registry.example/revalidate:{version}", new string('a', 64), false, DateTimeOffset.UnixEpoch));
@@ -197,7 +208,6 @@ public sealed class PluginEntrySignatureRevalidationTests
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEvaluator>(),
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService>(),
             Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
-            Substitute.For<Reeve.Application.Versioning.ICompatibilityEnforcer>(),
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             hostBuilds: Substitute.For<IHostBuildConsensus>(),

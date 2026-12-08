@@ -1,9 +1,0 @@
-{
-  "pluginTypeId": "reeve.python.peer-service",
-  "displayName": "Peer Service (Python WASM example)",
-  "version": "0.1.0",
-  "loader": "wasm",
-  "moduleAssetName": "peer-service.wasm",
-  "abiVersion": "1.0.0",
-  "capabilities": []
-}

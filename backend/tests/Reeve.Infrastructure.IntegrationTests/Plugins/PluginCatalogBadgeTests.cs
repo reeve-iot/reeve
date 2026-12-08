@@ -18,8 +18,8 @@ namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 [Collection("InfrastructureIntegration")]
 public sealed class PluginCatalogBadgeTests
 {
-    private const string ProjectKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
-    private const string OtherKey = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=";
+    private static readonly string ProjectKey = Convert.ToBase64String(Enumerable.Repeat((byte)0, 1952).ToArray());
+    private static readonly string OtherKey = Convert.ToBase64String(Enumerable.Repeat((byte)2, 1952).ToArray());
 
     private readonly IAuthorizationService authorizationService = Substitute.For<IAuthorizationService>();
     private readonly IPluginInstanceManager pluginInstanceManager = Substitute.For<IPluginInstanceManager>();

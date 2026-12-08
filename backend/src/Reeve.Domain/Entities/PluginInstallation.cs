@@ -39,25 +39,25 @@ public sealed class PluginInstallation
 
     public SignatureStatus SignatureStatus { get; private set; } = SignatureStatus.Unknown;
 
-    public string? VerifyingPublicKeyEd25519 { get; private set; }
+    public string? VerifyingPublicKeyMlDsa65 { get; private set; }
 
     public void SetSignature(SignatureStatus status, string? verifyingPublicKey)
     {
         SignatureStatus = status;
-        VerifyingPublicKeyEd25519 = status == SignatureStatus.Verified ? verifyingPublicKey : null;
+        VerifyingPublicKeyMlDsa65 = status == SignatureStatus.Verified ? verifyingPublicKey : null;
     }
 
     public string? StagedSignatureVersion { get; private set; }
 
     public SignatureStatus StagedSignatureStatus { get; private set; } = SignatureStatus.Unknown;
 
-    public string? StagedVerifyingPublicKeyEd25519 { get; private set; }
+    public string? StagedVerifyingPublicKeyMlDsa65 { get; private set; }
 
     public void StageSignature(string version, SignatureStatus status, string? verifyingPublicKey)
     {
         StagedSignatureVersion = NormalizeRequired(version, nameof(version));
         StagedSignatureStatus = status;
-        StagedVerifyingPublicKeyEd25519 = status == SignatureStatus.Verified ? verifyingPublicKey : null;
+        StagedVerifyingPublicKeyMlDsa65 = status == SignatureStatus.Verified ? verifyingPublicKey : null;
     }
 
     public bool TryAdoptStagedSignature()
@@ -68,10 +68,10 @@ public sealed class PluginInstallation
             return false;
         }
 
-        SetSignature(StagedSignatureStatus, StagedVerifyingPublicKeyEd25519);
+        SetSignature(StagedSignatureStatus, StagedVerifyingPublicKeyMlDsa65);
         StagedSignatureVersion = null;
         StagedSignatureStatus = SignatureStatus.Unknown;
-        StagedVerifyingPublicKeyEd25519 = null;
+        StagedVerifyingPublicKeyMlDsa65 = null;
         return true;
     }
 

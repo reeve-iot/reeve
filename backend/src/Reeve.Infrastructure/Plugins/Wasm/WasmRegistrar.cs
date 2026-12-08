@@ -44,7 +44,8 @@ internal sealed partial class WasmRegistrar(
     ILogger<WasmRegistrar> logger,
     ITargetableTypes targetable,
     IWorkflowTypeRegistry typeRegistry,
-    PluginRuntimeRecords runtimeRecords) : IWasmRegistrar
+    PluginRuntimeRecords runtimeRecords,
+    Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime) : IWasmRegistrar
 {
     private readonly PluginsOptions _options = pluginsOptions.Value;
 
@@ -105,13 +106,16 @@ internal sealed partial class WasmRegistrar(
             ? await SigningCandidatesAsync(manifest.PluginTypeId, ct)
             : null;
         var gate = await WasmManifestGate.EvaluateAsync(
-            manifest, runtime, _options.RequireSignatureWasm, logger, ct, candidates);
+            manifest, hostRuntime, runtime, _options.RequireSignatureWasm, logger, ct, candidates);
         if (!gate.Passed)
-            return WasmPrepared.OfDecline(Decline(manifest, gate.Kind, gate.DeclineReason!, gate.JudgesArtifact ? version : null, gate.RepeatsOnBoot));
+            return WasmPrepared.OfDecline(Decline(
+                manifest, gate.Kind, gate.DeclineReason!, gate.JudgesArtifact ? version : null, gate.RepeatsOnBoot, gate.UpgradeHostCures));
 
         var prepared = new WasmPrepared(manifest, version, gate.WasmPath!, gate.Descriptor!, gate.Module!);
         try
         {
+            if (gate.UnmetFloor is { } unmetFloor)
+                AuditCompatibilityWarnedFireAndForget(manifest.PluginTypeId, unmetFloor);
             prepared.InstancelessResult = prepared.Descriptor.Kind is WasmPluginKind.Trigger or WasmPluginKind.Block
                 ? TargetableTypes.InstancelessKindResult(
                     await targetable.IsTargetableAsync(manifest.PluginTypeId, logger, ct), version)
@@ -128,6 +132,29 @@ internal sealed partial class WasmRegistrar(
 
         return prepared;
     }
+
+    private void AuditCompatibilityWarnedFireAndForget(string pluginTypeId, Reeve.PluginPackaging.SemVer floor) =>
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var scope = scopeFactory.CreateScope();
+                var writer = scope.ServiceProvider.GetRequiredService<Reeve.Application.Auditing.IAuditWriter>();
+                await writer.WriteAsync(new Reeve.Application.Auditing.AuditEntry(
+                    ActorUserId: null,
+                    Action: "plugin.compatibility.warned",
+                    EntityType: "PluginType",
+                    Metadata: new
+                    {
+                        pluginTypeId,
+                        reason = $"requires SDK >= {floor}; running host provides {hostRuntime.SdkVersion}",
+                    }));
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Could not audit the compatibility warning of WASM plugin '{PluginTypeId}'.", pluginTypeId);
+            }
+        });
 
     private async Task<IReadOnlyList<SigningKeyCandidate>> SigningCandidatesAsync(string pluginTypeId, CancellationToken ct)
     {
@@ -455,10 +482,12 @@ internal sealed partial class WasmRegistrar(
             OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
     private static WasmRegisterOutcome Decline(
-        InstalledPluginManifest manifest, WasmPluginKind kind, string reason, string? version, bool repeatsOnBoot) =>
+        InstalledPluginManifest manifest, WasmPluginKind kind, string reason, string? version, bool repeatsOnBoot,
+        bool upgradeHostCures = false) =>
         new(false, kind, manifest.PluginTypeId, reason)
         {
-            Result = new CallResult.Failed(reason, version) { RepeatsOnBoot = repeatsOnBoot },
+            Result = new CallResult.Failed(reason, version) { RepeatsOnBoot = repeatsOnBoot, UpgradeHostCures = upgradeHostCures },
+            UpgradeHostCures = upgradeHostCures,
         };
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Kind change for WASM plugin '{PluginTypeId}': removed its stale factory-lane registration after registering the new kind.")]
@@ -524,6 +553,8 @@ internal sealed class WasmPrepared
 
 public sealed record WasmRegisterOutcome(bool Registered, WasmPluginKind Kind, string PluginTypeId, string? DeclineReason)
 {
+    public bool UpgradeHostCures { get; init; }
+
     public CallResult Result { get; init; } = new CallResult.NotApplicable();
 
     public ActivationCall Call => new(CallKind.Registration, new FaultSubject.Registration(PluginTypeId), Result);

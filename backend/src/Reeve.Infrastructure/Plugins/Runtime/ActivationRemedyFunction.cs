@@ -17,8 +17,7 @@ public static class ActivationRemedyFunction
     {
         foreach (var call in outcome.Calls)
         {
-            if (call.Result is CallResult.Failed failed
-                && Reeve.Application.Versioning.PluginEntry.Refused.IsCuredByHostUpgrade(failed.Reason))
+            if (call.Result is CallResult.Failed { UpgradeHostCures: true } failed)
             {
                 return new ActivationClassification(ActivationRemedy.UpgradeHost, failed.Reason);
             }

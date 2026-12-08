@@ -73,6 +73,42 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
         _records.Occurrences.ForType(FixtureTypeId).Should().BeEmpty();
     }
 
+    public static TheoryData<string?, ActivationRemedy> FloorsAndRemedies()
+    {
+        var sdk = Reeve.Application.Versioning.LoadedSdkVersion.Current;
+        return new TheoryData<string?, ActivationRemedy>
+        {
+            { $"{sdk.Major}.{sdk.Minor + 1}.0", ActivationRemedy.UpgradeHost },
+            { $"{sdk.Major + 1}.0.0", ActivationRemedy.UpgradeHost },
+            { $"{sdk.Major - 1}.9.0", ActivationRemedy.ReplaceArtifact },
+            { null, ActivationRemedy.ReplaceArtifact },
+            { $"{sdk.Major}.0.0", ActivationRemedy.None },
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(FloorsAndRemedies))]
+    public async Task A_hot_install_whose_floor_the_host_misses_is_classified_by_whether_a_host_upgrade_cures_it(
+        string? floor, ActivationRemedy expected)
+    {
+        var dir = StageFixture("PluginWithLazyDependency", FixtureDll, FixtureTypeId);
+        var manifestPath = Path.Combine(dir, InstalledPluginManifest.FileName);
+        var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(manifestPath))!.AsObject();
+        if (floor is null)
+            manifest.Remove("minSdkVersion");
+        else
+            manifest["minSdkVersion"] = floor;
+        File.WriteAllText(manifestPath, manifest.ToJsonString());
+
+        var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
+
+        outcome.Registered.Should().Be(expected == ActivationRemedy.None);
+        outcome.UpgradeHostCures.Should().Be(expected == ActivationRemedy.UpgradeHost);
+        ActivationRemedyFunction.Classify(
+            ActivationOutcome.Ran(Version, [outcome.Call], hostFailure: null, stopping: false), partsAfterRestart: null)
+            .Remedy.Should().Be(expected);
+    }
+
     [Fact]
     public async Task A_hot_install_registers_a_pooled_factory_and_its_parts_without_loading_code()
     {
@@ -205,6 +241,7 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
               "loader": "wasm",
               "moduleAssetName": "module.wasm",
               "abiVersion": "1.0.0",
+              "minSdkVersion": "1.0.0",
               "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
             }
             """);
@@ -383,7 +420,8 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
         var missing = Path.Combine(NewDir(), "absent.dll");
 
         var result = PluginSignatureVerifier.Verify(
-            missing, Convert.ToBase64String(new byte[64]), null, Convert.ToBase64String(new byte[32]), null);
+            missing, "{\"pluginTypeId\":\"p\",\"version\":\"1.0.0\"}", Convert.ToBase64String(new byte[3309]), null,
+            [new SigningKeyCandidate(Convert.ToBase64String(new byte[1952]), null)]);
 
         result.Reason.Should().Be(PluginSignatureVerifier.ArtifactUnreadable);
     }
@@ -440,18 +478,15 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
     private static async Task RecordInstallationSignedWrongAsync(IServiceScopeFactory scopes, string dir)
     {
         var manifest = InstalledPluginManifest.TryRead(dir)!;
-        using var key = NSec.Cryptography.Key.Create(
-            NSec.Cryptography.SignatureAlgorithm.Ed25519,
-            new NSec.Cryptography.KeyCreationParameters { ExportPolicy = NSec.Cryptography.KeyExportPolicies.AllowPlaintextExport });
-        var publicKey = Convert.ToBase64String(key.PublicKey.Export(NSec.Cryptography.KeyBlobFormat.RawPublicKey));
-        var wrongSignature = Convert.ToBase64String(
-            NSec.Cryptography.SignatureAlgorithm.Ed25519.Sign(key, System.Text.Encoding.UTF8.GetBytes("not the hash of the entry assembly")));
+        using var key = new Reeve.Infrastructure.Tests.Plugins.MlDsaTestKey();
+        var publicKey = key.PublicKeyBase64;
+        var wrongSignature = key.SignPayload(System.Text.Encoding.UTF8.GetBytes("not the hash of the entry assembly"));
         var installation = new Reeve.Domain.Entities.PluginInstallation(
             Guid.NewGuid(), manifest.PluginTypeId, Version, Guid.NewGuid(), DateTimeOffset.UnixEpoch);
         installation.SetSignature(Reeve.Domain.Entities.SignatureStatus.Verified, publicKey);
         installation.SetArtifactSnapshot(
             new string('a', 64),
-            $$"""{"pluginTypeId":"{{manifest.PluginTypeId}}","version":"{{Version}}","dllAssetName":"{{manifest.DllAssetName}}","signature":"{{wrongSignature}}"}""");
+            $$"""{"pluginTypeId":"{{manifest.PluginTypeId}}","version":"{{Version}}","minSdkVersion":"1.0.0","dllAssetName":"{{manifest.DllAssetName}}","signature":"{{wrongSignature}}"}""");
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Persistence.ReeveDbContext>();
         db.PluginInstallations.Add(installation);
@@ -537,6 +572,7 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
               "version": "{{Version}}",
               "displayName": "{{pluginTypeId}}",
               "loader": "native",
+              "minSdkVersion": "1.0.0",
               "dllAssetName": "{{entryDll}}"{{permissions}}
             }
             """);

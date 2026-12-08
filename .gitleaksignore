@@ -49,4 +49,3 @@ mobile/Reeve.Mobile.Tests/SecurityViewModelTests.cs:generic-api-key:676
 mobile/Reeve.Mobile.Tests/SecurityViewModelTests.cs:generic-api-key:923
 mobile/Reeve.Mobile.Tests/TwoFactorEnrollmentStateTests.cs:generic-api-key:55
 mobile/Reeve.Mobile.Tests/TwoFactorEnrollmentStateTests.cs:generic-api-key:61
-sdk/node-workload-client/tests/fixtures/test-server-key.pem:private-key:1

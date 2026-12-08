@@ -10,6 +10,7 @@ using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
 using Reeve.Application.Devices;
 using Reeve.Application.Devices.ModelFindings;
+using Reeve.Application.Plugins;
 using Reeve.Application.Scenes;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
@@ -19,6 +20,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices.MissingReferences;
 using Reeve.Infrastructure.Persistence;
 using Reeve.PluginAbstractions.Devices;
+using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
 namespace Reeve.Infrastructure.Scenes;
 
@@ -759,7 +761,7 @@ public sealed partial class SceneService(
             ? JsonSerializer.Serialize(value, WireValueOptions)
             : action.TargetValueJson;
 
-    async Task<IReadOnlyCollection<SceneSummaryResponse>> Reeve.PluginAbstractions.Automations.ISceneService.GetScenesAsync(CancellationToken cancellationToken)
+    async Task<IReadOnlyCollection<Reeve.Contracts.Scenes.SceneSummary>> Reeve.PluginAbstractions.Automations.ISceneService.GetScenesAsync(CancellationToken cancellationToken)
     {
         var scenes = await db.Scenes
             .AsNoTracking()
@@ -768,7 +770,7 @@ public sealed partial class SceneService(
             .OrderBy(s => s.Name)
             .ToListAsync(cancellationToken);
 
-        return await SummariesAsync(scenes, cancellationToken);
+        return (await SummariesAsync(scenes, cancellationToken)).ToRecords();
     }
 
     async Task Reeve.PluginAbstractions.Automations.ISceneService.ActivateSceneAsync(Guid sceneId, CancellationToken cancellationToken)

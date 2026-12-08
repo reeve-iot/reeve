@@ -1164,8 +1164,8 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .IsRequired()
                 .HasDefaultValue(SignatureStatus.Unknown)
                 .HasConversion<int>();
-            builder.Property(entity => entity.VerifyingPublicKeyEd25519)
-                .HasMaxLength(44)
+            builder.Property(entity => entity.VerifyingPublicKeyMlDsa65)
+                .HasMaxLength(TrustedSigningKey.PublicKeyBase64Length)
                 .IsRequired(false);
             builder.Property(entity => entity.RequiresReauth)
                 .IsRequired()
@@ -1248,8 +1248,8 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .IsRequired()
                 .HasDefaultValue(SignatureStatus.Unknown)
                 .HasConversion<int>();
-            builder.Property(entity => entity.VerifyingPublicKeyEd25519)
-                .HasMaxLength(44)
+            builder.Property(entity => entity.VerifyingPublicKeyMlDsa65)
+                .HasMaxLength(TrustedSigningKey.PublicKeyBase64Length)
                 .IsRequired(false);
             builder.Property(entity => entity.StagedSignatureVersion)
                 .HasMaxLength(100)
@@ -1258,8 +1258,8 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .IsRequired()
                 .HasDefaultValue(SignatureStatus.Unknown)
                 .HasConversion<int>();
-            builder.Property(entity => entity.StagedVerifyingPublicKeyEd25519)
-                .HasMaxLength(44)
+            builder.Property(entity => entity.StagedVerifyingPublicKeyMlDsa65)
+                .HasMaxLength(TrustedSigningKey.PublicKeyBase64Length)
                 .IsRequired(false);
 
             builder.Property(entity => entity.ArtifactSha256)
@@ -1826,14 +1826,14 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
         {
             builder.ToTable("trusted_signing_keys", "integration");
             builder.HasKey(e => e.Id);
-            builder.Property(e => e.PublicKeyEd25519).HasMaxLength(44).IsRequired();
+            builder.Property(e => e.PublicKeyMlDsa65).HasMaxLength(TrustedSigningKey.PublicKeyBase64Length).IsRequired();
             builder.Property(e => e.SignedByIdentifier).HasMaxLength(200);
             builder.Property(e => e.TrustedByUserId).IsRequired();
             builder.Property(e => e.TrustedAtUtc).IsRequired();
             builder.Property(e => e.Note).HasMaxLength(500);
             builder.Property(e => e.RevokedAtUtc);
             builder.Property(e => e.RevokedByUserId);
-            builder.HasIndex(e => e.PublicKeyEd25519)
+            builder.HasIndex(e => e.PublicKeyMlDsa65)
                 .IsUnique()
                 .HasFilter("\"RevokedAtUtc\" IS NULL");
             builder.HasIndex(e => e.RevokedAtUtc);
@@ -1855,7 +1855,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(e => e.CreatedAtUtc).IsRequired();
             builder.HasIndex(e => e.Priority);
             builder.HasIndex(e => e.CredentialId);
-            builder.Property(e => e.PublisherPublicKeyEd25519).HasMaxLength(44).IsRequired(false);
+            builder.Property(e => e.PublisherPublicKeyMlDsa65).HasMaxLength(TrustedSigningKey.PublicKeyBase64Length).IsRequired(false);
             builder.Property(e => e.PublisherSignedByIdentifier).HasMaxLength(IndexManifestLimits.PublisherSignedBy).IsRequired(false);
         });
 
@@ -1916,9 +1916,9 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.OwnerIndexId).IsRequired(false);
             builder.HasIndex(entity => entity.OwnerIndexId);
             builder.Property(entity => entity.OwnerIndexAdopted).IsRequired().HasDefaultValue(false);
-            builder.Property(entity => entity.PublicKeyEd25519).HasMaxLength(44).IsRequired(false);
+            builder.Property(entity => entity.PublicKeyMlDsa65).HasMaxLength(TrustedSigningKey.PublicKeyBase64Length).IsRequired(false);
             builder.Property(entity => entity.SignedByIdentifier).HasMaxLength(200).IsRequired(false);
-            builder.Property(entity => entity.ProposedPublicKeyEd25519).HasMaxLength(44).IsRequired(false);
+            builder.Property(entity => entity.ProposedPublicKeyMlDsa65).HasMaxLength(TrustedSigningKey.PublicKeyBase64Length).IsRequired(false);
             builder.Property(entity => entity.ProposedSignedByIdentifier).HasMaxLength(200).IsRequired(false);
             builder.Property(entity => entity.ProposedByIndexId).IsRequired(false);
             builder.Property(entity => entity.ProposedAtUtc).IsRequired(false);
@@ -2285,7 +2285,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             CreatedAtUtc = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
             UpdatedAtUtc = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
             SignatureStatus = SignatureStatus.Unknown,
-            VerifyingPublicKeyEd25519 = (string?)null,
+            VerifyingPublicKeyMlDsa65 = (string?)null,
             RequiresReauth = false,
             ConfigRevision = 0L
         });
@@ -2294,7 +2294,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
         modelBuilder.Entity<TrustedSigningKey>().HasData(new
         {
             Id = SeedIds.OfficialPublisherTrustedKeyId,
-            PublicKeyEd25519 = SeedIds.OfficialPublisherPublicKeyEd25519,
+            PublicKeyMlDsa65 = SeedIds.OfficialPublisherPublicKeyMlDsa65,
             SignedByIdentifier = (string?)SeedIds.OfficialPublisherSignedBy,
             TrustedByUserId = SeedIds.HostBuildTrusterId,
             TrustedAtUtc = SeedIds.OfficialPublisherTrustedAtUtc,

@@ -29,7 +29,7 @@ incompatibly or remove it; see
 A WASM module is a workflow block, a notification sink, an HTTP endpoint or a trigger. The lane has no MQTT: the host
 refuses a module that reports the kind `mqtt-subscriber` or `device-driver` with `removed_kind`, and a module that
 imports `mqtt_publish` fails to load. A plugin that talks to a broker is a native plugin. See the
-[WIT README](../../wit/README.md) for the worlds and imports.
+[WIT README](https://github.com/reeve-iot/reeve-sdk/blob/main/wit/README.md) for the worlds and imports.
 
 ## Nothing sandboxes a native plugin
 
@@ -57,7 +57,7 @@ No non-plugin project references a plugin. The authoring helper package is a con
 (vendor-to-canonical value maps, unit converters, typed device builders) and never a trust or
 enforcement boundary — referencing it grants no capability.
 
-Only the assemblies named in `backend/src/Reeve.PluginPackaging/HostSharedAssemblies.txt` (the one list the pool's load context, `reeve-plugindev` and the `Reeve.PluginAbstractions` build targets all read) are shared
+Only the assemblies named in `HostSharedAssemblies.txt` of the SDK's `Reeve.PluginPackaging` package (the one list the pool's load context, `reeve-plugindev` and the `Reeve.PluginAbstractions` build targets all read) are shared
 with a plugin's load context: `Reeve.PluginAbstractions`, `ReeveWorkflow.Abstractions`, `Reeve.Contracts`,
 `Reeve.Adapters.Protocol` and `Microsoft.Extensions.Logging.Abstractions`. Anything else a plugin ships loads
 isolated in the plugin's own context, and if that type also appears on the shared host facade, the identity split
@@ -69,11 +69,12 @@ shares with plugins (the host-shared list and the assemblies those reference) an
 and name the assembly.
 
 A plugin must not reference a newer version of a shared assembly than the host provides. `reeve-plugindev validate`
-refuses it (`preflight_assembly_missing`), so a plugin built against a newer SDK package needs a newer host. The tool
+refuses it (`preflight_assembly_missing`), so a plugin built against a newer SDK package needs a Reeve that provides it. The tool
 also refuses a plugin that uses a type of a shared assembly the host does not provide, such as a contract a later
 release removed (`preflight_host_type_missing`, naming each type); a pool runs the type check when it describes the
-build. A manifest's `minBackendVersion` states the lowest host the plugin accepts, and the host refuses to install or
-load it on an older one; see [version compatibility](plugin-distribution.md#version-compatibility).
+build. A manifest's `minSdkVersion` states the lowest Reeve SDK the plugin accepts, and the host refuses to install or
+load it when the SDK it provides is older, or of another major; see
+[version compatibility](plugin-distribution.md#version-compatibility).
 
 ## Lifecycle
 
@@ -342,7 +343,7 @@ config-flow step does not count. Two tokens that differ only in case, or that re
 The install checks this against the declaration of the staged manifest, loading no assembly, and refuses a token that
 names no declared field, more than one field or a field of another type as `invalid_manifest`. `reeve-plugindev pack`
 runs the same check on the factory it declares before a release is published ([CLI
-reference](../development/plugin-dev-cli.md#pack-publish-one-build-per-target-framework)).
+reference](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-dev-cli.md#pack-publish-one-build-per-target-framework)).
 
 **Resolution.** When an instance starts, each token the type's grant holds is resolved against that instance's stored
 config, with a Password field decrypted and a secret reference resolved. The resolved hosts join the instance's fixed
@@ -545,22 +546,25 @@ A release with several builds is selected at load time, every time. A flat manif
 version directory itself. A `builds` list has one build per target framework, in `<version>/<framework>/`, and the
 host chooses among them on every boot, hot registration, reload and start, so a host whose runtime or version
 changes picks again without a re-pull. The choice is one pure function of the declared builds, the running runtime's
-major, the host version and the compatibility switch; nothing names a runtime major:
+major, the SDK version the host provides and the compatibility switch; nothing names a runtime major:
 
+0. A list in which no build declares a `minSdkVersion` is refused `sdk_floor_missing` before anything else.
 1. Candidates are the builds whose framework major is at most the runtime's. None: `target_framework_unsupported`,
    naming the lowest framework the release offers. The compatibility `warn` switch does not reach this refusal.
-2. Of those, the builds whose `minBackendVersion` is at most the host version. None: `incompatible_host_version`,
-   naming the lowest floor among the candidates; under `warn` the highest candidate loads and the load is audited as
-   `plugin.compatibility.warned`. A build that meets its floor is preferred whenever one exists.
+2. Of those, the builds whose `minSdkVersion` the SDK of this host meets (same major, at least the floor). None: the
+   refusal of the best-ranked candidate (`sdk_too_old`, `sdk_major_mismatch` or `sdk_floor_missing`), naming its floor
+   and the SDK the host provides; under `warn` the highest candidate loads when
+   its refusal is `sdk_too_old`, and the load is audited as `plugin.compatibility.warned`. A build that meets its
+   floor is preferred whenever one exists.
 3. The highest framework wins; frameworks compare as numbers (`net100.0` ranks above `net99.0`).
 
-A flat manifest passes step 1 (its framework is read from the DLL) and its floor and ceiling stay with the
+A flat manifest passes step 1 (its framework is read from the DLL) and its floor stays with the
 compatibility gates at install and start. For the selected entry the resolver also reads the assembly's target
 framework without loading it and refuses one newer than the running runtime. Boot, hot registration, reload and
 instance start apply any refusal before anything is loaded: boot skips the type, records a `plugin.load.rejected` audit
 and an occurrence, hot registration declines, a start marks the instance faulted and a reload fails while the running
 copy keeps running. The refusals are named `target_framework_unsupported` (the framework),
-`incompatible_host_version` (the floor) and `invalid_manifest` (a manifest the resolver cannot take an entry from), and
+`sdk_too_old`, `sdk_major_mismatch` and `sdk_floor_missing` (the floor) and `invalid_manifest` (a manifest the resolver cannot take an entry from), and
 what an install reads for each is in
 [the table of an install's outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
 The install gate judges the declaration of the manifest of that selected build and loads no assembly.
@@ -601,8 +605,9 @@ a multi-file update and surprising, so reload is always operator-approved.
 
 A reload judges its target before it stops the running instance, in the order a start judges it: the version floor of
 the target version, the manifest's selection of the build, and the pool's verification of the build against the
-manifest's declaration. Under `Repositories:CompatibilityEnforcement = Enforce` a floor above the host refuses the
-reload with a reason that starts with `incompatible_host_version`; under `Warn` the reload runs, as a start does. A
+manifest's declaration. Under `Repositories:CompatibilityEnforcement = Enforce` a floor above the SDK the host provides refuses the
+reload with `sdk_too_old` (a floor in another major, or none, is refused under `Warn` too); under `Warn` the reload of
+a floor above the SDK runs, as a start does. A
 manifest that is missing, one that declares no factory or one whose signature is refused refuses the reload with the
 reason the selection gives. The verification asks the default pool to describe the build and refuses a declaration that
 differs from it (`declaration_mismatch`), a build the pool cannot load (`assembly_not_loadable`) and the other refusals
@@ -610,7 +615,7 @@ a start's verification gives; it creates nothing in the pool. A verification tha
 running, a deadline passes) is not a verdict: the reload goes on and the start verifies again. A refused reload fails at
 the target version naming the refusal, the running instance keeps running, is not marked faulted and keeps answering,
 and the request answers 409 with the refusal's reason. A verification refusal is recorded once on the type and in the
-`plugin.load.rejected` audit entry, and once on the instance; a floor refusal is audited `plugin.compatibility.blocked`
+`plugin.load.rejected` audit entry, and once on the instance; a floor refusal is audited `plugin.load.rejected`
 (`plugin.compatibility.warned` under `Warn`). A factory a host registers itself and a WebAssembly type are reloaded
 without the verification. Metadata checks that need no running pool (the manifest's capabilities against the code, the
 type id against the manifest) are `reeve-plugindev validate`'s; the host refuses a type id mismatch when the instance

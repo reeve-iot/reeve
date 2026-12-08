@@ -574,7 +574,7 @@ public sealed class WorkloadNetworkParameterReseedApiTests : IAsyncLifetime
     {
         var manifest = $$"""
         {"pluginTypeId":"{{pluginTypeId}}","version":"{{version}}","displayName":"WASM update",
-         "loader":"wasm","moduleAssetName":"{{WasmAssetName}}","abiVersion":"1.0.0","sha256":"{{sha}}","capabilities":[]}
+         "loader":"wasm","minSdkVersion":"{{DeclaredManifests.MinSdkVersion}}","moduleAssetName":"{{WasmAssetName}}","abiVersion":"1.0.0","sha256":"{{sha}}","capabilities":[]}
         """;
         return new PluginRepositoryRelease(Guid.NewGuid(), repoId, version, now, manifest,
             $"https://github.com/{slug}/releases/download/v{version}/{WasmAssetName}", sha, isYanked: false, now);
@@ -648,6 +648,7 @@ public sealed class WorkloadNetworkParameterReseedApiTests : IAsyncLifetime
       "version": "{{version}}",
       "displayName": "Reseed Plugin",
       "dllAssetName": "{{HelloWorldManifest.DllAssetName}}",
+      "minSdkVersion": "{{DeclaredManifests.MinSdkVersion}}",
       "declared": {{HelloWorldManifest.SectionJson}},
       "sha256": "{{sha}}",
       "permissions": [ { "code": "workloads.deploy", "required": true } ],

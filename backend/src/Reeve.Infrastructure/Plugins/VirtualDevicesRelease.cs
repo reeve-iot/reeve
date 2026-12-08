@@ -85,9 +85,8 @@ internal static class VirtualDevicesRelease
 
     public static string? HostRefusal(
         Domain.Entities.PluginRepositoryRelease release,
-        Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime,
-        Reeve.Application.Versioning.ICompatibilityEnforcer compatibilityEnforcer) =>
-        PluginRepositoryService.HostRefusal(release.ManifestJson, PluginTypeId, release.Version, hostRuntime, compatibilityEnforcer,
+        Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime) =>
+        PluginRepositoryService.HostRefusal(release.ManifestJson, PluginTypeId, release.Version, hostRuntime,
             unattended: true)?.Detail;
 
     public static string? DescribeUnhealthyWorkloads(IEnumerable<WorkloadInstance> workloads)

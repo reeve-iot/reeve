@@ -193,12 +193,12 @@ public sealed partial class PluginManagementService(
         var installation = PluginInstallationPrecedence.Pick(installations, pluginTypeId);
         return installation is not null
             && installation.SignatureStatus == SignatureStatus.Verified
-            && installation.VerifyingPublicKeyEd25519 is { } key
+            && installation.VerifyingPublicKeyMlDsa65 is { } key
             && trustedKeys.Contains(key.Trim());
     }
 
     internal static IReadOnlySet<string> BadgeKeys(IEnumerable<string>? configured) =>
-        NormalizeTrustedKeys((configured ?? []).Append(Reeve.Infrastructure.Persistence.SeedData.SeedIds.OfficialPublisherPublicKeyEd25519));
+        NormalizeTrustedKeys((configured ?? []).Append(Reeve.Infrastructure.Persistence.SeedData.SeedIds.OfficialPublisherPublicKeyMlDsa65));
 
     private static HashSet<string> NormalizeTrustedKeys(IEnumerable<string>? keys)
     {

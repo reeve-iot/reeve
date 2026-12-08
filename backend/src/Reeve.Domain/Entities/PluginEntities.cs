@@ -82,7 +82,7 @@ public sealed class PluginInstance
 
     public SignatureStatus SignatureStatus { get; private set; }
 
-    public string? VerifyingPublicKeyEd25519 { get; private set; }
+    public string? VerifyingPublicKeyMlDsa65 { get; private set; }
 
     public bool RequiresReauth { get; private set; }
 
@@ -111,7 +111,7 @@ public sealed class PluginInstance
     public void SetSignatureStatus(SignatureStatus status, string? verifyingPublicKey)
     {
         SignatureStatus = status;
-        VerifyingPublicKeyEd25519 = status == SignatureStatus.Verified ? verifyingPublicKey : null;
+        VerifyingPublicKeyMlDsa65 = status == SignatureStatus.Verified ? verifyingPublicKey : null;
     }
 
     public void SetRequiresReauth(bool requiresReauth, DateTimeOffset updatedAtUtc)

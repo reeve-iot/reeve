@@ -10,9 +10,9 @@ namespace Reeve.Infrastructure.Tests.Plugins;
 
 public sealed class TrustedKeysSourceTests
 {
-    private const string KeyA = "kR5nJ0nXqCPmL8vQ3sT7yW1zA4bE6gH9jK2mN5pR8uY=";
-    private const string KeyB = "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=";
-    private const string KeyC = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+    private static readonly string KeyA = FillerKey.Of(1);
+    private static readonly string KeyB = FillerKey.Of(2);
+    private static readonly string KeyC = FillerKey.Of(0);
 
     private static TrustedSigningKey Row(string key, int hour, bool revoked = false, string? note = null)
     {
@@ -38,7 +38,7 @@ public sealed class TrustedKeysSourceTests
     {
         var config = TrustedKeysConfigLoader.Build([Row(KeyB, 2, note: "later"), Row(KeyA, 1), Row(KeyC, 3, revoked: true)]);
 
-        config.Trusted.Select(t => t.PublicKeyEd25519).Should().Equal(KeyA, KeyB);
+        config.Trusted.Select(t => t.PublicKeyMlDsa65).Should().Equal(KeyA, KeyB);
         config.Trusted[1].Note.Should().Be("later");
         config.Revoked.Should().Equal(KeyC);
     }
@@ -52,8 +52,8 @@ public sealed class TrustedKeysSourceTests
         var oneWay = TrustedKeysConfigLoader.Build([high, low]);
         var theOther = TrustedKeysConfigLoader.Build([low, high]);
 
-        oneWay.Trusted.Select(t => t.PublicKeyEd25519).Should().Equal(KeyA, KeyB);
-        theOther.Trusted.Select(t => t.PublicKeyEd25519).Should().Equal(KeyA, KeyB);
+        oneWay.Trusted.Select(t => t.PublicKeyMlDsa65).Should().Equal(KeyA, KeyB);
+        theOther.Trusted.Select(t => t.PublicKeyMlDsa65).Should().Equal(KeyA, KeyB);
     }
 
     [Fact]
@@ -61,7 +61,7 @@ public sealed class TrustedKeysSourceTests
     {
         var config = TrustedKeysConfigLoader.Build([Row(KeyA, 2, note: "newer"), Row(KeyA, 1, note: "older"), Row(KeyB, 3)]);
 
-        config.Trusted.Select(t => t.PublicKeyEd25519).Should().Equal(KeyA, KeyB);
+        config.Trusted.Select(t => t.PublicKeyMlDsa65).Should().Equal(KeyA, KeyB);
         config.Trusted[0].Note.Should().Be("older");
     }
 
@@ -91,7 +91,7 @@ public sealed class TrustedKeysSourceTests
 
         var afterRevoke = await source.ReadAsync();
 
-        beforeRevoke.Trusted.Select(t => t.PublicKeyEd25519).Should().Equal(KeyA);
+        beforeRevoke.Trusted.Select(t => t.PublicKeyMlDsa65).Should().Equal(KeyA);
         afterRevoke.Trusted.Should().BeEmpty("a revoke an older replica wrote straight to the table is read on the next read");
         afterRevoke.Revoked.Should().Equal(KeyA);
     }

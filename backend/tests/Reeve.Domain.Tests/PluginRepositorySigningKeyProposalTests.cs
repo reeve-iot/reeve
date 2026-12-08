@@ -6,8 +6,8 @@ namespace Reeve.Domain.Tests;
 
 public sealed class PluginRepositorySigningKeyProposalTests
 {
-    private const string OperatorKey = "cBRVRW8USjsP1GEff8x7fynepDJlyamt4Y05VY2//I8=";
-    private const string IndexKey = "kR5nJ0nXqCPmL8vQ3sT7yW1zA4bE6gH9jK2mN5pR8uY=";
+    private static readonly string OperatorKey = Convert.ToBase64String(Enumerable.Repeat((byte)3, 1952).ToArray());
+    private static readonly string IndexKey = Convert.ToBase64String(Enumerable.Repeat((byte)1, 1952).ToArray());
 
     private static PluginRepository Repo() => new(
         Guid.NewGuid(), "registry.example/reeve-plugin-x", "X", null, true,
@@ -21,7 +21,7 @@ public sealed class PluginRepositorySigningKeyProposalTests
 
         repo.SetProposedSigningKey(IndexKey, "reeve", Guid.NewGuid(), DateTimeOffset.UnixEpoch);
 
-        repo.PublicKeyEd25519.Should().Be(OperatorKey,
+        repo.PublicKeyMlDsa65.Should().Be(OperatorKey,
             "SetSigningKey is the only writer of the pinned key — a sync must never overwrite it");
         repo.SignedByIdentifier.Should().Be("operator");
     }
@@ -35,8 +35,8 @@ public sealed class PluginRepositorySigningKeyProposalTests
 
         repo.SetProposedSigningKey(null, null, null, null);
 
-        repo.PublicKeyEd25519.Should().Be(OperatorKey);
-        repo.ProposedPublicKeyEd25519.Should().BeNull();
+        repo.PublicKeyMlDsa65.Should().Be(OperatorKey);
+        repo.ProposedPublicKeyMlDsa65.Should().BeNull();
         repo.ProposedByIndexId.Should().BeNull();
         repo.ProposedAtUtc.Should().BeNull();
     }
@@ -93,11 +93,11 @@ public sealed class PluginRepositorySigningKeyProposalTests
         var repo = Repo();
 
         repo.SetProposedSigningKey($"  {IndexKey}  ", "  reeve  ", Guid.NewGuid(), DateTimeOffset.UnixEpoch);
-        repo.ProposedPublicKeyEd25519.Should().Be(IndexKey);
+        repo.ProposedPublicKeyMlDsa65.Should().Be(IndexKey);
         repo.ProposedSignedByIdentifier.Should().Be("reeve");
 
         repo.SetProposedSigningKey("   ", "   ", null, null);
-        repo.ProposedPublicKeyEd25519.Should().BeNull();
+        repo.ProposedPublicKeyMlDsa65.Should().BeNull();
         repo.ProposedSignedByIdentifier.Should().BeNull();
     }
 

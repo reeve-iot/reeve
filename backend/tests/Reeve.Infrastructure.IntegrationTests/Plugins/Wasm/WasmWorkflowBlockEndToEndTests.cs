@@ -29,7 +29,7 @@ public sealed class WasmWorkflowBlockEndToEndTests
             NullLoggerFactory.Instance,
             Options.Create(new PluginsOptions()),
             NullLogger<WasmRegistrar>.Instance,
-            new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), TestTypeRegistry.Create(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
+            new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), TestTypeRegistry.Create(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
     private static PluginRegistry EmptyPluginRegistry() =>
         new(

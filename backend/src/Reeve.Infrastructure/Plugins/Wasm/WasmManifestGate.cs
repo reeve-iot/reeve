@@ -11,6 +11,7 @@ internal static partial class WasmManifestGate
 {
     public static async Task<WasmGateResult> EvaluateAsync(
         InstalledPluginManifest manifest,
+        Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime,
         IWasmRuntime runtime,
         bool requireSignature,
         ILogger logger,
@@ -38,6 +39,15 @@ internal static partial class WasmManifestGate
                 + "Nothing from that directory is registered; rename the plugin type and re-install it.",
                 manifest.DirectoryPath, manifest.PluginTypeId);
             return WasmGateResult.Decline("reserved_storage_namespace", repeatsOnBoot: true);
+        }
+
+        var floorJudgement = Reeve.Application.Versioning.PluginEntryResolver.JudgeWasm(manifest.RawManifestJson, hostRuntime);
+        if (floorJudgement.Refusal is { } floorRefusal)
+        {
+            logger.LogWarning(
+                "Skipping WASM plugin '{PluginTypeId}' in '{Directory}': {Reason}.",
+                manifest.PluginTypeId, manifest.DirectoryPath, floorRefusal.Describe());
+            return WasmGateResult.Decline(floorRefusal.Reason, judgesArtifact: true) with { UpgradeHostCures = floorRefusal.UpgradeHostCures };
         }
 
         if (string.IsNullOrWhiteSpace(manifest.ModuleAssetName))
@@ -83,6 +93,7 @@ internal static partial class WasmManifestGate
             // from the manifest on disk: a key the artefact names for itself would let a revoked signer keep loading.
             var sigResult = PluginSignatureVerifier.Verify(
                 wasmPath,
+                manifest.RawManifestJson ?? "",
                 manifest.ManifestSignature,
                 manifest.ManifestSignedBy,
                 signingCandidates ?? []);
@@ -145,7 +156,14 @@ internal static partial class WasmManifestGate
             return WasmGateResult.Decline("invalid_manifest", descriptor.Kind, judgesArtifact: true);
         }
 
-        return WasmGateResult.Pass(descriptor, wasmPath, module);
+        if (floorJudgement.UnmetFloor is { } warnedFloor)
+        {
+            logger.LogWarning(
+                "WASM plugin '{PluginTypeId}' loads although it asks for SDK >= {Floor} and this host provides {HostSdk} (compatibility is set to warn).",
+                manifest.PluginTypeId, warnedFloor, hostRuntime.SdkVersion);
+        }
+
+        return WasmGateResult.Pass(descriptor, wasmPath, module) with { UnmetFloor = floorJudgement.UnmetFloor };
     }
 
     internal static IReadOnlyList<PluginConfigHostFault> ConfigHostFaults(IEnumerable<string> hosts, WasmPluginDescriptor descriptor) =>
@@ -249,6 +267,10 @@ internal sealed record WasmGateResult(
     bool JudgesArtifact = false,
     bool RepeatsOnBoot = false)
 {
+    public Reeve.PluginPackaging.SemVer? UnmetFloor { get; init; }
+
+    public bool UpgradeHostCures { get; init; }
+
     public static WasmGateResult Pass(WasmPluginDescriptor descriptor, string wasmPath, IWasmModule module) =>
         new(true, descriptor, wasmPath, module, descriptor.Kind, null);
 

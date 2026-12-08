@@ -10,7 +10,7 @@ namespace Reeve.Infrastructure.Tests.Plugins;
 
 public sealed class PluginRepositoryServiceNativeHotLoadTests
 {
-    private const string FloorDetail = "requires host >= 2.39.0; running host is 2.37.1.";
+    private const string FloorDetail = "This plugin needs Reeve SDK 1.9.0 or newer in the 1.x line; this Reeve provides SDK 1.4.0.";
     private const string Target = "2.0.0";
 
     private static readonly Rt.ActivationCall Registered = Registration(new Rt.CallResult.Ok(Target));
@@ -20,7 +20,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
 
     private static readonly Rt.CallResult PoolLost = new Rt.CallResult.Failed("The pool process that ran this plugin is not running.", null);
 
-    private static readonly Rt.CallResult FloorRefused = new Rt.CallResult.Failed($"incompatible_host_version: {FloorDetail}", Target);
+    private static readonly Rt.CallResult FloorRefused = new Rt.CallResult.Failed($"sdk_too_old: {FloorDetail}", Target) { UpgradeHostCures = true };
 
     [Fact]
     public async Task AlreadyRunning_native_instance_is_RELOADED_not_started()
@@ -601,7 +601,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     {
         var outcome = Rt.ActivationOutcome.Ran(
             Target,
-            [Registration(new Rt.CallResult.Failed("target_framework_unsupported", Target))],
+            [Registration(new Rt.CallResult.Failed("target_framework_unsupported", Target) { UpgradeHostCures = true })],
             hostFailure: null,
             stopping: false);
 
@@ -624,8 +624,8 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
 
         manager.MarkedHostUpgradeIds.Should().ContainSingle().Which.Should().Be(instanceId);
         manager.HostUpgradeReasons.Should().ContainSingle()
-            .Which.Should().Contain("2.39.0").And.Contain("2.37.1");
-        result.Reason.Should().Contain("2.39.0").And.Contain("2.37.1");
+            .Which.Should().Contain("1.9.0").And.Contain("1.4.0");
+        result.Reason.Should().Contain("1.9.0").And.Contain("1.4.0");
     }
 
     [Fact]

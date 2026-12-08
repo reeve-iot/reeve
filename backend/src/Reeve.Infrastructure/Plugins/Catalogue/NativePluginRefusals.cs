@@ -49,6 +49,9 @@ internal static class NativePluginRefusals
     public static string SignatureRejectedProblem(string pluginTypeId, string? version) =>
         $"The signature of the plugin {Named(pluginTypeId, version)} was rejected. Reinstall or update the plugin from a trusted repository.";
 
+    public static string FloorBelowBuildProblem(string pluginTypeId, string? version) =>
+        $"The plugin {Named(pluginTypeId, version)} declares a minimum SDK below the SDK it was built against, so it is not loaded. Install a release packed again with the current plugin development tool.";
+
     public static string SigningInfoUnavailableProblem(string pluginTypeId, string? version) =>
         $"The signature of the plugin {Named(pluginTypeId, version)} could not be checked because its install record could not be read. Try again.";
 

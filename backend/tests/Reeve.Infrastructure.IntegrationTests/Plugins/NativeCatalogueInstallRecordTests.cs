@@ -153,7 +153,7 @@ public sealed class NativeCatalogueInstallRecordTests : IDisposable
         }
 
         await db.SaveChangesAsync();
-        const string manifest = """{"pluginTypeId":"acme","dllAssetName":"Reeve.Plugins.Acme.dll"}""";
+        const string manifest = """{"pluginTypeId":"acme","minSdkVersion":"1.0.0","dllAssetName":"Reeve.Plugins.Acme.dll"}""";
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
             Guid.NewGuid(), RepositoryId, "2.0.0", now, manifest, "https://example.test/2", new string('a', 64), false, now));
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
@@ -181,7 +181,7 @@ public sealed class NativeCatalogueInstallRecordTests : IDisposable
                 RepositoryId, "registry.example/acme", "Acme", null, true, PluginRepositoryProvider.Oci, Guid.NewGuid(), DateTimeOffset.UnixEpoch));
             db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
                 Guid.NewGuid(), RepositoryId, "1.0.0", DateTimeOffset.UnixEpoch,
-                $$"""{"pluginTypeId":"{{PoolType}}","version":"1.0.0","dllAssetName":"PluginForPool.dll"}""",
+                $$"""{"pluginTypeId":"{{PoolType}}","version":"1.0.0","minSdkVersion":"{{DeclaredManifests.MinSdkVersion}}","dllAssetName":"PluginForPool.dll"}""",
                 "registry.example/acme:1.0.0", new string('a', 64), isYanked: false, DateTimeOffset.UnixEpoch));
             db.PluginInstallations.Add(new PluginInstallation(RepositoryId, PoolType, "1.0.0", Guid.NewGuid(), DateTimeOffset.UnixEpoch));
             await db.SaveChangesAsync();

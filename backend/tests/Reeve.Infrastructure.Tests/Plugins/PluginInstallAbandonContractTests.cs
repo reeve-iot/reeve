@@ -213,8 +213,8 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
     public async Task An_auto_update_whose_install_reports_an_anomaly_the_prediction_missed_parks_the_subscription_once()
     {
         await Service(rig.Provider, NewDb(), Substitute.For<IAuditWriter>()).InstallAsync(actorId, repoId, Request(OldVersion));
-        using var signingKey = NSec.Cryptography.Key.Create(NSec.Cryptography.SignatureAlgorithm.Ed25519);
-        var trustedKey = Convert.ToBase64String(signingKey.PublicKey.Export(NSec.Cryptography.KeyBlobFormat.RawPublicKey));
+        using var signingKey = new MlDsaTestKey();
+        var trustedKey = signingKey.PublicKeyBase64;
         await using (var seed = NewDb())
         {
             (await seed.PluginRepositories.SingleAsync(r => r.Id == repoId)).SetSigningKey(trustedKey, null);
@@ -222,7 +222,7 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
             seed.PluginRepositoryReleases.Remove(await seed.PluginRepositoryReleases.SingleAsync(r => r.Version == NewVersion));
             seed.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
                 Guid.NewGuid(), repoId, NewVersion, DateTimeOffset.UnixEpoch,
-                ManifestJson(NewVersion).Replace("\"sha256\"", $"\"signature\": \"{Convert.ToBase64String(new byte[64])}\", \"sha256\""),
+                ManifestJson(NewVersion).Replace("\"sha256\"", $"\"signature\": \"{Convert.ToBase64String(new byte[3309])}\", \"sha256\""),
                 $"{OciHost}/reeve-common-plugins/{PluginTypeId}:{NewVersion}", LayerBlobDigest, false, DateTimeOffset.UnixEpoch));
             seed.PluginAutoUpdateSubscriptions.Add(new PluginAutoUpdateSubscription(
                 Guid.NewGuid(), PluginTypeId, repoId, OldVersion, PluginAutoUpdateMode.FollowLatestMinor, Now));
@@ -336,7 +336,6 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEvaluator>(),
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService>(),
             Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
-            Substitute.For<Reeve.Application.Versioning.ICompatibilityEnforcer>(),
             store,
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             hostBuilds: Substitute.For<IHostBuildConsensus>(),
@@ -361,6 +360,7 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
 
     private static string ManifestJson(string version) => $$"""
         { "pluginTypeId": "{{PluginTypeId}}", "version": "{{version}}", "displayName": "Zigbee2MQTT", "dllAssetName": "{{DllAssetName}}", "declared": {{PluginFixtureEntry.DeclaredSection}},
+          "minSdkVersion": "1.0.0",
           "sha256": "{{PluginFixtureEntry.Sha256}}" }
         """;
 

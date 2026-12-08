@@ -76,6 +76,7 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
               "version": "{{version}}",
               "displayName": "Fixture",
               "dllAssetName": "{{entryDll}}",
+              "minSdkVersion": "{{DeclaredManifests.MinSdkVersion}}",
               "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
             }
             """);
@@ -134,7 +135,6 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
             Substitute.For<ISystemClock>(),
             NullLogger<PluginInstanceManager>.Instance,
             TestDomainMetrics.Create(),
-            new NoOpCompatibilityEnforcer(),
             runtimeRecords: _records,
             instanceRows: new TablePluginInstanceRowStore(serviceScopeFactory),
             timeProvider: TimeProvider.System, eligibility: new Reeve.Infrastructure.Cluster.ReplicaEligibility(), generationGuard: PermissivePluginGenerationGuard.Instance,

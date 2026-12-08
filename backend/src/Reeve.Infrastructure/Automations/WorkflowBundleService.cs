@@ -17,6 +17,7 @@ using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Model;
 using WorkflowImportValidationResult = Reeve.Contracts.WorkflowImportValidationResult;
+using IWorkflowService = Reeve.Application.Automations.IWorkflowService;
 namespace Reeve.Infrastructure.Automations;
 
 public sealed partial class WorkflowBundleService(

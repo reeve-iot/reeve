@@ -3,6 +3,7 @@
   "displayName": "Roll harness workload",
   "version": "__VERSION__",
   "loader": "wasm",
+  "minSdkVersion": "1.0.0",
   "moduleAssetName": "peer-service.wasm",
   "abiVersion": "1.0.0",
   "sha256": "__SHA256__",

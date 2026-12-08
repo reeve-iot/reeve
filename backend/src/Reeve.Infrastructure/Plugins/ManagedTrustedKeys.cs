@@ -106,8 +106,8 @@ public static partial class ManagedTrustedKeys
     public static string Digest(TrustedKeysConfig config)
     {
         var builder = new StringBuilder();
-        foreach (var entry in config.Trusted.OrderBy(e => e.PublicKeyEd25519, StringComparer.Ordinal))
-            builder.Append('T').Append(entry.PublicKeyEd25519).Append('\0').Append(entry.SignedByIdentifier).Append('\u0001');
+        foreach (var entry in config.Trusted.OrderBy(e => e.PublicKeyMlDsa65, StringComparer.Ordinal))
+            builder.Append('T').Append(entry.PublicKeyMlDsa65).Append('\0').Append(entry.SignedByIdentifier).Append('\u0001');
         foreach (var key in config.Revoked.Distinct(StringComparer.Ordinal).OrderBy(k => k, StringComparer.Ordinal))
             builder.Append('R').Append(key).Append('\u0001');
         return Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString())));
@@ -119,8 +119,8 @@ public static partial class ManagedTrustedKeys
         foreach (var entry in config.Trusted)
         {
             listing.Add(new TrustedSigningKeyDto(
-                DeclaredId(entry.PublicKeyEd25519), entry.PublicKeyEd25519,
-                PluginSigningKeyFingerprint.Compute(entry.PublicKeyEd25519), entry.SignedByIdentifier,
+                DeclaredId(entry.PublicKeyMlDsa65), entry.PublicKeyMlDsa65,
+                PluginSigningKeyFingerprint.Compute(entry.PublicKeyMlDsa65), entry.SignedByIdentifier,
                 null, null, entry.Note, true, Source: "config"));
         }
 
@@ -163,7 +163,7 @@ public static partial class ManagedTrustedKeys
 
         if (PluginManifestSignatureValidator.ValidatePublicKey(key).Count > 0)
         {
-            problems.Add($"{name} is not an Ed25519 public key (44 canonical base64 characters, 32 bytes)");
+            problems.Add($"{name} is not an ML-DSA-65 public key (2604 canonical base64 characters, 1952 bytes)");
             return null;
         }
 

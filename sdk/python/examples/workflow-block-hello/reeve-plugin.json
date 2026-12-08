@@ -1,9 +1,0 @@
-{
-  "pluginTypeId": "reeve.python.workflow-block-hello",
-  "displayName": "Hello (Python WASM example)",
-  "version": "0.1.0",
-  "loader": "wasm",
-  "moduleAssetName": "workflow-block-hello.wasm",
-  "abiVersion": "1.0.0",
-  "capabilities": []
-}

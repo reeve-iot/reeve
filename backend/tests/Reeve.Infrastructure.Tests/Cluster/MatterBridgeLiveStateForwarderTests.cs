@@ -7,6 +7,7 @@ using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Cluster;
+using Reeve.Application.Plugins;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Cluster;
@@ -638,7 +639,7 @@ public sealed class MatterBridgeLiveStateForwarderTests
             Read.GetVisibleDevicesForUserAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(_ =>
             {
                 Interlocked.Increment(ref visibleReads);
-                IReadOnlyCollection<TypedDeviceSummaryResponse> devices = Devices();
+                var devices = Devices().ToRecords();
                 return Task.FromResult(devices);
             });
         }

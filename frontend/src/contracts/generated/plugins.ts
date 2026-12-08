@@ -36,6 +36,8 @@ export const autoUpdateSubscriptionSchema = z.object({
   pendingApprovalVersion: z.string().nullable().optional(),
   pendingApprovalAnomalies: z.array(pluginUpdateAnomalySchema).nullable().optional(),
   pendingApprovalDetectedUtc: z.iso.datetime({ offset: true }).nullable().optional(),
+  pendingApprovalIsRefusalHold: z.boolean(),
+  pendingApprovalHoldCuredByUpgrade: z.boolean(),
 })
 export type AutoUpdateSubscription = z.infer<typeof autoUpdateSubscriptionSchema>
 
@@ -735,11 +737,11 @@ export const pluginRepositorySchema = z.object({
   lastSyncError: z.string().nullable(),
   createdByUserId: guidSchema,
   createdAtUtc: z.iso.datetime({ offset: true }),
-  publicKeyEd25519: z.string().nullable().optional(),
+  publicKeyMlDsa65: z.string().nullable().optional(),
   signedByIdentifier: z.string().nullable().optional(),
   credentialId: guidSchema.nullable().optional(),
   ownerIndexId: guidSchema.nullable().optional(),
-  proposedPublicKeyEd25519: z.string().nullable().optional(),
+  proposedPublicKeyMlDsa65: z.string().nullable().optional(),
   proposedSignedByIdentifier: z.string().nullable().optional(),
   proposedByIndexId: guidSchema.nullable().optional(),
   proposedAtUtc: z.iso.datetime({ offset: true }).nullable().optional(),
@@ -842,7 +844,7 @@ export const setPluginInstanceEnabledRequestSchema = z.object({
 export type SetPluginInstanceEnabledRequest = z.infer<typeof setPluginInstanceEnabledRequestSchema>
 
 export const setPluginRepositorySigningKeyRequestSchema = z.object({
-  publicKeyEd25519: z.string().max(120).nullable().optional(),
+  publicKeyMlDsa65: z.string().max(2604).nullable().optional(),
   signedByIdentifier: z.string().max(200).refine(hasNoControlCharacters).nullable().optional(),
 })
 export type SetPluginRepositorySigningKeyRequest = z.infer<typeof setPluginRepositorySigningKeyRequestSchema>
@@ -867,7 +869,7 @@ export const testNotificationResponseSchema = z.object({
 export type TestNotificationResponse = z.infer<typeof testNotificationResponseSchema>
 
 export const trustSigningKeyRequestSchema = z.object({
-  publicKeyEd25519: z.string().max(120).refine(isNotBlank),
+  publicKeyMlDsa65: z.string().max(2604).refine(isNotBlank),
   signedByIdentifier: z.string().max(200).refine(hasNoControlCharacters).nullable().optional(),
   note: z.string().max(500).refine(hasNoControlCharacters).nullable().optional(),
 })
@@ -875,7 +877,7 @@ export type TrustSigningKeyRequest = z.infer<typeof trustSigningKeyRequestSchema
 
 export const trustedSigningKeySchema = z.object({
   id: guidSchema,
-  publicKeyEd25519: z.string(),
+  publicKeyMlDsa65: z.string(),
   publicKeyFingerprint: z.string().nullable(),
   signedByIdentifier: z.string().nullable(),
   trustedByUserId: guidSchema.nullable(),

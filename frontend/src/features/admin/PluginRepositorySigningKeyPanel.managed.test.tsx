@@ -36,7 +36,7 @@ const proposed: PluginRepository = {
   createdByUserId: 'u',
   createdAtUtc: '2026-01-01T00:00:00Z',
   signingKeyState: 'Proposed',
-  proposedPublicKeyEd25519: 'cBRVRW8USjsP1GEff8x7fynepDJlyamt4Y05VY2//I8=',
+  proposedPublicKeyMlDsa65: btoa('A'.repeat(1952)),
   proposedPublicKeyFingerprint: 'SHA256:ec63',
   proposedPublicKeyIsTrusted: false,
 }

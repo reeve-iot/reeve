@@ -64,6 +64,7 @@ describe('System status Overview', () => {
     expect(within(screen.getByTestId('box-cluster')).getByText('3 replicas running')).toBeInTheDocument()
     expect(within(screen.getByTestId('box-plugins')).getByText('14 instances healthy')).toBeInTheDocument()
     expect(screen.getByTestId('system-version')).toHaveTextContent('Reeve 5.4.1')
+    expect(screen.getByTestId('system-sdk-version')).toHaveTextContent('SDK 1.4.0')
   })
 
   it('counts the replicas the cluster should have next to the version, leaving out replicas that are only history', async () => {

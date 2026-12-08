@@ -464,6 +464,7 @@ public sealed class WorkloadFirstInstallParametersApiTests : IAsyncLifetime
       "version": "{{version}}",
       "displayName": "First Install Params Plugin",
       "dllAssetName": "{{HelloWorldManifest.DllAssetName}}",
+      "minSdkVersion": "{{DeclaredManifests.MinSdkVersion}}",
       "declared": {{HelloWorldManifest.SectionJson}},
       "sha256": "{{sha}}",
       "permissions": [ { "code": "workloads.deploy", "required": true } ],

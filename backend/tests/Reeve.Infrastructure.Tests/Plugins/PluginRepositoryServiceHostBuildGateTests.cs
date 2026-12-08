@@ -65,6 +65,7 @@ public sealed class PluginRepositoryServiceHostBuildGateTests : IDisposable
           "displayName": "Host Build Agent",
           "dllAssetName": "{{DllAssetName}}",
           "declared": {{PluginFixtureEntry.DeclaredSection}},
+          "minSdkVersion": "1.0.0",
           "sha256": "{{LayerDigest}}",
           "deployment": {
             "schemaVersion": 1,
@@ -88,6 +89,7 @@ public sealed class PluginRepositoryServiceHostBuildGateTests : IDisposable
           "displayName": "Host Build Agent",
           "dllAssetName": "{{DllAssetName}}",
           "declared": {{PluginFixtureEntry.DeclaredSection}},
+          "minSdkVersion": "1.0.0",
           "sha256": "{{LayerDigest}}"
         }
         """;
@@ -407,7 +409,6 @@ public sealed class PluginRepositoryServiceHostBuildGateTests : IDisposable
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEvaluator>(),
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService>(),
             Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
-            Substitute.For<Reeve.Application.Versioning.ICompatibilityEnforcer>(),
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             hostBuilds: hostBuilds,

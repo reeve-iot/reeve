@@ -277,7 +277,7 @@ export function createDefaultHandlers() {
     http.get('/api/alerts', () => HttpResponse.json({ items: [], total: 0, attentionCount: 0, criticalCount: 0 })),
     http.get('/api/alerts/delivery', () => HttpResponse.json({ settings: { minSeverity: 'Error', sinkInstanceIds: [] }, availableSinks: [], lastFailureAtUtc: null })),
     http.get('/api/alerts/bubble', () => HttpResponse.json({ items: [], total: 0, attentionCount: 0, criticalCount: 0 })),
-    http.get('/api/system/status', () => HttpResponse.json({ statusLine: 'All clear', version: '1.0.0', incomplete: [], boxes: [] })),
+    http.get('/api/system/status', () => HttpResponse.json({ statusLine: 'All clear', version: '1.0.0', sdkVersion: '1.4.0', incomplete: [], boxes: [] })),
 
     http.get('/api/plugins/navigation', () => HttpResponse.json([])),
 

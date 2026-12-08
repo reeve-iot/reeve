@@ -195,7 +195,7 @@ public sealed class ModuleSwapCoordinatorCommitTests
 
         var record = await ReadInstallationAsync(db);
         record.SignatureStatus.Should().Be(SignatureStatus.Verified);
-        record.VerifyingPublicKeyEd25519.Should().Be("key-b");
+        record.VerifyingPublicKeyMlDsa65.Should().Be("key-b");
     }
 
     [Fact]
@@ -214,7 +214,7 @@ public sealed class ModuleSwapCoordinatorCommitTests
 
         var record = await ReadInstallationAsync(db);
         record.SignatureStatus.Should().Be(SignatureStatus.Unknown);
-        record.VerifyingPublicKeyEd25519.Should().BeNull();
+        record.VerifyingPublicKeyMlDsa65.Should().BeNull();
     }
 
     private static async Task Commit(ReeveDbContext db, Guid repositoryId, string version)

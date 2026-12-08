@@ -159,7 +159,7 @@ public sealed partial class ConfigFlowOrchestratorTests
               "displayName": "Host field",
               "dllAssetName": "Host.Field.dll",
               "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-              "minBackendVersion": "1.0.0",
+              "minSdkVersion": "1.0.0",
               "permissions": ["http.outbound"],
               "hosts": ["config:OnvifHost:host"]
             }

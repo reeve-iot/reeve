@@ -18,8 +18,8 @@ function wrap(ui: React.ReactElement) {
   return render(<ThemeProvider theme={theme}><QueryClientProvider client={qc}>{ui}</QueryClientProvider></ThemeProvider>)
 }
 
-const KEY_A = 'cBRVRW8USjsP1GEff8x7fynepDJlyamt4Y05VY2//I8='
-const KEY_B = 'kR5nJ0nXqCPmL8vQ3sT7yW1zA4bE6gH9jK2mN5pR8uY='
+const KEY_A = btoa('A'.repeat(1952))
+const KEY_B = btoa('B'.repeat(1952))
 const FP_A = 'SHA256:ec63b8d4e789af9258bffab05315ed1e3b9c6c19887061bb67d8f56b252ba91a'
 const FP_B = 'SHA256:1111111111111111111111111111111111111111111111111111111111111111'
 
@@ -44,7 +44,7 @@ describe('validateSigningKey', () => {
   })
 
   it('rejects the wrong length before the request is sent', () => {
-    expect(validateSigningKey('c2hvcnQ=')).toMatch(/44 base64 characters/)
+    expect(validateSigningKey('c2hvcnQ=')).toMatch(/2604 base64 characters/)
   })
 
   it('rejects non-base64', () => {
@@ -66,17 +66,32 @@ describe('PluginRepositorySigningKeyPanel', () => {
 
   it('shows the pinned fingerprint so the operator can compare it', () => {
     wrap(<PluginRepositorySigningKeyPanel
-      repo={repo({ signingKeyState: 'Pinned', publicKeyEd25519: KEY_A, publicKeyFingerprint: FP_A, signedByIdentifier: 'reeve' })}
+      repo={repo({ signingKeyState: 'Pinned', publicKeyMlDsa65: KEY_A, publicKeyFingerprint: FP_A, signedByIdentifier: 'reeve' })}
       onChanged={() => {}} />)
 
     expect(screen.getByTestId('signing-key-state')).toHaveTextContent('Signing key set')
     expect(screen.getByTestId('pinned-fingerprint')).toHaveTextContent(FP_A)
   })
 
+  it('says a pinned key that is not an ML-DSA-65 key verifies nothing, and stays quiet for a usable one', () => {
+    wrap(<PluginRepositorySigningKeyPanel
+      repo={repo({ signingKeyState: 'Pinned', publicKeyMlDsa65: 'c2hvcnQ=', publicKeyFingerprint: null })}
+      onChanged={() => {}} />)
+
+    expect(screen.getByTestId('pinned-key-unusable')).toHaveTextContent(/not an ML-DSA-65 key/i)
+    cleanup()
+
+    wrap(<PluginRepositorySigningKeyPanel
+      repo={repo({ signingKeyState: 'Pinned', publicKeyMlDsa65: KEY_A, publicKeyFingerprint: FP_A })}
+      onChanged={() => {}} />)
+
+    expect(screen.queryByTestId('pinned-key-unusable')).toBeNull()
+  })
+
   it('accepting a proposal trusts the publisher key globally, not just here', async () => {
     const spy = vi.spyOn(apiClient.pluginTrustedKeys, 'trust').mockResolvedValue({
       id: 'k1',
-      publicKeyEd25519: KEY_A,
+      publicKeyMlDsa65: KEY_A,
       publicKeyFingerprint: FP_A,
       signedByIdentifier: 'reeve',
       trustedByUserId: 'u',
@@ -90,7 +105,7 @@ describe('PluginRepositorySigningKeyPanel', () => {
     wrap(<PluginRepositorySigningKeyPanel
       repo={repo({
         signingKeyState: 'Proposed',
-        proposedPublicKeyEd25519: KEY_A,
+        proposedPublicKeyMlDsa65: KEY_A,
         proposedPublicKeyFingerprint: FP_A,
         proposedSignedByIdentifier: 'reeve',
       })}
@@ -100,7 +115,7 @@ describe('PluginRepositorySigningKeyPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: /trust this key/i }))
 
     await waitFor(() => expect(spy).toHaveBeenCalledWith({
-      publicKeyEd25519: KEY_A,
+      publicKeyMlDsa65: KEY_A,
       signedByIdentifier: 'reeve',
     }))
     expect(pinSpy).not.toHaveBeenCalled()
@@ -111,7 +126,7 @@ describe('PluginRepositorySigningKeyPanel', () => {
     wrap(<PluginRepositorySigningKeyPanel
       repo={repo({
         signingKeyState: 'Proposed',
-        proposedPublicKeyEd25519: KEY_A,
+        proposedPublicKeyMlDsa65: KEY_A,
         proposedPublicKeyFingerprint: FP_A,
         proposedPublicKeyIsTrusted: true,
         activeTrustedKeyCount: 1,
@@ -134,7 +149,7 @@ describe('PluginRepositorySigningKeyPanel', () => {
 
   it('says a pinned key excludes the trusted list', () => {
     wrap(<PluginRepositorySigningKeyPanel
-      repo={repo({ signingKeyState: 'Pinned', publicKeyEd25519: KEY_A, publicKeyFingerprint: FP_A, activeTrustedKeyCount: 1 })}
+      repo={repo({ signingKeyState: 'Pinned', publicKeyMlDsa65: KEY_A, publicKeyFingerprint: FP_A, activeTrustedKeyCount: 1 })}
       onChanged={() => {}} />)
 
     expect(screen.getByTestId('signing-key-explainer')).toHaveTextContent(/not consulted for this repository/i)
@@ -146,9 +161,9 @@ describe('PluginRepositorySigningKeyPanel', () => {
     wrap(<PluginRepositorySigningKeyPanel
       repo={repo({
         signingKeyState: 'RotationProposed',
-        publicKeyEd25519: KEY_B,
+        publicKeyMlDsa65: KEY_B,
         publicKeyFingerprint: FP_B,
-        proposedPublicKeyEd25519: KEY_A,
+        proposedPublicKeyMlDsa65: KEY_A,
         proposedPublicKeyFingerprint: FP_A,
         proposedSignedByIdentifier: 'reeve',
       })}
@@ -157,7 +172,7 @@ describe('PluginRepositorySigningKeyPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: /replace pinned key/i }))
 
     await waitFor(() => expect(spy).toHaveBeenCalledWith('repo-1', {
-      publicKeyEd25519: KEY_A,
+      publicKeyMlDsa65: KEY_A,
       signedByIdentifier: 'reeve',
     }))
     await waitFor(() => expect(onChanged).toHaveBeenCalled())
@@ -165,7 +180,7 @@ describe('PluginRepositorySigningKeyPanel', () => {
 
   it('names the index as the source of a proposal rather than implying Reeve vouches for it', () => {
     wrap(<PluginRepositorySigningKeyPanel
-      repo={repo({ signingKeyState: 'Proposed', proposedPublicKeyEd25519: KEY_A, proposedPublicKeyFingerprint: FP_A })}
+      repo={repo({ signingKeyState: 'Proposed', proposedPublicKeyMlDsa65: KEY_A, proposedPublicKeyFingerprint: FP_A })}
       onChanged={() => {}} />)
 
     expect(screen.getByTestId('signing-key-explainer'))
@@ -177,8 +192,8 @@ describe('PluginRepositorySigningKeyPanel', () => {
     wrap(<PluginRepositorySigningKeyPanel
       repo={repo({
         signingKeyState: 'RotationProposed',
-        publicKeyEd25519: KEY_A, publicKeyFingerprint: FP_A,
-        proposedPublicKeyEd25519: KEY_B, proposedPublicKeyFingerprint: FP_B,
+        publicKeyMlDsa65: KEY_A, publicKeyFingerprint: FP_A,
+        proposedPublicKeyMlDsa65: KEY_B, proposedPublicKeyFingerprint: FP_B,
         proposedSignedByIdentifier: 'reeve',
       })}
       onChanged={() => {}} />)
@@ -190,7 +205,7 @@ describe('PluginRepositorySigningKeyPanel', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /replace pinned key/i }))
     await waitFor(() => expect(spy).toHaveBeenCalledWith('repo-1', {
-      publicKeyEd25519: KEY_B,
+      publicKeyMlDsa65: KEY_B,
       signedByIdentifier: 'reeve',
     }))
   })
@@ -202,7 +217,7 @@ describe('PluginRepositorySigningKeyPanel', () => {
     await userEvent.type(screen.getByLabelText(/public key/i), 'too-short')
     await userEvent.click(screen.getByRole('button', { name: /^save key$/i }))
 
-    expect(await screen.findByText(/44 base64 characters/)).toBeInTheDocument()
+    expect(await screen.findByText(/2604 base64 characters/)).toBeInTheDocument()
     expect(spy).not.toHaveBeenCalled()
   })
 
@@ -210,12 +225,13 @@ describe('PluginRepositorySigningKeyPanel', () => {
     const spy = vi.spyOn(apiClient.pluginRepositories, 'setSigningKey').mockResolvedValue(repo())
     wrap(<PluginRepositorySigningKeyPanel repo={repo()} onChanged={() => {}} />)
 
-    await userEvent.type(screen.getByLabelText(/public key/i), KEY_A)
+    await userEvent.click(screen.getByLabelText(/public key/i))
+    await userEvent.paste(KEY_A)
     await userEvent.type(screen.getByLabelText(/signed by/i), 'reeve')
     await userEvent.click(screen.getByRole('button', { name: /^save key$/i }))
 
     await waitFor(() => expect(spy).toHaveBeenCalledWith('repo-1', {
-      publicKeyEd25519: KEY_A,
+      publicKeyMlDsa65: KEY_A,
       signedByIdentifier: 'reeve',
     }))
   })
@@ -223,20 +239,20 @@ describe('PluginRepositorySigningKeyPanel', () => {
   it('clears the key by sending nulls', async () => {
     const spy = vi.spyOn(apiClient.pluginRepositories, 'setSigningKey').mockResolvedValue(repo())
     wrap(<PluginRepositorySigningKeyPanel
-      repo={repo({ signingKeyState: 'Pinned', publicKeyEd25519: KEY_A, publicKeyFingerprint: FP_A })}
+      repo={repo({ signingKeyState: 'Pinned', publicKeyMlDsa65: KEY_A, publicKeyFingerprint: FP_A })}
       onChanged={() => {}} />)
 
     await userEvent.click(screen.getByRole('button', { name: /clear key/i }))
 
     await waitFor(() => expect(spy).toHaveBeenCalledWith('repo-1', {
-      publicKeyEd25519: null,
+      publicKeyMlDsa65: null,
       signedByIdentifier: null,
     }))
   })
 
   it('warns that clearing turns verification off', () => {
     wrap(<PluginRepositorySigningKeyPanel
-      repo={repo({ signingKeyState: 'Pinned', publicKeyEd25519: KEY_A, publicKeyFingerprint: FP_A })}
+      repo={repo({ signingKeyState: 'Pinned', publicKeyMlDsa65: KEY_A, publicKeyFingerprint: FP_A })}
       onChanged={() => {}} />)
 
     expect(screen.getByTestId('clear-key-warning')).toHaveTextContent(/stop being verified/i)
@@ -260,9 +276,9 @@ describe('PluginRepositorySigningKeyPanel', () => {
       wrap(<PluginRepositorySigningKeyPanel
         repo={repo({
           signingKeyState: 'RotationProposed',
-          publicKeyEd25519: KEY_A,
+          publicKeyMlDsa65: KEY_A,
           publicKeyFingerprint: FP_A,
-          proposedPublicKeyEd25519: KEY_B,
+          proposedPublicKeyMlDsa65: KEY_B,
           proposedPublicKeyFingerprint: FP_B,
         })}
         onChanged={() => {}} />)

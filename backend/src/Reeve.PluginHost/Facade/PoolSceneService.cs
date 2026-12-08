@@ -1,4 +1,4 @@
-using Reeve.Contracts;
+using Reeve.Contracts.Scenes;
 using Reeve.PluginAbstractions.Automations;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -8,7 +8,7 @@ namespace Reeve.PluginHost.Facade;
 
 internal sealed class PoolSceneService(Guid instanceId, HostCalls calls) : ISceneService
 {
-    public async Task<IReadOnlyCollection<SceneSummaryResponse>> GetScenesAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyCollection<SceneSummary>> GetScenesAsync(CancellationToken cancellationToken = default)
     {
         var answer = await calls.CallAsync(
             SceneTargets.List,
@@ -16,7 +16,7 @@ internal sealed class PoolSceneService(Guid instanceId, HostCalls calls) : IScen
             PoolPluginJson.Default.InstanceRef,
             PoolPluginJson.Default.SceneListResponse,
             cancellationToken).ConfigureAwait(false);
-        return PoolAnswers.Read<IReadOnlyCollection<SceneSummaryResponse>>(answer.Scenes, SceneTargets.List);
+        return PoolAnswers.Read<IReadOnlyCollection<SceneSummary>>(answer.Scenes, SceneTargets.List);
     }
 
     public Task ActivateSceneAsync(Guid sceneId, CancellationToken cancellationToken = default) =>

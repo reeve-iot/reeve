@@ -5,12 +5,10 @@ using AwesomeAssertions;
 using Reeve.Contracts.Workloads;
 using Reeve.Infrastructure.Plugins.Workloads;
 using Reeve.Infrastructure.Workloads.Consent;
-using Reeve.PluginDev;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain;
 using Reeve.Workloads.Domain;
 using Reeve.Workloads.Manifest;
-using CorvusSchema = Corvus.Text.Json.Validator.JsonSchema;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Workloads;
 
@@ -21,12 +19,6 @@ public sealed class WorkloadCapabilityVocabularyGuardTests
     private static readonly IReadOnlyDictionary<string, string?> NoParameters = new Dictionary<string, string?>();
 
     private const string Digest = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
-
-    private static readonly string SchemaPath =
-        Path.Combine(AppContext.BaseDirectory, "Plugins", "Workloads", "deployment.schema.json");
-
-    private static readonly Lazy<CorvusSchema> Schema = new(() => SchemaEvaluator.BuildFromFile(SchemaPath));
-
     public static TheoryData<WorkloadCapability> AllCapabilities => new(Enum.GetValues<WorkloadCapability>());
 
     private static string AttributeWire(WorkloadCapability capability)
@@ -65,29 +57,6 @@ public sealed class WorkloadCapabilityVocabularyGuardTests
         lines.Should().ContainSingle(l => l.Code == $"capability.{wire}")
             .Which.Label.Should().StartWith($"Grants the Linux capability {wire}");
     }
-
-    [Theory]
-    [MemberData(nameof(AllCapabilities))]
-    public void The_schema_accepts_every_capability_for_a_root_workload(WorkloadCapability capability)
-    {
-        using var instance = JsonDocument.Parse(RootDeployment(AttributeWire(capability)));
-
-        Schema.Value.Evaluate(instance.RootElement).IsValid.Should().BeTrue();
-    }
-
-    [Theory]
-    [MemberData(nameof(AllCapabilities))]
-    public void The_schema_and_the_parser_agree_on_a_capability_without_root(WorkloadCapability capability)
-    {
-        var json = Deployment($$"""{ "capabilities": ["{{AttributeWire(capability)}}"] }""");
-        using var instance = JsonDocument.Parse(json);
-
-        DeploymentManifestParser.Parse(instance.RootElement, NoValidators, out var errors);
-        var schemaValid = Schema.Value.Evaluate(instance.RootElement).IsValid;
-
-        schemaValid.Should().Be(errors.Count == 0);
-    }
-
     [Theory]
     [InlineData("SETUID")]
     [InlineData("SETGID")]
@@ -98,7 +67,6 @@ public sealed class WorkloadCapabilityVocabularyGuardTests
         DeploymentManifestParser.Parse(instance.RootElement, NoValidators, out var errors);
 
         errors.Should().ContainSingle().Which.Code.Should().Be(DeploymentValidationCodes.CapabilityRequiresRunAsRoot);
-        Schema.Value.Evaluate(instance.RootElement).IsValid.Should().BeFalse();
     }
 
     [Theory]

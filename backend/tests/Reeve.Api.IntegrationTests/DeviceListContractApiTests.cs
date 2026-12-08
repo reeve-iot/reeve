@@ -9,6 +9,7 @@ using Reeve.Contracts.Devices.Canonical.Generated;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.PluginAbstractions.Devices;
+using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
 namespace Reeve.Api.IntegrationTests;
 

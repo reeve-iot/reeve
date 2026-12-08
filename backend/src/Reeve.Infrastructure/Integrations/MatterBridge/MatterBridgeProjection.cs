@@ -66,7 +66,7 @@ internal static class MatterBridgeProjection
         return (type == DeviceType.Outlet ? OnOffKindPlug : OnOffKindSwitch, OnOffKindSourceType);
     }
 
-    public static MatterBridgeExposeDevice ToExposeDevice(TypedDeviceSummaryResponse device, string? exportedName = null, string? onOffKind = null, IReadOnlyDictionary<string, string>? areaLabels = null, string? appliedAutoKind = null)
+    public static MatterBridgeExposeDevice ToExposeDevice(DeviceSummary device, string? exportedName = null, string? onOffKind = null, IReadOnlyDictionary<string, string>? areaLabels = null, string? appliedAutoKind = null)
     {
         return new MatterBridgeExposeDevice(
             LogicalDeviceId: device.Id.ToString(),
@@ -117,7 +117,7 @@ internal static class MatterBridgeProjection
     }
 
     public static MatterBridgeCommandResponse ToCommandResponse(
-        string correlationId, DeviceCommandResponse response, double? durationMs)
+        string correlationId, DeviceCommandResult response, double? durationMs)
     {
         var success = IsAccepted(response.Status);
         return new MatterBridgeCommandResponse(
@@ -134,7 +134,7 @@ internal static class MatterBridgeProjection
         new(correlationId, Success: false, Status: null, ErrorCode: errorCode, ErrorMessage: errorMessage, DurationMs: durationMs);
 
     private static List<CanonicalUnmappedProperty>? MapUnmapped(
-        IReadOnlyCollection<UnmappedPropertyResponse>? properties)
+        IReadOnlyCollection<DeviceUnmappedProperty>? properties)
     {
         if (properties is null || properties.Count == 0)
         {

@@ -3,7 +3,9 @@ using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using Reeve.Application.Plugins;
 using Reeve.Contracts;
+using Reeve.Contracts.Scenes;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Automations;
 using Reeve.PluginHost.Facade;
@@ -28,7 +30,7 @@ public sealed class DataFacadeTests
         var probe = rig.NewProbe();
         var instance = rig.NewInstance(("probe", probe.Path), ("facade", "scenes.list,scenes.activate"), ("facade-arg", SceneId.ToString()));
         var service = GrantScenes(instance, out _);
-        IReadOnlyCollection<SceneSummaryResponse> scenes = [Scene("Evening"), Scene("Morning")];
+        IReadOnlyCollection<SceneSummary> scenes = [Scene("Evening"), Scene("Morning")];
         service.GetScenesAsync(Arg.Any<CancellationToken>()).Returns(scenes);
 
         await instance.Plugin.StartAsync(CancellationToken.None);
@@ -48,7 +50,7 @@ public sealed class DataFacadeTests
         var probe = rig.NewProbe();
         var instance = rig.NewInstance(("probe", probe.Path), ("facade", "scenes.both"), ("facade-arg", SceneId.ToString()));
         var service = GrantScenes(instance, out var access);
-        IReadOnlyCollection<SceneSummaryResponse> scenes = [Scene("Evening")];
+        IReadOnlyCollection<SceneSummary> scenes = [Scene("Evening")];
         service.GetScenesAsync(Arg.Any<CancellationToken>()).Returns(scenes);
 
         await instance.Plugin.StartAsync(CancellationToken.None);
@@ -360,8 +362,8 @@ public sealed class DataFacadeTests
         var service = Substitute.For<ISceneService>();
         access.WithSceneServiceAsync(Arg.Any<Func<ISceneService, CancellationToken, Task>>(), Arg.Any<CancellationToken>())
             .Returns(call => call.Arg<Func<ISceneService, CancellationToken, Task>>()(service, call.Arg<CancellationToken>()));
-        access.WithSceneServiceAsync(Arg.Any<Func<ISceneService, CancellationToken, Task<IReadOnlyCollection<SceneSummaryResponse>>>>(), Arg.Any<CancellationToken>())
-            .Returns(call => call.Arg<Func<ISceneService, CancellationToken, Task<IReadOnlyCollection<SceneSummaryResponse>>>>()(service, call.Arg<CancellationToken>()));
+        access.WithSceneServiceAsync(Arg.Any<Func<ISceneService, CancellationToken, Task<IReadOnlyCollection<SceneSummary>>>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<Func<ISceneService, CancellationToken, Task<IReadOnlyCollection<SceneSummary>>>>()(service, call.Arg<CancellationToken>()));
         return service;
     }
 
@@ -378,8 +380,9 @@ public sealed class DataFacadeTests
         return store;
     }
 
-    private static SceneSummaryResponse Scene(string name) =>
-        new(Guid.NewGuid(), name, null, "icon", null, true, 2, null, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
+    private static SceneSummary Scene(string name) =>
+        PluginFacadeRecordMapper.ToRecord(
+            new SceneSummaryResponse(Guid.NewGuid(), name, null, "icon", null, true, 2, null, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
 
     private sealed record Sample(string Name, int Count, DateTimeOffset At, IReadOnlyList<string> Tags);
 }

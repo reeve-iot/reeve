@@ -14,7 +14,7 @@ trust actually shipped?* It answers nothing about what the code does.
 | Mechanism | What it proves |
 |---|---|
 | Digest or hash verification | The bytes are the bytes the manifest or index named. |
-| Ed25519 signature | The keyholder you trusted produced this artifact. |
+| ML-DSA-65 signature | The keyholder you trusted produced this artifact. |
 | Anomaly confirmation | The identity behind this release changed since the version you are running. |
 | Permission grant | What the plugin asked for, and what you allowed it to ask the host for. |
 
@@ -104,27 +104,36 @@ operator has approved by name. The built-in repository host allowlist is `github
 Signing is opt-in. Reeve runs no key infrastructure, and the takeover threat is handled by the update-review
 dialog.
 
-A manifest may carry a base64 Ed25519 `signature`. What it signs depends on what the artefact is:
+A manifest may carry a base64 ML-DSA-65 `signature` (FIPS 204, pure mode, empty context; 3309 bytes, 4412 base64 characters). Ed25519 signatures are not accepted. What it signs depends on what the artefact is, and in both cases the signature covers the manifest as well as the files:
 
 - **A native build** is every file the load context can reach: the entry assembly, its third-party assemblies, its
   `.deps.json` and the native libraries of every runtime identifier. The signature is over the UTF-8 bytes of
-  `reeve-build-v1:` followed by the lowercase hex SHA-256 of the build's file listing. The listing has one line per
+  `reeve-build-v2:`, the lowercase hex SHA-256 of the build's file listing, a colon and the manifest digest. The listing has one line per
   regular file below the build directory (`netN.0/` in a list, the layer's top for a flat release), in the format
   `sha256sum` prints (`<hex>  <relative path>`, `/`-separated, each line ending in `\n`), ordered by the path's bytes.
   `reeve-plugin.json` and `.artifact-sha256` at the top are left out, because the host writes them. A build holding
   a symbolic link, or a path with a backslash or a line break, cannot be listed and fails verification.
   Debug symbols are not part of a build: the host does not extract a `.pdb` file, so it hashes a layer that carries
   one without it, and a signature that covers the `.pdb` reads `VerificationFailed`. `reeve-plugindev pack` deletes
-  the `.pdb` files a publish writes before it signs and writes the layer, and `tools/sign-plugin.sh` refuses a build
-  directory that holds one.
-  `reeve-plugindev pack` and `tools/sign-plugin.sh <build-directory> <key>` produce the signature.
+  the `.pdb` files a publish writes before it signs and writes the layer.
+  `reeve-plugindev pack` produces the signature ([the tool's reference](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-dev-cli.md#signing-is-not-optional)).
 - **A single file** (a WASM module, or a build that is its entry assembly and nothing else, as a GitHub or GitLab
-  release is) may instead be signed over the UTF-8 lowercase hex of the file's SHA-256, not over the raw bytes.
+  release is) is signed over the UTF-8 bytes of `reeve-file-v2:`, the lowercase hex SHA-256 of the file, a colon and the manifest digest.
 
-A signature over the entry assembly alone, on a build that holds other files, vouches for none of them: whoever can
-publish to the repository could swap a dependency under it. Such a build reads `Unsigned` with the reason
-`signature_entry_only`, so `Plugins:RequireSignature` refuses it and a previously verified plugin's update raises
-the dropped-signature anomaly. Re-pack the release with a current `pack` to sign the whole build.
+The manifest digest is the lowercase hex SHA-256 of the RFC 8785 canonical JSON of `reeve-plugin.json` without any
+`signature` and `manifestSha256` member and, for a native build, with `builds` reduced to that build's own entry, so a
+signature covers the top-level fields, the build's own floor and hash, and nothing of the other builds. Changing a
+signed byte of the manifest after signing fails verification. A native manifest without a `builds` list is verified as
+a single file, so its layer must be the entry assembly and nothing else (the host's own `reeve-plugin.json` and
+`.artifact-sha256` aside); a flat layer with other files reads `VerificationFailed` with the reason
+`flat_layer_not_single_file`.
+
+A `reeve-build-v1:` signature and a signature over the entry assembly alone read `VerificationFailed`. A manifest
+whose `signature` (top level, or on a build) is an Ed25519 signature is refused before it is parsed, with the reason
+`signature_retired`, at install, restore, catalogue and load, whatever `Plugins:RequireSignature` says. Such a release was signed before the SDK split and is not re-signed in place: the publisher releases it again, built on the SDK and packed with a current `reeve-plugindev pack`.
+
+A verified build whose `minSdkVersion` is below, or in another major than, the `Reeve.PluginAbstractions` version its
+signed `deps.json` names is refused at install and at load as `sdk_floor_below_build`.
 
 The host checks the same listing at install, at every revalidation and every time it loads the plugin, so a file
 added, removed or replaced after install also fails verification.
@@ -151,11 +160,12 @@ builds or in none; a mix is `invalid_build`.
 ### Generating and using a key
 
 ```bash
-openssl genpkey -algorithm Ed25519 -out private.pem
-openssl pkey -in private.pem -pubout -outform DER | tail -c 32 | base64 -w0
+openssl genpkey -algorithm ML-DSA-65 -out private.pem
+openssl pkey -in private.pem -pubout -outform DER | tail -c 1952 | base64 -w0
 ```
 
-Fingerprints are SHA-256 over the raw 32 key bytes, so they match `base64 -d | sha256sum`. Keep the
+OpenSSL 3.5 or later writes the key. The public key is the 1952 raw bytes (2604 base64 characters). Fingerprints are
+SHA-256 over the raw key bytes, so they match `base64 -d | sha256sum`. Keep the
 private key out of source control and out of the database.
 
 ### The trusted key list
@@ -190,14 +200,14 @@ key's history across two.
 
 ### The official publisher key is built in
 
-The host build carries the official Reeve publisher's Ed25519 public key and trusts it from the first boot, with
+The host build carries the official Reeve publisher's ML-DSA-65 public key and trusts it from the first boot, with
 no operator action. The trust is rooted in the host build, not in the index: the official index advertises the
 same key, but that copy stays a proposal like any other index's.
 
 | | |
 |---|---|
-| Key | `cBRVRW8USjsP1GEff8x7fynepDJlyamt4Y05VY2//I8=` |
-| Fingerprint | `SHA256:ec63b8d4e789af9258bffab05315ed1e3b9c6c19887061bb67d8f56b252ba91a` |
+| Key | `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` |
+| Fingerprint | `SHA256:aa7195d284e3e1fdb8bc6b6ab426c5279d8a050b0a36b0155f3feb6570bfb97c` |
 | Signer label | `reeve` |
 
 It is an ordinary row of the trusted key list, created with the database schema. The Trusted keys page shows it as
@@ -296,7 +306,7 @@ timestamp are preserved) and, on a pool process that has not described it, by th
 ### One artefact, several builds
 
 A release is either flat (one entry assembly at the top of the layer, with top-level `sha256`, `signature` and
-`minBackendVersion`) or a list, written by `reeve-plugindev pack` (the `Reeve.PluginDev` dotnet tool). A list's OCI layer holds one directory per target framework plus the manifest at
+`minSdkVersion`) or a list, written by `reeve-plugindev pack` (the `Reeve.PluginDev` dotnet tool, released with [the SDK](https://github.com/reeve-iot/reeve-sdk)). A list's OCI layer holds one directory per target framework plus the manifest at
 its top:
 
 ```
@@ -305,9 +315,9 @@ net11.0/Reeve.Plugins.Foo.dll
 reeve-plugin.json
 ```
 
-and the manifest declares `builds[]`, each `{targetFramework, sha256, minBackendVersion, signature?}`.
-`dllAssetName`, `signedBy`, capabilities and the rest stay top-level; `sha256`, `signature`,
-`minBackendVersion` and `compatibility` live only inside a build. A flat manifest
+and the manifest declares `builds[]`, each `{targetFramework, sha256, minSdkVersion, signature?}`.
+`dllAssetName`, `signedBy`, capabilities and the rest stay top-level; `sha256`, `signature` and
+`minSdkVersion` live only inside a build. A flat manifest
 is read as a list of one (its framework is read from the assembly), so every check below applies to
 both.
 
@@ -355,36 +365,46 @@ a layer at or above the `MaxAssetSizeBytes` extraction cap that the install path
 
 ### Version compatibility
 
-A manifest states which hosts it runs on in three places, and the host checks all of them.
+A manifest states which hosts it runs on in two places, and the host checks both.
 
-- `minBackendVersion` is the lowest host version the plugin accepts. It must be a valid semantic version. A host
-  below it refuses the plugin with `incompatible_host_version` (`reeve-plugindev validate` reports it as
-  `preflight_min_backend_version_fail`).
-  A list manifest carries `minBackendVersion` per build, and the host picks the build for its runtime: among the
-  builds whose target framework the runtime can run, it loads the one with the highest framework whose floor the
-  host meets. If no build qualifies, the release is refused. In warn mode the highest runnable build loads anyway.
-- `compatibility` may add `minAppVersion` and `maxAppVersion` (the upper bound is exclusive). A host outside the
-  range is blocked in the `Enforce` mode and loaded with an audited warning in the `Warn` mode. When `compatibility`
-  is absent, `minBackendVersion` serves as the lower bound.
+- `minSdkVersion` is the lowest Reeve SDK the build runs on. It must be a valid semantic version, and `pack` writes it
+  into every build. A Reeve that provides SDK `H` runs a build with floor `M` when `H` and `M` have the same major and
+  `H >= M`, and refuses it otherwise ([the rule](../architecture/plugins.md#a-plugins-floor-names-the-sdk-and-one-rule-judges-it)):
+  `sdk_too_old` when `H < M` in the same major, `sdk_major_mismatch` when the majors differ, and `sdk_floor_missing`
+  when the build declares no `minSdkVersion`, which is a build made before the SDK split. A manifest that declares
+  `minSdkVersion` beside `minBackendVersion` or a `compatibility` block is refused as invalid: a plugin has no
+  application version range. A list manifest carries `minSdkVersion` per build, and the host picks the build for its
+  runtime: among the builds whose target framework the runtime can run, it loads the one with the highest framework
+  whose floor the host meets. If no build qualifies, the release is refused. In warn mode the highest runnable build
+  loads anyway when its only fault is `sdk_too_old`.
+- A build's floor is bounded from below by the SDK it was compiled against. When the build's signature verifies, a
+  `minSdkVersion` below, or in another major than, the `Reeve.PluginAbstractions` version in its signed `deps.json`
+  is refused as `sdk_floor_below_build`.
+
+Widgets and blueprints are not plugin manifests. A widget's `minBackendVersion` is checked against the application
+version and drives the gallery's compatibility filter. A blueprint's `minPlatformVersion` is shown to the user and checked
+by nothing.
+
+Two checks on a plugin's references remain, because they depend on what the running host provides.
+
 - A plugin must not reference a version of a shared SDK assembly newer than the host's. The host loads these
   assemblies once and shares them with every plugin: `Reeve.PluginAbstractions`, `ReeveWorkflow.Abstractions`,
   `Reeve.Contracts`, `Reeve.Adapters.Protocol` and `Microsoft.Extensions.Logging.Abstractions`.
   `reeve-plugindev validate` compares the assembly version each shared reference asks for with the version the host
   provides and refuses the plugin when any reference is newer (`preflight_assembly_missing`: "The plugin references
   X 2.0.0.0; the host provides 1.0.0.0").
-  A plugin built against a newer SDK package than the host therefore needs a host upgrade, even if it declares no
-  `minBackendVersion`.
+  A plugin built against a newer SDK package than the host provides is refused by the floor.
 - A plugin must not use a type of a shared SDK assembly that the host does not provide. The tool reads every type the
   plugin references in a shared assembly and refuses the plugin when one is missing (`preflight_host_type_missing`: "The
   plugin uses X, which this host does not provide"). The pool runs the same check each time it describes an assembly,
   which is at the first use of a type on each pool process, and a reload runs that description before it stops the
   running instance. A release built
-  against a contract a later host removed, `IMqttEgress` for example, needs a rebuild against the current SDK.
-  Publishers should set `minBackendVersion` to the host release that ships the SDK version they compiled against.
+  against a contract a later SDK removed, `IMqttEgress` for example, needs a rebuild against the current SDK.
 
-`Repositories:CompatibilityEnforcement` selects `Enforce` (the default) or `Warn`. A plugin outside its range is not
-loaded in `Enforce` mode and the refusal is audited, naming the range. The check runs at install, at reload and at
-cold start. Auto-update never takes a version outside its range in either mode and parks the subscription instead.
+`Repositories:CompatibilityEnforcement` selects `Enforce` (the default) or `Warn`. A plugin whose floor the SDK of this Reeve does not meet is not
+loaded in `Enforce` mode and the refusal is audited, naming the floor and the SDK this Reeve provides. `Warn` admits
+`sdk_too_old` only. The check runs at install, at reload and at
+cold start. Auto-update never takes a version the host cannot run, in either mode, and parks the subscription instead.
 A native plugin whose entry assembly targets a .NET major newer than the host's runtime is refused with
 `target_framework_unsupported`, in both modes.
 
@@ -397,7 +417,7 @@ versions is the **identity of the signer**.
 | Anomaly | Condition |
 |---|---|
 | `signing_key_changed` | Both versions verified, under different keys |
-| `signature_dropped` | The previous version verified; the candidate does not |
+| `signature_dropped` | The previous version verified or carried a retired Ed25519 signature; the candidate does not verify (native plugins) |
 | `signed_by_changed` | The publisher label changed |
 | `dll_name_changed` | The entry assembly name changed |
 | `plugin_type_id_changed` | The plugin type id changed — acknowledgeable, so a rebrand stays possible |
@@ -522,7 +542,7 @@ Every change, and every failure worth an operator's attention, emits an entry: `
 `removed` / `sync_failed`; `plugin.install.started` / `succeeded` / `failed` / `confirmed` / `consent_covered`;
 `plugin.load.identity_mismatch`; `plugin.update.anomaly_detected`; `plugin.autoupdate.blocked` /
 `approved` / `rejected` / `applied`; `plugin.reload.requested` / `completed` / `failed`;
-`plugin.compatibility.blocked` / `warned`; `plugin.signature.rejected`;
+`plugin.compatibility.warned`; `plugin.signature.rejected`;
 `plugin.oauth.reauth_required` / `reauth_cleared`.
 
 Routine passes that find nothing leave no row. `plugin.repository.synced` is written only when a sync added a
@@ -539,10 +559,14 @@ it flags the instance for re-authorisation (`plugin.oauth.reauth_required`) or c
 |---|---|
 | `repository_not_found` | The targeted repository does not exist. |
 | `release_not_found` | No cached release with that version. |
-| `invalid_manifest` | Strict validation failed — a missing field, malformed JSON, or an unknown permission code. |
-| `invalid_build` | A `builds` list is malformed or one of its builds fails verification. Malformed: declared beside a top-level `sha256`, `signature`, `minBackendVersion` or `compatibility`; empty; a framework that is not `netN.0` (N below 1000); two builds of one framework; some builds signed and others not; an unknown or malformed build field; on a WASM, GitHub or GitLab release. Failing: a missing build directory or entry, a non-managed entry, a framework attribute that differs from the declared framework, a SHA-256 that differs from the claim, builds that verify to different statuses or keys, or a `reeve-plugin.json` below the layer's top. The detail names the build; the whole install is refused and nothing reaches the version directory (422). A flat manifest's entry hash mismatch uses the same reason. |
+| `invalid_manifest` | Strict validation failed — a missing field, malformed JSON, an unknown permission code, a `minSdkVersion` that is not a version, or a `minSdkVersion` beside `minBackendVersion` or a `compatibility` block. |
+| `sdk_floor_missing` | The release declares no `minSdkVersion`: it was built before the SDK split. Update the plugin to a release built on SDK 1.4.0 or later; upgrading Reeve does not cure it, and the compatibility warning mode does not admit it. |
+| `sdk_too_old` | The release's `minSdkVersion` is above the SDK this Reeve provides, in the same major. Upgrade Reeve to a release that provides the SDK. The compatibility warning mode installs anyway. |
+| `sdk_major_mismatch` | The release was built for another SDK major than this Reeve provides. Upgrading Reeve cures it only when the release's major is the higher one; otherwise install a release built for the SDK this Reeve provides. The compatibility warning mode does not admit it. |
+| `sdk_floor_below_build` | The release's verified signature covers a `deps.json` that names a `Reeve.PluginAbstractions` above the declared `minSdkVersion`, or in another major. The publisher repacks it. |
+| `signature_retired` | The manifest carries an Ed25519 signature (top level or on a build): the release was signed before the SDK split with an algorithm Reeve no longer accepts. Update the plugin to a release signed with ML-DSA-65. |
+| `invalid_build` | A `builds` list is malformed or one of its builds fails verification. Malformed: declared beside a top-level `sha256`, `signature`, `minSdkVersion`, `minBackendVersion` or `compatibility`; empty; a framework that is not `netN.0` (N below 1000); two builds of one framework; some builds signed and others not; an unknown or malformed build field; on a WASM, GitHub or GitLab release. Failing: a missing build directory or entry, a non-managed entry, a framework attribute that differs from the declared framework, a SHA-256 that differs from the claim, builds that verify to different statuses or keys, or a `reeve-plugin.json` below the layer's top. The detail names the build; the whole install is refused and nothing reaches the version directory (422). A flat manifest's entry hash mismatch uses the same reason. |
 | `target_framework_unsupported` | The native entry assembly targets a .NET major newer than the host's runtime, or, for a list, no build targets a major the runtime can run. The extracted file is deleted, `plugin.install.failed` is audited and the request answers 422; the compatibility warning mode does not admit it. A host upgrade is the remedy. |
-| `incompatible_host_version` | The host version is below the minimum the release asks of it: the release's floor, or, for a list, the lowest floor among the builds this runtime can run. The compatibility warning mode installs anyway. |
 | `padded_plugin_type_id` | `pluginTypeId` was declared with leading or trailing whitespace. Storage trims it, so admitting it would file the plugin under a different identity. Readers still parse such a manifest — only the install refuses. |
 | `reserved_storage_namespace` | `pluginTypeId` contains `:` or is `.` or `..`. The type id is the plugin's object-storage namespace, and `:` belongs to the host's `core:` namespaces; WASM registration refuses such an id as well. |
 | `invalid_asset_name` | The entry assembly name has path separators or fails the filename pattern. |
@@ -576,8 +600,8 @@ The reason also sets the HTTP status of an install. `release_not_found` and `rep
 | A previously verified plugin drops to unsigned after a key change | Setting or clearing a key revalidates that repository immediately | Deliberate — a stale verified status would raise a false critical on the next update |
 | An update stops with a conflict and a list of changes | An anomaly between the installed version and the candidate | Review each item, then re-call the install with acknowledgements |
 | An auto-updating plugin is stuck on an old version | The subscription parked on an anomaly | Approve or reject from the instance page or the marketplace |
-| A plugin refuses to load after a host upgrade | Its declared compatibility range excludes the running host | The audit names the range; the publisher ships a compatible release, or switch enforcement to warn temporarily |
-| A newly published plugin refuses to install, with a message that it references a newer SDK assembly or requires a higher backend | It was built against a newer SDK package than the host provides, or declares a higher `minBackendVersion` | Upgrade the host, or ask the publisher for a release built against an older SDK |
+| A plugin refuses to load after a host upgrade | Its `minSdkVersion` is in another SDK major than this Reeve provides, or it has none (`sdk_major_mismatch`, `sdk_floor_missing`), or its manifest carries an Ed25519 signature (`signature_retired`) | For the SDK codes the audit names the SDK this Reeve provides (and the floor, when the plugin has one), and `signature_retired` says the release carries a signature Reeve no longer accepts; the publisher ships a release built on that SDK, and switching enforcement to warn does not admit it |
+| A newly published plugin refuses to install, with a message that it needs a newer Reeve SDK | It was built against a newer SDK package than this Reeve provides (`sdk_too_old`) | Upgrade Reeve to a release that provides the SDK, or ask the publisher for a release built against an older SDK |
 | A WASM module is skipped at install or boot | Its declared ABI major version is not the host's (1) | Rebuild against a supported SDK |
 | A repository sync fails with a rate-limit reason | The anonymous upstream quota is exhausted | Configure a token for that provider, or wait |
 | An "update available" badge that will not clear | It compares the on-disk artifact hash against the loaded one | It clears after a successful reload; for a sidecar-bearing update it also clears when the update reaches its terminal phase |

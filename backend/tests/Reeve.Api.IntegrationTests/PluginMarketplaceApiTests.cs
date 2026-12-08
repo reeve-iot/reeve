@@ -591,6 +591,7 @@ public sealed class PluginMarketplaceApiTests : IDisposable
             author,
             capabilities = (capabilities ?? Array.Empty<string>()).ToArray(),
             dllAssetName = HelloWorldManifest.DllAssetName,
+            minSdkVersion = DeclaredManifests.MinSdkVersion,
             sha256 = new string('a', 64),
             declared = HelloWorldManifest.Section(),
         });
@@ -636,6 +637,7 @@ public sealed class PluginMarketplaceApiTests : IDisposable
             ["author"] = "octocat",
             ["capabilities"] = new[] { "lighting" },
             ["dllAssetName"] = HelloWorldManifest.DllAssetName,
+            ["minSdkVersion"] = DeclaredManifests.MinSdkVersion,
             ["sha256"] = actualSha,
             ["declared"] = HelloWorldManifest.Section(),
         };
@@ -673,6 +675,7 @@ public sealed class PluginMarketplaceApiTests : IDisposable
             author = "octocat",
             capabilities = new[] { "lighting" },
             dllAssetName = HelloWorldManifest.DllAssetName,
+            minSdkVersion = DeclaredManifests.MinSdkVersion,
             sha256 = actualSha,
             declared = HelloWorldManifest.Section(),
         });
@@ -717,6 +720,7 @@ public sealed class PluginMarketplaceApiTests : IDisposable
                 author = $"author{i % 5}",
                 capabilities = new[] { keyword },
                 dllAssetName = HelloWorldManifest.DllAssetName,
+                minSdkVersion = DeclaredManifests.MinSdkVersion,
                 sha256 = new string('a', 64),
                 declared = HelloWorldManifest.Section(),
             });
@@ -760,7 +764,7 @@ public sealed class PluginMarketplaceApiTests : IDisposable
     {
         var dllPath = HelloWorldManifest.DllPath;
         if (!File.Exists(dllPath))
-            throw new FileNotFoundException($"Test fixture DLL not found at {dllPath}. Build examples/HelloWorldPlugin.");
+            throw new FileNotFoundException($"Test fixture DLL not found at {dllPath}. Build backend/tests/Fixtures/HelloWorldPlugin.");
         return dllPath;
     }
 }
