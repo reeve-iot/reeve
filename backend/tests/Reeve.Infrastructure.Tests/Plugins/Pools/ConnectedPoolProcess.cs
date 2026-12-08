@@ -10,8 +10,10 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     private readonly Process process;
+    private int disposed;
     private readonly object gate = new();
     private readonly StringBuilder error = new();
+    private readonly List<(string Fragment, TaskCompletionSource Seen)> waiters = [];
     private readonly TaskCompletionSource exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private ConnectedPoolProcess(Process process)
@@ -20,6 +22,32 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
     }
 
     public int ProcessId => process.Id;
+
+    public bool HasExited => process.HasExited;
+
+    public async Task WaitForErrorAsync(string fragment)
+    {
+        TaskCompletionSource seen;
+        lock (gate)
+        {
+            if (error.ToString().Contains(fragment, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            seen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            waiters.Add((fragment, seen));
+        }
+
+        try
+        {
+            await seen.Task.WaitAsync(HangGuard);
+        }
+        catch (TimeoutException)
+        {
+            throw new TimeoutException($"The pool process did not write '{fragment}' to its error output within {HangGuard.TotalSeconds:0} s.");
+        }
+    }
 
     public string ErrorText
     {
@@ -68,6 +96,12 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
                 lock (result.gate)
                 {
                     result.error.AppendLine(args.Data);
+                    var text = result.error.ToString();
+                    foreach (var waiter in result.waiters.Where(waiter => text.Contains(waiter.Fragment, StringComparison.Ordinal)).ToArray())
+                    {
+                        result.waiters.Remove(waiter);
+                        waiter.Seen.TrySetResult();
+                    }
                 }
             }
         };
@@ -88,6 +122,11 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref disposed, 1) == 1)
+        {
+            return;
+        }
+
         if (!process.HasExited)
         {
             process.Kill(entireProcessTree: true);

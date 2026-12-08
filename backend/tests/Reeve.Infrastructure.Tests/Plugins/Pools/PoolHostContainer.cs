@@ -1,3 +1,5 @@
+using System.Buffers.Text;
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,12 +15,15 @@ using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
+using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins.Pools.Leases;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Feeds;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
+using Reeve.PluginHost.Protocol;
+using Reeve.PluginHost.Protocol.Tests;
 using Reeve.Tests.Shared;
 using StackExchange.Redis;
 
@@ -32,6 +37,9 @@ internal sealed class PoolHostContainer : IAsyncDisposable
 
     private readonly ServiceProvider provider;
     private readonly List<PoolLossRecovery> recoveries = [];
+    private readonly List<ConnectedPoolProcess> externalProcesses = [];
+    private readonly List<string> externalTokens = [];
+    private LoopbackPoolGateway? externalGateway;
     private bool started;
 
     private PoolHostContainer(ServiceProvider provider, CapturingPoolLauncher launcher, RecordingLoggerProvider logs, PoolHostContainerOptions options, CapturedCreates creates)
@@ -147,6 +155,33 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         await Supervisor.StartAsync(CancellationToken.None).WaitAsync(Guard);
     }
 
+    public async Task<ConnectedPoolProcess> StartExternalPoolAsync(string poolId)
+    {
+        if (externalGateway is null)
+        {
+            var sessions = provider.GetRequiredService<ExternalPoolSessions>();
+            await sessions.StartAsync(CancellationToken.None);
+            externalGateway = await LoopbackPoolGateway.StartServingAsync(connection => ServeExternalAsync(sessions, connection));
+        }
+
+        var token = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
+        externalTokens.Add(token);
+        var process = ConnectedPoolProcess.Start(new Dictionary<string, string>
+        {
+            ["REEVE_POOL_ID"] = poolId,
+            ["REEVE_POOL_URL"] = externalGateway.Address.ToString(),
+            ["REEVE_POOL_TOKEN"] = token,
+        });
+        externalProcesses.Add(process);
+        return process;
+    }
+
+    public bool HoldsNoExternalToken(string text) =>
+        !externalTokens.Any(token => text.Contains(token, StringComparison.Ordinal));
+
+    public Task<PoolReplica> ExternalReplicaAsync(string poolId) =>
+        PoolDirectory.WaitForLocalAsync(poolId, CancellationToken.None).WaitAsync(Guard);
+
     public Task<PoolReplica> ReplicaAsync() =>
         PoolDirectory.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(Guard);
 
@@ -183,6 +218,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             try
             {
                 await Launcher.KillAllAndWaitAsync();
+                await StopExternalAsync();
             }
             finally
             {
@@ -193,6 +229,37 @@ internal sealed class PoolHostContainer : IAsyncDisposable
 
                 await provider.DisposeAsync();
             }
+        }
+    }
+
+    private static async Task ServeExternalAsync(ExternalPoolSessions sessions, LoopbackPoolConnection connection)
+    {
+        var poolId = connection.Path[PoolGatewayRoute.Prefix.Length..];
+        var closeStamp = sessions.CloseStamp(poolId);
+        var stream = await connection.AcceptAsync();
+        await using (stream)
+        {
+            try
+            {
+                await sessions.AcceptAsync(poolId, closeStamp, stream, connection.Aborted);
+            }
+            catch (OperationCanceledException) when (connection.Aborted.IsCancellationRequested)
+            {
+            }
+        }
+    }
+
+    private async Task StopExternalAsync()
+    {
+        foreach (var process in externalProcesses)
+        {
+            await process.DisposeAsync();
+        }
+
+        if (externalGateway is not null)
+        {
+            await provider.GetRequiredService<ExternalPoolSessions>().StopAsync(CancellationToken.None).WaitAsync(Guard);
+            await externalGateway.DisposeAsync();
         }
     }
 

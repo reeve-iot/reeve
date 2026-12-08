@@ -18,6 +18,7 @@ public sealed class LoopbackPoolGateway : IAsyncDisposable
 
     private readonly Channel<LoopbackPoolConnection> connections = Channel.CreateUnbounded<LoopbackPoolConnection>();
     private readonly List<LoopbackPoolConnection> opened = [];
+    private Func<LoopbackPoolConnection, Task>? serve;
     private WebApplication app = null!;
     private int disposed;
 
@@ -25,12 +26,16 @@ public sealed class LoopbackPoolGateway : IAsyncDisposable
 
     public bool HasPending => connections.Reader.TryPeek(out _);
 
-    public static async Task<LoopbackPoolGateway> StartAsync()
+    public static Task<LoopbackPoolGateway> StartAsync() => StartAsync(null);
+
+    public static Task<LoopbackPoolGateway> StartServingAsync(Func<LoopbackPoolConnection, Task> serve) => StartAsync(serve);
+
+    private static async Task<LoopbackPoolGateway> StartAsync(Func<LoopbackPoolConnection, Task>? serve)
     {
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
-        var gateway = new LoopbackPoolGateway();
+        var gateway = new LoopbackPoolGateway { serve = serve };
         gateway.app = builder.Build();
         gateway.app.UseWebSockets();
         gateway.app.Run(gateway.HandleAsync);
@@ -68,6 +73,12 @@ public sealed class LoopbackPoolGateway : IAsyncDisposable
     private async Task HandleAsync(HttpContext context)
     {
         var connection = new LoopbackPoolConnection(context);
+        if (serve is not null)
+        {
+            await serve(connection);
+            return;
+        }
+
         lock (opened)
         {
             opened.Add(connection);
@@ -90,6 +101,8 @@ public sealed class LoopbackPoolConnection
     public string Path => context.Request.Path.Value ?? string.Empty;
 
     public string? Authorization => context.Request.Headers.Authorization.ToString() is { Length: > 0 } header ? header : null;
+
+    public CancellationToken Aborted => context.RequestAborted;
 
     public Task Completion => released.Task;
 
