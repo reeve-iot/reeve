@@ -49,25 +49,36 @@ internal static class AutoUpdateHostGate
         },
     });
 
-    public static bool IsHostHold(PluginAutoUpdateSubscription sub)
+    public static bool IsHostHold(PluginAutoUpdateSubscription sub) => HoldCuredByUpgrade(sub) == true;
+
+    public static bool IsRefusalHold(PluginAutoUpdateSubscription sub) => HoldCuredByUpgrade(sub) is not null;
+
+    private static bool? HoldCuredByUpgrade(PluginAutoUpdateSubscription sub)
     {
         if (sub.PendingApprovalVersion is null || string.IsNullOrWhiteSpace(sub.PendingApprovalAnomaliesJson))
-            return false;
+            return null;
         try
         {
             using var document = JsonDocument.Parse(sub.PendingApprovalAnomaliesJson);
             if (document.RootElement.ValueKind != JsonValueKind.Array || document.RootElement.GetArrayLength() == 0)
-                return false;
-            return document.RootElement.EnumerateArray().All(anomaly =>
-                anomaly.ValueKind == JsonValueKind.Object
-                && anomaly.TryGetProperty("Code", out var code)
-                && code.ValueKind == JsonValueKind.String
-                && anomaly.TryGetProperty("UpgradeHostCures", out var cures)
-                && cures.ValueKind == JsonValueKind.True);
+                return null;
+            var cures = new List<bool>();
+            foreach (var anomaly in document.RootElement.EnumerateArray())
+            {
+                if (anomaly.ValueKind != JsonValueKind.Object
+                    || !anomaly.TryGetProperty("Code", out var code)
+                    || code.ValueKind != JsonValueKind.String
+                    || !anomaly.TryGetProperty("UpgradeHostCures", out var flag)
+                    || flag.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    return null;
+                cures.Add(flag.ValueKind == JsonValueKind.True);
+            }
+
+            return cures.All(c => c);
         }
         catch (JsonException)
         {
-            return false;
+            return null;
         }
     }
 }

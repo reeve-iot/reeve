@@ -69,6 +69,8 @@ const parkedSubscription: AutoUpdateSubscription = {
   pendingApprovalVersion: '2.0.0',
   pendingApprovalAnomalies: [{ code: 'security_escalation', severity: 'critical', previous: null, candidate: null }],
   pendingApprovalDetectedUtc: '2026-07-08T10:00:00Z',
+  pendingApprovalIsHostHold: false,
+  pendingApprovalHoldCuredByUpgrade: false,
 }
 
 const cleanSubscription: AutoUpdateSubscription = {
@@ -80,6 +82,8 @@ const cleanSubscription: AutoUpdateSubscription = {
   pendingApprovalVersion: null,
   pendingApprovalAnomalies: [],
   pendingApprovalDetectedUtc: null,
+  pendingApprovalIsHostHold: false,
+  pendingApprovalHoldCuredByUpgrade: false,
 }
 
 function emptyPermissions(): PluginPermissionsResponse {
@@ -326,24 +330,51 @@ describe('PluginMarketplaceDetailPage — user-initiated update routes deploymen
   })
 })
 
-describe('PluginMarketplaceDetailPage — a version held for a newer backend', () => {
-  it('names the backend as the reason and offers reject but no approve', async () => {
+describe('PluginMarketplaceDetailPage — a version held by the host', () => {
+  async function renderHeld(subscription: AutoUpdateSubscription) {
     vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(
       detailFixture(plainManifestJson, 'Acme Foo'),
     )
-    vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue({
-      ...parkedSubscription,
-      pendingApprovalAnomalies: [{ code: 'incompatible_host_version', severity: 'critical', previous: null, candidate: null }],
-    })
-    const approveSpy = vi.spyOn(apiClient.pluginMarketplace, 'approveAutoUpdate')
-
+    vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(subscription)
     await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
+    return screen.findByTestId('pending-approval-alert')
+  }
 
-    const alert = await screen.findByTestId('pending-approval-alert')
+  it('names the backend as the reason and offers reject but no approve when an upgrade cures it', async () => {
+    const approveSpy = vi.spyOn(apiClient.pluginMarketplace, 'approveAutoUpdate')
+    const alert = await renderHeld({
+      ...parkedSubscription,
+      pendingApprovalAnomalies: [{ code: 'sdk_too_old', severity: 'critical', previous: null, candidate: null }],
+      pendingApprovalIsHostHold: true,
+      pendingApprovalHoldCuredByUpgrade: true,
+    })
+
     expect(within(alert).getByText('Needs a newer Reeve backend')).toBeInTheDocument()
     expect(within(alert).getByText(/needs a newer backend/i)).toBeInTheDocument()
     expect(screen.getByTestId('pending-approval-approve-btn')).toBeDisabled()
     expect(screen.getByTestId('pending-approval-reject-btn')).toBeEnabled()
     expect(approveSpy).not.toHaveBeenCalled()
+  })
+
+  it('says no upgrade helps and offers no approve when the release is refused for good', async () => {
+    const alert = await renderHeld({
+      ...parkedSubscription,
+      pendingApprovalAnomalies: [{ code: 'sdk_floor_missing', severity: 'critical', previous: null, candidate: null }],
+      pendingApprovalIsHostHold: true,
+      pendingApprovalHoldCuredByUpgrade: false,
+    })
+
+    expect(within(alert).getByText('Does not declare the Reeve SDK it needs')).toBeInTheDocument()
+    expect(within(alert).getByText(/no upgrade of this backend runs this version/i)).toBeInTheDocument()
+    expect(within(alert).queryByText(/taken automatically/i)).not.toBeInTheDocument()
+    expect(screen.getByTestId('pending-approval-approve-btn')).toBeDisabled()
+    expect(screen.getByTestId('pending-approval-reject-btn')).toBeEnabled()
+  })
+
+  it('still offers approve for an anomaly that is not a host refusal', async () => {
+    const alert = await renderHeld(parkedSubscription)
+
+    expect(within(alert).getByText(/require operator approval/i)).toBeInTheDocument()
+    expect(screen.getByTestId('pending-approval-approve-btn')).toBeEnabled()
   })
 })

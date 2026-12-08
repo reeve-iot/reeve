@@ -161,6 +161,12 @@ public sealed class AutoUpdateHostGateTests
 
         AutoUpdateHostGate.IsHostHold(held).Should().BeTrue();
         AutoUpdateHostGate.IsHostHold(anomalous).Should().BeFalse();
+        var heldDto = PluginMarketplaceService.ToDto(held);
+        heldDto.PendingApprovalIsHostHold.Should().BeTrue();
+        heldDto.PendingApprovalHoldCuredByUpgrade.Should().BeTrue();
+        var anomalousDto = PluginMarketplaceService.ToDto(anomalous);
+        anomalousDto.PendingApprovalIsHostHold.Should().BeFalse();
+        anomalousDto.PendingApprovalHoldCuredByUpgrade.Should().BeFalse();
     }
     [Theory]
     [InlineData("2.0.0", true)]
@@ -175,5 +181,21 @@ public sealed class AutoUpdateHostGateTests
 
         refusal.Reason.Should().Be("sdk_major_mismatch");
         AutoUpdateHostGate.IsHostHold(parked).Should().Be(cured);
+        var dto = PluginMarketplaceService.ToDto(parked);
+        dto.PendingApprovalIsHostHold.Should().BeTrue();
+        dto.PendingApprovalHoldCuredByUpgrade.Should().Be(cured);
+    }
+
+    [Fact]
+    public void A_missing_floor_is_a_hold_no_host_upgrade_cures()
+    {
+        var parked = new PluginAutoUpdateSubscription(
+            Guid.NewGuid(), "matter", Guid.NewGuid(), Baseline, PluginAutoUpdateMode.FollowLatestMinor, DateTimeOffset.UnixEpoch);
+        parked.SetPendingApproval("7.17.0", AutoUpdateHostGate.HoldAnomaliesJson("sdk_floor_missing", upgradeHostCures: false), DateTimeOffset.UnixEpoch);
+
+        var dto = PluginMarketplaceService.ToDto(parked);
+
+        dto.PendingApprovalIsHostHold.Should().BeTrue();
+        dto.PendingApprovalHoldCuredByUpgrade.Should().BeFalse();
     }
 }

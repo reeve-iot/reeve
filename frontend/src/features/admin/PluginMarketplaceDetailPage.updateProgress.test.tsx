@@ -80,6 +80,8 @@ const parkedSubscription: AutoUpdateSubscription = {
   pendingApprovalVersion: '2.0.0',
   pendingApprovalAnomalies: [{ code: 'security_escalation', severity: 'critical', previous: null, candidate: null }],
   pendingApprovalDetectedUtc: '2026-07-08T10:00:00Z',
+  pendingApprovalIsHostHold: false,
+  pendingApprovalHoldCuredByUpgrade: false,
 }
 
 const cleanSubscription: AutoUpdateSubscription = {
@@ -91,6 +93,8 @@ const cleanSubscription: AutoUpdateSubscription = {
   pendingApprovalVersion: null,
   pendingApprovalAnomalies: [],
   pendingApprovalDetectedUtc: null,
+  pendingApprovalIsHostHold: false,
+  pendingApprovalHoldCuredByUpgrade: false,
 }
 
 function emptyPermissions(): PluginPermissionsResponse {
