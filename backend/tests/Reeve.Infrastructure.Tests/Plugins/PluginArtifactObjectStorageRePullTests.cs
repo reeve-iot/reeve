@@ -296,7 +296,7 @@ public sealed class PluginArtifactObjectStorageRePullTests : IDisposable
         SeedRelease(Version, ManifestJson(Version, ModuleDigest), OciReference(), LayerBlobDigest);
         SeedInstallation(Version, LayerBlobDigest, ManifestJson(Version, ModuleDigest));
         var source = new CountingTrustedKeysSource(new TrustedKeysConfig(
-            [new TrustedKeyEntry("kR5nJ0nXqCPmL8vQ3sT7yW1zA4bE6gH9jK2mN5pR8uY=", "reeve", null)], []));
+            [new TrustedKeyEntry(Convert.ToBase64String(Enumerable.Repeat((byte)1, 1952).ToArray()), "reeve", null)], []));
 
         var act = async () => await CreateService(requireSignatureWasm: true, trustedKeys: source)
             .EnsureArtifactPresentAsync(repoId, Version, CancellationToken.None);
@@ -426,6 +426,100 @@ public sealed class PluginArtifactObjectStorageRePullTests : IDisposable
         restored!.Declared.Should().BeNull();
         restored.DeclaredProblem.Should().BeNull();
         await ociClient.DidNotReceiveWithAnyArgs().PullBlobAsync(default!, default!, default, default, default);
+    }
+
+    private static string PreSplit(string manifest) =>
+        manifest.Replace("\"loader\"", $"\"signature\": \"{Convert.ToBase64String(new byte[64])}\", \"loader\"", StringComparison.Ordinal);
+
+    [Fact]
+    public async Task A_pre_split_install_is_refused_with_the_named_reason_when_a_replica_holds_no_files_for_it()
+    {
+        var manifest = PreSplit(ManifestJson(Version, ModuleDigest));
+        SeedRepository(PluginRepositoryProvider.Oci, OciSlug());
+        SeedRelease(Version, manifest, OciReference(), LayerBlobDigest);
+        SeedInstallation(Version, LayerBlobDigest, manifest);
+        await StoreAsync(LayerBlobDigest, LayerBlob);
+
+        var failure = await Assert.ThrowsAsync<PluginInstallFailedException>(
+            () => CreateService().EnsureArtifactPresentAsync(repoId, Version, CancellationToken.None));
+
+        failure.Reason.Should().Be("signature_retired");
+        failure.Message.Should().Contain("Update the plugin");
+        Directory.Exists(TargetDirectory(Version)).Should().BeFalse();
+        await ociClient.DidNotReceiveWithAnyArgs().PullBlobAsync(default!, default!, default, default, default);
+    }
+
+    [Fact]
+    public async Task A_pre_split_install_is_refused_with_the_named_reason_when_the_files_are_already_on_disk()
+    {
+        var current = ManifestJson(Version, ModuleDigest);
+        SeedRepository(PluginRepositoryProvider.Oci, OciSlug());
+        SeedRelease(Version, current, OciReference(), LayerBlobDigest);
+        SeedInstallation(Version, LayerBlobDigest, current);
+        await StoreAsync(LayerBlobDigest, LayerBlob);
+        var service = CreateService();
+        var directory = await service.EnsureArtifactPresentAsync(repoId, Version, CancellationToken.None);
+        File.Exists(ModulePath(directory)).Should().BeTrue("the positive control: the same install restores while its manifest is current");
+
+        var installation = await db.PluginInstallations.SingleAsync();
+        installation.SetArtifactSnapshot(LayerBlobDigest, PreSplit(current));
+        await db.SaveChangesAsync();
+
+        var failure = await Assert.ThrowsAsync<PluginInstallFailedException>(
+            () => service.EnsureArtifactPresentAsync(repoId, Version, CancellationToken.None));
+
+        failure.Reason.Should().Be("signature_retired");
+        File.Exists(ModulePath(directory)).Should().BeTrue("a refused restore leaves what is on disk alone");
+    }
+
+    [Fact]
+    public async Task A_pre_split_release_row_is_refused_with_the_named_reason_when_the_record_holds_no_manifest()
+    {
+        SeedRepository(PluginRepositoryProvider.Oci, OciSlug());
+        SeedRelease(Version, PreSplit(ManifestJson(Version, ModuleDigest)), OciReference(), LayerBlobDigest);
+        SeedInstallation(Version, null, null);
+
+        var failure = await Assert.ThrowsAsync<PluginInstallFailedException>(
+            () => CreateService().EnsureArtifactPresentAsync(repoId, Version, CancellationToken.None));
+
+        failure.Reason.Should().Be("signature_retired");
+        await ociClient.DidNotReceiveWithAnyArgs().PullBlobAsync(default!, default!, default, default, default);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_update_baseline_of_a_pre_split_install_whose_files_are_gone_comes_from_the_manifest_the_installation_holds(bool recordHoldsManifest)
+    {
+        var manifest = PreSplit(ManifestJson(Version, ModuleDigest));
+        SeedRepository(PluginRepositoryProvider.Oci, OciSlug());
+        SeedRelease(Version, manifest, OciReference(), LayerBlobDigest);
+        SeedInstallation(Version, LayerBlobDigest, recordHoldsManifest ? manifest : null);
+
+        var previous = await CreateService().BuildPreviousSnapshotAsync(repoId, PluginTypeId, LaterVersion, CancellationToken.None);
+
+        previous.Should().NotBeNull();
+        previous!.SignedUnderRetiredAlgorithm.Should().BeTrue();
+        previous.Version.Should().Be(Version);
+        PluginUpdateAnomalyDetector.Detect(previous, new PluginSnapshot(
+                PluginTypeId, ModuleAssetName, null, SignatureStatus.Unsigned, null, [], LaterVersion, new string('a', 64), Reeve.PluginAbstractions.PluginLoaderKind.Wasm))
+            .Should().BeEmpty("a WASM candidate is not judged by signature_dropped, and nothing else differs");
+        PluginUpdateAnomalyDetector.Detect(previous, new PluginSnapshot(
+                PluginTypeId, "x.dll", null, SignatureStatus.Unsigned, null, [], LaterVersion, new string('a', 64)))
+            .Should().Contain(a => a.Code == PluginAnomalyCodes.SignatureDropped);
+    }
+
+    [Fact]
+    public async Task An_install_that_is_not_pre_split_and_has_no_files_gives_no_baseline_of_its_own()
+    {
+        var manifest = ManifestJson(Version, ModuleDigest);
+        SeedRepository(PluginRepositoryProvider.Oci, OciSlug());
+        SeedRelease(Version, manifest, OciReference(), LayerBlobDigest);
+        SeedInstallation(Version, LayerBlobDigest, manifest);
+
+        var previous = await CreateService().BuildPreviousSnapshotAsync(repoId, PluginTypeId, LaterVersion, CancellationToken.None);
+
+        previous.Should().BeNull();
     }
 
     private sealed class CountingTrustedKeysSource(TrustedKeysConfig config) : ITrustedKeysSource

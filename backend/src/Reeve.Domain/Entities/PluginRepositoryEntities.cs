@@ -82,17 +82,17 @@ public sealed class PluginRepository
 
     public DateTimeOffset CreatedAtUtc { get; private set; }
 
-    public string? PublicKeyEd25519 { get; private set; }
+    public string? PublicKeyMlDsa65 { get; private set; }
 
     public string? SignedByIdentifier { get; private set; }
 
-    public void SetSigningKey(string? publicKeyEd25519, string? signedByIdentifier)
+    public void SetSigningKey(string? publicKeyMlDsa65, string? signedByIdentifier)
     {
-        PublicKeyEd25519 = string.IsNullOrWhiteSpace(publicKeyEd25519) ? null : publicKeyEd25519.Trim();
+        PublicKeyMlDsa65 = string.IsNullOrWhiteSpace(publicKeyMlDsa65) ? null : publicKeyMlDsa65.Trim();
         SignedByIdentifier = string.IsNullOrWhiteSpace(signedByIdentifier) ? null : signedByIdentifier.Trim();
     }
 
-    public string? ProposedPublicKeyEd25519 { get; private set; }
+    public string? ProposedPublicKeyMlDsa65 { get; private set; }
 
     public string? ProposedSignedByIdentifier { get; private set; }
 
@@ -101,19 +101,19 @@ public sealed class PluginRepository
     public DateTimeOffset? ProposedAtUtc { get; private set; }
 
     public void SetProposedSigningKey(
-        string? publicKeyEd25519,
+        string? publicKeyMlDsa65,
         string? signedByIdentifier,
         Guid? proposedByIndexId,
         DateTimeOffset? proposedAtUtc)
     {
-        ProposedPublicKeyEd25519 = string.IsNullOrWhiteSpace(publicKeyEd25519) ? null : publicKeyEd25519.Trim();
+        ProposedPublicKeyMlDsa65 = string.IsNullOrWhiteSpace(publicKeyMlDsa65) ? null : publicKeyMlDsa65.Trim();
         ProposedSignedByIdentifier = string.IsNullOrWhiteSpace(signedByIdentifier) ? null : signedByIdentifier.Trim();
 
-        ProposedByIndexId = ProposedPublicKeyEd25519 is null ? null : proposedByIndexId;
-        ProposedAtUtc = ProposedPublicKeyEd25519 is null ? null : proposedAtUtc;
+        ProposedByIndexId = ProposedPublicKeyMlDsa65 is null ? null : proposedByIndexId;
+        ProposedAtUtc = ProposedPublicKeyMlDsa65 is null ? null : proposedAtUtc;
     }
 
-    public PluginSigningKeyState SigningKeyState => (PublicKeyEd25519, ProposedPublicKeyEd25519) switch
+    public PluginSigningKeyState SigningKeyState => (PublicKeyMlDsa65, ProposedPublicKeyMlDsa65) switch
     {
         (null, null) => PluginSigningKeyState.NotConfigured,
         (null, not null) => PluginSigningKeyState.Proposed,

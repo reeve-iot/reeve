@@ -240,7 +240,7 @@ public sealed class PooledPluginTypesFactoryAtTests : IDisposable
     [Fact]
     public void Under_RequireSignature_two_starts_of_an_unchanged_signed_assembly_verify_it_once()
     {
-        var assemblyPath = Path.Combine(Stage("PluginForPool", "PluginForPool.dll", "pool-fixture"), "PluginForPool.dll");
+        var assemblyPath = StageSigned("PluginForPool", "PluginForPool.dll", "pool-fixture");
         var catalogue = SignedCatalogue(assemblyPath, out _, out _);
         var types = TypesOver(catalogue);
 
@@ -253,7 +253,7 @@ public sealed class PooledPluginTypesFactoryAtTests : IDisposable
     [Fact]
     public async Task A_trusted_key_change_on_this_replica_or_a_peer_makes_the_next_start_verify_again()
     {
-        var assemblyPath = Path.Combine(Stage("PluginForPool", "PluginForPool.dll", "pool-fixture"), "PluginForPool.dll");
+        var assemblyPath = StageSigned("PluginForPool", "PluginForPool.dll", "pool-fixture");
         var catalogue = SignedCatalogue(assemblyPath, out var signal, out var bus);
         var types = TypesOver(catalogue);
         types.FactoryAt("pool-fixture", assemblyPath).Should().BeOfType<PooledTypeSelection.Selected>();
@@ -275,7 +275,7 @@ public sealed class PooledPluginTypesFactoryAtTests : IDisposable
     [Fact]
     public void A_disposed_catalogue_no_longer_listens_for_key_changes()
     {
-        var assemblyPath = Path.Combine(Stage("PluginForPool", "PluginForPool.dll", "pool-fixture"), "PluginForPool.dll");
+        var assemblyPath = StageSigned("PluginForPool", "PluginForPool.dll", "pool-fixture");
         var catalogue = SignedCatalogue(assemblyPath, out var signal, out var bus);
         var types = TypesOver(catalogue);
         types.FactoryAt("pool-fixture", assemblyPath).Should().BeOfType<PooledTypeSelection.Selected>();
@@ -291,7 +291,7 @@ public sealed class PooledPluginTypesFactoryAtTests : IDisposable
     [Fact]
     public void A_verdict_made_while_the_keys_change_is_not_served_to_the_next_start()
     {
-        var assemblyPath = Path.Combine(Stage("PluginForPool", "PluginForPool.dll", "pool-fixture"), "PluginForPool.dll");
+        var assemblyPath = StageSigned("PluginForPool", "PluginForPool.dll", "pool-fixture");
         var hook = new ScopeHook(SignedRecords(assemblyPath, "pool-fixture", "2.0.0"));
         var catalogue = NativeCatalogues.Over(new PluginsOptions { PluginsDirectory = root, RequireSignature = true }, hook);
         var types = TypesOver(catalogue);
@@ -307,7 +307,7 @@ public sealed class PooledPluginTypesFactoryAtTests : IDisposable
     public async Task A_refusal_kept_for_an_unchanged_assembly_writes_the_rejection_audit_once()
     {
         var audit = new RecordingAudit();
-        var assemblyPath = Path.Combine(Stage("PluginForPool", "PluginForPool.dll", "pool-fixture"), "PluginForPool.dll");
+        var assemblyPath = StageSigned("PluginForPool", "PluginForPool.dll", "pool-fixture");
         var bus = new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus();
         var signal = new TrustedKeysRevalidationSignal(TimeProvider.System, bus);
         var catalogue = NativeCatalogues.Over(
@@ -380,20 +380,14 @@ public sealed class PooledPluginTypesFactoryAtTests : IDisposable
         string assemblyPath, string pluginTypeId, string version, bool tampered = false, Reeve.Application.Auditing.IAuditWriter? audit = null)
     {
         var scopes = EmptyInstallRecords.Scopes(pluginTypeId, version, Guid.NewGuid(), audit);
-        var build = Reeve.PluginPackaging.PluginBuildDigest.Compute(Path.GetDirectoryName(assemblyPath)!, Path.GetFileName(assemblyPath));
-        using var key = NSec.Cryptography.Key.Create(
-            NSec.Cryptography.SignatureAlgorithm.Ed25519,
-            new NSec.Cryptography.KeyCreationParameters { ExportPolicy = NSec.Cryptography.KeyExportPolicies.AllowPlaintextExport });
-        var publicKey = Convert.ToBase64String(key.PublicKey.Export(NSec.Cryptography.KeyBlobFormat.RawPublicKey));
-        var signature = Convert.ToBase64String(NSec.Cryptography.SignatureAlgorithm.Ed25519.Sign(
-            key, System.Text.Encoding.UTF8.GetBytes("reeve-build-v1:" + (tampered ? new string('0', build.Digest.Length) : build.Digest))));
+        using var key = new MlDsaTestKey();
+        var publicKey = key.PublicKeyBase64;
+        var snapshot = key.SignedSnapshotOfBuildsLayout(Path.GetDirectoryName(Path.GetDirectoryName(assemblyPath))!, wrongSignature: tampered);
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Persistence.ReeveDbContext>();
         var installation = db.PluginInstallations.Single();
         installation.SetSignature(Reeve.Domain.Entities.SignatureStatus.Verified, publicKey);
-        installation.SetArtifactSnapshot(
-            new string('a', 64),
-            $$"""{"pluginTypeId":"{{pluginTypeId}}","version":"{{version}}","minSdkVersion":"1.0.0","dllAssetName":"PluginForPool.dll","signature":"{{signature}}"}""");
+        installation.SetArtifactSnapshot(new string('a', 64), snapshot);
         db.SaveChanges();
         return scopes;
     }
@@ -420,6 +414,12 @@ public sealed class PooledPluginTypesFactoryAtTests : IDisposable
         var directory = Path.Combine(root, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         return directory;
+    }
+
+    private string StageSigned(string fixture, string entryDll, string pluginTypeId)
+    {
+        var directory = Stage(fixture, entryDll, pluginTypeId);
+        return Path.Combine(BuildsLayout.Restage(directory), entryDll);
     }
 
     private string Stage(string fixture, string entryDll, string pluginTypeId)

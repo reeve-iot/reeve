@@ -59,6 +59,10 @@ public sealed partial class InstalledPluginFiles(
         string? ManifestSignedBy,
         IReadOnlyList<SigningKeyCandidate> Candidates)
     {
+        public string ManifestJson { get; init; } = "";
+
+        public string? TargetFramework { get; init; }
+
         public SemVer? SdkFloor { get; init; }
     }
 
@@ -285,6 +289,8 @@ public sealed partial class InstalledPluginFiles(
         return new DllSigningInfo(
             installation.Id, installation.SignatureStatus, SignatureOfSelectedBuild(manifestJson, selected), signedBy, candidates)
         {
+            ManifestJson = manifestJson,
+            TargetFramework = selected.Build?.TargetFramework,
             SdkFloor = selected.Build?.SdkFloor,
         };
     }
@@ -297,12 +303,12 @@ public sealed partial class InstalledPluginFiles(
     internal static List<SigningKeyCandidate> SigningCandidatesOf(
         PluginInstallation installation, PluginRepository? repository, TrustedKeysConfig trusted)
     {
-        var candidates = PluginSigningKeyResolver.Resolve(repository?.PublicKeyEd25519, repository?.SignedByIdentifier, trusted).ToList();
+        var candidates = PluginSigningKeyResolver.Resolve(repository?.PublicKeyMlDsa65, repository?.SignedByIdentifier, trusted).ToList();
         if (repository is null
-            && installation.VerifyingPublicKeyEd25519?.Trim() is { Length: > 0 } storedRaw
+            && installation.VerifyingPublicKeyMlDsa65?.Trim() is { Length: > 0 } storedRaw
             && PluginManifestSignatureValidator.CanonicalPublicKey(storedRaw) is var stored
             && !trusted.Revoked.Contains(stored)
-            && candidates.TrueForAll(c => c.PublicKeyEd25519 != stored))
+            && candidates.TrueForAll(c => c.PublicKeyMlDsa65 != stored))
         {
             candidates.Insert(0, new SigningKeyCandidate(stored, null));
         }
@@ -379,6 +385,8 @@ public sealed partial class InstalledPluginFiles(
 
         var result = PluginSignatureVerifier.VerifyBuild(
             assemblyPath,
+            info.ManifestJson,
+            info.TargetFramework,
             info.ManifestSignature,
             info.ManifestSignedBy,
             info.Candidates);
@@ -388,7 +396,7 @@ public sealed partial class InstalledPluginFiles(
         {
             var installationId = info.InstallationId;
             var newStatus = result.Status;
-            var pubKey = result.VerifyingPublicKeyEd25519;
+            var pubKey = result.VerifyingPublicKeyMlDsa65;
             _ = Task.Run(async () =>
             {
                 try

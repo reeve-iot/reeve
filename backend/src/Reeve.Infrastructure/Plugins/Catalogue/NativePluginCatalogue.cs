@@ -73,6 +73,10 @@ internal sealed partial class NativePluginCatalogue(
         if (manifest.LoaderKind != PluginLoaderKind.Native)
             throw new ArgumentException("Only a native manifest has a catalogue entry.", nameof(manifest));
 
+        if (PluginManifestEra.IsSignedUnderRetiredAlgorithm(manifest.RawManifestJson))
+            return new NativeEntryReading.Refused(NativePluginRefusal.OfEntry(
+                manifest.PluginTypeId, manifest.Version, manifest.DirectoryPath, new PluginEntry.Refused(PluginEntryRefusal.SignatureRetired)));
+
         if (manifest.DeclaredProblem is { } problem)
             return Refuse(manifest, Reeve.PluginPackaging.PluginManifestReasons.InvalidDeclaration, problem);
 
@@ -183,7 +187,7 @@ internal sealed partial class NativePluginCatalogue(
         return SignatureRefusal(manifest, rejectedReason) with { RepeatsOnBoot = rejectedVersion is not null };
     }
 
-    private static NativePluginRefusal SignatureRefusal(InstalledPluginManifest manifest, string? reason) =>
+    internal static NativePluginRefusal SignatureRefusal(InstalledPluginManifest manifest, string? reason) =>
         reason == SdkCompatibility.FloorBelowBuildCode
             ? new NativePluginRefusal(
                 manifest.PluginTypeId, manifest.Version, manifest.DirectoryPath,

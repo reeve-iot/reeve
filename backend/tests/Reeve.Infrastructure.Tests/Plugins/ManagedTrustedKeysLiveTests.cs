@@ -1,10 +1,8 @@
-using System.Security.Cryptography;
-using System.Text;
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using NSec.Cryptography;
 using NSubstitute;
 using Reeve.Application.Configuration;
 using Reeve.Application.Plugins;
@@ -18,12 +16,12 @@ namespace Reeve.Infrastructure.Tests.Plugins;
 
 public sealed class ManagedTrustedKeysLiveTests : IDisposable
 {
-    private static readonly SignatureAlgorithm Ed25519 = SignatureAlgorithm.Ed25519;
-    private const string OtherKey = "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=";
+    private const string Framework = "net11.0";
+    private static readonly string OtherKey = Convert.ToBase64String(new byte[1952]);
 
     private readonly ManagedHarness harness = new();
     private readonly string dir = Path.Combine(Path.GetTempPath(), "reeve-managed-keys-" + Guid.NewGuid().ToString("N"));
-    private readonly Key key = Key.Create(Ed25519, new KeyCreationParameters { ExportPolicy = KeyExportPolicies.AllowPlaintextExport });
+    private readonly MlDsaTestKey key = new();
 
     public void Dispose()
     {
@@ -32,7 +30,7 @@ public sealed class ManagedTrustedKeysLiveTests : IDisposable
         if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
     }
 
-    private string PublicKey => Convert.ToBase64String(key.PublicKey.Export(KeyBlobFormat.RawPublicKey));
+    private string PublicKey => key.PublicKeyBase64;
 
     private static string Document(string trusted, string revoked) =>
         "{ \"Managed\": { \"TrustedKeys\": { \"Trusted\": [" + trusted + "], \"Revoked\": [" + revoked + "] } } }";
@@ -52,9 +50,11 @@ public sealed class ManagedTrustedKeysLiveTests : IDisposable
         Directory.CreateDirectory(dir);
         var dll = Path.Combine(dir, "Reeve.Plugins.Acme.dll");
         File.WriteAllText(dll, "dll-content");
-        var signature = Convert.ToBase64String(Ed25519.Sign(
-            key, Encoding.UTF8.GetBytes(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(dll))).ToLowerInvariant())));
-        var manifest = $$"""{"pluginTypeId":"acme","version":"1.0.0","dllAssetName":"Reeve.Plugins.Acme.dll","signature":"{{signature}}"}""";
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(dll))).ToLowerInvariant();
+        var unsigned = $$"""{"pluginTypeId":"acme","version":"1.0.0","dllAssetName":"Reeve.Plugins.Acme.dll","builds":[{"targetFramework":"{{Framework}}","sha256":"{{hash}}","minSdkVersion":"1.0.0"}]}""";
+        var root = JsonNode.Parse(unsigned)!.AsObject();
+        root["builds"]![0]!["signature"] = key.SignBuild(unsigned, Framework, dir, "Reeve.Plugins.Acme.dll");
+        var manifest = root.ToJsonString();
         var installation = new PluginInstallation(Guid.NewGuid(), "acme", "1.0.0", Guid.NewGuid(), DateTimeOffset.UnixEpoch);
         installation.SetSignature(throughRepository ? SignatureStatus.Unsigned : SignatureStatus.Verified, throughRepository ? null : PublicKey);
         installation.SetArtifactSnapshot(new string('a', 64), manifest);
@@ -63,7 +63,9 @@ public sealed class ManagedTrustedKeysLiveTests : IDisposable
             : null;
 
         var trusted = await harness.TrustedKeys.ReadAsync();
-        var info = InstalledPluginFiles.SigningInfoOf(installation, manifest, repository, trusted, new PluginEntry.Resolved(dll));
+        var info = InstalledPluginFiles.SigningInfoOf(
+            installation, manifest, repository, trusted,
+            new PluginEntry.Resolved(dll) { Build = Reeve.PluginPackaging.PluginBuildsReader.Read(manifest).Builds.Single() });
         var loader = new InstalledPluginFiles(
             NullLogger<InstalledPluginFiles>.Instance, Substitute.For<IServiceScopeFactory>(),
             Options.Create(new PluginsOptions { RequireSignature = true }), HostRuntimeVersion.Current, trustedKeysSource: harness.TrustedKeys);
@@ -166,7 +168,7 @@ public sealed class ManagedTrustedKeysLiveTests : IDisposable
         harness.Poll();
 
         var config = await harness.TrustedKeys.ReadAsync();
-        config.Trusted.Should().ContainSingle().Which.PublicKeyEd25519.Should().Be(PublicKey);
+        config.Trusted.Should().ContainSingle().Which.PublicKeyMlDsa65.Should().Be(PublicKey);
         config.Revoked.Should().Equal(OtherKey);
         harness.Error!.Feature.Should().Be(FeatureKeys.TrustedKeys);
     }
@@ -189,7 +191,7 @@ public sealed class ManagedTrustedKeysLiveTests : IDisposable
         harness.Write("trusted-keys.json", Document(Entry(OtherKey), ""));
         harness.Poll();
 
-        (await harness.TrustedKeys.ReadAsync()).Trusted.Select(t => t.PublicKeyEd25519).Should().Equal(OtherKey);
+        (await harness.TrustedKeys.ReadAsync()).Trusted.Select(t => t.PublicKeyMlDsa65).Should().Equal(OtherKey);
         (await VerifiesAsync()).Verifies.Should().BeTrue("a key that is merely no longer trusted is not on the blocklist");
     }
 

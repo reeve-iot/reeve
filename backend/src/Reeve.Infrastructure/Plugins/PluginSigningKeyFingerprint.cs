@@ -4,7 +4,7 @@ namespace Reeve.Infrastructure.Plugins;
 
 public static class PluginSigningKeyFingerprint
 {
-    private const int Ed25519PublicKeyBytes = 32;
+    private const int MlDsa65PublicKeyBytes = 1952;
 
     public static string? Compute(string? publicKeyBase64)
     {
@@ -21,7 +21,7 @@ public static class PluginSigningKeyFingerprint
             return null;
         }
 
-        if (keyBytes.Length != Ed25519PublicKeyBytes)
+        if (keyBytes.Length != MlDsa65PublicKeyBytes)
             return null;
 
         return $"SHA256:{Convert.ToHexString(SHA256.HashData(keyBytes)).ToLowerInvariant()}";

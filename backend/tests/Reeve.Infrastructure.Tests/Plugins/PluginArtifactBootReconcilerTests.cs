@@ -104,6 +104,27 @@ public sealed class PluginArtifactBootReconcilerTests
         logger.AllText.Should().NotContain("until its source is reachable");
     }
 
+    [Fact]
+    public async Task A_pre_split_install_is_reported_with_its_reason_and_the_remedy_not_as_an_unreachable_source()
+    {
+        var coordinate = new PluginArtifactCoordinate(Guid.NewGuid(), "bluetooth", "1.2.0");
+        var rePull = Substitute.For<IPluginArtifactRePull>();
+        rePull.EnsureArtifactPresentAsync(coordinate.RepositoryId, "1.2.0", Arg.Any<CancellationToken>())
+            .ThrowsAsync(new PluginInstallFailedException("signature_retired", "signed before the SDK split"));
+        var healthy = new PluginArtifactCoordinate(Guid.NewGuid(), "healthy", "2.0.0");
+        rePull.EnsureArtifactPresentAsync(healthy.RepositoryId, "2.0.0", Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult("/restored/dir"));
+        var logger = new RecordingLogger();
+
+        var restored = await PluginArtifactBootReconciler.EnsureArtifactsPresentAsync(
+            rePull, new[] { coordinate, healthy }, logger, CancellationToken.None);
+
+        restored.Should().Be(1, "boot continues past the refused plugin");
+        logger.AllText.Should().Contain("signature_retired").And.Contain("bluetooth").And.Contain("Update the plugin");
+        logger.AllText.Should().NotContain("until its source is reachable");
+        logger.Errors.Should().BeEmpty();
+    }
+
     private sealed class RecordingLogger : ILogger
     {
         private readonly List<(LogLevel Level, string Text)> _entries = new();

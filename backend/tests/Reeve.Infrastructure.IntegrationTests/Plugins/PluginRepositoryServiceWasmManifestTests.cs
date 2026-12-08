@@ -5,7 +5,6 @@ using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using NSec.Cryptography;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
@@ -51,10 +50,7 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
     private readonly Guid repoId = Guid.NewGuid();
     private readonly string pluginsRoot =
         Path.Combine(Path.GetTempPath(), "reeve-wasm-manifest-" + Guid.NewGuid().ToString("N"));
-    private readonly Key signingKey = Key.Create(SignatureAlgorithm.Ed25519, new KeyCreationParameters
-    {
-        ExportPolicy = KeyExportPolicies.AllowPlaintextExport,
-    });
+    private readonly MLDsa signingKey = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa65);
     private readonly byte[] moduleBytes = [0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00, 0x2A];
 
     public PluginRepositoryServiceWasmManifestTests()
@@ -180,9 +176,7 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
 
     private string ManifestJson(string version, bool signed, string? minSdkVersion)
     {
-        var hex = Convert.ToHexString(SHA256.HashData(moduleBytes)).ToLowerInvariant();
-        var signature = Convert.ToBase64String(SignatureAlgorithm.Ed25519.Sign(signingKey, Encoding.UTF8.GetBytes(hex)));
-        return $$"""
+        var unsigned = $$"""
         {
           "pluginTypeId": "{{PluginTypeId}}",
           "version": "{{version}}",
@@ -190,9 +184,18 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
           "loader": "wasm",
           "moduleAssetName": "{{ModuleAssetName}}",
           "abiVersion": "{{Reeve.PluginPackaging.PluginWasmAbi.CurrentAbiVersion}}",
-          "sha256": "{{LayerDigest}}"{{(signed ? $",\n  \"signature\": \"{signature}\",\n  \"signedBy\": \"reeve\"" : "")}}{{(minSdkVersion is null ? "" : $",\n  \"minSdkVersion\": \"{minSdkVersion}\"")}}
+          "sha256": "{{LayerDigest}}"{{(signed ? ",\n  \"signedBy\": \"reeve\"" : "")}}{{(minSdkVersion is null ? "" : $",\n  \"minSdkVersion\": \"{minSdkVersion}\"")}}
         }
         """;
+        if (!signed)
+            return unsigned;
+
+        var hex = Convert.ToHexString(SHA256.HashData(moduleBytes)).ToLowerInvariant();
+        var payload = Reeve.PluginPackaging.PluginBuildDigest.SingleFilePayload(
+            hex, Reeve.PluginPackaging.PluginManifestDigest.Compute(unsigned));
+        var root = System.Text.Json.Nodes.JsonNode.Parse(unsigned)!.AsObject();
+        root["signature"] = Convert.ToBase64String(signingKey.SignData(payload));
+        return root.ToJsonString();
     }
 
     private void SeedRepository(bool withKey)
@@ -201,7 +204,7 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
             repoId, $"{OciHost}/reeve-plugin-{PluginTypeId}", "Wasm Plugin", null, true,
             PluginRepositoryProvider.Oci, actorId, DateTimeOffset.UnixEpoch);
         if (withKey)
-            repo.SetSigningKey(Convert.ToBase64String(signingKey.PublicKey.Export(KeyBlobFormat.RawPublicKey)), "reeve");
+            repo.SetSigningKey(Convert.ToBase64String(signingKey.ExportMLDsaPublicKey()), "reeve");
         db.PluginRepositories.Add(repo);
         db.SaveChanges();
     }

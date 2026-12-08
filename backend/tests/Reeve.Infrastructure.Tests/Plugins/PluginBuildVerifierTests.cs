@@ -1,9 +1,7 @@
-using System.Reflection;
-using System.Reflection.Emit;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
-using NSec.Cryptography;
 using Reeve.Application.Plugins;
 using Reeve.Application.Versioning;
 using Reeve.Domain.Entities;
@@ -17,9 +15,10 @@ public sealed class PluginBuildVerifierTests : IDisposable
 {
     private const string Entry = "Reeve.Plugins.Fixture.dll";
     private const string Matching = "matching";
-    private static readonly SignatureAlgorithm Ed25519 = SignatureAlgorithm.Ed25519;
+    private sealed record PlannedBuild(int Major, string Json, MlDsaTestKey? Signer, bool WrongSignature);
+
     private readonly string _layer = Path.Combine(Path.GetTempPath(), "reeve-verifier-" + Guid.NewGuid().ToString("N"));
-    private readonly Key _key = NewKey(1);
+    private readonly MlDsaTestKey _key = new();
 
     public PluginBuildVerifierTests() => Directory.CreateDirectory(_layer);
 
@@ -29,45 +28,41 @@ public sealed class PluginBuildVerifierTests : IDisposable
         try { Directory.Delete(_layer, recursive: true); } catch (IOException) { }
     }
 
-    private static Key NewKey(byte seed) => Key.Import(Ed25519, Enumerable.Repeat(seed, 32).ToArray(),
-        KeyBlobFormat.RawPrivateKey, new KeyCreationParameters { ExportPolicy = KeyExportPolicies.AllowPlaintextExport });
+    private static SigningKeyCandidate Candidate(MlDsaTestKey key) => key.Candidate();
 
-    private static SigningKeyCandidate Candidate(Key key) =>
-        new(Convert.ToBase64String(key.PublicKey.Export(KeyBlobFormat.RawPublicKey)), null);
-
-    private static byte[] Assembly(string name, string? targetFramework)
-    {
-        var builder = new PersistedAssemblyBuilder(new AssemblyName(name), typeof(object).Assembly);
-        if (targetFramework is not null)
-        {
-            var constructor = typeof(System.Runtime.Versioning.TargetFrameworkAttribute).GetConstructor([typeof(string)])!;
-            builder.SetCustomAttribute(new CustomAttributeBuilder(constructor, [targetFramework]));
-        }
-        builder.DefineDynamicModule("main");
-        using var stream = new MemoryStream();
-        builder.Save(stream);
-        return stream.ToArray();
-    }
+    private static byte[] Assembly(string name, string? targetFramework) => ManagedAssemblyBytes.Create(name, targetFramework);
 
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
 
-    private static string Sign(Key key, string hash) => Convert.ToBase64String(Ed25519.Sign(key, Encoding.UTF8.GetBytes(hash)));
-
-    private string WriteBuild(int major, Key? signer, string? declaredHash = null, string? attribute = Matching, string? signedHash = null)
+    private PlannedBuild WriteBuild(int major, MlDsaTestKey? signer, string? declaredHash = null, string? attribute = Matching, bool wrongSignature = false)
     {
         var bytes = Assembly("Fixture", attribute == Matching ? $".NETCoreApp,Version=v{major}.0" : attribute);
         var dir = Path.Combine(_layer, $"net{major}.0");
         Directory.CreateDirectory(dir);
         File.WriteAllBytes(Path.Combine(dir, Entry), bytes);
-        var hash = Hash(bytes);
-        var signature = signer is null ? "" : $",\"signature\":\"{Sign(signer, signedHash ?? hash)}\"";
-        return $"{{\"targetFramework\":\"net{major}.0\",\"sha256\":\"{declaredHash ?? hash}\"{signature},\"minSdkVersion\":\"1.4.0\"}}";
+        var json = $"{{\"targetFramework\":\"net{major}.0\",\"sha256\":\"{declaredHash ?? Hash(bytes)}\",\"minSdkVersion\":\"1.4.0\"}}";
+        return new PlannedBuild(major, json, signer, wrongSignature);
     }
 
-    private static string Manifest(params string[] builds) =>
-        $"{{\"pluginTypeId\":\"p\",\"dllAssetName\":\"{Entry}\",\"builds\":[{string.Join(",", builds)}]}}";
+    private string Manifest(params PlannedBuild[] builds)
+    {
+        var unsigned = $"{{\"pluginTypeId\":\"p\",\"dllAssetName\":\"{Entry}\",\"builds\":[{string.Join(",", builds.Select(b => b.Json))}]}}";
+        var root = JsonNode.Parse(unsigned)!.AsObject();
+        var array = root["builds"]!.AsArray();
+        for (var i = 0; i < builds.Length; i++)
+        {
+            if (builds[i].Signer is not { } signer)
+                continue;
+            var framework = $"net{builds[i].Major}.0";
+            array[i]!["signature"] = builds[i].WrongSignature
+                ? signer.SignPayload(Encoding.UTF8.GetBytes("not the build"))
+                : signer.SignBuild(unsigned, framework, Path.Combine(_layer, framework), Entry);
+        }
 
-    private VerifiedBuilds Verify(string manifest, params Key[] keys) =>
+        return root.ToJsonString();
+    }
+
+    private VerifiedBuilds Verify(string manifest, params MlDsaTestKey[] keys) =>
         PluginBuildVerifier.Verify(manifest, _layer, Entry, null, keys.Select(Candidate).ToList());
 
     private static Action Refusal(Func<object> act, string reason) =>
@@ -86,7 +81,7 @@ public sealed class PluginBuildVerifierTests : IDisposable
             Path.Combine(_layer, "net10.0", Entry), Path.Combine(_layer, "net11.0", Entry));
         result.Builds.Should().NotBeEmpty().And.OnlyContain(b => b.Signature.Status == SignatureStatus.Verified);
         result.Signature.Status.Should().Be(SignatureStatus.Verified);
-        result.Signature.VerifyingPublicKeyEd25519.Should().Be(Candidate(_key).PublicKeyEd25519);
+        result.Signature.VerifyingPublicKeyMlDsa65.Should().Be(Candidate(_key).PublicKeyMlDsa65);
     }
 
     [Fact]
@@ -139,7 +134,7 @@ public sealed class PluginBuildVerifierTests : IDisposable
         thrown.Message.Should().Contain("net10.0");
     }
 
-    private PluginInstallFailedException Verify_Throws(string manifest, params Key[] keys)
+    private PluginInstallFailedException Verify_Throws(string manifest, params MlDsaTestKey[] keys)
     {
         var act = () => Verify(manifest, keys);
         return act.Should().Throw<PluginInstallFailedException>().Which;
@@ -159,7 +154,7 @@ public sealed class PluginBuildVerifierTests : IDisposable
     [Fact]
     public void One_build_failing_verification_while_the_other_verifies_refuses_the_whole_release()
     {
-        var manifest = Manifest(WriteBuild(10, _key), WriteBuild(11, _key, signedHash: new string('1', 64)));
+        var manifest = Manifest(WriteBuild(10, _key), WriteBuild(11, _key, wrongSignature: true));
 
         Verify_Throws(manifest, _key).Reason.Should().Be("invalid_build");
     }
@@ -167,7 +162,7 @@ public sealed class PluginBuildVerifierTests : IDisposable
     [Fact]
     public void Builds_verified_by_different_keys_refuse_the_whole_release()
     {
-        using var other = NewKey(2);
+        using var other = new MlDsaTestKey();
         var manifest = Manifest(WriteBuild(10, _key), WriteBuild(11, other));
 
         Verify_Throws(manifest, _key, other).Reason.Should().Be("invalid_build");
@@ -176,7 +171,7 @@ public sealed class PluginBuildVerifierTests : IDisposable
     [Fact]
     public void Builds_that_fail_verification_alike_are_admitted_as_failed_so_the_status_is_recorded_not_hidden()
     {
-        using var stranger = NewKey(9);
+        using var stranger = new MlDsaTestKey();
         var manifest = Manifest(WriteBuild(10, stranger), WriteBuild(11, stranger));
 
         Verify(manifest, _key).Signature.Status.Should().Be(SignatureStatus.VerificationFailed);
@@ -213,18 +208,38 @@ public sealed class PluginBuildVerifierTests : IDisposable
     }
 
     [Fact]
-    public void A_flat_layer_is_one_build_in_the_layer_root_and_its_hash_is_checked()
+    public void A_flat_layer_that_is_its_entry_alone_verifies_as_a_single_file_and_its_hash_is_checked()
     {
         var bytes = Assembly("Flat", ".NETCoreApp,Version=v10.0");
-        File.WriteAllBytes(Path.Combine(_layer, Entry), bytes);
-        string Flat(string hash) => $"{{\"dllAssetName\":\"{Entry}\",\"sha256\":\"{hash}\",\"signature\":\"{Sign(_key, Hash(bytes))}\"}}";
+        var entry = Path.Combine(_layer, Entry);
+        File.WriteAllBytes(entry, bytes);
+        string Flat(string hash, string signature) => $"{{\"dllAssetName\":\"{Entry}\",\"sha256\":\"{hash}\",\"signature\":\"{signature}\"}}";
+        var unsigned = Flat(Hash(bytes), "");
+        var signed = Flat(Hash(bytes), _key.SignSingleFile(unsigned, entry));
 
-        var ok = Verify(Flat(Hash(bytes)), _key);
+        var ok = Verify(signed, _key);
 
         ok.IsList.Should().BeFalse();
-        ok.Builds.Single().EntryPath.Should().Be(Path.Combine(_layer, Entry));
+        ok.Builds.Single().EntryPath.Should().Be(entry);
         ok.Signature.Status.Should().Be(SignatureStatus.Verified);
-        Verify_Throws(Flat(new string('0', 64)), _key).Reason.Should().Be("invalid_build");
+        PluginBuildVerifier.Revalidate(signed, _layer, Entry, null, [_key.Candidate()]).Status.Should().Be(SignatureStatus.Verified);
+        Verify_Throws(Flat(new string('0', 64), ""), _key).Reason.Should().Be("invalid_build");
+    }
+
+    [Fact]
+    public void A_flat_layer_with_more_than_its_entry_cannot_carry_a_verifiable_signature()
+    {
+        var bytes = Assembly("Flat", ".NETCoreApp,Version=v10.0");
+        var entry = Path.Combine(_layer, Entry);
+        File.WriteAllBytes(entry, bytes);
+        File.WriteAllText(Path.Combine(_layer, "other.dll"), "x");
+        var unsigned = $"{{\"dllAssetName\":\"{Entry}\",\"sha256\":\"{Hash(bytes)}\",\"signature\":\"\"}}";
+        var signed = unsigned.Replace("\"signature\":\"\"", $"\"signature\":\"{_key.SignSingleFile(unsigned, entry)}\"");
+
+        var ok = Verify(signed, _key);
+
+        ok.Signature.Status.Should().Be(SignatureStatus.VerificationFailed);
+        ok.Signature.Reason.Should().Be(PluginSignatureVerifier.FlatLayerNotSingleFile);
     }
 
     [Fact]
@@ -250,7 +265,7 @@ public sealed class PluginBuildVerifierTests : IDisposable
         Verify_Throws(json).Message.Should().Contain("reeve-plugin.json");
     }
 
-    private SignatureVerificationResult Revalidate(string manifest, params Key[] keys) =>
+    private SignatureVerificationResult Revalidate(string manifest, params MlDsaTestKey[] keys) =>
         PluginBuildVerifier.Revalidate(manifest, _layer, Entry, null, keys.Select(Candidate).ToList());
 
     [Fact]
@@ -261,7 +276,7 @@ public sealed class PluginBuildVerifierTests : IDisposable
         var result = Revalidate(manifest, _key);
 
         result.Status.Should().Be(SignatureStatus.Verified);
-        result.VerifyingPublicKeyEd25519.Should().Be(Candidate(_key).PublicKeyEd25519);
+        result.VerifyingPublicKeyMlDsa65.Should().Be(Candidate(_key).PublicKeyMlDsa65);
     }
 
     [Fact]
@@ -273,7 +288,7 @@ public sealed class PluginBuildVerifierTests : IDisposable
         var result = Revalidate(manifest, _key);
 
         result.Status.Should().Be(SignatureStatus.VerificationFailed);
-        result.VerifyingPublicKeyEd25519.Should().BeNull();
+        result.VerifyingPublicKeyMlDsa65.Should().BeNull();
     }
 
     [Fact]
@@ -307,10 +322,7 @@ public sealed class PluginBuildVerifierTests : IDisposable
 
         act.Should().Throw<PluginInstallFailedException>("an unreadable layer is refused like any other that does not check out");
     }
-    private static string SignBuild(Key key, string directory) =>
-        Convert.ToBase64String(Ed25519.Sign(key, Encoding.UTF8.GetBytes("reeve-build-v1:" + PluginBuildDigest.Compute(directory, Entry).Digest)));
-
-    private string WriteDependencyBuild(int major, Func<string, string> signature)
+    private PlannedBuild WriteDependencyBuild(int major, MlDsaTestKey? signer)
     {
         var bytes = Assembly("Fixture", $".NETCoreApp,Version=v{major}.0");
         var dir = Path.Combine(_layer, $"net{major}.0");
@@ -319,13 +331,14 @@ public sealed class PluginBuildVerifierTests : IDisposable
         File.WriteAllText(Path.Combine(dir, "ThirdParty.Dependency.dll"), "third-party");
         File.WriteAllText(Path.Combine(dir, "Fixture.deps.json"), "{}");
         File.WriteAllText(Path.Combine(dir, "runtimes", "linux-arm64", "native", "libnative.so"), "arm64");
-        return $"{{\"targetFramework\":\"net{major}.0\",\"sha256\":\"{Hash(bytes)}\",\"signature\":\"{signature(dir)}\"}}";
+        var json = $"{{\"targetFramework\":\"net{major}.0\",\"sha256\":\"{Hash(bytes)}\"}}";
+        return new PlannedBuild(major, json, signer, false);
     }
 
     [Fact]
     public void A_build_signed_over_its_file_listing_verifies_with_its_dependencies_and_native_libraries()
     {
-        var manifest = Manifest(WriteDependencyBuild(10, dir => SignBuild(_key, dir)));
+        var manifest = Manifest(WriteDependencyBuild(10, _key));
 
         var result = Verify(manifest, _key);
 
@@ -339,7 +352,7 @@ public sealed class PluginBuildVerifierTests : IDisposable
     [InlineData("runtimes/linux-arm64/native/libnative.so")]
     public void Replacing_any_file_of_a_signed_build_fails_verification_not_only_the_entry(string relative)
     {
-        var manifest = Manifest(WriteDependencyBuild(10, dir => SignBuild(_key, dir)));
+        var manifest = Manifest(WriteDependencyBuild(10, _key));
         File.WriteAllText(Path.Combine(_layer, "net10.0", relative), "trojan");
 
         Verify(manifest, _key).Signature.Status.Should().Be(SignatureStatus.VerificationFailed);
@@ -349,7 +362,7 @@ public sealed class PluginBuildVerifierTests : IDisposable
     [Fact]
     public void Adding_a_file_to_a_signed_build_fails_verification()
     {
-        var manifest = Manifest(WriteDependencyBuild(10, dir => SignBuild(_key, dir)));
+        var manifest = Manifest(WriteDependencyBuild(10, _key));
         File.WriteAllText(Path.Combine(_layer, "net10.0", "Extra.dll"), "planted");
 
         Verify(manifest, _key).Signature.Status.Should().Be(SignatureStatus.VerificationFailed);
@@ -358,16 +371,20 @@ public sealed class PluginBuildVerifierTests : IDisposable
     [Fact]
     public void A_signature_over_the_entry_alone_does_not_vouch_for_the_files_beside_it()
     {
-        var manifest = Manifest(WriteDependencyBuild(10, dir => Sign(_key, Hash(File.ReadAllBytes(Path.Combine(dir, Entry))))));
+        var planned = WriteDependencyBuild(10, null);
+        var unsigned = Manifest(planned);
+        var entrySignature = _key.SignSingleFile(unsigned, Path.Combine(_layer, "net10.0", Entry));
+        var root = JsonNode.Parse(unsigned)!.AsObject();
+        root["builds"]![0]!["signature"] = entrySignature;
 
-        var result = Verify(manifest, _key).Signature;
+        var result = Verify(root.ToJsonString(), _key).Signature;
 
-        result.Status.Should().Be(SignatureStatus.Unsigned);
-        result.Reason.Should().Be(Reeve.Infrastructure.Plugins.PluginSignatureVerifier.EntryOnlySignature);
+        result.Status.Should().Be(SignatureStatus.VerificationFailed);
+        result.Reason.Should().Be(PluginSignatureVerifier.SignatureInvalid);
     }
 
     [Fact]
-    public void A_build_that_is_only_its_entry_still_verifies_under_a_signature_over_the_entry()
+    public void A_build_that_is_only_its_entry_still_verifies()
     {
         var manifest = Manifest(WriteBuild(10, _key));
 
@@ -375,23 +392,19 @@ public sealed class PluginBuildVerifierTests : IDisposable
     }
 
     [Fact]
-    public void The_files_the_host_writes_at_the_top_of_a_flat_layer_are_outside_the_listing()
+    public void The_files_the_host_writes_at_the_top_of_the_layer_are_outside_the_listing()
     {
-        var bytes = Assembly("Flat", ".NETCoreApp,Version=v10.0");
-        File.WriteAllBytes(Path.Combine(_layer, Entry), bytes);
-        File.WriteAllText(Path.Combine(_layer, "Dependency.dll"), "dependency");
-        var signature = SignBuild(_key, _layer);
-        var json = $"{{\"dllAssetName\":\"{Entry}\",\"sha256\":\"{Hash(bytes)}\",\"signature\":\"{signature}\"}}";
-        File.WriteAllText(Path.Combine(_layer, "reeve-plugin.json"), json);
+        var manifest = Manifest(WriteDependencyBuild(10, _key));
+        File.WriteAllText(Path.Combine(_layer, "reeve-plugin.json"), manifest);
         File.WriteAllText(Path.Combine(_layer, ".artifact-sha256"), new string('a', 64));
 
-        Verify(json, _key).Signature.Status.Should().Be(SignatureStatus.Verified);
+        Verify(manifest, _key).Signature.Status.Should().Be(SignatureStatus.Verified);
     }
 
     [Fact]
     public void A_build_holding_a_symbolic_link_cannot_be_hashed_and_fails_verification()
     {
-        var manifest = Manifest(WriteDependencyBuild(10, dir => SignBuild(_key, dir)));
+        var manifest = Manifest(WriteDependencyBuild(10, _key));
         File.CreateSymbolicLink(Path.Combine(_layer, "net10.0", "Linked.dll"), "/etc/hostname");
 
         var result = Verify(manifest, _key).Signature;

@@ -7,21 +7,17 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using NSec.Cryptography;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
+using Reeve.PluginPackaging;
 
 namespace Reeve.Api.IntegrationTests;
 
 [Collection("IntegrationTests")]
 public sealed class PluginSigningApiTests : IDisposable
 {
-    private static readonly SignatureAlgorithm Ed25519 = SignatureAlgorithm.Ed25519;
-
-    private static readonly byte[] TestKeySeed = Enumerable.Range(1, 32).Select(i => (byte)i).ToArray();
-
     private readonly ReeveApiFactory factory;
     private readonly HttpClient client;
     private readonly Guid defaultUserId = TestAuthHandler.UserId;
@@ -29,7 +25,7 @@ public sealed class PluginSigningApiTests : IDisposable
 
     private readonly string fixturePluginTypeId = $"signing-hello-world-{Guid.NewGuid():N}";
 
-    private readonly Key testPrivateKey;
+    private readonly MLDsa testPrivateKey = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa65);
     private readonly string testPublicKeyBase64;
 
     public PluginSigningApiTests(ReeveApiFactory factory)
@@ -38,11 +34,7 @@ public sealed class PluginSigningApiTests : IDisposable
         client = factory.CreateClient();
         factory.ResetDatabaseAsync().GetAwaiter().GetResult();
 
-        testPrivateKey = Key.Import(Ed25519, TestKeySeed, KeyBlobFormat.RawPrivateKey, new KeyCreationParameters
-        {
-            ExportPolicy = KeyExportPolicies.AllowPlaintextExport,
-        });
-        testPublicKeyBase64 = Convert.ToBase64String(testPrivateKey.PublicKey.Export(KeyBlobFormat.RawPublicKey));
+        testPublicKeyBase64 = Convert.ToBase64String(testPrivateKey.ExportMLDsaPublicKey());
     }
 
     public void Dispose()
@@ -63,11 +55,9 @@ public sealed class PluginSigningApiTests : IDisposable
 
     private string SignDll(byte[] dllBytes)
     {
-        var hashBytes = SHA256.HashData(dllBytes);
-        var hexHash = Convert.ToHexString(hashBytes).ToLowerInvariant();
-        var payload = Encoding.UTF8.GetBytes(hexHash);
-        var sig = Ed25519.Sign(testPrivateKey, payload);
-        return Convert.ToBase64String(sig);
+        var hexHash = Convert.ToHexString(SHA256.HashData(dllBytes)).ToLowerInvariant();
+        var manifestDigest = PluginManifestDigest.Compute(CreateManifest(hexHash, null, "test-signer"));
+        return Convert.ToBase64String(testPrivateKey.SignData(PluginBuildDigest.SingleFilePayload(hexHash, manifestDigest)));
     }
 
     private async Task<(Guid RepoId, string Version, byte[] DllBytes, string ActualSha256)>
@@ -84,11 +74,8 @@ public sealed class PluginSigningApiTests : IDisposable
         string storedPublicKey;
         if (useWrongPublicKey)
         {
-            using var wrongKey = Key.Create(Ed25519, new KeyCreationParameters
-            {
-                ExportPolicy = KeyExportPolicies.AllowPlaintextExport,
-            });
-            storedPublicKey = Convert.ToBase64String(wrongKey.PublicKey.Export(KeyBlobFormat.RawPublicKey));
+            using var wrongKey = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa65);
+            storedPublicKey = Convert.ToBase64String(wrongKey.ExportMLDsaPublicKey());
         }
         else
         {
@@ -176,8 +163,8 @@ public sealed class PluginSigningApiTests : IDisposable
         installation.Should().NotBeNull(
             because: "install writes the durable record, not an instance — the operator adds instances afterwards");
         installation!.SignatureStatus.Should().Be(SignatureStatus.Verified,
-            because: "a valid signature must result in Verified status");
-        installation.VerifyingPublicKeyEd25519.Should().Be(testPublicKeyBase64,
+            because: "a single-file signature over the release's DLL and manifest must result in Verified status");
+        installation.VerifyingPublicKeyMlDsa65.Should().Be(testPublicKeyBase64,
             because: "the verifying public key must be stored for the trust badge");
     }
 
@@ -206,7 +193,7 @@ public sealed class PluginSigningApiTests : IDisposable
             because: "install writes the durable record, not an instance — the operator adds instances afterwards");
         installation!.SignatureStatus.Should().Be(SignatureStatus.Unsigned,
             because: "an unsigned plugin must have Unsigned status persisted");
-        installation.VerifyingPublicKeyEd25519.Should().BeNull(
+        installation.VerifyingPublicKeyMlDsa65.Should().BeNull(
             because: "the verifying key must only be set when Verified");
     }
 
@@ -359,11 +346,11 @@ public sealed class PluginSigningApiTests : IDisposable
             $"/api/plugins/repositories/{repoId}/signing-key",
             new SetPluginRepositorySigningKeyRequest(testPublicKeyBase64, "test-signer"));
         setKeyResponse.StatusCode.Should().Be(HttpStatusCode.OK,
-            because: "setting a valid Ed25519 public key must succeed");
+            because: "setting a valid ML-DSA-65 public key must succeed");
 
         var repoDto = await setKeyResponse.Content.ReadFromJsonAsync<PluginRepositoryDto>();
         repoDto.Should().NotBeNull();
-        repoDto!.PublicKeyEd25519.Should().Be(testPublicKeyBase64);
+        repoDto!.PublicKeyMlDsa65.Should().Be(testPublicKeyBase64);
         repoDto.SignedByIdentifier.Should().Be("test-signer");
     }
 
@@ -389,6 +376,6 @@ public sealed class PluginSigningApiTests : IDisposable
             new SetPluginRepositorySigningKeyRequest(shortKey, null));
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest,
-            because: "a public key shorter than 32 bytes must be rejected");
+            because: "a public key shorter than 1952 bytes must be rejected");
     }
 }

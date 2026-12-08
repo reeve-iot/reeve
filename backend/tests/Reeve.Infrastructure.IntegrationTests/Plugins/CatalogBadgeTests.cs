@@ -18,11 +18,11 @@ namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 [Collection("InfrastructureIntegration")]
 public sealed class CatalogBadgeTests
 {
-    private const string KeyAlpha = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
-    private const string KeyBeta  = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA=";
-    private const string KeyGamma = "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCA=";
+    private static readonly string KeyAlpha = Convert.ToBase64String(Enumerable.Repeat((byte)0, 1952).ToArray());
+    private static readonly string KeyBeta = Convert.ToBase64String(Enumerable.Repeat((byte)2, 1952).ToArray());
+    private static readonly string KeyGamma = Convert.ToBase64String(Enumerable.Repeat((byte)3, 1952).ToArray());
 
-    private const string KeyAlphaLowered = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa=";
+    private static readonly string KeyAlphaLowered = KeyAlpha.ToLowerInvariant();
 
     private readonly IAuthorizationService authz = Substitute.For<IAuthorizationService>();
     private readonly IPluginInstanceManager pim = Substitute.For<IPluginInstanceManager>();

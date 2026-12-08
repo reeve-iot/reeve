@@ -1,7 +1,5 @@
-using System.Security.Cryptography;
 using System.Text;
 using AwesomeAssertions;
-using NSec.Cryptography;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
 using Xunit;
@@ -10,20 +8,17 @@ namespace Reeve.Infrastructure.Tests.Plugins;
 
 public sealed class PluginSignatureVerifierMultiKeyTests : IDisposable
 {
-    private static readonly SignatureAlgorithm Ed25519 = SignatureAlgorithm.Ed25519;
+    private const string Manifest = "{\"pluginTypeId\":\"p\",\"version\":\"1.0.0\"}";
 
     private readonly string dllPath;
-    private readonly Key oldKey;
-    private readonly Key newKey;
-    private readonly Key strangerKey;
+    private readonly MlDsaTestKey oldKey = new();
+    private readonly MlDsaTestKey newKey = new();
+    private readonly MlDsaTestKey strangerKey = new();
 
     public PluginSignatureVerifierMultiKeyTests()
     {
         dllPath = Path.Combine(Path.GetTempPath(), $"reeve-sig-{Guid.NewGuid():N}.dll");
         File.WriteAllBytes(dllPath, Encoding.UTF8.GetBytes("the verifier only hashes these bytes"));
-        oldKey = Create();
-        newKey = Create();
-        strangerKey = Create();
     }
 
     public void Dispose()
@@ -32,24 +27,15 @@ public sealed class PluginSignatureVerifierMultiKeyTests : IDisposable
         try { File.Delete(dllPath); } catch (IOException) { }
     }
 
-    private static Key Create() => Key.Create(Ed25519, new KeyCreationParameters
-    {
-        ExportPolicy = KeyExportPolicies.AllowPlaintextExport,
-    });
+    private static string Pub(MlDsaTestKey k) => k.PublicKeyBase64;
 
-    private static string Pub(Key k) => Convert.ToBase64String(k.PublicKey.Export(KeyBlobFormat.RawPublicKey));
+    private string SignWith(MlDsaTestKey k) => k.SignSingleFile(Manifest, dllPath);
 
-    private string SignWith(Key k)
-    {
-        var hex = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(dllPath))).ToLowerInvariant();
-        return Convert.ToBase64String(Ed25519.Sign(k, Encoding.UTF8.GetBytes(hex)));
-    }
-
-    private static SigningKeyCandidate Cand(Key k, string? signedBy = null) => new(Pub(k), signedBy);
+    private static SigningKeyCandidate Cand(MlDsaTestKey k, string? signedBy = null) => new(Pub(k), signedBy);
 
     private SignatureVerificationResult Verify(string? signature, string? manifestSignedBy,
         params SigningKeyCandidate[] candidates)
-        => PluginSignatureVerifier.Verify(dllPath, signature, manifestSignedBy, candidates);
+        => PluginSignatureVerifier.Verify(dllPath, Manifest, signature, manifestSignedBy, candidates);
 
     [Fact]
     public void Reports_which_key_verified_the_release()
@@ -57,7 +43,7 @@ public sealed class PluginSignatureVerifierMultiKeyTests : IDisposable
         var result = Verify(SignWith(newKey), null, Cand(oldKey), Cand(newKey));
 
         result.Status.Should().Be(SignatureStatus.Verified);
-        result.VerifyingPublicKeyEd25519.Should().Be(Pub(newKey),
+        result.VerifyingPublicKeyMlDsa65.Should().Be(Pub(newKey),
             "the detector diffs this between installs to catch a genuine publisher rotation");
     }
 
@@ -67,7 +53,7 @@ public sealed class PluginSignatureVerifierMultiKeyTests : IDisposable
         var result = Verify(SignWith(oldKey), null, Cand(oldKey), Cand(newKey));
 
         result.Status.Should().Be(SignatureStatus.Verified);
-        result.VerifyingPublicKeyEd25519.Should().Be(Pub(oldKey));
+        result.VerifyingPublicKeyMlDsa65.Should().Be(Pub(oldKey));
     }
 
     [Fact]
@@ -76,7 +62,7 @@ public sealed class PluginSignatureVerifierMultiKeyTests : IDisposable
         var result = Verify(SignWith(strangerKey), null, Cand(oldKey), Cand(newKey));
 
         result.Status.Should().Be(SignatureStatus.VerificationFailed);
-        result.VerifyingPublicKeyEd25519.Should().BeNull("nothing verified it, so nothing may be recorded");
+        result.VerifyingPublicKeyMlDsa65.Should().BeNull("nothing verified it, so nothing may be recorded");
     }
 
     [Fact]
@@ -104,7 +90,7 @@ public sealed class PluginSignatureVerifierMultiKeyTests : IDisposable
         var result = Verify(SignWith(newKey), "reeve", Cand(oldKey, "someone-else"), Cand(newKey, "reeve"));
 
         result.Status.Should().Be(SignatureStatus.Verified);
-        result.VerifyingPublicKeyEd25519.Should().Be(Pub(newKey));
+        result.VerifyingPublicKeyMlDsa65.Should().Be(Pub(newKey));
     }
 
     [Fact]
@@ -148,7 +134,7 @@ public sealed class PluginSignatureVerifierMultiKeyTests : IDisposable
     {
         var result = PluginSignatureVerifier.Verify(
             Path.Combine(Path.GetTempPath(), $"absent-{Guid.NewGuid():N}.dll"),
-            SignWith(newKey), null, [Cand(newKey)]);
+            Manifest, SignWith(newKey), null, [Cand(newKey)]);
 
         result.Status.Should().Be(SignatureStatus.VerificationFailed);
     }

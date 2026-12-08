@@ -411,6 +411,53 @@ public sealed class NativePluginCatalogueTests : IDisposable
         read.Should().BeOfType<NativeEntryReading.Refused>().Which.Refusal.Code.Should().Be("sdk_too_old");
     }
 
+    private static void SignWithTheRetiredAlgorithm(string manifestPath, bool dropDeclaration, bool perBuild)
+    {
+        var manifest = JsonNode.Parse(File.ReadAllText(manifestPath))!.AsObject();
+        var signature = Convert.ToBase64String(new byte[64]);
+        if (perBuild)
+            foreach (var build in manifest["builds"]!.AsArray())
+                build!["signature"] = signature;
+        else
+            manifest["signature"] = signature;
+        if (dropDeclaration)
+            manifest.Remove("declared");
+        File.WriteAllText(manifestPath, manifest.ToJsonString());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_pre_split_install_is_refused_with_the_named_reason_and_never_loaded(bool dropDeclaration)
+    {
+        var directory = Path.Combine(_root, PoolType, "1.0.0");
+        var manifestPath = InstallBuilds(directory, "1.0.0", (Runtime, "1.0.0", true));
+        SignWithTheRetiredAlgorithm(manifestPath, dropDeclaration, perBuild: true);
+        var host = new HostRuntimeVersion(Runtime, null, WarnOnFloor: true);
+
+        var scan = Catalogue(host: host).Scan(PinnedAt1);
+        var read = Catalogue(host: host).Read(InstalledPluginManifest.TryRead(directory)!);
+
+        scan.Entries.Should().BeEmpty();
+        var refusal = scan.Refusals.Should().ContainSingle().Subject;
+        refusal.Code.Should().Be("signature_retired");
+        refusal.Problem.Should().Contain("Update the plugin");
+        refusal.UpgradeHostCures.Should().BeFalse();
+        read.Should().BeOfType<NativeEntryReading.Refused>().Which.Refusal.Code.Should().Be("signature_retired");
+    }
+
+    [Fact]
+    public void The_same_install_without_the_retired_signature_is_not_refused_for_it()
+    {
+        var directory = Path.Combine(_root, PoolType, "1.0.0");
+        InstallBuilds(directory, "1.0.0", (Runtime, "1.0.0", true));
+
+        var scan = Catalogue(host: new HostRuntimeVersion(Runtime)).Scan(PinnedAt1);
+
+        scan.Refusals.Select(r => r.Code).Should().NotContain("signature_retired");
+        scan.Entries.Should().ContainSingle();
+    }
+
     public static TheoryData<string?, int, string, bool> RefusalsAndCurability()
     {
         var sdk = LoadedSdkVersion.Current;

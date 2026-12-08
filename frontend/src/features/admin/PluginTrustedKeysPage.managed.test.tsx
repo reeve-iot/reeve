@@ -12,7 +12,7 @@ import type { TrustedSigningKey } from '../../contracts/generated/plugins'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
-const KEY_A = 'cBRVRW8USjsP1GEff8x7fynepDJlyamt4Y05VY2//I8='
+const KEY_A = btoa('A'.repeat(1952))
 const FP_A = 'SHA256:ec63b8d4e789af9258bffab05315ed1e3b9c6c19887061bb67d8f56b252ba91a'
 
 function signIn(managedFeatures: string[]) {
@@ -35,7 +35,7 @@ function wrap() {
 function key(overrides: Partial<TrustedSigningKey> = {}): TrustedSigningKey {
   return {
     id: 'k1',
-    publicKeyEd25519: KEY_A,
+    publicKeyMlDsa65: KEY_A,
     publicKeyFingerprint: FP_A,
     signedByIdentifier: 'reeve',
     trustedByUserId: null,
@@ -58,7 +58,7 @@ describe('PluginTrustedKeysPage — managed by the deployment', () => {
     expect(screen.getByText(/managed by the deployment configuration/i)).toBeInTheDocument()
     expect(screen.getAllByText(/declared by the deployment/i)).toHaveLength(2)
     expect(screen.queryByRole('button', { name: /trust key/i })).not.toBeInTheDocument()
-    expect(screen.queryByLabelText('Public key (base64, Ed25519)')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Public key (base64, ML-DSA-65)')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /revoke/i })).not.toBeInTheDocument()
     expect(screen.queryByText(/1970/)).not.toBeInTheDocument()
     expect(screen.queryByText(/^by /)).not.toBeInTheDocument()

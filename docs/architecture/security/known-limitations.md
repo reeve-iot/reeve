@@ -336,7 +336,6 @@ could be read then, or a signature forged:
 
 - Camera WebRTC media. The media plane's DTLS (pion/dtls 3) has no ML-KEM.
 - Matter. The specification fixes P-256 for commissioning, sessions and fabric certificates.
-- Plugin signatures and the trusted keys are Ed25519 only.
 - The Bluetooth plugin's bindkeys, sealed to its adapter with X25519 (`AdapterSecretEncryptor`).
 - A PostgreSQL server whose `ssl_groups` stays at the default, an edge without the hybrid group, and Android 8 and 9,
   which have no TLS 1.3.

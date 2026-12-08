@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261122162242_FamilyMemberRoleDescriptionUsesScenes";
+    public override string LastMigrationId => "20261208134154_PluginSignaturesMlDsa65";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2672,16 +2672,16 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(100)
                     .HasColumnType("character varying(100)");
 
-                b.Property<string>("StagedVerifyingPublicKeyEd25519")
-                    .HasMaxLength(44)
-                    .HasColumnType("character varying(44)");
+                b.Property<string>("StagedVerifyingPublicKeyMlDsa65")
+                    .HasMaxLength(2604)
+                    .HasColumnType("character varying(2604)");
 
                 b.Property<DateTimeOffset>("UpdatedAtUtc")
                     .HasColumnType("timestamp with time zone");
 
-                b.Property<string>("VerifyingPublicKeyEd25519")
-                    .HasMaxLength(44)
-                    .HasColumnType("character varying(44)");
+                b.Property<string>("VerifyingPublicKeyMlDsa65")
+                    .HasMaxLength(2604)
+                    .HasColumnType("character varying(2604)");
 
                 b.HasKey("Id");
 
@@ -2748,9 +2748,9 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("UpdatedAtUtc")
                     .HasColumnType("timestamp with time zone");
 
-                b.Property<string>("VerifyingPublicKeyEd25519")
-                    .HasMaxLength(44)
-                    .HasColumnType("character varying(44)");
+                b.Property<string>("VerifyingPublicKeyMlDsa65")
+                    .HasMaxLength(2604)
+                    .HasColumnType("character varying(2604)");
 
                 b.HasKey("Id");
 
@@ -2819,9 +2819,9 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("ProposedByIndexId")
                     .HasColumnType("uuid");
 
-                b.Property<string>("ProposedPublicKeyEd25519")
-                    .HasMaxLength(44)
-                    .HasColumnType("character varying(44)");
+                b.Property<string>("ProposedPublicKeyMlDsa65")
+                    .HasMaxLength(2604)
+                    .HasColumnType("character varying(2604)");
 
                 b.Property<string>("ProposedSignedByIdentifier")
                     .HasMaxLength(200)
@@ -2830,9 +2830,9 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Provider")
                     .HasColumnType("integer");
 
-                b.Property<string>("PublicKeyEd25519")
-                    .HasMaxLength(44)
-                    .HasColumnType("character varying(44)");
+                b.Property<string>("PublicKeyMlDsa65")
+                    .HasMaxLength(2604)
+                    .HasColumnType("character varying(2604)");
 
                 b.Property<string>("SignedByIdentifier")
                     .HasMaxLength(200)
@@ -3145,9 +3145,9 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Priority")
                     .HasColumnType("integer");
 
-                b.Property<string>("PublisherPublicKeyEd25519")
-                    .HasMaxLength(44)
-                    .HasColumnType("character varying(44)");
+                b.Property<string>("PublisherPublicKeyMlDsa65")
+                    .HasMaxLength(2604)
+                    .HasColumnType("character varying(2604)");
 
                 b.Property<string>("PublisherSignedByIdentifier")
                     .HasMaxLength(200)
@@ -4042,10 +4042,10 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(500)
                     .HasColumnType("character varying(500)");
 
-                b.Property<string>("PublicKeyEd25519")
+                b.Property<string>("PublicKeyMlDsa65")
                     .IsRequired()
-                    .HasMaxLength(44)
-                    .HasColumnType("character varying(44)");
+                    .HasMaxLength(2604)
+                    .HasColumnType("character varying(2604)");
 
                 b.Property<DateTimeOffset?>("RevokedAtUtc")
                     .HasColumnType("timestamp with time zone");
@@ -4065,7 +4065,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("PublicKeyEd25519")
+                b.HasIndex("PublicKeyMlDsa65")
                     .IsUnique()
                     .HasFilter("\"RevokedAtUtc\" IS NULL");
 
@@ -4078,7 +4078,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     {
                         Id = new Guid("0ff1c1a1-0000-4000-8000-000000000002"),
                         Note = "Official Reeve publisher, shipped with the host",
-                        PublicKeyEd25519 = "cBRVRW8USjsP1GEff8x7fynepDJlyamt4Y05VY2//I8=",
+                        PublicKeyMlDsa65 = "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",
                         SignedByIdentifier = "reeve",
                         TrustedAtUtc = new DateTimeOffset(new DateTime(2026, 11, 15, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                         TrustedByUserId = new Guid("0ff1c1a1-0000-4000-8000-0000000000b1")

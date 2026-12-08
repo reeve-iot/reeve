@@ -93,6 +93,7 @@ internal static partial class WasmManifestGate
             // from the manifest on disk: a key the artefact names for itself would let a revoked signer keep loading.
             var sigResult = PluginSignatureVerifier.Verify(
                 wasmPath,
+                manifest.RawManifestJson ?? "",
                 manifest.ManifestSignature,
                 manifest.ManifestSignedBy,
                 signingCandidates ?? []);

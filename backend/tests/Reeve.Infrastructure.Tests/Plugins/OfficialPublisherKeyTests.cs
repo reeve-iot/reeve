@@ -1,10 +1,7 @@
-using System.Security.Cryptography;
-using System.Text;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
-using NSec.Cryptography;
 using Reeve.Application.Plugins;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
@@ -16,13 +13,10 @@ namespace Reeve.Infrastructure.Tests.Plugins;
 
 public sealed class OfficialPublisherKeyTests
 {
-    private const string FirstPartySignature =
-        "c7aQJvboIXXMfEGt4FA8bkVr7dR9zd15Ob8UQu21OU0DmKl/T/5c/lDVqcu2MozIcda3WwgXgNQcaBBxZFFUAA==";
+    private const string Manifest = "{\"pluginTypeId\":\"p\",\"version\":\"1.0.0\"}";
 
     private static readonly string FirstPartyRelease =
         Path.Combine(AppContext.BaseDirectory, "Plugins", "fixtures", "official-release", "Reeve.Plugins.Nut.dll");
-
-    private static readonly SignatureAlgorithm Ed25519 = SignatureAlgorithm.Ed25519;
 
     private static TrustedSigningKey[] KeysTheModelSeeds()
     {
@@ -33,7 +27,7 @@ public sealed class OfficialPublisherKeyTests
             .GetSeedData()
             .Select(row => new TrustedSigningKey(
                 (Guid)row[nameof(TrustedSigningKey.Id)]!,
-                (string)row[nameof(TrustedSigningKey.PublicKeyEd25519)]!,
+                (string)row[nameof(TrustedSigningKey.PublicKeyMlDsa65)]!,
                 (string?)row[nameof(TrustedSigningKey.SignedByIdentifier)],
                 (Guid)row[nameof(TrustedSigningKey.TrustedByUserId)]!,
                 (DateTimeOffset)row[nameof(TrustedSigningKey.TrustedAtUtc)]!,
@@ -41,24 +35,32 @@ public sealed class OfficialPublisherKeyTests
             .ToArray();
     }
 
-    private static SignatureStatus StatusOfFirstPartyRelease(TrustedKeysConfig trusted, string? signature, string? signedBy = "reeve") =>
-        PluginSignatureVerifier.Verify(
-            FirstPartyRelease, signature, signedBy, PluginSigningKeyResolver.Resolve(null, null, trusted)).Status;
+    private static SigningKeyCandidate[] CandidatesFor(TrustedKeysConfig trusted) =>
+        PluginSigningKeyResolver.Resolve(null, null, trusted).ToArray();
 
-    private static string SignWithAnotherKey()
+    private static SignatureVerificationResult ResultOfFirstPartyRelease(TrustedKeysConfig trusted, string? signature, string? signedBy = "reeve") =>
+        PluginSignatureVerifier.Verify(FirstPartyRelease, Manifest, signature, signedBy, CandidatesFor(trusted));
+
+    private static SignatureStatus StatusOfFirstPartyRelease(TrustedKeysConfig trusted, string? signature, string? signedBy = "reeve") =>
+        ResultOfFirstPartyRelease(trusted, signature, signedBy).Status;
+
+    private static string SignFirstPartyRelease(MlDsaTestKey signer) => signer.SignSingleFile(Manifest, FirstPartyRelease);
+
+    private static TrustedKeysConfig SeededWithOfficialLabelKey(MlDsaTestKey extra)
     {
-        using var other = Key.Create(Ed25519);
-        var payload = Encoding.UTF8.GetBytes(
-            Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(FirstPartyRelease))).ToLowerInvariant());
-        return Convert.ToBase64String(Ed25519.Sign(other, payload));
+        var seeded = KeysTheModelSeeds().ToList();
+        seeded.Add(new TrustedSigningKey(
+            Guid.NewGuid(), extra.PublicKeyBase64, SeedIds.OfficialPublisherSignedBy, Guid.NewGuid(), DateTimeOffset.UnixEpoch, null));
+        return TrustedKeysConfigLoader.Build(seeded);
     }
 
     [Fact]
-    public void A_first_party_release_verifies_against_the_key_a_fresh_model_trusts_with_no_operator_action()
+    public void A_first_party_release_verifies_against_a_key_trusted_under_the_official_label_next_to_the_seeded_key()
     {
-        var trusted = TrustedKeysConfigLoader.Build(KeysTheModelSeeds());
+        using var signer = new MlDsaTestKey();
+        var trusted = SeededWithOfficialLabelKey(signer);
 
-        StatusOfFirstPartyRelease(trusted, FirstPartySignature).Should().Be(SignatureStatus.Verified);
+        StatusOfFirstPartyRelease(trusted, SignFirstPartyRelease(signer)).Should().Be(SignatureStatus.Verified);
     }
 
     [Fact]
@@ -70,11 +72,15 @@ public sealed class OfficialPublisherKeyTests
     }
 
     [Fact]
-    public void A_release_from_the_official_source_signed_by_another_key_is_not_verified()
+    public void A_release_from_the_official_source_signed_by_another_key_is_not_verified_because_the_seeded_key_is_a_usable_ml_dsa_key()
     {
         var trusted = TrustedKeysConfigLoader.Build(KeysTheModelSeeds());
+        using var other = new MlDsaTestKey();
 
-        StatusOfFirstPartyRelease(trusted, SignWithAnotherKey()).Should().Be(SignatureStatus.VerificationFailed);
+        var result = ResultOfFirstPartyRelease(trusted, SignFirstPartyRelease(other));
+
+        result.Status.Should().Be(SignatureStatus.VerificationFailed);
+        result.Reason.Should().Be("signature_invalid");
     }
 
     [Fact]
@@ -82,30 +88,39 @@ public sealed class OfficialPublisherKeyTests
     {
         var trusted = TrustedKeysConfigLoader.Build(KeysTheModelSeeds());
 
-        StatusOfFirstPartyRelease(trusted, FirstPartySignature, signedBy: "someone-else")
+        using var signer = new MlDsaTestKey();
+        var withLabelledKey = SeededWithOfficialLabelKey(signer);
+
+        StatusOfFirstPartyRelease(withLabelledKey, SignFirstPartyRelease(signer), signedBy: "someone-else")
             .Should().Be(SignatureStatus.Unsigned);
     }
 
     [Fact]
     public void A_revoked_built_in_key_verifies_nothing_and_is_reported_as_revoked()
     {
+        using var signer = new MlDsaTestKey();
         var builtIn = KeysTheModelSeeds().Single();
         builtIn.Revoke(Guid.NewGuid(), DateTimeOffset.UnixEpoch);
 
-        var trusted = TrustedKeysConfigLoader.Build([builtIn]);
+        var labelled = new TrustedSigningKey(
+            Guid.NewGuid(), signer.PublicKeyBase64, SeedIds.OfficialPublisherSignedBy, Guid.NewGuid(), DateTimeOffset.UnixEpoch, null);
+        labelled.Revoke(Guid.NewGuid(), DateTimeOffset.UnixEpoch);
 
-        trusted.Revoked.Should().Equal(SeedIds.OfficialPublisherPublicKeyEd25519);
-        StatusOfFirstPartyRelease(trusted, FirstPartySignature).Should().Be(SignatureStatus.Unsigned);
+        var trusted = TrustedKeysConfigLoader.Build([builtIn, labelled]);
+
+        trusted.Revoked.Should().Contain(SeedIds.OfficialPublisherPublicKeyMlDsa65);
+        StatusOfFirstPartyRelease(trusted, SignFirstPartyRelease(signer)).Should().Be(SignatureStatus.Unsigned);
     }
 
     [Fact]
     public void A_managed_key_list_that_declares_the_official_key_verifies_first_party_releases()
     {
+        using var signer = new MlDsaTestKey();
         var declared = ManagedTrustedKeys.Build(new ManagedTrustedKeysOptions
         {
-            Trusted = [new ManagedTrustedKeyOptions { Key = SeedIds.OfficialPublisherPublicKeyEd25519, Signer = SeedIds.OfficialPublisherSignedBy }],
+            Trusted = [new ManagedTrustedKeyOptions { Key = signer.PublicKeyBase64, Signer = SeedIds.OfficialPublisherSignedBy }],
         });
 
-        StatusOfFirstPartyRelease(declared, FirstPartySignature).Should().Be(SignatureStatus.Verified);
+        StatusOfFirstPartyRelease(declared, SignFirstPartyRelease(signer)).Should().Be(SignatureStatus.Verified);
     }
 }

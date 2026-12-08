@@ -31,7 +31,7 @@ internal static class PluginBuildVerifier
         {
             try
             {
-                verified.Add(VerifyBuild(declared, reading.IsList, layerRoot, dllAssetName, signedBy, candidates));
+                verified.Add(VerifyBuild(manifestJson, declared, reading.IsList, layerRoot, dllAssetName, signedBy, candidates));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -43,7 +43,7 @@ internal static class PluginBuildVerifier
         var common = verified[0].Signature;
         foreach (var build in verified.Skip(1))
             if (build.Signature.Status != common.Status
-                || !string.Equals(build.Signature.VerifyingPublicKeyEd25519, common.VerifyingPublicKeyEd25519, StringComparison.Ordinal))
+                || !string.Equals(build.Signature.VerifyingPublicKeyMlDsa65, common.VerifyingPublicKeyMlDsa65, StringComparison.Ordinal))
                 throw Invalid($"Build {build.Declaration.TargetFramework} is {Describe(build.Signature)} but build "
                     + $"{verified[0].Declaration.TargetFramework} is {Describe(common)}; every build must verify alike.");
         return new VerifiedBuilds(verified, common, reading.IsList);
@@ -67,12 +67,13 @@ internal static class PluginBuildVerifier
             var entry = Path.Combine(directory, dllAssetName);
             if (!directory.StartsWith(layerRoot, StringComparison.Ordinal) || !File.Exists(entry))
                 throw Invalid($"Build {declared.TargetFramework ?? "flat"}: '{dllAssetName}' is missing from its directory.");
-            results.Add((declared, PluginSignatureVerifier.VerifyBuild(entry, declared.Signature, signedBy, candidates)));
+            results.Add((declared, PluginSignatureVerifier.VerifyBuild(
+                entry, manifestJson, declared.TargetFramework, declared.Signature, signedBy, candidates)));
         }
 
         var common = results[0].Result;
         if (results.All(r => r.Result.Status == common.Status
-                && string.Equals(r.Result.VerifyingPublicKeyEd25519, common.VerifyingPublicKeyEd25519, StringComparison.Ordinal)))
+                && string.Equals(r.Result.VerifyingPublicKeyMlDsa65, common.VerifyingPublicKeyMlDsa65, StringComparison.Ordinal)))
             return common;
         if (results.FirstOrDefault(r => r.Result.Status == SignatureStatus.VerificationFailed).Result is { } failed)
             return failed;
@@ -80,7 +81,7 @@ internal static class PluginBuildVerifier
     }
 
     private static VerifiedBuild VerifyBuild(
-        PluginBuildDeclaration declared, bool isList, string layerRoot, string dllAssetName, string? signedBy,
+        string manifestJson, PluginBuildDeclaration declared, bool isList, string layerRoot, string dllAssetName, string? signedBy,
         IReadOnlyList<SigningKeyCandidate> candidates)
     {
         var label = declared.TargetFramework ?? "flat";
@@ -113,7 +114,8 @@ internal static class PluginBuildVerifier
         if (!string.Equals(actual, declared.Sha256, StringComparison.Ordinal))
             throw Invalid($"Build {label}: sha256 of '{dllAssetName}' is {actual}, the manifest declares {declared.Sha256}.");
 
-        var signature = PluginSignatureVerifier.VerifyBuild(entry, declared.Signature, signedBy, candidates);
+        var signature = PluginSignatureVerifier.VerifyBuild(
+            entry, manifestJson, declared.TargetFramework, declared.Signature, signedBy, candidates);
         if (signature.Status == SignatureStatus.Verified
             && PluginFloorBound.Judge(declared.SdkFloor, entry) is { IsCompatible: false } belowBuild)
             throw new PluginInstallFailedException(belowBuild.ReasonCode!, $"Build {label}: {belowBuild.Message}");
@@ -138,7 +140,7 @@ internal static class PluginBuildVerifier
     }
 
     private static string Describe(SignatureVerificationResult result) =>
-        result.VerifyingPublicKeyEd25519 is { } key ? $"{result.Status} by key {key[..Math.Min(8, key.Length)]}" : result.Status.ToString();
+        result.VerifyingPublicKeyMlDsa65 is { } key ? $"{result.Status} by key {key[..Math.Min(8, key.Length)]}" : result.Status.ToString();
 
     private static PluginInstallFailedException Invalid(string detail) => new("invalid_build", detail);
 }

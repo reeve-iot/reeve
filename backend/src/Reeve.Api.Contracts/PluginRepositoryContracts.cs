@@ -6,7 +6,7 @@ using Reeve.Workloads.Abstractions.Contracts;
 namespace Reeve.Contracts;
 
 /// <summary>A GitHub-backed plugin distribution source, with optional signing key fields
-/// (<c>PublicKeyEd25519</c> base64 32 bytes, null = no signing configured).</summary>
+/// (<c>PublicKeyMlDsa65</c> base64 of the 1952 bytes of an ML-DSA-65 public key, null = no signing configured).</summary>
 public sealed record PluginRepositoryDto(
     Guid Id,
     string Slug,
@@ -18,11 +18,11 @@ public sealed record PluginRepositoryDto(
     string? LastSyncError,
     Guid CreatedByUserId,
     DateTimeOffset CreatedAtUtc,
-    string? PublicKeyEd25519 = null,
+    string? PublicKeyMlDsa65 = null,
     string? SignedByIdentifier = null,
     Guid? CredentialId = null,
     Guid? OwnerIndexId = null,
-    string? ProposedPublicKeyEd25519 = null,
+    string? ProposedPublicKeyMlDsa65 = null,
     string? ProposedSignedByIdentifier = null,
     Guid? ProposedByIndexId = null,
     DateTimeOffset? ProposedAtUtc = null,
@@ -32,10 +32,10 @@ public sealed record PluginRepositoryDto(
     bool ProposedPublicKeyIsTrusted = false,
     int ActiveTrustedKeyCount = 0);
 
-/// <summary>Updates the Ed25519 signing key on a plugin repository. <c>PublicKeyEd25519</c> is base64,
-/// 32 bytes; either field set to null clears it.</summary>
+/// <summary>Updates the ML-DSA-65 signing key on a plugin repository. <c>PublicKeyMlDsa65</c> is the base64 of
+/// the 1952 bytes of the key; either field set to null clears it.</summary>
 public sealed record SetPluginRepositorySigningKeyRequest(
-    [StringLength(120)] string? PublicKeyEd25519,
+    [StringLength(2604)] string? PublicKeyMlDsa65,
     [StringLength(200)] [NoControlCharacters] string? SignedByIdentifier);
 
 /// <summary>A publisher signing key the operator has trusted. Scope is global — an active entry verifies
@@ -44,7 +44,7 @@ public sealed record SetPluginRepositorySigningKeyRequest(
 /// official publisher key the host ships trusted, with no user of its own; revocable like any stored key) or "db".</summary>
 public sealed record TrustedSigningKeyDto(
     Guid Id,
-    string PublicKeyEd25519,
+    string PublicKeyMlDsa65,
     string? PublicKeyFingerprint,
     string? SignedByIdentifier,
     Guid? TrustedByUserId,
@@ -57,7 +57,7 @@ public sealed record TrustedSigningKeyDto(
 
 /// <summary>Adds a key to the trusted list, or reinstates it if the operator had revoked it.</summary>
 public sealed record TrustSigningKeyRequest(
-    [Required] [StringLength(120)] string PublicKeyEd25519,
+    [Required] [StringLength(2604)] string PublicKeyMlDsa65,
     [StringLength(200)] [NoControlCharacters] string? SignedByIdentifier = null,
     [StringLength(500)] [NoControlCharacters] string? Note = null);
 

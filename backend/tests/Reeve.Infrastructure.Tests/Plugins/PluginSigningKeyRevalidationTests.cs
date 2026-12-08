@@ -1,12 +1,12 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using NSec.Cryptography;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
@@ -33,7 +33,7 @@ public sealed class PluginSigningKeyRevalidationTests : IDisposable
 
     private const string RolledBackFromVersion = "2.16.0";
 
-    private static readonly SignatureAlgorithm Ed25519 = SignatureAlgorithm.Ed25519;
+    private const string Framework = "net11.0";
 
     private sealed class FixedClock(DateTimeOffset now) : ISystemClock { public DateTimeOffset UtcNow => now; }
 
@@ -42,10 +42,10 @@ public sealed class PluginSigningKeyRevalidationTests : IDisposable
     private readonly Guid repoId = Guid.NewGuid();
     private Guid installationId;
     private readonly Guid actorId = Guid.NewGuid();
-    private readonly Key signingKey;
+    private readonly MlDsaTestKey signingKey = new();
     private readonly string publicKeyBase64;
     private readonly string wrongPublicKeyBase64;
-    private readonly string signature;
+    private readonly string releaseManifest;
     private string dllSha256 = string.Empty;
 
     public PluginSigningKeyRevalidationTests()
@@ -57,19 +57,12 @@ public sealed class PluginSigningKeyRevalidationTests : IDisposable
 
         pluginsRoot = Path.Combine(Path.GetTempPath(), $"reeve-revalidate-{Guid.NewGuid():N}");
 
-        signingKey = Key.Create(Ed25519, new KeyCreationParameters
-        {
-            ExportPolicy = KeyExportPolicies.AllowPlaintextExport,
-        });
-        publicKeyBase64 = Convert.ToBase64String(signingKey.PublicKey.Export(KeyBlobFormat.RawPublicKey));
+        publicKeyBase64 = signingKey.PublicKeyBase64;
 
-        using var other = Key.Create(Ed25519, new KeyCreationParameters
-        {
-            ExportPolicy = KeyExportPolicies.AllowPlaintextExport,
-        });
-        wrongPublicKeyBase64 = Convert.ToBase64String(other.PublicKey.Export(KeyBlobFormat.RawPublicKey));
+        using var other = new MlDsaTestKey();
+        wrongPublicKeyBase64 = other.PublicKeyBase64;
 
-        signature = LayOutInstalledPluginAndSign();
+        releaseManifest = LayOutInstalledPluginAndSign();
     }
 
     public void Dispose()
@@ -79,36 +72,46 @@ public sealed class PluginSigningKeyRevalidationTests : IDisposable
         try { Directory.Delete(pluginsRoot, recursive: true); } catch (IOException) { }
     }
 
-    private string LayOutInstalledPluginAndSign()
-    {
-        var versionDir = Path.Combine(pluginsRoot, repoId.ToString("D"), Version);
-        Directory.CreateDirectory(versionDir);
-        var dllBytes = Encoding.UTF8.GetBytes("not a real assembly — the verifier only hashes bytes");
-        File.WriteAllBytes(Path.Combine(versionDir, DllAssetName), dllBytes);
+    private string BuildDirectoryOf(string version) => Path.Combine(pluginsRoot, repoId.ToString("D"), version, Framework);
 
-        dllSha256 = Convert.ToHexString(SHA256.HashData(dllBytes)).ToLowerInvariant();
-        return Convert.ToBase64String(Ed25519.Sign(signingKey, Encoding.UTF8.GetBytes(dllSha256)));
+    private string SignedManifest(string version, string sha, MlDsaTestKey key)
+    {
+        var unsigned = $$"""
+            {
+              "pluginTypeId": "{{PluginTypeId}}", "version": "{{version}}", "displayName": "Matter",
+              "dllAssetName": "{{DllAssetName}}",
+              "builds": [{ "targetFramework": "{{Framework}}", "sha256": "{{sha}}", "minSdkVersion": "1.0.0" }],
+              "signedBy": "reeve", "capabilities": []
+            }
+            """;
+        var root = JsonNode.Parse(unsigned)!.AsObject();
+        root["builds"]![0]!["signature"] = key.SignBuild(unsigned, Framework, BuildDirectoryOf(version), DllAssetName);
+        return root.ToJsonString();
     }
 
-    private void LayOutRolledBackFromVersionSignedBy(Key key)
+    private string LayOutInstalledPluginAndSign()
     {
-        var versionDir = Path.Combine(pluginsRoot, repoId.ToString("D"), RolledBackFromVersion);
-        Directory.CreateDirectory(versionDir);
+        var buildDir = BuildDirectoryOf(Version);
+        Directory.CreateDirectory(buildDir);
+        var dllBytes = Encoding.UTF8.GetBytes("not a real assembly — the verifier only hashes bytes");
+        File.WriteAllBytes(Path.Combine(buildDir, DllAssetName), dllBytes);
+
+        dllSha256 = Convert.ToHexString(SHA256.HashData(dllBytes)).ToLowerInvariant();
+        return SignedManifest(Version, dllSha256, signingKey);
+    }
+
+    private void LayOutRolledBackFromVersionSignedBy(MlDsaTestKey key)
+    {
+        var buildDir = BuildDirectoryOf(RolledBackFromVersion);
+        Directory.CreateDirectory(buildDir);
         var dllBytes = Encoding.UTF8.GetBytes("a different build — therefore a different hash and a different signature");
-        File.WriteAllBytes(Path.Combine(versionDir, DllAssetName), dllBytes);
+        File.WriteAllBytes(Path.Combine(buildDir, DllAssetName), dllBytes);
 
         var sha = Convert.ToHexString(SHA256.HashData(dllBytes)).ToLowerInvariant();
-        var sig = Convert.ToBase64String(Ed25519.Sign(key, Encoding.UTF8.GetBytes(sha)));
 
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(Guid.NewGuid(), repoId, RolledBackFromVersion,
             DateTimeOffset.UnixEpoch,
-            $$"""
-            {
-              "pluginTypeId": "{{PluginTypeId}}", "version": "{{RolledBackFromVersion}}", "displayName": "Matter",
-              "dllAssetName": "{{DllAssetName}}", "sha256": "{{sha}}",
-              "signature": "{{sig}}", "signedBy": "reeve", "capabilities": []
-            }
-            """,
+            SignedManifest(RolledBackFromVersion, sha, key),
             $"registry.example/reeve-plugin-matter:{RolledBackFromVersion}", new string('b', 64), false,
             DateTimeOffset.UnixEpoch));
         db.SaveChanges();
@@ -116,7 +119,7 @@ public sealed class PluginSigningKeyRevalidationTests : IDisposable
 
     private void TamperTheInstalledArtifact() =>
         File.WriteAllBytes(
-            Path.Combine(pluginsRoot, repoId.ToString("D"), Version, DllAssetName),
+            Path.Combine(BuildDirectoryOf(Version), DllAssetName),
             Encoding.UTF8.GetBytes("swapped in after install"));
 
     private void Seed(string? repoKey, SignatureStatus recordedStatus)
@@ -128,13 +131,7 @@ public sealed class PluginSigningKeyRevalidationTests : IDisposable
 
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(Guid.NewGuid(), repoId, Version,
             DateTimeOffset.UnixEpoch,
-            $$"""
-            {
-              "pluginTypeId": "{{PluginTypeId}}", "version": "{{Version}}", "displayName": "Matter",
-              "dllAssetName": "{{DllAssetName}}", "sha256": "{{dllSha256}}",
-              "signature": "{{signature}}", "signedBy": "reeve", "capabilities": []
-            }
-            """,
+            releaseManifest,
             "registry.example/reeve-plugin-matter:2.15.0", new string('a', 64), false, DateTimeOffset.UnixEpoch));
 
         var installation = new PluginInstallation(repoId, PluginTypeId, Version, actorId, DateTimeOffset.UnixEpoch);
@@ -222,6 +219,23 @@ public sealed class PluginSigningKeyRevalidationTests : IDisposable
     }
 
     [Fact]
+    public async Task A_pre_split_release_is_not_revalidated_so_a_key_change_does_not_rewrite_its_verdict()
+    {
+        Seed(repoKey: null, recordedStatus: SignatureStatus.Unsigned);
+        db.PluginRepositoryReleases.RemoveRange(await db.PluginRepositoryReleases.ToListAsync());
+        var preSplit = JsonNode.Parse(releaseManifest)!.AsObject();
+        preSplit["builds"]![0]!["signature"] = Convert.ToBase64String(new byte[64]);
+        db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(Guid.NewGuid(), repoId, Version,
+            DateTimeOffset.UnixEpoch, preSplit.ToJsonString(),
+            "registry.example/reeve-plugin-matter:2.15.0", new string('a', 64), false, DateTimeOffset.UnixEpoch));
+        await db.SaveChangesAsync();
+
+        var status = await StatusAfterAsync(publicKeyBase64);
+
+        status.Should().Be(SignatureStatus.Unsigned, "a revalidation that ran would have judged the Ed25519 signature and recorded a failure");
+    }
+
+    [Fact]
     public async Task Pinning_records_the_key_that_did_the_verifying()
     {
         Seed(repoKey: null, recordedStatus: SignatureStatus.Unsigned);
@@ -229,7 +243,7 @@ public sealed class PluginSigningKeyRevalidationTests : IDisposable
         await StatusAfterAsync(publicKeyBase64);
 
         var installation = await db.PluginInstallations.AsNoTracking().SingleAsync(i => i.Id == installationId);
-        installation.VerifyingPublicKeyEd25519.Should().Be(publicKeyBase64,
+        installation.VerifyingPublicKeyMlDsa65.Should().Be(publicKeyBase64,
             "the anomaly detector compares this against the next candidate to spot a rotation");
     }
 
@@ -263,7 +277,7 @@ public sealed class PluginSigningKeyRevalidationTests : IDisposable
         await StatusAfterAsync(null);
 
         var installation = await db.PluginInstallations.AsNoTracking().SingleAsync(i => i.Id == installationId);
-        installation.VerifyingPublicKeyEd25519.Should().BeNull();
+        installation.VerifyingPublicKeyMlDsa65.Should().BeNull();
     }
 
     [Fact]
@@ -281,10 +295,7 @@ public sealed class PluginSigningKeyRevalidationTests : IDisposable
     public async Task The_sweep_grades_the_pinned_version_not_the_highest_left_on_disk()
     {
         Seed(repoKey: null, recordedStatus: SignatureStatus.Unsigned);
-        using var stranger = Key.Create(Ed25519, new KeyCreationParameters
-        {
-            ExportPolicy = KeyExportPolicies.AllowPlaintextExport,
-        });
+        using var stranger = new MlDsaTestKey();
         LayOutRolledBackFromVersionSignedBy(stranger);
 
         var status = await StatusAfterAsync(publicKeyBase64);
@@ -318,7 +329,7 @@ public sealed class PluginSigningKeyRevalidationTests : IDisposable
         await StatusAfterAsync(publicKeyBase64);
 
         var installation = await db.PluginInstallations.AsNoTracking().SingleAsync(i => i.Id == installationId);
-        installation.VerifyingPublicKeyEd25519.Should().BeNull();
+        installation.VerifyingPublicKeyMlDsa65.Should().BeNull();
     }
 
     [Fact]
