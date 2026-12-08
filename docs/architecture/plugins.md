@@ -3305,7 +3305,8 @@ decides after it, in this order:
 | No bearer in the `Authorization` header | 401, "Missing pool gateway credential." | Warning: the pool | HTTP 401 |
 | A token that does not parse, or whose hash matches no pool | 401, "Invalid pool gateway credential." | Warning: the pool | HTTP 401 |
 | The token of another pool | 401, the same text | Warning: the pool and the pool the token belongs to | HTTP 401 |
-| The upgrade is accepted and no hello arrives within `PoolHandshake.Timeout` (10 s), or the first frame is not a hello | the acknowledgement refuses with `handshake_timeout` or `hello_expected` | Warning: the pool and the code | the refusal's code, or a failed handshake |
+| The upgrade is accepted and no hello arrives within `PoolHandshake.Timeout` (10 s), or the first frame is not a hello | the handshake ends with `handshake_timeout` and no acknowledgement, or the acknowledgement refuses with `hello_expected` | Warning: the pool and the code | a failed handshake, or the refusal's code |
+| The pool closes the connection before its hello, or the acknowledgement cannot be written | the handshake ends with `handshake_closed` and no acknowledgement | Warning: the pool and the code | a closed connection |
 | The hello names another build | the acknowledgement refuses with `build_mismatch` | Warning: the pool and the code | the code |
 | The host began to stop after the upgrade | `backend_stopping` | Warning: the pool and the code | the code |
 | The hello names another pool than the route, or the pool was closed after the close stamp the gateway took | `pool_unexpected` | Warning: the pool and the code | the code |
@@ -3445,17 +3446,16 @@ The backend gives the default pool, its child, things it cannot give a process i
 | The working directory | The directory of the host assembly in the image | The working directory of the pool's container, which is the image's |
 | The `DOTNET_` variables | Every one of the backend's, with the allowlist of the child's environment | The container's own, so a heap limit can differ from the backend's |
 | The assembly it loads | `Reeve.PluginHost.dll` beside the backend | The image's `/app/Reeve.PluginHost.dll` |
-| Plugin files | The backend's path, read as it is | Not available yet (below) |
+| Plugin files | The backend's path, read as it is | Not available (below) |
 
-In its container the pool host is the first process and reaps no orphaned child: an init process in the container
-does.
+In its container the pool host is the first process and reaps no orphaned child, and the image starts no init
+process (see [what an external pool does not do](#what-an-external-pool-does-not-do)).
 
 ### The build identity
 
 The pool says its build in the hello and the backend compares it ordinally ([both sides are one
-build](#both-sides-are-one-build)). The build is the informational version and a hash over the sources of
-`Reeve.PluginHost.Protocol` and of the projects it references (`Reeve.PluginAbstractions`, `Reeve.PluginPackaging`,
-`Reeve.Contracts` and `Reeve.Adapters.Protocol`). The sources of `Reeve.PluginHost` are not in it, so two pool hosts
+build](#both-sides-are-one-build), which lists the projects the hash covers). The sources of `Reeve.PluginHost` are
+not in it, so two pool hosts
 of one version that differ only there are admitted as one build, and a hand-built pool host with stale host code runs
 against a backend of the same version string. A released image has its own version, which is what tells its builds
 apart.
@@ -3499,16 +3499,18 @@ watchdog is on, and is thrown from the host's start otherwise. The text names th
 on a host that is not clustered or unsets `Coordination:Clustered`. The check reads the stored pools only. Creating a
 pool carries no version check and no window check: the table is additive, and a build of 1.3.0 does not read it.
 
-### What is not built yet
+### What an external pool does not do
 
-- Plugin files: the pool opens an assembly by the backend's absolute path, which a pool in another container does not
-  see. Fetching a type's files over the session is sub-plan 10c.
-- Egress: the SOCKS5 proxy listens on loopback, which a pool in another container cannot reach. A configured address
-  and the address in the grant are sub-plan 10d.
-- The assign request has no controller, and the panel, the managed configuration of pools, the deployment (a route
-  for `/ws/pools` in the chart, a Compose example, an init process for the container, a restart policy for every exit
-  code) and the operator's documents are sub-plan 10e. A clustered host's boot check reads the stored pools only; the
-  check on managed declarations comes with the managed configuration.
+- A type cannot be assigned to an extra pool through the API: the assign request has no controller, so a pool that
+  connects from outside is listed and connected but runs no plugin.
+- The pool does not fetch a type's files: it opens an assembly by the backend's absolute path, which a pool in
+  another container does not see, so the backend serves it no plugin files.
+- The pool has no egress of its own: the SOCKS5 proxy listens on loopback, which a pool in another container cannot
+  reach, and a pool has no configured proxy address or address in a grant.
+- There is no panel, no managed configuration of pools and no deployment support: the chart has no route for
+  `/ws/pools`, there is no Compose example, the image starts no init process for the container and nothing sets a
+  restart policy for every exit code. A clustered host's boot check reads the stored pools only; managed
+  declarations are not checked.
 
 ## Flows
 

@@ -8,9 +8,9 @@ what it does not. How plugins are built, distributed and loaded is in [plugins](
 | | Native lane | Sandboxed (WASM) lane |
 |---|---|---|
 | What runs | A .NET assembly in a pool process: the default pool, a child of the backend in its container, or a pool the operator runs in a container of its own | A WebAssembly guest behind a host-function ABI |
-| Isolation | **None.** The pool process shares the backend's operating-system user, container and network; its load contexts are for reload, not containment | Real. A memory cap and a per-call time limit on every module |
+| Isolation | **None.** The default pool process shares the backend's operating-system user, container and network; a pool that connects from outside shares the user of the image and the files and network of its own container; load contexts are for reload, not containment | Real. A memory cap and a per-call time limit on every module |
 | Capabilities | Declared permissions are consent and an audit trail | Each capability is a host function callable only when granted |
-| Reach | What the backend's operating-system user can read or connect to in the container, and every binding of the pool by name | Only what was granted |
+| Reach | What the pool process's operating-system user can read or connect to in its container (for the default pool, the backend's container), and every binding of the pool by name | Only what was granted |
 | Use for | Code from a publisher you would trust to run any program on your server | Community code |
 | Status | Stable | [Experimental](../plugins.md#the-wasm-lane-is-experimental): unproven in use, and a release may change or remove it |
 
@@ -40,7 +40,7 @@ that was admitted:
 
 | What the pool names | Bound | Held in |
 |---|---|---|
-| Its build, pool id and replica id in the hello | The build is compared ordinally; the pool id must be the route's, and the replica id must not be published now; a pool that connects from outside also presents its token | `PoolHandshake`, `ExternalPoolSessions`, `PoolGatewayEndpoint` |
+| Its build, pool id and replica id in the hello | The build is compared ordinally; for a pool that connects from outside the pool id must be the route's, the replica id must not be published now, and the pool presents its token; the default pool's hello must name `default` and the replica id the backend launched, else `replica_unexpected` | `PoolHandshake`, `ExternalPoolSessions`, `PoolGatewayEndpoint` |
 | The binding and the subject of a `host.*` call | The binding must be one of the calling replica's, as a `Guid` in `N` format, and its subject the request's, else `instance_unknown`; a binding of the wrong kind is `facade_not_granted`. The pool holds every binding of its process, so a plugin can name any of them | `HostEndpoints` |
 | The text of a log entry and its event name | Cut at 4096 and 256 characters; the level must be a defined one | `BaselineHostEndpoints`, `LogWireLimits` |
 | A reported certificate rejection | A host of at most 255 characters that reads as a host, a certificate text of 1024, a thumbprint of 128, at most 16 chain statuses of 64 | `EgressHostEndpoints`, `TlsReportLimits` |
@@ -68,9 +68,9 @@ Three things the backend takes on trust without a bound:
   ends it by rotating the token or deleting the pool.
 
 The trust runs the other way for one item: a request that names an assembly carries the backend's absolute path, which a
-pool opens as given (`ScopeGrant`, `DescribeTypeRequest`). A pool that connects from outside has no such file system
-until the pool fetches plugin files over its session. The architecture of a pool that connects from outside is in
-[plugins](../plugins.md#a-pool-that-connects-from-outside).
+pool opens as given (`ScopeGrant`, `DescribeTypeRequest`). A pool that connects from outside has no access to the
+backend's file system, and the backend serves it no plugin files. The architecture of a pool that connects from outside
+is in [plugins](../plugins.md#a-pool-that-connects-from-outside).
 
 ## Signing
 

@@ -402,8 +402,9 @@ answers, at each call and fails the call with `session_ended` when the
 replica is not published, or when its `Lost` token is cancelled, without touching the session. A replica that
 `IPoolReplicas.Abandon` unpublished is therefore never called, although its `Lost` token fires only after the process
 was killed, or, for a pool that connects from outside, after its grace. `PoolCalls` is registered once. Only `PoolCalls`
-calls through a `PoolReplica`, with one exception: `PoolSessionHost` runs the session and hands its caller to the
-owner of the session for the shutdown request, and the owners are `DefaultPoolSupervisor` and `ExternalPoolSessions`.
+calls through a `PoolReplica`, with two exceptions, both for the shutdown request: `DefaultPoolSupervisor` takes the
+caller `PoolSessionHost` hands it at a stop, and `ExternalPoolSessions` keeps the replica `PoolSessionHost` hands it at
+publication and calls through it.
 A new caller takes `PoolCalls` and never a replica or a wrapper of its own.
 
 ### A host endpoint resolves its binding within the calling replica

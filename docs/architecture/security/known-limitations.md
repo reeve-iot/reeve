@@ -11,9 +11,11 @@ and [secrets and audit](secrets-and-audit.md).
 ### A native plugin is not contained
 
 A native plugin is a .NET assembly that runs in the pool process of its type: the default pool, a child of the backend
-in its container, or a pool the operator runs in a container of its own, when the type is assigned to it. The process shares the backend's operating-system user,
-files and network, so the plugin can reach whatever that user can read or connect to, whatever its declared permissions
-say. The permission prompt is consent and an audit trail, not containment. Mitigation: install native plugins only from
+in its container, or a pool the operator runs in a container of its own, when the type is assigned to it. The default
+pool process shares the backend's operating-system user, files and network. A pool that connects from outside runs as
+the user of the image in its own container and shares that container's files and network. Either way the plugin can
+reach whatever its process can read or connect to, whatever its declared permissions say. The permission prompt is
+consent and an audit trail, not containment. Mitigation: install native plugins only from
 publishers you would let run any program on the server, prefer the sandboxed WASM lane for community code, and pin or
 trust signing keys. See [plugin trust](plugin-trust.md#the-two-lanes).
 
@@ -50,7 +52,7 @@ client's requests through the backend's SOCKS5 proxy, where the grant and the ad
 not pass the proxy: the default pool process is a child of the backend with the backend's network, so a raw socket or a
 client the plugin builds itself reaches any address the container reaches, and the backend sees nothing of it. A pool
 that connects from outside has the network of its own container, which the backend does not see either, and the proxy
-does not serve it until its egress is built.
+does not serve it: its egress is not built.
 Mitigation: a network policy or an egress firewall around the backend container.
 
 The unit of isolation is the pool process, not the instance or the scope. The backend authenticates the pool, not the
@@ -106,14 +108,15 @@ bound. Mitigation: do not pause a pool container, and give it a restart policy.
 The backend mirrors the meters a pool declares and caps them at 256 meters and 1024 instruments, counting an instrument
 that the pool completed as gone. A completed instrument keeps its .NET instrument in a meter that holds another one, so
 a pool that completes and recreates instruments grows the backend's meters until its session ends. It is accepted
-because a plugin in the default pool can do the same today, the token of a pool admits only a process the operator
-started from the backend's image, and the mirror is released with the session. Mitigation: restart the pool that does it.
+because a plugin in the default pool can do the same, the token of a pool admits only a process the operator started
+from the backend's image, and the mirror is released with the session. Mitigation: restart the pool that does it.
 See [what the backend takes on trust from a pool](plugin-trust.md#what-the-backend-takes-on-trust-from-a-pool).
 
 ### Two pool hosts of one version can be different builds
 
 A pool host and the backend must be the same build, and the build identity is the informational version and a hash over
-the sources of the protocol library and the projects it references. The sources of `Reeve.PluginHost` are not in it, so
+the sources listed in [both sides are one build](../plugins.md#both-sides-are-one-build). The sources of
+`Reeve.PluginHost` are not in it, so
 two pool hosts of one version that differ only there are admitted as one build, and a hand-built pool host with stale
 host code runs against a backend of the same version string. It is accepted because a released image has its own
 version, and hashing the host's sources into a project the host references would change the build order. Mitigation:
@@ -124,8 +127,8 @@ run a pool from the image of the release, never from a hand-built host.
 After its session ends, a pool process ends within 15 s whatever its plugins do, through `Environment.Exit`. A
 `ProcessExit` handler of a plugin runs inside `Environment.Exit` and is not covered: a handler that never returns keeps
 the process alive, and the container's stop timeout is the last bound. It is accepted because a handler that never
-returns is a defect of the plugin, and the case is rare. Mitigation: a container
-runtime stops a container that outlasts its stop timeout.
+returns is a defect of the plugin, and the case is rare. Mitigation: give the pool's container a stop timeout, so that
+its runtime kills a process that outlasts it.
 
 ### Workflow scripts run with full trust
 
