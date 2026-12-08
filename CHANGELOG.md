@@ -19,6 +19,12 @@ Upgrading:
   `VerificationFailed` on every host, and stays so. Pack it with this release's Reeve.PluginDev and publish it again
   under a new version. A host needs no upgrade to verify the new release.
 
+- **Full stop.** This release has `ReeveRollFrom` equal to its own core, so no older build serves beside it: stop the
+  fleet and start it on this release. Plugin manifests stored by this release carry `minSdkVersion`, which an older
+  build reads as an unknown field. Every installed plugin built before the SDK split is refused with
+  `sdk_floor_missing` until it is updated to a release built on SDK 1.4.0; an auto-update subscription takes that
+  release on the next repository sync, and a held subscription is judged again on every sync.
+
 ### Breaking changes for plugins
 
 - **Breaking (plugin tooling):** `reeve-plugindev observe replay` is an in-memory simulation of an owner and a follower and
@@ -37,6 +43,16 @@ Upgrading:
   plugin that uses either must reference it itself and ship it.
 
 ### Added
+
+- A plugin's floor is compared with the Reeve SDK this host provides, not with the application version. A refusal
+  carries the code `sdk_too_old` (the host provides an older SDK in the same major), `sdk_major_mismatch` or
+  `sdk_floor_missing`, and records whether a host upgrade cures it; an auto-update hold persists that, so a plugin
+  built for a newer SDK major is released by an upgrade and one built for an older major is not.
+  `Repositories:CompatibilityEnforcement=Warn` keeps its meaning for `sdk_too_old` only.
+- A build whose floor is below, or in another major than, the SDK recorded in its signed `deps.json` is refused with
+  `sdk_floor_below_build` once its signature verifies.
+- The system status response carries `sdkVersion`, the status page shows it beside the application version, and the
+  install dialog shows the plugin's minimum Reeve SDK beside the SDK this Reeve provides.
 
 - `IOAuthRefreshContextSink` and `OAuthRefreshContextRegistry.EnterOwnerScope(Guid, IOAuthRefreshContextSink)` in
   `Reeve.PluginAbstractions`. The host enters the owner scope around an instance's lifecycle calls; a plugin's own test

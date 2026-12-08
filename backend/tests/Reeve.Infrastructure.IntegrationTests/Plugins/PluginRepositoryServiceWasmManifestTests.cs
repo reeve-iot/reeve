@@ -35,7 +35,9 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
     private const string LayerDigest = "abc123def456abc123def456abc123def456abc123def456abc123def456abc1";
     private const string OciHost = "registry.example";
     private const string HostVersion = "2.37.1";
-    private const string FloorAboveHost = "2.39.0";
+    private static readonly string HostSdk = Reeve.Application.Versioning.LoadedSdkVersion.Current.ToString();
+    private static readonly string FloorAboveHost =
+        $"{Reeve.Application.Versioning.LoadedSdkVersion.Current.Major}.{Reeve.Application.Versioning.LoadedSdkVersion.Current.Minor + 1}.0";
     private const string StaleBaseline = "2.69.0";
     private const string InstalledVersion = "3.8.0";
     private const string CandidateVersion = "3.9.0";
@@ -77,7 +79,7 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
     public async Task Installing_a_signed_wasm_release_verifies_the_signature_its_manifest_declares()
     {
         SeedRepository(withKey: true);
-        SeedRelease(CandidateVersion, signed: true, minSdkVersion: "1.4.0");
+        SeedRelease(CandidateVersion, signed: true, minSdkVersion: HostSdk);
 
         var failure = await Record.ExceptionAsync(() => CreateService(CompatibilityEnforcementMode.Enforce)
             .InstallAsync(actorId, repoId, new Reeve.Contracts.InstallPluginFromRepositoryRequest(CandidateVersion, "Wasm"),
@@ -115,7 +117,7 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
                 cancellationToken: CancellationToken.None);
 
         (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which.Reason
-            .Should().Be("incompatible_host_version");
+            .Should().Be("sdk_too_old");
         await oci.DidNotReceiveWithAnyArgs().PullBlobAsync(default!, default!, default, default, default);
     }
 
@@ -142,7 +144,7 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
         db.Users.Add(new User(administratorId, $"admin-{administratorId:N}", "Administrator", null, UserStatus.Active, isBuiltInAdministrator: false));
         db.UserRoles.Add(new UserRole(administratorId, Role.AdministratorId, DateTimeOffset.UnixEpoch));
         SeedRepository(withKey: true);
-        SeedUpdateScenario(candidateFloor: "2.30.0");
+        SeedUpdateScenario(candidateFloor: HostSdk);
 
         await Record.ExceptionAsync(() => CreateService(CompatibilityEnforcementMode.Enforce)
             .ProcessAutoUpdateSubscriptionsAsync(repoId, CancellationToken.None));
@@ -154,7 +156,7 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
     public async Task The_candidate_snapshot_of_a_signed_wasm_release_predicts_a_verified_signature()
     {
         SeedRepository(withKey: true);
-        SeedRelease(CandidateVersion, signed: true, minSdkVersion: "1.4.0");
+        SeedRelease(CandidateVersion, signed: true, minSdkVersion: HostSdk);
 
         var snapshot = await CreateService(CompatibilityEnforcementMode.Enforce)
             .BuildCandidateSnapshotForVersionAsync(repoId, CandidateVersion, CancellationToken.None);
@@ -217,8 +219,8 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
 
     private void SeedUpdateScenario(string candidateFloor)
     {
-        SeedRelease(StaleBaseline, signed: false, minSdkVersion: "1.4.0");
-        SeedRelease(InstalledVersion, signed: false, minSdkVersion: "1.4.0");
+        SeedRelease(StaleBaseline, signed: false, minSdkVersion: HostSdk);
+        SeedRelease(InstalledVersion, signed: false, minSdkVersion: HostSdk);
         SeedRelease(CandidateVersion, signed: true, minSdkVersion: candidateFloor);
         db.PluginGrants.Add(new PluginGrant(
             repoId, PluginTypeId, [], [], [], DateTimeOffset.UnixEpoch, installedVersion: InstalledVersion));

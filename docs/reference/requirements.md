@@ -561,7 +561,7 @@ Every plugin declares the minimum host version it needs. It is checked at instal
 default an incompatible plugin is refused. A warning mode, for an operator's own install only, logs and loads it.
 Auto-update never takes a version the running host cannot satisfy. It takes the newest compatible version, or
 holds the subscription with the host as the reason. An instance loaded under the warning that then fails to start
-is faulted as `incompatible_host_version`. The host does not fall back to an earlier version.
+is faulted as `sdk_too_old`. The host does not fall back to an earlier version.
 
 A native plugin whose entry assembly targets a newer .NET major than the host runs is refused. The install answers
 422 `target_framework_unsupported` and is audited as `plugin.install.failed`. Boot, reload and hot registration

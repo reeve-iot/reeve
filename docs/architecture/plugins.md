@@ -372,7 +372,7 @@ row that matches is the answer.
 
 | The activation | The install reads | The instance's badge | Where the cause is named |
 |---|---|---|---|
-| A call failed with a reason that begins `incompatible_host_version` (the backend is outside the version's declared host range or below the build's floor) or `target_framework_unsupported` (the build targets a .NET major the backend does not support) | *Backend too old* | That reason | The response (`hostUpgradeReason`), the badge and the replica's log |
+| A call failed with a reason that begins `sdk_too_old` (the backend provides an older SDK than the build's floor), carries a major mismatch that a newer Reeve cures, or begins `target_framework_unsupported` (the build targets a .NET major the backend does not support) | *Backend too old* | That reason | The response (`hostUpgradeReason`), the badge and the replica's log |
 | A registration, start or reload was refused and the refusal repeats on boot | *Rejected* | The refusal's text | The response (`artifactRejectedReason`), the badge and the replica's log |
 | The activation failed with no host failure, and every call that did not succeed is a start or reload that failed at the target version, such as a failure in the plugin's own code, a saved secret that cannot be decrypted, a required field that a WASM configuration lacks, a type id that differs from the manifest's, the pool's refusal of the instance id (`previous_copy_running`, `instance_exists`) or a native assembly that is missing | No outcome | None; the badge is cleared | The instance's health and the replica's log |
 | It succeeded, and a part answered after restart (alert subscribers; a native type only) | *Requires restart* | `Version <v> is registered, but some of its parts load only after a restart. (<parts>)` | The badge and the replica's log |
@@ -474,7 +474,7 @@ pool's verification of the build against the manifest's declaration. Only a targ
 instance. A refused target ends the reload at the target version with the refusal's reason; the running instance keeps
 its status, is not marked faulted and keeps answering, and the refusal is recorded for the instance at the target
 version. Under `Warn` a floor above the host does not refuse the reload, as it does not refuse a start; under `Enforce`
-the reason starts with `incompatible_host_version`, so the activation answers that the host needs an upgrade.
+the reason is `sdk_too_old`, which a host upgrade cures, so the activation answers that the host needs an upgrade.
 
 The verification asks the default pool to describe the build and creates nothing in it. It refuses a declaration that
 differs from the build and the builds the pool judges unloadable, and it records each refusal once, on the type and in
