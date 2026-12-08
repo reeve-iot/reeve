@@ -38,6 +38,8 @@ using Reeve.Tests.Shared;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Blocks;
+using IDeviceService = Reeve.Application.Devices.IDeviceService;
+using IWorkflowService = Reeve.Application.Automations.IWorkflowService;
 
 namespace Reeve.Infrastructure.IntegrationTests;
 
@@ -570,7 +572,7 @@ public sealed partial class DemoContentBuilderTests
         services.GetService(typeof(ReeveWorkflow.Abstractions.IWorkflowEngine)).Returns(engine);
         services.GetService(typeof(Reeve.Infrastructure.Automations.IWorkflowEnabledGate)).Returns(TestWorkflowEnabledGate.AllEnabled);
 
-        services.GetService(typeof(Reeve.PluginAbstractions.Automations.IWorkflowService)).Returns(
+        services.GetService(typeof(Reeve.Application.Automations.IWorkflowService)).Returns(
             new Reeve.Infrastructure.Automations.WorkflowService(
                 db,
                 db.WorkflowStore(),
@@ -869,6 +871,8 @@ public sealed partial class DemoContentBuilderTests
         await CreateBuilder(dbContext).BuildAsync(target, inventory, rooms, CancellationToken.None);
 
         var scriptSceneService = Substitute.For<Reeve.Application.Scenes.ISceneService>();
+        scriptSceneService.ActivateSceneAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(new SceneActivationResult(0, []));
         var notifications = Substitute.For<IAutomationNotificationService>();
         var harness = new RecordingDeviceHarness(dbContext);
         var engine = BuildEngine(dbContext, harness, scriptSceneService, notifications);

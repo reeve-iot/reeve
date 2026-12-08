@@ -326,7 +326,8 @@ public sealed class WasmRegistrarOutcomeTests : IDisposable
     {
         var manifest = new InstalledPluginManifest(
             "types", DllAssetName: null, DirectoryPath: NewDirectory(),
-            LoaderKind: PluginLoaderKind.Wasm, ModuleAssetName: "plugin.wasm", AbiVersion: "1.0.0");
+            LoaderKind: PluginLoaderKind.Wasm, ModuleAssetName: "plugin.wasm", AbiVersion: "1.0.0",
+            RawManifestJson: """{"loader":"wasm","minSdkVersion":"1.0.0"}""");
 
         var outcome = await RegisterManifest(manifest);
 
@@ -343,7 +344,8 @@ public sealed class WasmRegistrarOutcomeTests : IDisposable
     {
         var manifest = new InstalledPluginManifest(
             typeId, DllAssetName: null, DirectoryPath: NewDirectory(),
-            LoaderKind: PluginLoaderKind.Wasm, ModuleAssetName: "plugin.wasm", AbiVersion: "1.0.0");
+            LoaderKind: PluginLoaderKind.Wasm, ModuleAssetName: "plugin.wasm", AbiVersion: "1.0.0",
+            RawManifestJson: """{"loader":"wasm","minSdkVersion":"1.0.0"}""");
 
         var outcome = await RegisterManifest(manifest);
 
@@ -355,7 +357,8 @@ public sealed class WasmRegistrarOutcomeTests : IDisposable
     {
         var manifest = new InstalledPluginManifest(
             TypeId, DllAssetName: null, DirectoryPath: NewDirectory(),
-            LoaderKind: PluginLoaderKind.Wasm, ModuleAssetName: null, AbiVersion: "1.0.0");
+            LoaderKind: PluginLoaderKind.Wasm, ModuleAssetName: null, AbiVersion: "1.0.0",
+            RawManifestJson: """{"loader":"wasm","minSdkVersion":"1.0.0"}""");
 
         var outcome = await RegisterManifest(manifest);
 
@@ -367,7 +370,8 @@ public sealed class WasmRegistrarOutcomeTests : IDisposable
     {
         var manifest = new InstalledPluginManifest(
             TypeId, DllAssetName: null, DirectoryPath: NewDirectory(),
-            LoaderKind: PluginLoaderKind.Wasm, ModuleAssetName: "../escape.wasm", AbiVersion: "1.0.0");
+            LoaderKind: PluginLoaderKind.Wasm, ModuleAssetName: "../escape.wasm", AbiVersion: "1.0.0",
+            RawManifestJson: """{"loader":"wasm","minSdkVersion":"1.0.0"}""");
 
         var outcome = await RegisterManifest(manifest);
 
@@ -393,7 +397,8 @@ public sealed class WasmRegistrarOutcomeTests : IDisposable
         File.WriteAllBytes(Path.Combine(dir, "plugin.wasm"), [0x00, 0x61, 0x73, 0x6D]);
         var manifest = new InstalledPluginManifest(
             TypeId, DllAssetName: null, DirectoryPath: dir,
-            LoaderKind: PluginLoaderKind.Wasm, ModuleAssetName: "plugin.wasm", AbiVersion: "1.0.0");
+            LoaderKind: PluginLoaderKind.Wasm, ModuleAssetName: "plugin.wasm", AbiVersion: "1.0.0",
+            RawManifestJson: """{"loader":"wasm","minSdkVersion":"1.0.0"}""");
 
         var outcome = await RegisterManifest(manifest, requireSignature: true);
 
@@ -563,6 +568,7 @@ public sealed class WasmRegistrarOutcomeTests : IDisposable
               "version": "{{Version}}",
               "displayName": "Wasm",
               "loader": "wasm",
+              "minSdkVersion": "1.0.0",
               "moduleAssetName": "plugin.wasm",
               "abiVersion": "{{abiVersion}}",
               "permissions": [],
@@ -588,7 +594,7 @@ public sealed class WasmRegistrarOutcomeTests : IDisposable
             Options.Create(new PluginsOptions { RequireSignatureWasm = requireSignature }),
             NullLogger<WasmRegistrar>.Instance,
             _targetable,
-            TestTypeRegistry.Create(), _records);
+            TestTypeRegistry.Create(), _records, Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
     private FaultOccurrences SingleOccurrence() =>
         _records.Occurrences.ForType(TypeId).Should().ContainSingle().Subject;

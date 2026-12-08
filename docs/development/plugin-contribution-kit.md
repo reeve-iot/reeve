@@ -13,14 +13,13 @@ can install through the marketplace UI. The kit has three parts:
    with the code; `--metadata-only` runs no plugin code. It catches a missing factory, a manifest mismatch, a version
    mismatch or a stale declaration before the build is installed. The host's reload judges its target the same way
    before it stops the running instance: a declaration that differs from the build, a manifest that is missing or a
-   floor above the host refuses the reload and the running instance keeps running.
+   floor the SDK of this Reeve does not meet refuses the reload and the running instance keeps running.
 
 ## Prerequisites
 
 - The .NET 11 SDK. The SDK packages and the dev tool restore from nuget.org, so no feed configuration is needed.
-- A checkout of the [Reeve repository](https://github.com/reeve-iot/reeve), from step 1 on (the template is
-  installed from it), and for step 3 the database and Redis the backend needs, because the reload loop runs the
-  backend from source. Start only those two from `deploy/`:
+- For step 3, a checkout of the [Reeve repository](https://github.com/reeve-iot/reeve) and the database and Redis the
+  backend needs, because the reload loop runs the backend from source. Start only those two from `deploy/`:
 
   ```bash
   cd deploy
@@ -40,10 +39,11 @@ can install through the marketplace UI. The kit has three parts:
 ## Step 1 — Install the template (one-time)
 
 ```bash
-dotnet new install ./templates/Reeve.PluginTemplate
+dotnet new install Reeve.PluginTemplate::<sdk-version>
 ```
 
-Run it from a checkout of the Reeve repository. The template is in `templates/Reeve.PluginTemplate/`. Five variants
+The template is the `Reeve.PluginTemplate` package, released from [the SDK repository](https://github.com/reeve-iot/reeve-sdk/tree/main/templates/Reeve.PluginTemplate)
+on the SDK's version; use the SDK version you build against, 1.4.0 or later. Five variants
 are bundled: `Input`, `Output`, `Trigger`, `Block`, `Notification`. `Input`, `Output` and `Notification`
 generate an `IPluginFactory` with the matching primary interface; `Trigger` and `Block` generate an
 `ITriggerPluginFactory` or `IWorkflowBlockFactory` with its registration. Each comes with a manifest stub
@@ -79,7 +79,7 @@ dotnet tool run reeve-plugindev --help
 ```
 
 The commands below are written as `reeve-plugindev ...`; run each as `dotnet tool run reeve-plugindev ...` in the
-project. To install the tool globally instead, see [the CLI reference](plugin-dev-cli.md#install).
+project. To install the tool globally instead, see [the CLI reference](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-dev-cli.md#install).
 
 `watch` rebuilds your project and asks the backend to reload the instance from the DLL the backend itself
 resolved, so the backend has to read your build output. Run it from source with its bundled plugin directory
@@ -175,13 +175,13 @@ workflow downloads a pinned `oras` release and checks it against its published S
 
 ## Related guides
 
-- [TestKit reference](plugin-testkit.md) — every public fake, helper, and the
+- [TestKit reference](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-testkit.md) — every public fake, helper, and the
   `PluginHarness` API.
 - [Client-gated flows](client-value-flows.md) — gating an action flow on a client
   capability and asking the client for a secret value.
 - [Flow end hook](flow-end-hook.md) — stopping work a flow started when the host
   ends the flow: abort, timeout, expiry.
-- [Dev CLI reference](plugin-dev-cli.md) — `reeve-plugindev` subcommand
+- [Dev CLI reference](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-dev-cli.md) — `reeve-plugindev` subcommand
   reference.
 - [JSON source generation](json-source-generation.md) — generated JSON metadata for
   stored values and session-plane payloads, so a missing type fails the build.

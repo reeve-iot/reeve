@@ -8,9 +8,10 @@ namespace Reeve.Infrastructure.Tests.Plugins;
 
 public sealed class ManagedTrustedKeysTests
 {
-    private const string KeyA = "kR5nJ0nXqCPmL8vQ3sT7yW1zA4bE6gH9jK2mN5pR8uY=";
-    private const string KeyB = "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=";
-    private const string KeyC = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+    private static readonly string KeyA = FillerKey.Of(1);
+    private static readonly string KeyB = FillerKey.Of(2);
+    private static readonly string KeyC = FillerKey.Of(0);
+    private static readonly string KeyD = Convert.ToBase64String(new byte[1952].Select((_, i) => i == 0 ? (byte)0xFF : (byte)0).ToArray());
 
     private static ManagedTrustedKeyOptions Trusted(string? key, string? signer = null, string? note = null) =>
         new() { Key = key, Signer = signer, Note = note };
@@ -34,7 +35,7 @@ public sealed class ManagedTrustedKeysTests
 
     [Theory]
     [InlineData("too-short")]
-    [InlineData("!!!! not base64 at all, but 44 characters !!")]
+    [InlineData("!!!! not base64 at all !!")]
     [InlineData("AAAA")]
     public void A_malformed_key_is_refused_by_name_and_the_reason_never_carries_the_value(string key)
     {
@@ -106,7 +107,7 @@ public sealed class ManagedTrustedKeysTests
         listing.Should().NotBeEmpty().And.OnlyContain(key => key.Source == "config" && key.TrustedByUserId == null && key.TrustedAtUtc == null
             && key.RevokedAtUtc == null && key.RevokedByUserId == null);
         listing.Select(key => key.IsActive).Should().Equal(true, false);
-        listing.Select(key => key.PublicKeyEd25519).Should().Equal(KeyA, KeyC);
+        listing.Select(key => key.PublicKeyMlDsa65).Should().Equal(KeyA, KeyC);
     }
 
     [Fact]
@@ -135,8 +136,8 @@ public sealed class ManagedTrustedKeysTests
     [Fact]
     public void The_digest_of_a_fixed_list_is_the_value_replicas_of_every_build_store_and_compare()
     {
-        var config = new TrustedKeysConfig([new(KeyA, "reeve", "note"), new(KeyB, null, null)], [KeyC, "/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="]);
+        var config = new TrustedKeysConfig([new(KeyA, "reeve", "note"), new(KeyB, null, null)], [KeyC, KeyD]);
 
-        ManagedTrustedKeys.Digest(config).Should().Be("aZjWZEwtdnliqDlQ3Uzcy8oLzwPk6GvJOUkpR66zRok=");
+        ManagedTrustedKeys.Digest(config).Should().Be("x/VlvtyWbwOjeBkNe7/7EuY83jiDsmas5Ex/6n1B2kw=");
     }
 }

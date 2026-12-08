@@ -11,6 +11,7 @@ internal static class ContractAssemblies
 {
     public static IReadOnlyList<Assembly> All { get; } =
     [
+        typeof(Reeve.Contracts.Devices.DeviceSummary).Assembly,
         typeof(NoControlCharactersAttribute).Assembly,
         typeof(MaxItemsAttribute).Assembly,
         typeof(WorkloadOrchestratorSettings).Assembly,

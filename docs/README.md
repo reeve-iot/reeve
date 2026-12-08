@@ -29,7 +29,7 @@ signatures. This tree describes the code in this repository.
 - [reference/](reference/README.md): what each feature does and the rules it follows, for users, operators and
   plugin authors, including the sidecars: the Matter bridge, the Matter controller and the camera media plane.
 - [development/](development/README.md): working on the code: the backend projects, the frontend, mobile, tests,
-  image builds and the plugin toolchain.
+  image builds and writing a plugin. The plugin SDK, its tool and test kit are documented in [the SDK repository](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/README.md).
 - [faq.md](faq.md): short answers to the questions people ask most.
 - [assets/](assets/): images the pages above use.
 

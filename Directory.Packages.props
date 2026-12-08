@@ -1,6 +1,7 @@
 <Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <ReeveSdkVersion>1.4.0</ReeveSdkVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Appium.WebDriver" Version="9.1.0" />
@@ -24,6 +25,16 @@
     <PackageVersion Include="JunitXml.TestLogger" Version="8.1.0" />
     <PackageVersion Include="Konscious.Security.Cryptography.Argon2" Version="1.3.1" />
     <PackageVersion Include="KubernetesClient" Version="21.0.41" />
+    <PackageVersion Include="Reeve.Adapters.Protocol" Version="$(ReeveSdkVersion)" />
+    <PackageVersion Include="Reeve.Adapters.Protocol.MockGateway" Version="$(ReeveSdkVersion)" />
+    <PackageVersion Include="Reeve.Contracts" Version="$(ReeveSdkVersion)" />
+    <PackageVersion Include="Reeve.Discovery.Contracts" Version="$(ReeveSdkVersion)" />
+    <PackageVersion Include="Reeve.PluginAbstractions" Version="$(ReeveSdkVersion)" />
+    <PackageVersion Include="Reeve.PluginAuthoring" Version="$(ReeveSdkVersion)" />
+    <PackageVersion Include="Reeve.PluginAuthoring.TestKit" Version="$(ReeveSdkVersion)" />
+    <PackageVersion Include="Reeve.PluginDeployment" Version="$(ReeveSdkVersion)" />
+    <PackageVersion Include="Reeve.PluginObservation" Version="$(ReeveSdkVersion)" />
+    <PackageVersion Include="Reeve.PluginPackaging" Version="$(ReeveSdkVersion)" />
     <PackageVersion Include="Reeve.EntityFrameworkCore.AdvisoryLocks" Version="1.1.0" />
     <PackageVersion Include="Reeve.Cluster" Version="1.1.0" />
     <PackageVersion Include="Reeve.Cluster.AspNetCore" Version="1.1.0" />

@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using Reeve.PluginPackaging;
 using Reeve.PluginPackaging.Versioning;
@@ -8,7 +9,8 @@ public enum PluginEntryRefusal
 {
     TargetFrameworkUnsupported,
     InvalidManifest,
-    MinBackendVersion,
+    SdkIncompatible,
+    SignatureRetired,
 }
 
 public interface IHostRuntimeVersion
@@ -18,15 +20,35 @@ public interface IHostRuntimeVersion
     SemVer? HostVersion { get; }
 
     bool WarnOnFloor { get; }
+
+    SemVer SdkVersion { get; }
+}
+
+public static class LoadedSdkVersion
+{
+    public static SemVer Current { get; } = Read();
+
+    private static SemVer Read()
+    {
+        var assembly = typeof(Reeve.PluginAbstractions.IPluginFactory).Assembly;
+        var informational = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        return SemVer.TryParse(informational, out var version) && version != default
+            ? version
+            : throw new InvalidOperationException("The loaded Reeve.PluginAbstractions assembly carries no SDK version.");
+    }
 }
 
 public sealed record HostRuntimeVersion(int Major, SemVer? HostVersion = null, bool WarnOnFloor = false) : IHostRuntimeVersion
 {
     public static HostRuntimeVersion Current { get; } = new(Environment.Version.Major);
+
+    public SemVer SdkVersion { get; init; } = LoadedSdkVersion.Current;
 }
 
 public sealed record PluginReleaseFacts(string? Sha256, string? Signature, CompatibilityRange Compatibility)
 {
+    public SemVer? SdkFloor { get; init; }
+
     public const string PerBuildSignature = "per-build";
 }
 
@@ -48,32 +70,38 @@ public abstract record PluginEntry
     }
 
     public sealed record Refused(
-        PluginEntryRefusal Code, int? RequiredRuntimeMajor = null, SemVer? RequiredHostVersion = null) : PluginEntry
+        PluginEntryRefusal Code,
+        int? RequiredRuntimeMajor = null,
+        SemVer? RequiredSdkVersion = null,
+        SdkCompatibilityVerdict? Verdict = null) : PluginEntry
     {
-        public const string IncompatibleHostVersion = "incompatible_host_version";
-
         public string Reason => Code switch
         {
             PluginEntryRefusal.TargetFrameworkUnsupported => "target_framework_unsupported",
-            PluginEntryRefusal.MinBackendVersion => IncompatibleHostVersion,
+            PluginEntryRefusal.SdkIncompatible => Verdict?.ReasonCode ?? SdkCompatibility.FloorMissingCode,
+            PluginEntryRefusal.SignatureRetired => PluginManifestEra.SignatureRetiredCode,
             _ => "invalid_manifest",
         };
 
         public string Describe() => Code switch
         {
             PluginEntryRefusal.TargetFrameworkUnsupported => $"target_framework_unsupported: requires .NET {RequiredRuntimeMajor}",
-            PluginEntryRefusal.MinBackendVersion => $"{IncompatibleHostVersion}: requires backend >= {RequiredHostVersion}",
+            PluginEntryRefusal.SdkIncompatible => $"{Reason}: {Verdict?.Message}",
+            PluginEntryRefusal.SignatureRetired => $"{Reason}: {PluginManifestEra.SignatureRetiredMessage}",
             _ => "invalid_manifest",
         };
 
-        public bool UpgradeHostCures => Code is PluginEntryRefusal.TargetFrameworkUnsupported or PluginEntryRefusal.MinBackendVersion;
+        public bool UpgradeHostCures => Code switch
+        {
+            PluginEntryRefusal.TargetFrameworkUnsupported => true,
+            PluginEntryRefusal.SdkIncompatible => Verdict?.UpgradingReeveCures == true,
+            _ => false,
+        };
 
-        public static bool IsCuredByHostUpgrade(string? reason) =>
-            reason is not null
-            && (reason.StartsWith("target_framework_unsupported", StringComparison.Ordinal)
-                || reason.StartsWith(IncompatibleHostVersion, StringComparison.Ordinal));
     }
 }
+
+public sealed record WasmFloorJudgement(PluginEntry.Refused? Refusal, SemVer? UnmetFloor);
 
 public sealed record PluginEntryResolution(PluginReleaseFacts Release, PluginEntry Entry);
 
@@ -93,7 +121,11 @@ public static class PluginEntryResolver
         var root = document.RootElement;
         var facts = Facts(manifestJson!, root);
         if (string.Equals(String(root, "loader")?.Trim(), "wasm", StringComparison.OrdinalIgnoreCase))
+        {
             return new PluginEntryResolution(facts, new PluginEntry.NotNative());
+        }
+        if (PluginManifestEra.IsSignedUnderRetiredAlgorithm(manifestJson))
+            return new PluginEntryResolution(facts, new PluginEntry.Refused(PluginEntryRefusal.SignatureRetired));
         var dllName = String(root, "dllAssetName");
         var reading = PluginBuildsReader.Read(manifestJson);
         if (string.IsNullOrWhiteSpace(dllName) || reading.InvalidDetail is not null || reading.Builds.Count == 0)
@@ -103,9 +135,19 @@ public static class PluginEntryResolver
             versionDirectory is null ? Path.Combine(segments) : Path.Combine([versionDirectory, .. segments]);
 
         if (!reading.IsList)
-            return new PluginEntryResolution(facts, new PluginEntry.Resolved(Under(dllName)) { Build = reading.Builds[0] });
+        {
+            var flatFloor = reading.Builds[0].SdkFloor;
+            var verdict = SdkCompatibility.Judge(host.SdkVersion, flatFloor);
+            if (!verdict.IsCompatible && !(host.WarnOnFloor && verdict.IsWarnable))
+                return new PluginEntryResolution(facts, SdkRefusal(flatFloor, verdict));
+            return new PluginEntryResolution(facts, new PluginEntry.Resolved(Under(dllName))
+            {
+                Build = reading.Builds[0],
+                UnmetFloor = verdict.IsCompatible ? null : flatFloor,
+            });
+        }
 
-        return new PluginEntryResolution(facts, PluginBuildSelector.Select(reading.Builds, host.Major, host.HostVersion, host.WarnOnFloor) switch
+        return new PluginEntryResolution(facts, PluginBuildSelector.Select(reading.Builds, host.Major, host.SdkVersion, host.WarnOnFloor) switch
         {
             PluginBuildSelection.Selected selected => new PluginEntry.Resolved(Under(selected.Build.TargetFramework!, dllName))
             {
@@ -116,13 +158,36 @@ public static class PluginEntryResolver
                 refused.Reason switch
                 {
                     PluginBuildRefusal.TargetFrameworkUnsupported => PluginEntryRefusal.TargetFrameworkUnsupported,
-                    PluginBuildRefusal.SdkFloorUnmet => PluginEntryRefusal.MinBackendVersion,
+                    PluginBuildRefusal.SdkIncompatible => PluginEntryRefusal.SdkIncompatible,
                     _ => PluginEntryRefusal.InvalidManifest,
                 },
                 refused.RequiredRuntimeMajor,
-                refused.RequiredSdkVersion),
+                refused.RequiredSdkVersion,
+                refused.Verdict),
             _ => new PluginEntry.Refused(PluginEntryRefusal.InvalidManifest),
         });
+    }
+
+    private static PluginEntry.Refused SdkRefusal(SemVer? floor, SdkCompatibilityVerdict verdict) =>
+        new(PluginEntryRefusal.SdkIncompatible, null, floor, verdict);
+
+    public static PluginEntry.Refused? JudgeWasmFloor(string? manifestJson, IHostRuntimeVersion host) =>
+        JudgeWasm(manifestJson, host).Refusal;
+
+    public static WasmFloorJudgement JudgeWasm(string? manifestJson, IHostRuntimeVersion host)
+    {
+        if (PluginManifestEra.IsSignedUnderRetiredAlgorithm(manifestJson))
+            return new WasmFloorJudgement(new PluginEntry.Refused(PluginEntryRefusal.SignatureRetired), null);
+        var reading = PluginBuildsReader.Read(manifestJson);
+        if (reading.InvalidDetail is not null || reading.Builds.Count == 0)
+            return new WasmFloorJudgement(new PluginEntry.Refused(PluginEntryRefusal.InvalidManifest), null);
+        var floor = reading.Builds[0].SdkFloor;
+        var verdict = SdkCompatibility.Judge(host.SdkVersion, floor);
+        if (verdict.IsCompatible)
+            return new WasmFloorJudgement(null, null);
+        return host.WarnOnFloor && verdict.IsWarnable
+            ? new WasmFloorJudgement(null, floor)
+            : new WasmFloorJudgement(SdkRefusal(floor, verdict), null);
     }
 
     public static PluginEntryResolution Resolve(string? manifestJson, string versionDirectory, IHostRuntimeVersion host)
@@ -138,18 +203,25 @@ public static class PluginEntryResolver
             ? new PluginEntry.Refused(PluginEntryRefusal.TargetFrameworkUnsupported, framework.Major)
             : new PluginEntry.Resolved(entryPath);
 
-    private static readonly PluginReleaseFacts Empty = new(null, null, new CompatibilityRange(null, null));
+    private static readonly CompatibilityRange Unconstrained = new(null, null);
+
+    private static readonly PluginReleaseFacts Empty = new(null, null, Unconstrained);
 
     private static PluginReleaseFacts Facts(string manifestJson, JsonElement root)
     {
         if (!root.TryGetProperty("builds", out _))
-            return new(String(root, "sha256"), String(root, "signature"), CompatibilityManifest.FromElement(root));
+            return new(String(root, "sha256"), String(root, "signature"), Unconstrained)
+            {
+                SdkFloor = PluginBuildsReader.Read(manifestJson).Builds.FirstOrDefault()?.SdkFloor,
+            };
 
         var reading = PluginBuildsReader.Read(manifestJson);
         if (reading.InvalidDetail is not null || reading.Builds.Count == 0)
             return Empty;
-        return new(null, reading.Builds[0].Signature is null ? null : PluginReleaseFacts.PerBuildSignature,
-            PluginBuildsReader.LowestFloor(reading.Builds));
+        return new(null, reading.Builds[0].Signature is null ? null : PluginReleaseFacts.PerBuildSignature, Unconstrained)
+        {
+            SdkFloor = PluginBuildsReader.LowestFloor(reading.Builds),
+        };
     }
 
     private static JsonDocument? TryParse(string? manifestJson)

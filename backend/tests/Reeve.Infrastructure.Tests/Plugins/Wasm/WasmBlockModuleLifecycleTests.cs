@@ -56,7 +56,7 @@ public sealed class WasmBlockModuleLifecycleTests : IDisposable
             NullLoggerFactory.Instance,
             Microsoft.Extensions.Options.Options.Create(new PluginsOptions()),
             NullLogger<WasmRegistrar>.Instance,
-            targetable ?? new FakeTargetableTypes(), TestTypeRegistry.Create(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
+            targetable ?? new FakeTargetableTypes(), TestTypeRegistry.Create(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
     private static WorkflowBlockRegistry EmptyBlocks() =>
         new(Array.Empty<IWorkflowBlockFactory>(), Array.Empty<IWorkflowBlockRegistration>());
@@ -88,6 +88,7 @@ public sealed class WasmBlockModuleLifecycleTests : IDisposable
               "version": "1.0.0",
               "displayName": "Wasm",
               "loader": "wasm",
+              "minSdkVersion": "1.0.0",
               "moduleAssetName": "plugin.wasm",
               "abiVersion": "1.0.0",
               "permissions": [],

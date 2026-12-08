@@ -23,6 +23,7 @@ using Reeve.Infrastructure.Scenes;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Devices;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
+using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
 namespace Reeve.Infrastructure.IntegrationTests;
 

@@ -10,6 +10,7 @@ using Reeve.Infrastructure.Scenes;
 using Reeve.PluginAbstractions.Devices;
 
 using Reeve.Infrastructure.Devices;
+using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
 namespace Reeve.Infrastructure.IntegrationTests;
 

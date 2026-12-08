@@ -11,8 +11,8 @@ namespace Reeve.Infrastructure.Tests.Plugins;
 public sealed class PluginInstallationVerifiedBadgeTests
 {
     private const string TypeId = "acme.thermostat";
-    private const string TrustedKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
-    private const string ForeignKey = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=";
+    private static readonly string TrustedKey = Convert.ToBase64String(Enumerable.Repeat((byte)0, 1952).ToArray());
+    private static readonly string ForeignKey = Convert.ToBase64String(Enumerable.Repeat((byte)2, 1952).ToArray());
 
     private static readonly Guid Repo = Guid.Parse("2c4a8f10-3d6b-4f21-9a77-5b0e1c8d4a63");
 
@@ -66,7 +66,7 @@ public sealed class PluginInstallationVerifiedBadgeTests
         var installation = new PluginInstallation(Repo, TypeId, "1.0.0", Guid.NewGuid(), DateTimeOffset.UnixEpoch);
         db.PluginInstallations.Add(installation);
         db.Entry(installation).Property(i => i.SignatureStatus).CurrentValue = SignatureStatus.VerificationFailed;
-        db.Entry(installation).Property(i => i.VerifyingPublicKeyEd25519).CurrentValue = TrustedKey;
+        db.Entry(installation).Property(i => i.VerifyingPublicKeyMlDsa65).CurrentValue = TrustedKey;
         db.SaveChanges();
 
         PluginManagementService.IsVerified(db.PluginInstallations.ToList(), TypeId, Trusted(TrustedKey))
@@ -95,7 +95,7 @@ public sealed class PluginInstallationVerifiedBadgeTests
     [Fact]
     public void A_first_party_plugin_verified_by_the_built_in_official_key_earns_the_badge_with_nothing_configured()
     {
-        var rows = new[] { Verified(TypeId, SeedIds.OfficialPublisherPublicKeyEd25519, DateTimeOffset.UnixEpoch) };
+        var rows = new[] { Verified(TypeId, SeedIds.OfficialPublisherPublicKeyMlDsa65, DateTimeOffset.UnixEpoch) };
 
         PluginManagementService.IsVerified(rows, TypeId, PluginManagementService.BadgeKeys([])).Should().BeTrue();
     }

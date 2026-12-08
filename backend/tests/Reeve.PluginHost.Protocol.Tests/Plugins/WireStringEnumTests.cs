@@ -17,7 +17,7 @@ public sealed class WireStringEnumTests
     {
         var names = Reachable().Values.Select(pair => pair.Enum.Name).ToHashSet();
 
-        names.Should().Contain(["FeedKind", "DeviceType", "CapabilityKind", "UnmappedPropertyValueType", "BasicTileVisibility", "BlockConfigFieldType", "FlowStepMode", "FlowEndReason", "FlowResultKind"]);
+        names.Should().Contain(["FeedKind", "DeviceType", "CapabilityKind", "UnmappedPropertyValueType", "BlockConfigFieldType", "FlowStepMode", "FlowEndReason", "FlowResultKind"]);
     }
 
     [Theory]

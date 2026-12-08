@@ -8,6 +8,8 @@ namespace Reeve.Infrastructure.Plugins;
 
 public sealed record NativeRegisterOutcome(bool Registered, string PluginTypeId, string? DeclineReason)
 {
+    public bool UpgradeHostCures { get; init; }
+
     public CallResult Result { get; init; } = new CallResult.NotApplicable();
 
     public ActivationCall Call => new(CallKind.Registration, new FaultSubject.Registration(PluginTypeId), Result);
@@ -135,7 +137,8 @@ internal sealed partial class NativeRegistrar(
             return Declined(
                 manifest.PluginTypeId, refused.Refusal.Code,
                 refused.Refusal.Code == NativePluginRefusals.EntryDllMissing ? null : version, repeatsOnBoot: true,
-                occurrence: NativePluginRefusals.Occurrence(refused.Refusal.Code, refused.Refusal.Problem));
+                occurrence: NativePluginRefusals.Occurrence(refused.Refusal.Code, refused.Refusal.Problem),
+                upgradeHostCures: refused.Refusal.UpgradeHostCures);
         }
 
         var entry = ((NativeEntryReading.Found)reading).Entry;
@@ -238,19 +241,25 @@ internal sealed partial class NativeRegistrar(
 
     private NativeRegisterOutcome DeclinedByCatalogue(string pluginTypeId, NativePluginRefusal rejection, string? version)
     {
-        var result = CallResult.Failed.Refusal(rejection.Code, version, rejection.RepeatsOnBoot);
+        var result = CallResult.Failed.Refusal(rejection.Code, version, rejection.RepeatsOnBoot, rejection.UpgradeHostCures);
         runtimeRecords.RecordOccurrence(
             pluginTypeId, new FaultSubject.Registration(pluginTypeId), result.Version,
             NativePluginRefusals.Occurrence(rejection.Code, rejection.Problem));
-        return new NativeRegisterOutcome(false, pluginTypeId, rejection.Code) { Result = result };
+        return new NativeRegisterOutcome(false, pluginTypeId, rejection.Code)
+        {
+            Result = result,
+            UpgradeHostCures = rejection.UpgradeHostCures,
+        };
     }
 
-    private NativeRegisterOutcome Declined(string pluginTypeId, string reason, string? version, bool repeatsOnBoot, string? occurrence = null)
+    private NativeRegisterOutcome Declined(
+        string pluginTypeId, string reason, string? version, bool repeatsOnBoot, string? occurrence = null, bool upgradeHostCures = false)
     {
         runtimeRecords.RecordOccurrence(pluginTypeId, new FaultSubject.Registration(pluginTypeId), version, occurrence ?? reason);
         return new NativeRegisterOutcome(false, pluginTypeId, reason)
         {
-            Result = new CallResult.Failed(reason, version) { RepeatsOnBoot = repeatsOnBoot },
+            Result = new CallResult.Failed(reason, version) { RepeatsOnBoot = repeatsOnBoot, UpgradeHostCures = upgradeHostCures },
+            UpgradeHostCures = upgradeHostCures,
         };
     }
 

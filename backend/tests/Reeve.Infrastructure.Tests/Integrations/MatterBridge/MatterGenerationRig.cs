@@ -51,6 +51,9 @@ internal static class MatterGenerationRig
     public static DeviceState DeviceStateOf(params TypedDeviceSummaryResponse[] devices) =>
         DeviceState.Load([.. devices.Select(device => new DeviceRow(device.Id, device.FriendlyName, device.DeviceType, device.RetiredAtUtc, []))], 1, 0);
 
+    public static DeviceState DeviceStateOf(IEnumerable<Reeve.Contracts.Devices.DeviceSummary> devices) =>
+        DeviceState.Load([.. devices.Select(device => new DeviceRow(device.Id, device.FriendlyName, device.DeviceType, device.RetiredAtUtc, []))], 1, 0);
+
 }
 
 internal sealed class DerivedMatterGenerations : IClusterGenerations
@@ -61,7 +64,7 @@ internal sealed class DerivedMatterGenerations : IClusterGenerations
     private readonly IDeviceReadAccess inner;
     private readonly ISceneControlAccess scenes;
     private readonly Func<IReadOnlySet<Guid>> exportedSceneIds;
-    private IReadOnlyCollection<TypedDeviceSummaryResponse>? derivedVisible;
+    private IReadOnlyCollection<Reeve.Contracts.Devices.DeviceSummary>? derivedVisible;
     private string? published;
 
     public DerivedMatterGenerations(
@@ -104,13 +107,13 @@ internal sealed class DerivedMatterGenerations : IClusterGenerations
 
         var exported = exportedSceneIds();
         var listed = scenes
-            .WithSceneServiceAsync<IReadOnlyCollection<SceneSummaryResponse>>((service, token) => service.GetScenesAsync(token), CancellationToken.None)
+            .WithSceneServiceAsync<IReadOnlyCollection<Reeve.Contracts.Scenes.SceneSummary>>((service, token) => service.GetScenesAsync(token), CancellationToken.None)
             .GetAwaiter().GetResult();
         var exportedScenes = listed.Where(scene => exported.Contains(scene.Id))
             .ToFrozenDictionary(scene => scene.Id, scene => new MatterSceneExposure(scene.Name, scene.IsEnabled));
 
         derivedVisible = visible;
-        var devices = MatterGenerationRig.DeviceStateOf([.. visible]);
+        var devices = MatterGenerationRig.DeviceStateOf(visible);
         var fingerprint = string.Join(
             '|',
             exposure.OrderBy(pair => pair.Key).Select(pair => $"e:{pair.Key}:{pair.Value}")

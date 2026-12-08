@@ -32,7 +32,7 @@ public sealed class WasmRegistrarEvictTests
             _blocks, new TriggerPluginRegistry([], []),
             Substitute.For<IServiceScopeFactory>(), NullLoggerFactory.Instance,
             Microsoft.Extensions.Options.Options.Create(new PluginsOptions()),
-            NullLogger<WasmRegistrar>.Instance, new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), TestTypeRegistry.Create(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
+            NullLogger<WasmRegistrar>.Instance, new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), TestTypeRegistry.Create(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), Reeve.Application.Versioning.HostRuntimeVersion.Current);
     }
 
     [Fact]
@@ -111,6 +111,7 @@ public sealed class WasmRegistrarEvictTests
               "version": "1.0.0",
               "displayName": "Wasm",
               "loader": "wasm",
+              "minSdkVersion": "1.0.0",
               "moduleAssetName": "m.wasm",
               "abiVersion": "1.0.0",
               "permissions": [],

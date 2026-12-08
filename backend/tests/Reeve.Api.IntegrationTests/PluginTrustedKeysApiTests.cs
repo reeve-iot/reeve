@@ -16,9 +16,9 @@ namespace Reeve.Api.IntegrationTests;
 [Collection("IntegrationTests")]
 public sealed class PluginTrustedKeysApiTests : IDisposable
 {
-    private const string Declared = "kR5nJ0nXqCPmL8vQ3sT7yW1zA4bE6gH9jK2mN5pR8uY=";
-    private const string Revoked = "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=";
-    private const string Posted = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+    private static readonly string Declared = Convert.ToBase64String(Enumerable.Repeat((byte)1, 1952).ToArray());
+    private static readonly string Revoked = Convert.ToBase64String(Enumerable.Repeat((byte)2, 1952).ToArray());
+    private static readonly string Posted = Convert.ToBase64String(Enumerable.Repeat((byte)0, 1952).ToArray());
 
     private readonly ReeveApiFactory factory;
     private readonly HttpClient client;
@@ -111,8 +111,8 @@ public sealed class PluginTrustedKeysApiTests : IDisposable
         var keys = await managedClient.GetFromJsonAsync<List<TrustedSigningKeyDto>>("/api/plugins/trusted-keys");
 
         keys.Should().HaveCount(2);
-        keys.Should().ContainSingle(k => k.IsActive && k.PublicKeyEd25519 == Declared && k.SignedByIdentifier == "reeve");
-        keys.Should().ContainSingle(k => !k.IsActive && k.PublicKeyEd25519 == Revoked);
+        keys.Should().ContainSingle(k => k.IsActive && k.PublicKeyMlDsa65 == Declared && k.SignedByIdentifier == "reeve");
+        keys.Should().ContainSingle(k => !k.IsActive && k.PublicKeyMlDsa65 == Revoked);
     }
 
     [Fact]

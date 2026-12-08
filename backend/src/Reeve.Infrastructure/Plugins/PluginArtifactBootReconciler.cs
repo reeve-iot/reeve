@@ -62,6 +62,10 @@ public sealed partial class PluginArtifactBootReconciler(
                     coordinate.Version,
                     ex.Reason);
             }
+            catch (PluginInstallFailedException ex) when (ex.Reason == Reeve.Application.Versioning.PluginManifestEra.SignatureRetiredCode)
+            {
+                LogSelfHealRefusedSignatureRetired(logger, coordinate.PluginTypeId, coordinate.RepositoryId, coordinate.Version, ex.Reason);
+            }
             catch (PluginInstallFailedException ex) when (ex.Reason == PluginRepositoryService.InstalledDigestChangedReason)
             {
                 LogSelfHealSkippedChangedDigest(logger, coordinate.PluginTypeId, coordinate.RepositoryId, coordinate.Version);
@@ -82,6 +86,9 @@ public sealed partial class PluginArtifactBootReconciler(
 
     private static bool IsPermanentSourceLoss(string reason) =>
         reason is "repository_not_found" or "release_not_found";
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Plugin self-heal: plugin '{PluginTypeId}' (repository {RepositoryId}, version {Version}) is refused ({Reason}): it was signed before the SDK split with an algorithm Reeve no longer accepts, so it is not restored and does not load on any replica. Update the plugin to a release signed with ML-DSA-65; continuing boot.")]
+    private static partial void LogSelfHealRefusedSignatureRetired(ILogger logger, string pluginTypeId, Guid repositoryId, string version, string reason);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin self-heal: plugin '{PluginTypeId}' (repository {RepositoryId}, version {Version}) is not pulled on this replica because its repository serves other bytes than the installation record names; the replica keeps only the files it already holds, if any; continuing boot.")]
     private static partial void LogSelfHealSkippedChangedDigest(ILogger logger, string pluginTypeId, Guid repositoryId, string version);

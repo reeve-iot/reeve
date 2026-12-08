@@ -19,8 +19,8 @@ public sealed class PluginMarketplaceSignatureStatusTests : IDisposable
 {
     private sealed class FixedClock(DateTimeOffset now) : ISystemClock { public DateTimeOffset UtcNow => now; }
 
-    private const string PublicKey = "cBRVRW8USjsP1GEff8x7fynepDJlyamt4Y05VY2//I8=";
-    private const string Signature = "2gBM0D1VznpwArP5By6fT8RogNyli9LvjPWj08qMcHAMQp7yXLFMC4rDmHNfx9bU1x93Lsk69imDNKsAdvXhCA==";
+    private static readonly string PublicKey = FillerKey.Of(3);
+    private static readonly string Signature = Convert.ToBase64String(new byte[3309]);
 
     private readonly ReeveDbContext db;
     private readonly Guid actorId = Guid.NewGuid();

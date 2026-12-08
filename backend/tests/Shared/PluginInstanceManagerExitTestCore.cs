@@ -27,7 +27,7 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
     protected readonly Guid _instanceId = Guid.NewGuid();
     protected readonly StubLifetime _lifetime = new();
     protected readonly IPluginHostServicesFactory _hostServices = Substitute.For<IPluginHostServicesFactory>();
-    protected ICompatibilityEnforcer _enforcer = new FixedEnforcer(CompatibilityDecision.Allowed);
+    protected IPluginAssemblyPaths? AssemblyPathsOverride { get; set; }
     protected int? _failingDbScope;
     protected PluginRuntimeRecords _records = null!;
     protected readonly Reeve.Application.Auditing.IAuditWriter _audit = Substitute.For<Reeve.Application.Auditing.IAuditWriter>();
@@ -133,12 +133,11 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
             clock,
             logger ?? NullLogger<PluginInstanceManager>.Instance,
             metrics ?? CreateMetrics(),
-            _enforcer,
             reloadGuard: _reloadGuard,
             runtimeRecords: _records,
             lifetime: _lifetime,
             instanceRows: CreateInstanceRowStore(scopeFactory),
-            timeProvider: ManagerTimeProvider, assemblyPaths: new InstalledAssemblyPaths(Options.Create(new PluginsOptions { PluginsDirectory = _root }), failingScopes, ManagerRuntimeVersion, NullLogger<InstalledAssemblyPaths>.Instance), eligibility: _eligibility,
+            timeProvider: ManagerTimeProvider, assemblyPaths: AssemblyPathsOverride ?? new InstalledAssemblyPaths(Options.Create(new PluginsOptions { PluginsDirectory = _root }), failingScopes, ManagerRuntimeVersion, NullLogger<InstalledAssemblyPaths>.Instance), eligibility: _eligibility,
             generationGuard: CreateGenerationGuard(),
             pooledTypes: pooledTypes ?? new RefusingPooledTypes(),
             assemblyHashes: assemblyHashes ?? new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance));
@@ -210,21 +209,6 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
         {
             OnRestore?.Invoke(ct);
             return RestoreThrows is null ? Task.CompletedTask : throw RestoreThrows;
-        }
-    }
-
-    protected sealed class FixedEnforcer(
-        CompatibilityDecision decision, string? reason = null, Action? onEvaluate = null) : ICompatibilityEnforcer
-    {
-        public CompatibilityDecision Decision { get; set; } = decision;
-
-        public CompatibilityEnforcementMode Mode => CompatibilityEnforcementMode.Enforce;
-
-        public CompatibilityDecision Evaluate(CompatibilityRange range, out string? why)
-        {
-            onEvaluate?.Invoke();
-            why = reason;
-            return Decision;
         }
     }
 

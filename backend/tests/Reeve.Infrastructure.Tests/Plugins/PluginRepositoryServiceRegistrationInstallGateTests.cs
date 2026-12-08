@@ -7,7 +7,6 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using NSec.Cryptography;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
@@ -48,7 +47,7 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
     private byte[] _entryBytes = [];
     private bool _requireSignature;
     private bool _requireSignatureWasm;
-    private static readonly byte[] SigningKeySeed = Enumerable.Range(7, 32).Select(i => (byte)i).ToArray();
+    private string _buildDirectory = "";
 
     public PluginRepositoryServiceRegistrationInstallGateTests()
     {
@@ -96,7 +95,7 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
         var subscription = new PluginAutoUpdateSubscription(
             Guid.NewGuid(), "duplicate-id", _repoId, "0.9.0", PluginAutoUpdateMode.FollowLatestMinor, DateTimeOffset.UnixEpoch);
         subscription.SetPendingApproval(
-            Version, Reeve.Infrastructure.Plugins.AutoUpdateHostGate.HoldAnomaliesJson(PluginAnomalyCodes.UnsignedInstall), DateTimeOffset.UnixEpoch);
+            Version, Reeve.Infrastructure.Plugins.AutoUpdateHostGate.HoldAnomaliesJson(PluginAnomalyCodes.UnsignedInstall, upgradeHostCures: false), DateTimeOffset.UnixEpoch);
         _db.PluginAutoUpdateSubscriptions.Add(subscription);
         await _db.SaveChangesAsync();
 
@@ -296,8 +295,8 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
         bool requireSignature, ReleaseSignature signature, string expectedReason)
     {
         _requireSignature = requireSignature;
-        StageLayer("PluginWithBareFactory", "BareFactory.dll");
-        SeedRelease("bare-factory", "BareFactory.dll", signature, declared: Declared("PluginWithBareFactory", null, "bare-factory"));
+        StageLayer("PluginWithBareFactory", "BareFactory.dll", buildDirectory: TestBuildOutput.FixtureTargetFramework);
+        SeedRelease("bare-factory", "BareFactory.dll", signature, declared: Declared("PluginWithBareFactory", null, "bare-factory"), buildsList: true);
 
         var act = () => CreateService().InstallAsync(_actorId, _repoId, Request(), cancellationToken: CancellationToken.None);
 
@@ -465,33 +464,33 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
 
     private void SeedRelease(
         string pluginTypeId, string assetName, ReleaseSignature signature = ReleaseSignature.None, string loader = "native",
-        string? hostToken = null, System.Text.Json.Nodes.JsonNode? declared = null)
+        string? hostToken = null, System.Text.Json.Nodes.JsonNode? declared = null, bool buildsList = false)
     {
-        using var key = Key.Import(SignatureAlgorithm.Ed25519, SigningKeySeed, KeyBlobFormat.RawPrivateKey);
-        var signedBytes = signature == ReleaseSignature.Tampered ? Encoding.UTF8.GetBytes("other bytes") : _entryBytes;
-        var signatureField = signature == ReleaseSignature.None
-            ? ""
-            : $",\n  \"signature\": \"{Convert.ToBase64String(SignatureAlgorithm.Ed25519.Sign(key, Encoding.UTF8.GetBytes(PluginFixtureEntry.Sha256Of(signedBytes))))}\"";
+        using var key = new MlDsaTestKey();
         var assetField = loader == "wasm"
             ? $"\"moduleAssetName\": \"{assetName}\",\n  \"abiVersion\": \"{Reeve.PluginPackaging.PluginWasmAbi.CurrentAbiVersion}\""
             : $"\"dllAssetName\": \"{assetName}\"";
-        var hostsField = hostToken is null ? "" : $",\n  \"minBackendVersion\": \"1.0.0\",\n  \"permissions\": [\"http.outbound\"],\n  \"hosts\": [\"{hostToken}\"]";
+        var hostsField = hostToken is null ? "" : $",\n  \"permissions\": [\"http.outbound\"],\n  \"hosts\": [\"{hostToken}\"]";
         var declaredField = declared is null ? "" : $",\n  \"declared\": {declared.ToJsonString()}";
-        var manifestJson = $$"""
+        var shaField = buildsList
+            ? $"\"builds\": [{{ \"targetFramework\": \"{_buildDirectory}\", \"sha256\": \"{_entrySha256}\", \"minSdkVersion\": \"1.0.0\" }}]"
+            : $"\"minSdkVersion\": \"1.0.0\",\n  \"sha256\": \"{_entrySha256}\"";
+        var unsignedJson = $$"""
         {
           "pluginTypeId": "{{pluginTypeId}}",
           "version": "{{Version}}",
           "displayName": "{{pluginTypeId}}",
           "loader": "{{loader}}",
           {{assetField}},
-          "sha256": "{{_entrySha256}}"{{signatureField}}{{hostsField}}{{declaredField}}
+          {{shaField}}{{hostsField}}{{declaredField}}
         }
         """;
+        var manifestJson = signature == ReleaseSignature.None ? unsignedJson : WithSignature(key, unsignedJson, assetName, signature, buildsList);
 
         var repository = new PluginRepository(
             _repoId, $"{OciHost}/reeve-plugin-{pluginTypeId}", pluginTypeId, null, true,
             PluginRepositoryProvider.Oci, _actorId, DateTimeOffset.UnixEpoch);
-        repository.SetSigningKey(Convert.ToBase64String(key.PublicKey.Export(KeyBlobFormat.RawPublicKey)), null);
+        repository.SetSigningKey(key.PublicKeyBase64, null);
         _db.PluginRepositories.Add(repository);
         _db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
             Guid.NewGuid(), _repoId, Version, DateTimeOffset.UnixEpoch, manifestJson,
@@ -501,11 +500,45 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
         _db.SaveChanges();
     }
 
+    private string WithSignature(MlDsaTestKey key, string unsignedJson, string assetName, ReleaseSignature signature, bool buildsList)
+    {
+        var root = System.Text.Json.Nodes.JsonNode.Parse(unsignedJson)!.AsObject();
+        string value;
+        if (signature == ReleaseSignature.Tampered)
+        {
+            value = key.SignPayload(Encoding.UTF8.GetBytes("other bytes"));
+        }
+        else
+        {
+            var scratch = Directory.CreateTempSubdirectory("reeve-gate-sign").FullName;
+            try
+            {
+                var directory = buildsList ? Path.Combine(scratch, _buildDirectory) : scratch;
+                Directory.CreateDirectory(directory);
+                var path = Path.Combine(directory, assetName);
+                File.WriteAllBytes(path, _entryBytes);
+                value = buildsList
+                    ? key.SignBuild(unsignedJson, _buildDirectory, directory, assetName)
+                    : key.SignSingleFile(unsignedJson, path);
+            }
+            finally
+            {
+                Directory.Delete(scratch, recursive: true);
+            }
+        }
+
+        if (buildsList)
+            root["builds"]![0]!["signature"] = value;
+        else
+            root["signature"] = value;
+        return root.ToJsonString();
+    }
+
     private static System.Text.Json.Nodes.JsonNode Declared(string fixtureProject, string? assemblyName, string exportedTypeId) =>
         Reeve.Tests.Shared.DeclaredManifests.Section(FixtureDll(fixtureProject, assemblyName), exportedTypeId);
 
-    private void StageLayer(string fixtureProject, string dllAssetName, string? assemblyName = null) =>
-        StageLayerFromFile(FixtureDll(fixtureProject, assemblyName), dllAssetName);
+    private void StageLayer(string fixtureProject, string dllAssetName, string? assemblyName = null, string? buildDirectory = null) =>
+        StageLayerFromFile(FixtureDll(fixtureProject, assemblyName), dllAssetName, buildDirectory);
 
     private static string FixtureDll(string fixtureProject, string? assemblyName)
     {
@@ -521,17 +554,18 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
         return fixtureDll;
     }
 
-    private void StageLayerFromFile(string sourceDll, string dllAssetName) =>
-        StageLayerFromBytes(File.ReadAllBytes(sourceDll), dllAssetName);
+    private void StageLayerFromFile(string sourceDll, string dllAssetName, string? buildDirectory = null) =>
+        StageLayerFromBytes(File.ReadAllBytes(sourceDll), dllAssetName, buildDirectory);
 
-    private void StageLayerFromBytes(byte[] dllBytes, string dllAssetName)
+    private void StageLayerFromBytes(byte[] dllBytes, string dllAssetName, string? buildDirectory = null)
     {
+        _buildDirectory = buildDirectory ?? "";
         _entryBytes = dllBytes;
         _entrySha256 = PluginFixtureEntry.Sha256Of(dllBytes);
         using var ms = new MemoryStream();
         using (var writer = new TarWriter(ms, leaveOpen: true))
         {
-            writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, dllAssetName)
+            writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, buildDirectory is null ? dllAssetName : $"{buildDirectory}/{dllAssetName}")
             {
                 DataStream = new MemoryStream(dllBytes),
             });
@@ -588,7 +622,6 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEvaluator>(),
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService>(),
             Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
-            Substitute.For<Reeve.Application.Versioning.ICompatibilityEnforcer>(),
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             hostBuilds: Substitute.For<Reeve.Application.Abstractions.IHostBuildConsensus>(),

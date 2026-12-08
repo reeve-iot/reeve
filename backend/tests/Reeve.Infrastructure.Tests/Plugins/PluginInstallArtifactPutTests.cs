@@ -260,6 +260,7 @@ public sealed class PluginInstallArtifactPutTests : IDisposable
       "displayName": "Zigbee2MQTT",
       "dllAssetName": "{{DllAssetName}}",
       "declared": {{PluginFixtureEntry.DeclaredSection}},
+      "minSdkVersion": "1.0.0",
       "sha256": "{{BareAssemblyDigest}}"
     }
     """;
@@ -337,7 +338,6 @@ public sealed class PluginInstallArtifactPutTests : IDisposable
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEvaluator>(),
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService>(),
             Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
-            Substitute.For<Reeve.Application.Versioning.ICompatibilityEnforcer>(),
             new OrderRecordingArtifactStore(new PluginArtifactStore(storage), order),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             hostBuilds: Substitute.For<Reeve.Application.Abstractions.IHostBuildConsensus>(),

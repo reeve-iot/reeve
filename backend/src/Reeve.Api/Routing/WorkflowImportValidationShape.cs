@@ -6,6 +6,7 @@ using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Model;
 using LibraryImportValidation = ReeveWorkflow.Abstractions.WorkflowImportValidationResult;
 using WorkflowImportValidationResult = Reeve.Contracts.WorkflowImportValidationResult;
+using IWorkflowService = Reeve.Application.Automations.IWorkflowService;
 
 namespace Reeve.Api.Routing;
 

@@ -257,7 +257,7 @@ public sealed class MatterBridgeIntegrationHostLifecycleTests
         read.TypedStateFeed.Returns(
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance));
         read.GetVisibleDevicesForUserAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>([]));
+            .Returns(Task.FromResult(MatterBridgeFacadeRecords.Of()));
         var metadata = Substitute.For<IPluginDeviceMetadata>();
         metadata.GetAllAsync(Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyDictionary<Guid, JsonDocument?>>(new Dictionary<Guid, JsonDocument?>()));

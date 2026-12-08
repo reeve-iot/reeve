@@ -32,7 +32,7 @@ export function wireBox(id: string, state: 'Ok' | 'Attention' | 'Unavailable' | 
 }
 
 export function statusResponse(overrides: Record<string, unknown> = {}) {
-  return { statusLine: 'All clear', version: '5.4.1', incomplete: [] as string[], boxes: [] as unknown[], ...overrides }
+  return { statusLine: 'All clear', version: '5.4.1', sdkVersion: '1.4.0', incomplete: [] as string[], boxes: [] as unknown[], ...overrides }
 }
 
 export function wireDelivery(overrides: Record<string, unknown> = {}) {

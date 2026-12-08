@@ -9,6 +9,7 @@ using Reeve.Domain.Entities;
 using Reeve.PluginAbstractions.Devices;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Expressions;
+using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
 namespace Reeve.Infrastructure.Automations.Blocks;
 

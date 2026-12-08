@@ -76,6 +76,7 @@ public sealed class PluginRepositoryServiceAutoUpdateRolloutTests : IDisposable
       "displayName": "My Plugin",
       "dllAssetName": "MyPlugin.dll",
       "declared": {{PluginFixtureEntry.DeclaredSection}},
+      "minSdkVersion": "1.0.0",
       "sha256": "{{Sha256}}",
       "permissions": ["devices.read"]
     }
@@ -250,7 +251,6 @@ public sealed class PluginRepositoryServiceAutoUpdateRolloutTests : IDisposable
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEvaluator>(),
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService>(),
             Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
-            Substitute.For<Reeve.Application.Versioning.ICompatibilityEnforcer>(),
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             hostBuilds: Substitute.For<Reeve.Application.Abstractions.IHostBuildConsensus>(),

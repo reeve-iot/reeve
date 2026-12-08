@@ -69,7 +69,7 @@ public sealed class PluginRepositoryServiceAutoUpdateHostConsentTests : IDisposa
       "dllAssetName": "{{dll}}",
       "declared": {{PluginFixtureEntry.DeclaredSection}},
       "sha256": "{{Sha256}}",
-      "minBackendVersion": "1.0.0",
+      "minSdkVersion": "1.0.0",
       "permissions": ["devices.read", "http.outbound"{{(requiresControl ? ", { \"code\": \"devices.control\", \"required\": true }" : "")}}],
       "hosts": [{{string.Join(",", Split(hosts).Select(h => $"\"{h}\""))}}]
     }
@@ -343,7 +343,6 @@ public sealed class PluginRepositoryServiceAutoUpdateHostConsentTests : IDisposa
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEvaluator>(),
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService>(),
             Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
-            Substitute.For<Reeve.Application.Versioning.ICompatibilityEnforcer>(),
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             hostBuilds: Substitute.For<Reeve.Application.Abstractions.IHostBuildConsensus>(),

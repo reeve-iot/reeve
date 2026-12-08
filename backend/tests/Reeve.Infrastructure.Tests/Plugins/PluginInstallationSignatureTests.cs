@@ -19,7 +19,7 @@ public sealed class PluginInstallationSignatureTests
     {
         var installation = Installation();
         installation.SignatureStatus.Should().Be(SignatureStatus.Unknown);
-        installation.VerifyingPublicKeyEd25519.Should().BeNull();
+        installation.VerifyingPublicKeyMlDsa65.Should().BeNull();
     }
 
     [Fact]
@@ -28,7 +28,7 @@ public sealed class PluginInstallationSignatureTests
         var installation = Installation();
         installation.SetSignature(SignatureStatus.Verified, "key-a");
         installation.SignatureStatus.Should().Be(SignatureStatus.Verified);
-        installation.VerifyingPublicKeyEd25519.Should().Be("key-a");
+        installation.VerifyingPublicKeyMlDsa65.Should().Be("key-a");
     }
 
     [Fact]
@@ -36,7 +36,7 @@ public sealed class PluginInstallationSignatureTests
     {
         var installation = Installation();
         installation.SetSignature(SignatureStatus.VerificationFailed, "key-a");
-        installation.VerifyingPublicKeyEd25519.Should().BeNull();
+        installation.VerifyingPublicKeyMlDsa65.Should().BeNull();
     }
 
     [Fact]
@@ -46,7 +46,7 @@ public sealed class PluginInstallationSignatureTests
         installation.SetSignature(SignatureStatus.Verified, "key-a");
         installation.SetSignature(SignatureStatus.Unsigned, null);
         installation.SignatureStatus.Should().Be(SignatureStatus.Unsigned);
-        installation.VerifyingPublicKeyEd25519.Should().BeNull();
+        installation.VerifyingPublicKeyMlDsa65.Should().BeNull();
     }
 
     [Fact]

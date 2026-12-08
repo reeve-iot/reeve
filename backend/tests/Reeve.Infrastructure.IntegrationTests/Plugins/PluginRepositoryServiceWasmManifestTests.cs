@@ -5,7 +5,6 @@ using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using NSec.Cryptography;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
@@ -35,7 +34,9 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
     private const string LayerDigest = "abc123def456abc123def456abc123def456abc123def456abc123def456abc1";
     private const string OciHost = "registry.example";
     private const string HostVersion = "2.37.1";
-    private const string FloorAboveHost = "2.39.0";
+    private static readonly string HostSdk = Reeve.Application.Versioning.LoadedSdkVersion.Current.ToString();
+    private static readonly string FloorAboveHost =
+        $"{Reeve.Application.Versioning.LoadedSdkVersion.Current.Major}.{Reeve.Application.Versioning.LoadedSdkVersion.Current.Minor + 1}.0";
     private const string StaleBaseline = "2.69.0";
     private const string InstalledVersion = "3.8.0";
     private const string CandidateVersion = "3.9.0";
@@ -49,10 +50,7 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
     private readonly Guid repoId = Guid.NewGuid();
     private readonly string pluginsRoot =
         Path.Combine(Path.GetTempPath(), "reeve-wasm-manifest-" + Guid.NewGuid().ToString("N"));
-    private readonly Key signingKey = Key.Create(SignatureAlgorithm.Ed25519, new KeyCreationParameters
-    {
-        ExportPolicy = KeyExportPolicies.AllowPlaintextExport,
-    });
+    private readonly MLDsa signingKey = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa65);
     private readonly byte[] moduleBytes = [0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00, 0x2A];
 
     public PluginRepositoryServiceWasmManifestTests()
@@ -77,7 +75,7 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
     public async Task Installing_a_signed_wasm_release_verifies_the_signature_its_manifest_declares()
     {
         SeedRepository(withKey: true);
-        SeedRelease(CandidateVersion, signed: true, minBackendVersion: null);
+        SeedRelease(CandidateVersion, signed: true, minSdkVersion: HostSdk);
 
         var failure = await Record.ExceptionAsync(() => CreateService(CompatibilityEnforcementMode.Enforce)
             .InstallAsync(actorId, repoId, new Reeve.Contracts.InstallPluginFromRepositoryRequest(CandidateVersion, "Wasm"),
@@ -108,14 +106,14 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
     public async Task Installing_a_wasm_release_whose_floor_is_above_the_host_is_refused_before_the_download()
     {
         SeedRepository(withKey: false);
-        SeedRelease(CandidateVersion, signed: false, minBackendVersion: FloorAboveHost);
+        SeedRelease(CandidateVersion, signed: false, minSdkVersion: FloorAboveHost);
 
         var act = () => CreateService(CompatibilityEnforcementMode.Enforce)
             .InstallAsync(actorId, repoId, new Reeve.Contracts.InstallPluginFromRepositoryRequest(CandidateVersion, "Wasm"),
                 cancellationToken: CancellationToken.None);
 
         (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which.Reason
-            .Should().Be("incompatible_host_version");
+            .Should().Be("sdk_too_old");
         await oci.DidNotReceiveWithAnyArgs().PullBlobAsync(default!, default!, default, default, default);
     }
 
@@ -142,7 +140,7 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
         db.Users.Add(new User(administratorId, $"admin-{administratorId:N}", "Administrator", null, UserStatus.Active, isBuiltInAdministrator: false));
         db.UserRoles.Add(new UserRole(administratorId, Role.AdministratorId, DateTimeOffset.UnixEpoch));
         SeedRepository(withKey: true);
-        SeedUpdateScenario(candidateFloor: "2.30.0");
+        SeedUpdateScenario(candidateFloor: HostSdk);
 
         await Record.ExceptionAsync(() => CreateService(CompatibilityEnforcementMode.Enforce)
             .ProcessAutoUpdateSubscriptionsAsync(repoId, CancellationToken.None));
@@ -154,7 +152,7 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
     public async Task The_candidate_snapshot_of_a_signed_wasm_release_predicts_a_verified_signature()
     {
         SeedRepository(withKey: true);
-        SeedRelease(CandidateVersion, signed: true, minBackendVersion: null);
+        SeedRelease(CandidateVersion, signed: true, minSdkVersion: HostSdk);
 
         var snapshot = await CreateService(CompatibilityEnforcementMode.Enforce)
             .BuildCandidateSnapshotForVersionAsync(repoId, CandidateVersion, CancellationToken.None);
@@ -176,11 +174,9 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
         return output.ToArray();
     }
 
-    private string ManifestJson(string version, bool signed, string? minBackendVersion)
+    private string ManifestJson(string version, bool signed, string? minSdkVersion)
     {
-        var hex = Convert.ToHexString(SHA256.HashData(moduleBytes)).ToLowerInvariant();
-        var signature = Convert.ToBase64String(SignatureAlgorithm.Ed25519.Sign(signingKey, Encoding.UTF8.GetBytes(hex)));
-        return $$"""
+        var unsigned = $$"""
         {
           "pluginTypeId": "{{PluginTypeId}}",
           "version": "{{version}}",
@@ -188,9 +184,18 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
           "loader": "wasm",
           "moduleAssetName": "{{ModuleAssetName}}",
           "abiVersion": "{{Reeve.PluginPackaging.PluginWasmAbi.CurrentAbiVersion}}",
-          "sha256": "{{LayerDigest}}"{{(signed ? $",\n  \"signature\": \"{signature}\",\n  \"signedBy\": \"reeve\"" : "")}}{{(minBackendVersion is null ? "" : $",\n  \"minBackendVersion\": \"{minBackendVersion}\"")}}
+          "sha256": "{{LayerDigest}}"{{(signed ? ",\n  \"signedBy\": \"reeve\"" : "")}}{{(minSdkVersion is null ? "" : $",\n  \"minSdkVersion\": \"{minSdkVersion}\"")}}
         }
         """;
+        if (!signed)
+            return unsigned;
+
+        var hex = Convert.ToHexString(SHA256.HashData(moduleBytes)).ToLowerInvariant();
+        var payload = Reeve.PluginPackaging.PluginBuildDigest.SingleFilePayload(
+            hex, Reeve.PluginPackaging.PluginManifestDigest.Compute(unsigned));
+        var root = System.Text.Json.Nodes.JsonNode.Parse(unsigned)!.AsObject();
+        root["signature"] = Convert.ToBase64String(signingKey.SignData(payload));
+        return root.ToJsonString();
     }
 
     private void SeedRepository(bool withKey)
@@ -199,13 +204,13 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
             repoId, $"{OciHost}/reeve-plugin-{PluginTypeId}", "Wasm Plugin", null, true,
             PluginRepositoryProvider.Oci, actorId, DateTimeOffset.UnixEpoch);
         if (withKey)
-            repo.SetSigningKey(Convert.ToBase64String(signingKey.PublicKey.Export(KeyBlobFormat.RawPublicKey)), "reeve");
+            repo.SetSigningKey(Convert.ToBase64String(signingKey.ExportMLDsaPublicKey()), "reeve");
         db.PluginRepositories.Add(repo);
         db.SaveChanges();
     }
 
-    private void SeedRelease(string version, bool signed, string? minBackendVersion) =>
-        SeedReleaseJson(version, ManifestJson(version, signed, minBackendVersion));
+    private void SeedRelease(string version, bool signed, string? minSdkVersion) =>
+        SeedReleaseJson(version, ManifestJson(version, signed, minSdkVersion));
 
     private void SeedReleaseJson(string version, string manifestJson)
     {
@@ -217,9 +222,9 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
 
     private void SeedUpdateScenario(string candidateFloor)
     {
-        SeedRelease(StaleBaseline, signed: false, minBackendVersion: null);
-        SeedRelease(InstalledVersion, signed: false, minBackendVersion: null);
-        SeedRelease(CandidateVersion, signed: true, minBackendVersion: candidateFloor);
+        SeedRelease(StaleBaseline, signed: false, minSdkVersion: HostSdk);
+        SeedRelease(InstalledVersion, signed: false, minSdkVersion: HostSdk);
+        SeedRelease(CandidateVersion, signed: true, minSdkVersion: candidateFloor);
         db.PluginGrants.Add(new PluginGrant(
             repoId, PluginTypeId, [], [], [], DateTimeOffset.UnixEpoch, installedVersion: InstalledVersion));
         db.PluginAutoUpdateSubscriptions.Add(new PluginAutoUpdateSubscription(
@@ -239,8 +244,6 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
     private PluginRepositoryService CreateService(CompatibilityEnforcementMode mode)
     {
         SemVer.TryParse(HostVersion, out var host);
-        var enforcer = new CompatibilityEnforcer(
-            new FakeAppVersion(host), Options.Create(new CompatibilityOptions { CompatibilityEnforcement = mode }));
         var pluginsOptions = Options.Create(new PluginsOptions { PluginsDirectory = pluginsRoot });
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions
         {
@@ -278,7 +281,6 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEvaluator>(),
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService>(),
             Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
-            enforcer,
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             hostBuilds: Substitute.For<IHostBuildConsensus>(),

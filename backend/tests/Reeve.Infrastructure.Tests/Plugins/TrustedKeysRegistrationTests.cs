@@ -15,8 +15,8 @@ namespace Reeve.Infrastructure.Tests.Plugins;
 
 public sealed class TrustedKeysRegistrationTests
 {
-    private const string Declared = "kR5nJ0nXqCPmL8vQ3sT7yW1zA4bE6gH9jK2mN5pR8uY=";
-    private const string InTable = "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=";
+    private static readonly string Declared = FillerKey.Of(1);
+    private static readonly string InTable = FillerKey.Of(2);
 
     private static ServiceProvider Compose(bool managed)
     {
@@ -47,7 +47,7 @@ public sealed class TrustedKeysRegistrationTests
         var config = await provider.GetRequiredService<ITrustedKeysSource>().ReadAsync();
         var feature = provider.GetRequiredService<IFeatureConfig<TrustedKeysConfig>>();
 
-        config.Trusted.Select(t => t.PublicKeyEd25519).Should().Equal(InTable);
+        config.Trusted.Select(t => t.PublicKeyMlDsa65).Should().Equal(InTable);
         feature.IsManaged.Should().BeFalse();
         feature.Invoking(f => f.EnsureWritable()).Should().NotThrow();
     }
@@ -61,7 +61,7 @@ public sealed class TrustedKeysRegistrationTests
 
         var config = await provider.GetRequiredService<ITrustedKeysSource>().ReadAsync();
 
-        config.Trusted.Select(t => t.PublicKeyEd25519).Should().Equal(Declared);
+        config.Trusted.Select(t => t.PublicKeyMlDsa65).Should().Equal(Declared);
         feature.IsManaged.Should().BeTrue();
         feature.Invoking(f => f.EnsureWritable()).Should().Throw<FeatureManagedException>();
         provider.GetRequiredService<IManagedFeatures>().Keys.Should().Equal(FeatureKeys.TrustedKeys);

@@ -3,8 +3,8 @@
 Reeve is under the MIT licence in [LICENSE](LICENSE).
 
 Each artefact Reeve ships carries a notices file that its build generates. The file lists third-party packages with
-their version and licence, and reproduces once each licence or notice text those packages carry. The backend image and
-the `Reeve.PluginDev` package list the packages in their publish output, the Android app every restored package with
+their version and licence, and reproduces once each licence or notice text those packages carry. The backend image
+lists the packages in its publish output, the Android app every restored package with
 runtime, native, resource or content assets or Java libraries, and the web application the packages its bundle is
 built from:
 
@@ -13,7 +13,6 @@ built from:
 | Backend image | `/app/THIRD-PARTY-NOTICES.md` |
 | Web application, served by the frontend image | `/third-party-notices.txt` |
 | Android app | `assets/THIRD-PARTY-NOTICES.md` inside the APK |
-| `Reeve.PluginDev` tool package | `tools/<framework>/any/THIRD-PARTY-NOTICES.md` inside the package |
 | `services/matter-bridge` sidecar image | `/app/THIRD-PARTY-NOTICES.md` |
 
 The Android app includes Google Play services libraries, which are proprietary (Android Software Development Kit terms; for
@@ -63,7 +62,6 @@ This file covers the third-party works copied into this repository itself:
 |---|---|---|
 | [Open Sans](https://fonts.google.com/specimen/Open+Sans) 1.10 | `mobile/Reeve.Mobile/Resources/Fonts/OpenSans-*.ttf` | Apache-2.0 |
 | [Leaflet](https://github.com/Leaflet/Leaflet) 1.9.4 | `mobile/Reeve.Mobile/Resources/Raw/map/leaflet.{js,css}` | BSD-2-Clause |
-| [xiaomi-ble](https://github.com/Bluetooth-Devices/xiaomi-ble), the Xiaomi MiBeacon product-id table | `backend/src/Reeve.Ble.Decoding/MiBeaconDecoder.cs` (`GetProductName`), shipped in the `Reeve.Ble.Decoding` NuGet package | Apache-2.0 |
 | [CPython](https://github.com/python/cpython), frozen into the module by `extism-py` | `backend/tests/Fixtures/wasm/python-cache-probe.wasm` (test fixture only, not shipped) | PSF-2.0 |
 
 Open Sans is a trademark of Google and may be registered in certain jurisdictions.

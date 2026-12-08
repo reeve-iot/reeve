@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Reeve.PluginAbstractions.Automations;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Blocks;
+using IWorkflowService = Reeve.Application.Automations.IWorkflowService;
 
 namespace Reeve.Infrastructure.Automations.Blocks;
 

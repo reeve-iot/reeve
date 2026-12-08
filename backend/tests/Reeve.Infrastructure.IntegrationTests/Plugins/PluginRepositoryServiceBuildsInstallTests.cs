@@ -9,7 +9,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using NSec.Cryptography;
+using System.Text.Json.Nodes;
+using Reeve.PluginPackaging;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
@@ -36,7 +37,6 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
     private const string Version = "1.0.0";
     private const string Entry = "Reeve.Plugins.Fixture.dll";
     private const string TypeId = "fixture.plugin";
-    private static readonly SignatureAlgorithm Ed25519 = SignatureAlgorithm.Ed25519;
 
     private readonly string _dbName = "builds_" + Guid.NewGuid().ToString("N");
     private readonly ReeveDbContext _db;
@@ -46,8 +46,8 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
     private readonly Guid _actor = Guid.NewGuid();
     private readonly Guid _repoId = Guid.NewGuid();
     private readonly string _root = Path.Combine(Path.GetTempPath(), "reeve-builds-install-" + Guid.NewGuid().ToString("N"));
-    private readonly Key _key = Key.Import(Ed25519, Enumerable.Repeat((byte)7, 32).ToArray(), KeyBlobFormat.RawPrivateKey,
-        new KeyCreationParameters { ExportPolicy = KeyExportPolicies.AllowPlaintextExport });
+    private readonly MLDsa _key = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa65);
+    private string PublicKeyBase64 => Convert.ToBase64String(_key.ExportMLDsaPublicKey());
     private readonly int _major = Reeve.Application.Versioning.HostRuntimeVersion.Current.Major;
     private string PluginsRoot => Path.Combine(_root, "plugins");
     private string StagingRoot => Path.Combine(PluginsRoot, PluginLayerStaging.DirectoryName);
@@ -88,7 +88,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
     private sealed record Built(string Framework, byte[] Dll, string? Hash = null, bool Signed = true);
 
     private static (byte[] Layer, string Manifest) Layer(
-        Key key, IReadOnlyList<Built> builds, params (string Name, string Content)[] extra)
+        MLDsa key, IReadOnlyList<Built> builds, params (string Name, string Content)[] extra)
     {
         var elements = new List<string>();
         using var output = new MemoryStream();
@@ -98,17 +98,37 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
             {
                 writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, $"{build.Framework}/{Entry}")
                     { DataStream = new MemoryStream(build.Dll) });
-                var hash = Hex(build.Dll);
-                var signature = build.Signed ? $",\"signature\":\"{Convert.ToBase64String(Ed25519.Sign(key, Encoding.UTF8.GetBytes(hash)))}\"" : "";
-                elements.Add($"{{\"targetFramework\":\"{build.Framework}\",\"sha256\":\"{build.Hash ?? hash}\"{signature},\"minBackendVersion\":\"0.0.1\"}}");
+                elements.Add($"{{\"targetFramework\":\"{build.Framework}\",\"sha256\":\"{build.Hash ?? Hex(build.Dll)}\",\"minSdkVersion\":\"1.4.0\"}}");
             }
             foreach (var (name, content) in extra)
                 writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, name) { DataStream = new MemoryStream(Encoding.UTF8.GetBytes(content)) });
         }
-        var manifest = $$"""
+        var unsigned = $$"""
         {"pluginTypeId":"{{TypeId}}","version":"{{Version}}","displayName":"Fixture","dllAssetName":"{{Entry}}","declared":{{PluginFixtureEntry.DeclaredSection}},"builds":[{{string.Join(",", elements)}}]}
         """;
-        return (output.ToArray(), manifest);
+        var layer = output.ToArray();
+        var scratch = Directory.CreateTempSubdirectory("reeve-builds-sign").FullName;
+        try
+        {
+            TarFile.ExtractToDirectory(new MemoryStream(layer), scratch, overwriteFiles: true);
+            var root = JsonNode.Parse(unsigned)!.AsObject();
+            for (var i = 0; i < builds.Count; i++)
+            {
+                if (!builds[i].Signed)
+                    continue;
+                var framework = builds[i].Framework;
+                var payload = PluginBuildDigest.Payload(
+                    PluginBuildDigest.Compute(Path.Combine(scratch, framework), Entry).Digest,
+                    PluginManifestDigest.Compute(unsigned, framework));
+                root["builds"]![i]!["signature"] = Convert.ToBase64String(key.SignData(payload));
+            }
+
+            return (layer, root.ToJsonString());
+        }
+        finally
+        {
+            Directory.Delete(scratch, recursive: true);
+        }
     }
 
     private static byte[] Replacing(byte[] layer, string entryName, byte[] replacement)
@@ -136,7 +156,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
         if (existing is null)
         {
             var repo = new PluginRepository(_repoId, $"{OciHost}/fixture", "Fixture", null, true, provider, _actor, DateTimeOffset.UnixEpoch);
-            if (withKey) repo.SetSigningKey(Convert.ToBase64String(_key.PublicKey.Export(KeyBlobFormat.RawPublicKey)), null);
+            if (withKey) repo.SetSigningKey(PublicKeyBase64, null);
             _db.PluginRepositories.Add(repo);
             _db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(Guid.NewGuid(), _repoId, Version,
                 DateTimeOffset.UnixEpoch, manifest, $"{OciHost}/fixture:{Version}", digest, false, DateTimeOffset.UnixEpoch));
@@ -192,7 +212,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
         response.AssemblyPath.Should().Be(VersionDir, "a list has no single assembly; the version directory is where it lives");
         var record = await _db.PluginInstallations.SingleAsync();
         record.SignatureStatus.Should().Be(SignatureStatus.Verified);
-        record.VerifyingPublicKeyEd25519.Should().Be(Convert.ToBase64String(_key.PublicKey.Export(KeyBlobFormat.RawPublicKey)));
+        record.VerifyingPublicKeyMlDsa65.Should().Be(PublicKeyBase64);
         record.ArtifactSha256.Should().Be(Hex(layer), "the stored artefact of a list is the layer");
         (await _store.GetAsync(Hex(layer))).Should().Equal(layer);
         StagingRootIsEmpty();
@@ -453,7 +473,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
     {
         var dll = Assembly("Flat", _major);
         var flatManifest = $$"""
-        {"pluginTypeId":"{{TypeId}}","version":"{{Version}}","displayName":"Fixture","dllAssetName":"{{Entry}}","declared":{{PluginFixtureEntry.DeclaredSection}},"sha256":"{{new string('3', 64)}}"}
+        {"pluginTypeId":"{{TypeId}}","version":"{{Version}}","displayName":"Fixture","dllAssetName":"{{Entry}}","minSdkVersion":"{{DeclaredManifests.MinSdkVersion}}","declared":{{PluginFixtureEntry.DeclaredSection}},"sha256":"{{new string('3', 64)}}"}
         """;
         using var output = new MemoryStream();
         using (var writer = new TarWriter(output, leaveOpen: true))
@@ -567,7 +587,6 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEvaluator>(),
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService>(),
             Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
-            Substitute.For<Reeve.Application.Versioning.ICompatibilityEnforcer>(),
             _store,
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             hostBuilds: Substitute.For<IHostBuildConsensus>(),

@@ -15,6 +15,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.MatterBridge.Protocol;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Devices;
+using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
 namespace Reeve.Infrastructure.Integrations;
 

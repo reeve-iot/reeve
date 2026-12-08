@@ -5,7 +5,7 @@
   "loader": "wasm",
   "moduleAssetName": "switch-endpoint.wasm",
   "abiVersion": "1.0.0",
-  "minBackendVersion": "1.0.0",
+  "minSdkVersion": "1.0.0",
   "sha256": "__SHA256__",
   "permissions": ["http.endpoints"]
 }

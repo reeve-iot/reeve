@@ -129,7 +129,7 @@ public sealed class PluginMarketplaceService(
                 LatestVersion: latest.Version,
                 SignatureStatus: ProjectSignatureStatus(manifest.Signature,
                     PluginSigningKeyResolver.ThatAccept(
-                        PluginSigningKeyResolver.Resolve(repo.PublicKeyEd25519, repo.SignedByIdentifier, trustedKeys),
+                        PluginSigningKeyResolver.Resolve(repo.PublicKeyMlDsa65, repo.SignedByIdentifier, trustedKeys),
                         manifest.SignedBy).Count > 0),
                 Capabilities: manifest.Capabilities,
                 Author: manifest.Author,
@@ -459,7 +459,7 @@ public sealed class PluginMarketplaceService(
             cancellationToken);
     }
 
-    private static AutoUpdateSubscriptionDto ToDto(PluginAutoUpdateSubscription sub) => new(
+    internal static AutoUpdateSubscriptionDto ToDto(PluginAutoUpdateSubscription sub) => new(
         PluginTypeId: sub.PluginTypeId,
         Mode: sub.Mode.ToString(),
         BaselineVersion: sub.BaselineVersion,
@@ -467,7 +467,9 @@ public sealed class PluginMarketplaceService(
         LastAppliedVersion: sub.LastAppliedVersion,
         PendingApprovalVersion: sub.PendingApprovalVersion,
         PendingApprovalAnomalies: ParseAnomalyDtos(sub.PendingApprovalAnomaliesJson),
-        PendingApprovalDetectedUtc: sub.PendingApprovalDetectedUtc);
+        PendingApprovalDetectedUtc: sub.PendingApprovalDetectedUtc,
+        PendingApprovalIsRefusalHold: AutoUpdateHostGate.IsRefusalHold(sub),
+        PendingApprovalHoldCuredByUpgrade: AutoUpdateHostGate.IsHostHold(sub));
 
     public async Task<AutoUpdateSubscriptionDto> ApproveAutoUpdateAsync(
         Guid actorUserId,

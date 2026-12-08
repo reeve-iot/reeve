@@ -786,7 +786,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
 
         var read = Substitute.For<IDeviceReadAccess>();
         read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>())
-            .Returns([light, coordinator, unexposedLock]);
+            .Returns(MatterBridgeFacadeRecords.Of(light, coordinator, unexposedLock));
 
         var metadata = Substitute.For<IPluginDeviceMetadata>();
         metadata.GetAllAsync(Arg.Any<CancellationToken>()).Returns(_ => Task.FromResult<IReadOnlyDictionary<Guid, JsonDocument?>>(
@@ -822,7 +822,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var active = SummaryFor("Kitchen", DeviceType.Switch);
         var retired = SummaryFor("Kitchen (old)", DeviceType.Outlet) with { RetiredAtUtc = DateTimeOffset.UtcNow };
         var read = Substitute.For<IDeviceReadAccess>();
-        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns([active, retired]);
+        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns(MatterBridgeFacadeRecords.Of(active, retired));
         var metadata = Substitute.For<IPluginDeviceMetadata>();
         metadata.GetAllAsync(Arg.Any<CancellationToken>()).Returns(_ => Task.FromResult<IReadOnlyDictionary<Guid, JsonDocument?>>(
             new Dictionary<Guid, JsonDocument?> { [active.Id] = Exposed(true), [retired.Id] = Exposed(true) }));
@@ -842,7 +842,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
     {
         var coordinator = SummaryFor("Zigbee Hub", DeviceType.Coordinator);
         var read = Substitute.For<IDeviceReadAccess>();
-        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns([coordinator]);
+        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns(MatterBridgeFacadeRecords.Of(coordinator));
         var metadata = Substitute.For<IPluginDeviceMetadata>();
         metadata.GetAllAsync(Arg.Any<CancellationToken>()).Returns(_ => Task.FromResult<IReadOnlyDictionary<Guid, JsonDocument?>>(
             new Dictionary<Guid, JsonDocument?> { [coordinator.Id] = Exposed(true) }));
@@ -864,7 +864,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
     {
         var light = SummaryFor("Living Room Light", DeviceType.Light);
         var read = Substitute.For<IDeviceReadAccess>();
-        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns([light]);
+        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns(MatterBridgeFacadeRecords.Of(light));
         var metadata = Substitute.For<IPluginDeviceMetadata>();
         metadata.GetAllAsync(Arg.Any<CancellationToken>()).Returns(_ => Task.FromResult<IReadOnlyDictionary<Guid, JsonDocument?>>(
             new Dictionary<Guid, JsonDocument?> { [light.Id] = Exposed(true) }));
@@ -887,7 +887,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
     public async Task An_exported_disabled_scene_is_retained_and_a_deleted_one_is_in_neither_list()
     {
         var read = Substitute.For<IDeviceReadAccess>();
-        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns([]);
+        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns(MatterBridgeFacadeRecords.Of());
         var metadata = Substitute.For<IPluginDeviceMetadata>();
         metadata.GetAllAsync(Arg.Any<CancellationToken>()).Returns(new Dictionary<Guid, JsonDocument?>());
         read.DeviceMetadata.Returns(metadata);
@@ -912,7 +912,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
     public async Task A_scene_that_is_not_exported_is_absent_and_not_retained_whether_enabled_or_not()
     {
         var read = Substitute.For<IDeviceReadAccess>();
-        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns([]);
+        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns(MatterBridgeFacadeRecords.Of());
         var metadata = Substitute.For<IPluginDeviceMetadata>();
         metadata.GetAllAsync(Arg.Any<CancellationToken>()).Returns(new Dictionary<Guid, JsonDocument?>());
         read.DeviceMetadata.Returns(metadata);
@@ -934,7 +934,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
     public async Task Every_scene_is_absent_until_the_operator_exports_one()
     {
         var read = Substitute.For<IDeviceReadAccess>();
-        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns([]);
+        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns(MatterBridgeFacadeRecords.Of());
         var metadata = Substitute.For<IPluginDeviceMetadata>();
         metadata.GetAllAsync(Arg.Any<CancellationToken>()).Returns(new Dictionary<Guid, JsonDocument?>());
         read.DeviceMetadata.Returns(metadata);
@@ -965,8 +965,8 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var failing = true;
         var read = Substitute.For<IDeviceReadAccess>();
         read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns(_ => failing
-            ? Task.FromException<IReadOnlyCollection<TypedDeviceSummaryResponse>>(new InvalidOperationException("device store down"))
-            : Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>([light]));
+            ? Task.FromException<IReadOnlyCollection<Reeve.Contracts.Devices.DeviceSummary>>(new InvalidOperationException("device store down"))
+            : Task.FromResult(MatterBridgeFacadeRecords.Of(light)));
         var metadata = Substitute.For<IPluginDeviceMetadata>();
         metadata.GetAllAsync(Arg.Any<CancellationToken>()).Returns(_ => Task.FromResult<IReadOnlyDictionary<Guid, JsonDocument?>>(
             new Dictionary<Guid, JsonDocument?> { [light.Id] = Exposed(true) }));
@@ -994,7 +994,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var control = Substitute.For<IDeviceControlAccess>();
         control
             .SendCanonicalCommandForUserAsync(BridgeIdentityId, deviceId, Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
-            .Returns(new DeviceCommandResponse(Guid.NewGuid(), deviceId, "light.isOn", "Accepted", null, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
+            .Returns(MatterBridgeFacadeRecords.Accepted(deviceId));
 
         var link = BuildLink(Substitute.For<IDeviceReadAccess>(), control, Substitute.For<ISceneControlAccess>(), false);
 
@@ -1024,7 +1024,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var control = Substitute.For<IDeviceControlAccess>();
         control
             .SendCanonicalCommandForUserAsync(BridgeIdentityId, deviceId, Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
-            .Returns(new DeviceCommandResponse(Guid.NewGuid(), deviceId, "light.isOn", "Accepted", null, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
+            .Returns(MatterBridgeFacadeRecords.Accepted(deviceId));
 
         var link = BuildLink(Substitute.For<IDeviceReadAccess>(), control, Substitute.For<ISceneControlAccess>(), false);
 
@@ -1045,7 +1045,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var control = Substitute.For<IDeviceControlAccess>();
         control
             .SendCanonicalCommandForUserAsync(BridgeIdentityId, deviceId, Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
-            .Returns(new DeviceCommandResponse(Guid.NewGuid(), deviceId, "light.isOn", "Accepted", null, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
+            .Returns(MatterBridgeFacadeRecords.Accepted(deviceId));
 
         var link = BuildLink(Substitute.For<IDeviceReadAccess>(), control, Substitute.For<ISceneControlAccess>(), false);
 
@@ -1067,7 +1067,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var control = Substitute.For<IDeviceControlAccess>();
         control
             .SendCanonicalCommandForUserAsync(BridgeIdentityId, deviceId, Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
-            .Returns(new DeviceCommandResponse(Guid.NewGuid(), deviceId, "light.isOn", "Accepted", null, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
+            .Returns(MatterBridgeFacadeRecords.Accepted(deviceId));
 
         var link = BuildLink(Substitute.For<IDeviceReadAccess>(), control, Substitute.For<ISceneControlAccess>(), false);
 
@@ -1095,7 +1095,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var control = Substitute.For<IDeviceControlAccess>();
         control
             .SendCanonicalCommandForUserAsync(BridgeIdentityId, deviceId, Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
-            .Returns(new DeviceCommandResponse(Guid.NewGuid(), deviceId, "light.isOn", "Accepted", null, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
+            .Returns(MatterBridgeFacadeRecords.Accepted(deviceId));
 
         var link = BuildLink(Substitute.For<IDeviceReadAccess>(), control, Substitute.For<ISceneControlAccess>(), false);
         var request = new CanonicalDeviceCommandRequest(DeviceType.Light,
@@ -1121,7 +1121,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
             .Returns(_ =>
             {
                 order.Add("send");
-                return new DeviceCommandResponse(Guid.NewGuid(), deviceId, "light.isOn", "Accepted", null, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
+                return MatterBridgeFacadeRecords.Accepted(deviceId);
             });
         var link = BuildLink(Substitute.For<IDeviceReadAccess>(), control, Substitute.For<ISceneControlAccess>(), false,
             ensureOwner: () => order.Add("check"));
@@ -1138,7 +1138,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var control = Substitute.For<IDeviceControlAccess>();
         control
             .SendCanonicalCommandForUserAsync(BridgeIdentityId, deviceId, Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
-            .Returns(new DeviceCommandResponse(Guid.NewGuid(), deviceId, "light.isOn", "Accepted", null, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
+            .Returns(MatterBridgeFacadeRecords.Accepted(deviceId));
         var tenure = new TestOwnedContext();
         tenure.Revoke();
         var link = BuildLink(Substitute.For<IDeviceReadAccess>(), control, Substitute.For<ISceneControlAccess>(), false,
@@ -1163,7 +1163,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var control = Substitute.For<IDeviceControlAccess>();
         control
             .SendCanonicalCommandForUserAsync(BridgeIdentityId, deviceId, Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException<DeviceCommandResponse>(new OwnershipLostException()));
+            .Returns(Task.FromException<Reeve.Contracts.Devices.DeviceCommandResult>(new OwnershipLostException()));
         var link = BuildLink(Substitute.For<IDeviceReadAccess>(), control, Substitute.For<ISceneControlAccess>(), false,
             ensureOwner: () => { });
         var responses = new List<MatterBridgeCommandResponse>();
@@ -1184,7 +1184,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var control = Substitute.For<IDeviceControlAccess>();
         control
             .SendCanonicalCommandForUserAsync(BridgeIdentityId, deviceId, Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
-            .Returns(new DeviceCommandResponse(Guid.NewGuid(), deviceId, "light.isOn", "Accepted", null, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
+            .Returns(MatterBridgeFacadeRecords.Accepted(deviceId));
         var unit = new MatterBridgeLinkOwnedUnit(new HeldUnitKinds(), NullLogger<MatterBridgeLinkOwnedUnit>.Instance);
         var link = BuildLink(Substitute.For<IDeviceReadAccess>(), control, Substitute.For<ISceneControlAccess>(), false,
             ensureOwner: unit.EnsureOwner);
@@ -1251,7 +1251,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var control = Substitute.For<IDeviceControlAccess>();
         control
             .SendCanonicalCommandForUserAsync(BridgeIdentityId, deviceId, Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
-            .Returns(new DeviceCommandResponse(Guid.NewGuid(), deviceId, "light.isOn", "Accepted", null, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
+            .Returns(MatterBridgeFacadeRecords.Accepted(deviceId));
         var oldUnit = new MatterBridgeLinkOwnedUnit(new HeldUnitKinds(), NullLogger<MatterBridgeLinkOwnedUnit>.Instance);
         var newUnit = new MatterBridgeLinkOwnedUnit(new HeldUnitKinds(), NullLogger<MatterBridgeLinkOwnedUnit>.Instance);
         oldUnit.Bind(_ => Task.CompletedTask, _ => Task.CompletedTask);
@@ -1396,7 +1396,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
 
         var read = Substitute.For<IDeviceReadAccess>();
         read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>())
-            .Returns([exposedLight, unexposedLight]);
+            .Returns(MatterBridgeFacadeRecords.Of(exposedLight, unexposedLight));
         var metadata = Substitute.For<IPluginDeviceMetadata>();
         metadata.GetAllAsync(Arg.Any<CancellationToken>()).Returns(_ => Task.FromResult<IReadOnlyDictionary<Guid, JsonDocument?>>(
             new Dictionary<Guid, JsonDocument?>
@@ -1427,7 +1427,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var invisibleDeviceId = Guid.NewGuid();
 
         var read = Substitute.For<IDeviceReadAccess>();
-        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns([]);
+        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns(MatterBridgeFacadeRecords.Of());
         var metadata = Substitute.For<IPluginDeviceMetadata>();
         metadata.GetAllAsync(Arg.Any<CancellationToken>()).Returns(new Dictionary<Guid, JsonDocument?>());
         read.DeviceMetadata.Returns(metadata);
@@ -1453,7 +1453,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
 
         var read = Substitute.For<IDeviceReadAccess>();
         read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>())
-            .Returns([exposedController, unexposedController]);
+            .Returns(MatterBridgeFacadeRecords.Of(exposedController, unexposedController));
         var metadata = Substitute.For<IPluginDeviceMetadata>();
         metadata.GetAllAsync(Arg.Any<CancellationToken>()).Returns(_ => Task.FromResult<IReadOnlyDictionary<Guid, JsonDocument?>>(
             new Dictionary<Guid, JsonDocument?>
@@ -1491,7 +1491,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var light = SummaryFor("Desk Lamp", DeviceType.Light);
 
         var read = Substitute.For<IDeviceReadAccess>();
-        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns([light]);
+        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns(MatterBridgeFacadeRecords.Of(light));
 
         var metadata = new MutableMetadataStore();
         metadata.Set(light.Id, exposed: true);
@@ -1523,8 +1523,8 @@ public sealed partial class MatterBridgeIntegrationHostTests
 
         var read = Substitute.For<IDeviceReadAccess>();
         read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns(
-            _ => (IReadOnlyCollection<TypedDeviceSummaryResponse>)[lightA],
-            _ => (IReadOnlyCollection<TypedDeviceSummaryResponse>)[lightA, lightB]);
+            _ => MatterBridgeFacadeRecords.Of(lightA),
+            _ => MatterBridgeFacadeRecords.Of(lightA, lightB));
         var metadata = Substitute.For<IPluginDeviceMetadata>();
         metadata.GetAllAsync(Arg.Any<CancellationToken>()).Returns(_ => Task.FromResult<IReadOnlyDictionary<Guid, JsonDocument?>>(
             new Dictionary<Guid, JsonDocument?>
@@ -1556,7 +1556,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns(_ =>
         {
             stampedDuringBuild = link!.BuildStateMessage(State(light.Id, light.Id, 1, true)).SequenceNumber;
-            return (IReadOnlyCollection<TypedDeviceSummaryResponse>)[light];
+            return MatterBridgeFacadeRecords.Of(light);
         });
         link = BuildLink(read, Substitute.For<IDeviceControlAccess>(), Substitute.For<ISceneControlAccess>(), exposeCoordinators: false,
             generations: PublishedLight(light));
@@ -1604,7 +1604,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var reader = new MutableLiveStateReader();
         reader.SnapshotContents[lamp.Id] = new MatterBridgeSnapshotContent("Offline", primary, lamp.AvailabilityDescriptor);
         var read = Substitute.For<IDeviceReadAccess>();
-        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns([lamp, other]);
+        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns(MatterBridgeFacadeRecords.Of(lamp, other));
         var metadata = Substitute.For<IPluginDeviceMetadata>();
         metadata.GetAllAsync(Arg.Any<CancellationToken>()).Returns(_ => Task.FromResult<IReadOnlyDictionary<Guid, JsonDocument?>>(
             new Dictionary<Guid, JsonDocument?> { [lamp.Id] = Exposed(true), [other.Id] = Exposed(true) }));
@@ -1630,7 +1630,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         reader.SnapshotContents[robot.Id] = new MatterBridgeSnapshotContent(
             "Online", null, robot.AvailabilityDescriptor, null, new Dictionary<string, string> { ["Kuchnia"] = "Kitchen" });
         var read = Substitute.For<IDeviceReadAccess>();
-        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns([robot, other]);
+        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns(MatterBridgeFacadeRecords.Of(robot, other));
         var metadata = Substitute.For<IPluginDeviceMetadata>();
         metadata.GetAllAsync(Arg.Any<CancellationToken>()).Returns(_ => Task.FromResult<IReadOnlyDictionary<Guid, JsonDocument?>>(
             new Dictionary<Guid, JsonDocument?> { [robot.Id] = Exposed(true), [other.Id] = Exposed(true) }));
@@ -1662,7 +1662,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         store.Set(controller.Id, exposed: true);
 
         var read = Substitute.For<IDeviceReadAccess>();
-        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns([light, controller]);
+        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns(MatterBridgeFacadeRecords.Of(light, controller));
         read.DeviceMetadata.Returns(store);
 
         var scenes = Substitute.For<ISceneControlAccess>();
@@ -1705,7 +1705,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         store.Set(flip.Id, exposed: true);
         store.Set(kept.Id, exposed: true);
         var read = Substitute.For<IDeviceReadAccess>();
-        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns([flip, kept]);
+        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns(MatterBridgeFacadeRecords.Of(flip, kept));
         read.DeviceMetadata.Returns(store);
         var link = BuildLinkFor(read);
         var published = RecordStateMessages(link);
@@ -1787,7 +1787,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var visible = true;
         var read = Substitute.For<IDeviceReadAccess>();
         read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>())
-            .Returns(_ => visible ? [light] : (IReadOnlyCollection<TypedDeviceSummaryResponse>)[]);
+            .Returns(_ => visible ? MatterBridgeFacadeRecords.Of(light) : MatterBridgeFacadeRecords.Of());
         read.DeviceMetadata.Returns(store);
 
         var link = BuildLinkFor(read);
@@ -2234,7 +2234,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var visible = true;
         var read = Substitute.For<IDeviceReadAccess>();
         read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns(_ =>
-            visible ? [light] : (IReadOnlyCollection<TypedDeviceSummaryResponse>)[]);
+            visible ? MatterBridgeFacadeRecords.Of(light) : MatterBridgeFacadeRecords.Of());
         var store = new MutableMetadataStore();
         store.Set(light.Id, exposed: true);
         read.DeviceMetadata.Returns(store);
@@ -2697,10 +2697,22 @@ public sealed partial class MatterBridgeIntegrationHostTests
     private static void ConfigureSceneList(ISceneControlAccess scenes, IReadOnlyCollection<SceneSummary> entries)
     {
         scenes
-            .WithSceneServiceAsync(Arg.Any<Func<ISceneService, CancellationToken, Task<IReadOnlyCollection<SceneSummaryResponse>>>>(), Arg.Any<CancellationToken>())
-            .Returns(_ => Task.FromResult<IReadOnlyCollection<SceneSummaryResponse>>(
-                entries.Select(e => new SceneSummaryResponse(
-                    e.Id, e.Name, null, null, null, e.Enabled, 1, null, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch)).ToList()));
+            .WithSceneServiceAsync(Arg.Any<Func<ISceneService, CancellationToken, Task<IReadOnlyCollection<Reeve.Contracts.Scenes.SceneSummary>>>>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult<IReadOnlyCollection<Reeve.Contracts.Scenes.SceneSummary>>(
+                entries.Select(e => new Reeve.Contracts.Scenes.SceneSummary
+                {
+                    Id = e.Id,
+                    Name = e.Name,
+                    IsEnabled = e.Enabled,
+                    ActionCount = 1,
+                    CreatedAtUtc = DateTimeOffset.UnixEpoch,
+                    UpdatedAtUtc = DateTimeOffset.UnixEpoch,
+                    Description = null,
+                    LastActivatedAtUtc = null,
+                    ModelFindingCount = 0,
+                    ModelWarningCount = 0,
+                    MissingDeviceActionCount = 0,
+                }).ToList()));
     }
 
     private static TypedDeviceSummaryResponse SummaryFor(string name, DeviceType type) => new(
@@ -2733,7 +2745,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
     private static IDeviceReadAccess ExposedLightRead(TypedDeviceSummaryResponse light, out IPluginDeviceMetadata metadata)
     {
         var read = Substitute.For<IDeviceReadAccess>();
-        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns([light]);
+        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns(MatterBridgeFacadeRecords.Of(light));
         var store = Substitute.For<IPluginDeviceMetadata>();
         store.GetAllAsync(Arg.Any<CancellationToken>()).Returns(_ => Task.FromResult<IReadOnlyDictionary<Guid, JsonDocument?>>(
             new Dictionary<Guid, JsonDocument?> { [light.Id] = Exposed(true) }));

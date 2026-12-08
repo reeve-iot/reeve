@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Security;
@@ -27,6 +28,10 @@ public sealed class DefaultSubFacadeWiringDeviceAxisTests
         var index = new PluginDeviceOwnershipIndex();
         var services = new ServiceCollection();
         services.AddSingleton(Substitute.For<IPluginInstanceManager>());
+        services.AddSingleton(new DeviceIngestViewCache(
+            (_, _) => Task.FromResult<DeviceIngestView?>(null),
+            Substitute.For<Reeve.Application.Abstractions.ISystemClock>(), Substitute.For<Reeve.Application.Abstractions.IClusterBus>(),
+            new DeviceIngestViewPending(), new InstalledDeviceState()));
         var sp = services.BuildServiceProvider();
         var ssrfOptions = Options.Create(new SsrfGuardOptions());
         var ssrfGuard = new SsrfGuard(ssrfOptions, NullLogger<SsrfGuard>.Instance, HostTlsTrust.None, CertificateRejectionAlertReporter.None);
@@ -90,4 +95,22 @@ public sealed class DefaultSubFacadeWiringDeviceAxisTests
             .Where(e => e.Code == PluginPermissions.DevicesControl);
     }
 
+    [Fact]
+    public void A_plugin_is_handed_no_unscoped_device_or_workflow_service_whatever_it_is_granted()
+    {
+        var (wiring, _) = Build();
+
+        var bag = wiring.Wire(
+            typeof(PluginPermissions).GetFields().Where(field => field.IsLiteral && field.FieldType == typeof(string)).Select(field => (string)field.GetRawConstantValue()!).ToArray(),
+            PluginDeviceTypeScope.AllTypes, PluginEgressScope.DenyAll, Ctx());
+
+        bag.Should().ContainKey(typeof(IDeviceReadAccess));
+        bag.Should().ContainKey(typeof(IDeviceControlAccess));
+        bag.Values.Should().NotContain(facade =>
+            facade is Reeve.Application.Devices.IDeviceService
+            || facade is Reeve.PluginAbstractions.Devices.IDeviceService
+            || facade is Reeve.PluginAbstractions.Automations.IWorkflowService
+            || facade is Reeve.Application.Automations.IWorkflowService
+            || facade is Reeve.Application.Scenes.ISceneService);
+    }
 }

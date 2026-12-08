@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.Tests.Plugins;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -13,8 +14,8 @@ namespace Reeve.Infrastructure.Tests.Repositories;
 
 public sealed class ResourceIndexPublisherKeyPropagationTests : IDisposable
 {
-    private const string IndexKey = "cBRVRW8USjsP1GEff8x7fynepDJlyamt4Y05VY2//I8=";
-    private const string OperatorKey = "kR5nJ0nXqCPmL8vQ3sT7yW1zA4bE6gH9jK2mN5pR8uY=";
+    private static readonly string IndexKey = FillerKey.Of(3);
+    private static readonly string OperatorKey = FillerKey.Of(1);
     private const string Slug = "ghcr.io/reeve-iot/reeve-plugin-matter";
 
     private sealed class FixedClock(DateTimeOffset now) : ISystemClock { public DateTimeOffset UtcNow => now; }
@@ -73,10 +74,10 @@ public sealed class ResourceIndexPublisherKeyPropagationTests : IDisposable
         await Service().MaterializeAsync(index, default);
 
         var repo = await ReloadRepoAsync();
-        repo.PublicKeyEd25519.Should().Be(OperatorKey,
+        repo.PublicKeyMlDsa65.Should().Be(OperatorKey,
             "the operator's pinned key is the anchor of the trust model — a sync must never rewrite it");
         repo.SignedByIdentifier.Should().Be("operator");
-        repo.ProposedPublicKeyEd25519.Should().Be(IndexKey, "the index's offer is recorded separately");
+        repo.ProposedPublicKeyMlDsa65.Should().Be(IndexKey, "the index's offer is recorded separately");
         repo.SigningKeyState.Should().Be(PluginSigningKeyState.RotationProposed,
             "a differing offer is a rotation the operator must decide on, not something to apply");
     }
@@ -89,8 +90,8 @@ public sealed class ResourceIndexPublisherKeyPropagationTests : IDisposable
         await Service().MaterializeAsync(index, default);
 
         var repo = await ReloadRepoAsync();
-        repo.PublicKeyEd25519.Should().BeNull("nothing is verified until the operator pins the key");
-        repo.ProposedPublicKeyEd25519.Should().Be(IndexKey);
+        repo.PublicKeyMlDsa65.Should().BeNull("nothing is verified until the operator pins the key");
+        repo.ProposedPublicKeyMlDsa65.Should().Be(IndexKey);
         repo.ProposedSignedByIdentifier.Should().Be("reeve");
         repo.ProposedByIndexId.Should().Be(index.Id);
         repo.ProposedAtUtc.Should().Be(DateTimeOffset.UnixEpoch);
@@ -108,7 +109,7 @@ public sealed class ResourceIndexPublisherKeyPropagationTests : IDisposable
 
         var repo = await ReloadRepoAsync();
         repo.OwnerIndexAdopted.Should().BeTrue();
-        repo.ProposedPublicKeyEd25519.Should().Be(IndexKey);
+        repo.ProposedPublicKeyMlDsa65.Should().Be(IndexKey);
         repo.SigningKeyState.Should().Be(PluginSigningKeyState.Proposed);
     }
 
@@ -122,7 +123,7 @@ public sealed class ResourceIndexPublisherKeyPropagationTests : IDisposable
         await Service().MaterializeAsync(index, default);
 
         var repo = await ReloadRepoAsync();
-        repo.ProposedPublicKeyEd25519.Should().Be(OperatorKey);
+        repo.ProposedPublicKeyMlDsa65.Should().Be(OperatorKey);
         repo.ProposedSignedByIdentifier.Should().Be("reeve-next");
     }
 
@@ -134,7 +135,7 @@ public sealed class ResourceIndexPublisherKeyPropagationTests : IDisposable
         await Service().MaterializeAsync(index, default);
 
         var repo = await ReloadRepoAsync();
-        repo.ProposedPublicKeyEd25519.Should().BeNull();
+        repo.ProposedPublicKeyMlDsa65.Should().BeNull();
         repo.SigningKeyState.Should().Be(PluginSigningKeyState.NotConfigured,
             "an index predating the publisher block must behave exactly as before");
     }
@@ -152,8 +153,8 @@ public sealed class ResourceIndexPublisherKeyPropagationTests : IDisposable
         await Service().MaterializeAsync(index, default);
 
         var repo = await ReloadRepoAsync();
-        repo.ProposedPublicKeyEd25519.Should().BeNull("a withdrawn offer must stop being advertised");
-        repo.PublicKeyEd25519.Should().Be(IndexKey,
+        repo.ProposedPublicKeyMlDsa65.Should().BeNull("a withdrawn offer must stop being advertised");
+        repo.PublicKeyMlDsa65.Should().Be(IndexKey,
             "withdrawing an offer must not silently disable verification the operator switched on");
         repo.SigningKeyState.Should().Be(PluginSigningKeyState.Pinned);
     }
@@ -172,9 +173,9 @@ public sealed class ResourceIndexPublisherKeyPropagationTests : IDisposable
 
         var repo = await ReloadRepoAsync();
         repo.OwnerIndexId.Should().BeNull("an adopted row is released back to standalone");
-        repo.ProposedPublicKeyEd25519.Should().BeNull(
+        repo.ProposedPublicKeyMlDsa65.Should().BeNull(
             "an index that no longer manages the repo has no standing to propose a key for it");
-        repo.PublicKeyEd25519.Should().Be(OperatorKey, "the operator's key survives the handover back");
+        repo.PublicKeyMlDsa65.Should().Be(OperatorKey, "the operator's key survives the handover back");
     }
 
     [Fact]
@@ -192,7 +193,7 @@ public sealed class ResourceIndexPublisherKeyPropagationTests : IDisposable
 
         var reloaded = await ReloadRepoAsync();
         reloaded.OwnerIndexId.Should().Be(otherIndex.Id);
-        reloaded.ProposedPublicKeyEd25519.Should().BeNull(
+        reloaded.ProposedPublicKeyMlDsa65.Should().BeNull(
             "an index must not propose keys into another index's repositories");
     }
 }

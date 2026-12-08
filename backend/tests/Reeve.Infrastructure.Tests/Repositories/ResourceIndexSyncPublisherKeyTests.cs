@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.Tests.Plugins;
 using System.Net;
 using System.Net.Http.Headers;
 using AwesomeAssertions;
@@ -17,7 +18,7 @@ namespace Reeve.Infrastructure.Tests.Repositories;
 
 public sealed class ResourceIndexSyncPublisherKeyTests : IDisposable
 {
-    private const string Key = "cBRVRW8USjsP1GEff8x7fynepDJlyamt4Y05VY2//I8=";
+    private static readonly string Key = FillerKey.Of(3);
 
     private sealed class FixedClock(DateTimeOffset now) : ISystemClock { public DateTimeOffset UtcNow => now; }
 
@@ -90,11 +91,11 @@ public sealed class ResourceIndexSyncPublisherKeyTests : IDisposable
     {
         var index = await SeedIndexAsync();
 
-        await Service(Ok(IndexJson($$"""{ "name": "reeve", "publicKeyEd25519": "{{Key}}", "signedBy": "reeve" }""")))
+        await Service(Ok(IndexJson($$"""{ "name": "reeve", "publicKeyMlDsa65": "{{Key}}", "signedBy": "reeve" }""")))
             .SyncAsync(index.Id);
 
         var stored = await db.ResourceIndexes.AsNoTracking().SingleAsync(i => i.Id == index.Id);
-        stored.PublisherPublicKeyEd25519.Should().Be(Key);
+        stored.PublisherPublicKeyMlDsa65.Should().Be(Key);
         stored.PublisherSignedByIdentifier.Should().Be("reeve");
     }
 
@@ -106,20 +107,20 @@ public sealed class ResourceIndexSyncPublisherKeyTests : IDisposable
         await Service(Ok(IndexJson(null))).SyncAsync(index.Id);
 
         var stored = await db.ResourceIndexes.AsNoTracking().SingleAsync(i => i.Id == index.Id);
-        stored.PublisherPublicKeyEd25519.Should().BeNull("behaviour for an older index is unchanged");
+        stored.PublisherPublicKeyMlDsa65.Should().BeNull("behaviour for an older index is unchanged");
     }
 
     [Fact]
     public async Task A_304_preserves_the_last_known_declaration()
     {
         var index = await SeedIndexAsync();
-        await Service(Ok(IndexJson($$"""{ "publicKeyEd25519": "{{Key}}" }"""), "\"v1\"")).SyncAsync(index.Id);
+        await Service(Ok(IndexJson($$"""{ "publicKeyMlDsa65": "{{Key}}" }"""), "\"v1\"")).SyncAsync(index.Id);
 
         await Service(new RouteHandler(_ => new HttpResponseMessage(HttpStatusCode.NotModified)))
             .SyncAsync(index.Id);
 
         var stored = await db.ResourceIndexes.AsNoTracking().SingleAsync(i => i.Id == index.Id);
-        stored.PublisherPublicKeyEd25519.Should().Be(Key,
+        stored.PublisherPublicKeyMlDsa65.Should().Be(Key,
             "a 304 never re-parses, so the stored declaration must survive it");
     }
 
@@ -127,12 +128,12 @@ public sealed class ResourceIndexSyncPublisherKeyTests : IDisposable
     public async Task Withdrawing_the_block_clears_the_declaration()
     {
         var index = await SeedIndexAsync();
-        await Service(Ok(IndexJson($$"""{ "publicKeyEd25519": "{{Key}}" }"""))).SyncAsync(index.Id);
+        await Service(Ok(IndexJson($$"""{ "publicKeyMlDsa65": "{{Key}}" }"""))).SyncAsync(index.Id);
 
         await Service(Ok(IndexJson(null))).SyncAsync(index.Id);
 
         var stored = await db.ResourceIndexes.AsNoTracking().SingleAsync(i => i.Id == index.Id);
-        stored.PublisherPublicKeyEd25519.Should().BeNull(
+        stored.PublisherPublicKeyMlDsa65.Should().BeNull(
             "a publisher that stops advertising a key must stop having it offered on their behalf");
     }
 
@@ -141,10 +142,10 @@ public sealed class ResourceIndexSyncPublisherKeyTests : IDisposable
     {
         var index = await SeedIndexAsync();
 
-        await Service(Ok(IndexJson("""{ "publicKeyEd25519": "not-a-key" }"""))).SyncAsync(index.Id);
+        await Service(Ok(IndexJson("""{ "publicKeyMlDsa65": "not-a-key" }"""))).SyncAsync(index.Id);
 
         var stored = await db.ResourceIndexes.AsNoTracking().SingleAsync(i => i.Id == index.Id);
-        stored.PublisherPublicKeyEd25519.Should().BeNull();
+        stored.PublisherPublicKeyMlDsa65.Should().BeNull();
         stored.LastSyncError.Should().BeNull("the entries parsed fine — only the key offer was dropped");
         db.ResourceIndexEntries.Should().HaveCount(1);
     }

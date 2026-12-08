@@ -1,16 +1,15 @@
 using System.Security.Cryptography;
-using System.Text;
-using NSec.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Reeve.Application.Versioning;
 using Reeve.Domain.Entities;
 using Reeve.PluginPackaging;
+using SdkSignatureVerifier = Reeve.PluginPackaging.PluginSignatureVerifier;
 
 namespace Reeve.Infrastructure.Plugins;
 
 internal static class PluginSignatureVerifier
 {
-    private static readonly SignatureAlgorithm Ed25519 = SignatureAlgorithm.Ed25519;
-
     public const string ArtifactUnreadable = "artifact_unreadable";
 
     public const string KeyNotConfigured = "key_not_configured";
@@ -19,81 +18,108 @@ internal static class PluginSignatureVerifier
 
     public const string SigningInfoUnavailable = "signing_info_unavailable";
 
-    public static bool JudgesArtifact(string? reason) => reason is not (KeyNotConfigured or ArtifactUnreadable or SigningInfoMissing or SigningInfoUnavailable);
-
-    public static SignatureVerificationResult Verify(
-        string dllPath,
-        string? manifestSignature,
-        string? manifestSignedBy,
-        string? repositoryPublicKeyBase64,
-        string? repositorySignedByIdentifier)
-        => Verify(dllPath, manifestSignature, manifestSignedBy,
-            string.IsNullOrWhiteSpace(repositoryPublicKeyBase64)
-                ? []
-                : [new SigningKeyCandidate(repositoryPublicKeyBase64.Trim(), repositorySignedByIdentifier, Pinned: true)]);
-
-    public const string EntryOnlySignature = "signature_entry_only";
-
     public const string BuildUnhashable = "build_unhashable";
 
-    /// <summary>
-    /// Verifies a single-file artefact (a WASM module, or a GitHub or GitLab release's one assembly): the signature is
-    /// over the lowercase hex SHA-256 of that file.
-    /// </summary>
+    public const string PlatformUnsupported = "ml_dsa_unsupported";
+
+    public const string SignatureInvalid = "signature_invalid";
+
+    public const string ManifestMismatch = "manifest_mismatch";
+
+    public const string ManifestInvalid = "manifest_invalid";
+
+    public const string KeyInvalid = "key_invalid";
+
+    public const string FlatLayerNotSingleFile = "flat_layer_not_single_file";
+
+    public static bool JudgesArtifact(string? reason) =>
+        reason is not (KeyNotConfigured or ArtifactUnreadable or SigningInfoMissing or SigningInfoUnavailable or PlatformUnsupported);
+
     public static SignatureVerificationResult Verify(
-        string dllPath,
+        string artifactPath,
+        string manifestJson,
         string? manifestSignature,
         string? manifestSignedBy,
-        IReadOnlyList<SigningKeyCandidate> candidates)
+        IReadOnlyList<SigningKeyCandidate> candidates,
+        Func<bool>? platformSupported = null)
     {
         try
         {
-            if (Precheck(manifestSignature, manifestSignedBy, candidates, out var signatureBytes) is { } early)
+            if (Precheck(manifestSignature, manifestSignedBy, candidates, platformSupported) is { } early)
                 return early;
 
-            byte[] payload;
+            string digest;
             try
             {
-                payload = FileHashPayload(dllPath);
+                using var stream = File.OpenRead(artifactPath);
+                digest = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 return new SignatureVerificationResult(SignatureStatus.VerificationFailed, ArtifactUnreadable);
             }
 
-            return VerifyPayloads([payload], signatureBytes!, manifestSignedBy, candidates);
+            return VerifySingleFileDigest(digest, manifestJson, manifestSignature, manifestSignedBy, candidates, platformSupported);
         }
         catch (Exception)
         {
-            return new SignatureVerificationResult(SignatureStatus.VerificationFailed, "signature_invalid");
+            return new SignatureVerificationResult(SignatureStatus.VerificationFailed, SignatureInvalid);
         }
     }
 
-    /// <summary>
-    /// Verifies a native build: the signature must cover every file of the build directory the entry assembly sits in
-    /// (<see cref="PluginBuildDigest"/>), because the load context resolves dependencies, <c>.deps.json</c> and native
-    /// libraries from there. A signature over the entry assembly alone is accepted only when the entry is the build's one
-    /// file; beside other files it proves nothing about them, so the build reads <see cref="SignatureStatus.Unsigned"/>
-    /// with <see cref="EntryOnlySignature"/>.
-    /// </summary>
-    public static SignatureVerificationResult VerifyBuild(
-        string entryPath,
+    internal static SignatureVerificationResult VerifySingleFileDigest(
+        string sha256Hex,
+        string manifestJson,
         string? manifestSignature,
         string? manifestSignedBy,
-        IReadOnlyList<SigningKeyCandidate> candidates)
+        IReadOnlyList<SigningKeyCandidate> candidates,
+        Func<bool>? platformSupported = null) =>
+        Precheck(manifestSignature, manifestSignedBy, candidates, platformSupported)
+        ?? VerifyAgainstCandidates(
+            key => SdkSignatureVerifier.VerifySingleFile(key, sha256Hex, manifestJson, manifestSignature!.Trim()),
+            manifestSignedBy, candidates);
+
+    internal static SignatureVerificationResult VerifyBuildDigest(
+        string buildDigest,
+        string manifestJson,
+        string? targetFramework,
+        string? manifestSignature,
+        string? manifestSignedBy,
+        IReadOnlyList<SigningKeyCandidate> candidates,
+        Func<bool>? platformSupported = null) =>
+        Precheck(manifestSignature, manifestSignedBy, candidates, platformSupported)
+        ?? VerifyAgainstCandidates(
+            key => SdkSignatureVerifier.VerifyBuild(key, buildDigest, manifestJson, targetFramework ?? "", manifestSignature!.Trim()),
+            manifestSignedBy, candidates);
+
+    public static SignatureVerificationResult VerifyBuild(
+        string entryPath,
+        string manifestJson,
+        string? targetFramework,
+        string? manifestSignature,
+        string? manifestSignedBy,
+        IReadOnlyList<SigningKeyCandidate> candidates,
+        Func<bool>? platformSupported = null)
     {
         try
         {
-            if (Precheck(manifestSignature, manifestSignedBy, candidates, out var signatureBytes) is { } early)
+            if (Precheck(manifestSignature, manifestSignedBy, candidates, platformSupported) is { } early)
                 return early;
 
             var fullEntry = Path.GetFullPath(entryPath);
-            PluginBuildListing listing;
-            byte[] entryPayload;
+            string digest;
             try
             {
-                listing = PluginBuildDigest.Compute(Path.GetDirectoryName(fullEntry)!, Path.GetFileName(fullEntry));
-                entryPayload = FileHashPayload(fullEntry);
+                var listing = PluginBuildDigest.Compute(Path.GetDirectoryName(fullEntry)!, Path.GetFileName(fullEntry));
+                if (string.IsNullOrEmpty(targetFramework))
+                {
+                    if (!listing.EntryOnly)
+                        return new SignatureVerificationResult(SignatureStatus.VerificationFailed, FlatLayerNotSingleFile);
+                    var fileHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(fullEntry))).ToLowerInvariant();
+                    return VerifySingleFileDigest(fileHash, manifestJson, manifestSignature, manifestSignedBy, candidates, platformSupported);
+                }
+
+                digest = listing.Digest;
             }
             catch (PluginBuildDigestException)
             {
@@ -104,59 +130,71 @@ internal static class PluginSignatureVerifier
                 return new SignatureVerificationResult(SignatureStatus.VerificationFailed, ArtifactUnreadable);
             }
 
-            var buildPayload = PluginBuildDigest.Payload(listing.Digest);
-            if (listing.EntryOnly)
-                return VerifyPayloads([buildPayload, entryPayload], signatureBytes!, manifestSignedBy, candidates);
-
-            var result = VerifyPayloads([buildPayload], signatureBytes!, manifestSignedBy, candidates);
-            if (result.Status == SignatureStatus.Verified)
-                return result;
-
-            return VerifyPayloads([entryPayload], signatureBytes!, manifestSignedBy, candidates).Status == SignatureStatus.Verified
-                ? new SignatureVerificationResult(SignatureStatus.Unsigned, EntryOnlySignature)
-                : result;
+            return VerifyBuildDigest(digest, manifestJson, targetFramework, manifestSignature, manifestSignedBy, candidates, platformSupported);
         }
         catch (Exception)
         {
-            return new SignatureVerificationResult(SignatureStatus.VerificationFailed, "signature_invalid");
+            return new SignatureVerificationResult(SignatureStatus.VerificationFailed, SignatureInvalid);
         }
     }
 
     private static SignatureVerificationResult? Precheck(
         string? manifestSignature, string? manifestSignedBy, IReadOnlyList<SigningKeyCandidate> candidates,
-        out byte[]? signatureBytes)
+        Func<bool>? platformSupported)
     {
-        signatureBytes = null;
         if (candidates is null || !candidates.Any(c => c.Pinned || c.AcceptsSigner(manifestSignedBy)))
             return new SignatureVerificationResult(SignatureStatus.Unsigned, KeyNotConfigured);
 
         if (string.IsNullOrWhiteSpace(manifestSignature))
             return new SignatureVerificationResult(SignatureStatus.Unsigned, "missing_signature");
 
-        try
-        {
-            signatureBytes = Convert.FromBase64String(manifestSignature.Trim());
-        }
-        catch (FormatException)
-        {
-            return new SignatureVerificationResult(SignatureStatus.VerificationFailed, "signature_invalid");
-        }
-        if (signatureBytes.Length != 64)
-            return new SignatureVerificationResult(SignatureStatus.VerificationFailed, "signature_invalid");
+        if (!(platformSupported ?? (() => SdkSignatureVerifier.IsSupported))())
+            return new SignatureVerificationResult(SignatureStatus.VerificationFailed, PlatformUnsupported);
+
         return null;
     }
 
-    private static byte[] FileHashPayload(string path)
+    public static bool TryStripRetiredAlgorithmSignatures(string? manifestJson, out string stripped)
     {
-        using var stream = File.OpenRead(path);
-        return Encoding.UTF8.GetBytes(Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant());
+        stripped = manifestJson ?? "";
+        if (!Reeve.Application.Versioning.PluginManifestEra.IsSignedUnderRetiredAlgorithm(manifestJson))
+            return false;
+        try
+        {
+            if (JsonNode.Parse(manifestJson!) is not JsonObject root)
+                return false;
+            var holders = root["builds"] is JsonArray builds ? builds.OfType<JsonObject>().ToList() : [root];
+            var found = false;
+            foreach (var holder in holders)
+            {
+                if (holder["signature"] is JsonValue value
+                    && value.TryGetValue<string>(out var signature)
+                    && IsEd25519Signature(signature.Trim()))
+                {
+                    holder.Remove("signature");
+                    found = true;
+                }
+            }
+
+            if (found)
+                stripped = root.ToJsonString();
+            return found;
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException)
+        {
+            return false;
+        }
     }
 
-    private static SignatureVerificationResult VerifyPayloads(
-        IReadOnlyList<byte[]> payloads, byte[] signatureBytes, string? manifestSignedBy, IReadOnlyList<SigningKeyCandidate> candidates)
+    internal static bool IsEd25519Signature(string signature) =>
+        Reeve.Application.Versioning.PluginManifestEra.IsRetiredSignature(signature);
+
+    private static SignatureVerificationResult VerifyAgainstCandidates(
+        Func<string, PluginSignatureResult> verify, string? manifestSignedBy, IReadOnlyList<SigningKeyCandidate> candidates)
     {
         var anyTried = false;
         var anyLabelMismatch = false;
+        var anyInvalidKey = false;
 
         foreach (var candidate in candidates)
         {
@@ -166,53 +204,37 @@ internal static class PluginSignatureVerifier
                 continue;
             }
 
-            byte[] publicKeyBytes;
-            try
+            var key = candidate.PublicKeyMlDsa65.Trim();
+            var outcome = verify(key);
+            switch (outcome.Status)
             {
-                publicKeyBytes = Convert.FromBase64String(candidate.PublicKeyEd25519.Trim());
-            }
-            catch (FormatException)
-            {
-                continue;
-            }
-            if (publicKeyBytes.Length != 32) continue;
-
-            PublicKey publicKey;
-            try
-            {
-                publicKey = PublicKey.Import(Ed25519, publicKeyBytes, KeyBlobFormat.RawPublicKey);
-            }
-            catch (Exception)
-            {
-                continue;
-            }
-
-            anyTried = true;
-            foreach (var payload in payloads)
-            {
-                bool isValid;
-                try
-                {
-                    isValid = Ed25519.Verify(publicKey, payload, signatureBytes);
-                }
-                catch (Exception)
-                {
+                case PluginSignatureStatus.Valid:
+                    return new SignatureVerificationResult(SignatureStatus.Verified, null, key);
+                case PluginSignatureStatus.InvalidPublicKey:
+                    anyInvalidKey = true;
                     continue;
-                }
-
-                if (isValid)
-                    return new SignatureVerificationResult(
-                        SignatureStatus.Verified, null, candidate.PublicKeyEd25519.Trim());
+                case PluginSignatureStatus.Unsupported:
+                    return new SignatureVerificationResult(SignatureStatus.VerificationFailed, PlatformUnsupported);
+                case PluginSignatureStatus.ManifestMismatch:
+                    return new SignatureVerificationResult(SignatureStatus.VerificationFailed, ManifestMismatch);
+                case PluginSignatureStatus.InvalidManifest:
+                    return new SignatureVerificationResult(SignatureStatus.VerificationFailed, ManifestInvalid);
+                default:
+                    anyTried = true;
+                    break;
             }
         }
 
         return new SignatureVerificationResult(
             SignatureStatus.VerificationFailed,
-            !anyTried && anyLabelMismatch ? "key_mismatch" : "signature_invalid");
+            anyTried ? SignatureInvalid
+            : anyInvalidKey ? KeyInvalid
+            : anyLabelMismatch ? "key_mismatch"
+            : SignatureInvalid);
     }
 }
 
 internal sealed record SignatureVerificationResult(
     SignatureStatus Status,
     string? Reason,
-    string? VerifyingPublicKeyEd25519 = null);
+    string? VerifyingPublicKeyMlDsa65 = null);

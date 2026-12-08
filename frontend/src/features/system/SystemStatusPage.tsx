@@ -40,9 +40,12 @@ export function SystemStatusPage() {
             title="System status"
             subtitle={
               status.data ? (
-                <span data-testid="system-version">
-                  Reeve {status.data.version}{replicaCount === null ? '' : ` · ${replicaCount} ${replicaCount === 1 ? 'replica' : 'replicas'}`}
-                </span>
+                <>
+                  <span data-testid="system-version">
+                    Reeve {status.data.version}{replicaCount === null ? '' : ` · ${replicaCount} ${replicaCount === 1 ? 'replica' : 'replicas'}`}
+                  </span>
+                  <span data-testid="system-sdk-version"> · SDK {status.data.sdkVersion}</span>
+                </>
               ) : undefined
             }
           />

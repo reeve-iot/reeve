@@ -45,6 +45,7 @@ public sealed class PluginInstanceManagerReloadVersionResolutionTests : IDisposa
               "version": "{{manifestVersion}}",
               "displayName": "Acme",
               "dllAssetName": "{{entryDll}}",
+              "minSdkVersion": "1.0.0",
               "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
             }
             """);
@@ -184,7 +185,8 @@ public sealed class PluginInstanceManagerReloadVersionResolutionTests : IDisposa
               "pluginTypeId": "acme.wasm",
               "version": "1.0.0",
               "loader": "wasm",
-              "moduleAssetName": "plugin.wasm"
+              "moduleAssetName": "plugin.wasm",
+              "minSdkVersion": "1.0.0"
             }
             """);
 

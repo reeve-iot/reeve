@@ -17,6 +17,7 @@ using ReeveWorkflow.Blocks;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Core.Execution;
 using Reeve.Tests.Shared;
+using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
 namespace Reeve.Infrastructure.IntegrationTests;
 
@@ -361,7 +362,7 @@ public sealed class WorkflowEngineTests
         _serviceProvider.GetService(typeof(CSharpScriptCompiler)).Returns(compiler);
 
         var scriptServices = new ServiceCollection();
-        scriptServices.AddScoped<Reeve.PluginAbstractions.Devices.IDeviceService>(_ => Substitute.For<Reeve.PluginAbstractions.Devices.IDeviceService>());
+        scriptServices.AddScoped<Reeve.Application.Devices.IDeviceService>(_ => Substitute.For<Reeve.Application.Devices.IDeviceService>());
         scriptServices.AddSingleton(Substitute.For<System.Net.Http.IHttpClientFactory>());
         var scriptProvider = scriptServices.BuildServiceProvider();
         var hostFactory = new ScriptHostServicesFactory(

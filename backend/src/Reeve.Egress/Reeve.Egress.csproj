@@ -8,7 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Reeve.PluginAbstractions\Reeve.PluginAbstractions.csproj" />
+    <PackageReference Include="Reeve.PluginAbstractions" />
   </ItemGroup>
 
   <ItemGroup>

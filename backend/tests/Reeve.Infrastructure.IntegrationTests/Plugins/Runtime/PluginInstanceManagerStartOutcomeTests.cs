@@ -77,32 +77,6 @@ public sealed class PluginInstanceManagerStartOutcomeTests : PluginInstanceManag
     }
 
     [Fact]
-    public async Task A_start_blocked_by_compatibility_faults_without_throwing()
-    {
-        _enforcer = new FixedEnforcer(CompatibilityDecision.Blocked, "backend too old");
-        var manager = NewManager(new StubFactory());
-
-        var result = await manager.StartInstanceWithResultAsync(_instanceId, default);
-
-        result.Should().Be(new CallResult.Failed("incompatible_host_version: backend too old", null),
-            "no release manifest was judged, so no version was");
-        _records.Get(_instanceId)!.Status.Should().Be(InstanceStatus.Faulted);
-        Occurrences().Should().ContainSingle().Which.LatestReason.Should().Be("incompatible_host_version: backend too old");
-        await manager.Invoking(m => m.StartInstanceAsync(_instanceId, default)).Should().NotThrowAsync();
-    }
-
-    [Fact]
-    public async Task A_start_of_the_registry_factory_is_judged_and_recorded_at_its_registered_version()
-    {
-        _enforcer = new FixedEnforcer(CompatibilityDecision.Blocked, "backend too old");
-        var manager = NewManager(new StubFactory());
-
-        await manager.StartInstanceWithResultAsync(_instanceId, default);
-
-        _records.Get(_instanceId).Should().Be(new InstanceRecord(_instanceId, TypeId, Registered, InstanceStatus.Faulted));
-    }
-
-    [Fact]
     public async Task A_pinned_assembly_whose_type_is_refused_faults_at_its_pin_and_the_registry_factory_does_not_run()
     {
         Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
@@ -333,11 +307,22 @@ public sealed class PluginInstanceManagerStartOutcomeTests : PluginInstanceManag
         manager.IsInstanceRunning(_instanceId).Should().BeTrue();
     }
 
+    private sealed class ObservingPaths(Action observe) : IPluginAssemblyPaths
+    {
+        public PluginAssemblyPathSelection Resolve(string pluginTypeId)
+        {
+            observe();
+            return new PluginAssemblyPathSelection.Missing(false);
+        }
+
+        public (string? Pin, bool ReadFailed) ReadPinnedInstalledVersion(string pluginTypeId) => (null, false);
+    }
+
     [Fact]
     public async Task Before_its_code_is_resolved_the_record_is_starting_at_no_version()
     {
         InstanceRecord? seen = null;
-        _enforcer = new FixedEnforcer(CompatibilityDecision.Allowed, onEvaluate: () => seen = _records.Get(_instanceId));
+        AssemblyPathsOverride = new ObservingPaths(() => seen = _records.Get(_instanceId));
         var manager = NewManager(new StubFactory());
 
         await manager.StartInstanceWithResultAsync(_instanceId, default);

@@ -51,6 +51,7 @@ public sealed class InstalledAssemblyPathsTests : IDisposable
               "version": "{{version}}",
               "displayName": "Acme",
               "dllAssetName": "AcmeAdapter.dll",
+              "minSdkVersion": "1.0.0",
               "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
             }
             """);

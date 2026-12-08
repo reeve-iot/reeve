@@ -296,7 +296,7 @@
       "type": "object",
       "required": ["Key"],
       "properties": {
-        "Key": { "$ref": "#/$defs/ed25519PublicKey" },
+        "Key": { "$ref": "#/$defs/mlDsa65PublicKey" },
         "Signer": {
           "description": "A label that must match the manifest's signedBy when both are present. At most 200 characters, no control characters.",
           "type": ["string", "null"],
@@ -314,7 +314,7 @@
       "type": "object",
       "required": ["Key"],
       "properties": {
-        "Key": { "$ref": "#/$defs/ed25519PublicKey" }
+        "Key": { "$ref": "#/$defs/mlDsa65PublicKey" }
       },
       "additionalProperties": false
     },
@@ -401,12 +401,12 @@
       },
       "additionalProperties": false
     },
-    "ed25519PublicKey": {
-      "description": "An Ed25519 public key: 32 bytes as 44 base64 characters.",
+    "mlDsa65PublicKey": {
+      "description": "An ML-DSA-65 public key: 1952 bytes as 2604 base64 characters.",
       "type": "string",
-      "minLength": 44,
-      "maxLength": 44,
-      "pattern": "^[A-Za-z0-9+/]{43}=$"
+      "minLength": 2604,
+      "maxLength": 2604,
+      "pattern": "^[A-Za-z0-9+/]{2603}=$"
     }
   }
 }

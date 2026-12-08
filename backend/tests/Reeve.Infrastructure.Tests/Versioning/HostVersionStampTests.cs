@@ -12,7 +12,7 @@ public class HostVersionStampTests
     private static readonly SemVer MinShippedHostVersion = new(1, 0, 0);
 
     private static string? StampedInformationalVersion =>
-        typeof(CompatibilityEnforcer).Assembly
+        typeof(AppVersionProvider).Assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
 
     [Fact]

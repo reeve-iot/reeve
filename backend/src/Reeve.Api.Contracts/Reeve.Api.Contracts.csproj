@@ -12,7 +12,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Reeve.Contracts\Reeve.Contracts.csproj" />
+    <PackageReference Include="Reeve.Contracts" />
     <PackageReference Include="ReeveWorkflow.Abstractions" />
     <PackageReference Include="Reeve.Workloads.Abstractions" />
   </ItemGroup>

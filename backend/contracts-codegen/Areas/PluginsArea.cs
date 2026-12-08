@@ -100,11 +100,11 @@ internal sealed class PluginsArea : ContractArea
             .Request<UpdatePluginPermissionsRequest>()
             .Request<CreateRepositoryCredentialRequest>();
 
-        area.Member<PluginRepositoryDto>(nameof(PluginRepositoryDto.PublicKeyEd25519)).Optional(MayBeAbsent)
+        area.Member<PluginRepositoryDto>(nameof(PluginRepositoryDto.PublicKeyMlDsa65)).Optional(MayBeAbsent)
             .Member<PluginRepositoryDto>(nameof(PluginRepositoryDto.SignedByIdentifier)).Optional(MayBeAbsent)
             .Member<PluginRepositoryDto>(nameof(PluginRepositoryDto.CredentialId)).Optional(MayBeAbsent)
             .Member<PluginRepositoryDto>(nameof(PluginRepositoryDto.OwnerIndexId)).Optional(MayBeAbsent)
-            .Member<PluginRepositoryDto>(nameof(PluginRepositoryDto.ProposedPublicKeyEd25519)).Optional(MayBeAbsent)
+            .Member<PluginRepositoryDto>(nameof(PluginRepositoryDto.ProposedPublicKeyMlDsa65)).Optional(MayBeAbsent)
             .Member<PluginRepositoryDto>(nameof(PluginRepositoryDto.ProposedSignedByIdentifier)).Optional(MayBeAbsent)
             .Member<PluginRepositoryDto>(nameof(PluginRepositoryDto.ProposedByIndexId)).Optional(MayBeAbsent)
             .Member<PluginRepositoryDto>(nameof(PluginRepositoryDto.ProposedAtUtc)).Optional(MayBeAbsent)

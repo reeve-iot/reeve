@@ -651,7 +651,7 @@ public sealed class SystemStatusReplicaRemovalTests
             null!, null!, new StartupLogBuffer(), Substitute.For<Reeve.Infrastructure.Plugins.IPluginHealthView>(), null!,
             Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, Substitute.For<Reeve.Application.Configuration.IManagedConfigurationErrors>(),
             NullLogger<SystemStatusController>.Instance, capabilities ?? DeploymentCapabilities.All,
-            Substitute.For<Reeve.Application.Configuration.IDeclaredCapabilities>(), snapshotStatus);
+            Substitute.For<Reeve.Application.Configuration.IDeclaredCapabilities>(), new Reeve.Application.Versioning.HostRuntimeVersion(10), snapshotStatus);
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext

@@ -118,6 +118,8 @@ using ReeveWorkflow.Blocks;
 using ReeveWorkflow.Core.Expressions;
 using ReeveWorkflow.Debug;
 using StackExchange.Redis;
+using IDeviceService = Reeve.Application.Devices.IDeviceService;
+using IWorkflowService = Reeve.Application.Automations.IWorkflowService;
 
 namespace Reeve.Infrastructure.DependencyInjection;
 
@@ -153,7 +155,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Application.Versioning.IHostRuntimeVersion>(sp => new Reeve.Application.Versioning.HostRuntimeVersion(
             Environment.Version.Major,
             sp.GetRequiredService<Reeve.Application.Versioning.IAppVersionProvider>().Version,
-            sp.GetRequiredService<Reeve.Application.Versioning.ICompatibilityEnforcer>().Mode == Reeve.Application.Versioning.CompatibilityEnforcementMode.Warn));
+            sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<Reeve.Infrastructure.Versioning.CompatibilityOptions>>().Value.CompatibilityEnforcement
+                == Reeve.Application.Versioning.CompatibilityEnforcementMode.Warn));
         services.AddOptions<Reeve.Infrastructure.Alerts.AlertRetentionOptions>()
             .Bind(configuration.GetSection(Reeve.Infrastructure.Alerts.AlertRetentionOptions.SectionName))
             .ValidateOnStart();
@@ -857,8 +860,6 @@ public static class ServiceCollectionExtensions
             Reeve.Infrastructure.Versioning.AppVersionProvider>();
         services.Configure<Reeve.Infrastructure.Versioning.CompatibilityOptions>(
             configuration.GetSection(Reeve.Infrastructure.Versioning.CompatibilityOptions.SectionName));
-        services.AddSingleton<Reeve.Application.Versioning.ICompatibilityEnforcer,
-            Reeve.Infrastructure.Versioning.CompatibilityEnforcer>();
         services.AddScoped<Reeve.Application.Repositories.IRepositoryCredentialStore,
             Reeve.Infrastructure.Repositories.RepositoryCredentialStore>();
         services.Configure<Reeve.Infrastructure.Repositories.RepositoryHostPolicyOptions>(
@@ -1595,6 +1596,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<Reeve.Infrastructure.Devices.ModelChanges.RetiredDevicePurger>();
         services.TryAddScoped<IDeviceModelFindingDeltaNotifier, NoOpDeviceModelFindingDeltaNotifier>();
         services.AddScoped<IDeviceService>(serviceProvider => serviceProvider.GetRequiredService<DeviceService>());
+        services.AddScoped<Reeve.PluginAbstractions.Devices.IDeviceService>(serviceProvider => serviceProvider.GetRequiredService<DeviceService>());
         services.AddScoped<Reeve.Infrastructure.Cameras.ICameraMediaAccess, Reeve.Infrastructure.Cameras.CameraMediaAccess>();
         services.AddScoped<Reeve.Infrastructure.Cameras.CameraMediaOriginResolver>();
         services.AddScoped<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneCameraPaths>();
@@ -1785,6 +1787,7 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<IKnownSecretRegistry>()));
         services.AddScoped<WorkflowService>();
         services.AddScoped<IWorkflowService>(sp => sp.GetRequiredService<WorkflowService>());
+        services.AddScoped<Reeve.PluginAbstractions.Automations.IWorkflowService>(sp => sp.GetRequiredService<WorkflowService>());
         services.AddScoped<IWorkflowBundleService, WorkflowBundleService>();
         services.AddScoped<WorkflowDraftPublisher>();
         services.AddScoped<IAutomationFolderService, AutomationFolderService>();

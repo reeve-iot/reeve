@@ -118,7 +118,7 @@ public sealed class PluginArtifactBootReconcilerTests
         var layerBlob = TarWith("plugin.wasm", module);
         var layerDigest = Sha256Hex(layerBlob);
         var manifestJson = $$"""
-            {"pluginTypeId":"zigbee2mqtt","version":"1.1.0","displayName":"Zigbee2MQTT","loader":"wasm","moduleAssetName":"plugin.wasm","abiVersion":"1.0.0","sha256":"{{Sha256Hex(module)}}"}
+            {"pluginTypeId":"zigbee2mqtt","version":"1.1.0","displayName":"Zigbee2MQTT","loader":"wasm","minSdkVersion":"{{DeclaredManifests.MinSdkVersion}}","moduleAssetName":"plugin.wasm","abiVersion":"1.0.0","sha256":"{{Sha256Hex(module)}}"}
             """;
         db.PluginRepositories.Add(new PluginRepository(
             repositoryId, "registry.example/reeve-common-plugins/zigbee2mqtt", "Zigbee2MQTT", null, true,
@@ -127,7 +127,7 @@ public sealed class PluginArtifactBootReconcilerTests
         installation.SetArtifactSnapshot(layerDigest, manifestJson);
         db.PluginInstallations.Add(installation);
         var key = new TrustedSigningKey(
-            Guid.NewGuid(), "kR5nJ0nXqCPmL8vQ3sT7yW1zA4bE6gH9jK2mN5pR8uY=", "reeve", Guid.NewGuid(), DateTimeOffset.UnixEpoch, null);
+            Guid.NewGuid(), Convert.ToBase64String(Enumerable.Repeat((byte)1, 1952).ToArray()), "reeve", Guid.NewGuid(), DateTimeOffset.UnixEpoch, null);
         if (revokedBeforeBoot) key.Revoke(Guid.NewGuid(), DateTimeOffset.UnixEpoch.AddHours(1));
         db.TrustedSigningKeys.Add(key);
         await db.SaveChangesAsync();
@@ -211,7 +211,6 @@ public sealed class PluginArtifactBootReconcilerTests
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEvaluator>(),
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService>(),
             Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
-            Substitute.For<Reeve.Application.Versioning.ICompatibilityEnforcer>(),
             store ?? new TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             hostBuilds: Substitute.For<Reeve.Application.Abstractions.IHostBuildConsensus>(),

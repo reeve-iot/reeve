@@ -75,8 +75,8 @@ is in [plugins](../plugins.md#a-pool-that-connects-from-outside).
 
 ## Signing
 
-Releases are signed with Ed25519: a native build over the digest of its file listing, a single file over its SHA-256
-([the exact payloads](../../reference/plugin-distribution.md#signing)). Verification runs **before** the
+Releases are signed with ML-DSA-65 (FIPS 204, verified through the platform's `MLDsa`): a native build over the digest of its file listing, a single file over its SHA-256,
+each together with the digest of the manifest ([the exact payloads](../../reference/plugin-distribution.md#signing)). Verification runs **before** the
 anomaly acknowledgement, so consent, acknowledged anomalies and auto-update approval can never bypass
 a signature requirement.
 
@@ -97,6 +97,16 @@ a signature requirement.
   verdicts on the same wake (and on a managed list's reload, which is local to each replica), so the next start after a
   revoke or a trust is judged again. The cluster-bus wake is best effort: a replica that misses it keeps those verdicts
   until the entry file changes or the replica restarts.
+- A `reeve-build-v1:` payload and a signature over a manifest that changed after signing read `VerificationFailed`,
+  provided some key accepts the manifest's signer; with no such key the release reads `Unsigned` (`key_not_configured`),
+  as any other release does.
+- An installed release whose manifest carries an Ed25519 signature (top level or per build) is not judged by that
+  verdict at all: one classifier reads the manifest text before any other reader parses it, and every reader (restore,
+  boot reconciliation, catalogue, load, install) refuses it with `signature_retired`. The update check counts it as a
+  signed release, so a native candidate that is unsigned or unverified raises `signature_dropped`, whatever verdict is
+  stored (update anomaly rules do not cover WASM candidates).
+- A platform whose crypto provider has no ML-DSA-65 verifies nothing: the host refuses to start while
+  `Plugins:RequireSignature` or `Plugins:RequireSignatureWasm` is on, and otherwise records `ml_dsa_unsupported`.
 - A repository with no key at all yields "unsigned", never "verified".
 - A key a publisher's index advertises is only a proposal: whoever can replace the index could replace the
   key, so only an operator trusts or pins one. A proposed key rotation waits for the operator rather than

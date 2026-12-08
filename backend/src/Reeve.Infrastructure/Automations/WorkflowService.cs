@@ -27,6 +27,7 @@ using ReeveWorkflow.EntityFrameworkCore;
 using ReeveWorkflow.EntityFrameworkCore.PostgreSql;
 using ReeveWorkflow.Core.Execution;
 using Editor = ReeveWorkflow.Editor;
+using IWorkflowService = Reeve.Application.Automations.IWorkflowService;
 
 namespace Reeve.Infrastructure.Automations;
 
@@ -43,7 +44,7 @@ public sealed class WorkflowService(
     IDeviceModelAlerts alerts,
     ReeveWorkflow.Core.Hosting.IWorkflowDefinitionSecrets secrets,
     IChangeLog changeLog,
-    Reeve.Application.Configuration.IDeploymentCapabilities capabilities) : IWorkflowService
+    Reeve.Application.Configuration.IDeploymentCapabilities capabilities) : IWorkflowService, Reeve.PluginAbstractions.Automations.IWorkflowService
 {
     private const int MaxWorkflowNameLength = 200;
 
@@ -617,4 +618,22 @@ public sealed class WorkflowService(
 
     private static WorkflowSaveRefusedException FolderRefusal(AutomationFolderNotFoundException notFound) =>
         new(notFound.Message, WorkflowFolderRefusalCodes.FolderNotFound);
+
+    async Task<Reeve.Contracts.Automations.WorkflowCreateResult> Reeve.PluginAbstractions.Automations.IWorkflowService.CreateWorkflowAsync(Guid userId, Reeve.Contracts.Automations.NewWorkflow request, CancellationToken cancellationToken) =>
+        PluginFacadeRecordMapper.ToRecord(await CreateWorkflowAsync(userId, PluginFacadeRecordMapper.ToDto(request), cancellationToken));
+
+    async Task<Reeve.Contracts.Automations.WorkflowUpdateResult> Reeve.PluginAbstractions.Automations.IWorkflowService.UpdateWorkflowAsync(Guid userId, Guid workflowId, Reeve.Contracts.Automations.WorkflowUpdate request, CancellationToken cancellationToken) =>
+        PluginFacadeRecordMapper.ToRecord(await UpdateWorkflowAsync(userId, workflowId, PluginFacadeRecordMapper.ToDto(request), cancellationToken));
+
+    async Task<IReadOnlyCollection<Reeve.Contracts.Automations.TriggerType>> Reeve.PluginAbstractions.Automations.IWorkflowService.GetTriggerTypesAsync(CancellationToken cancellationToken) =>
+        (await GetTriggerTypesAsync(cancellationToken)).ToRecords();
+
+    async Task<IReadOnlyCollection<Reeve.Contracts.Automations.ExpressionSchemaNode>> Reeve.PluginAbstractions.Automations.IWorkflowService.GetTriggerPayloadSchemaAsync(Guid userId, Guid workflowId, CancellationToken cancellationToken) =>
+        (await GetTriggerPayloadSchemaAsync(userId, workflowId, cancellationToken)).ToRecords();
+
+    async Task<Reeve.Contracts.Automations.WorkflowImportRequirements> Reeve.PluginAbstractions.Automations.IWorkflowService.ValidateWorkflowImportAsync(string? definitionJson, string? inputParametersJson, string? outputParametersJson, CancellationToken cancellationToken) =>
+        PluginFacadeRecordMapper.ToRecord(await ValidateWorkflowImportAsync(definitionJson, inputParametersJson, outputParametersJson, cancellationToken));
+
+    async Task<Reeve.Contracts.Automations.WorkflowCreateResult> Reeve.PluginAbstractions.Automations.IWorkflowService.ImportWorkflowAsync(Guid userId, Reeve.Contracts.Automations.WorkflowImport request, CancellationToken cancellationToken) =>
+        PluginFacadeRecordMapper.ToRecord(await ImportWorkflowAsync(userId, PluginFacadeRecordMapper.ToDto(request), cancellationToken));
 }
