@@ -12,7 +12,7 @@ public sealed class ActivationRemedyFunctionTests
     private const string AfterRestartText = "alert subscribers after restart: boom";
 
     private const string Floor =
-        "incompatible_host_version: requires host >= 2.39.0; running host is 2.37.1.";
+        "sdk_too_old: This plugin needs Reeve SDK 1.9.0 or newer in the 1.x line; this Reeve provides SDK 1.4.0.";
 
     private static readonly FaultSubject Reg = new FaultSubject.Registration("zwave");
 
@@ -96,7 +96,7 @@ public sealed class ActivationRemedyFunctionTests
     [Fact]
     public void A_version_floor_needs_a_host_upgrade_and_carries_the_refusal()
     {
-        var (remedy, reason) = Classify(Ran(RegOk(), Start(new CallResult.Failed(Floor, V))));
+        var (remedy, reason) = Classify(Ran(RegOk(), Start(new CallResult.Failed(Floor, V) { UpgradeHostCures = true })));
 
         remedy.Should().Be(ActivationRemedy.UpgradeHost);
         reason.Should().Be(Floor);
@@ -106,7 +106,7 @@ public sealed class ActivationRemedyFunctionTests
     public void A_detailed_target_framework_refusal_still_requires_a_host_upgrade()
     {
         var reason = $"target_framework_unsupported: requires .NET {Reeve.Application.Versioning.HostRuntimeVersion.Current.Major + 1}";
-        var classified = Classify(Ran(RegOk(), Start(new CallResult.Failed(reason, V))));
+        var classified = Classify(Ran(RegOk(), Start(new CallResult.Failed(reason, V) { UpgradeHostCures = true })));
 
         classified.Remedy.Should().Be(ActivationRemedy.UpgradeHost);
         classified.Reason.Should().Be(reason);
@@ -114,7 +114,7 @@ public sealed class ActivationRemedyFunctionTests
 
     [Fact]
     public void A_version_floor_on_a_stopping_replica_still_needs_a_host_upgrade() =>
-        Classify(RanStopping(RegOk(), Start(new CallResult.Failed(Floor, V)))).Remedy
+        Classify(RanStopping(RegOk(), Start(new CallResult.Failed(Floor, V) { UpgradeHostCures = true }))).Remedy
             .Should().Be(ActivationRemedy.UpgradeHost);
 
     [Fact]
@@ -152,7 +152,7 @@ public sealed class ActivationRemedyFunctionTests
 
         ActivationRemedyFunction.Classify(Ran(RegOk(), Start(new CallResult.Ok(V)), refused), partsAfterRestart: null)
             .Refused.Should().BeSameAs(refused);
-        ActivationRemedyFunction.Classify(Ran(RegOk(), Start(new CallResult.Failed(Floor, V))), partsAfterRestart: null)
+        ActivationRemedyFunction.Classify(Ran(RegOk(), Start(new CallResult.Failed(Floor, V) { UpgradeHostCures = true })), partsAfterRestart: null)
             .Refused.Should().BeNull();
         ActivationRemedyFunction.Classify(Ran(RegOk(), Start(new CallResult.Ok(V))), partsAfterRestart: null)
             .Refused.Should().BeNull();
@@ -168,7 +168,7 @@ public sealed class ActivationRemedyFunctionTests
     public void A_floor_outranks_a_rejected_registration_in_either_order()
     {
         var rejected = RegResult(new CallResult.Failed("echo_mismatch", V) { RepeatsOnBoot = true });
-        var floor = Start(new CallResult.Failed(Floor, V));
+        var floor = Start(new CallResult.Failed(Floor, V) { UpgradeHostCures = true });
 
         Classify(Ran(rejected, floor)).Remedy.Should().Be(ActivationRemedy.UpgradeHost);
         Classify(Ran(floor, rejected)).Remedy.Should().Be(ActivationRemedy.UpgradeHost);
@@ -204,7 +204,7 @@ public sealed class ActivationRemedyFunctionTests
 
     [Fact]
     public void A_version_floor_outranks_parts_after_restart() =>
-        Classify(Ran(RegOk(), Start(new CallResult.Failed(Floor, V))), partsAfterRestart: AfterRestartText).Remedy
+        Classify(Ran(RegOk(), Start(new CallResult.Failed(Floor, V) { UpgradeHostCures = true })), partsAfterRestart: AfterRestartText).Remedy
             .Should().Be(ActivationRemedy.UpgradeHost);
 
     [Fact]
@@ -266,9 +266,17 @@ public sealed class ActivationRemedyFunctionTests
     }
 
     [Fact]
+    public void A_floor_refusal_a_host_upgrade_does_not_cure_asks_for_no_host_upgrade()
+    {
+        var (remedy, _) = Classify(Ran(RegOk(), Start(new CallResult.Failed(Floor, V))));
+
+        remedy.Should().NotBe(ActivationRemedy.UpgradeHost);
+    }
+
+    [Fact]
     public void A_verification_refusal_that_a_host_upgrade_cures_still_needs_a_host_upgrade()
     {
-        var (remedy, reason) = Classify(Ran(RegOk(), Reload(new CallResult.Failed(Floor, V) { RepeatsOnBoot = true })));
+        var (remedy, reason) = Classify(Ran(RegOk(), Reload(new CallResult.Failed(Floor, V) { RepeatsOnBoot = true, UpgradeHostCures = true })));
 
         remedy.Should().Be(ActivationRemedy.UpgradeHost);
         reason.Should().Be(Floor);
@@ -359,7 +367,7 @@ public sealed class ActivationRemedyFunctionTests
 
     [Fact]
     public void A_version_floor_in_a_wasm_start_still_needs_a_host_upgrade() =>
-        Classify(Ran(RegOk(), Start(new CallResult.Failed(Floor, V))))
+        Classify(Ran(RegOk(), Start(new CallResult.Failed(Floor, V) { UpgradeHostCures = true })))
             .Remedy.Should().Be(ActivationRemedy.UpgradeHost);
 
     [Fact]

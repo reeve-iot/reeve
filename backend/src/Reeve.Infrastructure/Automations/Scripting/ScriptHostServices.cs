@@ -7,6 +7,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Automations;
 using Reeve.Application.Helpers;
 using Reeve.Application.Household;
+using Reeve.Application.Plugins;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Egress;
@@ -17,6 +18,8 @@ using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
 using WorkflowStartRefusedException = Reeve.PluginAbstractions.WorkflowStartRefusedException;
+using IDeviceService = Reeve.Application.Devices.IDeviceService;
+using IWorkflowService = Reeve.Application.Automations.IWorkflowService;
 
 namespace Reeve.Infrastructure.Automations.Scripting;
 
@@ -105,32 +108,32 @@ internal sealed class ScriptHostServices : IScriptHostServices
         return client;
     }
 
-    public Task<DeviceCommandResponse> ControlDeviceAsync(Guid deviceId, CanonicalDeviceCommandRequest command, CancellationToken cancellationToken = default) =>
-        WithScopedAsync<IDeviceService, DeviceCommandResponse>((svc, _, ct) => svc.SendCanonicalCommandAsync(OwnerUserId, deviceId, command, ct), cancellationToken);
+    public Task<Reeve.Contracts.Devices.DeviceCommandResult> ControlDeviceAsync(Guid deviceId, CanonicalDeviceCommandRequest command, CancellationToken cancellationToken = default) =>
+        WithScopedAsync<IDeviceService, Reeve.Contracts.Devices.DeviceCommandResult>(async (svc, _, ct) => PluginFacadeRecordMapper.ToRecord(await svc.SendCanonicalCommandAsync(OwnerUserId, deviceId, command, ct)), cancellationToken);
 
-    public Task<DeviceCommandResponse> SetRawPropertiesAsync(Guid deviceId, IReadOnlyDictionary<string, JsonElement> properties, CancellationToken cancellationToken = default) =>
-        WithScopedAsync<IDeviceService, DeviceCommandResponse>((svc, _, ct) => svc.SetRawPropertiesAsync(OwnerUserId, deviceId, properties, ct), cancellationToken);
+    public Task<Reeve.Contracts.Devices.DeviceCommandResult> SetRawPropertiesAsync(Guid deviceId, IReadOnlyDictionary<string, JsonElement> properties, CancellationToken cancellationToken = default) =>
+        WithScopedAsync<IDeviceService, Reeve.Contracts.Devices.DeviceCommandResult>(async (svc, _, ct) => PluginFacadeRecordMapper.ToRecord(await svc.SetRawPropertiesAsync(OwnerUserId, deviceId, properties, ct)), cancellationToken);
 
-    public Task<TypedDeviceDetailResponse> GetDeviceAsync(Guid deviceId, CancellationToken cancellationToken = default) =>
-        WithScopedAsync<IDeviceService, TypedDeviceDetailResponse>((svc, _, ct) => svc.GetTypedDeviceAsync(OwnerUserId, deviceId, ct), cancellationToken);
+    public Task<Reeve.Contracts.Devices.DeviceDetail> GetDeviceAsync(Guid deviceId, CancellationToken cancellationToken = default) =>
+        WithScopedAsync<IDeviceService, Reeve.Contracts.Devices.DeviceDetail>(async (svc, _, ct) => PluginFacadeRecordMapper.ToRecord(await svc.GetTypedDeviceAsync(OwnerUserId, deviceId, ct)), cancellationToken);
 
-    public Task<IReadOnlyCollection<TypedDeviceSummaryResponse>> ListDevicesAsync(CancellationToken cancellationToken = default) =>
-        WithScopedAsync<IDeviceService, IReadOnlyCollection<TypedDeviceSummaryResponse>>((svc, _, ct) => svc.GetTypedDevicesAsync(OwnerUserId, ct), cancellationToken);
+    public Task<IReadOnlyCollection<Reeve.Contracts.Devices.DeviceSummary>> ListDevicesAsync(CancellationToken cancellationToken = default) =>
+        WithScopedAsync<IDeviceService, IReadOnlyCollection<Reeve.Contracts.Devices.DeviceSummary>>(async (svc, _, ct) => (await svc.GetTypedDevicesAsync(OwnerUserId, ct)).ToRecords(), cancellationToken);
 
-    public Task<IReadOnlyCollection<TypedDeviceDetailResponse>> GetDevicesAsync(IReadOnlyCollection<Guid> deviceIds, CancellationToken cancellationToken = default) =>
-        WithScopedAsync<IDeviceService, IReadOnlyCollection<TypedDeviceDetailResponse>>((svc, _, ct) => svc.GetTypedDevicesBulkAsync(OwnerUserId, deviceIds, ct), cancellationToken);
+    public Task<IReadOnlyCollection<Reeve.Contracts.Devices.DeviceDetail>> GetDevicesAsync(IReadOnlyCollection<Guid> deviceIds, CancellationToken cancellationToken = default) =>
+        WithScopedAsync<IDeviceService, IReadOnlyCollection<Reeve.Contracts.Devices.DeviceDetail>>(async (svc, _, ct) => (await svc.GetTypedDevicesBulkAsync(OwnerUserId, deviceIds, ct)).ToRecords(), cancellationToken);
 
-    public Task<DeviceHistoryResponse> GetDeviceHistoryAsync(Guid deviceId, DeviceHistoryQuery query, CancellationToken cancellationToken = default) =>
-        WithScopedAsync<IDeviceService, DeviceHistoryResponse>((svc, _, ct) => svc.GetDeviceHistoryAsync(OwnerUserId, deviceId, query, ct), cancellationToken);
+    public Task<Reeve.Contracts.Devices.DeviceHistory> GetDeviceHistoryAsync(Guid deviceId, Reeve.Contracts.Devices.DeviceHistoryFilter query, CancellationToken cancellationToken = default) =>
+        WithScopedAsync<IDeviceService, Reeve.Contracts.Devices.DeviceHistory>(async (svc, _, ct) => PluginFacadeRecordMapper.ToRecord(await svc.GetDeviceHistoryAsync(OwnerUserId, deviceId, PluginFacadeRecordMapper.ToDto(query), ct)), cancellationToken);
 
-    public Task<SceneActivationResult> ActivateSceneAsync(Guid sceneId, CancellationToken cancellationToken = default) =>
-        WithScopedAsync<Application.Scenes.ISceneService, SceneActivationResult>((svc, _, ct) => svc.ActivateSceneAsync(OwnerUserId, sceneId, ct), cancellationToken);
+    public Task<Reeve.Contracts.Scenes.SceneActivation> ActivateSceneAsync(Guid sceneId, CancellationToken cancellationToken = default) =>
+        WithScopedAsync<Application.Scenes.ISceneService, Reeve.Contracts.Scenes.SceneActivation>(async (svc, _, ct) => PluginFacadeRecordMapper.ToRecord(await svc.ActivateSceneAsync(OwnerUserId, sceneId, ct)), cancellationToken);
 
-    public Task<IReadOnlyCollection<SceneSummaryResponse>> GetScenesAsync(CancellationToken cancellationToken = default) =>
-        WithScopedAsync<Application.Scenes.ISceneService, IReadOnlyCollection<SceneSummaryResponse>>((svc, _, ct) => svc.GetScenesAsync(OwnerUserId, ct), cancellationToken);
+    public Task<IReadOnlyCollection<Reeve.Contracts.Scenes.SceneSummary>> GetScenesAsync(CancellationToken cancellationToken = default) =>
+        WithScopedAsync<Application.Scenes.ISceneService, IReadOnlyCollection<Reeve.Contracts.Scenes.SceneSummary>>(async (svc, _, ct) => (await svc.GetScenesAsync(OwnerUserId, ct)).ToRecords(), cancellationToken);
 
-    public Task<SceneResponse> GetSceneAsync(Guid sceneId, CancellationToken cancellationToken = default) =>
-        WithScopedAsync<Application.Scenes.ISceneService, SceneResponse>((svc, _, ct) => svc.GetSceneAsync(OwnerUserId, sceneId, ct), cancellationToken);
+    public Task<Reeve.Contracts.Scenes.SceneDetail> GetSceneAsync(Guid sceneId, CancellationToken cancellationToken = default) =>
+        WithScopedAsync<Application.Scenes.ISceneService, Reeve.Contracts.Scenes.SceneDetail>(async (svc, _, ct) => PluginFacadeRecordMapper.ToRecord(await svc.GetSceneAsync(OwnerUserId, sceneId, ct)), cancellationToken);
 
     public Task<IReadOnlyCollection<WorkflowSummaryResponse>> ListWorkflowsAsync(CancellationToken cancellationToken = default) =>
         WithScopedAsync<IWorkflowService, IReadOnlyCollection<WorkflowSummaryResponse>>((svc, _, ct) => svc.GetWorkflowsAsync(OwnerUserId, ct), cancellationToken);
@@ -206,7 +209,7 @@ internal sealed class ScriptHostServices : IScriptHostServices
         {
             WorkflowDoesNotCompileException refused => new WorkflowVersionRefusedException(
                 refusal.WorkflowId, refusal.Reason, RunRefusalNames(refused.WorkflowId), RunRefusalNames(refused.WorkflowVersionId),
-                CompilationDiagnosticResponses.From(refused.Diagnostics), refused.Message, refused),
+                CompilationDiagnosticResponses.From(refused.Diagnostics).ToRecords(), refused.Message, refused),
             WorkflowCompilationUnansweredException unanswered => new WorkflowVersionRefusedException(
                 refusal.WorkflowId, refusal.Reason, RunRefusalNames(unanswered.WorkflowId),
                 RunRefusalNames(unanswered.WorkflowVersionId), [], unanswered.Message, unanswered),
@@ -260,11 +263,11 @@ internal sealed class ScriptHostServices : IScriptHostServices
             return null;
         }, cancellationToken);
 
-    public Task<IReadOnlyCollection<RoomResponse>> ListRoomsAsync(CancellationToken cancellationToken = default) =>
-        WithScopedAsync<IHouseholdService, IReadOnlyCollection<RoomResponse>>((svc, _, ct) => svc.GetRoomsAsync(OwnerUserId, ct), cancellationToken);
+    public Task<IReadOnlyCollection<Reeve.Contracts.Household.Room>> ListRoomsAsync(CancellationToken cancellationToken = default) =>
+        WithScopedAsync<IHouseholdService, IReadOnlyCollection<Reeve.Contracts.Household.Room>>(async (svc, _, ct) => (await svc.GetRoomsAsync(OwnerUserId, ct)).ToRecords(), cancellationToken);
 
-    public Task<HomeResponse> GetHomeInfoAsync(CancellationToken cancellationToken = default) =>
-        WithScopedAsync<IHouseholdService, HomeResponse>((svc, _, ct) => svc.GetHomeAsync(OwnerUserId, ct), cancellationToken);
+    public Task<Reeve.Contracts.Household.Home> GetHomeInfoAsync(CancellationToken cancellationToken = default) =>
+        WithScopedAsync<IHouseholdService, Reeve.Contracts.Household.Home>(async (svc, _, ct) => PluginFacadeRecordMapper.ToRecord(await svc.GetHomeAsync(OwnerUserId, ct)), cancellationToken);
 
     private async Task<TResult> WithScopedAsync<TService, TResult>(
         Func<TService, IServiceProvider, CancellationToken, Task<TResult>> action,

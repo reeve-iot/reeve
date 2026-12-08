@@ -59,7 +59,7 @@ export function PluginTrustedKeysPage() {
   const trustMutation = useMutation({
     mutationFn: () =>
       apiClient.pluginTrustedKeys.trust({
-        publicKeyEd25519: newKey.trim(),
+        publicKeyMlDsa65: newKey.trim(),
         signedByIdentifier: newSignedBy.trim() === '' ? null : newSignedBy.trim(),
         note: newNote.trim() === '' ? null : newNote.trim(),
       }),
@@ -126,14 +126,14 @@ export function PluginTrustedKeysPage() {
         <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1.5 }}>Trust a key</Typography>
         <Stack spacing={1.5}>
           <TextField
-            label="Public key (base64, Ed25519)"
+            label="Public key (base64, ML-DSA-65)"
             size="small"
             fullWidth
             value={newKey}
             onChange={(e) => { setNewKey(e.target.value); setValidationError(null) }}
             error={Boolean(validationError)}
-            helperText={validationError ?? '44 base64 characters (32 bytes).'}
-            slotProps={{ htmlInput: { spellCheck: false, autoCapitalize: 'none', 'aria-label': 'Public key (base64, Ed25519)' } }}
+            helperText={validationError ?? '2604 base64 characters (1952 bytes).'}
+            slotProps={{ htmlInput: { spellCheck: false, autoCapitalize: 'none', 'aria-label': 'Public key (base64, ML-DSA-65)' } }}
           />
           <TextField
             label="Signed by (optional label)"
@@ -206,7 +206,7 @@ export function PluginTrustedKeysPage() {
                   return (
                   <TableRow key={key.id} data-testid={`trusted-key-${key.id}`}>
                     <TableCell sx={{ fontFamily: 'monospace', wordBreak: 'break-all', maxWidth: 320 }}>
-                      {key.publicKeyFingerprint ?? key.publicKeyEd25519}
+                      {key.publicKeyFingerprint ?? key.publicKeyMlDsa65}
                     </TableCell>
                     <TableCell>{key.signedByIdentifier ?? '—'}</TableCell>
                     <TableCell>

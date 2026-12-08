@@ -12,7 +12,7 @@ import type { TrustedSigningKey } from '../../contracts/generated/plugins'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
-const KEY_A = 'cBRVRW8USjsP1GEff8x7fynepDJlyamt4Y05VY2//I8='
+const KEY_A = btoa('A'.repeat(1952))
 const FP_A = 'SHA256:ec63b8d4e789af9258bffab05315ed1e3b9c6c19887061bb67d8f56b252ba91a'
 
 function wrap() {
@@ -29,7 +29,7 @@ function wrap() {
 function key(overrides: Partial<TrustedSigningKey> = {}): TrustedSigningKey {
   return {
     id: 'k1',
-    publicKeyEd25519: KEY_A,
+    publicKeyMlDsa65: KEY_A,
     publicKeyFingerprint: FP_A,
     signedByIdentifier: 'reeve',
     trustedByUserId: 'user-1',
@@ -87,11 +87,11 @@ describe('PluginTrustedKeysPage', () => {
 
     wrap()
 
-    await userEvent.type(screen.getByLabelText('Public key (base64, Ed25519)'), 'too-short')
+    await userEvent.type(screen.getByLabelText('Public key (base64, ML-DSA-65)'), 'too-short')
     await userEvent.click(screen.getByRole('button', { name: /trust key/i }))
 
     expect(spy).not.toHaveBeenCalled()
-    expect(screen.getByText(/44 base64 characters/)).toBeInTheDocument()
+    expect(screen.getByText(/2604 base64 characters/)).toBeInTheDocument()
   })
 
   it('trusts a key the operator pastes in', async () => {
@@ -100,12 +100,13 @@ describe('PluginTrustedKeysPage', () => {
 
     wrap()
 
-    await userEvent.type(screen.getByLabelText('Public key (base64, Ed25519)'), KEY_A)
+    await userEvent.click(screen.getByLabelText('Public key (base64, ML-DSA-65)'))
+    await userEvent.paste(KEY_A)
     await userEvent.type(screen.getByLabelText('Signed by (optional label)'), 'reeve')
     await userEvent.click(screen.getByRole('button', { name: /trust key/i }))
 
     await waitFor(() => expect(spy).toHaveBeenCalledWith({
-      publicKeyEd25519: KEY_A,
+      publicKeyMlDsa65: KEY_A,
       signedByIdentifier: 'reeve',
       note: null,
     }))

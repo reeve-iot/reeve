@@ -41,6 +41,7 @@ describe('systemStatusSchema', () => {
     const status = systemStatusResponseSchema.parse({
       statusLine: 'All clear',
       version: '1.0.0',
+      sdkVersion: '1.4.0',
       incomplete: [],
       boxes: [
         { id: 'cluster', state: 'Ok', fact: '1 of 1 replica running', detail: { replicas: [{
@@ -120,7 +121,7 @@ describe('systemStatusSchema', () => {
       feature: 'egress', declaredSha: 'a'.repeat(64), active: { version: 1, sha: 'a'.repeat(64), activatedAtUtc: '2026-10-09T10:00:00Z' },
       pending: null, effects: null, released: null, replicas: [{ replicaId: 'r1', declaredSha: 'a'.repeat(64), error: null }],
     }
-    const base = { statusLine: 'All clear', version: '1', incomplete: [], boxes: [] }
+    const base = { statusLine: 'All clear', version: '1', sdkVersion: '1.4.0', incomplete: [], boxes: [] }
 
     expect(systemStatusResponseSchema.safeParse({ ...base, appliedSnapshots: [snapshot] }).success).toBe(true)
     expect(systemStatusResponseSchema.safeParse({ ...base }).success).toBe(true)
@@ -134,7 +135,7 @@ describe('systemStatusSchema', () => {
       released: { replicaId: 'r2', atUtc: '2026-10-09T09:00:00Z' },
       replicas: [],
     }
-    const base = { statusLine: 'All clear', version: '1', incomplete: [], boxes: [] }
+    const base = { statusLine: 'All clear', version: '1', sdkVersion: '1.4.0', incomplete: [], boxes: [] }
 
     const parsed = systemStatusResponseSchema.parse({ ...base, appliedSnapshots: [snapshot] })
 

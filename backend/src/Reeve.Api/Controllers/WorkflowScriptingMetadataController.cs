@@ -5,6 +5,7 @@ using Reeve.Domain.Permissions;
 using Reeve.PluginAbstractions.Automations;
 
 using ReeveWorkflow.Abstractions;
+using IWorkflowService = Reeve.Application.Automations.IWorkflowService;
 namespace Reeve.Api.Controllers;
 
 /// <summary>Exposes the C# Script "cheatsheet" — globals, imports, assemblies, and the <c>Host</c> facade's

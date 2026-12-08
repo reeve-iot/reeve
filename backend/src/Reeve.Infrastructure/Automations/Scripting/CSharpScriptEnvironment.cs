@@ -14,6 +14,7 @@ public static class CSharpScriptEnvironment
         typeof(Microsoft.CSharp.RuntimeBinder.Binder).Assembly,
         typeof(Reeve.Contracts.TypedDeviceSummaryResponse).Assembly,
         typeof(Reeve.Contracts.Devices.LogicalDeviceDto).Assembly,
+        typeof(Reeve.Contracts.Devices.DeviceSummary).Assembly,
     ];
 
     public static IReadOnlyList<string> Imports { get; } =
@@ -27,6 +28,10 @@ public static class CSharpScriptEnvironment
         "Reeve.PluginAbstractions",
         "Reeve.Contracts",
         "Reeve.Contracts.Devices.Canonical",
+        "Reeve.Contracts.Devices",
+        "Reeve.Contracts.Scenes",
+        "Reeve.Contracts.Household",
+        "Reeve.Contracts.Automations",
     ];
 
     public static IReadOnlyList<ScriptGlobalDescriptor> Globals { get; } =

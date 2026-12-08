@@ -51,14 +51,17 @@ public sealed class NativePluginCatalogueTests : IDisposable
         return new NativePluginCatalogue(loader, _log, host, options);
     }
 
+    private static string FloorAboveHost => $"{LoadedSdkVersion.Current.Major}.{LoadedSdkVersion.Current.Minor + 1}.0";
+
     private static int Runtime => HostRuntimeVersion.Current.Major;
 
-    private static string InstallBuilds(string directory, string version, params (int Framework, string Floor, bool Managed)[] builds)
+    private static string InstallBuilds(string directory, string version, params (int Framework, string? Floor, bool Managed)[] builds)
     {
         Directory.CreateDirectory(directory);
         var source = PoolFixtureAssemblies.PathOf("PluginForPool");
         var manifest = DeclaredManifests.Of(source, PoolType, version);
         manifest.Remove("sha256");
+        manifest.Remove("minSdkVersion");
         var declared = new JsonArray();
         foreach (var (framework, floor, managed) in builds)
         {
@@ -69,12 +72,14 @@ public sealed class NativePluginCatalogueTests : IDisposable
                 File.Copy(source, path, overwrite: true);
             else
                 File.WriteAllText(path, "not a managed assembly");
-            declared.Add(new JsonObject
+            var build = new JsonObject
             {
                 ["targetFramework"] = $"net{framework}.0",
                 ["sha256"] = new string('a', 64),
-                ["minBackendVersion"] = floor,
-            });
+            };
+            if (floor is not null)
+                build["minSdkVersion"] = floor;
+            declared.Add(build);
         }
 
         manifest["builds"] = declared;
@@ -393,24 +398,105 @@ public sealed class NativePluginCatalogueTests : IDisposable
     public void A_release_whose_floors_the_host_misses_is_refused_under_enforce()
     {
         var directory = Path.Combine(_root, PoolType, "1.0.0");
-        InstallBuilds(directory, "1.0.0", (Runtime, "7.5.0", true));
-        var host = new HostRuntimeVersion(Runtime, new SemVer(7, 0, 0));
+        InstallBuilds(directory, "1.0.0", (Runtime, FloorAboveHost, true));
+        var host = new HostRuntimeVersion(Runtime);
 
         var scan = Catalogue(host: host).Scan(PinnedAt1);
         var read = Catalogue(host: host).Read(InstalledPluginManifest.TryRead(directory)!);
 
         scan.Entries.Should().BeEmpty();
         var refusal = scan.Refusals.Should().ContainSingle().Subject;
-        refusal.Code.Should().Be("incompatible_host_version");
-        refusal.Problem.Should().StartWith("incompatible_host_version: requires backend >= 7.5.0");
-        read.Should().BeOfType<NativeEntryReading.Refused>().Which.Refusal.Code.Should().Be("incompatible_host_version");
+        refusal.Code.Should().Be("sdk_too_old");
+        refusal.Problem.Should().StartWith("sdk_too_old:").And.Contain(FloorAboveHost);
+        read.Should().BeOfType<NativeEntryReading.Refused>().Which.Refusal.Code.Should().Be("sdk_too_old");
+    }
+
+    private static void SignWithTheRetiredAlgorithm(string manifestPath, bool dropDeclaration, bool perBuild)
+    {
+        var manifest = JsonNode.Parse(File.ReadAllText(manifestPath))!.AsObject();
+        var signature = Convert.ToBase64String(new byte[64]);
+        if (perBuild)
+            foreach (var build in manifest["builds"]!.AsArray())
+                build!["signature"] = signature;
+        else
+            manifest["signature"] = signature;
+        if (dropDeclaration)
+            manifest.Remove("declared");
+        File.WriteAllText(manifestPath, manifest.ToJsonString());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_pre_split_install_is_refused_with_the_named_reason_and_never_loaded(bool dropDeclaration)
+    {
+        var directory = Path.Combine(_root, PoolType, "1.0.0");
+        var manifestPath = InstallBuilds(directory, "1.0.0", (Runtime, "1.0.0", true));
+        SignWithTheRetiredAlgorithm(manifestPath, dropDeclaration, perBuild: true);
+        var host = new HostRuntimeVersion(Runtime, null, WarnOnFloor: true);
+
+        var scan = Catalogue(host: host).Scan(PinnedAt1);
+        var read = Catalogue(host: host).Read(InstalledPluginManifest.TryRead(directory)!);
+
+        scan.Entries.Should().BeEmpty();
+        var refusal = scan.Refusals.Should().ContainSingle().Subject;
+        refusal.Code.Should().Be("signature_retired");
+        refusal.Problem.Should().Contain("Update the plugin");
+        refusal.UpgradeHostCures.Should().BeFalse();
+        read.Should().BeOfType<NativeEntryReading.Refused>().Which.Refusal.Code.Should().Be("signature_retired");
+    }
+
+    [Fact]
+    public void The_same_install_without_the_retired_signature_is_not_refused_for_it()
+    {
+        var directory = Path.Combine(_root, PoolType, "1.0.0");
+        InstallBuilds(directory, "1.0.0", (Runtime, "1.0.0", true));
+
+        var scan = Catalogue(host: new HostRuntimeVersion(Runtime)).Scan(PinnedAt1);
+
+        scan.Refusals.Select(r => r.Code).Should().NotContain("signature_retired");
+        scan.Entries.Should().ContainSingle();
+    }
+
+    public static TheoryData<string?, int, string, bool> RefusalsAndCurability()
+    {
+        var sdk = LoadedSdkVersion.Current;
+        var runtime = HostRuntimeVersion.Current.Major;
+        return new TheoryData<string?, int, string, bool>
+        {
+            { $"{sdk.Major}.{sdk.Minor + 1}.0", runtime, "sdk_too_old", true },
+            { $"{sdk.Major + 1}.0.0", runtime, "sdk_major_mismatch", true },
+            { $"{sdk.Major - 1}.9.0", runtime, "sdk_major_mismatch", false },
+            { null, runtime, "sdk_floor_missing", false },
+            { $"{sdk.Major}.0.0", runtime + 50, "target_framework_unsupported", true },
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(RefusalsAndCurability))]
+    public void A_refusal_carries_whether_a_host_upgrade_cures_it_at_boot_and_at_hot_registration(
+        string? floor, int framework, string code, bool upgradeCures)
+    {
+        var directory = Path.Combine(_root, PoolType, "1.0.0");
+        InstallBuilds(directory, "1.0.0", (framework, floor, true));
+        var host = new HostRuntimeVersion(Runtime);
+
+        var scan = Catalogue(host: host).Scan(PinnedAt1);
+        var read = Catalogue(host: host).Read(InstalledPluginManifest.TryRead(directory)!);
+
+        var boot = scan.Refusals.Should().ContainSingle().Subject;
+        var hot = read.Should().BeOfType<NativeEntryReading.Refused>().Which.Refusal;
+        boot.Code.Should().Be(code);
+        hot.Code.Should().Be(code);
+        boot.UpgradeHostCures.Should().Be(upgradeCures);
+        hot.UpgradeHostCures.Should().Be(upgradeCures);
     }
 
     [Fact]
     public void Under_warn_the_same_release_is_looked_at_instead_of_refused()
     {
-        InstallBuilds(Path.Combine(_root, PoolType, "1.0.0"), "1.0.0", (Runtime, "7.5.0", false));
-        var host = new HostRuntimeVersion(Runtime, new SemVer(7, 0, 0), WarnOnFloor: true);
+        InstallBuilds(Path.Combine(_root, PoolType, "1.0.0"), "1.0.0", (Runtime, FloorAboveHost, false));
+        var host = new HostRuntimeVersion(Runtime, WarnOnFloor: true);
 
         var scan = Catalogue(host: host).Scan(PinnedAt1);
 
@@ -420,8 +506,8 @@ public sealed class NativePluginCatalogueTests : IDisposable
     [Fact]
     public void Under_warn_a_release_whose_floors_the_host_misses_is_an_entry()
     {
-        InstallBuilds(Path.Combine(_root, PoolType, "1.0.0"), "1.0.0", (Runtime, "7.5.0", true));
-        var host = new HostRuntimeVersion(Runtime, new SemVer(7, 0, 0), WarnOnFloor: true);
+        InstallBuilds(Path.Combine(_root, PoolType, "1.0.0"), "1.0.0", (Runtime, FloorAboveHost, true));
+        var host = new HostRuntimeVersion(Runtime, WarnOnFloor: true);
 
         var scan = Catalogue(host: host).Scan(PinnedAt1);
 

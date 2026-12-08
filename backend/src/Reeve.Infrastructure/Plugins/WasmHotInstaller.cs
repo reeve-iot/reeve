@@ -131,7 +131,7 @@ internal sealed partial class WasmHotInstaller(
                 var registration = await nativeTypeRegistrar.RegisterFromDirectoryAsync(dir, target, commit, cancellationToken).ConfigureAwait(false);
                 calls.Add(registration.Call);
                 prepared = registration;
-                if (Reeve.Application.Versioning.PluginEntry.Refused.IsCuredByHostUpgrade(registration.DeclineReason))
+                if (registration.UpgradeHostCures)
                 {
                     using var auditScope = scopeFactory.CreateScope();
                     await auditScope.ServiceProvider.GetRequiredService<Reeve.Application.Auditing.IAuditWriter>()

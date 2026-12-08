@@ -18,7 +18,6 @@ public sealed class DemoContentPreflight(
     IResourceIndexService resourceIndexService,
     IDemoWorkloadPreflight workloadPreflight,
     Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime,
-    Reeve.Application.Versioning.ICompatibilityEnforcer compatibilityEnforcer,
     ILogger<DemoContentPreflight> logger) : IDemoContentPreflight
 {
     public static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
@@ -103,7 +102,7 @@ public sealed class DemoContentPreflight(
 
     private Task<VirtualDevicesRelease.LatestLoadable> FindLatestAsync(Guid officialIndexId, CancellationToken cancellationToken) =>
         VirtualDevicesRelease.FindLatestAsync(
-            dbContext, officialIndexId, release => VirtualDevicesRelease.HostRefusal(release, hostRuntime, compatibilityEnforcer), cancellationToken);
+            dbContext, officialIndexId, release => VirtualDevicesRelease.HostRefusal(release, hostRuntime), cancellationToken);
 
     private async Task<DemoContentPreflightResponse> JudgeAsync(Guid repositoryId, string version, CancellationToken cancellationToken)
     {

@@ -399,7 +399,7 @@ The query client has a global mutation error net, built by a factory (a test cli
 
 ### Signing keys
 
-A repository's pinned Ed25519 key (base64) enables signature verification. Null means verification is impossible. A key advertised by a resource index is only a candidate until the operator pins it.
+A repository's pinned ML-DSA-65 key (base64, 2604 characters) enables signature verification. Null means verification is impossible. A key advertised by a resource index is only a candidate until the operator pins it.
 
 | State | Meaning |
 |---|---|

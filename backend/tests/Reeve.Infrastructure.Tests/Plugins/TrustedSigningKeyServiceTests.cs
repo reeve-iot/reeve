@@ -7,7 +7,6 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using NSec.Cryptography;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
@@ -35,7 +34,7 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
     private const string DllAssetName = "ReevePluginThing.dll";
     private const string Version = "1.4.0";
 
-    private static readonly SignatureAlgorithm Ed25519 = SignatureAlgorithm.Ed25519;
+    private const string Framework = "net11.0";
 
     private sealed class FixedClock(DateTimeOffset now) : ISystemClock { public DateTimeOffset UtcNow => now; }
 
@@ -50,7 +49,7 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
     private readonly IAuditWriter audit = Substitute.For<IAuditWriter>();
     private readonly string pluginsRoot;
     private readonly Guid actorId = Guid.NewGuid();
-    private readonly Key signingKey;
+    private readonly MlDsaTestKey signingKey = new();
     private readonly string publicKeyBase64;
     private readonly string otherPublicKeyBase64;
 
@@ -64,17 +63,10 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
 
         pluginsRoot = Path.Combine(Path.GetTempPath(), $"reeve-trusted-{Guid.NewGuid():N}");
 
-        signingKey = Key.Create(Ed25519, new KeyCreationParameters
-        {
-            ExportPolicy = KeyExportPolicies.AllowPlaintextExport,
-        });
-        publicKeyBase64 = Convert.ToBase64String(signingKey.PublicKey.Export(KeyBlobFormat.RawPublicKey));
+        publicKeyBase64 = signingKey.PublicKeyBase64;
 
-        using var other = Key.Create(Ed25519, new KeyCreationParameters
-        {
-            ExportPolicy = KeyExportPolicies.AllowPlaintextExport,
-        });
-        otherPublicKeyBase64 = Convert.ToBase64String(other.PublicKey.Export(KeyBlobFormat.RawPublicKey));
+        using var other = new MlDsaTestKey();
+        otherPublicKeyBase64 = other.PublicKeyBase64;
     }
 
     public void Dispose()
@@ -90,14 +82,23 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
         SignatureStatus recordedStatus = SignatureStatus.Unsigned)
     {
         var repoId = Guid.NewGuid();
-        var versionDir = Path.Combine(pluginsRoot, repoId.ToString("D"), Version);
+        var versionDir = Path.Combine(pluginsRoot, repoId.ToString("D"), Version, Framework);
         Directory.CreateDirectory(versionDir);
 
         var dllBytes = Encoding.UTF8.GetBytes($"payload for {pluginTypeId}");
         File.WriteAllBytes(Path.Combine(versionDir, DllAssetName), dllBytes);
 
         var dllSha256 = Convert.ToHexString(SHA256.HashData(dllBytes)).ToLowerInvariant();
-        var signature = Convert.ToBase64String(Ed25519.Sign(signingKey, Encoding.UTF8.GetBytes(dllSha256)));
+        var unsignedManifest = $$"""
+            {
+              "pluginTypeId": "{{pluginTypeId}}", "version": "{{Version}}", "displayName": "{{pluginTypeId}}",
+              "dllAssetName": "{{DllAssetName}}",
+              "builds": [{ "targetFramework": "{{Framework}}", "sha256": "{{dllSha256}}", "minSdkVersion": "1.0.0" }],
+              "signedBy": "reeve", "capabilities": []
+            }
+            """;
+        var signedManifest = System.Text.Json.Nodes.JsonNode.Parse(unsignedManifest)!.AsObject();
+        signedManifest["builds"]![0]!["signature"] = signingKey.SignBuild(unsignedManifest, Framework, versionDir, DllAssetName);
 
         var repo = new PluginRepository(repoId, $"registry.example/{pluginTypeId}", pluginTypeId, null, true,
             PluginRepositoryProvider.Oci, actorId, DateTimeOffset.UnixEpoch);
@@ -106,13 +107,7 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
 
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(Guid.NewGuid(), repoId, Version,
             DateTimeOffset.UnixEpoch,
-            $$"""
-            {
-              "pluginTypeId": "{{pluginTypeId}}", "version": "{{Version}}", "displayName": "{{pluginTypeId}}",
-              "dllAssetName": "{{DllAssetName}}", "sha256": "{{dllSha256}}",
-              "signature": "{{signature}}", "signedBy": "reeve", "capabilities": []
-            }
-            """,
+            signedManifest.ToJsonString(),
             $"registry.example/{pluginTypeId}:{Version}", new string('a', 64), false, DateTimeOffset.UnixEpoch));
 
         var installation = new PluginInstallation(repoId, pluginTypeId, Version, actorId, DateTimeOffset.UnixEpoch);
@@ -163,7 +158,6 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEvaluator>(),
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService>(),
             Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
-            Substitute.For<Reeve.Application.Versioning.ICompatibilityEnforcer>(),
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             hostBuilds: Substitute.For<Reeve.Application.Abstractions.IHostBuildConsensus>(),
@@ -357,7 +351,7 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
             repos.Single(r => r.Slug.EndsWith("gamma", StringComparison.Ordinal)), await TrustedKeysConfigLoader.LoadAsync(db));
 
         candidates.Should().ContainSingle()
-            .Which.PublicKeyEd25519.Should().Be(publicKeyBase64,
+            .Which.PublicKeyMlDsa65.Should().Be(publicKeyBase64,
                 "a key trusted globally applies to repositories that did not exist when it was trusted");
     }
 
@@ -459,7 +453,7 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
         var repo = await db.PluginRepositories.AsNoTracking().SingleAsync(r => r.Id == repoId);
         var candidates = PluginSigningKeyResolver.ResolveForRepository(repo, await TrustedKeysConfigLoader.LoadAsync(db));
 
-        candidates.Should().ContainSingle().Which.PublicKeyEd25519.Should().Be(otherPublicKeyBase64);
+        candidates.Should().ContainSingle().Which.PublicKeyMlDsa65.Should().Be(otherPublicKeyBase64);
     }
 
     [Fact]
@@ -597,7 +591,6 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEvaluator>(),
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService>(),
             Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
-            Substitute.For<Reeve.Application.Versioning.ICompatibilityEnforcer>(),
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             hostBuilds: Substitute.For<Reeve.Application.Abstractions.IHostBuildConsensus>(),
@@ -657,8 +650,8 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
         var listing = await CreateService(managed: true, source: new FixedTrustedKeysSource(declared))
             .ListTrustedSigningKeysAsync(actorId, default);
 
-        listing.Should().ContainSingle(k => k.IsActive && k.PublicKeyEd25519 == otherPublicKeyBase64 && k.SignedByIdentifier == "ops" && k.Note == "declared");
-        listing.Should().ContainSingle(k => !k.IsActive && k.PublicKeyEd25519 == publicKeyBase64);
+        listing.Should().ContainSingle(k => k.IsActive && k.PublicKeyMlDsa65 == otherPublicKeyBase64 && k.SignedByIdentifier == "ops" && k.Note == "declared");
+        listing.Should().ContainSingle(k => !k.IsActive && k.PublicKeyMlDsa65 == publicKeyBase64);
         listing.Should().HaveCount(2);
         listing.Select(k => k.Id).Should().OnlyHaveUniqueItems();
     }
@@ -671,7 +664,7 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
         var listed = await CreateService().ListTrustedSigningKeysAsync(actorId, default);
 
         var builtIn = listed.Should().ContainSingle().Subject;
-        builtIn.PublicKeyEd25519.Should().Be(SeedIds.OfficialPublisherPublicKeyEd25519);
+        builtIn.PublicKeyMlDsa65.Should().Be(SeedIds.OfficialPublisherPublicKeyMlDsa65);
         builtIn.SignedByIdentifier.Should().Be(SeedIds.OfficialPublisherSignedBy);
         builtIn.IsActive.Should().BeTrue();
         builtIn.Source.Should().Be("builtin");
@@ -690,7 +683,7 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
         listed.RevokedByUserId.Should().Be(actorId);
         var loaded = await TrustedKeysConfigLoader.LoadAsync(db);
         loaded.Trusted.Should().BeEmpty();
-        loaded.Revoked.Should().Equal(SeedIds.OfficialPublisherPublicKeyEd25519);
+        loaded.Revoked.Should().Equal(SeedIds.OfficialPublisherPublicKeyMlDsa65);
     }
 
     [Fact]
@@ -700,7 +693,7 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
         await RevokeAsync(SeedIds.OfficialPublisherTrustedKeyId);
 
         var result = await CreateService().TrustSigningKeyAsync(
-            actorId, new TrustSigningKeyRequest(SeedIds.OfficialPublisherPublicKeyEd25519, "reeve", null), default);
+            actorId, new TrustSigningKeyRequest(SeedIds.OfficialPublisherPublicKeyMlDsa65, "reeve", null), default);
 
         result.Id.Should().Be(SeedIds.OfficialPublisherTrustedKeyId);
         result.IsActive.Should().BeTrue();
@@ -717,7 +710,7 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
         var listing = await CreateService(managed: true, source: new FixedTrustedKeysSource(declared))
             .ListTrustedSigningKeysAsync(actorId, default);
 
-        listing.Should().ContainSingle().Which.PublicKeyEd25519.Should().Be(otherPublicKeyBase64);
+        listing.Should().ContainSingle().Which.PublicKeyMlDsa65.Should().Be(otherPublicKeyBase64);
     }
 
     [Theory]
@@ -737,7 +730,7 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
             repoId, Version, default, previousVerifyingKey: publicKeyBase64);
 
         snapshot!.SignatureStatus.Should().Be(SignatureStatus.Verified);
-        snapshot.VerifyingPublicKeyEd25519.Should().Be(publicKeyBase64,
+        snapshot.VerifyingPublicKeyMlDsa65.Should().Be(publicKeyBase64,
             "which trusted key signed a release is unknown until it is downloaded, so the prediction must not "
             + "invent a signing-key change from the list's order");
     }
@@ -752,7 +745,7 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
         var snapshot = await CreateService().BuildCandidateSnapshotForVersionAsync(repoId, Version, default);
 
         snapshot!.SignatureStatus.Should().Be(SignatureStatus.Unsigned);
-        snapshot.VerifyingPublicKeyEd25519.Should().BeNull();
+        snapshot.VerifyingPublicKeyMlDsa65.Should().BeNull();
     }
 
     [Fact]

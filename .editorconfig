@@ -1,6 +1,6 @@
 root = true
 
-[{backend/tests,backend/contracts-codegen.Tests,backend/src/Reeve.Api.E2E,examples/*.Tests,mobile/Reeve.Mobile.Tests,mobile/Reeve.Mobile.UiTests,services/**/*.Tests,tools/*.Tests,tools/*.IntegrationTests}/**.cs]
+[{backend/tests,backend/contracts-codegen.Tests,backend/src/Reeve.Api.E2E,mobile/Reeve.Mobile.Tests,mobile/Reeve.Mobile.UiTests,services/**/*.Tests,tools/*.Tests,tools/*.IntegrationTests}/**.cs]
 dotnet_diagnostic.CA1861.severity = none
 dotnet_diagnostic.CA1859.severity = none
 dotnet_diagnostic.CA2027.severity = none

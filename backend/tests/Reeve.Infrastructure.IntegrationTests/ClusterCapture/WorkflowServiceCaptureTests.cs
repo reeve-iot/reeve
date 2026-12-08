@@ -9,6 +9,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData.DemoContent;
 using ReeveWorkflow.EntityFrameworkCore;
 using Xunit;
+using IWorkflowService = Reeve.Application.Automations.IWorkflowService;
 
 namespace Reeve.Infrastructure.IntegrationTests.ClusterCapture;
 

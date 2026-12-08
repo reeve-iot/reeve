@@ -115,25 +115,11 @@ public sealed class DrainModeTests
             Substitute.For<Reeve.Application.Abstractions.ISystemClock>(),
             NullLogger<PluginInstanceManager>.Instance,
             CreateMetrics(),
-            new NoOpCompatibilityEnforcer(),
             instanceRows: new TablePluginInstanceRowStore(scopeFactory),
             timeProvider: TimeProvider.System,
             eligibility: new Reeve.Infrastructure.Cluster.ReplicaEligibility(),
             generationGuard: PermissivePluginGenerationGuard.Instance, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
             assemblyPaths: new InstalledAssemblyPaths(Microsoft.Extensions.Options.Options.Create(new PluginsOptions()), scopeFactory, Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance), pooledTypes: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(), assemblyHashes: new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance));
-    }
-
-    private sealed class NoOpCompatibilityEnforcer : Reeve.Application.Versioning.ICompatibilityEnforcer
-    {
-        public Reeve.Application.Versioning.CompatibilityEnforcementMode Mode
-            => Reeve.Application.Versioning.CompatibilityEnforcementMode.Warn;
-
-        public Reeve.Application.Versioning.CompatibilityDecision Evaluate(
-            Reeve.PluginPackaging.CompatibilityRange range, out string? reason)
-        {
-            reason = null;
-            return Reeve.Application.Versioning.CompatibilityDecision.Allowed;
-        }
     }
 
     private sealed class NoOpMeterFactory : IMeterFactory

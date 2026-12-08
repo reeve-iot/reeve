@@ -118,6 +118,7 @@ public sealed class WorkflowBlockRegistryGenerationTests
               "version": "1.0.0",
               "displayName": "Late",
               "loader": "wasm",
+              "minSdkVersion": "1.0.0",
               "moduleAssetName": "plugin.wasm",
               "abiVersion": "1.0.0",
               "permissions": [],
@@ -252,6 +253,6 @@ public sealed class WorkflowBlockRegistryGenerationTests
             NullLoggerFactory.Instance,
             options,
             NullLogger<WasmRegistrar>.Instance,
-            new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), TestTypeRegistry.Create(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
+            new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), TestTypeRegistry.Create(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), Reeve.Application.Versioning.HostRuntimeVersion.Current);
     }
 }

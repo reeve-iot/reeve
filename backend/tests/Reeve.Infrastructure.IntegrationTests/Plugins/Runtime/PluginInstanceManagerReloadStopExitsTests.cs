@@ -325,21 +325,6 @@ public sealed class PluginInstanceManagerReloadStopExitsTests : PluginInstanceMa
     }
 
     [Fact]
-    public async Task A_reload_blocked_by_compatibility_fails_and_keeps_the_old_instance_running()
-    {
-        var enforcer = new FixedEnforcer(CompatibilityDecision.Allowed, "backend too old");
-        _enforcer = enforcer;
-        var manager = await RunningManager();
-        enforcer.Decision = CompatibilityDecision.Blocked;
-
-        var result = await manager.ReloadPluginInstanceWithResultAsync(_instanceId, default);
-
-        result.Should().BeOfType<CallResult.Failed>().Which.Reason.Should().Be("incompatible_host_version: backend too old");
-        _records.Get(_instanceId)!.Status.Should().Be(InstanceStatus.Running);
-        manager.IsInstanceRunning(_instanceId).Should().BeTrue("the target was judged before the old instance was stopped");
-    }
-
-    [Fact]
     public async Task A_reload_is_ok_at_the_new_version_and_carries_the_state_across()
     {
         var manager = await RunningManager(new DrainablePlugin());

@@ -339,23 +339,6 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         return (noPool, new SwitchableTypes(noPool));
     }
 
-    [Fact]
-    public async Task An_instance_of_a_warned_type_that_meets_no_pool_writes_the_compatibility_warning_and_its_audit_row_once()
-    {
-        var logger = new RecordingLogger<PluginInstanceManager>();
-        _enforcer = new FixedEnforcer(CompatibilityDecision.Warned, "requires host >= 8.5.0; running host is 8.4.1.");
-        manager = ManagerWithNoPool(logger);
-        _records.MarkBootFinished();
-
-        for (var sweep = 1; sweep <= 3; sweep++)
-            await SweepMeetingNoPoolAsync(sweep);
-
-        Count(logger, LogLevel.Warning, "compatibility:").Should().Be(1);
-        await _audit.Received(1).WriteAsync(
-            Arg.Is<Reeve.Application.Auditing.AuditEntry>(entry => entry.Action == "plugin.compatibility.warned"), Arg.Any<CancellationToken>());
-        Count(logger, LogLevel.Error, "Failed to start plugin instance").Should().Be(1);
-    }
-
     private sealed class SwitchableTypes(IPooledPluginTypes current) : IPooledPluginTypes
     {
         public IPooledPluginTypes Current { get; set; } = current;
@@ -1041,21 +1024,15 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     private void RecordInstallationSigned(bool wrong)
     {
         var assemblyPath = Directory.GetFiles(_root, "PluginForPool.dll", SearchOption.AllDirectories).Single();
-        var build = Reeve.PluginPackaging.PluginBuildDigest.Compute(Path.GetDirectoryName(assemblyPath)!, Path.GetFileName(assemblyPath));
-        using var key = NSec.Cryptography.Key.Create(
-            NSec.Cryptography.SignatureAlgorithm.Ed25519,
-            new NSec.Cryptography.KeyCreationParameters { ExportPolicy = NSec.Cryptography.KeyExportPolicies.AllowPlaintextExport });
-        var publicKey = Convert.ToBase64String(key.PublicKey.Export(NSec.Cryptography.KeyBlobFormat.RawPublicKey));
-        var signed = wrong
-            ? System.Text.Encoding.UTF8.GetBytes("not the digest of the build")
-            : Reeve.PluginPackaging.PluginBuildDigest.Payload(build.Digest);
-        var signature = Convert.ToBase64String(NSec.Cryptography.SignatureAlgorithm.Ed25519.Sign(key, signed));
+        var layerDirectory = Path.GetDirectoryName(assemblyPath)!;
+        BuildsLayout.Restage(layerDirectory);
+        using var key = new MlDsaTestKey();
+        var publicKey = key.PublicKeyBase64;
+        var snapshot = key.SignedSnapshotOfBuildsLayout(layerDirectory, wrongSignature: wrong);
         using var db = NewDb();
         var installation = db.PluginInstallations.Single(row => row.PluginTypeId == FixtureTypeId);
         installation.SetSignature(SignatureStatus.Verified, publicKey);
-        installation.SetArtifactSnapshot(
-            new string('a', 64),
-            $$"""{"pluginTypeId":"{{FixtureTypeId}}","version":"1.0.0","dllAssetName":"PluginForPool.dll","signature":"{{signature}}"}""");
+        installation.SetArtifactSnapshot(new string('a', 64), snapshot);
         db.SaveChanges();
     }
 

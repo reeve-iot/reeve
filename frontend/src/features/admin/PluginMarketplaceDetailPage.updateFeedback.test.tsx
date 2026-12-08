@@ -61,6 +61,8 @@ const cleanSubscription: AutoUpdateSubscription = {
   pendingApprovalVersion: null,
   pendingApprovalAnomalies: [],
   pendingApprovalDetectedUtc: null,
+  pendingApprovalIsRefusalHold: false,
+  pendingApprovalHoldCuredByUpgrade: false,
 }
 
 function emptyPermissions(): PluginPermissionsResponse {

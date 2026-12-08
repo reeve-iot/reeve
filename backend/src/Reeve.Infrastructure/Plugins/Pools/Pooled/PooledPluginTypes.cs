@@ -25,13 +25,19 @@ internal sealed class PooledPluginTypes(
 
         return catalogue.Read(manifest) switch
         {
-            NativeEntryReading.Refused refused => new PooledTypeSelection.Refused(refused.Refusal.Code, refused.Refusal.Problem, refused.Refusal.RepeatsOnBoot),
+            NativeEntryReading.Refused refused => new PooledTypeSelection.Refused(refused.Refusal.Code, refused.Refusal.Problem, refused.Refusal.RepeatsOnBoot)
+            {
+                UpgradeHostCures = refused.Refusal.UpgradeHostCures,
+            },
             NativeEntryReading.Found { Entry.Declared.Factory: null } found => new PooledTypeSelection.Refused(
                 NativePluginRefusals.NoFactoryDeclared,
                 NativePluginRefusals.NoFactoryDeclaredProblem(found.Entry.PluginTypeId, found.Entry.Version),
                 RepeatsOnBoot: true),
             NativeEntryReading.Found found when catalogue.VerifyForStart(manifest, found.Entry) is { } rejection =>
-                new PooledTypeSelection.Refused(rejection.Code, rejection.Problem, rejection.RepeatsOnBoot),
+                new PooledTypeSelection.Refused(rejection.Code, rejection.Problem, rejection.RepeatsOnBoot)
+                {
+                    UpgradeHostCures = rejection.UpgradeHostCures,
+                },
             NativeEntryReading.Found found => new PooledTypeSelection.Selected(factories.Create(found.Entry), found.Entry.Version),
             _ => throw new InvalidOperationException("A native manifest has a catalogue reading."),
         };

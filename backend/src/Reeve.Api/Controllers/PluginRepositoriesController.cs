@@ -211,7 +211,7 @@ public sealed class PluginRepositoriesController(
         }
     }
 
-    /// <summary>Sets or clears the Ed25519 signing key for a plugin repository; subsequent installs are
+    /// <summary>Sets or clears the ML-DSA-65 signing key for a plugin repository; subsequent installs are
     /// verified against it. Passing null clears the key, disabling verification for this repo.</summary>
     [HttpPut("{id:guid}/signing-key")]
     [ProducesResponseType<PluginRepositoryDto>(StatusCodes.Status200OK)]

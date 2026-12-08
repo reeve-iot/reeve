@@ -1,23 +1,23 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
-using Reeve.Contracts;
 using Reeve.Contracts.Devices;
 using Reeve.Contracts.Devices.Canonical;
+using Reeve.Contracts.Scenes;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.PluginHost.Protocol.Plugins;
 
-[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, Converters = [typeof(PoolBase64UrlBytesConverter), typeof(StrictStringEnumConverter<DeviceType>), typeof(StrictStringEnumConverter<CapabilityKind>), typeof(StrictStringEnumConverter<BasicTileVisibility>)])]
-[JsonSerializable(typeof(TypedDeviceSummaryResponse))]
-[JsonSerializable(typeof(TypedDeviceDetailResponse))]
-[JsonSerializable(typeof(DeviceCommandResponse))]
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, Converters = [typeof(PoolBase64UrlBytesConverter), typeof(StrictStringEnumConverter<DeviceType>), typeof(StrictStringEnumConverter<CapabilityKind>)])]
+[JsonSerializable(typeof(DeviceSummary))]
+[JsonSerializable(typeof(DeviceDetail))]
+[JsonSerializable(typeof(DeviceCommandResult))]
 [JsonSerializable(typeof(CanonicalDeviceCommandRequest))]
-[JsonSerializable(typeof(SceneSummaryResponse))]
-[JsonSerializable(typeof(IReadOnlyCollection<TypedDeviceSummaryResponse>))]
-[JsonSerializable(typeof(IReadOnlyCollection<TypedDeviceDetailResponse>))]
-[JsonSerializable(typeof(IReadOnlyCollection<SceneSummaryResponse>))]
+[JsonSerializable(typeof(SceneSummary))]
+[JsonSerializable(typeof(IReadOnlyCollection<DeviceSummary>))]
+[JsonSerializable(typeof(IReadOnlyCollection<DeviceDetail>))]
+[JsonSerializable(typeof(IReadOnlyCollection<SceneSummary>))]
 internal sealed partial class PoolContractJsonContext : JsonSerializerContext;
 
 public static class PoolContractJson

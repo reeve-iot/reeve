@@ -134,8 +134,8 @@ See [what the backend takes on trust from a pool](plugin-trust.md#what-the-backe
 
 ### Two pool hosts of one version can be different builds
 
-A pool host and the backend must be the same build, and the build identity is the informational version and a hash over
-the sources listed in [both sides are one build](../plugins.md#both-sides-are-one-build). The sources of
+A pool host and the backend must be the same build, and the build identity is the informational version and the
+source identity described in [both sides are one build](../plugins.md#both-sides-are-one-build). The sources of
 `Reeve.PluginHost` are not in it, so two pool hosts of one version that differ only there are admitted as one build, and
 a hand-built pool host with stale host code runs against a backend of the same version string. It is accepted because a
 released image has its own version, and hashing the host's sources into a project the host references would change the
@@ -399,7 +399,6 @@ could be read then, or a signature forged:
 
 - Camera WebRTC media. The media plane's DTLS (pion/dtls 3) has no ML-KEM.
 - Matter. The specification fixes P-256 for commissioning, sessions and fabric certificates.
-- Plugin signatures and the trusted keys are Ed25519 only.
 - The Bluetooth plugin's bindkeys, sealed to its adapter with X25519 (`AdapterSecretEncryptor`).
 - A PostgreSQL server whose `ssl_groups` stays at the default, an edge without the hybrid group, and Android 8 and 9,
   which have no TLS 1.3.

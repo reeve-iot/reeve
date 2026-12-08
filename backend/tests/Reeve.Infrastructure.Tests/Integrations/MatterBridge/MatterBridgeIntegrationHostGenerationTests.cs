@@ -68,7 +68,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
 
         public void Release() => release.TrySetResult();
 
-        private async Task<IReadOnlyCollection<TypedDeviceSummaryResponse>> ReadAsync()
+        private async Task<IReadOnlyCollection<Reeve.Contracts.Devices.DeviceSummary>> ReadAsync()
         {
             Interlocked.Increment(ref reads);
             var held = Interlocked.Exchange(ref gate, null);
@@ -77,7 +77,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
                 entered.TrySetResult();
                 await held.Task.ConfigureAwait(false);
             }
-            return Visible ? [light] : [];
+            return Visible ? MatterBridgeFacadeRecords.Of(light) : MatterBridgeFacadeRecords.Of();
         }
     }
 

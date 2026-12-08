@@ -48,6 +48,7 @@ public sealed class PluginRepositoryServiceInstalledAnomalySnapshotTests : IDisp
       "displayName": "Zigbee2MQTT",
       "dllAssetName": "{{DllAssetName}}",
       "declared": {{PluginFixtureEntry.DeclaredSection}},
+      "minSdkVersion": "1.0.0",
       "sha256": "{{PluginFixtureEntry.Sha256}}"
     }
     """;
@@ -109,6 +110,7 @@ public sealed class PluginRepositoryServiceInstalledAnomalySnapshotTests : IDisp
               "loader": "wasm",
               "moduleAssetName": "{{ModuleAssetName}}",
               "abiVersion": "1.0.0",
+              "minSdkVersion": "1.0.0",
               "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
             }
             """);
@@ -168,7 +170,6 @@ public sealed class PluginRepositoryServiceInstalledAnomalySnapshotTests : IDisp
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEvaluator>(),
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService>(),
             Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
-            Substitute.For<Reeve.Application.Versioning.ICompatibilityEnforcer>(),
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             hostBuilds: Substitute.For<Reeve.Application.Abstractions.IHostBuildConsensus>(),

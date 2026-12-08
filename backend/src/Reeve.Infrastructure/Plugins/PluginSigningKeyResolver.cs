@@ -3,7 +3,7 @@ using Reeve.Domain.Entities;
 
 namespace Reeve.Infrastructure.Plugins;
 
-public readonly record struct SigningKeyCandidate(string PublicKeyEd25519, string? SignedByIdentifier, bool Pinned = false)
+public readonly record struct SigningKeyCandidate(string PublicKeyMlDsa65, string? SignedByIdentifier, bool Pinned = false)
 {
     public bool AcceptsSigner(string? manifestSignedBy) =>
         string.IsNullOrWhiteSpace(manifestSignedBy)
@@ -14,14 +14,14 @@ public readonly record struct SigningKeyCandidate(string PublicKeyEd25519, strin
 public static class PluginSigningKeyResolver
 {
     public static IReadOnlyList<SigningKeyCandidate> Resolve(
-        string? repositoryPublicKeyEd25519,
+        string? repositoryPublicKeyMlDsa65,
         string? repositorySignedByIdentifier,
         TrustedKeysConfig trusted)
     {
-        if (!string.IsNullOrWhiteSpace(repositoryPublicKeyEd25519))
+        if (!string.IsNullOrWhiteSpace(repositoryPublicKeyMlDsa65))
         {
             return [new SigningKeyCandidate(
-                repositoryPublicKeyEd25519.Trim(),
+                repositoryPublicKeyMlDsa65.Trim(),
                 string.IsNullOrWhiteSpace(repositorySignedByIdentifier) ? null : repositorySignedByIdentifier.Trim(),
                 Pinned: true)];
         }
@@ -31,15 +31,15 @@ public static class PluginSigningKeyResolver
 
         foreach (var entry in trusted.Trusted)
         {
-            if (!seen.Add(entry.PublicKeyEd25519)) continue;
-            candidates.Add(new SigningKeyCandidate(entry.PublicKeyEd25519, entry.SignedByIdentifier));
+            if (!seen.Add(entry.PublicKeyMlDsa65)) continue;
+            candidates.Add(new SigningKeyCandidate(entry.PublicKeyMlDsa65, entry.SignedByIdentifier));
         }
 
         return candidates;
     }
 
     public static IReadOnlyList<SigningKeyCandidate> ResolveForRepository(PluginRepository repo, TrustedKeysConfig trusted)
-        => Resolve(repo.PublicKeyEd25519, repo.SignedByIdentifier, trusted);
+        => Resolve(repo.PublicKeyMlDsa65, repo.SignedByIdentifier, trusted);
 
     public static IReadOnlyList<SigningKeyCandidate> ThatAccept(IReadOnlyList<SigningKeyCandidate> candidates, string? manifestSignedBy)
         => candidates.Where(c => c.AcceptsSigner(manifestSignedBy)).ToList();

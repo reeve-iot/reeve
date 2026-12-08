@@ -16,8 +16,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Reeve.Adapters.Protocol\Reeve.Adapters.Protocol.csproj" />
-    <ProjectReference Include="..\..\..\backend\src\Reeve.Contracts\Reeve.Contracts.csproj" />
+    <PackageReference Include="Reeve.Adapters.Protocol" />
+    <PackageReference Include="Reeve.Contracts" />
   </ItemGroup>
 
   <ItemGroup>

@@ -53,14 +53,14 @@ public sealed class ResourceIndex
 
     public void SetCredential(Guid? credentialId) => CredentialId = credentialId;
 
-    public string? PublisherPublicKeyEd25519 { get; private set; }
+    public string? PublisherPublicKeyMlDsa65 { get; private set; }
 
     public string? PublisherSignedByIdentifier { get; private set; }
 
-    public void SetPublisherKey(string? publicKeyEd25519, string? signedByIdentifier)
+    public void SetPublisherKey(string? publicKeyMlDsa65, string? signedByIdentifier)
     {
-        PublisherPublicKeyEd25519 = string.IsNullOrWhiteSpace(publicKeyEd25519) ? null : publicKeyEd25519.Trim();
-        PublisherSignedByIdentifier = PublisherPublicKeyEd25519 is null || string.IsNullOrWhiteSpace(signedByIdentifier)
+        PublisherPublicKeyMlDsa65 = string.IsNullOrWhiteSpace(publicKeyMlDsa65) ? null : publicKeyMlDsa65.Trim();
+        PublisherSignedByIdentifier = PublisherPublicKeyMlDsa65 is null || string.IsNullOrWhiteSpace(signedByIdentifier)
             ? null
             : signedByIdentifier.Trim();
     }

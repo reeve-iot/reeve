@@ -140,7 +140,7 @@ public sealed class PluginConfigHostTokenTests
           "displayName": "Acme Camera",
           "dllAssetName": "Acme.Camera.dll",
           "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-          "minBackendVersion": "8.9.0",
+          "minSdkVersion": "1.4.0",
           "permissions": ["http.outbound"],
           "hosts": ["192.168.1.20"]
         }
@@ -233,6 +233,7 @@ public sealed class PluginConfigHostTokenTests
                   "version": "1.0.0",
                   "displayName": "Wasm",
                   "loader": "wasm",
+                  "minSdkVersion": "1.0.0",
                   "moduleAssetName": "camera.wasm",
                   "abiVersion": "1.0.0",
                   "permissions": ["http.outbound"],
@@ -249,7 +250,7 @@ public sealed class PluginConfigHostTokenTests
                     RequestedPermissions: ["http.outbound"])));
 
             var gate = await WasmManifestGate.EvaluateAsync(
-                InstalledPluginManifest.TryRead(dir)!, runtime, requireSignature: false, NullLogger.Instance, CancellationToken.None);
+                InstalledPluginManifest.TryRead(dir)!, Reeve.Application.Versioning.HostRuntimeVersion.Current, runtime, requireSignature: false, NullLogger.Instance, CancellationToken.None);
 
             gate.Passed.Should().Be(accepted);
             gate.DeclineReason.Should().Be(accepted ? null : "invalid_manifest");

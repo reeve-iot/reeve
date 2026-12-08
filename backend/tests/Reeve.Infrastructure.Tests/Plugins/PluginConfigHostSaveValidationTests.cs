@@ -81,7 +81,7 @@ public sealed class PluginConfigHostSaveValidationTests
             Guid.NewGuid(), Guid.NewGuid(), "1.0.0", DateTimeOffset.UnixEpoch, $$"""
             {
               "pluginTypeId": "{{Policy.TypeId}}", "version": "1.0.0", "displayName": "Camera", "dllAssetName": "Camera.dll",
-              "sha256": "{{new string('a', 64)}}", "minBackendVersion": "1.0.0",
+              "sha256": "{{new string('a', 64)}}", "minSdkVersion": "1.0.0",
               "permissions": ["http.outbound"], "hosts": ["config:OnvifHost:host"]
             }
             """, "registry.example/camera:1.0.0", new string('a', 64), isYanked: false, DateTimeOffset.UnixEpoch));

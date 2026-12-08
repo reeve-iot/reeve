@@ -26,12 +26,12 @@ public sealed partial class InstalledPluginFiles(
         if (entry.UnmetFloor is not { } floor)
             return;
         logger.LogWarning(
-            "Plugin '{PluginTypeId}' loads build {Framework} although it asks for backend >= {Floor} and this host is {HostVersion} (compatibility is set to warn).",
-            pluginTypeId, entry.Build?.TargetFramework, floor, hostRuntime.HostVersion);
+            "Plugin '{PluginTypeId}' loads build {Framework} although it asks for SDK >= {Floor} and this host provides SDK {HostSdk} (compatibility is set to warn).",
+            pluginTypeId, entry.Build?.TargetFramework, floor, hostRuntime.SdkVersion);
         AuditLoadFireAndForget("plugin.compatibility.warned", pluginTypeId, new
         {
             pluginTypeId,
-            reason = $"requires backend >= {floor}; running host is {hostRuntime.HostVersion}",
+            reason = $"requires SDK >= {floor}; running host provides {hostRuntime.SdkVersion}",
             targetFramework = entry.Build?.TargetFramework,
         });
     }
@@ -57,7 +57,14 @@ public sealed partial class InstalledPluginFiles(
         SignatureStatus StoredStatus,
         string? ManifestSignature,
         string? ManifestSignedBy,
-        IReadOnlyList<SigningKeyCandidate> Candidates);
+        IReadOnlyList<SigningKeyCandidate> Candidates)
+    {
+        public string ManifestJson { get; init; } = "";
+
+        public string? TargetFramework { get; init; }
+
+        public SemVer? SdkFloor { get; init; }
+    }
 
     internal static PluginRepositoryRelease? PickReleaseForInstalledVersion(
         IEnumerable<PluginRepositoryRelease> candidates,
@@ -280,7 +287,12 @@ public sealed partial class InstalledPluginFiles(
         var candidates = SigningCandidatesOf(installation, repository, trusted);
 
         return new DllSigningInfo(
-            installation.Id, installation.SignatureStatus, SignatureOfSelectedBuild(manifestJson, selected), signedBy, candidates);
+            installation.Id, installation.SignatureStatus, SignatureOfSelectedBuild(manifestJson, selected), signedBy, candidates)
+        {
+            ManifestJson = manifestJson,
+            TargetFramework = selected.Build?.TargetFramework,
+            SdkFloor = selected.Build?.SdkFloor,
+        };
     }
 
     /// <summary>
@@ -291,12 +303,12 @@ public sealed partial class InstalledPluginFiles(
     internal static List<SigningKeyCandidate> SigningCandidatesOf(
         PluginInstallation installation, PluginRepository? repository, TrustedKeysConfig trusted)
     {
-        var candidates = PluginSigningKeyResolver.Resolve(repository?.PublicKeyEd25519, repository?.SignedByIdentifier, trusted).ToList();
+        var candidates = PluginSigningKeyResolver.Resolve(repository?.PublicKeyMlDsa65, repository?.SignedByIdentifier, trusted).ToList();
         if (repository is null
-            && installation.VerifyingPublicKeyEd25519?.Trim() is { Length: > 0 } storedRaw
+            && installation.VerifyingPublicKeyMlDsa65?.Trim() is { Length: > 0 } storedRaw
             && PluginManifestSignatureValidator.CanonicalPublicKey(storedRaw) is var stored
             && !trusted.Revoked.Contains(stored)
-            && candidates.TrueForAll(c => c.PublicKeyEd25519 != stored))
+            && candidates.TrueForAll(c => c.PublicKeyMlDsa65 != stored))
         {
             candidates.Insert(0, new SigningKeyCandidate(stored, null));
         }
@@ -373,6 +385,8 @@ public sealed partial class InstalledPluginFiles(
 
         var result = PluginSignatureVerifier.VerifyBuild(
             assemblyPath,
+            info.ManifestJson,
+            info.TargetFramework,
             info.ManifestSignature,
             info.ManifestSignedBy,
             info.Candidates);
@@ -382,7 +396,7 @@ public sealed partial class InstalledPluginFiles(
         {
             var installationId = info.InstallationId;
             var newStatus = result.Status;
-            var pubKey = result.VerifyingPublicKeyEd25519;
+            var pubKey = result.VerifyingPublicKeyMlDsa65;
             _ = Task.Run(async () =>
             {
                 try
@@ -430,6 +444,17 @@ public sealed partial class InstalledPluginFiles(
                 }
             });
 
+            return false;
+        }
+
+        if (result.Status == SignatureStatus.Verified
+            && PluginFloorBound.Judge(info.SdkFloor, assemblyPath) is { IsCompatible: false } belowBuild)
+        {
+            rejectReason = belowBuild.ReasonCode;
+            logger.LogWarning("Refusing to load '{Assembly}': {Reason}", assemblyPath, belowBuild.Message);
+            AuditLoadFireAndForget(
+                "plugin.load.rejected", installedOwnerTypeId ?? dllName,
+                new { pluginTypeId = installedOwnerTypeId, dllName, reason = belowBuild.ReasonCode, detail = belowBuild.Message });
             return false;
         }
 

@@ -77,7 +77,7 @@ public sealed class PluginInstallationSchemaTests
         var stored = await db.PluginInstallations.SingleAsync();
         stored.StagedSignatureVersion.Should().Be("1.1.0");
         stored.StagedSignatureStatus.Should().Be(SignatureStatus.Verified);
-        stored.StagedVerifyingPublicKeyEd25519.Should().Be("key-b");
+        stored.StagedVerifyingPublicKeyMlDsa65.Should().Be("key-b");
         stored.SignatureStatus.Should().Be(SignatureStatus.Unknown, "staging says nothing about 1.0.0");
     }
 
@@ -93,6 +93,6 @@ public sealed class PluginInstallationSchemaTests
         var stored = await db.PluginInstallations.SingleAsync();
         stored.StagedSignatureVersion.Should().BeNull();
         stored.StagedSignatureStatus.Should().Be(SignatureStatus.Unknown);
-        stored.StagedVerifyingPublicKeyEd25519.Should().BeNull();
+        stored.StagedVerifyingPublicKeyMlDsa65.Should().BeNull();
     }
 }

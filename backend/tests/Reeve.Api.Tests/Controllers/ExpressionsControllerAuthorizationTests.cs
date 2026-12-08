@@ -9,6 +9,7 @@ using Reeve.Application.Helpers;
 using Reeve.Contracts;
 using Reeve.Domain.Permissions;
 using Reeve.PluginAbstractions.Automations;
+using IWorkflowService = Reeve.Application.Automations.IWorkflowService;
 
 namespace Reeve.Api.Tests.Controllers;
 

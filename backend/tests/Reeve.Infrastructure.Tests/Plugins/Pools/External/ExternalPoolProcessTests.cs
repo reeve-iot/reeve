@@ -20,6 +20,7 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.External;
+using Reeve.Infrastructure.Plugins.Pools.Files;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
@@ -362,7 +363,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
             : [];
 
     private static IReadOnlyDictionary<string, string> BuildFilesOf(string installed) =>
-        PluginBuildDigest.Files(installed).ToDictionary(file => file.RelativePath, file => Sha256Of(file.FullPath));
+        PluginBuildFiles.Of(installed).ToDictionary(file => file.RelativePath, file => Sha256Of(file.FullPath));
 
     private static IReadOnlyDictionary<string, string> Fingerprint(string directory) =>
         Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).ToDictionary(

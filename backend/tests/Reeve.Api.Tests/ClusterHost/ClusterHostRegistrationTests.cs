@@ -237,7 +237,7 @@ public sealed class ClusterHostRegistrationTests
         await migrate.Should().ThrowAsync<InvalidOperationException>().WithMessage("*REPLICA_ID*");
     }
 
-    private const string DeclaredKey = "kR5nJ0nXqCPmL8vQ3sT7yW1zA4bE6gH9jK2mN5pR8uY=";
+    private static readonly string DeclaredKey = Convert.ToBase64String(Enumerable.Repeat((byte)1, 1952).ToArray());
 
     private static IConfiguration ProductionConfiguration(bool trustedKeysManaged)
     {

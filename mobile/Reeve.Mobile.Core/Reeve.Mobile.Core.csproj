@@ -12,7 +12,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\backend\src\Reeve.Contracts\Reeve.Contracts.csproj" />
+    <PackageReference Include="Reeve.Contracts" />
     <ProjectReference Include="..\..\backend\src\Reeve.Api.Contracts\Reeve.Api.Contracts.csproj" />
   </ItemGroup>
 </Project>

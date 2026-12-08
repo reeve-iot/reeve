@@ -13,6 +13,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.PluginAbstractions.Automations;
 using ReeveWorkflow.Abstractions;
 using Xunit;
+using IWorkflowService = Reeve.Application.Automations.IWorkflowService;
 
 namespace Reeve.Infrastructure.Tests.Automations;
 

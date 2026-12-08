@@ -6,19 +6,19 @@ namespace Reeve.Domain.Tests;
 
 public sealed class TrustedSigningKeyTests
 {
-    private const string Key = "cBRVRW8USjsP1GEff8x7fynepDJlyamt4Y05VY2//I8=";
+    private static readonly string Key = Convert.ToBase64String(Enumerable.Repeat((byte)3, 1952).ToArray());
     private static readonly Guid Actor = Guid.NewGuid();
     private static readonly DateTimeOffset At = DateTimeOffset.UnixEpoch;
 
-    private static TrustedSigningKey Trusted(string key = Key, string? signedBy = "reeve")
-        => new(Guid.NewGuid(), key, signedBy, Actor, At, note: null);
+    private static TrustedSigningKey Trusted(string? key = null, string? signedBy = "reeve")
+        => new(Guid.NewGuid(), key ?? Key, signedBy, Actor, At, note: null);
 
     [Fact]
     public void Records_who_trusted_the_key_and_when()
     {
         var k = Trusted();
 
-        k.PublicKeyEd25519.Should().Be(Key);
+        k.PublicKeyMlDsa65.Should().Be(Key);
         k.SignedByIdentifier.Should().Be("reeve");
         k.TrustedByUserId.Should().Be(Actor);
         k.TrustedAtUtc.Should().Be(At);
@@ -39,7 +39,7 @@ public sealed class TrustedSigningKeyTests
         k.RevokedAtUtc.Should().Be(At.AddDays(1));
         k.TrustedByUserId.Should().Be(Actor, "revoking must not erase who admitted the key");
         k.TrustedAtUtc.Should().Be(At);
-        k.PublicKeyEd25519.Should().Be(Key, "the key itself is the evidence — it must survive revocation");
+        k.PublicKeyMlDsa65.Should().Be(Key, "the key itself is the evidence — it must survive revocation");
     }
 
     [Fact]
@@ -76,7 +76,7 @@ public sealed class TrustedSigningKeyTests
     [InlineData("   ")]
     [InlineData("not base64 at all!!")]
     [InlineData("c2hvcnQ=")]
-    public void A_value_that_cannot_be_an_Ed25519_key_is_refused(string? bad)
+    public void A_value_that_cannot_be_an_ml_dsa_65_key_is_refused(string? bad)
     {
         var act = () => new TrustedSigningKey(Guid.NewGuid(), bad!, "reeve", Actor, At, null);
 
@@ -89,7 +89,7 @@ public sealed class TrustedSigningKeyTests
     {
         var k = Trusted($"  {Key}\n");
 
-        k.PublicKeyEd25519.Should().Be(Key);
+        k.PublicKeyMlDsa65.Should().Be(Key);
     }
 
     [Fact]

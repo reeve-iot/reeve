@@ -21,7 +21,7 @@ public sealed class PluginManifestQueryTests
             PluginRepositoryProvider.GitHub, Guid.NewGuid(), Now));
 
         var match = AddRelease(db, repositoryId, "1.0.0",
-            """{"pluginTypeId":"acme.light","minBackendVersion":"1.0.0"}""");
+            """{"pluginTypeId":"acme.light","minSdkVersion":"1.0.0"}""");
         AddRelease(db, repositoryId, "2.0.0",
             """{"pluginTypeId":"acme.other"}""");
         AddRelease(db, repositoryId, "3.0.0",

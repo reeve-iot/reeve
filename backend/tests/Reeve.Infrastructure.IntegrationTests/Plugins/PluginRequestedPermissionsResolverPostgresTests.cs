@@ -76,7 +76,7 @@ public sealed class PluginRequestedPermissionsResolverPostgresTests
         var repositoryId = Guid.NewGuid();
         var manifest = System.Text.Json.JsonSerializer.Serialize(new
         {
-            pluginTypeId = Type, version = "1.0.0", displayName = "Acme", dllAssetName = "AcmeFoo.dll",
+            pluginTypeId = Type, version = "1.0.0", displayName = "Acme", dllAssetName = "AcmeFoo.dll", minSdkVersion = DeclaredManifests.MinSdkVersion,
             sha256 = new string('a', 64), permissions = new[] { Read, Scenes }, deviceTypes = Array.Empty<string>(),
         });
         db.PluginRepositories.Add(new PluginRepository(

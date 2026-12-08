@@ -6,9 +6,9 @@
     <PackageReference Include="ReeveWorkflow.AspNetCore" />
     <PackageReference Include="ReeveWorkflow.Core" />
     <ProjectReference Include="..\Reeve.Infrastructure\Reeve.Infrastructure.csproj" />
-    <ProjectReference Include="..\Reeve.Contracts\Reeve.Contracts.csproj" />
+    <PackageReference Include="Reeve.Contracts" />
     <ProjectReference Include="..\Reeve.Api.Contracts\Reeve.Api.Contracts.csproj" />
-    <ProjectReference Include="..\Reeve.Discovery.Contracts\Reeve.Discovery.Contracts.csproj" />
+    <PackageReference Include="Reeve.Discovery.Contracts" />
     <ProjectReference Include="..\Reeve.PluginHost\Reeve.PluginHost.csproj" />
   </ItemGroup>
 

@@ -37,7 +37,6 @@ public sealed partial class VirtualDevicesDemoContentSeeder(
     IDemoWorkloadPreflight workloadPreflight,
     Runtime.IPluginRuntimeState runtimeState,
     Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime,
-    Reeve.Application.Versioning.ICompatibilityEnforcer compatibilityEnforcer,
     ILogger<VirtualDevicesDemoContentSeeder> logger) : IDemoContentSeeder
 {
     private const string VirtualDevicesPluginTypeId = VirtualDevicesRelease.PluginTypeId;
@@ -199,7 +198,7 @@ public sealed partial class VirtualDevicesDemoContentSeeder(
         }
 
         var (repositoryId, version, hostRefusal) = await VirtualDevicesRelease.FindLatestAsync(
-            dbContext, officialIndexId, release => VirtualDevicesRelease.HostRefusal(release, hostRuntime, compatibilityEnforcer), cancellationToken);
+            dbContext, officialIndexId, release => VirtualDevicesRelease.HostRefusal(release, hostRuntime), cancellationToken);
         if (hostRefusal is not null)
         {
             return (false, $"No virtual-devices release in the official index runs on this backend: {hostRefusal}", null);

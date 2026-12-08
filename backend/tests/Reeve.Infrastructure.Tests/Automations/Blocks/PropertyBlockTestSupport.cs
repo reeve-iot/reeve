@@ -17,6 +17,7 @@ using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Model;
 using CanonicalContracts = Reeve.Contracts.Devices.Canonical;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
+using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
 namespace Reeve.Infrastructure.Tests.Automations.Blocks;
 

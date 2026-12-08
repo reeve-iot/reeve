@@ -42,44 +42,11 @@ the shared adapter wire-protocol contracts and NuGet packages, never the applica
 API-contracts assemblies. Those are the only assemblies shared with a plugin's load context. Anything else a plugin
 ships loads isolated, and a shared type whose identity splits fails with a missing-method error at first use.
 
-The projects that make up the plugin SDK declare `ReeveSdkProject=true`. `REEVE0007` fails the build of such a project
-that has a project reference to a project without the property, or a package reference whose id starts with `Reeve.`
-or `ReeveWorkflow.` (compared without regard to case) and is not listed in `ReeveSdkAllowedPackage` in the root
-`Directory.Build.targets`. Other NuGet packages are not restricted. A reference that violates the rule and cannot be removed
-yet is named as a `ReeveSdkBoundaryExemption` item in the same file, one per project and reference. An
-exemption that matches no violation of its project fails that project's build. No exemption exists today.
-
-The `Reeve.Workloads.*` packages (`ReeveSdkWorkloadsPackage`) are allowed only in a project that also sets
-`ReeveSdkWorkloads=true`, and no project without that property may reference one that sets it. `Reeve.PluginDeployment`
-and the tool that reads and renders a sidecar's deployment section set it; `Reeve.PluginAbstractions`, `Reeve.Contracts`,
-`Reeve.PluginAuthoring`, `Reeve.Adapters.Protocol`, `Reeve.Discovery.Contracts` and `Reeve.PluginPackaging` do not, so a
-plugin never receives a Workloads dependency through them. A project that is packable as a library (`IsPackable` not
-`false`, `PackAsTool` not `true`) is refused if it sets the property.
-
-`Reeve.PluginDeployment` holds what a sidecar's deployment section and Reeve extension mean: the extension validator
-and model, the variables and credential a sidecar receives, the gateway route and the bundle format of
-`trustedCaCertificates`, the shipped provider descriptors, the deployment rule of the manifest reader
-(`PluginDeploymentRule`) and the published `deployment.schema.json`, embedded in the assembly from `schemas/`.
-
-`Reeve.PluginObservation` holds what a plugin's observer must satisfy: the rule that decides which frame kinds replicate
-(`ObservedFrameRule`, which the host's observation engine calls too, so the replay and the engine cannot disagree about
-it) and the in-memory simulation of an owner and a follower that `reeve-plugindev observe replay` runs. The host's
-replication engine (the Redis writer and reader, the share a replica gets, the keys and the cluster seams) is a contract
-between host replicas, not between a plugin and the host. It stays in `Reeve.Infrastructure` with its own tests, and
-the simulation does not cover it.
-
-`Reeve.PluginPackaging` is one of those projects. It holds the packaging contract that the `pack` command writes and the
-host reads, so the format has one implementation: the `declared` section model with its reader and rules, the build
-digest, the builds reader, the target-framework reader, `SemVer`, the plugin type-id rule, the build selector and the
-strict manifest reader. The manifest reader checks everything the document alone decides:
-the manifest's fields, asset names, hashes, builds, signature fields, permissions and device scopes, the WASM ABI,
-the grammar and conflicts of `hosts` tokens (`PluginHostTokenRules`, `PluginConfigHostToken`, `SsrfHostPattern`), the
-`declared` section's shape and the factory rules a `declared` factory must meet (`PluginFactoryRules`). `pack`,
-`validate` and the install run these checks through the same code. The `deployment` section is judged by the
-`PluginDeploymentRule` of `Reeve.PluginDeployment`, which the caller passes to the reader as a delegate, because the
-reader is AOT-compatible and takes no Workloads dependency; `pack`, `validate` and the install pass the same rule. A refusal is a
-`PluginManifestException` with a reason code. It is not shared with a
-plugin's load context and is not published as a package.
+The plugin SDK is not in this repository. Its projects live in the SDK repository and reach the host as NuGet packages
+at the one version in `ReeveSdkVersion` (`Directory.Packages.props`), and the build refuses a package downgrade
+(NU1605) or an unmet package dependency (NU1608). `REEVE0004` fails the build of a backend project that references a
+package whose id starts with `Reeve` or `ReeveWorkflow` and is not in the project's `ReeveAllowedPackageReference`
+list in `backend/Directory.Build.targets`, so the SDK packages each layer takes are named per layer.
 
 ### Hardware-bound integrations run beside the backend
 
@@ -92,7 +59,7 @@ never touches the database: its persistence flows through its plugin.  Do not ad
 The backend, mobile app, in-tree services and plugin SDK target .NET 11. Every project reads its target
 framework from the root `Directory.Build.props`:
 
-- `$(ReeveTargetFramework)` is the host runtime (backend, its tests and tools, `tools/Reeve.PluginDev`).
+- `$(ReeveTargetFramework)` is the host runtime (backend, its tests and tools).
 - `$(ReeveSdkTargetFramework)` is the plugin SDK framework for every packable library and plugin fixture. It is
   never newer than the host's.
 - `$(ReeveMobileTargetFramework)` and `$(ReeveAndroidTargetFramework)` follow the MAUI workload.
@@ -210,7 +177,7 @@ timer, cache or subscription) keeps the plugin instance id and load number and r
 ### A plugin's entry, hash, signature and floor come from one resolver
 
 Everything the host reads off a release manifest goes through `PluginEntryResolver`: the hash, signature and
-compatibility floor for every manifest kind, and the entry file for a native manifest. No other code reads `dllAssetName`, `signature` or `minBackendVersion`, so no two gates disagree. A release's build is chosen at load time by `PluginBuildSelector` from the declared builds, the running runtime and the host version.
+compatibility floor for every manifest kind, and the entry file for a native manifest. No other code reads `dllAssetName`, `signature` or `minSdkVersion`, so no two gates disagree. A release's build is chosen at load time by `PluginBuildSelector` from the declared builds, the running runtime and the SDK version the host provides, and every floor is judged by the SDK's `SdkCompatibility.Judge`: a plugin's floor is compared with the SDK this host provides, never with the application version. A manifest that was signed with a retired algorithm is told apart from the manifest text alone, before any strict reader parses it (`signature_retired`).
 
 ### The install order is fixed and non-bypassable
 
@@ -256,23 +223,26 @@ A plugin ships a configuration schema plus server-driven views rendered generica
 capability or kind, never on plugin identity. Author-supplied text is rendered quarantined and attributed to the
 author, never as product copy.
 
-### SDK projects grant their internals to nobody
+### A packed project grants its internals to nobody
 
-A project marked `ReeveSdkProject` has no `InternalsVisibleTo`: not to the host, not to a test assembly. Whatever the
-host or a test needs from an SDK project is public API a plugin author could use, or it lives in the host. `REEVE0006`
-fails the build of an SDK project that grants `InternalsVisibleTo` through an `InternalsVisibleTo` item, an
-`AssemblyAttribute` item or a `[assembly: InternalsVisibleTo]` in a compiled source file. The same code fails
-`dotnet pack` of any other package that grants it through an `InternalsVisibleTo` or `AssemblyAttribute` item.
-`Reeve.PluginDev` is an executable tool that only its test projects reference, so the types they use are public.
+A project that is packed as a package for code outside this repository has no `InternalsVisibleTo`: not to the host,
+not to a test assembly. `REEVE0006` fails `dotnet pack` of a project whose assembly grants it through an
+`InternalsVisibleTo` or `AssemblyAttribute` item.
 
 ### Plugin contracts are append-only and move in lockstep
 
-Never widen a compiled contract by appending to a positional record's primary constructor, which breaks every
-built plugin. Add init-only properties, and add a new facade query as a default-implemented member rather than a
-new sub-facade.
+The rules for growing a plugin contract belong to the SDK and live in its repository, in
+[Plugin contracts are append-only](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/architecture/constraints.md#plugin-contracts-are-append-only):
+init-only members on the records plugins construct, default-implemented facade members, ordinals that are never reused,
+the public API baseline and package validation. The host takes a new SDK by raising `ReeveSdkVersion`; the host never
+changes a contract the SDK ships. A change to a contract record that the host mirrors for the SPA still goes through
+`contracts-codegen`, as in [the coding rules](../development/backend-projects.md).
 
-Widening a manifest vocabulary updates the parser, the enum-to-wire mappings, the spec hasher and its fixtures, the published schema, the consent axis, the client mirror and both path enforcers, with existing hashes unchanged. Raising the manifest contract line moves three values together: the backend version property, the
-shipped-component floor and the chart's application version. The stamp committed in `Directory.Build.props` must be a release version, never a prerelease.
+Widening a manifest vocabulary is an SDK release (the manifest reader and the published schema), because anything a
+plugin can depend on is in the SDK contract, and a plugin names the SDK that introduced a field as its floor. The host
+then updates what only it owns, the consent axis, the client mirror and both path enforcers, with existing hashes
+unchanged, and raises `ReeveSdkVersion` in the same change. The stamp committed in `backend/Directory.Build.props` must
+be a release version, never a prerelease.
 
 ### Sidecars talk to the backend, never to the broker
 
@@ -332,15 +302,9 @@ compatibility shim, because the two sides are never different builds.
 One part of what the protocol carries is a contract. The records `PluginDeclaration` holds, the factory descriptor, the
 parts descriptor and every record they reach, are persisted in a native plugin's `reeve-plugin.json` under
 `declared.schemaVersion`, and a plugin author's tool writes them for a release that is read long after the build that
-wrote it. These records grow only by members a reader can do without, and the strict reader, which requires every
-member of schema version 1, exempts such a member from its required set when the member is added. A member a reader
-needs raises `PluginDeclarationSchema.Minimum`, so a reader refuses a section packed before the change instead of
-misreading it.
-`DeclaredSectionPinTests` in `tools/Reeve.PluginDev.Tests` is the check against drift. It reads a committed section
-per fixture with the strict reader, compares it with what this build describes, and compares the committed text member
-by member with what this build writes for the fixture. The fixture `PluginWithEveryDeclaredPart` declares every part a
-section can hold and sets every member of every record to a value other than its default in at least one instance, so
-a rename, removal or type change of a member fails the test until the change is made deliberately.
+wrote it. They are SDK types, and their growth rules and the test that pins them against drift are in
+[the SDK repository](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/architecture/constraints.md); the host reads
+a section with the SDK's strict reader and takes a new section schema by raising `ReeveSdkVersion`.
 
 ### A pool retires a load context, it never only unloads it
 
@@ -1050,7 +1014,7 @@ A contract step is a step of a host migration's `Up`, or of boot-time DDL, after
 
 Additions, relaxations (`DROP NOT NULL`, a wider column), `Down`, and EF's own `DropForeignKey` and `DropCheckConstraint` do not count. A rename is an add, a copy and a later drop.
 
-A contract step expands first: a build stops using the object (the expand, shipped in the build whose core is E), and the removal ships in a release whose `ReeveRollFrom` is above E. The migration carries one line comment `// CONTRACT (expand X.Y.Z)` with E as a plain core. While `ReeveRollFrom` is unset every upgrade is a full stop and the marker is only required to be present. Once it is set, E must be strictly below `ReeveRollFrom`. A removal in the release that stops using the object would break the build one release back, which still reads and writes the old shape.
+A contract step expands first: a build stops using the object (the expand, shipped in the build whose core is E), and the removal ships in a release whose `ReeveRollFrom` is above E. The migration carries one line comment `// CONTRACT (expand X.Y.Z)` with E as a plain core. While `ReeveRollFrom` is unset every upgrade is a full stop and the marker is only required to be present. Once it is set, E must be strictly below `ReeveRollFrom`, except in a full-stop release, whose `ReeveRollFrom` is its own core and which names its own core. A removal in the release that stops using the object would break the build one release back, which still reads and writes the old shape.
 
 ### A hot table is never rebuilt in a rolling release
 

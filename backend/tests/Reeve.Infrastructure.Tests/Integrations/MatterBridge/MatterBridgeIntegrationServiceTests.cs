@@ -19,6 +19,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.MatterBridge.Protocol;
 using Reeve.PluginAbstractions.Devices;
 using Xunit;
+using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
 namespace Reeve.Infrastructure.Tests.Integrations.MatterBridge;
 

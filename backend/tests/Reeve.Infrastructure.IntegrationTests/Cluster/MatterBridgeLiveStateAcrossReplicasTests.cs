@@ -362,8 +362,8 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests(RedisContainerFixtu
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(_ => DateTimeOffset.UtcNow);
         var scenes = Substitute.For<ISceneControlAccess>();
-        scenes.WithSceneServiceAsync(Arg.Any<Func<ISceneService, CancellationToken, Task<IReadOnlyCollection<SceneSummaryResponse>>>>(), Arg.Any<CancellationToken>())
-            .Returns(_ => Task.FromResult<IReadOnlyCollection<SceneSummaryResponse>>([]));
+        scenes.WithSceneServiceAsync(Arg.Any<Func<ISceneService, CancellationToken, Task<IReadOnlyCollection<Reeve.Contracts.Scenes.SceneSummary>>>>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult<IReadOnlyCollection<Reeve.Contracts.Scenes.SceneSummary>>([]));
         return new MatterBridgeIntegrationHost.RunningLink(
             new MatterBridgeOptions(true, "integration", Guid.Parse(BridgeSystemUser)), new TestHostServices(read, scenes),
             Substitute.For<IServiceScopeFactory>(), clock, null!, events, feed, relay, pressRelay ?? new LocalMatterBridgeButtonPressRelay(),
@@ -381,10 +381,47 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests(RedisContainerFixtu
             .Returns(_ =>
             {
                 Interlocked.Increment(ref visibleReadCount);
-                return Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>([new TypedDeviceSummaryResponse(
-                    deviceId, "source", "lamp", deviceType, "Online", null, null, null, null, null,
-                    DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "Fresh", true,
-                    new EffectiveDeviceAccessResponse(deviceId, true, true, "Role", null), [])]);
+                return Task.FromResult<IReadOnlyCollection<Reeve.Contracts.Devices.DeviceSummary>>([new Reeve.Contracts.Devices.DeviceSummary
+                {
+                    Id = deviceId,
+                    SourceId = "source",
+                    FriendlyName = "lamp",
+                    DeviceType = deviceType,
+                    Availability = "Online",
+                    RoomId = null,
+                    RoomName = null,
+                    CategoryId = null,
+                    CategoryKey = null,
+                    CategoryName = null,
+                    CapturedAtUtc = DateTimeOffset.UtcNow,
+                    LastSeenAtUtc = DateTimeOffset.UtcNow,
+                    Freshness = "Fresh",
+                    IsControllable = true,
+                    EffectiveAccess = new Reeve.Contracts.Devices.EffectiveDeviceAccess
+                    {
+                        DeviceId = deviceId,
+                        CanView = true,
+                        CanControl = true,
+                        ResolutionSource = "Role",
+                        OverrideMode = null,
+                        IsTimeRestricted = false,
+                        IsWithinAllowedWindow = true,
+                    },
+                    UnmappedProperties = [],
+                    Capabilities = null,
+                    AvailabilityDescriptor = null,
+                    CanonicalState = null,
+                    PluginTypeId = null,
+                    PluginDisplayName = null,
+                    LocationSubject = null,
+                    Silent = false,
+                    RetiredAtUtc = null,
+                    ReplacedByDeviceId = null,
+                    ReplacedByFriendlyName = null,
+                    ReplacementRemoved = false,
+                    ExcludeFromAverageTemperature = false,
+                    LastEvent = null,
+                }]);
             });
         var store = new FakeGenerationStore();
         store.Publish(

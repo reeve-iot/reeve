@@ -10,7 +10,7 @@ public static class TrustedKeysConfigLoader
     public static TrustedKeysConfig Build(IEnumerable<TrustedSigningKey> rows)
     {
         var ordered = rows
-            .Select(k => (Row: k, Key: PluginManifestSignatureValidator.CanonicalPublicKey(k.PublicKeyEd25519)))
+            .Select(k => (Row: k, Key: PluginManifestSignatureValidator.CanonicalPublicKey(k.PublicKeyMlDsa65)))
             .OrderBy(k => k.Row.TrustedAtUtc).ThenBy(k => k.Row.Id)
             .ToList();
         var seen = new HashSet<string>(StringComparer.Ordinal);

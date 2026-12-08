@@ -162,6 +162,56 @@ public sealed class DeviceServiceCanonicalCommandTests
         await act.Should().ThrowAsync<InvalidDeviceCommandException>().WithMessage("*replacement was removed*");
     }
 
+    private static CapabilityAvailabilityDescriptor LockOnlyDescriptor() => new(DeviceType.Lock,
+        [new CapabilityAvailability("lock.lockState", CapabilityKind.Enum, true, "Lock state", AllowedTokens: ["locked", "unlocked"])]);
+
+    [Fact]
+    public async Task The_sdk_facade_dispatches_a_command_and_answers_with_the_record_of_the_command_log()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(The_sdk_facade_dispatches_a_command_and_answers_with_the_record_of_the_command_log));
+        var clock = new TestClock(new DateTimeOffset(2026, 6, 4, 12, 0, 0, TimeSpan.Zero));
+        var (service, plugin, user, deviceId, _) = Arrange(dbContext, clock, deviceType: "Lock", descriptor: LockOnlyDescriptor(), supportsTypedCommands: true);
+        Reeve.PluginAbstractions.Devices.IDeviceService sdk = service;
+
+        var answer = await sdk.SendCanonicalCommandAsync(user.Id, deviceId, LockCommand());
+
+        plugin.ReceivedCommands.Should().ContainSingle();
+        var log = await dbContext.DeviceCommandLogs.SingleAsync(entity => entity.LogicalDeviceId == deviceId);
+        answer.CommandLogId.Should().Be(log.Id);
+        answer.DeviceId.Should().Be(deviceId);
+        answer.CommandName.Should().Be("lock.lockState");
+        answer.Status.Should().Be(CommandExecutionStatus.Accepted.ToString());
+    }
+
+    [Fact]
+    public async Task The_sdk_facade_refuses_every_command_member_for_a_caller_who_may_not_control_the_device()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(The_sdk_facade_refuses_every_command_member_for_a_caller_who_may_not_control_the_device));
+        var clock = new TestClock(new DateTimeOffset(2026, 6, 4, 12, 0, 0, TimeSpan.Zero));
+        var (service, plugin, user, deviceId, _) = Arrange(dbContext, clock, deviceType: "Lock", descriptor: LockOnlyDescriptor(), supportsTypedCommands: true);
+        Reeve.PluginAbstractions.Devices.IDeviceService sdk = service;
+        var hiding = new DeviceAccessOverride(user.Id, deviceId, DeviceAccessOverrideMode.Hidden, clock.UtcNow);
+        dbContext.DeviceAccessOverrides.Add(hiding);
+        await dbContext.SaveChangesAsync();
+        var values = new Dictionary<string, JsonElement> { ["lock.lockState"] = JsonSerializer.SerializeToElement("locked") };
+
+        var canonical = () => sdk.SendCanonicalCommandAsync(user.Id, deviceId, LockCommand());
+        var fromValues = () => sdk.SendCanonicalCommandFromValuesAsync(user.Id, deviceId, values);
+        var raw = () => sdk.SetRawPropertiesAsync(user.Id, deviceId, new Dictionary<string, JsonElement> { ["x"] = JsonSerializer.SerializeToElement(1) });
+
+        await canonical.Should().ThrowAsync<DeviceAccessDeniedException>();
+        await fromValues.Should().ThrowAsync<DeviceAccessDeniedException>();
+        await raw.Should().ThrowAsync<DeviceAccessDeniedException>();
+        plugin.ReceivedCommands.Should().BeEmpty();
+
+        dbContext.DeviceAccessOverrides.Remove(hiding);
+        await dbContext.SaveChangesAsync();
+
+        await canonical.Should().NotThrowAsync<DeviceAccessDeniedException>();
+        await fromValues.Should().NotThrowAsync<DeviceAccessDeniedException>();
+        await raw.Should().NotThrowAsync<DeviceAccessDeniedException>();
+    }
+
     private static CanonicalDeviceCommandRequest LockCommand() =>
         new(DeviceType.Lock, [DeviceCommandValue.Enum("lock.lockState", "locked")]);
 

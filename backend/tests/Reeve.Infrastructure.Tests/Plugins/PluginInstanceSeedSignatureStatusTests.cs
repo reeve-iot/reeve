@@ -30,7 +30,7 @@ public sealed class PluginInstanceSeedSignatureStatusTests
     }
 
     [Fact]
-    public void EnsureCreated_PluginInstance_seed_has_VerifyingPublicKeyEd25519_null()
+    public void EnsureCreated_PluginInstance_seed_has_VerifyingPublicKeyMlDsa65_null()
     {
         using var ctx = CreateInMemoryContext();
         ctx.Database.EnsureCreated();
@@ -39,7 +39,7 @@ public sealed class PluginInstanceSeedSignatureStatusTests
             .AsNoTracking()
             .Single(p => p.Id == SeedIds.SystemPluginInstanceId);
 
-        seedRow.VerifyingPublicKeyEd25519.Should().BeNull(
-            because: "the permanent System plugin instance is unsigned; VerifyingPublicKeyEd25519 must be null");
+        seedRow.VerifyingPublicKeyMlDsa65.Should().BeNull(
+            because: "the permanent System plugin instance is unsigned; VerifyingPublicKeyMlDsa65 must be null");
     }
 }

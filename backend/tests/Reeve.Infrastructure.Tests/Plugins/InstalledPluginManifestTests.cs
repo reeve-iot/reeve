@@ -31,6 +31,7 @@ public sealed class InstalledPluginManifestTests : IDisposable
           "version": "1.2.3",
           "displayName": "Acme Foo",
           "dllAssetName": "AcmeFoo.dll",
+          "minSdkVersion": "1.0.0",
           "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
         }
         """;
@@ -121,6 +122,7 @@ public sealed class InstalledPluginManifestTests : IDisposable
               "loader": "wasm",
               "moduleAssetName": "acme_wasm.wasm",
               "abiVersion": "reeve-wasm-abi@1",
+              "minSdkVersion": "1.0.0",
               "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
             }
             """);
@@ -147,6 +149,7 @@ public sealed class InstalledPluginManifestTests : IDisposable
                   "displayName": "Acme Foo",
                   "loader": "{{loaderValue}}",
                   "dllAssetName": "AcmeFoo.dll",
+                  "minSdkVersion": "1.0.0",
                   "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
                 }
                 """
@@ -158,6 +161,7 @@ public sealed class InstalledPluginManifestTests : IDisposable
                   "loader": "{{loaderValue}}",
                   "moduleAssetName": "acme_wasm.wasm",
                   "abiVersion": "reeve-wasm-abi@1",
+                  "minSdkVersion": "1.0.0",
                   "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
                 }
                 """;
@@ -191,6 +195,7 @@ public sealed class InstalledPluginManifestTests : IDisposable
               "displayName": "Acme Foo",
               "loader": "future-unknown-value",
               "dllAssetName": "AcmeFoo.dll",
+              "minSdkVersion": "1.0.0",
               "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
             }
             """);
@@ -210,6 +215,7 @@ public sealed class InstalledPluginManifestTests : IDisposable
               "version": "1.2.3",
               "displayName": "Acme Foo",
               "dllAssetName": "AcmeFoo.dll",
+              "minSdkVersion": "1.0.0",
               "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
             }
             """);
@@ -230,6 +236,7 @@ public sealed class InstalledPluginManifestTests : IDisposable
               "version": "1.2.3",
               "displayName": "Acme Foo",
               "dllAssetName": "AcmeFoo.dll",
+              "minSdkVersion": "1.0.0",
               "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
             }
             """);
@@ -246,6 +253,7 @@ public sealed class InstalledPluginManifestTests : IDisposable
               "version": "1.2.3",
               "displayName": "Acme Foo",
               "dllAssetName": "AcmeFoo.dll",
+              "minSdkVersion": "1.0.0",
               "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
               "permissions": [" cache ", {"code": "\tnetwork.http", "required": true}]
             }
@@ -313,6 +321,7 @@ public sealed class InstalledPluginManifestTests : IDisposable
               "version": "1.2.3",
               "displayName": "Acme Foo",
               "dllAssetName": "AcmeFoo.dll",
+              "minSdkVersion": "1.0.0",
               "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
               "declared": { "schemaVersion": 1 },
             {{DeploymentAndPermissions}}

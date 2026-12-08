@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { validateSigningKey } from './pluginSigningKey'
 
-const CANONICAL = 'kR5nJ0nXqCPmL8vQ3sT7yW1zA4bE6gH9jK2mN5pR8uY='
-const SPELLED_DIFFERENTLY = 'kR5nJ0nXqCPmL8vQ3sT7yW1zA4bE6gH9jK2mN5pR8uZ='
+const CANONICAL = btoa('A'.repeat(1952))
+const SPELLED_DIFFERENTLY = CANONICAL.slice(0, -2) + 'F='
 
 describe('validateSigningKey', () => {
-  it('accepts a canonical 32-byte key', () => {
+  it('accepts a canonical 1952-byte key', () => {
     expect(validateSigningKey(CANONICAL)).toBeNull()
   })
 
@@ -15,6 +15,6 @@ describe('validateSigningKey', () => {
   })
 
   it('refuses a key of the wrong length', () => {
-    expect(validateSigningKey('AAAA')).toMatch(/44 base64 characters/)
+    expect(validateSigningKey('AAAA')).toMatch(/2604 base64 characters/)
   })
 })

@@ -17,6 +17,7 @@ using Reeve.PluginAbstractions.Automations;
 using Xunit;
 using ReeveWorkflow.Abstractions;
 using Reeve.Tests.Shared;
+using IWorkflowService = Reeve.Application.Automations.IWorkflowService;
 
 namespace Reeve.Infrastructure.IntegrationTests.Automations;
 

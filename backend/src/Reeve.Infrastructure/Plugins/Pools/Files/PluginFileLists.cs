@@ -30,7 +30,7 @@ internal sealed partial class PluginFileLists : IPluginFileLists
         IReadOnlyList<PluginBuildFile> build;
         try
         {
-            build = PluginBuildDigest.Files(buildDirectory);
+            build = PluginBuildFiles.Of(buildDirectory);
         }
         catch (PluginBuildDigestException refusal)
         {
@@ -76,7 +76,7 @@ internal sealed partial class PluginFileLists : IPluginFileLists
             throw PluginFileFailures.ListTooLarge();
         }
 
-        var digest = PluginBuildDigest.DigestOf(listed.Select(file => (file.Sha256, file.Path)));
+        var digest = PluginBuildFiles.DigestOf(listed.Select(file => (file.Sha256, file.Path)));
         return new PluginFileList(digest, entryPath, listed);
     }
 

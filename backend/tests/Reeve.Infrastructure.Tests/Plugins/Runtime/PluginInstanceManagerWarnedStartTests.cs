@@ -8,13 +8,14 @@ using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Runtime;
+using Reeve.PluginPackaging;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Runtime;
 
 public sealed class PluginInstanceManagerWarnedStartTests : PluginInstanceManagerExitTestBase
 {
-    private const string Floor = "requires host >= 8.5.0; running host is 8.4.1.";
+    private static readonly Reeve.PluginPackaging.SemVer Floor = new(LoadedSdkVersion.Current.Major, LoadedSdkVersion.Current.Minor + 5, 0);
     private readonly string _database = "warned_start_" + Guid.NewGuid().ToString("N");
     private readonly IPluginInstanceRowStore _rows = Substitute.For<IPluginInstanceRowStore>();
 
@@ -35,6 +36,19 @@ public sealed class PluginInstanceManagerWarnedStartTests : PluginInstanceManage
         return services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
     }
 
+    private const string InstalledEntry = "/plugins/acme.dll";
+
+    private static Reeve.Tests.Shared.ScriptedPooledTypes Selecting(Reeve.PluginAbstractions.IPluginFactory factory) =>
+        new((_, _) => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Selected(factory, null));
+
+    private sealed class UnmetFloorPaths(Reeve.PluginPackaging.SemVer floor) : IPluginAssemblyPaths
+    {
+        public PluginAssemblyPathSelection Resolve(string pluginTypeId) =>
+            new PluginAssemblyPathSelection.Resolved(InstalledEntry, null, false) { UnmetFloor = new UnmetSdkFloor(floor, Reeve.Application.Versioning.LoadedSdkVersion.Current) };
+
+        public (string? Pin, bool ReadFailed) ReadPinnedInstalledVersion(string pluginTypeId) => (null, false);
+    }
+
     private static StubFactory FailingToStart() => new()
     {
         Plugin = new StubPlugin { StartThrows = new MissingMethodException("Method not found: 'Reeve.PluginAbstractions.IPluginHostServices.Devices'.") },
@@ -43,14 +57,13 @@ public sealed class PluginInstanceManagerWarnedStartTests : PluginInstanceManage
     [Fact]
     public async Task A_start_that_fails_after_a_compatibility_warning_is_reported_as_a_host_upgrade()
     {
-        _enforcer = new FixedEnforcer(CompatibilityDecision.Warned, Floor);
-        var manager = NewManager(FailingToStart());
+        AssemblyPathsOverride = new UnmetFloorPaths(Floor);
+        var manager = NewManager(pooledTypes: Selecting(FailingToStart()));
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, default);
 
         var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
-        PluginEntry.Refused.IsCuredByHostUpgrade(failed.Reason).Should().BeTrue(failed.Reason);
-        failed.Reason.Should().Contain(Floor).And.Contain("Method not found");
+        failed.Reason.Should().StartWith("sdk_too_old").And.Contain(Floor.ToString()).And.Contain("Method not found");
         manager.GetHostUpgradeRequired(_instanceId).Should().Be(failed.Reason);
         _records.Get(_instanceId)!.Status.Should().Be(InstanceStatus.Faulted);
     }
@@ -68,29 +81,10 @@ public sealed class PluginInstanceManagerWarnedStartTests : PluginInstanceManage
     }
 
     [Fact]
-    public async Task A_blocked_instance_the_recovery_sweep_retries_is_audited_once_for_one_reason()
-    {
-        _enforcer = new FixedEnforcer(CompatibilityDecision.Blocked, Floor);
-        _rows.LoadEnabledAsync(Arg.Any<CancellationToken>()).Returns(new List<(Guid Id, string PluginTypeId)> { (_instanceId, TypeId) });
-        var manager = NewManager(new StubFactory());
-        _records.MarkBootFinished();
-
-        for (var sweep = 0; sweep < 2; sweep++)
-        {
-            (await manager.RecoverEnabledInstancesAsync(default)).Should().Be(1);
-            await manager.SettledAsync(_instanceId);
-        }
-
-        await _audit.Received(1).WriteAsync(
-            Arg.Is<Reeve.Application.Auditing.AuditEntry>(entry => entry.Action == "plugin.compatibility.blocked"), Arg.Any<CancellationToken>());
-        _records.Get(_instanceId)!.Status.Should().Be(InstanceStatus.Faulted);
-    }
-
-    [Fact]
     public async Task A_warned_start_that_succeeds_needs_no_remedy()
     {
-        _enforcer = new FixedEnforcer(CompatibilityDecision.Warned, Floor);
-        var manager = NewManager(new StubFactory());
+        AssemblyPathsOverride = new UnmetFloorPaths(Floor);
+        var manager = NewManager(pooledTypes: Selecting(new StubFactory()));
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, default);
 
@@ -98,57 +92,87 @@ public sealed class PluginInstanceManagerWarnedStartTests : PluginInstanceManage
         manager.GetHostUpgradeRequired(_instanceId).Should().BeNull();
     }
 
-    [Fact]
-    public async Task A_reload_above_the_floor_runs_under_warn()
+    private sealed class SwitchablePaths : IPluginAssemblyPaths
     {
-        var enforcer = new FixedEnforcer(CompatibilityDecision.Allowed, Floor);
-        _enforcer = enforcer;
-        var manager = NewManager(new StubFactory());
-        (await manager.StartInstanceWithResultAsync(_instanceId, default)).Should().BeOfType<CallResult.Ok>();
-        var before = manager.GetPluginIncarnation(_instanceId);
-        enforcer.Decision = CompatibilityDecision.Warned;
+        public PluginAssemblyPathSelection Selection { get; set; } = new PluginAssemblyPathSelection.Resolved(InstalledEntry, null, false);
 
-        var result = await manager.ReloadPluginInstanceWithResultAsync(_instanceId, default);
+        public PluginAssemblyPathSelection Resolve(string pluginTypeId) => Selection;
 
-        result.Should().BeOfType<CallResult.Ok>(result.ToString());
-        manager.IsInstanceRunning(_instanceId).Should().BeTrue();
-        manager.GetPluginIncarnation(_instanceId).Should().NotBe(before);
-        manager.GetHostUpgradeRequired(_instanceId).Should().BeNull();
+        public (string? Pin, bool ReadFailed) ReadPinnedInstalledVersion(string pluginTypeId) => (null, false);
+    }
+
+    private static PluginAssemblyPathSelection.Refused RefusedFor(Reeve.PluginPackaging.SemVer? floor)
+    {
+        var verdict = SdkCompatibility.Judge(LoadedSdkVersion.Current, floor);
+        verdict.IsCompatible.Should().BeFalse();
+        return new PluginAssemblyPathSelection.Refused(
+            new PluginEntry.Refused(PluginEntryRefusal.SdkIncompatible, RequiredSdkVersion: floor, Verdict: verdict), "1.0.0");
     }
 
     [Fact]
-    public async Task A_reload_above_the_floor_is_refused_under_enforce_and_the_old_instance_keeps_running()
+    public async Task A_start_refused_for_a_floor_a_host_upgrade_cures_asks_for_the_upgrade()
     {
-        var enforcer = new FixedEnforcer(CompatibilityDecision.Allowed, Floor);
-        _enforcer = enforcer;
+        AssemblyPathsOverride = new SwitchablePaths { Selection = RefusedFor(Floor) };
         var manager = NewManager(new StubFactory());
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, default);
+
+        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
+        failed.UpgradeHostCures.Should().BeTrue();
+        manager.GetHostUpgradeRequired(_instanceId).Should().NotBeNull();
+    }
+
+    private sealed class RefusingTypes(bool upgradeCures) : Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes
+    {
+        public Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection FactoryAt(string pluginTypeId, string assemblyPath) =>
+            new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Refused("sdk_too_old", "the plugin needs a newer SDK", RepeatsOnBoot: true)
+            {
+                UpgradeHostCures = upgradeCures,
+            };
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_start_whose_type_selection_is_refused_asks_for_the_upgrade_only_when_one_cures_it(bool upgradeCures)
+    {
+        AssemblyPathsOverride = new SwitchablePaths { Selection = new PluginAssemblyPathSelection.Resolved(InstalledEntry, "1.0.0", false) };
+        var manager = NewManager(new StubFactory(), pooledTypes: new RefusingTypes(upgradeCures));
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, default);
+
+        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
+        failed.UpgradeHostCures.Should().Be(upgradeCures);
+        (manager.GetHostUpgradeRequired(_instanceId) is not null).Should().Be(upgradeCures);
+    }
+
+    [Fact]
+    public async Task A_start_refused_for_a_missing_floor_asks_for_no_upgrade()
+    {
+        AssemblyPathsOverride = new SwitchablePaths { Selection = RefusedFor(null) };
+        var manager = NewManager(new StubFactory());
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, default);
+
+        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
+        failed.UpgradeHostCures.Should().BeFalse();
+        manager.GetHostUpgradeRequired(_instanceId).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_reload_refused_for_the_floor_keeps_the_old_instance_and_names_the_remedy(bool upgradeCures)
+    {
+        var paths = new SwitchablePaths();
+        AssemblyPathsOverride = paths;
+        var manager = NewManager(pooledTypes: Selecting(new StubFactory()));
         (await manager.StartInstanceWithResultAsync(_instanceId, default)).Should().BeOfType<CallResult.Ok>();
-        var before = manager.GetPluginIncarnation(_instanceId);
-        enforcer.Decision = CompatibilityDecision.Blocked;
+        paths.Selection = RefusedFor(upgradeCures ? Floor : null);
 
         var result = await manager.ReloadPluginInstanceWithResultAsync(_instanceId, default);
 
-        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
-        failed.Reason.Should().StartWith("incompatible_host_version").And.Contain(Floor);
-        manager.IsInstanceRunning(_instanceId).Should().BeTrue();
-        manager.GetPluginIncarnation(_instanceId).Should().Be(before);
+        result.Should().BeOfType<CallResult.Failed>().Which.UpgradeHostCures.Should().Be(upgradeCures);
         _records.Get(_instanceId)!.Status.Should().Be(InstanceStatus.Running);
-        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().BeNull();
-        manager.GetHostUpgradeRequired(_instanceId).Should().Be(failed.Reason);
-    }
-
-    [Fact]
-    public async Task A_start_above_the_floor_under_enforce_asks_for_a_host_upgrade()
-    {
-        _enforcer = new FixedEnforcer(CompatibilityDecision.Blocked, Floor);
-        var manager = NewManager(new StubFactory());
-
-        var result = await manager.StartInstanceWithResultAsync(_instanceId, default);
-
-        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
-        failed.Reason.Should().StartWith("incompatible_host_version");
-        var outcome = ActivationOutcome.Ran(Registered, [new ActivationCall(CallKind.Start, new FaultSubject.Instance(_instanceId), failed)], hostFailure: null, stopping: false);
-        ActivationRemedyFunction.Classify(outcome, partsAfterRestart: null).Remedy
-            .Should().Be(ActivationRemedy.UpgradeHost);
     }
 }

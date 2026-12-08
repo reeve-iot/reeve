@@ -4,7 +4,6 @@ using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using NSec.Cryptography;
 using NSubstitute;
 using Reeve.Application.Auditing;
 using Reeve.Domain.Entities;
@@ -20,12 +19,12 @@ public sealed class InstalledPluginFilesSignatureAuditTests : IDisposable
 {
     private const string DllName = "acme.dll";
 
-    private static readonly SignatureAlgorithm Ed25519 = SignatureAlgorithm.Ed25519;
+    private const string Framework = "net11.0";
 
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "reeve-sigaudit-" + Guid.NewGuid().ToString("N"));
     private readonly IAuditWriter _auditWriter = Substitute.For<IAuditWriter>();
     private readonly IServiceScopeFactory _scopes = Substitute.For<IServiceScopeFactory>();
-    private readonly Key _key = Key.Create(Ed25519, new KeyCreationParameters { ExportPolicy = KeyExportPolicies.AllowPlaintextExport });
+    private readonly MlDsaTestKey _key = new();
 
     public void Dispose()
     {
@@ -54,12 +53,17 @@ public sealed class InstalledPluginFilesSignatureAuditTests : IDisposable
         Directory.CreateDirectory(_dir);
         File.WriteAllText(DllPath, "dll-content");
         var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(DllPath))).ToLowerInvariant();
-        var signature = Convert.ToBase64String(Ed25519.Sign(_key, Encoding.UTF8.GetBytes(hash)));
-        var publicKey = Convert.ToBase64String(_key.PublicKey.Export(KeyBlobFormat.RawPublicKey));
+        var manifest = $$"""{"pluginTypeId":"acme","version":"1.0.0","dllAssetName":"{{Path.GetFileName(DllPath)}}","builds":[{"targetFramework":"{{Framework}}","sha256":"{{hash}}","minSdkVersion":"1.0.0"}]}""";
+        var signature = _key.SignBuild(manifest, Framework, _dir, Path.GetFileName(DllPath));
+        var publicKey = _key.PublicKeyBase64;
 
         return new Dictionary<string, InstalledPluginFiles.DllSigningInfo>
         {
-            [Path.GetFullPath(DllPath)] = new(Guid.NewGuid(), stored, signature, "acme", [new SigningKeyCandidate(publicKey, "acme")]),
+            [Path.GetFullPath(DllPath)] = new(Guid.NewGuid(), stored, signature, "acme", [new SigningKeyCandidate(publicKey, "acme")])
+            {
+                ManifestJson = manifest,
+                TargetFramework = Framework,
+            },
         };
     }
 

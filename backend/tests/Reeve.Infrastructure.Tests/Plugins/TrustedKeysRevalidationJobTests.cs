@@ -14,8 +14,8 @@ namespace Reeve.Infrastructure.Tests.Plugins;
 
 public sealed class TrustedKeysRevalidationJobTests : IDisposable
 {
-    private const string KeyA = "kR5nJ0nXqCPmL8vQ3sT7yW1zA4bE6gH9jK2mN5pR8uY=";
-    private const string KeyB = "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=";
+    private static readonly string KeyA = Convert.ToBase64String(Enumerable.Repeat((byte)1, 1952).ToArray());
+    private static readonly string KeyB = Convert.ToBase64String(Enumerable.Repeat((byte)2, 1952).ToArray());
 
     private readonly Dictionary<(string, string), string> settings = [];
     private readonly IInstalledSignatureRevalidator revalidator = Substitute.For<IInstalledSignatureRevalidator>();

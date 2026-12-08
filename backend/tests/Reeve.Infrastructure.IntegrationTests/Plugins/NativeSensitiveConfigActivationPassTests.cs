@@ -85,7 +85,7 @@ public sealed class NativeSensitiveConfigActivationPassTests
         try
         {
             await File.WriteAllTextAsync(Path.Combine(artifact, InstalledPluginManifest.FileName),
-                $$"""{"pluginTypeId":"{{PluginTypeId}}","loader":"native","dllAssetName":"native.dll","version":"{{version}}"}""");
+                $$"""{"pluginTypeId":"{{PluginTypeId}}","loader":"native","minSdkVersion":"{{DeclaredManifests.MinSdkVersion}}","dllAssetName":"native.dll","version":"{{version}}"}""");
             var manager = Substitute.For<IPluginInstanceManager>();
             manager.GetRunningInstanceIds(PluginTypeId).Returns([instanceId]);
             manager.ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>())

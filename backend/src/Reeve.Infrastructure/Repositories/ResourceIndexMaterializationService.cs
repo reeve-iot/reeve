@@ -225,10 +225,10 @@ internal sealed class ResourceIndexMaterializationService(
 
     private void ProposePublisherKey(ResourceIndex index, PluginRepository repo)
         => repo.SetProposedSigningKey(
-            index.PublisherPublicKeyEd25519,
+            index.PublisherPublicKeyMlDsa65,
             index.PublisherSignedByIdentifier,
-            index.PublisherPublicKeyEd25519 is null ? null : index.Id,
-            index.PublisherPublicKeyEd25519 is null ? null : clock.UtcNow);
+            index.PublisherPublicKeyMlDsa65 is null ? null : index.Id,
+            index.PublisherPublicKeyMlDsa65 is null ? null : clock.UtcNow);
 
     private async Task ReapPluginsAsync(ResourceIndex index, HashSet<string> desiredSlugs, HashSet<string> yankedIds,
         List<Guid> touched, CancellationToken cancellationToken)

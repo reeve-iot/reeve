@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Reeve.PluginAbstractions.Automations;
 using Reeve.Application.Automations;
 using Reeve.Contracts;
+using IWorkflowService = Reeve.Application.Automations.IWorkflowService;
 
 namespace Reeve.Api.Controllers;
 

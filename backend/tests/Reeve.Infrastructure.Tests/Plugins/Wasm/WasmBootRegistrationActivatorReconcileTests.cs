@@ -31,6 +31,7 @@ public sealed class WasmBootRegistrationActivatorReconcileTests
                   "version": "1.0.0",
                   "displayName": "Wasm",
                   "loader": "wasm",
+                  "minSdkVersion": "1.0.0",
                   "moduleAssetName": "plugin.wasm",
                   "abiVersion": "1.0.0",
                   "permissions": []
@@ -54,6 +55,7 @@ public sealed class WasmBootRegistrationActivatorReconcileTests
                   "version": "{{version}}",
                   "displayName": "Wasm",
                   "loader": "wasm",
+                  "minSdkVersion": "1.0.0",
                   "moduleAssetName": "plugin.wasm",
                   "abiVersion": "1.0.0",
                   "permissions": []

@@ -14,6 +14,7 @@ using Xunit;
 using static Reeve.Infrastructure.Tests.Automations.Blocks.PropertyBlockTestSupport;
 using CanonicalContracts = Reeve.Contracts.Devices.Canonical;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
+using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
 namespace Reeve.Infrastructure.Tests.Automations.Blocks;
 

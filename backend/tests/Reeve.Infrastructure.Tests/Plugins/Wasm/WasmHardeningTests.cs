@@ -68,6 +68,7 @@ public sealed class WasmHardeningTests
             {
               "pluginTypeId": "reeve.test.wasm",
               "loader": "wasm",
+              "minSdkVersion": "1.0.0",
               "moduleAssetName": "{{moduleAssetName}}",
               "abiVersion": "1.0.0",
               "sha256": "0000000000000000000000000000000000000000000000000000000000000000"

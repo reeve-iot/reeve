@@ -19,7 +19,6 @@
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="JunitXml.TestLogger" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
-    <PackageReference Include="NSec.Cryptography" />
     <PackageReference Include="NSubstitute" />
     <PackageReference Include="StackExchange.Redis" />
     <PackageReference Include="xunit.v3.mtp-off" />
@@ -36,12 +35,8 @@
           Link="Cameras\fixtures\%(Filename)%(Extension)" />
     <None Include="..\Fixtures\official-release\*.dll" CopyToOutputDirectory="PreserveNewest"
           Link="Plugins\fixtures\official-release\%(Filename)%(Extension)" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <None Include="..\..\..\schemas\deployment.schema.json"
-          CopyToOutputDirectory="PreserveNewest"
-          Link="Plugins\Workloads\deployment.schema.json" />
+    <None Include="Plugins\MlDsaVector\*" CopyToOutputDirectory="PreserveNewest"
+          Link="Plugins\MlDsaVector\%(Filename)%(Extension)" />
   </ItemGroup>
 
 
@@ -49,7 +44,7 @@
     <ProjectReference Include="..\..\src\Reeve.Infrastructure\Reeve.Infrastructure.csproj" />
     <PackageReference Include="ReeveWorkflow.EntityFrameworkCore" />
     <PackageReference Include="ReeveWorkflow.EntityFrameworkCore.PostgreSql" />
-    <ProjectReference Include="..\..\src\Reeve.Discovery.Contracts\Reeve.Discovery.Contracts.csproj" />
+    <PackageReference Include="Reeve.Discovery.Contracts" />
     <ProjectReference Include="..\..\src\Reeve.PluginHost\Reeve.PluginHost.csproj" />
     <PackageReference Include="Reeve.Workloads.DeploymentFixtures" />
     <PackageReference Include="Reeve.Workloads.Testing" />
@@ -89,7 +84,6 @@
     <Compile Include="..\Shared\AppliedSnapshotTestFeature.cs" Link="Shared\AppliedSnapshotTestFeature.cs" />
     <Compile Include="..\Shared\IndexesConfigFromRows.cs" Link="Shared\IndexesConfigFromRows.cs" />
     <Compile Include="..\Shared\OidcConfigFromStore.cs" Link="Shared\OidcConfigFromStore.cs" />
-    <Compile Include="..\..\..\tools\Reeve.PluginDev\SchemaEvaluator.cs" Link="Shared\SchemaEvaluator.cs" />
     <Compile Include="..\Shared\RecordingWorkflowWriteLog.cs" Link="Shared\RecordingWorkflowWriteLog.cs" />
     <Compile Include="..\Shared\TestOwnedContext.cs" Link="Shared\TestOwnedContext.cs" />
     <Compile Include="..\Shared\WorkloadsTestContext.cs" Link="Shared\WorkloadsTestContext.cs" />

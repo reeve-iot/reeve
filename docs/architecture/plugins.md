@@ -165,7 +165,7 @@ signature and floor is read through one resolver
 
 ### Signing is opt-in over the artifact hash, and the trusted key list is global
 
-A manifest may carry an Ed25519 signature over the build's file-listing digest, or a single file's hash. Verification always runs and its outcome
+A manifest may carry an ML-DSA-65 signature over the build's file-listing digest, or a single file's hash, together with the manifest's digest. Verification always runs and its outcome
 (verified, unsigned or failed) is always recorded on the instance; the enforcement setting decides only
 whether a non-verified install is refused. Operators trust publisher keys in one global list, and an active
 key there verifies releases in any repository, including ones added later. A per-repository pin is exclusive:
@@ -212,34 +212,53 @@ are neutralised, and an empty query matches nothing.
 
 ## Version compatibility
 
-### A manifest's host range is enforced, and its floor is derived from the SDK
+### A plugin's floor names the SDK, and one rule judges it
 
-A manifest declares a minimum and maximum host version, checked at install, at reload and at cold start. An
-out-of-range plugin is not loaded and the refusal is audited, naming the range. A plugin's release pipeline
-stamps the minimum from the resolved plugin-abstractions package version, so the floor follows the SDK the
-plugin was built against instead of a number someone remembers to bump. Bumping the SDK package raises a
-plugin's floor without failing anything at build or publish: the plugin simply refuses older hosts, so every
-SDK bump is coordinated with a host release.
+A plugin does not depend on an application version. It depends on the plugin SDK, the packages it compiles against
+(`Reeve.PluginAbstractions`, `Reeve.Contracts`, `Reeve.PluginAuthoring` and the protocol libraries), which are released
+from [the SDK repository](https://github.com/reeve-iot/reeve-sdk) on their own version line. A manifest's build carries
+`minSdkVersion`, the lowest SDK the build runs on. `pack` writes it as the higher of the committed floor and the
+`Reeve.PluginAbstractions` version in the build's `deps.json`, so the floor follows the SDK the plugin was built
+against instead of a number someone remembers to bump. Bumping the SDK package raises a plugin's floor without failing
+anything at build or publish: the plugin refuses a Reeve that provides an older SDK. A plugin has no application
+version range: a manifest that declares `minSdkVersion` beside `minBackendVersion` or a `compatibility` block is
+invalid.
 
-### The host version is a capability floor
+The host provides one SDK version, `ReeveSdkVersion` in `Directory.Packages.props`, which pins every SDK package the
+host references. The version the running host reports is the informational version of the `Reeve.PluginAbstractions`
+assembly it loaded (`IHostRuntimeVersion`). The system status API returns it as `sdkVersion` and the status page shows
+it beside the application version.
 
-`<Version>` in `backend/Directory.Build.props` is the single source of the host version, and the compatibility gate
-compares it with each manifest's minimum. It stays at or above the highest minimum of any shipped plugin and at or above
-the newest published SDK package version; a host reporting less refuses every plugin rebuilt against that SDK, and
-without an explicit value MSBuild reports 1.0.0 and blocks every plugin that declares a floor. The adapter protocol
-libraries under `services/adapter-protocol/` import the same file, so a build without `-p:Version` stamps them with the
-host version too. `Reeve.Adapters.Protocol` is one of the assemblies the pool shares with every plugin, and the runtime
-refuses a shared assembly whose version is below the plugin's reference. The host version, the shipped-component floor
-and the chart's application version move together
-([constraints](constraints.md#plugin-contracts-are-append-only-and-move-in-lockstep)). The gate parses SemVer build
-metadata away, but a prerelease label sorts below the bound and breaks it. The release version is the tag without its
-`v`, so a `-rc.N` tag builds a host with a prerelease version, which sorts below the floor of every plugin built against
-the same `X.Y.Z`. The parser refuses a fourth dotted part.
+A build with floor `M` runs on a host that provides SDK `H` when `H.Major == M.Major` and `H >= M`. The SDK's
+`SdkCompatibility.Judge` decides it, and every place that judges a floor calls it: the install, the reload, the load,
+the auto-update gate and the WASM gate. Otherwise the build is refused with one of three reasons:
+
+| Reason | When | Does upgrading Reeve cure it |
+|---|---|---|
+| `sdk_too_old` | `H < M` in the same major | Yes, a release that provides SDK `M` |
+| `sdk_major_mismatch` | the majors differ | Only when `M.Major > H.Major`; otherwise the plugin needs a release built for SDK `H.Major` |
+| `sdk_floor_missing` | the build declares no `minSdkVersion`: it was built before the SDK split | No, the plugin needs a release built on the SDK |
+
+Whether an upgrade cures a refusal travels with it, and an auto-update hold persists it: a plugin built for a newer
+SDK major is released by an upgrade of Reeve, and one built for an older major or without a floor is not.
+`Repositories:CompatibilityEnforcement=Warn` loads a build refused as `sdk_too_old` only. A major mismatch and a missing
+floor are refused in both modes, because the members a plugin binds may not exist. The assembly version of every SDK
+assembly is `{major}.0.0.0`, so the runtime binder never refuses a plugin inside one major, and this rule is the only
+place the compatibility of a plugin with the host is decided. A build whose floor is below, or in another major than,
+the SDK recorded in its signed `deps.json` is refused with `sdk_floor_below_build` once its signature verifies.
+
+The application version has its own role. `<Version>` in `backend/Directory.Build.props` is the host version: the line
+`ReeveRollFrom` and the rolling window are measured on, and the version a widget's or blueprint's own range
+(`minBackendVersion` on a widget, which drives the gallery's compatibility filter) is checked against. Adopting a new SDK
+major is an application minor release. The Matter bridge protocol library under `services/adapter-protocol/` imports the
+host's `Directory.Build.props`, so a build without `-p:Version` stamps it with the host version. The gate parses SemVer
+build metadata away, but a prerelease label sorts below the bound, so a release candidate of `X.Y.Z` does not meet a
+range that starts at `X.Y.Z`. The parser refuses a fourth dotted part.
 
 ### One artefact carries one build per target framework, and the host picks at load
 
 An OCI manifest lists its builds in `builds`, one per target framework, each with its own entry hash,
-signature and minimum backend version; a build's files are the `<tfm>/` directory of the layer. What belongs
+signature and minimum SDK version; a build's files are the `<tfm>/` directory of the layer. What belongs
 to the plugin (identity, entry DLL name, signer, permissions) stays top-level. At every load the host picks
 the highest framework not above its own runtime major whose floor it meets, and refuses the plugin, at install
 and at every load, when no build fits; a manifest without `builds` is read as a list of one. Every build is
@@ -249,10 +268,11 @@ files a glob could load.
 
 ### `pack` holds a build to the versions its framework provides
 
-`reeve-plugindev pack` refuses a build that references a host-shared framework assembly at a higher version than that
-framework's targeting pack supplies, and names the package that pulled it in; a host provides a framework assembly at
-its framework's version, so such a build would fail at load. Reeve's own host-shared assemblies, such as
-`ReeveWorkflow.Abstractions`, version on their own cadence, are governed by `minBackendVersion` and are not checked.
+`reeve-plugindev pack` ([the SDK repository](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-dev-cli.md))
+refuses a build that references a host-shared framework assembly at a higher version than that framework's targeting
+pack supplies, and names the package that pulled it in; a host provides a framework assembly at its framework's
+version, so such a build would fail at load. Reeve's own host-shared assemblies, such as `ReeveWorkflow.Abstractions`,
+version on their own cadence, are governed by the SDK floor and are not checked.
 Comparing every host-shared assembly's major with the framework major would refuse every build for the older framework
 as soon as the first Reeve assembly reached a new major, so it is not done.
 
@@ -373,7 +393,7 @@ row that matches is the answer.
 
 | The activation | The install reads | The instance's badge | Where the cause is named |
 |---|---|---|---|
-| A call failed with a reason that begins `incompatible_host_version` (the backend is outside the version's declared host range or below the build's floor) or `target_framework_unsupported` (the build targets a .NET major the backend does not support) | *Backend too old* | That reason | The response (`hostUpgradeReason`), the badge and the replica's log |
+| A call failed with a reason that begins `sdk_too_old` (the backend provides an older SDK than the build's floor), carries a major mismatch that a newer Reeve cures, or begins `target_framework_unsupported` (the build targets a .NET major the backend does not support) | *Backend too old* | That reason | The response (`hostUpgradeReason`), the badge and the replica's log |
 | A registration, start or reload was refused and the refusal repeats on boot | *Rejected* | The refusal's text | The response (`artifactRejectedReason`), the badge and the replica's log |
 | The activation failed with no host failure, and every call that did not succeed is a start or reload that failed at the target version, such as a failure in the plugin's own code, a saved secret that cannot be decrypted, a required field that a WASM configuration lacks, a type id that differs from the manifest's, the pool's refusal of the instance id (`previous_copy_running`, `instance_exists`) or a native assembly that is missing | No outcome | None; the badge is cleared | The instance's health and the replica's log |
 | It succeeded, and a part answered after restart (alert subscribers; a native type only) | *Requires restart* | `Version <v> is registered, but some of its parts load only after a restart. (<parts>)` | The badge and the replica's log |
@@ -517,7 +537,7 @@ pool's verification of the build against the manifest's declaration. Only a targ
 instance. A refused target ends the reload at the target version with the refusal's reason; the running instance keeps
 its status, is not marked faulted and keeps answering, and the refusal is recorded for the instance at the target
 version. Under `Warn` a floor above the host does not refuse the reload, as it does not refuse a start; under `Enforce`
-the reason starts with `incompatible_host_version`, so the activation answers that the host needs an upgrade.
+the reason is `sdk_too_old`, which a host upgrade cures, so the activation answers that the host needs an upgrade.
 
 The verification asks the pool that the type is assigned to, to describe the build, and creates nothing in it. It
 refuses a declaration that differs from the build and the builds the pool judges unloadable, and it records each refusal
@@ -768,14 +788,18 @@ image and the same publish output, so the two are the same build.
 A refusal, no hello within `StartTimeout` or a process that exits before the handshake kills the process and counts as
 a failed start.
 
-The build is the informational version, a `+`, and a 16-character hash over the source files of the protocol project
-and of every project it references, directly or transitively (the plugin SDK, the plugin packaging, the contracts and
-the adapter protocol), stamped into the protocol assembly as a constant at compile time. When the informational
-version already has a `+` part, the hash follows it after a `.`. A change to a record that crosses the pipes, in any
-of those projects, gives a different build, so a pool and a backend built from different sources refuse each other.
-The hash covers source text with line endings normalised, never a path, a time or a machine name, so the two ends of
-one build agree; builds made on other machines or operating systems are not promised to agree. A peer that reports
-only the version number is refused. The backend and the pool process load the protocol assembly of the same build.
+The build is the informational version, a `+`, and the source identity of the protocol assembly, stamped into it as a
+constant at compile time. The identity is a 16-character hash over the source files of the protocol project, then `.sdk`
+and the version of the plugin SDK packages the host takes (for example `.sdk1.4.0`). The protocol project references
+packages only, so the hash covers its own sources and no other project's; the plugin SDK, the plugin packaging, the
+contracts and the adapter protocol enter the identity through the SDK version alone. No other package and no other
+project of the host, the pool host process's own code included, is part of the identity. When the informational version
+already has a `+` part, the identity follows it after a `.`. A change to a record that crosses the pipes in the protocol
+project, or a change of the SDK version the host takes, gives a different build, so a pool and a backend built from
+different protocol sources or against different SDK versions refuse each other. The hash covers source text with line
+endings normalised, never a path, a time or a machine name, so the two ends of one build agree; builds made on other
+machines or operating systems are not promised to agree. A peer that reports only the version number is refused. The
+backend and the pool process load the protocol assembly of the same build.
 
 A payload record that the session deserializes is checked against its type: every member of a record of the protocol
 library is required, even when it is nullable (then it is present as `null`), and a member that is not nullable does not
@@ -3551,7 +3575,7 @@ process (see [what an external pool does not do](#what-an-external-pool-does-not
 ### The build identity
 
 The pool says its build in the hello and the backend compares it ordinally ([both sides are one
-build](#both-sides-are-one-build), which lists the projects the hash covers). The sources of `Reeve.PluginHost` are not
+build](#both-sides-are-one-build), which says what the identity covers). The sources of `Reeve.PluginHost` are not
 in it, so two pool hosts of one version that differ only there are admitted as one build, and a hand-built pool host
 with stale host code runs against a backend of the same version string. A released image has its own version, which is
 what tells its builds apart.
@@ -3595,8 +3619,8 @@ database already holds a pool row fails its boot: `ExtraPoolsBootCheck`, called 
 `DockerSingleInstanceBootCheck`, throws, so the failure is recorded as a boot failure, counts toward safe mode, and ends
 the process with exit code 75 when the watchdog is on, and is thrown from the host's start otherwise. The text names the
 ids; the operator deletes the pools on a host that is not clustered or unsets `Coordination:Clustered`. The check reads
-the stored pools only. Creating a pool carries no version check and no window check: the table is additive, and a build
-of 1.3.0 does not read it.
+the stored pools only. Creating a pool carries no version check and no window check: the table is additive, and no older build
+reads it.
 
 ### Plugin files in a pool that connects from outside
 
@@ -3787,7 +3811,7 @@ The answer is the single field `value`; the host encrypts it at rest, decrypts i
 logs it. The host knows no kind and no capability, and it refuses a submit that is not exactly one non-empty `value`
 before calling the plugin. A kind is a string the plugin and the client agree on, declared in no SDK, and a client lists
 a flow only when it supports its capability; the web client supports none. Repair flows keep their answers in plain
-text, so they refuse the step. A plugin that uses the step declares the host version that introduced it as its floor.
+text, so they refuse the step. A plugin that uses the step declares the SDK version that introduced it as its floor.
 The plugin SDK has no protocol-specific interface, because it would put one protocol with one implementer into the SDK
 and open a second route for secret input. Authoring detail: [client value flows](../development/client-value-flows.md).
 
@@ -3911,31 +3935,12 @@ client secret of an OAuth 2.0 definition and the answers among them, are carried
 
 ## The plugin authoring tool
 
-`reeve-plugindev` (`tools/Reeve.PluginDev`) is the author's command line: `watch`, `test`, `validate`,
-`deploy`, `pack` and `observe`. Its usage is in [the plugin dev CLI](../development/plugin-dev-cli.md); its
-architecture rests on three rules.
-
-- It runs the host's own code, never a fork. `deploy` validates and renders a manifest's deployment
-  section offline with the parser and renderer registry the backend wires, against the published deployment
-  schema embedded in the tool; the schema cannot express uniqueness, cross-field or path-policy rules, so the
-  parser is the authority for those. `validate` runs the tool's own pre-flight over manifest and DLL through a
-  metadata-only load context (code only the tool carries; the host runs none of it) and refuses a `declared`
-  section the install refuses, or a built manifest without one (`declaration_missing`; a manifest is built when it
-  names `builds` or its `sha256` is not the placeholder, and one with the placeholder and no `builds` is a source
-  manifest wherever it lies, which passes without the section); unless `--metadata-only` is
-  given it then loads the plugin in the tool's own process and compares the section with the code, so only
-  `--metadata-only` runs no plugin code. Nothing uploads, and it
-  grades the floor of the selected build.
-  `pack` writes the per-framework layout above, strips what is reachable only through
-  host-shared assemblies, and verifies the IL closure.
-- It mints nothing real. A deployment rendered at authoring time carries a documented placeholder token,
-  and specs hold secret references, never raw tokens.
-- `observe` proves replication, not just execution. It replays frames through an owner and a follower copy
-  of the plugin in one process, each with its own load context, instance and facade, sharing nothing but the
-  Redis stream. The follower's facade refuses and records every effect-causing call, so an observer that
-  swallows the refusal is still caught, and a run that replicated and observed nothing is not a pass. Replay
-  flushes Redis, so it refuses a Redis it is not free to write into. The verb has three documented exit codes
-  and no other, because authors gate releases on them.
-
-Argument parsing is hand-rolled rather than built on a command-line framework, because every `dotnet tool` run
-would pay that framework's startup cost.
+`reeve-plugindev` is the author's command line (`watch`, `test`, `validate`, `deploy`, `pack`, `declare` and
+`observe`). It ships with the SDK, and its source, reference and architecture are in
+[the SDK repository](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-dev-cli.md). It runs the SDK
+libraries the host runs, the manifest reader, the build digest and signature payload, the SDK floor rule and the
+deployment parser, so a check the tool passes is the check the install makes. What the platform owns is the other half
+of those checks: the host reads the manifest with the same reader, judges the floor with the same rule, verifies the
+signature against its trusted keys and refuses what the tool cannot know, such as a `declared` section that differs
+from the code in the pool. [The plugin authoring guide](../development/plugin-authoring.md) describes the manifest and
+the release flow from the platform's side.

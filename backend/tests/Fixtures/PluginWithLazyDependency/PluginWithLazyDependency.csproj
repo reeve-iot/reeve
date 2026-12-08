@@ -8,7 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../../../src/Reeve.PluginAbstractions/Reeve.PluginAbstractions.csproj" />
+    <PackageReference Include="Reeve.PluginAbstractions" />
     <PackageReference Include="Newtonsoft.Json" />
     <PackageReference Include="Cronos" />
   </ItemGroup>

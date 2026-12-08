@@ -186,8 +186,8 @@ public sealed class ClusterCaptureMappingTests(ClusterCaptureWorld world) : ICla
             Load((w, db) => db.ResourceIndexes.SingleAsync(i => i.Id == w.IndexId)), "LastSyncedAtUtc", null, _ => null),
         ["ResourceIndex.LastSyncError"] = new(
             Load((w, db) => db.ResourceIndexes.SingleAsync(i => i.Id == w.IndexId)), "LastSyncError", null, _ => null),
-        ["ResourceIndex.PublisherPublicKeyEd25519"] = new(
-            Load((w, db) => db.ResourceIndexes.SingleAsync(i => i.Id == w.IndexId)), "PublisherPublicKeyEd25519", null, _ => null),
+        ["ResourceIndex.PublisherPublicKeyMlDsa65"] = new(
+            Load((w, db) => db.ResourceIndexes.SingleAsync(i => i.Id == w.IndexId)), "PublisherPublicKeyMlDsa65", null, _ => null),
         ["ResourceIndex.LastGeneratedAtUtc"] = new(
             Load((w, db) => db.ResourceIndexes.SingleAsync(i => i.Id == w.IndexId)), "LastGeneratedAtUtc", null, _ => null),
         ["ResourceIndex.PublisherSignedByIdentifier"] = new(
