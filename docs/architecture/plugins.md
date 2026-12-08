@@ -1853,12 +1853,9 @@ reports](#a-move-reports) lists each refusal in the order of the checks. The one
 verification in the target pool, bounded by the verification's own deadline (a describe, 30 s). The row and the audit
 entry `plugin.pool.assigned` (the type, the pool it left and the pool it entered) are written in one save, a row being
 removed when the pool is `default`. A clustered host refuses the request with `pools_clustered` before it reads
-anything, a move to `default` included: a rolling window exists only on a clustered host, and a build of 1.3.0 does not
-read the table: after a roll back it runs every type in `default` whatever a row says, and it leaves the rows where they
-are. A type that is uninstalled in that build leaves its row, which is the row of a type that is not installed described
-below, and the types return to their pools when a build that reads the table starts again. The assignment carries no
-version check and no window check: the change-log type is additive, and a host that runs several replicas without
-`Coordination:Clustered`, which is a misconfiguration, has a replica of 1.3.0 that ignores an assignment.
+anything, a move to `default` included: a rolling window exists only on a clustered host, so two builds never serve
+one assignment. The assignment carries no version check and no window check: the change-log type is additive, and no
+older build reads the table.
 
 A move to a pool that connects from outside lists the type's build before the describe, so a build that this host
 cannot list, or whose list is larger than 768 KiB, fails the request with `plugin_files_unreadable` and no row is
