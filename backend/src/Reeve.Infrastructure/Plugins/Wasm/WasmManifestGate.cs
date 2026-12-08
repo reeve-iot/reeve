@@ -41,7 +41,8 @@ internal static partial class WasmManifestGate
             return WasmGateResult.Decline("reserved_storage_namespace", repeatsOnBoot: true);
         }
 
-        if (Reeve.Application.Versioning.PluginEntryResolver.JudgeWasmFloor(manifest.RawManifestJson, hostRuntime) is { } floorRefusal)
+        var floorJudgement = Reeve.Application.Versioning.PluginEntryResolver.JudgeWasm(manifest.RawManifestJson, hostRuntime);
+        if (floorJudgement.Refusal is { } floorRefusal)
         {
             logger.LogWarning(
                 "Skipping WASM plugin '{PluginTypeId}' in '{Directory}': {Reason}.",
@@ -154,15 +155,14 @@ internal static partial class WasmManifestGate
             return WasmGateResult.Decline("invalid_manifest", descriptor.Kind, judgesArtifact: true);
         }
 
-        var unmetFloor = Reeve.Application.Versioning.PluginEntryResolver.UnmetWasmFloor(manifest.RawManifestJson, hostRuntime);
-        if (unmetFloor is { } warnedFloor)
+        if (floorJudgement.UnmetFloor is { } warnedFloor)
         {
             logger.LogWarning(
                 "WASM plugin '{PluginTypeId}' loads although it asks for SDK >= {Floor} and this host provides {HostSdk} (compatibility is set to warn).",
                 manifest.PluginTypeId, warnedFloor, hostRuntime.SdkVersion);
         }
 
-        return WasmGateResult.Pass(descriptor, wasmPath, module) with { UnmetFloor = unmetFloor };
+        return WasmGateResult.Pass(descriptor, wasmPath, module) with { UnmetFloor = floorJudgement.UnmetFloor };
     }
 
     internal static IReadOnlyList<PluginConfigHostFault> ConfigHostFaults(IEnumerable<string> hosts, WasmPluginDescriptor descriptor) =>

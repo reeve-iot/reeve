@@ -34,17 +34,21 @@ public sealed class WasmManifestGateParityTests
         return dir;
     }
 
-    private static WasmRegistrar BuildRegistrar(IWasmRuntime runtime, PluginRegistry pluginRegistry) =>
+    private static WasmRegistrar BuildRegistrar(
+        IWasmRuntime runtime,
+        PluginRegistry pluginRegistry,
+        Microsoft.Extensions.DependencyInjection.IServiceScopeFactory? scopeFactory = null,
+        Reeve.Application.Versioning.IHostRuntimeVersion? hostRuntime = null) =>
         new(
             runtime,
             pluginRegistry,
             new WorkflowBlockRegistry(Array.Empty<IWorkflowBlockFactory>(), Array.Empty<IWorkflowBlockRegistration>()),
             new TriggerPluginRegistry(Array.Empty<ITriggerPluginFactory>(), Array.Empty<ITriggerPluginRegistration>()),
-            Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
+            scopeFactory ?? Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
             NullLoggerFactory.Instance,
             Options.Create(new PluginsOptions()),
             NullLogger<WasmRegistrar>.Instance,
-            new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), TestTypeRegistry.Create(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current);
+            new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), TestTypeRegistry.Create(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), hostRuntime: hostRuntime ?? Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
     private static PluginRegistry EmptyPluginRegistry() =>
         new(
@@ -242,8 +246,60 @@ public sealed class WasmManifestGateParityTests
             warn, runtime, requireSignature: false, NullLogger.Instance, CancellationToken.None);
 
         tooNew.Passed.Should().BeTrue();
-        tooNew.UnmetFloor.Should().NotBeNull();
+        tooNew.UnmetFloor.Should().Be(new Reeve.PluginPackaging.SemVer(host.SdkVersion.Major, host.SdkVersion.Minor + 1, 0));
         missing.Passed.Should().BeFalse();
         missing.DeclineReason.Should().Be("sdk_floor_missing");
+    }
+
+    [Fact]
+    public async Task A_met_floor_leaves_no_unmet_floor_even_in_warn_mode()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "GateParity_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var host = Reeve.Application.Versioning.HostRuntimeVersion.Current;
+        var warn = new Reeve.Application.Versioning.HostRuntimeVersion(host.Major, host.HostVersion, WarnOnFloor: true) { SdkVersion = host.SdkVersion };
+        var runtime = Substitute.For<IWasmRuntime>();
+        var module = Substitute.For<IWasmModule>();
+        runtime.LoadModule(Arg.Any<string>(), Arg.Any<WasmModuleOptions>()).Returns(module);
+        runtime.DescribeAsync(module, Arg.Any<CancellationToken>()).Returns(Task.FromResult(
+            new WasmPluginDescriptor("1.0.0", [], WasmPluginKind.NotificationSink)));
+
+        var gate = await WasmManifestGate.EvaluateAsync(
+            InstalledPluginManifest.TryRead(CreateWasmInstallWithFloor(root, host.SdkVersion.ToString()))!,
+            warn, runtime, requireSignature: false, NullLogger.Instance, CancellationToken.None);
+
+        gate.Passed.Should().BeTrue();
+        gate.UnmetFloor.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Registering_a_wasm_plugin_below_its_floor_in_warn_mode_audits_the_compatibility_warning()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "GateParity_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var host = Reeve.Application.Versioning.HostRuntimeVersion.Current;
+        var warn = new Reeve.Application.Versioning.HostRuntimeVersion(host.Major, host.HostVersion, WarnOnFloor: true) { SdkVersion = host.SdkVersion };
+        var runtime = Substitute.For<IWasmRuntime>();
+        var module = Substitute.For<IWasmModule>();
+        runtime.LoadModule(Arg.Any<string>(), Arg.Any<WasmModuleOptions>()).Returns(module);
+        runtime.DescribeAsync(module, Arg.Any<CancellationToken>()).Returns(Task.FromResult(
+            new WasmPluginDescriptor("1.0.0", [], WasmPluginKind.NotificationSink)));
+        var audited = new TaskCompletionSource<Reeve.Application.Auditing.AuditEntry>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var writer = Substitute.For<Reeve.Application.Auditing.IAuditWriter>();
+        writer.WriteAsync(Arg.Do<Reeve.Application.Auditing.AuditEntry>(e => audited.TrySetResult(e)), Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask);
+        var provider = Substitute.For<IServiceProvider>();
+        provider.GetService(typeof(Reeve.Application.Auditing.IAuditWriter)).Returns(writer);
+        var scope = Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScope>();
+        scope.ServiceProvider.Returns(provider);
+        var scopeFactory = Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>();
+        scopeFactory.CreateScope().Returns(scope);
+        var dir = CreateWasmInstallWithFloor(root, $"{host.SdkVersion.Major}.{host.SdkVersion.Minor + 1}.0");
+
+        var outcome = await BuildRegistrar(runtime, EmptyPluginRegistry(), scopeFactory, warn)
+            .RegisterOrReplaceAsync(InstalledPluginManifest.TryRead(dir)!, null, CancellationToken.None);
+
+        outcome.Registered.Should().BeTrue();
+        (await audited.Task.WaitAsync(TimeSpan.FromSeconds(30))).Action.Should().Be("plugin.compatibility.warned");
     }
 }

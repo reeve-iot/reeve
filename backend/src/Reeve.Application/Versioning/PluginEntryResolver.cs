@@ -105,6 +105,8 @@ public abstract record PluginEntry
     }
 }
 
+public sealed record WasmFloorJudgement(PluginEntry.Refused? Refusal, SemVer? UnmetFloor);
+
 public sealed record PluginEntryResolution(PluginReleaseFacts Release, PluginEntry Entry);
 
 public static class PluginEntryResolver
@@ -172,24 +174,20 @@ public static class PluginEntryResolver
         new(PluginEntryRefusal.SdkIncompatible, null, floor, verdict);
 
     public static PluginEntry.Refused? JudgeWasmFloor(string? manifestJson, IHostRuntimeVersion host) =>
-        JudgeFlat(PluginBuildsReader.Read(manifestJson), host);
+        JudgeWasm(manifestJson, host).Refusal;
 
-    public static SemVer? UnmetWasmFloor(string? manifestJson, IHostRuntimeVersion host)
+    public static WasmFloorJudgement JudgeWasm(string? manifestJson, IHostRuntimeVersion host)
     {
         var reading = PluginBuildsReader.Read(manifestJson);
         if (reading.InvalidDetail is not null || reading.Builds.Count == 0)
-            return null;
-        var floor = reading.Builds[0].SdkFloor;
-        return SdkCompatibility.Judge(host.SdkVersion, floor).IsCompatible ? null : floor;
-    }
-
-    private static PluginEntry.Refused? JudgeFlat(PluginBuildsReading reading, IHostRuntimeVersion host)
-    {
-        if (reading.InvalidDetail is not null || reading.Builds.Count == 0)
-            return new PluginEntry.Refused(PluginEntryRefusal.InvalidManifest);
+            return new WasmFloorJudgement(new PluginEntry.Refused(PluginEntryRefusal.InvalidManifest), null);
         var floor = reading.Builds[0].SdkFloor;
         var verdict = SdkCompatibility.Judge(host.SdkVersion, floor);
-        return verdict.IsCompatible || host.WarnOnFloor && verdict.IsWarnable ? null : SdkRefusal(floor, verdict);
+        if (verdict.IsCompatible)
+            return new WasmFloorJudgement(null, null);
+        return host.WarnOnFloor && verdict.IsWarnable
+            ? new WasmFloorJudgement(null, floor)
+            : new WasmFloorJudgement(SdkRefusal(floor, verdict), null);
     }
 
     public static PluginEntryResolution Resolve(string? manifestJson, string versionDirectory, IHostRuntimeVersion host)

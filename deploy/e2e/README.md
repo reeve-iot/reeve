@@ -37,10 +37,11 @@ runtime and the backend deploys the simulator itself. `docker-compose.e2e.yml` i
 The shared stack rotates the bootstrap administrator password between runs. `POST /api/test/reset` restores the
 default before a spec run.
 
-### One pinned version
+### Pinned versions
 
-`VIRTUAL_DEVICES_VERSION` is the only pin. The preflight `docker pull` of the CI job, `fetch-device-source.sh`,
-`mirror-artifacts.sh` and `tools/visual-stack.sh` all read it and must agree, because a mismatch is invisible from
+`VIRTUAL_DEVICES_VERSION` pins the simulator plugin and its image, and `NOTIFICATIONS_PLUGIN_VERSION` pins the
+notifications plugin. The preflight `docker pull` of the CI job, `fetch-device-source.sh`,
+`mirror-artifacts.sh` and `tools/visual-stack.sh` all read the first and must agree, because a mismatch is invisible from
 inside the stack: nothing in the stack checks the version. `up.sh` waits for the backend to answer, and the backend logs
 `Hot-registered native plugin type 'virtual-devices' ... version <version> ...` at the install and `Registered plugin
 type virtual-devices <version> from its manifest` at a later boot of a stack that kept its data, whatever the version.
