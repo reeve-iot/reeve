@@ -64,10 +64,18 @@ internal sealed class FilesRig : IAsyncDisposable
         PluginFilesHostEndpoints endpoints, PoolReplica replica)
     {
         var pair = new SessionPair();
-        var droppedAfterEnd = DroppedAfterEnd(pair);
-        endpoints.Register(pair.A, replica.ReplicaId);
-        await pair.StartAsync();
-        return (pair, droppedAfterEnd);
+        try
+        {
+            var droppedAfterEnd = DroppedAfterEnd(pair);
+            endpoints.Register(pair.A, replica.ReplicaId);
+            await pair.StartAsync();
+            return (pair, droppedAfterEnd);
+        }
+        catch
+        {
+            await pair.DisposeAsync();
+            throw;
+        }
     }
 
     private static Task DroppedAfterEnd(SessionPair pair)

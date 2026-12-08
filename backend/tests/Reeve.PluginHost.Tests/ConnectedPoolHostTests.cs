@@ -287,6 +287,29 @@ public sealed class ConnectedPoolHostTests
     }
 
     [Fact]
+    public async Task An_accepted_backend_build_with_hidden_characters_is_logged_in_its_printable_form()
+    {
+        var backendBuild = "backend\r\n[forged]\u202E\u2028" + new string('x', 400);
+        await using var rig = await Rig.StartAsync();
+        rig.Start();
+        await using var stream = await (await rig.Gateway.NextAsync()).AcceptAsync();
+        await PoolFrameCodec.ReadAsync(stream, CancellationToken.None).AsTask().WaitAsync(HangGuard);
+        var ack = new PoolHelloAck(true, backendBuild, null, 5);
+        await PoolFrameCodec.WriteAsync(stream, PoolProtocolJson.ToFrame(PoolFrameKind.HelloAck, ack, PoolProtocolJson.Default.PoolHelloAck), CancellationToken.None);
+        await using var host = rig.StartServerSession(stream);
+        await host.Session.CallAsync(PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse).WaitAsync(HangGuard);
+
+        Func<RecordingLoggerFactory.Entry, bool> acceptedLine = entry => entry.Level == LogLevel.Information && entry.Category.EndsWith(nameof(ConnectedPoolHost), StringComparison.Ordinal) && entry.Message.Contains("accepted", StringComparison.Ordinal);
+        await rig.Logs.WaitForAsync(acceptedLine).WaitAsync(HangGuard);
+        var line = rig.Logs.Entries.Single(acceptedLine).Message;
+
+        line.Should().Contain(PoolBuild.Printable(backendBuild)).And.NotContain(backendBuild);
+        line.Any(character => char.IsControl(character) || character is '\u202E' or '\u2028').Should().BeFalse();
+        await host.EndAsync();
+        await rig.Run!.WaitAsync(HangGuard);
+    }
+
+    [Fact]
     public async Task A_stop_signal_is_logged_once_before_the_process_ends()
     {
         await using var rig = await Rig.StartAsync();

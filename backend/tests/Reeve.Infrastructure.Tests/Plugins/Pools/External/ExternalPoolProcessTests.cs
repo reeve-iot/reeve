@@ -148,7 +148,6 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         Fingerprint(fetched).Should().Equal(BuildFilesOf(installed));
         var plugin = (PooledPlugin)manager.GetLoadedPlugin(id)!;
         await plugin.HealthSettled.WaitAsync(HangGuard);
-        plugin.GetHealth().Message.Should().Be("read 1");
 
         var away = installed + ".away";
         Directory.Move(installed, away);

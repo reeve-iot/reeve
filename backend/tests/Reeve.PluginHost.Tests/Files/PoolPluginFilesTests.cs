@@ -64,13 +64,26 @@ public sealed class PoolPluginFilesTests
             await allCalled.Task.WaitAsync(cancellationToken);
         };
 
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = 0;
         var callers = Enumerable.Range(0, 16)
-            .Select(_ => fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None))
+            .Select(_ => Task.Run(async () =>
+            {
+                await start.Task;
+                var pending = fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None);
+                pending.IsCompleted.Should().BeFalse("the shared fetch is still blocked");
+                if (Interlocked.Increment(ref entered) == 16)
+                {
+                    allCalled.SetResult();
+                }
+
+                return await pending;
+            }))
             .ToList();
 
-        callers.Should().OnlyContain(caller => !caller.IsCompleted);
-        allCalled.SetResult();
-        var builds = await Task.WhenAll(callers.Select(caller => caller.AsTask())).WaitAsync(HangGuard);
+        start.SetResult();
+        await allCalled.Task.WaitAsync(HangGuard);
+        var builds = await Task.WhenAll(callers).WaitAsync(HangGuard);
 
         fixture.Rig.Files.ListCalls.Should().Be(1);
         builds.Distinct().Should().ContainSingle();
