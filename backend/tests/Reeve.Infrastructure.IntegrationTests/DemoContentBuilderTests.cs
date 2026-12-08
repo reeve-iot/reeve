@@ -871,6 +871,8 @@ public sealed partial class DemoContentBuilderTests
         await CreateBuilder(dbContext).BuildAsync(target, inventory, rooms, CancellationToken.None);
 
         var scriptSceneService = Substitute.For<Reeve.Application.Scenes.ISceneService>();
+        scriptSceneService.ActivateSceneAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(new SceneActivationResult(0, []));
         var notifications = Substitute.For<IAutomationNotificationService>();
         var harness = new RecordingDeviceHarness(dbContext);
         var engine = BuildEngine(dbContext, harness, scriptSceneService, notifications);
