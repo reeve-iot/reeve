@@ -22,7 +22,7 @@ public sealed class VirtualDevicesReleasePickTests
 
     private static PluginRepositoryRelease Release(string version, string floor) => new(
         Guid.NewGuid(), RepositoryId, version, DateTimeOffset.UnixEpoch,
-        $$"""{"pluginTypeId":"virtual-devices","version":"{{version}}","dllAssetName":"V.dll","builds":[{"targetFramework":"net10.0","sha256":"{{Hash}}","minBackendVersion":"{{floor}}"}]}""",
+        $$"""{"pluginTypeId":"virtual-devices","version":"{{version}}","dllAssetName":"V.dll","builds":[{"targetFramework":"net10.0","sha256":"{{Hash}}","minSdkVersion":"{{floor}}"}]}""",
         $"oci://x:{version}", Hash, isYanked: false, DateTimeOffset.UnixEpoch);
 
     private static Func<PluginRepositoryRelease, string?> Host(CompatibilityEnforcementMode mode)

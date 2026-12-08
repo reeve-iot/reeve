@@ -32,7 +32,7 @@ public sealed class AutoUpdateHostGateTests
     }
 
     private static string Build(int framework, string floor) =>
-        $$"""{"targetFramework":"net{{framework}}.0","sha256":"{{Hash}}","minBackendVersion":"{{floor}}"}""";
+        $$"""{"targetFramework":"net{{framework}}.0","sha256":"{{Hash}}","minSdkVersion":"{{floor}}"}""";
 
     private static string DeclaredMember(bool declared) =>
         declared ? $",\"declared\":{DeclaredManifests.Section(PluginFixtureEntry.FilePath, "duplicate-id").ToJsonString()}" : "";
@@ -41,10 +41,10 @@ public sealed class AutoUpdateHostGateTests
         $$"""{"pluginTypeId":"matter","displayName":"Matter","version":"{{version}}","dllAssetName":"Reeve.Plugins.Matter.dll","builds":[{{Build(10, floor)}},{{Build(11, floor)}}]{{DeclaredMember(declared)}}}""";
 
     private static string Flat(string version, string floor, bool declared = true) =>
-        $$"""{"pluginTypeId":"matter","displayName":"Matter","version":"{{version}}","dllAssetName":"Reeve.Plugins.Matter.dll","sha256":"{{Hash}}","minBackendVersion":"{{floor}}"{{DeclaredMember(declared)}}}""";
+        $$"""{"pluginTypeId":"matter","displayName":"Matter","version":"{{version}}","dllAssetName":"Reeve.Plugins.Matter.dll","sha256":"{{Hash}}","minSdkVersion":"{{floor}}"{{DeclaredMember(declared)}}}""";
 
     private static string Wasm(string version) =>
-        $$"""{"pluginTypeId":"matter","displayName":"Matter","version":"{{version}}","loader":"wasm","moduleAssetName":"matter.wasm","abiVersion":"1.0.0","sha256":"{{Hash}}","minBackendVersion":"8.0.0"}""";
+        $$"""{"pluginTypeId":"matter","displayName":"Matter","version":"{{version}}","loader":"wasm","moduleAssetName":"matter.wasm","abiVersion":"1.0.0","sha256":"{{Hash}}","minSdkVersion":"8.0.0"}""";
 
     private static PluginRepositoryRelease Release(string version, string manifest) => new(
         Guid.NewGuid(), Guid.NewGuid(), version, DateTimeOffset.UnixEpoch, manifest, $"oci://x:{version}", Hash,

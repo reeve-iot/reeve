@@ -61,7 +61,7 @@ public sealed class PluginBuildVerifierTests : IDisposable
         File.WriteAllBytes(Path.Combine(dir, Entry), bytes);
         var hash = Hash(bytes);
         var signature = signer is null ? "" : $",\"signature\":\"{Sign(signer, signedHash ?? hash)}\"";
-        return $"{{\"targetFramework\":\"net{major}.0\",\"sha256\":\"{declaredHash ?? hash}\"{signature},\"minBackendVersion\":\"7.5.0\"}}";
+        return $"{{\"targetFramework\":\"net{major}.0\",\"sha256\":\"{declaredHash ?? hash}\"{signature},\"minSdkVersion\":\"1.4.0\"}}";
     }
 
     private static string Manifest(params string[] builds) =>

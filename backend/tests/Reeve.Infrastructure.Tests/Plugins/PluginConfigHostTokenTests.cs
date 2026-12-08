@@ -140,7 +140,7 @@ public sealed class PluginConfigHostTokenTests
           "displayName": "Acme Camera",
           "dllAssetName": "Acme.Camera.dll",
           "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-          "minBackendVersion": "8.9.0",
+          "minSdkVersion": "1.4.0",
           "permissions": ["http.outbound"],
           "hosts": ["192.168.1.20"]
         }

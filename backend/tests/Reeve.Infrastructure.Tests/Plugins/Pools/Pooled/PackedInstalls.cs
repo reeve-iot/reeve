@@ -22,7 +22,7 @@ internal static class PackedInstalls
         {
             ["targetFramework"] = TestBuildOutput.FixtureTargetFramework,
             ["sha256"] = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(assemblyPath))).ToLowerInvariant(),
-            ["minBackendVersion"] = "1.0.0",
+            ["minSdkVersion"] = "1.4.0",
         });
         File.WriteAllText(Path.Combine(versionDirectory, "reeve-plugin.json"), manifest.ToJsonString());
         return assemblyPath;

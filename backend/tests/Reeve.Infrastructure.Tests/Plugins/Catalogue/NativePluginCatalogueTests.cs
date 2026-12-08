@@ -73,7 +73,7 @@ public sealed class NativePluginCatalogueTests : IDisposable
             {
                 ["targetFramework"] = $"net{framework}.0",
                 ["sha256"] = new string('a', 64),
-                ["minBackendVersion"] = floor,
+                ["minSdkVersion"] = floor,
             });
         }
 

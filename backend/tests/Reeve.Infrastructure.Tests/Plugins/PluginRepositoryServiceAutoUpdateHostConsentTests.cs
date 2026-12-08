@@ -69,7 +69,7 @@ public sealed class PluginRepositoryServiceAutoUpdateHostConsentTests : IDisposa
       "dllAssetName": "{{dll}}",
       "declared": {{PluginFixtureEntry.DeclaredSection}},
       "sha256": "{{Sha256}}",
-      "minBackendVersion": "1.0.0",
+      "minSdkVersion": "1.0.0",
       "permissions": ["devices.read", "http.outbound"{{(requiresControl ? ", { \"code\": \"devices.control\", \"required\": true }" : "")}}],
       "hosts": [{{string.Join(",", Split(hosts).Select(h => $"\"{h}\""))}}]
     }

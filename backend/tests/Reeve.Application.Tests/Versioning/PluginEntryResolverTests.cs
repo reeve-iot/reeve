@@ -29,7 +29,7 @@ public sealed class PluginEntryResolverTests
         var path = CreateAssembly($".NETCoreApp,Version=v{runtimeMajor + 1}.0");
         try
         {
-            var json = $$"""{"dllAssetName":"{{Path.GetFileName(path)}}","sha256":"digest","signature":"sig","minBackendVersion":"1.0.0"}""";
+            var json = $$"""{"dllAssetName":"{{Path.GetFileName(path)}}","sha256":"digest","signature":"sig","minSdkVersion":"1.0.0"}""";
 
             var result = PluginEntryResolver.Resolve(json, Path.GetDirectoryName(path)!, new HostRuntimeVersion(runtimeMajor));
 
@@ -46,7 +46,7 @@ public sealed class PluginEntryResolverTests
         var path = CreateAssembly($".NETCoreApp,Version=v{runtimeMajor}.0");
         try
         {
-            var json = $$"""{"dllAssetName":"{{Path.GetFileName(path)}}","sha256":"digest","signature":"sig","minBackendVersion":"1.0.0"}""";
+            var json = $$"""{"dllAssetName":"{{Path.GetFileName(path)}}","sha256":"digest","signature":"sig","minSdkVersion":"1.0.0"}""";
 
             var result = PluginEntryResolver.Resolve(json, Path.GetDirectoryName(path)!, new HostRuntimeVersion(runtimeMajor));
 
@@ -60,13 +60,13 @@ public sealed class PluginEntryResolverTests
 
     private static string TwoBuilds(string floor10 = "7.5.0", string floor11 = "8.0.0") =>
         "{\"dllAssetName\":\"Plugin.dll\",\"builds\":["
-        + "{\"targetFramework\":\"net10.0\",\"sha256\":\"" + Hash + "\",\"signature\":\"sig10\",\"minBackendVersion\":\"" + floor10 + "\"},"
-        + "{\"targetFramework\":\"net11.0\",\"sha256\":\"" + Hash + "\",\"signature\":\"sig11\",\"minBackendVersion\":\"" + floor11 + "\"}]}";
+        + "{\"targetFramework\":\"net10.0\",\"sha256\":\"" + Hash + "\",\"signature\":\"sig10\",\"minSdkVersion\":\"" + floor10 + "\"},"
+        + "{\"targetFramework\":\"net11.0\",\"sha256\":\"" + Hash + "\",\"signature\":\"sig11\",\"minSdkVersion\":\"" + floor11 + "\"}]}";
 
     [Fact]
     public void A_list_manifest_with_a_malformed_build_is_refused_as_invalid_while_the_release_facts_survive()
     {
-        var json = """{"dllAssetName":"Plugin.dll","builds":[{"targetFramework":"net10.0","sha256":"x","signature":"sig","minBackendVersion":"1.0.0"}]}""";
+        var json = """{"dllAssetName":"Plugin.dll","builds":[{"targetFramework":"net10.0","sha256":"x","signature":"sig","minSdkVersion":"1.0.0"}]}""";
 
         var result = PluginEntryResolver.ResolveManifest(json, HostRuntimeVersion.Current);
 
@@ -150,7 +150,7 @@ public sealed class PluginEntryResolverTests
     [Fact]
     public void A_native_manifest_naming_no_entry_is_refused_as_invalid_with_no_empty_path()
     {
-        var result = PluginEntryResolver.Resolve("""{"sha256":"digest","minBackendVersion":"1.0.0"}""",
+        var result = PluginEntryResolver.Resolve("""{"sha256":"digest","minSdkVersion":"1.0.0"}""",
             Path.GetTempPath(), HostRuntimeVersion.Current);
 
         result.Entry.Should().Be(new PluginEntry.Refused(PluginEntryRefusal.InvalidManifest));

@@ -116,7 +116,7 @@ public sealed class PluginEntrySignatureRevalidationTests
             var bytes = ManagedAssembly(typeId, major);
             var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
             var signature = Convert.ToBase64String(NSec.Cryptography.SignatureAlgorithm.Ed25519.Sign(key, System.Text.Encoding.UTF8.GetBytes(hash)));
-            builds.Add($"{{\"targetFramework\":\"net{major}.0\",\"sha256\":\"{hash}\",\"signature\":\"{signature}\",\"minBackendVersion\":\"0.0.1\"}}");
+            builds.Add($"{{\"targetFramework\":\"net{major}.0\",\"sha256\":\"{hash}\",\"signature\":\"{signature}\",\"minSdkVersion\":\"1.4.0\"}}");
             Directory.CreateDirectory(Path.Combine(installDir, $"net{major}.0"));
             File.WriteAllBytes(Path.Combine(installDir, $"net{major}.0", "Plugin.dll"),
                 tamper && major == runtimeMajor ? ManagedAssembly("Replaced", major) : bytes);

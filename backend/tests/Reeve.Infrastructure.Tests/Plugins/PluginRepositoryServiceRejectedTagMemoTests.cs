@@ -73,7 +73,7 @@ public sealed class PluginRepositoryServiceRejectedTagMemoTests : IDisposable
       "displayName": "Matter",
       "dllAssetName": "Matter.dll",
       "sha256": "abc123def456abc123def456abc123def456abc123def456abc123def456abc1",
-      "minBackendVersion": "not-a-version"
+      "minSdkVersion": "not-a-version"
     }
     """;
 

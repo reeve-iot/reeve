@@ -46,7 +46,7 @@ public sealed class InstalledPluginFilesBuildSelectionTests : IDisposable
     }
 
     private static string Build(int framework, string floor) =>
-        $$"""{"targetFramework":"net{{framework}}.0","sha256":"{{Hash}}","minBackendVersion":"{{floor}}"}""";
+        $$"""{"targetFramework":"net{{framework}}.0","sha256":"{{Hash}}","minSdkVersion":"{{floor}}"}""";
 
     private static string Manifest(params string[] builds) =>
         $$"""{"pluginTypeId":"{{TypeId}}","version":"1.0.0","dllAssetName":"Reeve.Plugins.Future.dll","builds":[{{string.Join(",", builds)}}]}""";

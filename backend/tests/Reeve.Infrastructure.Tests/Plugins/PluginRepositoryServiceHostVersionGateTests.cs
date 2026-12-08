@@ -109,24 +109,24 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
         return output.ToArray();
     }
 
-    private static string ManifestJson(string? minBackendVersion) => $$"""
+    private static string ManifestJson(string? minSdkVersion) => $$"""
     {
       "pluginTypeId": "{{PluginTypeId}}",
       "version": "{{NewVersion}}",
       "displayName": "Zigbee2MQTT",
       "dllAssetName": "{{DllAssetName}}",
       "declared": {{PluginFixtureEntry.DeclaredSection}},
-      "sha256": "{{PluginFixtureEntry.Sha256}}"{{(minBackendVersion is null ? "" : $",\n      \"minBackendVersion\": \"{minBackendVersion}\"")}}
+      "sha256": "{{PluginFixtureEntry.Sha256}}"{{(minSdkVersion is null ? "" : $",\n      \"minSdkVersion\": \"{minSdkVersion}\"")}}
     }
     """;
 
-    private void SeedRunningInstanceAwaitingUpdate(string? minBackendVersion)
+    private void SeedRunningInstanceAwaitingUpdate(string? minSdkVersion)
     {
         db.PluginRepositories.Add(new PluginRepository(
             repoId, $"{OciHost}/reeve-common-plugins/{PluginTypeId}", "Zigbee2MQTT", null, true,
             PluginRepositoryProvider.Oci, actorId, DateTimeOffset.UnixEpoch));
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
-            Guid.NewGuid(), repoId, NewVersion, DateTimeOffset.UnixEpoch, ManifestJson(minBackendVersion),
+            Guid.NewGuid(), repoId, NewVersion, DateTimeOffset.UnixEpoch, ManifestJson(minSdkVersion),
             $"{OciHost}/reeve-common-plugins/{PluginTypeId}:{NewVersion}", LayerDigest,
             isYanked: false, DateTimeOffset.UnixEpoch));
 
@@ -295,7 +295,7 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
     [Fact]
     public async Task A_manifest_declaring_no_floor_installs_under_Enforce()
     {
-        SeedRunningInstanceAwaitingUpdate(minBackendVersion: null);
+        SeedRunningInstanceAwaitingUpdate(minSdkVersion: null);
 
         var act = async () => await CreateService(CompatibilityEnforcementMode.Enforce)
             .InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
