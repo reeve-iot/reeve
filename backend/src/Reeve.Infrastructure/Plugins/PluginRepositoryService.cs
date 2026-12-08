@@ -5218,8 +5218,6 @@ public sealed partial class PluginRepositoryService(
     internal static PluginSnapshot? SnapshotOfRetiredRecord(
         string? manifestJson, IReadOnlyList<PluginInstallation> installations, string pluginTypeId, ILogger logger)
     {
-        if (!Reeve.Application.Versioning.PluginManifestEra.IsSignedUnderRetiredAlgorithm(manifestJson))
-            return null;
         var record = PluginInstallationPrecedence.Pick(installations, pluginTypeId);
         if (record is null || !PluginSignatureVerifier.TryStripRetiredAlgorithmSignatures(manifestJson, out var readable))
             return null;
