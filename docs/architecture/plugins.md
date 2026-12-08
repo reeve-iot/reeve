@@ -3614,13 +3614,12 @@ Neither the token nor its hash is written to an audit entry. Two simultaneous cr
 
 A rolling window exists only on a clustered host, and an extra pool's session lives in one backend, so a clustered
 host refuses extra pools in four places: at boot, at create, at assignment and at the socket. Creating a pool and
-assigning a type answer `pools_clustered`. The gateway answers 409 before the limiter. A clustered host whose
-database already holds a pool row fails its boot: `ExtraPoolsBootCheck`, called directly after
-`DockerSingleInstanceBootCheck`, throws, so the failure is recorded as a boot failure, counts toward safe mode, and ends
-the process with exit code 75 when the watchdog is on, and is thrown from the host's start otherwise. The text names the
-ids; the operator deletes the pools on a host that is not clustered or unsets `Coordination:Clustered`. The check reads
-the stored pools only. Creating a pool carries no version check and no window check: the table is additive, and no older build
-reads it.
+assigning a type answer `pools_clustered`. The gateway answers 409 before the limiter. A clustered host whose database
+already holds a pool row fails its boot: `ExtraPoolsBootCheck`, called directly after `DockerSingleInstanceBootCheck`,
+throws, so the failure is recorded as a boot failure, counts toward safe mode, and ends the process with exit code 75
+when the watchdog is on, and is thrown from the host's start otherwise. The text names the ids; the operator deletes
+the pools on a host that is not clustered or unsets `Coordination:Clustered`. The check reads the stored pools only.
+Creating a pool carries no version check and no window check: the table is additive, and no older build reads it.
 
 ### Plugin files in a pool that connects from outside
 
@@ -3640,9 +3639,10 @@ ambiguous path refused), with each file's path within the build, its length and 
 digest of the list is the digest of the build's files that a signature covers together with the manifest
 (`PluginBuildFiles.DigestOf`), and it is the value `PluginBuildDigest.Compute` of the `Reeve.PluginPackaging` package
 answers for the same directory: the host lists the files by the package's rule, and a test holds the two together. A
-build that is its entry alone is signed over the entry's hash, not over a list, and its list is that one file. A file's hash is kept per
-full path while its length and last write time are unchanged, in this process only; the list and the hash of the entry
-assembly that keys a type's verification read the same kept hash.
+flat build (no target-framework directory) that is its entry alone is signed over the entry's hash, not over a list,
+and its list is that one file. A file's hash is kept per full path while its length and last write time are unchanged,
+in this process only; the list and the hash of the entry assembly that keys a type's verification read the same kept
+hash.
 
 The files are enumerated again at every offer, and only their hashes are reused from one offer to the next, so a build
 that did not change costs a directory walk. The list is refused with a `PluginFilesUnreadableException` when the
