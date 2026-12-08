@@ -386,7 +386,7 @@ public sealed class PooledPluginTypesFactoryAtTests : IDisposable
             new NSec.Cryptography.KeyCreationParameters { ExportPolicy = NSec.Cryptography.KeyExportPolicies.AllowPlaintextExport });
         var publicKey = Convert.ToBase64String(key.PublicKey.Export(NSec.Cryptography.KeyBlobFormat.RawPublicKey));
         var signature = Convert.ToBase64String(NSec.Cryptography.SignatureAlgorithm.Ed25519.Sign(
-            key, Reeve.PluginPackaging.PluginBuildDigest.Payload(tampered ? new string('0', build.Digest.Length) : build.Digest)));
+            key, System.Text.Encoding.UTF8.GetBytes("reeve-build-v1:" + (tampered ? new string('0', build.Digest.Length) : build.Digest))));
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Persistence.ReeveDbContext>();
         var installation = db.PluginInstallations.Single();

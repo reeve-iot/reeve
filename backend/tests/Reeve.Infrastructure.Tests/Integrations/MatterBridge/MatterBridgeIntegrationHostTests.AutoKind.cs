@@ -42,7 +42,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
     {
         var current = device;
         var read = Substitute.For<IDeviceReadAccess>();
-        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns(_ => new[] { current });
+        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns(_ => MatterBridgeFacadeRecords.Of(current));
         var metadata = Substitute.For<IPluginDeviceMetadata>();
         metadata.GetAllAsync(Arg.Any<CancellationToken>()).Returns(_ => Task.FromResult<IReadOnlyDictionary<Guid, JsonDocument?>>(
             new Dictionary<Guid, JsonDocument?> { [device.Id] = exposure() }));

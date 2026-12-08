@@ -319,7 +319,7 @@ public sealed class WasmCapabilityHostFunctionsTests
         var host = Substitute.For<IPluginHostServices>();
         var read = Substitute.For<IDeviceReadAccess>();
         read.GetVisibleDevicesAsync(Arg.Any<CancellationToken>())
-            .Returns(Array.Empty<TypedDeviceSummaryResponse>());
+            .Returns(Array.Empty<Reeve.Contracts.Devices.DeviceSummary>());
         host.TryGet<IDeviceReadAccess>().Returns(read);
         var sut = Sut(host);
 

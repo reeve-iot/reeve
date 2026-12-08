@@ -518,8 +518,7 @@ public sealed class MatterBridgeCrossReplicaTests
             var read = Substitute.For<IDeviceReadAccess>();
             read.TypedStateFeed.Returns(new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance));
             read.GetVisibleDevicesForUserAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(_ =>
-                Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>(
-                    [.. new[] { light, plug }.Where(device => scope.Admits(device.DeviceType))]));
+                Task.FromResult(MatterBridgeFacadeRecords.Of([.. new[] { light, plug }.Where(device => scope.Admits(device.DeviceType))])));
             var services = Substitute.For<IPluginHostServices, IAsyncDisposable>();
             services.TryGet<IDeviceReadAccess>().Returns(read);
             services.TryGet<IDeviceControlAccess>().Returns(Substitute.For<IDeviceControlAccess>());
@@ -827,7 +826,7 @@ public sealed class MatterBridgeCrossReplicaTests
             var read = Substitute.For<IDeviceReadAccess>();
             read.TypedStateFeed.Returns(new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance));
             read.GetVisibleDevicesForUserAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-                .Returns(Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>([]));
+                .Returns(Task.FromResult(MatterBridgeFacadeRecords.Of()));
             var metadata = Substitute.For<IPluginDeviceMetadata>();
             metadata.GetAllAsync(Arg.Any<CancellationToken>())
                 .Returns(Task.FromResult<IReadOnlyDictionary<Guid, JsonDocument?>>(new Dictionary<Guid, JsonDocument?>()));
@@ -878,8 +877,7 @@ public sealed class MatterBridgeCrossReplicaTests
         var control = Substitute.For<IDeviceControlAccess>();
         var deviceId = Guid.NewGuid();
         control.SendCanonicalCommandForUserAsync(BridgeIdentityId, deviceId, Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
-            .Returns(new Reeve.Contracts.DeviceCommandResponse(
-                Guid.NewGuid(), deviceId, "light.isOn", "Accepted", null, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
+            .Returns(MatterBridgeFacadeRecords.Accepted(deviceId));
         ownerHost.AttachLinkForTest(BuildLink(control: control));
 
         await socketHost.StartAsync(CancellationToken.None);
@@ -1607,14 +1605,14 @@ public sealed class MatterBridgeCrossReplicaTests
         read.GetVisibleDevicesForUserAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(_ =>
         {
             Interlocked.Increment(ref count);
-            IReadOnlyCollection<TypedDeviceSummaryResponse> devices = [new TypedDeviceSummaryResponse(
+            var devices = MatterBridgeFacadeRecords.Of(new TypedDeviceSummaryResponse(
                 Id: deviceId, SourceId: "src:" + deviceId.ToString("N"), FriendlyName: "Lamp", DeviceType: type.ToString(),
                 Availability: "Online", RoomId: null, RoomName: null, CategoryId: null, CategoryKey: null,
                 CategoryName: null, CapturedAtUtc: DateTimeOffset.UnixEpoch, LastSeenAtUtc: DateTimeOffset.UnixEpoch,
                 Freshness: "Fresh", IsControllable: true,
                 EffectiveAccess: new EffectiveDeviceAccessResponse(Guid.Empty, true, true, "Role", null, false, true),
                 UnmappedProperties: [], Capabilities: null,
-                AvailabilityDescriptor: new CapabilityAvailabilityDescriptor(type, []), CanonicalState: null)];
+                AvailabilityDescriptor: new CapabilityAvailabilityDescriptor(type, []), CanonicalState: null));
             return Task.FromResult(devices);
         });
         var metadata = Substitute.For<IPluginDeviceMetadata>();

@@ -1,9 +1,7 @@
 using AwesomeAssertions;
+using Reeve.Application.Plugins;
 using Reeve.Contracts;
 using BasicTilePresentation = Reeve.Contracts.Devices.BasicTilePresentation;
-using BasicTilePreferencesDto = Reeve.Contracts.Devices.BasicTilePreferencesDto;
-using BasicTileStateLineDto = Reeve.Contracts.Devices.BasicTileStateLineDto;
-using BasicTileVisibility = Reeve.Contracts.Devices.BasicTileVisibility;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Integrations.MatterBridge;
@@ -171,22 +169,6 @@ public sealed class MatterBridgeProjectionTests
     }
 
     [Theory]
-    [InlineData(DeviceType.Switch, BasicTilePresentation.Auto)]
-    [InlineData(DeviceType.Switch, BasicTilePresentation.Light)]
-    [InlineData(DeviceType.Switch, BasicTilePresentation.Outlet)]
-    [InlineData(DeviceType.Outlet, BasicTilePresentation.Light)]
-    public void A_change_of_shows_as_alone_never_changes_what_the_bridge_is_told(DeviceType type, BasicTilePresentation showsAs)
-    {
-        var plain = MakeSummary("Device", type);
-        var shown = plain with
-        {
-            BasicTilePreferences = new BasicTilePreferencesDto("auto", BasicTileStateLineDto.Auto, BasicTileVisibility.Auto) { PresentsAs = showsAs },
-        };
-
-        MatterBridgeProjection.ToExposeDevice(shown).OnOffKind.Should().Be(MatterBridgeProjection.ToExposeDevice(plain).OnOffKind);
-    }
-
-    [Theory]
     [InlineData(DeviceType.Switch, BasicTilePresentation.Light, "light")]
     [InlineData(DeviceType.Switch, BasicTilePresentation.Outlet, "plug")]
     [InlineData(DeviceType.Outlet, BasicTilePresentation.Light, "light")]
@@ -231,20 +213,20 @@ public sealed class MatterBridgeProjectionTests
         MatterBridgeProjection.ToExposeDevice(device).AreaLabels.Should().BeNull();
     }
 
-    private static TypedDeviceSummaryResponse MakeSummary(string friendlyName, DeviceType type) =>
-        new(
+    private static Reeve.Contracts.Devices.DeviceSummary MakeSummary(string friendlyName, DeviceType type) =>
+        PluginFacadeRecordMapper.ToRecord(new TypedDeviceSummaryResponse(
             Guid.NewGuid(), "src-1", friendlyName, type.ToString(), "Online",
             null, null, null, null, null, null, null, "Fresh", true,
             new EffectiveDeviceAccessResponse(Guid.Empty, true, true, "default", null),
-            []);
+            []));
 
-    private static DeviceCommandResponse MakeResponse(string status, string? failureReason) =>
-        new(
+    private static Reeve.Contracts.Devices.DeviceCommandResult MakeResponse(string status, string? failureReason) =>
+        PluginFacadeRecordMapper.ToRecord(new DeviceCommandResponse(
             CommandLogId: Guid.NewGuid(),
             DeviceId: Guid.NewGuid(),
             CommandName: "light.isOn",
             Status: status,
             FailureReason: failureReason,
             CreatedAtUtc: DateTimeOffset.UnixEpoch,
-            CompletedAtUtc: DateTimeOffset.UnixEpoch);
+            CompletedAtUtc: DateTimeOffset.UnixEpoch));
 }

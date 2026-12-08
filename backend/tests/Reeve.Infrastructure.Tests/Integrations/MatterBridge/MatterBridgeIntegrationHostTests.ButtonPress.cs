@@ -45,7 +45,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
     {
         var controller = SummaryFor("Hallway Remote", DeviceType.SceneController);
         var read = Substitute.For<IDeviceReadAccess>();
-        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns([controller]);
+        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns(MatterBridgeFacadeRecords.Of(controller));
         var store = new MutableMetadataStore();
         store.Set(controller.Id, exposed);
         read.DeviceMetadata.Returns(store);

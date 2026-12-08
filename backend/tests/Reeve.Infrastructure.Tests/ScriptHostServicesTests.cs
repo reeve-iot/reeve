@@ -9,6 +9,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Automations;
 using Reeve.Application.Helpers;
 using Reeve.Application.Household;
+using Reeve.Application.Plugins;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Automations.Scripting;
@@ -85,7 +86,7 @@ public sealed class ScriptHostServicesTests
 
         var result = await _sut.ControlDeviceAsync(deviceId, command);
 
-        result.Should().BeSameAs(expected);
+        result.Should().BeEquivalentTo(PluginFacadeRecordMapper.ToRecord(expected));
         await _deviceService.Received(1).SendCanonicalCommandAsync(_ownerUserId, deviceId, command, Arg.Any<CancellationToken>());
     }
 
@@ -104,7 +105,7 @@ public sealed class ScriptHostServicesTests
 
         var result = await _sut.SetRawPropertiesAsync(deviceId, props);
 
-        result.Should().BeSameAs(expected);
+        result.Should().BeEquivalentTo(PluginFacadeRecordMapper.ToRecord(expected));
         await _deviceService.Received(1).SetRawPropertiesAsync(_ownerUserId, deviceId, props, Arg.Any<CancellationToken>());
     }
 
@@ -119,7 +120,7 @@ public sealed class ScriptHostServicesTests
 
         var result = await _sut.GetDeviceAsync(deviceId);
 
-        result.Should().BeSameAs(expected);
+        result.Should().BeEquivalentTo(PluginFacadeRecordMapper.ToRecord(expected));
         await _deviceService.Received(1).GetTypedDeviceAsync(_ownerUserId, deviceId, Arg.Any<CancellationToken>());
     }
 
@@ -133,7 +134,7 @@ public sealed class ScriptHostServicesTests
 
         var result = await _sut.ListDevicesAsync();
 
-        result.Should().BeSameAs(expected);
+        result.Should().BeEquivalentTo(expected.ToRecords());
         await _deviceService.Received(1).GetTypedDevicesAsync(_ownerUserId, Arg.Any<CancellationToken>());
     }
 
@@ -148,7 +149,7 @@ public sealed class ScriptHostServicesTests
 
         var result = await _sut.GetDevicesAsync(deviceIds);
 
-        result.Should().BeSameAs(expected);
+        result.Should().BeEquivalentTo(expected.ToRecords());
         await _deviceService.Received(1).GetTypedDevicesBulkAsync(_ownerUserId, deviceIds, Arg.Any<CancellationToken>());
     }
 
@@ -156,18 +157,18 @@ public sealed class ScriptHostServicesTests
     public async Task GetDeviceHistoryAsync_PassesOwnerUserId_AndReturnsServiceResult()
     {
         var deviceId = Guid.NewGuid();
-        var query = new DeviceHistoryQuery();
+        var query = new Reeve.Contracts.Devices.DeviceHistoryFilter { MetricName = "temperature", Limit = 25 };
         var expected = new DeviceHistoryResponse(
             deviceId, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
             Array.Empty<DeviceTelemetrySampleResponse>(), Array.Empty<DeviceStateEventResponse>());
         _deviceService
-            .GetDeviceHistoryAsync(_ownerUserId, deviceId, query, Arg.Any<CancellationToken>())
+            .GetDeviceHistoryAsync(_ownerUserId, deviceId, Arg.Is<DeviceHistoryQuery>(value => value.MetricName == query.MetricName && value.Limit == query.Limit), Arg.Any<CancellationToken>())
             .Returns(expected);
 
         var result = await _sut.GetDeviceHistoryAsync(deviceId, query);
 
-        result.Should().BeSameAs(expected);
-        await _deviceService.Received(1).GetDeviceHistoryAsync(_ownerUserId, deviceId, query, Arg.Any<CancellationToken>());
+        result.Should().BeEquivalentTo(PluginFacadeRecordMapper.ToRecord(expected));
+        await _deviceService.Received(1).GetDeviceHistoryAsync(_ownerUserId, deviceId, Arg.Is<DeviceHistoryQuery>(value => value.MetricName == query.MetricName && value.Limit == query.Limit), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -232,7 +233,7 @@ public sealed class ScriptHostServicesTests
 
         var result = await _sut.GetScenesAsync();
 
-        result.Should().BeSameAs(expected);
+        result.Should().BeEquivalentTo(expected.ToRecords());
         await _sceneService.Received(1).GetScenesAsync(_ownerUserId, Arg.Any<CancellationToken>());
     }
 
@@ -245,7 +246,7 @@ public sealed class ScriptHostServicesTests
 
         var result = await _sut.GetSceneAsync(sceneId);
 
-        result.Should().BeSameAs(expected);
+        result.Should().BeEquivalentTo(PluginFacadeRecordMapper.ToRecord(expected));
         await _sceneService.Received(1).GetSceneAsync(_ownerUserId, sceneId, Arg.Any<CancellationToken>());
     }
 
@@ -573,7 +574,7 @@ public sealed class ScriptHostServicesTests
 
         var result = await _sut.ListRoomsAsync();
 
-        result.Should().BeSameAs(expected);
+        result.Should().BeEquivalentTo(expected.ToRecords());
         await _householdService.Received(1).GetRoomsAsync(_ownerUserId, Arg.Any<CancellationToken>());
     }
 
@@ -585,7 +586,7 @@ public sealed class ScriptHostServicesTests
 
         var result = await _sut.GetHomeInfoAsync();
 
-        result.Should().BeSameAs(expected);
+        result.Should().BeEquivalentTo(PluginFacadeRecordMapper.ToRecord(expected));
         await _householdService.Received(1).GetHomeAsync(_ownerUserId, Arg.Any<CancellationToken>());
     }
 

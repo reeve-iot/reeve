@@ -1023,7 +1023,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         var publicKey = Convert.ToBase64String(key.PublicKey.Export(NSec.Cryptography.KeyBlobFormat.RawPublicKey));
         var signed = wrong
             ? System.Text.Encoding.UTF8.GetBytes("not the digest of the build")
-            : Reeve.PluginPackaging.PluginBuildDigest.Payload(build.Digest);
+            : System.Text.Encoding.UTF8.GetBytes("reeve-build-v1:" + build.Digest);
         var signature = Convert.ToBase64String(NSec.Cryptography.SignatureAlgorithm.Ed25519.Sign(key, signed));
         using var db = NewDb();
         var installation = db.PluginInstallations.Single(row => row.PluginTypeId == FixtureTypeId);
