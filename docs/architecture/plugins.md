@@ -1653,26 +1653,28 @@ discovered candidate and the node id and fabric id of a commission result.
 
 Starting the plugin reads the pool of its type once, waits for the local replica of that pool, asks `PoolFileOffers`
 what the pool is told about the build ([what a pool is told about a
-build](#what-a-pool-is-told-about-a-build-and-the-two-calls-that-serve-it)), opens the instance's egress credentials,
-binds the instance to the replica before it calls `plugin.create` with the 30 s lifecycle budget, so
-host calls made while the plugin is created are accepted, then calls `plugin.start` with the same budget; a failure
-attempts `plugin.dispose` once while the instance is still bound, so the plugin's log of the failure and the host calls
-of its dispose are served, and unbinds the instance afterwards. A start that is cancelled, which includes one that hit
-its 30 s bound, unbinds first: the plugin manager disposes the host services as soon as it stops waiting, so the binding
-refuses every host call that arrives after the start's token is cancelled, and the dispose of that copy gets no host
-services. A start whose pool answer arrives after its token was cancelled ends cancelled the same way, and a start that
-finished inside its bound keeps accepting host calls whatever happens to the token later. The input, notification sink,
-output and peer call contracts the pool names are exposed as proxies that call the matching `plugin.*` targets. A pool
-call that fails maps to `NotSupportedException` for `plugin_not_supported`, `TimeoutException` for `deadline_exceeded`,
-and otherwise to `PooledPluginCallException` carrying the code. The plugin keeps the id of the replica it started on and
-calls through `PoolCalls`, which looks the replica up for every call, the lifecycle calls and the health refresh
-included: a call after the replica was lost or abandoned fails at once with `session_ended` and the text "The pool
-process that ran this plugin is not running.", without reaching the old session, and a stop of such an instance
-completes without a call. For a pool that connects from outside, every text that says a pool "is not running" says
-that the pool "is not connected" instead, and names the pool: "The pool '{id}' that runs this plugin is not
-connected." carries the same code `session_ended`; the text of the default pool stays "The pool process that ran this
-plugin is not running.". `PooledCallFailures` holds both texts and `PoolIds.ConnectsFromOutside` is the one place that
-tells the pools apart. A start whose binding fails closes the egress credentials it opened.
+build](#what-a-pool-is-told-about-a-build-and-the-two-calls-that-serve-it)) after the type's verification, and a build
+that cannot be listed fails the start with the text that names the file, with nothing bound or granted. It then opens
+the instance's egress credentials, binds the instance to the replica before it calls `plugin.create` with the 30 s
+lifecycle budget, so host calls made while the plugin is created are accepted, then calls `plugin.start` with the same
+budget; a failure attempts `plugin.dispose` once while the instance is still bound, so the plugin's log of the failure
+and the host calls of its dispose are served, and unbinds the instance afterwards. A start that is cancelled, which
+includes one that hit its 30 s bound, unbinds first: the plugin manager disposes the host services as soon as it stops
+waiting, so the binding refuses every host call that arrives after the start's token is cancelled, and the dispose of
+that copy gets no host services. A start whose pool answer arrives after its token was cancelled ends cancelled the
+same way, and a start that finished inside its bound keeps accepting host calls whatever happens to the token later.
+The input, notification sink, output and peer call contracts the pool names are exposed as proxies that call the
+matching `plugin.*` targets. A pool call that fails maps to `NotSupportedException` for `plugin_not_supported`,
+`TimeoutException` for `deadline_exceeded`, and otherwise to `PooledPluginCallException` carrying the code. The plugin
+keeps the id of the replica it started on and calls through `PoolCalls`, which looks the replica up for every call,
+the lifecycle calls and the health refresh included: a call after the replica was lost or abandoned fails at once with
+`session_ended` and the text "The pool process that ran this plugin is not running.", without reaching the old
+session, and a stop of such an instance completes without a call. For a pool that connects from outside, every text
+that says a pool "is not running" says that the pool "is not connected" instead, and names the pool: "The pool '{id}'
+that runs this plugin is not connected." carries the same code `session_ended`; the text of the default pool stays
+"The pool process that ran this plugin is not running.". `PooledCallFailures` holds both texts and
+`PoolIds.ConnectsFromOutside` is the one place that tells the pools apart. A start whose binding fails closes the
+egress credentials it opened.
 
 A scope open waits for the replica of the type's pool under the caller's token. For a pool that connects from outside
 the wait ends as soon as a replica is published, and the open goes on as for the default pool; when none is
@@ -1761,8 +1763,11 @@ could not fetch or check the files), `pool_not_running` (a replica that was alre
 describe was to be sent, or a pool that has not come up), `deadline_exceeded` (the pool '{id}' did not describe the
 type within 30 s), `session_ended` (the pool ended while the describe was running; the text names the pool for every
 pool), `busy` and `handler_failed`, a fault of the
-pool's handler, fail the use that asked, and the next use describes again; a block whose first use meets such a pool
-fails with the retryable `plugin-pool-lost` and the verification's text. A hot install and the release of a type forget
+pool's handler, fail the use that asked, and the next use describes again. A block whose first use meets a lost,
+absent or overrunning pool (`pool_not_running`, `session_ended`, `deadline_exceeded`) fails with the retryable
+`plugin-pool-lost` and the verification's text; a block that meets `plugin_files_unavailable` fails with a
+non-retryable block failure whose text starts with that code, and one that meets a build this host cannot list fails
+with the exception that names the file. A hot install and the release of a type forget
 the type's verdicts and its refusal. A text that an assembly builds from its runtime environment differs from the packed
 declaration on some hosts and is refused at its first use with `declaration_mismatch`, so a plugin builds its declared
 texts from constants ([the declaration](../development/plugin-authoring.md#the-declaration)).

@@ -75,7 +75,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         var second = await rig.AddPoolAsync("second");
         rig.Assignments.Assign(FixtureTypeId, "second");
         var lists = new FakeFileLists();
-        lists.Fail(new PluginFilesUnreadableException("The file 'bin/Pool.dll' of the plugin build cannot be read. The backend's log names its location."));
+        lists.Fail(PluginFileFailures.FileCannotBeRead("bin/Pool.dll"));
         InstallPoolFixture();
         SetConfig();
         var types = PooledFactories.TypesOver(

@@ -134,6 +134,25 @@ public sealed class PooledTypeVerificationTests
     }
 
     [Fact]
+    public async Task A_replica_lost_while_the_build_is_listed_ends_the_verification_as_a_session_end_and_keeps_nothing()
+    {
+        using var lost = new CancellationTokenSource();
+        var replica = pool.Publish(lost.Token, OtherPool);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lists.HoldUntil(release.Task);
+
+        var use = Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None));
+        await lists.Entered.WaitAsync(TimeSpan.FromSeconds(60));
+        await lost.CancelAsync();
+        var failure = await use.GuardedAsync("the verification after the loss");
+
+        failure.Code.Should().Be(PoolCallCodes.SessionEnded);
+        pool.Requests.Should().BeEmpty();
+        raised.Should().BeEmpty("a session end is not a judgement of the build");
+        await audit.DidNotReceiveWithAnyArgs().WriteAsync(default!, default);
+    }
+
+    [Fact]
     public async Task Listing_a_build_spends_none_of_the_describes_budget()
     {
         var clock = new FakeTimeProvider();

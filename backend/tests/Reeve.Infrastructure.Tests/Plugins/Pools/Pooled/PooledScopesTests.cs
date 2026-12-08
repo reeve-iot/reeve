@@ -586,9 +586,14 @@ public sealed class PooledScopesTests
         rig.Assignments.Assign(ScopeRig.TypeId, SecondPool);
         rig.FileLists.Fail(new PluginFilesUnreadableException("The file 'bin/Verified.dll' of the plugin build cannot be read."));
 
-        var open = () => rig.OpenAsync();
+        var subjectId = Guid.NewGuid();
+        var fakes = PoolHostFakes.Create();
+        fakes.Host.TryGet<PluginEgressGate>().Returns(NewGate(subjectId));
+
+        var open = () => rig.OpenAsync(rig.RequestFor(fakes.Host, subjectId: subjectId));
 
         (await open.Should().ThrowAsync<PluginFilesUnreadableException>()).Which.Message.Should().Contain("bin/Verified.dll");
+        rig.Parts.Grants.Count.Should().Be(0);
         rig.Opened.Should().BeEmpty();
         second.Calls.CountOf(ScopeTargets.Open).Should().Be(0);
         rig.Scopes.OpenAssemblyPaths().Should().BeEmpty();

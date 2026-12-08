@@ -172,7 +172,16 @@ internal sealed class PooledTypeVerification(
             throw PooledCallFailures.PoolNotRunningForVerification(source.PluginTypeId, replica.PoolId, PooledCallFailures.PoolEndedReason(replica.PoolId));
         }
 
-        var offer = await offers.ForAsync(replica, source.PluginTypeId, source.AssemblyPath, replica.Lost).ConfigureAwait(false);
+        PoolFileOffer offer;
+        try
+        {
+            offer = await offers.ForAsync(replica, source.PluginTypeId, source.AssemblyPath, replica.Lost).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (replica.Lost.IsCancellationRequested)
+        {
+            throw PooledCallFailures.PoolEndedDuringVerification(source.PluginTypeId, replica.PoolId);
+        }
+
         using var budget = new CancellationTokenSource(DescribeBudget, timeProvider);
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(budget.Token, replica.Lost);
         try
