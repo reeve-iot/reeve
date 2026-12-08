@@ -8,18 +8,8 @@ RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
       cmake g++ make git ca-certificates libssl-dev pkg-config python3 \
  && rm -rf /var/lib/apt/lists/*
 
-FROM toolchain AS workload-client
-WORKDIR /src/sdk/node-workload-client
-COPY sdk/node-workload-client/package.json sdk/node-workload-client/package-lock.json ./
-RUN npm ci --ignore-scripts --no-audit --no-fund
-COPY sdk/node-workload-client/tsconfig.json sdk/node-workload-client/tsconfig.build.json ./
-COPY sdk/node-workload-client/src ./src
-RUN npm run build
-
 FROM toolchain AS build
 ENV REEVE_APP_DIR=/src/services/matter-bridge
-COPY --from=workload-client /src/sdk/node-workload-client/package.json /src/sdk/node-workload-client/package.json
-COPY --from=workload-client /src/sdk/node-workload-client/dist /src/sdk/node-workload-client/dist
 WORKDIR /src/services/matter-bridge
 
 COPY services/matter-bridge/package.json services/matter-bridge/package-lock.json ./
@@ -33,10 +23,7 @@ COPY services/matter-bridge/src ./src
 RUN npm run build
 
 RUN npm prune --omit=dev \
- && node scripts/generate-third-party-notices.mjs \
- && rm node_modules/@reeve-iot/workload-client \
- && mkdir -p node_modules/@reeve-iot/workload-client \
- && cp -r /src/sdk/node-workload-client/package.json /src/sdk/node-workload-client/dist node_modules/@reeve-iot/workload-client/
+ && node scripts/generate-third-party-notices.mjs
 
 RUN rm -rf node_modules/@node-datachannel \
            node_modules/node-datachannel/npm-artifacts \

@@ -4,9 +4,8 @@ on:
   push:
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+*"
-  # Finishes a release whose tag run published the images, chart and packages but failed before the npm package or
-  # the GitHub Release. Builds the npm package, the APK and the notes from the given tag and runs only those two
-  # publish jobs. The tag itself is never moved.
+  # Finishes a release whose tag run published the images and the chart but failed before the GitHub Release. Builds
+  # the APK and the notes from the given tag and runs only the release job. The tag itself is never moved.
   workflow_dispatch:
     inputs:
       tag:
@@ -148,96 +147,6 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  build-nuget:
-    needs: resolve-tag
-    if: github.event_name == 'push'
-    name: Build NuGet packages
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: ${{ env.DOTNET_VERSION }}
-      - name: Pack
-        run: |
-          set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
-          mkdir -p artifacts/nupkg
-          for proj in \
-            backend/src/Reeve.Contracts/Reeve.Contracts.csproj \
-            backend/src/Reeve.PluginAbstractions/Reeve.PluginAbstractions.csproj \
-            backend/src/Reeve.PluginAuthoring/Reeve.PluginAuthoring.csproj \
-            backend/src/Reeve.Discovery.Contracts/Reeve.Discovery.Contracts.csproj \
-            backend/src/Reeve.Ble.Decoding/Reeve.Ble.Decoding.csproj \
-            services/adapter-protocol/Reeve.Adapters.Protocol/Reeve.Adapters.Protocol.csproj \
-            services/adapter-protocol/Reeve.Adapters.Protocol.MockGateway/Reeve.Adapters.Protocol.MockGateway.csproj \
-            tools/Reeve.PluginDev/Reeve.PluginDev.csproj
-          do
-            echo "--- Packing $proj @ $version ---"
-            dotnet pack "$proj" -c Release -o artifacts/nupkg \
-              -p:Version="$version" -p:InformationalVersion="$version" -p:ContinuousIntegrationBuild=true
-          done
-          ls -l artifacts/nupkg
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: nupkg
-          path: artifacts/nupkg/
-          if-no-files-found: error
-          retention-days: 7
-
-  build-npm:
-    name: Build npm @reeve-iot/workload-client
-    needs: resolve-tag
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: sdk/node-workload-client
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.resolve-tag.outputs.ref }}
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26
-      - run: npm ci --ignore-scripts
-      - name: Pack
-        run: |
-          set -euo pipefail
-          npm version "${RELEASE_TAG#v}" --no-git-tag-version --allow-same-version
-          mkdir -p "$RUNNER_TEMP/npm"
-          npm pack --pack-destination "$RUNNER_TEMP/npm"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: npm
-          path: ${{ runner.temp }}/npm/*.tgz
-          if-no-files-found: error
-          retention-days: 7
-
-  build-wit:
-    needs: resolve-tag
-    if: github.event_name == 'push'
-    name: Build WIT package
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Stage
-        run: |
-          set -euo pipefail
-          version="$(sed -n 's/^package reeve:plugin@\([0-9][0-9.]*\).*/\1/p' wit/reeve-plugin.wit | head -n1)"
-          [ -n "$version" ] || { echo "could not parse the WIT package version from wit/reeve-plugin.wit"; exit 1; }
-          mkdir -p wit-package
-          printf '%s\n' "$version" > wit-package/version.txt
-          cp wit/reeve-plugin.wit wit/README.md wit-package/
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: wit
-          path: wit-package/
-          if-no-files-found: error
-          retention-days: 7
-
   build-android:
     name: Build Android APK
     needs: resolve-tag
@@ -332,7 +241,7 @@ jobs:
   publish-images:
     if: github.event_name == 'push'
     name: Publish images
-    needs: [build-images, build-chart, build-nuget, build-npm, build-wit, build-android, build-notes]
+    needs: [build-images, build-chart, build-android, build-notes]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -388,7 +297,7 @@ jobs:
   publish-chart:
     if: github.event_name == 'push'
     name: Publish Helm chart
-    needs: [build-images, build-chart, build-nuget, build-npm, build-wit, build-android, build-notes]
+    needs: [build-images, build-chart, build-android, build-notes]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -412,133 +321,14 @@ jobs:
           printf '%s' "$REGISTRY_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           helm push chart/reeve-*.tgz oci://ghcr.io/reeve-iot/charts
 
-  publish-nuget:
-    if: github.event_name == 'push'
-    name: Publish NuGet packages
-    needs: [build-images, build-chart, build-nuget, build-npm, build-wit, build-android, build-notes]
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: ${{ env.DOTNET_VERSION }}
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: nupkg
-          path: nupkg
-      - name: Log in to nuget.org
-        id: login
-        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
-        with:
-          user: ${{ vars.NUGET_USER }}
-      - name: Push
-        env:
-          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
-        run: |
-          dotnet nuget push "nupkg/*.nupkg" \
-            --api-key "$NUGET_API_KEY" \
-            --source https://api.nuget.org/v3/index.json \
-            --skip-duplicate
-
-  publish-npm:
-    name: Publish npm @reeve-iot/workload-client
-    needs: [build-images, build-chart, build-nuget, build-npm, build-wit, build-android, build-notes]
-    # On a tag push every build must succeed. A dispatch skips the image, chart, NuGet and WIT builds, so it needs
-    # only the three builds it runs.
-    if: >-
-      !cancelled()
-      && needs.build-npm.result == 'success' && needs.build-android.result == 'success'
-      && needs.build-notes.result == 'success'
-      && (github.event_name == 'workflow_dispatch'
-          || (needs.build-images.result == 'success' && needs.build-chart.result == 'success'
-              && needs.build-nuget.result == 'success' && needs.build-wit.result == 'success'))
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26
-          registry-url: https://registry.npmjs.org
-      - name: Use an npm that supports trusted publishing
-        run: npm install -g --ignore-scripts "npm@11.21.3"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: npm
-          path: npm
-      - name: Publish
-        run: |
-          set -euo pipefail
-          version="${RELEASE_TAG#v}"
-          status="$(curl -s -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/@reeve-iot%2Fworkload-client/$version")"
-          case "$status" in
-            200) echo "@reeve-iot/workload-client $version is already published"; exit 0 ;;
-            404) ;;
-            *) echo "the npm registry answered $status"; exit 1 ;;
-          esac
-          case "$version" in
-            *-*) tag=(--tag next) ;;
-            *) tag=() ;;
-          esac
-          npm publish ./npm/*.tgz --provenance --access public "${tag[@]}"
-
-  publish-wit:
-    if: github.event_name == 'push'
-    name: Publish WIT package
-    needs: [build-images, build-chart, build-nuget, build-npm, build-wit, build-android, build-notes]
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: wit
-          path: wit
-      - name: Install oras
-        run: |
-          set -euo pipefail
-          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/oras.tar.gz" "https://github.com/oras-project/oras/releases/download/v${ORAS_VERSION}/oras_${ORAS_VERSION}_linux_amd64.tar.gz"
-          echo "$ORAS_SHA256  $RUNNER_TEMP/oras.tar.gz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/oras.tar.gz" -C "$RUNNER_TEMP" oras
-      - name: Push
-        env:
-          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          oras="$RUNNER_TEMP/oras"
-          version="$(cat wit/version.txt)"
-          printf '%s' "$REGISTRY_TOKEN" | "$oras" login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          if "$oras" manifest fetch "ghcr.io/reeve-iot/reeve-wit:$version" > /dev/null 2>&1; then
-            echo "reeve-wit:$version is already published"
-            exit 0
-          fi
-          cd wit
-          tags=("$version")
-          case "$GITHUB_REF_NAME" in *-*) ;; *) tags+=(latest) ;; esac
-          for tag in "${tags[@]}"; do
-            "$oras" push "ghcr.io/reeve-iot/reeve-wit:$tag" \
-              --artifact-type application/vnd.reeve.plugin.wit.world.v1 \
-              --annotation org.opencontainers.image.source=https://github.com/reeve-iot/reeve \
-              reeve-plugin.wit:application/vnd.reeve.plugin.wit+text \
-              README.md:text/markdown
-          done
-
   release:
     name: GitHub Release
-    needs: [publish-images, publish-chart, publish-nuget, publish-npm, publish-wit]
+    needs: [publish-images, publish-chart, build-android, build-notes]
     if: >-
       !cancelled()
-      && needs.publish-npm.result == 'success'
+      && needs.build-android.result == 'success' && needs.build-notes.result == 'success'
       && (github.event_name == 'workflow_dispatch'
-          || (needs.publish-images.result == 'success' && needs.publish-chart.result == 'success'
-              && needs.publish-nuget.result == 'success' && needs.publish-wit.result == 'success'))
+          || (needs.publish-images.result == 'success' && needs.publish-chart.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

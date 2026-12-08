@@ -65,7 +65,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "${{ runner.temp }}/unit-crash-reports"
-          mapfile -t projects < <(find backend/tests tools examples -name '*.Tests.csproj' ! -name '*IntegrationTests*' | sort)
+          mapfile -t projects < <(find backend/tests tools -name '*.Tests.csproj' ! -name '*IntegrationTests*' | sort)
           dotnet new sln -n unit-tests --format slnx
           dotnet sln unit-tests.slnx add --in-root --include-references false "${projects[@]}"
           dotnet test unit-tests.slnx --verbosity=minimal \
@@ -107,8 +107,6 @@ jobs:
         run: |
           set -euo pipefail
           dotnet test services/adapter-protocol/Reeve.MatterBridge.Protocol.Tests/Reeve.MatterBridge.Protocol.Tests.csproj --verbosity=minimal
-          dotnet test services/adapter-protocol/Reeve.Adapters.Protocol.Tests/Reeve.Adapters.Protocol.Tests.csproj --verbosity=minimal
-          dotnet test services/adapter-protocol/Reeve.Adapters.Protocol.ReflectionFree.Tests/Reeve.Adapters.Protocol.ReflectionFree.Tests.csproj --verbosity=minimal
 
   frontend:
     name: Frontend tests, lint, typecheck, build
@@ -150,13 +148,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: |
-            sdk/node-workload-client/package-lock.json
             services/matter-bridge/package-lock.json
-      - name: Build the workload client
-        working-directory: sdk/node-workload-client
-        run: |
-          npm ci --ignore-scripts
-          npm run build
       - name: Install
         working-directory: services/matter-bridge
         run: npm ci --ignore-scripts
@@ -225,11 +217,6 @@ jobs:
             project: backend/tests/Reeve.Infrastructure.IntegrationTests/Reeve.Infrastructure.IntegrationTests.csproj
             report: backend-infrastructure-integration-arm64.xml
             timeout: 90
-          - name: PluginDev
-            suite: plugindev
-            project: tools/Reeve.PluginDev.IntegrationTests/Reeve.PluginDev.IntegrationTests.csproj
-            report: plugindev-integration.xml
-            timeout: 30
     env:
       SUITE: ${{ matrix.suite }}
       PROJECT: ${{ matrix.project }}
@@ -260,7 +247,6 @@ jobs:
           docker logs redis-ci >&2
           exit 1
       - name: Start TimescaleDB
-        if: matrix.suite != 'plugindev'
         run: |
           set -euo pipefail
           args=(-c max_connections=500 -c fsync=off -c full_page_writes=off -c synchronous_commit=off)
@@ -317,101 +303,6 @@ jobs:
     needs: changes
     if: needs.changes.outputs.e2e == 'true'
     uses: ./.github/workflows/e2e.yml
-
-  plugin-template:
-    name: Plugin template (5 kinds, build and test)
-    needs: changes
-    if: needs.changes.outputs.plugin-template == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: ${{ env.DOTNET_VERSION }}
-      - name: Pack the SDK packages into a local feed
-        run: |
-          set -euo pipefail
-          feed="$RUNNER_TEMP/local-feed"
-          mkdir -p "$feed"
-          # Pack at the SDK version the template references, so the generated
-          # projects restore this commit's SDK from the local feed.
-          version=$(sed -n 's/.*Include="Reeve.PluginAbstractions" Version="\([^"]*\)".*/\1/p' \
-            templates/Reeve.PluginTemplate/content/Input/MyPlugin.csproj)
-          test -n "$version"
-          echo "SDK version: $version"
-          for proj in \
-            backend/src/Reeve.Contracts/Reeve.Contracts.csproj \
-            backend/src/Reeve.PluginAbstractions/Reeve.PluginAbstractions.csproj \
-            backend/src/Reeve.PluginAuthoring/Reeve.PluginAuthoring.csproj \
-            backend/src/Reeve.Discovery.Contracts/Reeve.Discovery.Contracts.csproj \
-            backend/src/Reeve.Ble.Decoding/Reeve.Ble.Decoding.csproj \
-            services/adapter-protocol/Reeve.Adapters.Protocol/Reeve.Adapters.Protocol.csproj \
-            services/adapter-protocol/Reeve.Adapters.Protocol.MockGateway/Reeve.Adapters.Protocol.MockGateway.csproj
-          do
-            echo "--- Packing $proj ---"
-            dotnet pack "$proj" -c Release -o "$feed" -p:Version="$version" -p:ContinuousIntegrationBuild=true
-          done
-          tool_version=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' \
-            templates/Reeve.PluginTemplate/content/Input/.config/dotnet-tools.json)
-          test -n "$tool_version"
-          for kind in Output Trigger Block Notification; do
-            test "$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' \
-              "templates/Reeve.PluginTemplate/content/$kind/.config/dotnet-tools.json")" = "$tool_version"
-          done
-          echo "--- Packing the tool at $tool_version ---"
-          dotnet pack tools/Reeve.PluginDev/Reeve.PluginDev.csproj -c Release -o "$feed" -p:Version="$tool_version" -p:ContinuousIntegrationBuild=true
-          ls -l "$feed"
-      - name: Write the NuGet configuration for the generated projects
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/plugin-test"
-          cat > "$RUNNER_TEMP/plugin-test/nuget.config" <<EOF
-          <?xml version="1.0" encoding="utf-8"?>
-          <configuration>
-            <packageSources>
-              <clear />
-              <add key="local" value="$RUNNER_TEMP/local-feed" />
-              <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
-            </packageSources>
-            <packageSourceMapping>
-              <packageSource key="local">
-                <package pattern="Reeve.Contracts" />
-                <package pattern="Reeve.PluginAbstractions" />
-                <package pattern="Reeve.PluginAuthoring" />
-                <package pattern="Reeve.Discovery.Contracts" />
-                <package pattern="Reeve.Ble.Decoding" />
-                <package pattern="Reeve.Adapters.Protocol" />
-                <package pattern="Reeve.Adapters.Protocol.MockGateway" />
-                <package pattern="Reeve.PluginDev" />
-              </packageSource>
-              <packageSource key="nuget.org">
-                <package pattern="*" />
-              </packageSource>
-            </packageSourceMapping>
-          </configuration>
-          EOF
-      - name: Generate, build and test every kind
-        run: |
-          set -euo pipefail
-          dotnet new install --force ./templates/Reeve.PluginTemplate
-          cd "$RUNNER_TEMP/plugin-test"
-          for kind in Input Output Trigger Block Notification; do
-            echo "--- Building and testing kind=$kind ---"
-            dir="TestPlugin_$kind"
-            if [ "$kind" = "Block" ]; then dir="with space/TestPlugin_$kind"; fi
-            rm -rf "$dir"
-            dotnet new reeve-plugin -n "TestPlugin_$kind" --kind="$kind" -o "$dir"
-            test -f "$dir/.config/dotnet-tools.json"
-            (cd "$dir" && dotnet tool restore)
-            dotnet build "$dir/TestPlugin_$kind.csproj" -c Release
-            dotnet test "$dir/tests" -c Release
-            out="$PWD/$dir/bin/Release/net11.0"
-            (cd "$dir" && dotnet tool run reeve-plugindev validate \
-              --manifest "$out/reeve-plugin.json" --dll "$out/Reeve.Plugins.TestPlugin_$kind.dll")
-            jq -e '.declared.schemaVersion == 1' "$out/reeve-plugin.json"
-            jq -e 'has("declared") | not' "$dir/reeve-plugin.json"
-          done
 
   contracts-codegen:
     name: Contracts codegen
@@ -488,11 +379,8 @@ jobs:
       frontend: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.frontend == 'true' }}
       matter-bridge: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.matter-bridge == 'true' }}
       e2e: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.e2e == 'true' }}
-      plugin-template: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.plugin-template == 'true' }}
       contracts: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.contracts == 'true' }}
       helm: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.helm == 'true' }}
-      sdk: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.sdk == 'true' }}
-      sdk-node: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.sdk-node == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.ALL != 'true'
@@ -541,7 +429,6 @@ jobs:
               - 'backend/**'
               - 'services/adapter-protocol/**'
               - 'tools/**'
-              - 'examples/**'
               - 'schemas/**'
               - 'mobile/**'
             backend:
@@ -550,7 +437,6 @@ jobs:
               - 'backend/**'
               - 'services/adapter-protocol/**'
               - 'tools/**'
-              - 'examples/**'
               - 'schemas/**'
               - 'frontend/public/.well-known/assetlinks.json'
             integration:
@@ -560,24 +446,18 @@ jobs:
               - 'services/adapter-protocol/**'
               - 'schemas/**'
               - 'mobile/Reeve.Mobile.Core/**'
-              - 'examples/HelloWorldPlugin/**'
               - 'tools/Directory.Build.targets'
-              - 'tools/Reeve.PluginDev/**'
-              - 'tools/Reeve.PluginDev.Tests/**'
-              - 'tools/Reeve.PluginDev.IntegrationTests/**'
             mobile:
               - *workflows
               - *dotnet
               - 'mobile/**'
               - 'backend/Directory.Build.*'
-              - 'backend/src/Reeve.Contracts/**'
               - 'backend/src/Reeve.Api.Contracts/**'
             protocol:
               - *workflows
               - *dotnet
               - 'services/adapter-protocol/**'
               - 'backend/Directory.Build.*'
-              - 'backend/src/Reeve.Contracts/**'
             frontend:
               - *workflows
               - 'frontend/**'
@@ -585,7 +465,6 @@ jobs:
               - *workflows
               - 'services/matter-bridge/**'
               - 'services/adapter-protocol/**'
-              - 'sdk/node-workload-client/**'
             e2e:
               - *workflows
               - *dotnet
@@ -596,138 +475,20 @@ jobs:
               - 'deploy/e2e/**'
               - 'deploy/docker-compose.e2e.yml'
               - 'deploy/test-broker/**'
-              - 'tools/Reeve.PluginDev/**'
               - 'schemas/**'
               - 'tools/Directory.Build.targets'
-            plugin-template:
-              - *workflows
-              - *dotnet
-              - 'templates/**'
-              - 'tools/Reeve.PluginDev/**'
-              - 'schemas/**'
-              - 'tools/Directory.Build.targets'
-              - 'backend/Directory.Build.*'
-              - 'backend/src/**'
-              - 'services/adapter-protocol/**'
             contracts:
               - *workflows
               - *dotnet
               - 'backend/Directory.Build.*'
               - 'backend/contracts-codegen/**'
               - 'backend/contracts-codegen.Tests/**'
-              - 'backend/src/Reeve.Contracts/**'
               - 'backend/src/Reeve.Api.Contracts/**'
               - 'frontend/src/contracts/generated/**'
             helm:
               - *workflows
               - 'deploy/helm/**'
               - 'frontend/public/.well-known/assetlinks.json'
-            sdk:
-              - *workflows
-              - 'sdk/**'
-              - 'wit/**'
-              - 'tools/wasm-export-check.pl'
-            sdk-node:
-              - *workflows
-              - *dotnet
-              - 'backend/Directory.Build.*'
-              - 'sdk/**'
-              - 'wit/**'
-              - 'services/adapter-protocol/**'
-
-  sdk-rust:
-    name: SDK Rust
-    needs: changes
-    if: needs.changes.outputs.sdk == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          targets: wasm32-unknown-unknown
-      - name: Build and test the SDK
-        run: |
-          set -euo pipefail
-          cargo build --locked --manifest-path sdk/rust/Cargo.toml --release
-          cargo test --locked --manifest-path sdk/rust/Cargo.toml
-      - name: Build the examples and check their exports
-        run: |
-          set -euo pipefail
-          for example in sdk/rust/examples/*/; do
-            cargo build --locked --manifest-path "$example/Cargo.toml" --release --target wasm32-unknown-unknown
-            perl tools/wasm-export-check.pl "$example" "$example"target/wasm32-unknown-unknown/release/*.wasm
-          done
-
-  sdk-go:
-    name: SDK Go
-    needs: changes
-    if: needs.changes.outputs.sdk == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Test and build the examples with TinyGo
-        run: |
-          set -euo pipefail
-          docker run --rm --user root -v "$PWD:/work" -w /work -e GOFLAGS=-buildvcs=false tinygo/tinygo:0.45.0 bash -euc '
-            cd sdk/go
-            go mod tidy
-            go test ./reeve/...
-            for example in examples/*/; do
-              name="$(basename "$example")"
-              (cd "$example" && go mod tidy && tinygo build -o "$name.wasm" -target=wasip1 -buildmode=c-shared -no-debug .)
-              perl ../../tools/wasm-export-check.pl "$example" "$example/$name.wasm"
-            done
-          '
-
-  sdk-python:
-    name: SDK Python
-    needs: changes
-    if: needs.changes.outputs.sdk == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Build the extism-py image
-        run: docker build -t reeve-python-wasm -f sdk/python/tools/Dockerfile.extism-py sdk/python/tools
-      - name: Test and build the examples
-        run: |
-          set -euo pipefail
-          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" -w /work reeve-python-wasm bash -euc '
-            wasm-opt --version
-            extism-py --version
-            (cd sdk/python && PYTHONPATH=src python3 -m pytest -q)
-            for example in sdk/python/examples/*/; do
-              name="$(basename "$example")"
-              PYTHONPATH=sdk/python/src extism-py "$example/plugin.py" -o "$example/$name.wasm"
-              perl tools/wasm-export-check.pl "$example" "$example/$name.wasm"
-            done
-            PYTHONPATH=sdk/python/src extism-py sdk/python/tools/probe/plugin.py -o /tmp/python-cache-probe.wasm
-            perl tools/wasm-export-check.pl sdk/python/tools/probe /tmp/python-cache-probe.wasm
-          '
-
-  sdk-node-workload-client:
-    name: SDK node-workload-client
-    needs: changes
-    if: needs.changes.outputs.sdk-node == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: sdk/node-workload-client
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: sdk/node-workload-client/package-lock.json
-      - run: npm ci --ignore-scripts
-      - run: npm run lint
-      - run: npm run build
-      - run: npm test
-      - run: npm pack --dry-run
 
   sonar:
     name: SonarQube Cloud analysis
@@ -776,7 +537,7 @@ jobs:
       - if: ${{ env.SONAR_TOKEN != '' }}
         run: |
           set -euo pipefail
-          mapfile -t projects < <(find backend/tests tools examples -name '*.Tests.csproj' ! -name '*IntegrationTests*' | sort)
+          mapfile -t projects < <(find backend/tests tools -name '*.Tests.csproj' ! -name '*IntegrationTests*' | sort)
           dotnet new sln -n unit-tests --format slnx
           dotnet sln unit-tests.slnx add --in-root --include-references false "${projects[@]}"
           dotnet test unit-tests.slnx --verbosity=minimal --collect "XPlat Code Coverage;Format=opencover"
