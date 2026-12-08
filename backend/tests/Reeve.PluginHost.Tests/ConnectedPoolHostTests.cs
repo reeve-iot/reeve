@@ -245,6 +245,7 @@ public sealed class ConnectedPoolHostTests
         lines.Any(line => (line.Message + line.Exception).Contains(rig.Token, StringComparison.Ordinal)).Should().BeFalse("no log line holds a secret");
         exitCode.Should().Be(PoolHostExitCodes.Ok);
         lines.Count(line => line.Level == LogLevel.Information && line.Message.Contains("asked the pool garage to shut down", StringComparison.Ordinal)).Should().Be(1);
+        rig.Logs.Entries.Should().NotContain(entry => entry.Message.Contains("stop signal", StringComparison.Ordinal));
         rig.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
     }
 
@@ -320,6 +321,26 @@ public sealed class ConnectedPoolHostTests
         var warning = rig.Logs.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Warning).Which.Message;
         warning.Should().Contain(PoolRefusals.BuildMismatch).And.Contain(PoolBuild.Current).And.Contain(BackendBuild);
         warning.Should().NotContain(rig.Token);
+    }
+
+    [Fact]
+    public async Task A_backend_build_with_hidden_characters_and_a_long_tail_is_logged_printable_and_cut()
+    {
+        var backendBuild = "backend\r\n[forged]\u202E\u2028" + new string('x', 400);
+        await using var rig = await Rig.StartAsync();
+        rig.Start();
+        var connection = await rig.Gateway.NextAsync();
+        await using var stream = await connection.AcceptAsync();
+        await PoolHandshake.AcceptAsync(stream, stream, backendBuild, 5, _ => null, rig.ServerTime, CancellationToken.None).WaitAsync(HangGuard);
+        await rig.Time.WhenTimerCreated(Rig.FirstDelay).WaitAsync(HangGuard);
+
+        await rig.StopAsync();
+        await rig.Run!.WaitAsync(HangGuard);
+
+        var warning = rig.Logs.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Warning).Which.Message;
+        var printable = ("backend[forged]" + new string('x', 400))[..PoolBuild.MaxPrintableLength];
+        warning.Should().Contain(printable).And.NotContain(printable + "x");
+        warning.Any(character => char.IsControl(character) || character is '\u202E' or '\u2028').Should().BeFalse();
     }
 
     [Theory]

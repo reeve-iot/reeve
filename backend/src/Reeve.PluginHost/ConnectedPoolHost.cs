@@ -81,7 +81,7 @@ internal sealed partial class ConnectedPoolHost
         }
 
         await using var stream = WebSocketStream.Create(socket, WebSocketMessageType.Binary, PoolDeadlines.SocketClose);
-        var run = await runner.RunOnceAsync(stream, stream, settings.PoolId, ReplicaId, cancellationToken, backendBuild => LogAccepted(logger, settings.PoolId, ReplicaId, backendBuild)).ConfigureAwait(false);
+        var run = await runner.RunOnceAsync(stream, stream, settings.PoolId, ReplicaId, cancellationToken, backendBuild => LogAccepted(logger, settings.PoolId, ReplicaId, PoolBuild.Printable(backendBuild))).ConfigureAwait(false);
         if (run.SessionAccepted)
         {
             if (run.ExitCode == PoolHostExitCodes.Ok && !cancellationToken.IsCancellationRequested)
@@ -106,7 +106,7 @@ internal sealed partial class ConnectedPoolHost
 
     private static string DescribeRefusal(PoolHostRun run) =>
         run.Refusal == PoolRefusals.BuildMismatch
-            ? $"the backend refused the handshake with {run.Refusal}: this pool is build {PoolBuild.Current}, the backend is build {run.HostBuild}"
+            ? $"the backend refused the handshake with {run.Refusal}: this pool is build {PoolBuild.Current}, the backend is build {PoolBuild.Printable(run.HostBuild!)}"
             : $"the backend refused the handshake with {run.Refusal ?? "no reason"}";
 
     internal static string DescribeDialFailure(ClientWebSocket socket, Exception exception)

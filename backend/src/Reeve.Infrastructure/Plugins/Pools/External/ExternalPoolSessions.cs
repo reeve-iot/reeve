@@ -56,8 +56,6 @@ internal sealed partial class ExternalPoolSessions(
         internal TaskCompletionSource Finished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
-    private const int MaxLoggedBuildLength = 128;
-
     private readonly Lock gate = new();
     private readonly Dictionary<string, Slot> slots = new(StringComparer.Ordinal);
     private readonly Dictionary<string, long> closeStamps = new(StringComparer.Ordinal);
@@ -123,7 +121,7 @@ internal sealed partial class ExternalPoolSessions(
             {
                 if (refusal == PoolRefusals.BuildMismatch && result.Hello is { } refused)
                 {
-                    LogBuildMismatch(logger, poolId, refusal, PrintableBuild(refused.Build), PoolBuild.Current);
+                    LogBuildMismatch(logger, poolId, refusal, PoolBuild.Printable(refused.Build), PoolBuild.Current);
                 }
                 else
                 {
@@ -220,12 +218,6 @@ internal sealed partial class ExternalPoolSessions(
     }
 
     public void Dispose() => stoppingRegistration.Dispose();
-
-    private static string PrintableBuild(string build)
-    {
-        var stripped = new string(build.Where(character => !char.IsControl(character)).ToArray());
-        return PoolCallLimits.CutTo(stripped, MaxLoggedBuildLength);
-    }
 
     private string? Admit(Slot slot, PoolHello hello, long closeStamp)
     {
