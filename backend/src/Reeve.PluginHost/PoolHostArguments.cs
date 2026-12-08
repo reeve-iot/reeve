@@ -6,7 +6,7 @@ namespace Reeve.PluginHost;
 public sealed partial record PoolHostArguments(string PoolId, Guid PoolReplicaId, string InHandle, string OutHandle)
 {
     internal const string DefaultPoolId = "default";
-    internal const string PoolIdShape = "^[a-z0-9-]{1,63}$";
+    internal const string PoolIdShape = @"^[a-z0-9-]{1,63}\z";
 
     private const string PoolOption = "--pool";
     private const string ReplicaOption = "--replica";
@@ -98,6 +98,6 @@ public sealed partial record PoolHostArguments(string PoolId, Guid PoolReplicaId
     private static bool IsHandle(string value) =>
         value.Length > 0 && value.All(char.IsAsciiDigit) && int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _);
 
-    [GeneratedRegex(@"^[a-z0-9-]{1,63}\z")]
+    [GeneratedRegex(PoolIdShape)]
     private static partial Regex PoolIdPattern();
 }

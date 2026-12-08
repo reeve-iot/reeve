@@ -38,12 +38,11 @@ public sealed class PluginPoolService(
     public const string TokenRotatedAuditEvent = "plugin.pool.token-rotated";
     public const string DeletedAuditEvent = "plugin.pool.deleted";
     public const string TokenRotatedCloseReason = "its token was rotated";
+    public const string DeletedCloseReason = "the pool was deleted";
     private static readonly NoControlCharactersAttribute NoControlCharacters = new();
 
-    public const string DeletedCloseReason = "the pool was deleted";
-
     public async Task<PluginPoolCreated> CreateAsync(
-        Guid actorUserId, string poolId, string name,
+        Guid actorUserId, string? poolId, string? name,
         CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         await EnsureMayChangeAsync(actorUserId, caller, "Creating a pool is refused.", cancellationToken);

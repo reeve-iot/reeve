@@ -94,6 +94,17 @@ internal sealed partial class ExternalPoolSessions(
         }
         catch (OperationCanceledException) when (!aborted.IsCancellationRequested && slot.Close.IsCancellationRequested)
         {
+            string? closedDuringHandshake;
+            lock (gate)
+            {
+                closedDuringHandshake = slot.CloseReason;
+            }
+
+            if (closedDuringHandshake is not null)
+            {
+                LogClosed(logger, slot.PoolId, slot.ReplicaId, closedDuringHandshake);
+            }
+
             Free(slot);
             return;
         }
@@ -215,7 +226,8 @@ internal sealed partial class ExternalPoolSessions(
                 return PoolRefusals.PoolUnexpected;
             }
 
-            if (replicas.Find(new PoolReplicaId(hello.PoolReplicaId)) is not null)
+            if (replicas.Find(new PoolReplicaId(hello.PoolReplicaId)) is not null
+                || slots.Values.Any(held => held.ReplicaId == hello.PoolReplicaId))
             {
                 return PoolRefusals.ReplicaUnexpected;
             }

@@ -41,7 +41,7 @@ public sealed class PluginPoolsController(IPluginPoolService poolService) : Reev
     {
         try
         {
-            var created = await poolService.CreateAsync(CurrentUserId, request.Id!, request.Name!, cancellationToken: cancellationToken);
+            var created = await poolService.CreateAsync(CurrentUserId, request.Id, request.Name, cancellationToken: cancellationToken);
             return StatusCode(StatusCodes.Status201Created, new PluginPoolCreatedResponse(ToResponse(created.Pool), created.Token));
         }
         catch (PluginPoolRefusedException exception)

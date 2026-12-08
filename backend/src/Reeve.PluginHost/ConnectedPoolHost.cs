@@ -72,6 +72,11 @@ internal sealed partial class ConnectedPoolHost
         var run = await runner.RunOnceAsync(stream, stream, settings.PoolId, ReplicaId, cancellationToken).ConfigureAwait(false);
         if (run.SessionAccepted)
         {
+            if (run.ExitCode == PoolHostExitCodes.Ok && !cancellationToken.IsCancellationRequested)
+            {
+                LogShutdownRequested(logger, settings.PoolId);
+            }
+
             return new Attempt(run.ExitCode, null);
         }
 
@@ -130,6 +135,9 @@ internal sealed partial class ConnectedPoolHost
     }
 
     private sealed record Attempt(int? ExitCode, string? Reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The backend asked the pool {PoolId} to shut down. The pool ends with exit code 0.")]
+    private static partial void LogShutdownRequested(ILogger logger, string poolId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The pool did not get a session with the backend: {Reason}. The next attempt is in {DelayMilliseconds} ms.")]
     private static partial void LogDialFailed(ILogger logger, string reason, long delayMilliseconds);

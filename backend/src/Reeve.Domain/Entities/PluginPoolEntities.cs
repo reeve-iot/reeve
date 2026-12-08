@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.RegularExpressions;
 
 namespace Reeve.Domain.Entities;
@@ -32,7 +33,7 @@ public sealed partial class PluginPool
 
     public const string ShapeText = "A pool id is 1 to 63 characters of lowercase letters, digits and hyphens.";
 
-    public static bool HasShape(string? id) => id is not null && PoolIdPattern().IsMatch(id);
+    public static bool HasShape([NotNullWhen(true)] string? id) => id is not null && PoolIdPattern().IsMatch(id);
 
     internal static string RequireShape(string id, string parameterName) =>
         HasShape(id)

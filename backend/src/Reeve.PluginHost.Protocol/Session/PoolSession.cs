@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Net.WebSockets;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
@@ -170,7 +169,7 @@ public sealed partial class PoolSession : IAsyncDisposable
             LogProtocolError(logger, exception.Code, PoolCallLimits.CutMessage(exception.Message));
             return PoolSessionEnd.ProtocolError;
         }
-        catch (Exception exception) when (PoolConnectionLoss.IsLostOrAborted(exception, sessionCancellation.Token))
+        catch (Exception exception) when (PoolConnectionLoss.IsLostReadingOrAborted(exception, input, sessionCancellation.Token))
         {
             return sessionCancellation.IsCancellationRequested ? PoolSessionEnd.Closed : PoolSessionEnd.PeerClosed;
         }
@@ -406,7 +405,7 @@ public sealed partial class PoolSession : IAsyncDisposable
         {
             await WriteFrameAsync(new PoolFrame(PoolFrameKind.Heartbeat, ReadOnlyMemory<byte>.Empty), null, null, sessionCancellation.Token).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is OperationCanceledException || PoolConnectionLoss.IsLost(exception))
+        catch (Exception exception) when (PoolConnectionLoss.IsLostOrCancelledWriting(exception, output))
         {
             LogHeartbeatNotSent(logger);
         }
@@ -626,7 +625,7 @@ public sealed partial class PoolSession : IAsyncDisposable
                 await SendAsync(PoolFrameKind.Response, tooLarge, PoolProtocolJson.Default.PoolResponse).ConfigureAwait(false);
             }
         }
-        catch (Exception exception) when (exception is OperationCanceledException || PoolConnectionLoss.IsLost(exception))
+        catch (Exception exception) when (PoolConnectionLoss.IsLostOrCancelledWriting(exception, output))
         {
             LogResponseNotSent(logger, response.Id);
         }
@@ -655,7 +654,7 @@ public sealed partial class PoolSession : IAsyncDisposable
         catch (Exception exception)
         {
             pending.TryRemove(call.Id, out _);
-            call.Completion.TrySetException(exception is OperationCanceledException || PoolConnectionLoss.IsLost(exception) ? SessionEnded() : exception);
+            call.Completion.TrySetException(PoolConnectionLoss.IsLostOrCancelledWriting(exception, output) ? SessionEnded() : exception);
         }
     }
 
@@ -666,7 +665,7 @@ public sealed partial class PoolSession : IAsyncDisposable
             var frame = PoolProtocolJson.ToFrame(PoolFrameKind.Cancel, new PoolCancel(call.Id), PoolProtocolJson.Default.PoolCancel);
             await WriteFrameAsync(frame, () => call.Written, null, sessionCancellation.Token).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is OperationCanceledException || PoolConnectionLoss.IsLost(exception))
+        catch (Exception exception) when (PoolConnectionLoss.IsLostOrCancelledWriting(exception, output))
         {
             LogResponseNotSent(logger, call.Id);
         }
@@ -695,7 +694,7 @@ public sealed partial class PoolSession : IAsyncDisposable
                 writeLock.Release();
             }
         }
-        catch (Exception exception) when (exception is IOException or WebSocketException || (exception is OperationCanceledException && !waitToken.IsCancellationRequested && !sessionCancellation.IsCancellationRequested))
+        catch (Exception exception) when (PoolConnectionLoss.IsLostWriting(exception, output) || (exception is OperationCanceledException && !waitToken.IsCancellationRequested && !sessionCancellation.IsCancellationRequested))
         {
             End(PoolSessionEnd.PeerClosed);
             throw;

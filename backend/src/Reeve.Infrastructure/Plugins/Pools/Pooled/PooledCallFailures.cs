@@ -1,4 +1,3 @@
-using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 
@@ -71,7 +70,7 @@ internal static class PooledCallFailures
     public static PooledPluginCallException PoolEndedDuringVerification(string pluginTypeId, string poolId) =>
         Verification(
             PoolCallCodes.SessionEnded,
-            $"The plugin type '{pluginTypeId}' could not be verified: the {(PoolIds.ConnectsFromOutside(poolId) ? $"pool '{poolId}'" : $"pool process '{poolId}'")} ended while the type was described.");
+            $"The plugin type '{pluginTypeId}' could not be verified: the {PoolNoun(poolId)} '{poolId}' ended while the type was described.");
 
     public static PooledPluginCallException Verification(string code, string problem) =>
         PooledPluginCallException.OfVerification(code, problem);
@@ -80,6 +79,8 @@ internal static class PooledCallFailures
         new(PoolCallCodes.SessionEnded, PoolNotRunningText(poolId));
 
     private static string NotConnected(string poolId) => $"The pool '{poolId}' that runs this plugin is not connected.";
+
+    private static string PoolNoun(string poolId) => PoolIds.ConnectsFromOutside(poolId) ? "pool" : "pool process";
 
     private static string Absent(string poolId) => PoolIds.ConnectsFromOutside(poolId) ? "not connected" : "not running";
 }

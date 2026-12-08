@@ -9,7 +9,7 @@ public interface IPluginPoolService
         CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
 
     Task<PluginPoolCreated> CreateAsync(
-        Guid actorUserId, string poolId, string name,
+        Guid actorUserId, string? poolId, string? name,
         CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
 
     Task<string> RotateTokenAsync(
