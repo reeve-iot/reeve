@@ -26,7 +26,7 @@ public sealed class PoolInstanceMarkedBlockingTests
             using var cancellation = new CancellationTokenSource();
             var describe = rig.CallAsync(
                 LifecycleTargets.Describe,
-                new DescribeTypeRequest(rig.CreateRequest(Guid.NewGuid()).Grant.AssemblyPath, "pool-fixture"),
+                new DescribeTypeRequest(rig.CreateRequest(Guid.NewGuid()).Grant.AssemblyPath, "pool-fixture", null),
                 PoolPluginJson.Default.DescribeTypeRequest,
                 PoolPluginJson.Default.PluginTypeDescriptor,
                 null,

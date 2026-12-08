@@ -24,7 +24,7 @@ public sealed class PoolFacadeTests
         var id = Guid.NewGuid();
         var bindingId = Guid.NewGuid();
         var caller = new CapturingCaller();
-        await using var services = TestIdentity.Services(new CreateInstanceRequest(id, bindingId, new Dictionary<string, string>(), new ScopeGrant("type", "path", "sha", "replica", [], true, [], 0, [], null, 10_000)), caller, TimeProvider.System, NullLoggerFactory.Instance);
+        await using var services = TestIdentity.Services(new CreateInstanceRequest(id, bindingId, new Dictionary<string, string>(), new ScopeGrant("type", "path", "sha", "replica", [], true, [], 0, [], null, 10_000, null)), caller, TimeProvider.System, NullLoggerFactory.Instance);
 
         await services.AuditSink.WriteAsync("action", "entity");
 
@@ -53,7 +53,7 @@ public sealed class PoolFacadeTests
         var id = Guid.NewGuid();
         var bindingId = Guid.NewGuid();
         var caller = new CapturingCaller();
-        await using var services = TestIdentity.Services(new CreateInstanceRequest(id, bindingId, new Dictionary<string, string>(), new ScopeGrant("type", "path", "sha", "replica", [], true, [], 0, [], null, 10_000)), caller, TimeProvider.System, NullLoggerFactory.Instance);
+        await using var services = TestIdentity.Services(new CreateInstanceRequest(id, bindingId, new Dictionary<string, string>(), new ScopeGrant("type", "path", "sha", "replica", [], true, [], 0, [], null, 10_000, null)), caller, TimeProvider.System, NullLoggerFactory.Instance);
 
         services.DataProtector.Protect([1, 2]);
 
@@ -212,7 +212,7 @@ public sealed class PoolFacadeTests
     {
         var created = new List<string>();
         var facades = TestIdentity.Facades(
-            new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, string>(), new ScopeGrant("type", "path", "sha", "replica", [], true, [], 0, [HostFacades.Cache, HostFacades.Settings], null, 10_000)),
+            new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, string>(), new ScopeGrant("type", "path", "sha", "replica", [], true, [], 0, [HostFacades.Cache, HostFacades.Settings], null, 10_000, null)),
             new HostCalls(TestIdentity.Of(Guid.NewGuid(), Guid.NewGuid()), new CapturingCaller()),
             TimeProvider.System,
             NullLogger.Instance);

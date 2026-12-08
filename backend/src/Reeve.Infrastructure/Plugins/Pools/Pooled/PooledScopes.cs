@@ -106,7 +106,8 @@ internal sealed partial class PooledScopes(
                 request.HostServices,
                 PooledFacades.NamesHeldBy(request.HostServices, PooledBindingKind.Type),
                 settings,
-                pluginsOptions.Value.CacheMaxEntries);
+                pluginsOptions.Value.CacheMaxEntries,
+                null);
             bindings.Bind(bound);
             held[bound.BindingId] = (bound, request.AssemblyPath);
             _ = bound.Ended.Register(() => held.TryRemove(bound.BindingId, out _));

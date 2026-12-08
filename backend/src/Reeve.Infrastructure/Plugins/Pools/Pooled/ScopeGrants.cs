@@ -13,7 +13,8 @@ internal static class ScopeGrants
         IPluginHostServices host,
         IReadOnlyList<string> facades,
         PoolEgressSettings? egress,
-        int cacheMaxEntries) =>
+        int cacheMaxEntries,
+        string? filesDigest) =>
         new(
             pluginTypeId,
             assemblyPath,
@@ -25,7 +26,8 @@ internal static class ScopeGrants
             (int)LowestEnabledLevel(host.Logger),
             facades,
             egress,
-            cacheMaxEntries);
+            cacheMaxEntries,
+            filesDigest);
 
     private static LogLevel LowestEnabledLevel(ILogger logger)
     {

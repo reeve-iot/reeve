@@ -501,7 +501,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
             InstanceId,
             bound.BindingId,
             config,
-            ScopeGrants.From(pluginTypeId, assemblyPath, assemblySha256, host, PooledFacades.NamesHeldBy(host, PooledBindingKind.Instance), settings, cacheMaxEntries));
+            ScopeGrants.From(pluginTypeId, assemblyPath, assemblySha256, host, PooledFacades.NamesHeldBy(host, PooledBindingKind.Instance), settings, cacheMaxEntries, null));
 
     private static HashSet<string> ContractsOf(InstanceCapabilities capabilities)
     {

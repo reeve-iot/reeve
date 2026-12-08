@@ -177,7 +177,7 @@ internal sealed class PooledTypeVerification(
             return await calls.CallAsync(
                 replica.ReplicaId,
                 LifecycleTargets.Describe,
-                new DescribeTypeRequest(source.AssemblyPath, source.PluginTypeId),
+                new DescribeTypeRequest(source.AssemblyPath, source.PluginTypeId, null),
                 PoolPluginJson.Default.DescribeTypeRequest,
                 PoolPluginJson.Default.PluginTypeDescriptor,
                 new PoolCallOptions(DescribeBudget, Class: PoolCallClass.Urgent),

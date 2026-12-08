@@ -301,7 +301,7 @@ public sealed class PoolInstanceHostTests
 
         var descriptor = await rig.CallAsync(
             LifecycleTargets.Describe,
-            new DescribeTypeRequest(rig.CreateRequest(Guid.NewGuid()).Grant.AssemblyPath, "pool-fixture"),
+            new DescribeTypeRequest(rig.CreateRequest(Guid.NewGuid()).Grant.AssemblyPath, "pool-fixture", null),
             PoolPluginJson.Default.DescribeTypeRequest,
             PoolPluginJson.Default.PluginTypeDescriptor,
             null,

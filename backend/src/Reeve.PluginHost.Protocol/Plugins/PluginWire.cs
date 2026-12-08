@@ -4,7 +4,7 @@ using Reeve.PluginAbstractions.Discovery;
 
 namespace Reeve.PluginHost.Protocol.Plugins;
 
-public sealed record DescribeTypeRequest(string AssemblyPath, string PluginTypeId);
+public sealed record DescribeTypeRequest(string AssemblyPath, string PluginTypeId, string? FilesDigest);
 
 public sealed record ScopeGrant(
     string PluginTypeId,
@@ -17,7 +17,8 @@ public sealed record ScopeGrant(
     int MinimumLogLevel,
     IReadOnlyList<string> Facades,
     PoolEgressSettings? Egress,
-    int CacheMaxEntries);
+    int CacheMaxEntries,
+    string? FilesDigest);
 
 public sealed record CreateInstanceRequest(
     Guid InstanceId,
