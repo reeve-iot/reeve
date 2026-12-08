@@ -160,6 +160,26 @@ public sealed class PluginDeviceReadAccessTests
         await svc.DidNotReceive().GetTypedDevicesBulkAsync(Arg.Any<Guid>(), Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task Visible_devices_and_details_carry_what_the_host_answered()
+    {
+        var (wrapper, svc, _) = Build(PluginDeviceTypeScope.FromNames(["Climate"]));
+        svc.GetTypedDeviceAsync(SystemUser, OtherClimateId, Arg.Any<CancellationToken>())
+            .Returns(DetailFor(OtherClimateId, "0xotherclimate", "climate"));
+
+        var list = await wrapper.GetVisibleDevicesAsync(CancellationToken.None);
+        var detail = await wrapper.GetDeviceAsync(OtherClimateId, CancellationToken.None);
+
+        var climate = list.Single(d => d.Id == OtherClimateId);
+        climate.SourceId.Should().Be("0xotherclimate");
+        climate.FriendlyName.Should().Be("dev-0xotherclimate");
+        climate.DeviceType.Should().Be("climate");
+        detail!.SourceId.Should().Be("0xotherclimate");
+        detail.FriendlyName.Should().Be("dev-0xotherclimate");
+        detail.EffectiveAccess.DeviceId.Should().Be(OtherClimateId);
+        detail.EffectiveAccess.CanControl.Should().BeTrue();
+    }
+
     private static TypedDeviceDetailResponse DetailFor(Guid id, string externalId, string type) =>
         new(id, externalId, $"dev-{externalId}", type, "Online", null, null, null, null, null, null, null, "fresh",
             State: null, IsControllable: true, Capabilities: Array.Empty<DeviceCapabilityResponse>(),

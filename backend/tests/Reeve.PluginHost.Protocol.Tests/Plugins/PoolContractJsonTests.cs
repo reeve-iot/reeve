@@ -237,6 +237,42 @@ public sealed class PoolContractJsonTests
         AssertSurvives<IReadOnlyCollection<SceneSummary>>([]);
     }
 
+    [Fact]
+    public void Every_required_member_of_a_carried_record_is_on_the_wire_even_when_it_is_null()
+    {
+        RequiredOnTheWire(Summary()).Should().BeEmpty();
+        RequiredOnTheWire(Detail()).Should().BeEmpty();
+        RequiredOnTheWire(Scene()).Should().BeEmpty();
+        RequiredOnTheWire(new DeviceCommandResult
+        {
+            CommandLogId = Id, DeviceId = UserId, CommandName = "set", Status = "Failed", FailureReason = null, CreatedAtUtc = At, CompletedAtUtc = null,
+        }).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_wire_answer_missing_a_required_member_is_refused_while_the_complete_one_binds()
+    {
+        var complete = PoolContractJson.ToElement(Scene());
+        var members = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(complete.GetRawText())!;
+        members.Remove("modelFindingCount");
+        var incomplete = JsonSerializer.SerializeToElement(members);
+
+        var bind = () => PoolContractJson.FromElement<SceneSummary>(incomplete);
+
+        PoolContractJson.FromElement<SceneSummary>(complete).Id.Should().Be(Id);
+        bind.Should().Throw<PoolCallException>().Where(error => error.Code == PluginCallCodes.ValueNotCarried);
+    }
+
+    private static IReadOnlyList<string> RequiredOnTheWire<T>(T value)
+    {
+        var wire = PoolContractJson.ToElement(value);
+        return typeof(T).GetProperties()
+            .Where(property => property.GetCustomAttributes(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute), true).Length > 0)
+            .Select(property => JsonNamingPolicy.CamelCase.ConvertName(property.Name))
+            .Where(name => !wire.TryGetProperty(name, out _))
+            .ToList();
+    }
+
     private static void AssertSurvives<T>(T value)
     {
         var expected = JsonSerializer.Serialize(value, HttpApi);

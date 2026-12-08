@@ -90,4 +90,27 @@ public sealed class DefaultSubFacadeWiringDeviceAxisTests
             .Where(e => e.Code == PluginPermissions.DevicesControl);
     }
 
+    [Fact]
+    public void A_plugin_is_handed_no_unscoped_device_or_workflow_service_whatever_it_is_granted()
+    {
+        var (wiring, _) = Build();
+
+        var bag = wiring.Wire(
+            new[]
+            {
+                PluginPermissions.DevicesRead, PluginPermissions.DevicesControl, PluginPermissions.PluginsInvoke,
+                PluginPermissions.ScenesControl, PluginPermissions.UsersPush, PluginPermissions.OAuthClient,
+                PluginPermissions.Settings, PluginPermissions.Storage, PluginPermissions.Cache,
+            },
+            PluginDeviceTypeScope.AllTypes, PluginEgressScope.DenyAll, Ctx());
+
+        bag.Should().ContainKey(typeof(IDeviceReadAccess));
+        bag.Should().ContainKey(typeof(IDeviceControlAccess));
+        bag.Values.Should().NotContain(facade =>
+            facade is Reeve.Application.Devices.IDeviceService
+            || facade is Reeve.PluginAbstractions.Devices.IDeviceService
+            || facade is Reeve.PluginAbstractions.Automations.IWorkflowService
+            || facade is Reeve.Application.Automations.IWorkflowService
+            || facade is Reeve.Application.Scenes.ISceneService);
+    }
 }
