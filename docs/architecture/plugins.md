@@ -3635,9 +3635,12 @@ neither side counts as a verdict on the build.
 
 `IPluginFileLists` lists the build of a pooled type: the build directory is the directory of the entry assembly, so an
 entry under a framework directory lists that directory only. The list holds every regular file of the build below that
-directory, as `PluginBuildDigest.Files` enumerates them (the two files the host writes itself left out, a link or an
+directory, as `PluginBuildFiles` enumerates them (the two files the host writes itself left out, a link or an
 ambiguous path refused), with each file's path within the build, its length and its SHA-256, and the entry's path. The
-digest of the list is the build digest a signature covers (`PluginBuildDigest.DigestOf`). A file's hash is kept per
+digest of the list is the digest of the build's files that a signature covers together with the manifest
+(`PluginBuildFiles.DigestOf`), and it is the value `PluginBuildDigest.Compute` of the `Reeve.PluginPackaging` package
+answers for the same directory: the host lists the files by the package's rule, and a test holds the two together. A
+build that is its entry alone is signed over the entry's hash, not over a list, and its list is that one file. A file's hash is kept per
 full path while its length and last write time are unchanged, in this process only; the list and the hash of the entry
 assembly that keys a type's verification read the same kept hash.
 
