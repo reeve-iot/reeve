@@ -63,6 +63,18 @@ public sealed class PluginSignatureVerifierMlDsaTests : IDisposable
     }
 
     [Fact]
+    public void A_manifest_that_is_not_valid_json_is_refused_as_an_invalid_manifest_and_never_throws()
+    {
+        WriteBuild();
+        var signature = key.SignBuild(UnsignedManifest(), Framework, BuildDirectory, Entry);
+
+        var result = VerifyBuild("{not json", signature, key.Candidate());
+
+        result.Status.Should().Be(SignatureStatus.VerificationFailed);
+        result.Reason.Should().Be(PluginSignatureVerifier.ManifestInvalid);
+    }
+
+    [Fact]
     public void A_build_signed_by_a_key_nobody_trusts_is_refused_with_a_positive_control_for_the_trusted_one()
     {
         var manifest = WriteBuild();

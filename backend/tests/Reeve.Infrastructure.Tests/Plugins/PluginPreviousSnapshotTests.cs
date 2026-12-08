@@ -188,6 +188,17 @@ public sealed class PluginPreviousSnapshotTests : IDisposable
     }
 
     [Fact]
+    public async Task A_walked_back_release_whose_manifest_never_carried_a_signature_raises_no_dropped_signature_anomaly()
+    {
+        OnDisk("1.0.0", Flat("1.0.0", 'a'));
+
+        var previous = await Previous("1.1.0", InstalledWith("1.0.0", SignatureStatus.VerificationFailed));
+
+        PluginUpdateAnomalyDetector.Detect(previous, CandidateWith("1.1.0", SignatureStatus.Unsigned))
+            .Select(a => a.Code).Should().NotContain(PluginAnomalyCodes.SignatureDropped);
+    }
+
+    [Fact]
     public async Task A_previously_verified_release_that_drops_its_signature_still_raises_the_critical_anomaly()
     {
         OnDisk("1.0.0", Flat("1.0.0", 'a'));
