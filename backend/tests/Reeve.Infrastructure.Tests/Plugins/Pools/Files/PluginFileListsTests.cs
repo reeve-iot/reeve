@@ -4,7 +4,9 @@ using System.Text;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Plugins;
+using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Infrastructure.Plugins.Pools.Files;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginPackaging;
 using Xunit;
@@ -35,6 +37,13 @@ public sealed class PluginFileListsTests : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, content);
         return path;
+    }
+
+    private static string PathOfLength(int length)
+    {
+        const int directories = 4;
+        var prefix = string.Concat(Enumerable.Repeat(new string('p', 100) + "/", directories));
+        return prefix + new string('f', length - prefix.Length);
     }
 
     private static string Sha256(string content) =>
@@ -93,6 +102,48 @@ public sealed class PluginFileListsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_file_rewritten_to_the_same_length_with_another_write_time_is_hashed_again()
+    {
+        var entry = Write("Acme.dll", "entry");
+        var dependency = Write("Dep.dll", "aaaa");
+        var firstWrite = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(dependency, firstWrite);
+        var hasher = new CountingHasher();
+        var lists = Lists(hasher);
+        var first = await lists.OfAsync(entry, CancellationToken.None);
+
+        File.WriteAllText(dependency, "bbbb");
+        File.SetLastWriteTimeUtc(dependency, firstWrite.AddSeconds(1));
+        var second = await lists.OfAsync(entry, CancellationToken.None);
+
+        hasher.Count.Should().Be(3);
+        second.Digest.Should().NotBe(first.Digest);
+        second.Files.Single(file => file.Path == "Dep.dll").Sha256.Should().Be(Sha256("bbbb"));
+    }
+
+    [Fact]
+    public async Task The_entry_is_hashed_once_for_the_list_and_the_assembly_hash_that_share_one_cache()
+    {
+        var entry = Write("Acme.dll", "entry");
+        Write("Dep.dll", "dependency");
+        var computed = 0;
+        var cache = new PluginFileHashCache((path, _) =>
+        {
+            Interlocked.Increment(ref computed);
+            return Task.FromResult("computed-" + Path.GetFileName(path));
+        });
+        var lists = new PluginFileLists(logger, cache);
+        var assemblies = new PluginAssemblyHashes(NullLogger<PluginAssemblyHashes>.Instance, cache);
+
+        var listed = await lists.OfAsync(entry, CancellationToken.None);
+        var assembly = await assemblies.OfAsync(entry, CancellationToken.None);
+
+        computed.Should().Be(2);
+        assembly.Should().Be("computed-Acme.dll");
+        listed.Files.Single(file => file.Path == "Acme.dll").Sha256.Should().Be(assembly);
+    }
+
+    [Fact]
     public async Task An_entry_in_a_framework_directory_lists_that_directory_only()
     {
         Write("reeve-plugin.json", "manifest");
@@ -120,20 +171,66 @@ public sealed class PluginFileListsTests : IDisposable
         var thrown = (await act.Should().ThrowAsync<PluginFilesUnreadableException>()).Which;
         thrown.Message.Should().Contain(PluginFilesLimits.MaxListBytes.ToString());
         thrown.Message.Should().NotContain(directory);
+        logger.Warnings.Should().ContainSingle().Which.Should().Contain(directory);
     }
 
     [Fact]
-    public async Task A_path_longer_than_the_bound_is_refused()
+    public async Task A_path_of_the_bound_is_listed_and_one_character_longer_is_refused()
     {
         var entry = Write("Acme.dll", "entry");
-        var longPath = string.Join('/', Enumerable.Range(0, 3).Select(_ => new string('p', 200))) + "/file.bin";
-        Write(longPath, "x");
+        var atBound = PathOfLength(PluginFilesLimits.MaxPathChars);
+        Write(atBound, "x");
 
+        var listed = await Lists().OfAsync(entry, CancellationToken.None);
+
+        listed.Files.Select(file => file.Path).Should().Contain(atBound);
+
+        Write(PathOfLength(PluginFilesLimits.MaxPathChars + 1), "x");
         var act = async () => await Lists().OfAsync(entry, CancellationToken.None);
 
         var thrown = (await act.Should().ThrowAsync<PluginFilesUnreadableException>()).Which;
         thrown.Message.Should().Contain(PluginFilesLimits.MaxPathChars.ToString());
         thrown.Message.Should().NotContain(directory);
+        logger.Warnings.Should().ContainSingle().Which.Should().Contain(directory);
+    }
+
+    [Fact]
+    public async Task A_build_without_its_entry_is_refused_by_the_entry_name_and_the_log_names_the_directory()
+    {
+        Write("Dep.dll", "dependency");
+
+        var act = async () => await Lists().OfAsync(Path.Combine(directory, "Acme.dll"), CancellationToken.None);
+
+        var thrown = (await act.Should().ThrowAsync<PluginFilesUnreadableException>()).Which;
+        thrown.Message.Should().Contain("Acme.dll");
+        thrown.Message.Should().NotContain(directory);
+        logger.Warnings.Should().ContainSingle().Which.Should().Contain(directory);
+    }
+
+    [Fact]
+    public async Task A_build_directory_that_cannot_be_enumerated_is_refused_without_the_directory_in_the_text()
+    {
+        var missing = Path.Combine(directory, "gone", "Acme.dll");
+
+        var act = async () => await Lists().OfAsync(missing, CancellationToken.None);
+
+        var thrown = (await act.Should().ThrowAsync<PluginFilesUnreadableException>()).Which;
+        thrown.Message.Should().NotContain(directory);
+        logger.Warnings.Should().ContainSingle().Which.Should().Contain(Path.Combine(directory, "gone"));
+    }
+
+    [Fact]
+    public async Task A_build_holding_a_link_is_refused_and_the_text_names_the_link_by_its_path_in_the_build()
+    {
+        var entry = Write("Acme.dll", "entry");
+        File.CreateSymbolicLink(Path.Combine(directory, "Alias.dll"), entry);
+
+        var act = async () => await Lists().OfAsync(entry, CancellationToken.None);
+
+        var thrown = (await act.Should().ThrowAsync<PluginFilesUnreadableException>()).Which;
+        thrown.Message.Should().Contain("Alias.dll");
+        thrown.Message.Should().NotContain(directory);
+        logger.Warnings.Should().ContainSingle().Which.Should().Contain(directory);
     }
 
     [Fact]

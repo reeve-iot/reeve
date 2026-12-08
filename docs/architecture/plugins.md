@@ -3550,7 +3550,8 @@ entry under a framework directory lists that directory only. The list holds ever
 directory, as `PluginBuildDigest.Files` enumerates them (the two files the host writes itself left out, a link or an
 ambiguous path refused), with each file's path within the build, its length and its SHA-256, and the entry's path. The
 digest of the list is the build digest a signature covers (`PluginBuildDigest.DigestOf`). A file's hash is kept per
-full path while its length and last write time are unchanged, in this process only.
+full path while its length and last write time are unchanged, in this process only; the list and the hash of the entry
+assembly that keys a type's verification read the same kept hash.
 
 The list is refused with a `PluginFilesUnreadableException` when the directory cannot be enumerated, a file cannot be
 read, the build holds no entry, a path is longer than 512 characters, or the list serialized for the wire is larger
