@@ -60,9 +60,10 @@ a signature requirement.
 - An installed release whose manifest carries an Ed25519 signature (top level or per build) is not judged by that
   verdict at all: one classifier reads the manifest text before any other reader parses it, and every reader (restore,
   boot reconciliation, catalogue, load, install) refuses it with `signature_retired`. The update check counts it as a
-  signed release, so a candidate that is unsigned or unverified raises `signature_dropped`, whatever verdict is stored. A platform whose crypto provider has no ML-DSA-65 verifies nothing: the host
-  refuses to start while `Plugins:RequireSignature` or `Plugins:RequireSignatureWasm` is on, and otherwise records
-  `ml_dsa_unsupported`.
+  signed release, so a native candidate that is unsigned or unverified raises `signature_dropped`, whatever verdict is
+  stored (update anomaly rules do not cover WASM candidates).
+- A platform whose crypto provider has no ML-DSA-65 verifies nothing: the host refuses to start while
+  `Plugins:RequireSignature` or `Plugins:RequireSignatureWasm` is on, and otherwise records `ml_dsa_unsupported`.
 - A repository with no key at all yields "unsigned", never "verified".
 - A key a publisher's index advertises is only a proposal: whoever can replace the index could replace the
   key, so only an operator trusts or pins one. A proposed key rotation waits for the operator rather than

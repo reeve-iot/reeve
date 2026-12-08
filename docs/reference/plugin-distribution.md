@@ -407,7 +407,7 @@ versions is the **identity of the signer**.
 | Anomaly | Condition |
 |---|---|
 | `signing_key_changed` | Both versions verified, under different keys |
-| `signature_dropped` | The previous version verified; the candidate does not |
+| `signature_dropped` | The previous version verified or carried a retired Ed25519 signature; the candidate does not verify (native plugins) |
 | `signed_by_changed` | The publisher label changed |
 | `dll_name_changed` | The entry assembly name changed |
 | `plugin_type_id_changed` | The plugin type id changed — acknowledgeable, so a rebrand stays possible |

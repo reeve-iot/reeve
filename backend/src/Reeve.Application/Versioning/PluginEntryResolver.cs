@@ -120,12 +120,12 @@ public static class PluginEntryResolver
             return new PluginEntryResolution(Empty, new PluginEntry.Refused(PluginEntryRefusal.InvalidManifest));
         var root = document.RootElement;
         var facts = Facts(manifestJson!, root);
-        if (PluginManifestEra.IsSignedUnderRetiredAlgorithm(manifestJson))
-            return new PluginEntryResolution(facts, new PluginEntry.Refused(PluginEntryRefusal.SignatureRetired));
         if (string.Equals(String(root, "loader")?.Trim(), "wasm", StringComparison.OrdinalIgnoreCase))
         {
             return new PluginEntryResolution(facts, new PluginEntry.NotNative());
         }
+        if (PluginManifestEra.IsSignedUnderRetiredAlgorithm(manifestJson))
+            return new PluginEntryResolution(facts, new PluginEntry.Refused(PluginEntryRefusal.SignatureRetired));
         var dllName = String(root, "dllAssetName");
         var reading = PluginBuildsReader.Read(manifestJson);
         if (string.IsNullOrWhiteSpace(dllName) || reading.InvalidDetail is not null || reading.Builds.Count == 0)

@@ -21,7 +21,7 @@ Upgrading:
 
 - **Plugin signatures are ML-DSA-65 only.** The host verifies a plugin signature with ML-DSA-65 over the `reeve-build-v2`
   or `reeve-file-v2` payload, which covers the manifest, and refuses Ed25519 signatures and `reeve-build-v1` payloads
-  (reasons `signature_ed25519_unsupported` and `signature_invalid`). Trusted keys, repository pins, index publisher keys
+  (reasons `signature_retired` for an installed or listed manifest and `signature_invalid`). Trusted keys, repository pins, index publisher keys
   and the key a verdict names are now 2604-character ML-DSA-65 keys: the settings and API fields `publicKeyEd25519`
   are named `publicKeyMlDsa65` (a resource index's publisher block uses the same name), and `Managed:TrustedKeys`
   entries must be ML-DSA-65 keys. The migration deletes the trusted keys an operator added (an Ed25519 key can verify

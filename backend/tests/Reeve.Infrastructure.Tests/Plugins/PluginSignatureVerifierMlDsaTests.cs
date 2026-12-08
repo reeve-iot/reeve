@@ -85,18 +85,6 @@ public sealed class PluginSignatureVerifierMlDsaTests : IDisposable
     }
 
     [Fact]
-    public void An_ed25519_signature_is_refused_with_its_own_reason()
-    {
-        var manifest = WriteBuild();
-        var ed25519Signature = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
-
-        var result = VerifyBuild(manifest, ed25519Signature, key.Candidate());
-
-        result.Status.Should().Be(SignatureStatus.VerificationFailed);
-        result.Reason.Should().Be(PluginSignatureVerifier.Ed25519Signature);
-    }
-
-    [Fact]
     public void A_signature_over_the_v1_payload_is_refused()
     {
         var manifest = WriteBuild();

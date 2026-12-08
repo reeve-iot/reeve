@@ -88,7 +88,7 @@ public sealed class PluginManifestEraTests
         PluginEntryResolver.JudgeWasm(wasm, HostRuntimeVersion.Current).Refusal!.Reason
             .Should().Be(PluginManifestEra.SignatureRetiredCode);
         PluginEntryResolver.ResolveManifest(wasm, HostRuntimeVersion.Current).Entry
-            .Should().BeOfType<PluginEntry.Refused>().Which.Reason.Should().Be(PluginManifestEra.SignatureRetiredCode);
+            .Should().BeOfType<PluginEntry.NotNative>();
     }
 
     [Fact]

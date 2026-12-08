@@ -22,8 +22,6 @@ internal static class PluginSignatureVerifier
 
     public const string PlatformUnsupported = "ml_dsa_unsupported";
 
-    public const string Ed25519Signature = "signature_ed25519_unsupported";
-
     public const string SignatureInvalid = "signature_invalid";
 
     public const string ManifestMismatch = "manifest_mismatch";
@@ -153,9 +151,7 @@ internal static class PluginSignatureVerifier
         if (!(platformSupported ?? (() => SdkSignatureVerifier.IsSupported))())
             return new SignatureVerificationResult(SignatureStatus.VerificationFailed, PlatformUnsupported);
 
-        return IsEd25519Signature(manifestSignature.Trim())
-            ? new SignatureVerificationResult(SignatureStatus.VerificationFailed, Ed25519Signature)
-            : null;
+        return null;
     }
 
     public static bool TryStripRetiredAlgorithmSignatures(string? manifestJson, out string stripped)
