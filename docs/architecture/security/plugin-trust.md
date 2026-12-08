@@ -7,7 +7,7 @@ what it does not. How plugins are built, distributed and loaded is in [plugins](
 
 | | Native lane | Sandboxed (WASM) lane |
 |---|---|---|
-| What runs | A .NET assembly in the pool process, a child of the backend in its container | A WebAssembly guest behind a host-function ABI |
+| What runs | A .NET assembly in a pool process: the default pool, a child of the backend in its container, or a pool the operator runs in a container of its own | A WebAssembly guest behind a host-function ABI |
 | Isolation | **None.** The pool process shares the backend's operating-system user, container and network; its load contexts are for reload, not containment | Real. A memory cap and a per-call time limit on every module |
 | Capabilities | Declared permissions are consent and an audit trail | Each capability is a host function callable only when granted |
 | Reach | What the backend's operating-system user can read or connect to in the container, and every binding of the pool by name | Only what was granted |
@@ -29,6 +29,48 @@ Native plugins are not isolated from each other either.
 
 **For a native plugin, the permission model is consent and audit, not
 containment** ([constraint](../constraints.md#a-native-plugin-is-trusted-code-not-a-sandbox)).
+
+## What the backend takes on trust from a pool
+
+A pool speaks a private protocol to the backend, as a child process or, for a pool that connects from outside, as a peer
+on the network. Its token admits a process the operator started from the backend's image, and a plugin in the default
+pool can do everything a pool process can do over the same protocol, so the backend bounds what it can, names what it
+cannot, and adds no bound in the name of a pool that connects from outside. What the backend takes on trust from a pool
+that was admitted:
+
+| What the pool names | Bound | Held in |
+|---|---|---|
+| Its build, pool id and replica id in the hello | The build is compared ordinally; the pool id must be the route's, and the replica id must not be published now; a pool that connects from outside also presents its token | `PoolHandshake`, `ExternalPoolSessions`, `PoolGatewayEndpoint` |
+| The binding and the subject of a `host.*` call | The binding must be one of the calling replica's, as a `Guid` in `N` format, and its subject the request's, else `instance_unknown`; a binding of the wrong kind is `facade_not_granted`. The pool holds every binding of its process, so a plugin can name any of them | `HostEndpoints` |
+| The text of a log entry and its event name | Cut at 4096 and 256 characters; the level must be a defined one | `BaselineHostEndpoints`, `LogWireLimits` |
+| A reported certificate rejection | A host of at most 255 characters that reads as a host, a certificate text of 1024, a thumbprint of 128, at most 16 chain statuses of 64 | `EgressHostEndpoints`, `TlsReportLimits` |
+| The leases an instance holds | At most 256 per instance | `PooledLeases`, `LeaseWireLimits` |
+| The columns of an audit entry a plugin writes | Cut at 100 characters | `PluginAuditSink` |
+| An issue a plugin raises | Metadata up to 32 KiB, a subject of at most 256 characters, a code of at most 128, texts of at most 2000 | `PluginIssueRegistry` |
+| A text the pool answers the backend with (a health report, a view, a menu, a discovery item, an onboarding answer, a block's failure) | Cut at 2048 characters | `PoolCallLimits.CutMessage` |
+| The meters a pool declares | At most 256 meters net of the emptied ones and at most 1024 instruments net of the completed ones, names, units, descriptions, tags, series and buckets within the limits of `MetricsWireLimits`; a mirror lives until its session ends | `MirroredMeters`, `PooledPluginMeters` |
+| The size of a frame | At most 1 MiB, else the session ends with `frame_too_large` | `PoolFrameCodec` |
+| The host calls it makes at once | At most 64 are handled, the next is answered `busy` | `PoolSession`, `PoolSessionOptions` |
+| That it is alive | A frame of any kind within three heartbeat intervals, else the session ends | `PoolSession` |
+| The shape of a payload | A record that does not match its type is answered `malformed_request` and no handler runs | `PoolSession`, the serializer contexts of the protocol library |
+
+Three things the backend takes on trust without a bound:
+
+- The count of log entries in a frame. Each entry is cut, and the frame is at most 1 MiB, but the backend writes every
+  entry to the log of the instance's binding, so a pool can fill that log at the speed of the session.
+- The mirrored meters' cap is net of completions. The backend counts an instrument that the pool completed as gone, and
+  completing it clears its observed values only: the meter keeps the instrument, and a meter is disposed only with its
+  last one. A pool that completes and recreates instruments in a meter that keeps another grows the backend's meters
+  until its session ends, and the 768 KiB of `MetricsWireLimits.MaxReportBytes`
+  is the pool's own cap on the report it builds, not one the backend enforces; the backend's bound is the frame.
+- A peer that sends heartbeats and does not read. Any frame received counts as liveness and a write has no time limit of
+  its own, so nothing ends such a session: the backend's calls through it end at their own deadlines, and the operator
+  ends it by rotating the token or deleting the pool.
+
+The trust runs the other way for one item: a request that names an assembly carries the backend's absolute path, which a
+pool opens as given (`ScopeGrant`, `DescribeTypeRequest`). A pool that connects from outside has no such file system
+until the pool fetches plugin files over its session. The architecture of a pool that connects from outside is in
+[plugins](../plugins.md#a-pool-that-connects-from-outside).
 
 ## Signing
 
@@ -152,10 +194,11 @@ provider works through a namespaced Role. The overlay refuses an unset `DOCKER_G
 open it can create a container that is privileged, runs in the host's PID and network namespaces, and
 bind-mounts the host's root filesystem. That is root on the host, not a narrower Docker permission.
 
-**Who holds it.** Everything that runs in the backend process or in a pool process, its child: the host itself, every
-native plugin (see [the two lanes](#the-two-lanes)) and every workflow script. A native plugin needs no permission to
-reach the socket; it opens the same file the provider does. A remote-code-execution bug in the backend, or in any
-library it loads, is root on the host too.
+**Who holds it.** Everything that runs in the backend process or in the pool process it launches, its child: the host
+itself, every native plugin of the default pool (see [the two lanes](#the-two-lanes)) and every workflow script. A
+pool that connects from outside runs in a container of its own and holds the socket only where the operator mounted
+it. A native plugin needs no permission to reach the socket; it opens the same file the provider does. A
+remote-code-execution bug in the backend, or in any library it loads, is root on the host too.
 
 **A read-only mount restricts nothing.** `:ro` on the socket's bind mount stops the container from replacing
 or removing the socket file. Connecting to a Unix socket is not a write to the filesystem, so every API call,

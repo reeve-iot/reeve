@@ -10,8 +10,8 @@ and [secrets and audit](secrets-and-audit.md).
 
 ### A native plugin is not contained
 
-A native plugin is a .NET assembly that runs in the pool process of its type (the default pool, a child of the backend
-in its container, unless the type is assigned to another pool). The process shares the backend's operating-system user,
+A native plugin is a .NET assembly that runs in the pool process of its type: the default pool, a child of the backend
+in its container, or a pool the operator runs in a container of its own, when the type is assigned to it. The process shares the backend's operating-system user,
 files and network, so the plugin can reach whatever that user can read or connect to, whatever its declared permissions
 say. The permission prompt is consent and an audit trail, not containment. Mitigation: install native plugins only from
 publishers you would let run any program on the server, prefer the sandboxed WASM lane for community code, and pin or
@@ -47,8 +47,10 @@ try to intercept such calls in the application. Mitigation: a Kubernetes network
 
 A plugin that runs in the [default pool process](../plugins.md#the-default-pool-process) sends its vended HTTP
 client's requests through the backend's SOCKS5 proxy, where the grant and the address rule apply. Its own sockets do
-not pass the proxy: the pool process is a child of the backend with the backend's network, so a raw socket or a client
-the plugin builds itself reaches any address the container reaches, and the backend sees nothing of it.
+not pass the proxy: the default pool process is a child of the backend with the backend's network, so a raw socket or a
+client the plugin builds itself reaches any address the container reaches, and the backend sees nothing of it. A pool
+that connects from outside has the network of its own container, which the backend does not see either, and the proxy
+does not serve it until its egress is built.
 Mitigation: a network policy or an egress firewall around the backend container.
 
 The unit of isolation is the pool process, not the instance or the scope. The backend authenticates the pool, not the
@@ -62,7 +64,7 @@ pooled types of one pool from each other. See
 
 The proxy credentials are valid on the replica that supervises the binding only. They are drawn at each start or
 scope open and kept in memory, and no other replica can check them, so the proxy listens on loopback and a pool process
-has to share the backend's loopback.
+has to share the backend's loopback, as the default pool does.
 
 Further consequences an operator should know:
 
@@ -86,6 +88,44 @@ Further consequences an operator should know:
   that host raises no `tls.certificate_rejected` alert. The request is refused.
 
 See [egress of a pooled plugin](network-egress.md#egress-of-a-pooled-plugin).
+
+### A pool frozen for longer than the grace runs old copies
+
+The backend cannot kill a pool that connects from outside. When its session ends, the backend unpublishes the replica at
+once and releases its instances, bindings and leases only after a grace of 30 s, the pool's liveness timeout plus the
+bound on its exit, counting on the pool to have exited by then
+([the grace](../plugins.md#one-session-per-pool-the-slot-and-the-grace)). A pool that is frozen for longer than the
+grace, such as a paused container, can run its old copies of the instances for a moment after the backend released them
+and started them again. Their calls to the backend fail, because their session is gone, but what they do on their own,
+over a device connection of the plugin's own, the backend does not see. It is accepted because a process in another
+container cannot be ended from the backend, and a frozen process that thaws finds its session ended and exits within its
+bound. Mitigation: do not pause a pool container, and give it a restart policy.
+
+### The mirrored meters of a pool grow until its session ends
+
+The backend mirrors the meters a pool declares and caps them at 256 meters and 1024 instruments, counting an instrument
+that the pool completed as gone. A completed instrument keeps its .NET instrument in a meter that holds another one, so
+a pool that completes and recreates instruments grows the backend's meters until its session ends. It is accepted
+because a plugin in the default pool can do the same today, the token of a pool admits only a process the operator
+started from the backend's image, and the mirror is released with the session. Mitigation: restart the pool that does it.
+See [what the backend takes on trust from a pool](plugin-trust.md#what-the-backend-takes-on-trust-from-a-pool).
+
+### Two pool hosts of one version can be different builds
+
+A pool host and the backend must be the same build, and the build identity is the informational version and a hash over
+the sources of the protocol library and the projects it references. The sources of `Reeve.PluginHost` are not in it, so
+two pool hosts of one version that differ only there are admitted as one build, and a hand-built pool host with stale
+host code runs against a backend of the same version string. It is accepted because a released image has its own
+version, and hashing the host's sources into a project the host references would change the build order. Mitigation:
+run a pool from the image of the release, never from a hand-built host.
+
+### A plugin's own `ProcessExit` handler is not covered by the exit bound
+
+After its session ends, a pool process ends within 15 s whatever its plugins do, through `Environment.Exit`. A
+`ProcessExit` handler of a plugin runs inside `Environment.Exit` and is not covered: a handler that never returns keeps
+the process alive, and the container's stop timeout is the last bound. It is accepted because a handler that never
+returns is a defect of the plugin, and the case is rare. Mitigation: a container
+runtime stops a container that outlasts its stop timeout.
 
 ### Workflow scripts run with full trust
 

@@ -187,7 +187,7 @@ public sealed class PluginPoolServiceTests : IDisposable
 
         var refused = (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
         refused.Code.Should().Be(PoolAssignmentRefusals.VerificationRefusedCode);
-        refused.Message.Should().Contain(problem);
+        refused.Message.Should().Be($"The plugin type '{TypeId}' cannot be assigned to the pool 'edge': {problem}");
         await verification.Received(1).EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>());
         (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).PoolId.Should().Be("far");
         (await db.AuditEntries.CountAsync()).Should().Be(0);

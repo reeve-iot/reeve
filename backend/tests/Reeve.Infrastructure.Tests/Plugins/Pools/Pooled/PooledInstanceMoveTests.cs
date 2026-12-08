@@ -117,7 +117,7 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
     }
 
     [Fact]
-    public async Task An_instance_whose_assigned_pool_has_no_replica_stops_meets_no_pool_counts_no_failure_and_is_started_there_by_the_recovery_sweep_once_the_pool_is_published()
+    public async Task An_instance_whose_assigned_pool_has_no_replica_stops_meets_no_pool_counts_no_failure_logs_one_warning_for_the_move_and_is_started_there_by_the_recovery_sweep_once_the_pool_is_published()
     {
         await StartRunningAsync();
         rig.Assignments.Assign(FixtureTypeId, "ghost");
@@ -133,6 +133,8 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
         manager!.IsInstanceRunning(_instanceId).Should().BeFalse("the old copy was stopped and the start met no pool");
         manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PluginCallCodes.PoolNotRunning).And.Contain("the pool 'ghost'");
         manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().Equal([_instanceId], "a start that met no pool counts no failure towards the back-off");
+        log.At(LogLevel.Warning).Should().ContainSingle().Which
+            .Should().Contain(FixtureTypeId).And.Contain(_instanceId.ToString()).And.Contain("'default'").And.Contain("'ghost'");
         var ghost = await rig.AddPoolAsync("ghost");
         _records.MarkBootFinished();
         (await manager.RecoverEnabledInstancesAsync(CancellationToken.None).WaitAsync(HangGuard)).Should().Be(1);
@@ -144,7 +146,7 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
     }
 
     [Fact]
-    public async Task An_instance_whose_assigned_pool_is_published_but_overruns_the_describe_in_the_judgement_and_in_the_start_is_stopped_and_faulted_with_the_overrun_and_not_with_the_cause_pool_and_the_failure_is_counted()
+    public async Task An_instance_whose_assigned_pool_is_published_but_overruns_the_describe_in_the_judgement_and_in_the_start_is_stopped_and_faulted_with_a_reason_that_is_not_the_pool_cause_and_the_failure_is_counted_and_the_move_logs_one_warning_naming_both_pools()
     {
         var second = await rig.AddPoolAsync(SecondPool);
         await StartRunningAsync(RealVerification());

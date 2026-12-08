@@ -56,6 +56,10 @@ Upgrading:
   own report.
 - The `pool_not_running` fault texts of a plugin start and of a type's verification name the pool by its id ("the pool
   'default'") instead of "the default pool", and the log line of a start reads "started in pool default".
+- A native type that the pool refuses at its first use (its build differs from the declaration, its assembly does not
+  load, a host type it needs is missing) is refused with a text that ends with "Refused by the pool '…'.", naming the
+  pool; for the default pool it reads "Refused by the pool 'default'.". The faulted instance's health, the type's
+  registration occurrence and the failure of a block read it.
 - `Reeve.MatterBridge.Protocol` is no longer published to nuget.org. It is the host's wire contract with the Matter
   bridge sidecar, and no plugin references it.
 
