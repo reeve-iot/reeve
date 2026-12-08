@@ -66,7 +66,8 @@ because only the server loads the factory and a manifest may declare no schema. 
 an update is never filled, because it replaces a configuration the client already holds. The server fills the default
 because every client would otherwise need the same fix. Deleting the last instance of an installed type keeps its grant
 and recorded consent; the type's uninstall removes them, and the type's pool assignment with them. A bundled type,
-which has no installation record and is never uninstalled, loses its grant with its last instance.
+which has no installation record and is never uninstalled, loses its grant and its pool assignment with its last
+instance.
 
 Deployment parameters are the caller's alone: an instance added without parameters resolves the author's defaults. The
 install's parameters are not copied onto the grant, because every writer of the consent and the rows would have to keep
@@ -1798,8 +1799,9 @@ describe, 30 s). The row and the audit entry `plugin.pool.assigned` (the type, t
 entered) are written in one save, a row being removed when the pool is `default`. A clustered host refuses the request
 with `pools_clustered` before it reads anything, a move to `default` included: a rolling window exists only on a
 clustered host, and a build of 1.3.0 does not read the table: after a roll back it runs every type in `default`
-whatever a row says. The assignment carries no version check and no window check: the change-log type is additive, and a host that runs several replicas
-without `Coordination:Clustered`, which is a misconfiguration, has a replica of 1.3.0 that ignores an assignment.
+whatever a row says. The assignment carries no version check and no window check: the change-log type is additive, and
+a host that runs several replicas without `Coordination:Clustered`, which is a misconfiguration, has a replica of 1.3.0
+that ignores an assignment.
 
 Two requests that meet are arbitrated by the database, with no lock and no retry. The row's primary key catches two
 first assignments of one type, and the row's pool id is its concurrency token, so a request that updates or removes a
@@ -3526,11 +3528,12 @@ Neither the token nor its hash is written to an audit entry. Two simultaneous cr
 A rolling window exists only on a clustered host, and an extra pool's session lives in one backend, so a clustered
 host refuses extra pools in four places: at boot, at create, at assignment and at the socket. Creating a pool and
 assigning a type answer `pools_clustered`. The gateway answers 409 before the limiter. A clustered host whose
-database already holds a pool row fails its boot: `ExtraPoolsBootCheck`, called directly after `DockerSingleInstanceBootCheck`, throws, so the
-failure is recorded as a boot failure, counts toward safe mode, and ends the process with exit code 75 when the
-watchdog is on, and is thrown from the host's start otherwise. The text names the ids; the operator deletes the pools
-on a host that is not clustered or unsets `Coordination:Clustered`. The check reads the stored pools only. Creating a
-pool carries no version check and no window check: the table is additive, and a build of 1.3.0 does not read it.
+database already holds a pool row fails its boot: `ExtraPoolsBootCheck`, called directly after
+`DockerSingleInstanceBootCheck`, throws, so the failure is recorded as a boot failure, counts toward safe mode, and ends
+the process with exit code 75 when the watchdog is on, and is thrown from the host's start otherwise. The text names the
+ids; the operator deletes the pools on a host that is not clustered or unsets `Coordination:Clustered`. The check reads
+the stored pools only. Creating a pool carries no version check and no window check: the table is additive, and a build
+of 1.3.0 does not read it.
 
 ### What an external pool does not do
 

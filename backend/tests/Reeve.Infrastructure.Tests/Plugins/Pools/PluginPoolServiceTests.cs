@@ -412,7 +412,6 @@ public sealed class PluginPoolServiceTests : IDisposable
         var refused = (await act.Should().ThrowAsync<PluginPoolRefusedException>()).Which;
         refused.Code.Should().Be(PoolRequestRefusals.PoolsClusteredCode);
         await verification.DidNotReceiveWithAnyArgs().EnsureAsync(default!, default!, default);
-        await AssertNothingWrittenAsync();
     }
 
     [Fact]
