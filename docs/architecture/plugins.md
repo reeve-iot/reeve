@@ -775,16 +775,17 @@ A refusal, no hello within `StartTimeout` or a process that exits before the han
 a failed start.
 
 The build is the informational version, a `+`, and the source identity of the protocol assembly, stamped into it as a
-constant at compile time. The identity is a 16-character hash over the source files of the protocol project, then
-`.sdk` and the version of the plugin SDK packages the host takes (for example `.sdk1.4.0`). The protocol project
-references packages only, so the hash covers its own sources and no other project's; the plugin SDK, the plugin
-packaging, the contracts and the adapter protocol enter the identity through the SDK version alone. When the
-informational version already has a `+` part, the identity follows it after a `.`. A change to a record that crosses
-the pipes in the protocol project, or a change of the SDK version the host takes, gives a different build, so a pool
-and a backend built from different sources or against different SDK versions refuse each other. The hash covers source
-text with line endings normalised, never a path, a time or a machine name, so the two ends of one build agree; builds
-made on other machines or operating systems are not promised to agree. A peer that reports
-only the version number is refused. The backend and the pool process load the protocol assembly of the same build.
+constant at compile time. The identity is a 16-character hash over the source files of the protocol project, then `.sdk`
+and the version of the plugin SDK packages the host takes (for example `.sdk1.4.0`). The protocol project references
+packages only, so the hash covers its own sources and no other project's; the plugin SDK, the plugin packaging, the
+contracts and the adapter protocol enter the identity through the SDK version alone. No other package and no other
+project of the host, the pool host process's own code included, is part of the identity. When the informational version
+already has a `+` part, the identity follows it after a `.`. A change to a record that crosses the pipes in the protocol
+project, or a change of the SDK version the host takes, gives a different build, so a pool and a backend built from
+different protocol sources or against different SDK versions refuse each other. The hash covers source text with line
+endings normalised, never a path, a time or a machine name, so the two ends of one build agree; builds made on other
+machines or operating systems are not promised to agree. A peer that reports only the version number is refused. The
+backend and the pool process load the protocol assembly of the same build.
 
 A payload record that the session deserializes is checked against its type: every member of a record of the protocol
 library is required, even when it is nullable (then it is present as `null`), and a member that is not nullable does not
