@@ -308,7 +308,7 @@ public sealed class PluginBuildVerifierTests : IDisposable
         act.Should().Throw<PluginInstallFailedException>("an unreadable layer is refused like any other that does not check out");
     }
     private static string SignBuild(Key key, string directory) =>
-        Convert.ToBase64String(Ed25519.Sign(key, PluginBuildDigest.Payload(PluginBuildDigest.Compute(directory, Entry).Digest)));
+        Convert.ToBase64String(Ed25519.Sign(key, Encoding.UTF8.GetBytes("reeve-build-v1:" + PluginBuildDigest.Compute(directory, Entry).Digest)));
 
     private string WriteDependencyBuild(int major, Func<string, string> signature)
     {
@@ -363,7 +363,7 @@ public sealed class PluginBuildVerifierTests : IDisposable
         var result = Verify(manifest, _key).Signature;
 
         result.Status.Should().Be(SignatureStatus.Unsigned);
-        result.Reason.Should().Be(PluginSignatureVerifier.EntryOnlySignature);
+        result.Reason.Should().Be(Reeve.Infrastructure.Plugins.PluginSignatureVerifier.EntryOnlySignature);
     }
 
     [Fact]
@@ -397,6 +397,6 @@ public sealed class PluginBuildVerifierTests : IDisposable
         var result = Verify(manifest, _key).Signature;
 
         result.Status.Should().Be(SignatureStatus.VerificationFailed);
-        result.Reason.Should().Be(PluginSignatureVerifier.BuildUnhashable);
+        result.Reason.Should().Be(Reeve.Infrastructure.Plugins.PluginSignatureVerifier.BuildUnhashable);
     }
 }

@@ -112,7 +112,7 @@ public sealed class InstalledPluginFilesBuildSelectionTests : IDisposable
         var release = $$"""{"dllAssetName":"P.dll","builds":[{"targetFramework":"net10.0","sha256":"{{Hash}}","signature":"sig-a"}]}""";
         var selected = new PluginEntry.Resolved("/p/net11.dll")
         {
-            Build = new PluginBuildDeclaration("net11.0", Hash, "from-disk", new CompatibilityRange(null, null)),
+            Build = new PluginBuildDeclaration("net11.0", Hash, "from-disk", null),
         };
 
         InstalledPluginFiles.SignatureOfSelectedBuild(release, selected).Should().BeNull();
