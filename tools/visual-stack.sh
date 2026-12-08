@@ -5,7 +5,7 @@ set -euo pipefail
 repo="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
 cd "$repo"
 
-VIRTUAL_DEVICES_VERSION="${VIRTUAL_DEVICES_VERSION:-1.0.1}"
+VIRTUAL_DEVICES_VERSION="${VIRTUAL_DEVICES_VERSION:-1.2.0}"
 SRC_REGISTRY="${SRC_REGISTRY:-ghcr.io}"
 PLUGIN_REPO=reeve-iot/reeve-plugin-virtual-devices
 

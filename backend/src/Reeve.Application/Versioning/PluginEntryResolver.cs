@@ -174,6 +174,15 @@ public static class PluginEntryResolver
     public static PluginEntry.Refused? JudgeWasmFloor(string? manifestJson, IHostRuntimeVersion host) =>
         JudgeFlat(PluginBuildsReader.Read(manifestJson), host);
 
+    public static SemVer? UnmetWasmFloor(string? manifestJson, IHostRuntimeVersion host)
+    {
+        var reading = PluginBuildsReader.Read(manifestJson);
+        if (reading.InvalidDetail is not null || reading.Builds.Count == 0)
+            return null;
+        var floor = reading.Builds[0].SdkFloor;
+        return SdkCompatibility.Judge(host.SdkVersion, floor).IsCompatible ? null : floor;
+    }
+
     private static PluginEntry.Refused? JudgeFlat(PluginBuildsReading reading, IHostRuntimeVersion host)
     {
         if (reading.InvalidDetail is not null || reading.Builds.Count == 0)

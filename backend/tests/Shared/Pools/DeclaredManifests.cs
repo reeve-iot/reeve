@@ -14,7 +14,7 @@ internal static class DeclaredManifests
     public static readonly string MinSdkVersion = Reeve.PluginPackaging.SemVer.TryParse(
         typeof(Reeve.PluginAbstractions.IPluginFactory).Assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
-        out var sdk) ? sdk.ToString() : throw new InvalidOperationException("The loaded SDK assembly carries no version.");
+        out var sdk) && sdk != default ? sdk.ToString() : throw new InvalidOperationException("The loaded SDK assembly carries no version.");
 
     public static JsonNode Section(
         string assemblyPath, string exportedTypeId, Func<PluginTypeDescriptor, PluginTypeDescriptor>? adjust = null)

@@ -31,6 +31,7 @@ Rust builds remap the cargo, rustup and repository paths, so a module carries no
 fails if one does. Rust and Go builds are reproducible. `python-cache-probe.wasm` is not byte-for-byte reproducible,
 because the extism-py toolchain embeds a snapshot of the interpreter.
 
-Write new fixtures with one of the guest SDKs: Rust (the reference), Go or Python (under `languages/` in the SDK repository), and add them to `rebuild.sh`. A Go entry point needs its
-`//go:wasmexport <name>` directive and the `-buildmode=c-shared` reactor build. With `//export`, or without
-`-buildmode=c-shared`, TinyGo builds a module whose exported calls panic.
+Write new fixtures with one of the guest SDKs: Rust (the reference), Go or Python (under `languages/` in the SDK
+repository), and add them to `rebuild.sh`. A Go entry point needs its `//go:wasmexport <name>` directive and the
+`-buildmode=c-shared` reactor build. With `//export`, or without `-buildmode=c-shared`, TinyGo builds a module whose
+exported calls panic.

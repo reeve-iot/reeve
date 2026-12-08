@@ -86,4 +86,18 @@ public sealed class PluginRepositoryServiceHostRefusalTests
         Refusal(Wasm(FloorOtherMajor), runtime: 10)!.Value.Reason.Should().Be("sdk_major_mismatch");
         Refusal(Wasm(FloorMet), runtime: 10).Should().BeNull();
     }
+
+    [Fact]
+    public void An_attended_install_in_warn_mode_admits_a_too_old_wasm_floor_and_an_unattended_one_refuses_it()
+    {
+        var manifest =
+            $$"""{"pluginTypeId":"p","loader":"wasm","moduleAssetName":"p.wasm","minSdkVersion":"{{FloorTooNew}}"}""";
+        var warn = new HostRuntimeVersion(10, WarnOnFloor: true);
+        var enforcer = Substitute.For<ICompatibilityEnforcer>();
+
+        PluginRepositoryService.HostRefusal(manifest, "p", "1.0.0", warn, enforcer, unattended: false)
+            .Should().BeNull();
+        PluginRepositoryService.HostRefusal(manifest, "p", "1.0.0", warn, enforcer, unattended: true)!.Value.Reason
+            .Should().Be("sdk_too_old");
+    }
 }

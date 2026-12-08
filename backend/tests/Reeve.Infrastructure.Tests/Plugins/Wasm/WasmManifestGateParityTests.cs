@@ -145,12 +145,13 @@ public sealed class WasmManifestGateParityTests
         outcome.DeclineReason.Should().Be("unsupported_abi_version");
         hotRuntime.DidNotReceive().LoadModule(Arg.Any<string>(), Arg.Any<WasmModuleOptions>());
     }
-    public static TheoryData<string, string?> RefusedFloors()
+
+    public static TheoryData<string?, string> RefusedFloors()
     {
         var sdk = Reeve.Application.Versioning.HostRuntimeVersion.Current.SdkVersion;
         return new()
         {
-            { "no floor", "sdk_floor_missing" },
+            { null, "sdk_floor_missing" },
             { $"{sdk.Major + 1}.0.0", "sdk_major_mismatch" },
             { $"{sdk.Major}.{sdk.Minor + 1}.0", "sdk_too_old" },
         };
@@ -160,7 +161,7 @@ public sealed class WasmManifestGateParityTests
     {
         var dir = Path.Combine(root, Guid.NewGuid().ToString("D"), "1.0.0");
         Directory.CreateDirectory(dir);
-        var floorMember = floor is null || floor == "no floor" ? "" : $"\"minSdkVersion\": \"{floor}\",";
+        var floorMember = floor is null ? "" : $"\"minSdkVersion\": \"{floor}\",";
         File.WriteAllText(Path.Combine(dir, "reeve-plugin.json"), $$"""
             {
               "pluginTypeId": "wasm-floor",
@@ -178,7 +179,7 @@ public sealed class WasmManifestGateParityTests
 
     [Theory]
     [MemberData(nameof(RefusedFloors))]
-    public async Task Gate_and_registrar_both_refuse_a_wasm_manifest_whose_sdk_floor_this_host_cannot_meet(string floor, string reason)
+    public async Task Gate_and_registrar_both_refuse_a_wasm_manifest_whose_sdk_floor_this_host_cannot_meet(string? floor, string reason)
     {
         var root = Path.Combine(Path.GetTempPath(), "GateParity_" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -241,6 +242,7 @@ public sealed class WasmManifestGateParityTests
             warn, runtime, requireSignature: false, NullLogger.Instance, CancellationToken.None);
 
         tooNew.Passed.Should().BeTrue();
+        tooNew.UnmetFloor.Should().NotBeNull();
         missing.Passed.Should().BeFalse();
         missing.DeclineReason.Should().Be("sdk_floor_missing");
     }

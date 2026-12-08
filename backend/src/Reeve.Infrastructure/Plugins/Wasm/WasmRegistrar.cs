@@ -113,6 +113,8 @@ internal sealed partial class WasmRegistrar(
         var prepared = new WasmPrepared(manifest, version, gate.WasmPath!, gate.Descriptor!, gate.Module!);
         try
         {
+            if (gate.UnmetFloor is { } unmetFloor)
+                await AuditCompatibilityWarnedAsync(manifest.PluginTypeId, unmetFloor, ct);
             prepared.InstancelessResult = prepared.Descriptor.Kind is WasmPluginKind.Trigger or WasmPluginKind.Block
                 ? TargetableTypes.InstancelessKindResult(
                     await targetable.IsTargetableAsync(manifest.PluginTypeId, logger, ct), version)
@@ -128,6 +130,29 @@ internal sealed partial class WasmRegistrar(
         }
 
         return prepared;
+    }
+
+    private async Task AuditCompatibilityWarnedAsync(
+        string pluginTypeId, Reeve.PluginPackaging.SemVer floor, CancellationToken ct)
+    {
+        try
+        {
+            using var scope = scopeFactory.CreateScope();
+            var writer = scope.ServiceProvider.GetRequiredService<Reeve.Application.Auditing.IAuditWriter>();
+            await writer.WriteAsync(new Reeve.Application.Auditing.AuditEntry(
+                ActorUserId: null,
+                Action: "plugin.compatibility.warned",
+                EntityType: "PluginType",
+                Metadata: new
+                {
+                    pluginTypeId,
+                    reason = $"requires SDK >= {floor}; running host provides {hostRuntime.SdkVersion}",
+                }), ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Could not audit the compatibility warning of WASM plugin '{PluginTypeId}'.", pluginTypeId);
+        }
     }
 
     private async Task<IReadOnlyList<SigningKeyCandidate>> SigningCandidatesAsync(string pluginTypeId, CancellationToken ct)

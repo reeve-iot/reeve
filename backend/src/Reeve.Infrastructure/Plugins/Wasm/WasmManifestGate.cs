@@ -154,7 +154,15 @@ internal static partial class WasmManifestGate
             return WasmGateResult.Decline("invalid_manifest", descriptor.Kind, judgesArtifact: true);
         }
 
-        return WasmGateResult.Pass(descriptor, wasmPath, module);
+        var unmetFloor = Reeve.Application.Versioning.PluginEntryResolver.UnmetWasmFloor(manifest.RawManifestJson, hostRuntime);
+        if (unmetFloor is { } warnedFloor)
+        {
+            logger.LogWarning(
+                "WASM plugin '{PluginTypeId}' loads although it asks for SDK >= {Floor} and this host provides {HostSdk} (compatibility is set to warn).",
+                manifest.PluginTypeId, warnedFloor, hostRuntime.SdkVersion);
+        }
+
+        return WasmGateResult.Pass(descriptor, wasmPath, module) with { UnmetFloor = unmetFloor };
     }
 
     internal static IReadOnlyList<PluginConfigHostFault> ConfigHostFaults(IEnumerable<string> hosts, WasmPluginDescriptor descriptor) =>
@@ -258,6 +266,8 @@ internal sealed record WasmGateResult(
     bool JudgesArtifact = false,
     bool RepeatsOnBoot = false)
 {
+    public Reeve.PluginPackaging.SemVer? UnmetFloor { get; init; }
+
     public static WasmGateResult Pass(WasmPluginDescriptor descriptor, string wasmPath, IWasmModule module) =>
         new(true, descriptor, wasmPath, module, descriptor.Kind, null);
 
