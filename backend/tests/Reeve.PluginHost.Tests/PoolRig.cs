@@ -91,6 +91,8 @@ internal sealed class PoolRig : IAsyncDisposable
         return rig;
     }
 
+    public LoadedLocations RecordLoadedLocations() => new();
+
     public void OfferFixtureBuild(string pluginTypeId, string digest) => Files.OfferFixtureBuild(pluginTypeId, digest);
 
     public static CreateInstanceRequest WithBuild(CreateInstanceRequest request, string digest) =>
@@ -508,4 +510,17 @@ internal sealed class PoolRig : IAsyncDisposable
             return release.Task;
         }
     }
+}
+
+internal sealed class LoadedLocations : IDisposable
+{
+    private readonly System.Collections.Concurrent.ConcurrentBag<string> locations = [];
+
+    public LoadedLocations() => AppDomain.CurrentDomain.AssemblyLoad += Record;
+
+    public IReadOnlyCollection<string> Locations => locations;
+
+    public void Dispose() => AppDomain.CurrentDomain.AssemblyLoad -= Record;
+
+    private void Record(object? sender, AssemblyLoadEventArgs args) => locations.Add(args.LoadedAssembly.Location);
 }

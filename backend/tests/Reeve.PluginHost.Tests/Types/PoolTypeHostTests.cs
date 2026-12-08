@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
+using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol;
@@ -8,6 +9,7 @@ using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Tests.Egress;
+using Reeve.PluginPackaging.Loading;
 using Reeve.Tests.Shared;
 using Xunit;
 
@@ -323,7 +325,7 @@ public sealed class PoolTypeHostTests
     [Fact]
     public async Task An_open_with_a_digest_loads_the_type_from_the_pools_own_copy()
     {
-        var contexts = new List<Reeve.PluginPackaging.Loading.PluginLoadContext>();
+        var contexts = new List<PluginLoadContext>();
         await using var rig = await PoolRig.StartAsync(typeContextCreated: contexts.Add);
         rig.OfferFixtureBuild("pool-fixture", BuildDigest);
         var binding = Guid.NewGuid();
@@ -371,6 +373,7 @@ public sealed class PoolTypeHostTests
         rig.Types.ScopeCount.Should().Be(0);
         rig.Types.ContextCount.Should().Be(0);
         contexts.Should().Be(0);
+        rig.Logs.CreatedCategories.Should().NotContain(category => category.Contains(nameof(PoolFacades), StringComparison.Ordinal));
     }
 
     [Fact]

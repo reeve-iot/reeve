@@ -1131,26 +1131,28 @@ itself raises inside such a call keeps its code, so a registration that cannot b
 a plugin built only against the SDK cannot raise one.
 
 A scope belongs to a load context that every scope of the same plugin type and the same assembly SHA-256 shares: the
-type id is compared ignoring case and the pool does not hash the file, it keys on the SHA-256 the backend sent. The
-first open of such a pair loads the grant's assembly path into a new collectible load context (`PluginLoadContext`)
-and a load failure is answered as it is for an instance, `assembly_not_loadable`, and leaves no context behind. An
-assembly in which only some types cannot be loaded is not a load failure: the pool goes on with the
-types that loaded and logs the number of those that did not once per load; only an assembly none of whose types load is
-refused. A text the pool sends names a file by its file name and an assembly by its simple name, never by a directory of
-the server: a file that cannot be loaded is answered `The assembly '<file name>' cannot be loaded (<exception type>).`
-and the exception itself is logged in the pool. A registration that fails reads `The registration <type> failed:
-<message>` for plugin types, blocks and triggers alike, and an alert subscriber that cannot be constructed names the
-subscriber and the cause. Later opens of the pair reuse the context, so the scopes of one type share its statics and its
-registrations, and an instance never uses a type context. The context creates each non-abstract class of the plugin's
-assembly that is assignable to a requested type once, with its parameterless constructor, and returns the same objects
-to every later request. A type context holds one factory object for its type: it is found
-with the scan an instance's create uses, and every scope of the context reads the same object. Both reads are
-asynchronous. The construction of one key runs on the thread pool, outside every lock, once for all readers: a reader
-that waits for it gives up at its own cancellation without cancelling the construction for the others, and a reading of
-another key is not held up by a constructor that hangs. A construction that fails is not kept, so the next read tries
-again: a constructor that throws is answered `factory_failed` with the full name of the class, a type the assembly does
-not export `type_not_found`, as for an instance. Opening a binding id that is open is refused `instance_exists`, and one
-whose close is still running `previous_copy_running`.
+type id is compared ignoring case and the pool does not hash the assembly, it keys on the SHA-256 the backend sent. The
+first open of such a pair loads the grant's assembly path into a new collectible load context (`PluginLoadContext`) when
+the grant has no files digest. When it has one, the first open hashes every file of the build against the digest and
+loads the entry of the pool's own fetched copy instead ([the
+fetch](#the-pools-directory-for-plugin-files-and-its-fetch)). A load failure is answered as it is for an instance,
+`assembly_not_loadable`, and leaves no context behind. An assembly in which only some types cannot be loaded is not a
+load failure: the pool goes on with the types that loaded and logs the number of those that did not once per load; only
+an assembly none of whose types load is refused. A text the pool sends names a file by its file name and an assembly by
+its simple name, never by a directory of the server: a file that cannot be loaded is answered `The assembly '<file
+name>' cannot be loaded (<exception type>).` and the exception itself is logged in the pool. A registration that fails
+reads `The registration <type> failed: <message>` for plugin types, blocks and triggers alike, and an alert subscriber
+that cannot be constructed names the subscriber and the cause. Later opens of the pair reuse the context, so the scopes
+of one type share its statics and its registrations, and an instance never uses a type context. The context creates each
+non-abstract class of the plugin's assembly that is assignable to a requested type once, with its parameterless
+constructor, and returns the same objects to every later request. A type context holds one factory object for its type:
+it is found with the scan an instance's create uses, and every scope of the context reads the same object. Both reads
+are asynchronous. The construction of one key runs on the thread pool, outside every lock, once for all readers: a
+reader that waits for it gives up at its own cancellation without cancelling the construction for the others, and a
+reading of another key is not held up by a constructor that hangs. A construction that fails is not kept, so the next
+read tries again: a constructor that throws is answered `factory_failed` with the full name of the class, a type the
+assembly does not export `type_not_found`, as for an instance. Opening a binding id that is open is refused
+`instance_exists`, and one whose close is still running `previous_copy_running`.
 
 `plugin.scope.close` marks the scope closed, so that no call starts any more, and waits for the calls that were running
 for at most `PoolDeadlines.ScopeCloseWait` (20 s, read through the pool's `TimeProvider`). It then disposes what the
@@ -3499,7 +3501,7 @@ The backend gives the default pool, its child, things it cannot give a process i
 | The working directory | The directory of the host assembly in the image | The working directory of the pool's container, which is the image's |
 | The `DOTNET_` variables | Every one of the backend's, with the allowlist of the child's environment | The container's own, so a heap limit can differ from the backend's |
 | The assembly it loads | `Reeve.PluginHost.dll` beside the backend | The image's `/app/Reeve.PluginHost.dll` |
-| Plugin files | The backend's path, read as it is | Not available (below) |
+| Plugin files | The backend's path, read as it is | The pool's own fetched copy of a build ([the pool's directory](#the-pools-directory-for-plugin-files-and-its-fetch)) |
 
 In its container the pool host is the first process and reaps no orphaned child, and the image starts no init
 process (see [what an external pool does not do](#what-an-external-pool-does-not-do)).

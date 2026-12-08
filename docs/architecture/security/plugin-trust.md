@@ -71,10 +71,10 @@ Three things the backend takes on trust without a bound:
 
 The trust runs the other way for one item: a request that names an assembly (`ScopeGrant`, `DescribeTypeRequest`)
 carries the backend's absolute path, which a pool opens as given, except for a pool that connects from outside. A pool
-that connects from outside has no access to the backend's file system: its requests carry a files digest and the path
-of the entry within the build, the backend serves it the files of a build only through the two calls in the table above,
-and the pool loads its own fetched copy. The
-architecture of a pool that connects from outside is in [plugins](../plugins.md#a-pool-that-connects-from-outside).
+that connects from outside has no access to the backend's file system: its requests carry a files digest and the path of
+the entry within the build, the backend serves it the files of a build only through the two calls in the table above,
+and the pool loads its own fetched copy. The architecture of a pool that connects from outside is in
+[plugins](../plugins.md#a-pool-that-connects-from-outside).
 
 ## Signing
 
