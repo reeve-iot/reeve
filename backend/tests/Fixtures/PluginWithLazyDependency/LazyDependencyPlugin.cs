@@ -50,12 +50,13 @@ public sealed class LazyDependencyPluginInstance : IReevePlugin
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     public PluginHealthReport GetHealth()
     {
-        if (Interlocked.Increment(ref healthReads) > 1)
+        var read = Interlocked.Increment(ref healthReads);
+        if (read > 1)
         {
             HealthDependency.Touch();
         }
 
-        return new PluginHealthReport(PluginHealthStatus.Healthy, null, DateTimeOffset.UtcNow);
+        return new PluginHealthReport(PluginHealthStatus.Healthy, $"read {read}", DateTimeOffset.UtcNow);
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;

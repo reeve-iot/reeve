@@ -67,10 +67,8 @@ public sealed class PoolFileOffersTests
         var endpoints = new PluginFilesHostEndpoints(offers, Microsoft.Extensions.Logging.Abstractions.NullLogger<PluginFilesHostEndpoints>.Instance);
         rig.Write("Acme.dll", "entry");
         var replica = FilesRig.ReplicaOf(FilesRig.ExtraPool);
-        await using var pair = new Reeve.PluginHost.Protocol.Tests.SessionPair();
-        var dropped = FilesRig.DroppedAfterEnd(pair);
-        endpoints.Register(pair.A, replica.ReplicaId);
-        await pair.StartAsync();
+        var (pair, dropped) = await FilesRig.StartSessionAsync(endpoints, replica);
+        await using var ownedPair = pair;
 
         var pending = offers.ForAsync(replica, FilesRig.TypeId, rig.EntryPath, CancellationToken.None).AsTask();
         await started.Task.WaitAsync(FilesRig.Guard);
@@ -83,6 +81,23 @@ public sealed class PoolFileOffersTests
         offers.KeptFor(replica.ReplicaId).Should().Be(0);
         offers.Find(replica.ReplicaId, FilesRig.TypeId, late.FilesDigest!).Should().BeNull();
         offers.Find(replica.ReplicaId, FilesRig.TypeId, after.FilesDigest!).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task The_late_end_of_an_old_session_of_a_replica_keeps_the_offers_of_its_new_session()
+    {
+        await using var rig = new FilesRig();
+        rig.Write("Acme.dll", "entry");
+        var replica = FilesRig.ReplicaOf(FilesRig.ExtraPool);
+        var oldSession = rig.Offers.Begin(replica.ReplicaId);
+        var newSession = rig.Offers.Begin(replica.ReplicaId);
+        await rig.Offers.ForAsync(replica, FilesRig.TypeId, rig.EntryPath, CancellationToken.None);
+
+        oldSession.Dispose();
+
+        rig.Offers.KeptFor(replica.ReplicaId).Should().Be(1);
+        newSession.Dispose();
+        rig.Offers.KeptFor(replica.ReplicaId).Should().Be(0);
     }
 
     private sealed class CountingLists : IPluginFileLists

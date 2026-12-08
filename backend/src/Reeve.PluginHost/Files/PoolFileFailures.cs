@@ -10,8 +10,8 @@ internal static class PoolFileFailures
     public static PoolCallException NoDirectory() =>
         Unavailable("This pool has no directory for plugin files, so it cannot be sent a plugin build by its file list.");
 
-    public static PoolCallException FetchFailed(string pluginTypeId, string reason) =>
-        Unavailable($"The files of the plugin '{pluginTypeId}' could not be fetched from the backend: {reason}");
+    public static PoolCallException FetchFailed(string pluginTypeId, Exception cause) =>
+        Unavailable($"The files of the plugin '{pluginTypeId}' could not be fetched from the backend: {Reason(cause)}", cause);
 
     public static PoolCallException FetchedFileDiffers(string pluginTypeId, string pathInBuild) =>
         Unavailable($"The file '{pathInBuild}' of the plugin '{pluginTypeId}' does not match its listed size or hash as fetched from the backend.");
@@ -38,8 +38,9 @@ internal static class PoolFileFailures
     {
         PoolCallException call => $"{call.Code}: {PoolCallLimits.CutMessage(call.Message)}",
         OperationCanceledException => "the session ended",
-        _ => $"the pool could not write its copy ({exception.GetType().Name})",
+        _ => $"the fetch failed ({exception.GetType().Name})",
     };
 
-    private static PoolCallException Unavailable(string message) => new(PluginCallCodes.FilesUnavailable, message);
+    private static PoolCallException Unavailable(string message, Exception? cause = null) =>
+        new(PluginCallCodes.FilesUnavailable, message, innerException: cause);
 }

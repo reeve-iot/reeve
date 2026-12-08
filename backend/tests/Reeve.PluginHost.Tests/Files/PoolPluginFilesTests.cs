@@ -58,30 +58,19 @@ public sealed class PoolPluginFilesTests
     {
         await using var fixture = await Fixture.StartAsync();
         fixture.Rig.Files.Offer(TypeId, Digest, ("plugin.dll", RandomNumberGenerator.GetBytes(100)));
-        var allWaiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        fixture.Files.CallerWaiting = waiting =>
-        {
-            if (waiting == 16)
-            {
-                allWaiting.TrySetResult();
-            }
-        };
+        var allCalled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         fixture.Rig.Files.BeforeRead = async (_, cancellationToken) =>
         {
-            await allWaiting.Task.WaitAsync(cancellationToken);
+            await allCalled.Task.WaitAsync(cancellationToken);
         };
-        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
         var callers = Enumerable.Range(0, 16)
-            .Select(_ => Task.Run(async () =>
-            {
-                await start.Task;
-                return await fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None);
-            }))
+            .Select(_ => fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None))
             .ToList();
 
-        start.SetResult();
-        await allWaiting.Task.WaitAsync(HangGuard);
-        var builds = await Task.WhenAll(callers).WaitAsync(HangGuard);
+        callers.Should().OnlyContain(caller => !caller.IsCompleted);
+        allCalled.SetResult();
+        var builds = await Task.WhenAll(callers.Select(caller => caller.AsTask())).WaitAsync(HangGuard);
 
         fixture.Rig.Files.ListCalls.Should().Be(1);
         builds.Distinct().Should().ContainSingle();
@@ -94,11 +83,14 @@ public sealed class PoolPluginFilesTests
         await using var fixture = await Fixture.StartAsync(caller => new WrappedCaller(caller, probe));
         var content = RandomNumberGenerator.GetBytes(100);
         fixture.Rig.Files.Offer(TypeId, Digest, ("plugin.dll", content));
-        probe.Failure = new InvalidOperationException("the write failed");
+        var cause = new InvalidOperationException("the write failed");
+        probe.Failure = cause;
 
         var failure = await FailureOf(() => fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None));
 
         failure.Code.Should().Be(PluginCallCodes.FilesUnavailable);
+        failure.InnerException.Should().BeSameAs(cause);
+        failure.Message.Should().Contain("the fetch failed (InvalidOperationException)").And.NotContain("write its copy");
         Directory.EnumerateFileSystemEntries(fixture.Directory.Path).Should().BeEmpty();
         probe.Failure = null;
 

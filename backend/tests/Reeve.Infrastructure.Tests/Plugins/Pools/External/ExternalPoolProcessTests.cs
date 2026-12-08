@@ -148,14 +148,14 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         Fingerprint(fetched).Should().Equal(BuildFilesOf(installed));
         var plugin = (PooledPlugin)manager.GetLoadedPlugin(id)!;
         await plugin.HealthSettled.WaitAsync(HangGuard);
+        plugin.GetHealth().Message.Should().Be("read 1");
 
         var away = installed + ".away";
         Directory.Move(installed, away);
         try
         {
-            plugin.GetHealth();
-            await plugin.HealthSettled.WaitAsync(HangGuard);
-            plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
+            var afterMove = await AssertHealthyAsync(id);
+            afterMove.Message.Should().Be("read 2");
         }
         finally
         {
@@ -347,12 +347,14 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         return id;
     }
 
-    private async Task AssertHealthyAsync(Guid id)
+    private async Task<PluginHealthReport> AssertHealthyAsync(Guid id)
     {
         var plugin = (PooledPlugin)manager.GetLoadedPlugin(id)!;
         plugin.GetHealth();
         await plugin.HealthSettled.WaitAsync(HangGuard);
-        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
+        var report = plugin.GetHealth();
+        report.Status.Should().Be(PluginHealthStatus.Healthy);
+        return report;
     }
 
     private static IReadOnlyList<string> BuildsIn(string poolFiles) =>

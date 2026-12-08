@@ -12,10 +12,7 @@ internal sealed class PoolPluginFiles(PoolFileDirectory? directory, IPoolCaller 
     private readonly object gate = new();
     private readonly Dictionary<string, Task<FetchedBuild>> builds = new(StringComparer.OrdinalIgnoreCase);
     private readonly CancellationTokenSource sessionEnd = new();
-    private int waiting;
     private bool disposed;
-
-    internal Action<int>? CallerWaiting { get; set; }
 
     public async ValueTask<FetchedBuild> EnsureAsync(string pluginTypeId, string digest, CancellationToken cancellationToken)
     {
@@ -30,7 +27,7 @@ internal sealed class PoolPluginFiles(PoolFileDirectory? directory, IPoolCaller 
         {
             if (disposed)
             {
-                throw PoolFileFailures.FetchFailed(pluginTypeId, PoolFileFailures.Reason(new OperationCanceledException()));
+                throw PoolFileFailures.FetchFailed(pluginTypeId, new OperationCanceledException());
             }
 
             if (!builds.TryGetValue(key, out fetch!))
@@ -42,15 +39,7 @@ internal sealed class PoolPluginFiles(PoolFileDirectory? directory, IPoolCaller 
             }
         }
 
-        CallerWaiting?.Invoke(Interlocked.Increment(ref waiting));
-        try
-        {
-            return await fetch.WaitAsync(cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            Interlocked.Decrement(ref waiting);
-        }
+        return await fetch.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public async ValueTask DisposeAsync()
@@ -91,7 +80,7 @@ internal sealed class PoolPluginFiles(PoolFileDirectory? directory, IPoolCaller 
         }
         catch (Exception exception)
         {
-            var failure = exception as PoolCallException ?? PoolFileFailures.FetchFailed(pluginTypeId, PoolFileFailures.Reason(exception));
+            var failure = exception as PoolCallException ?? PoolFileFailures.FetchFailed(pluginTypeId, exception);
             PoolFileLogs.Failed(logger, pluginTypeId, failure.Message);
             Forget(key, self);
             if (ReferenceEquals(failure, exception))
@@ -137,7 +126,7 @@ internal sealed class PoolPluginFiles(PoolFileDirectory? directory, IPoolCaller 
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            throw PoolFileFailures.FetchFailed(pluginTypeId, PoolFileFailures.Reason(exception));
+            throw PoolFileFailures.FetchFailed(pluginTypeId, exception);
         }
         finally
         {
@@ -189,7 +178,7 @@ internal sealed class PoolPluginFiles(PoolFileDirectory? directory, IPoolCaller 
         }
         catch (Exception exception) when (exception is PoolCallException or OperationCanceledException)
         {
-            throw PoolFileFailures.FetchFailed(pluginTypeId, PoolFileFailures.Reason(exception));
+            throw PoolFileFailures.FetchFailed(pluginTypeId, exception);
         }
     }
 

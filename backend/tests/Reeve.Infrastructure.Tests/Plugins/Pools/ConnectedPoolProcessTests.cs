@@ -2,6 +2,7 @@ using System.Buffers.Text;
 using System.Security.Cryptography;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Reeve.PluginHost;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Handshake;
 using Reeve.PluginHost.Protocol.Messages;
@@ -64,8 +65,8 @@ public sealed class ConnectedPoolProcessTests
     {
         var variables = new Dictionary<string, string>
         {
-            ["REEVE_POOL_ID"] = "garage",
-            ["REEVE_POOL_TOKEN"] = token,
+            [PoolConnectSettings.PoolIdVariable] = "garage",
+            [PoolConnectSettings.TokenVariable] = token,
         };
         await using var process = ConnectedPoolProcess.Start(variables);
 
@@ -73,7 +74,7 @@ public sealed class ConnectedPoolProcessTests
 
         exitCode.Should().Be(2);
         process.ErrorText.Contains(token, StringComparison.Ordinal).Should().BeFalse("the error text holds no secret");
-        process.ErrorText.Should().Contain("REEVE_POOL_URL");
+        process.ErrorText.Should().Contain(PoolConnectSettings.UrlVariable);
     }
 
     [Fact]
@@ -90,10 +91,10 @@ public sealed class ConnectedPoolProcessTests
             Directory.CreateSymbolicLink(filesDirectory, target);
             var variables = new Dictionary<string, string>
             {
-                ["REEVE_POOL_ID"] = "garage",
-                ["REEVE_POOL_URL"] = "ws://127.0.0.1:9",
-                ["REEVE_POOL_TOKEN"] = token,
-                ["REEVE_POOL_FILES_DIR"] = Path.Combine(root, "base"),
+                [PoolConnectSettings.PoolIdVariable] = "garage",
+                [PoolConnectSettings.UrlVariable] = "ws://127.0.0.1:9",
+                [PoolConnectSettings.TokenVariable] = token,
+                [PoolConnectSettings.FilesDirectoryVariable] = Path.Combine(root, "base"),
             };
             await using var process = ConnectedPoolProcess.Start(variables);
 
@@ -122,7 +123,7 @@ public sealed class ConnectedPoolProcessTests
             await File.WriteAllTextAsync(Path.Combine(root, "reeve-pool-files", "beside.txt"), "kept");
             await using var gateway = await LoopbackPoolGateway.StartAsync();
             var variables = Variables(gateway);
-            variables["REEVE_POOL_FILES_DIR"] = root;
+            variables[PoolConnectSettings.FilesDirectoryVariable] = root;
             await using var process = ConnectedPoolProcess.Start(variables);
 
             await gateway.NextAsync();
@@ -154,8 +155,8 @@ public sealed class ConnectedPoolProcessTests
 
     private Dictionary<string, string> Variables(LoopbackPoolGateway gateway) => new()
     {
-        ["REEVE_POOL_ID"] = "garage",
-        ["REEVE_POOL_URL"] = gateway.Address.ToString(),
-        ["REEVE_POOL_TOKEN"] = token,
+        [PoolConnectSettings.PoolIdVariable] = "garage",
+        [PoolConnectSettings.UrlVariable] = gateway.Address.ToString(),
+        [PoolConnectSettings.TokenVariable] = token,
     };
 }
