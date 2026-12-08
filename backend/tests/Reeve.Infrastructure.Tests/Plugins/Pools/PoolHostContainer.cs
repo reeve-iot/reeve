@@ -1,5 +1,4 @@
-using System.Buffers.Text;
-using System.Security.Cryptography;
+using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -39,6 +38,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
     private readonly List<PoolLossRecovery> recoveries = [];
     private readonly List<ConnectedPoolProcess> externalProcesses = [];
     private readonly List<string> externalTokens = [];
+    private readonly ConcurrentQueue<Exception> externalServeFaults = new();
     private LoopbackPoolGateway? externalGateway;
     private bool started;
 
@@ -164,7 +164,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             externalGateway = await LoopbackPoolGateway.StartServingAsync(connection => ServeExternalAsync(sessions, connection));
         }
 
-        var token = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
+        var token = PoolTokens.Generate().Raw;
         externalTokens.Add(token);
         var process = ConnectedPoolProcess.Start(new Dictionary<string, string>
         {
@@ -218,21 +218,27 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             try
             {
                 await Launcher.KillAllAndWaitAsync();
-                await StopExternalAsync();
             }
             finally
             {
-                foreach (var recovery in recoveries)
+                try
                 {
-                    recovery.Dispose();
+                    await StopExternalAsync();
                 }
+                finally
+                {
+                    foreach (var recovery in recoveries)
+                    {
+                        recovery.Dispose();
+                    }
 
-                await provider.DisposeAsync();
+                    await provider.DisposeAsync();
+                }
             }
         }
     }
 
-    private static async Task ServeExternalAsync(ExternalPoolSessions sessions, LoopbackPoolConnection connection)
+    private async Task ServeExternalAsync(ExternalPoolSessions sessions, LoopbackPoolConnection connection)
     {
         var poolId = connection.Path[PoolGatewayRoute.Prefix.Length..];
         var closeStamp = sessions.CloseStamp(poolId);
@@ -246,20 +252,43 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             catch (OperationCanceledException) when (connection.Aborted.IsCancellationRequested)
             {
             }
+            catch (Exception exception)
+            {
+                externalServeFaults.Enqueue(exception);
+            }
         }
     }
 
     private async Task StopExternalAsync()
     {
+        var failures = new List<Exception>();
         foreach (var process in externalProcesses)
         {
-            await process.DisposeAsync();
+            await Attempt(() => process.DisposeAsync().AsTask(), failures);
         }
 
         if (externalGateway is not null)
         {
-            await provider.GetRequiredService<ExternalPoolSessions>().StopAsync(CancellationToken.None).WaitAsync(Guard);
-            await externalGateway.DisposeAsync();
+            await Attempt(() => provider.GetRequiredService<ExternalPoolSessions>().StopAsync(CancellationToken.None).WaitAsync(Guard), failures);
+            await Attempt(() => externalGateway.DisposeAsync().AsTask(), failures);
+        }
+
+        failures.AddRange(externalServeFaults);
+        if (failures.Count > 0)
+        {
+            throw new AggregateException("The external pool rig failed.", failures);
+        }
+    }
+
+    private static async Task Attempt(Func<Task> step, List<Exception> failures)
+    {
+        try
+        {
+            await step();
+        }
+        catch (Exception exception)
+        {
+            failures.Add(exception);
         }
     }
 

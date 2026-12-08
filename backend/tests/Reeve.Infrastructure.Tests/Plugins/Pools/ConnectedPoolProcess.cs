@@ -13,7 +13,7 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
     private int disposed;
     private readonly object gate = new();
     private readonly StringBuilder error = new();
-    private readonly List<(string Fragment, TaskCompletionSource Seen)> waiters = [];
+    private readonly List<(string Fragment, int Count, TaskCompletionSource Seen)> waiters = [];
     private readonly TaskCompletionSource exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private ConnectedPoolProcess(Process process)
@@ -25,18 +25,18 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
 
     public bool HasExited => process.HasExited;
 
-    public async Task WaitForErrorAsync(string fragment)
+    public async Task WaitForErrorAsync(string fragment, int count = 1)
     {
         TaskCompletionSource seen;
         lock (gate)
         {
-            if (error.ToString().Contains(fragment, StringComparison.Ordinal))
+            if (Occurrences(error.ToString(), fragment) >= count)
             {
                 return;
             }
 
             seen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            waiters.Add((fragment, seen));
+            waiters.Add((fragment, count, seen));
         }
 
         try
@@ -45,7 +45,7 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
         }
         catch (TimeoutException)
         {
-            throw new TimeoutException($"The pool process did not write '{fragment}' to its error output within {HangGuard.TotalSeconds:0} s.");
+            throw new TimeoutException($"The pool process did not write '{fragment}' {count} time(s) to its error output within {HangGuard.TotalSeconds:0} s.");
         }
     }
 
@@ -97,7 +97,7 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
                 {
                     result.error.AppendLine(args.Data);
                     var text = result.error.ToString();
-                    foreach (var waiter in result.waiters.Where(waiter => text.Contains(waiter.Fragment, StringComparison.Ordinal)).ToArray())
+                    foreach (var waiter in result.waiters.Where(waiter => Occurrences(text, waiter.Fragment) >= waiter.Count).ToArray())
                     {
                         result.waiters.Remove(waiter);
                         waiter.Seen.TrySetResult();
@@ -134,6 +134,17 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
         }
 
         process.Dispose();
+    }
+
+    private static int Occurrences(string text, string fragment)
+    {
+        var count = 0;
+        for (var index = text.IndexOf(fragment, StringComparison.Ordinal); index >= 0; index = text.IndexOf(fragment, index + fragment.Length, StringComparison.Ordinal))
+        {
+            count++;
+        }
+
+        return count;
     }
 
     private static string DotnetPath()

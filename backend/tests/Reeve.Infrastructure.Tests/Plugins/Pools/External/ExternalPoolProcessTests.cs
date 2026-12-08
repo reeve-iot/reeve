@@ -5,6 +5,15 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Bootstrap;
+using Reeve.Application.ReplicaStatus;
+using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Tests.Plugins.Cluster;
+using Reeve.Infrastructure.Workloads.Gateway;
+using Reeve.Infrastructure.Workloads.Gateway.Cluster;
+using Reeve.Workloads.Abstractions;
+using Reeve.Workloads.Abstractions.Domain.Entities;
+using Reeve.PluginHost.Protocol.Session;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -27,6 +36,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
     private readonly FixedPoolAssignments assignments = new();
     private readonly TestHostApplicationLifetime lifetime = new();
     private readonly PoolHostFakes host = PoolHostFakes.Create();
+    private readonly TimerLog convergenceTime = new();
     private readonly List<ProbeFile> probes = [];
     private readonly List<PooledScope> opened = [];
     private PoolHostContainer container = null!;
@@ -101,7 +111,12 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         await probe.WaitForLineAsync($"started {process.ProcessId}");
 
         PoolOfRunning().Should().Be(External);
-        manager.GetHealth(_instanceId).Status.Should().Be(PluginHealthStatus.Healthy);
+        var plugin = (PooledPlugin)manager.GetLoadedPlugin(_instanceId)!;
+        var healthCallsBefore = probe.Lines().Count(line => line == "health");
+        plugin.GetHealth();
+        await plugin.HealthSettled.WaitAsync(HangGuard);
+        await probe.WaitForLineAsync("health", healthCallsBefore + 1);
+        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
         container.Bindings.InstancesBoundTo(external.ReplicaId).Should().Equal(_instanceId);
         container.Bindings.InstancesBoundTo(defaultReplica.ReplicaId).Should().BeEmpty();
         probe.Lines().Should().NotContain($"started {defaultReplica.ProcessId}");
@@ -134,6 +149,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
 
         assignments.Assign(FixtureTypeId, PoolIds.Default);
         await Convergence().RunAsync(CancellationToken.None).WaitAsync(HangGuard);
+        await probe.WaitForLineAsync($"started {defaultReplica.ProcessId}", 2);
         var scopeBack = await OpenScopeAsync();
 
         PoolOfRunning().Should().Be(PoolIds.Default);
@@ -142,10 +158,11 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         scopeInExternal.Ended.IsCancellationRequested.Should().BeTrue();
         scopeBack.ReplicaId.Should().Be(defaultReplica.ReplicaId);
         manager.GetHealth(_instanceId).Status.Should().Be(PluginHealthStatus.Healthy);
+        convergenceTime.LiveTimersWithDue(new PluginsOptions().TypeCatchUpRetryDelay).Should().Be(0, "no pass was deferred to a retry");
     }
 
     [Fact]
-    public async Task When_the_external_pool_s_process_is_killed_its_pool_is_unpublished_and_its_instance_reads_the_pool_cause()
+    public async Task When_the_external_pool_s_process_is_killed_during_a_call_the_call_fails_with_the_pool_cause_and_the_pool_is_unpublished()
     {
         assignments.Assign(FixtureTypeId, External);
         var process = await container.StartExternalPoolAsync(External);
@@ -154,6 +171,9 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         SetConfig(("probe", probe.Path));
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
         await probe.WaitForLineAsync($"started {process.ProcessId}");
+        var neverWrittenGate = Path.ChangeExtension(probe.Path, ".gate");
+        var inFlight = manager.GetInputPlugin(_instanceId)!.SendDeviceCommandAsync("fixture-1", $"block:{neverWrittenGate}", "null", CancellationToken.None);
+        await probe.WaitForLineAsync("blocking");
         var unpublished = container.Logs.WhenLoggedAsync((_, message) =>
             message.Contains($"Pool {External} replica {external.ReplicaId.Value}", StringComparison.Ordinal)
             && message.Contains("is not connected", StringComparison.Ordinal));
@@ -163,12 +183,16 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
             child.Kill();
         }
 
+        var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => inFlight.WaitAsync(HangGuard));
         await unpublished.WaitAsync(HangGuard);
-        var health = manager.GetHealth(_instanceId);
+        var health = (await HealthView().ReadAsync([Instance()], CancellationToken.None))[_instanceId];
 
+        failure.Code.Should().Be(PoolCallCodes.SessionEnded);
+        failure.Message.Should().Contain($"'{External}'").And.Contain("not connected");
         container.PoolDirectory.TryGetLocal(External).Should().BeNull();
         container.PoolDirectory.Of(External).Should().Match<PoolPresence>(presence => presence.Replica == null && presence.EverPublished);
         health.Status.Should().Be(PluginHealthStatus.Faulted);
+        health.Cause.Should().Be(PluginHealthCause.Pool);
         health.Message.Should().Contain($"'{External}'").And.Contain("not connected");
     }
 
@@ -180,6 +204,8 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
 
         var second = await container.StartExternalPoolAsync(External);
         await second.WaitForErrorAsync("pool_already_connected");
+
+        await second.WaitForErrorAsync("pool_already_connected", 2);
 
         container.HoldsNoExternalToken(second.ErrorText).Should().BeTrue("the refused process writes no token");
         second.HasExited.Should().BeFalse("a refused pool keeps retrying");
@@ -204,7 +230,29 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         _records.MarkBootFinished();
         return new(
             container.Services.GetRequiredService<IMisplacedScopes>(), manager, _records, new SafeModeState(false, null),
-            Options.Create(new PluginsOptions()), TimeProvider.System, NullLogger<PluginPoolAssignmentConvergence>.Instance, _lifetime);
+            Options.Create(new PluginsOptions()), convergenceTime, NullLogger<PluginPoolAssignmentConvergence>.Instance, _lifetime);
+    }
+
+    private PluginInstance Instance() => new(_instanceId, FixtureTypeId, "Instance", true, DateTimeOffset.UtcNow);
+
+    private PluginHealthView HealthView()
+    {
+        var coordination = Substitute.For<IOwnershipCoordinationMode>();
+        coordination.IsClustered.Returns(false);
+        var workloads = Substitute.For<IWorkloadInstanceRepository>();
+        workloads.ListByPluginInstanceAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns([]);
+        return new PluginHealthView(
+            manager, new ReplicaIdentity("replica-A"), coordination, Substitute.For<IReplicaRosterReader>(), workloads,
+            Substitute.For<IAdapterSessionPresence>(), Substitute.For<IWorkloadPresenceStore>(), TimeProvider.System,
+            container.PoolDirectory, assignments, PooledRegistry(), NullLogger<PluginHealthView>.Instance);
+    }
+
+    private PluginRegistry PooledRegistry()
+    {
+        var selected = (PooledTypeSelection.Selected)container.Types.FactoryAt(FixtureTypeId, Directory.GetFiles(Path.Combine(_root, "repo"), "PluginForPool.dll", SearchOption.AllDirectories).Single());
+        return new PluginRegistry(
+            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [FixtureTypeId] = selected.Factory },
+            new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]));
     }
 
     private string? PoolOfRunning() => ((PooledPlugin)manager.GetLoadedPlugin(_instanceId)!).PoolId;
