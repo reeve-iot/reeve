@@ -155,7 +155,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         await Supervisor.StartAsync(CancellationToken.None).WaitAsync(Guard);
     }
 
-    public async Task<ConnectedPoolProcess> StartExternalPoolAsync(string poolId)
+    public async Task<ConnectedPoolProcess> StartExternalPoolAsync(string poolId, string? filesBase = null)
     {
         if (externalGateway is null)
         {
@@ -166,12 +166,18 @@ internal sealed class PoolHostContainer : IAsyncDisposable
 
         var token = PoolTokens.Generate().Raw;
         externalTokens.Add(token);
-        var process = ConnectedPoolProcess.Start(new Dictionary<string, string>
+        var variables = new Dictionary<string, string>
         {
             ["REEVE_POOL_ID"] = poolId,
             ["REEVE_POOL_URL"] = externalGateway.Address.ToString(),
             ["REEVE_POOL_TOKEN"] = token,
-        });
+        };
+        if (filesBase is not null)
+        {
+            variables["REEVE_POOL_FILES_DIR"] = filesBase;
+        }
+
+        var process = ConnectedPoolProcess.Start(variables);
         externalProcesses.Add(process);
         return process;
     }

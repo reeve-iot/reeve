@@ -1,8 +1,10 @@
+using System.Security.Cryptography;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Bootstrap;
 using Reeve.Application.ReplicaStatus;
@@ -17,9 +19,11 @@ using Reeve.PluginHost.Protocol.Session;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
+using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginPackaging.Loading;
 using Reeve.PluginPackaging.Declarations;
 using Reeve.Tests.Shared;
@@ -31,12 +35,17 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
 {
     private const string FixtureTypeId = "pool-fixture";
     private const string External = "garage";
+    private const string LazyTypeId = "lazy-dependency";
+    private const string LazyVersion = "2.0.0";
+    private const string LazyFixture = "PluginWithLazyDependency";
+    private const string NeverLoadedFile = "runtimes/win-x64/native/libsodium.dll";
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     private readonly FixedPoolAssignments assignments = new();
     private readonly TestHostApplicationLifetime lifetime = new();
     private readonly PoolHostFakes host = PoolHostFakes.Create();
     private readonly TimerLog convergenceTime = new();
+    private readonly GraceClock graceClock = new();
     private readonly List<ProbeFile> probes = [];
     private readonly List<PooledScope> opened = [];
     private PoolHostContainer container = null!;
@@ -48,6 +57,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         {
             PluginsDirectory = _root,
             Lifetime = lifetime,
+            Clock = graceClock,
             Replace = services =>
             {
                 services.RemoveAll<IPoolAssignments>();
@@ -123,6 +133,87 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
     }
 
     [Fact]
+    public async Task An_instance_in_the_external_pool_runs_from_files_the_pool_fetched()
+    {
+        assignments.Assign(LazyTypeId, External);
+        var process = await container.StartExternalPoolAsync(External);
+        await container.ExternalReplicaAsync(External);
+        var installed = InstallLazyFixture();
+        var id = AddLazyInstance();
+
+        RequireOk(await manager.StartInstanceWithResultAsync(id, CancellationToken.None).WaitAsync(HangGuard));
+
+        var fetched = BuildsIn(process.FilesDirectory).Should().ContainSingle().Subject;
+        Fingerprint(fetched).Should().Equal(BuildFilesOf(installed));
+        await AssertHealthyAsync(id);
+
+        var away = installed + ".away";
+        Directory.Move(installed, away);
+        try
+        {
+            Directory.Exists(installed).Should().BeFalse();
+            await AssertHealthyAsync(id);
+        }
+        finally
+        {
+            Directory.Move(away, installed);
+        }
+    }
+
+    [Fact]
+    public async Task A_file_changed_in_the_pools_directory_is_refused_at_the_next_start()
+    {
+        assignments.Assign(LazyTypeId, External);
+        var process = await container.StartExternalPoolAsync(External);
+        await container.ExternalReplicaAsync(External);
+        InstallLazyFixture();
+        var first = AddLazyInstance();
+        RequireOk(await manager.StartInstanceWithResultAsync(first, CancellationToken.None).WaitAsync(HangGuard));
+        var fetched = BuildsIn(process.FilesDirectory).Should().ContainSingle().Subject;
+        await File.WriteAllTextAsync(Path.Combine(fetched, NeverLoadedFile), "changed");
+        var second = AddLazyInstance();
+
+        var result = await manager.StartInstanceWithResultAsync(second, CancellationToken.None).WaitAsync(HangGuard);
+
+        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
+        failed.Reason.Should().Contain(NeverLoadedFile).And.Contain("Restart the pool");
+        manager.GetLoadedPlugin(second).Should().BeNull();
+        await AssertHealthyAsync(first);
+    }
+
+    [Fact]
+    public async Task A_fresh_pool_process_starts_with_an_empty_directory_and_fetches_again()
+    {
+        assignments.Assign(LazyTypeId, External);
+        var filesBase = Path.Combine(_root, "pool-files");
+        var first = await container.StartExternalPoolAsync(External, filesBase);
+        var firstReplica = await container.ExternalReplicaAsync(External);
+        InstallLazyFixture();
+        RequireOk(await manager.StartInstanceWithResultAsync(AddLazyInstance(), CancellationToken.None).WaitAsync(HangGuard));
+        BuildsIn(first.FilesDirectory).Should().ContainSingle();
+        var unpublished = container.Logs.WhenLoggedAsync((_, message) =>
+            message.Contains($"Pool {External} replica {firstReplica.ReplicaId.Value}", StringComparison.Ordinal)
+            && message.Contains("is not connected", StringComparison.Ordinal));
+        using (var child = System.Diagnostics.Process.GetProcessById(first.ProcessId))
+        {
+            child.Kill();
+        }
+
+        await unpublished.WaitAsync(HangGuard);
+        await graceClock.GraceStarted.WaitAsync(HangGuard);
+        graceClock.PassGrace();
+        var second = await container.StartExternalPoolAsync(External, filesBase);
+        var secondReplica = await container.ExternalReplicaAsync(External);
+
+        second.FilesDirectory.Should().Be(first.FilesDirectory);
+        secondReplica.ReplicaId.Should().NotBe(firstReplica.ReplicaId);
+        Directory.Exists(second.FilesDirectory).Should().BeTrue();
+        BuildsIn(second.FilesDirectory).Should().BeEmpty();
+        RequireOk(await manager.StartInstanceWithResultAsync(AddLazyInstance(), CancellationToken.None).WaitAsync(HangGuard));
+        BuildsIn(second.FilesDirectory).Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task A_type_moves_from_the_default_pool_to_the_external_pool_and_back()
     {
         var defaultReplica = await container.ReplicaAsync();
@@ -133,10 +224,13 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
         await probe.WaitForLineAsync($"started {defaultReplica.ProcessId}");
         var scopeInDefault = await OpenScopeAsync();
+        BuildsIn(process.FilesDirectory).Should().BeEmpty("the default pool's instance fetched nothing into the external pool");
 
         assignments.Assign(FixtureTypeId, External);
         await ConvergeWithoutDeferralAsync();
         await probe.WaitForLineAsync($"started {process.ProcessId}");
+        var fetched = BuildsIn(process.FilesDirectory).Should().ContainSingle("the move fetched the build into the external pool").Subject;
+        Fingerprint(fetched).Should().Equal(BuildFilesOf(Path.Combine(_root, "repo", "1.0.0")));
         var scopeInExternal = await OpenScopeAsync();
 
         PoolOfRunning().Should().Be(External);
@@ -222,6 +316,86 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         await lifetime.SignalStoppingAsync();
 
         (await process.ExitCodeAsync()).Should().Be(0);
+    }
+
+    private string InstallLazyFixture()
+    {
+        var installed = Path.Combine(_root, "repo", LazyVersion);
+        var built = Path.GetDirectoryName(PoolFixtureAssemblies.PathOf(LazyFixture))!;
+        foreach (var file in Directory.EnumerateFiles(built, "*", SearchOption.AllDirectories))
+        {
+            var target = Path.Combine(installed, Path.GetRelativePath(built, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+        }
+
+        DeclaredManifests.Write(installed, Path.Combine(installed, LazyFixture + ".dll"), LazyTypeId, LazyVersion);
+        using var db = NewDb();
+        db.PluginInstallations.Add(new PluginInstallation(Guid.NewGuid(), LazyTypeId, LazyVersion, Guid.NewGuid(), DateTimeOffset.UtcNow));
+        db.SaveChanges();
+        return installed;
+    }
+
+    private Guid AddLazyInstance()
+    {
+        var id = Guid.NewGuid();
+        using var db = NewDb();
+        db.PluginInstances.Add(new PluginInstance(id, LazyTypeId, "Lazy", true, DateTimeOffset.UtcNow));
+        db.SaveChanges();
+        return id;
+    }
+
+    private async Task AssertHealthyAsync(Guid id)
+    {
+        var plugin = (PooledPlugin)manager.GetLoadedPlugin(id)!;
+        plugin.GetHealth();
+        await plugin.HealthSettled.WaitAsync(HangGuard);
+        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
+    }
+
+    private static IReadOnlyList<string> BuildsIn(string poolFiles) =>
+        Directory.Exists(poolFiles)
+            ? Directory.GetDirectories(poolFiles).Where(directory => !directory.EndsWith(".partial", StringComparison.Ordinal)).ToList()
+            : [];
+
+    private static IReadOnlyDictionary<string, string> BuildFilesOf(string installed) =>
+        Fingerprint(installed).Where(file => file.Key is not ("reeve-plugin.json" or ".artifact-sha256")).ToDictionary();
+
+    private static IReadOnlyDictionary<string, string> Fingerprint(string directory) =>
+        Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).ToDictionary(
+            file => Path.GetRelativePath(directory, file).Replace('\\', '/'),
+            file =>
+            {
+                using var stream = File.OpenRead(file);
+                return Convert.ToHexString(SHA256.HashData(stream));
+            });
+
+    private sealed class GraceClock : TimeProvider
+    {
+        private readonly FakeTimeProvider grace = new();
+        private readonly TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task GraceStarted => started.Task;
+
+        public void PassGrace() => grace.Advance(ExternalPoolSessions.Grace);
+
+        public override DateTimeOffset GetUtcNow() => System.GetUtcNow();
+
+        public override long GetTimestamp() => System.GetTimestamp();
+
+        public override long TimestampFrequency => System.TimestampFrequency;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            if (dueTime != ExternalPoolSessions.Grace)
+            {
+                return System.CreateTimer(callback, state, dueTime, period);
+            }
+
+            var timer = grace.CreateTimer(callback, state, dueTime, period);
+            started.TrySetResult();
+            return timer;
+        }
     }
 
     private async Task ConvergeWithoutDeferralAsync()

@@ -39,7 +39,12 @@ public sealed class LazyDependencyPluginInstance : IReevePlugin
 {
     public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-    public PluginHealthReport GetHealth() => throw new NotSupportedException("Fixture only.");
+    public PluginHealthReport GetHealth()
+    {
+        PrivateDependency.Touch();
+        return new PluginHealthReport(PluginHealthStatus.Healthy, null, DateTimeOffset.UtcNow);
+    }
+
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
 

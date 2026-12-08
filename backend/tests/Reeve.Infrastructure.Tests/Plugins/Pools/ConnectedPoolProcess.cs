@@ -2,6 +2,7 @@ using System.Collections;
 using System.Diagnostics;
 using System.Text;
 using Reeve.PluginHost;
+using Reeve.PluginHost.Files;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
@@ -18,13 +19,16 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
     private readonly List<(string Fragment, int Count, TaskCompletionSource Seen)> waiters = [];
     private readonly TaskCompletionSource exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private ConnectedPoolProcess(Process process, string? filesBase)
+    private ConnectedPoolProcess(Process process, string? filesBase, string filesDirectory)
     {
         this.process = process;
         FilesBase = filesBase;
+        FilesDirectory = filesDirectory;
     }
 
     public string? FilesBase { get; }
+
+    public string FilesDirectory { get; }
 
     public int ProcessId => process.Id;
 
@@ -100,7 +104,8 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
         }
 
         var started = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
-        var result = new ConnectedPoolProcess(started, filesBase);
+        var filesDirectory = PoolFileDirectory.Resolve(variables.GetValueOrDefault("REEVE_POOL_ID", ""), startInfo.Environment[FilesDirectoryVariable]).Path;
+        var result = new ConnectedPoolProcess(started, filesBase, filesDirectory);
         started.ErrorDataReceived += (_, args) =>
         {
             if (args.Data is not null)
