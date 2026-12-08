@@ -109,22 +109,50 @@ public sealed class PluginPoolService(
     {
         await EnsureMayChangeAsync(actorUserId, caller, "Deleting a pool is refused.", cancellationToken);
         var row = await FindRowAsync(poolId, cancellationToken);
-        var assigned = await db.PluginPoolAssignments
-            .AsNoTracking()
-            .Where(assignment => assignment.PoolId == row.Id)
-            .Select(assignment => assignment.PluginTypeId)
-            .ToListAsync(cancellationToken);
+        var assigned = await AssignedTypesAsync(row.Id, cancellationToken);
         if (assigned.Count > 0)
         {
-            assigned.Sort(StringComparer.Ordinal);
             throw PoolRequestRefusals.PoolHasTypes(row.Id, assigned);
         }
 
         db.PluginPools.Remove(row);
         db.AuditEntries.Add(AuditEntryOf(actorUserId, DeletedAuditEvent, new { poolId = row.Id, name = row.Name }));
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException e) when (IsAssignmentPoolConstraint(e))
+        {
+            db.ChangeTracker.Clear();
+            throw PoolRequestRefusals.PoolHasTypes(row.Id, await AssignedTypesAsync(row.Id, cancellationToken));
+        }
+
         await sessions.CloseAsync(row.Id, DeletedCloseReason);
     }
+
+    private async Task<List<string>> AssignedTypesAsync(string poolId, CancellationToken cancellationToken)
+    {
+        var assigned = await db.PluginPoolAssignments
+            .AsNoTracking()
+            .Where(assignment => assignment.PoolId == poolId)
+            .Select(assignment => assignment.PluginTypeId)
+            .ToListAsync(cancellationToken);
+        assigned.Sort(StringComparer.Ordinal);
+        return assigned;
+    }
+
+    private bool IsAssignmentPoolConstraint(DbUpdateException exception) =>
+        exception.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.ForeignKeyViolation or PostgresErrorCodes.RestrictViolation,
+            ConstraintName: { } constraint,
+        }
+        && string.Equals(constraint, AssignmentPoolConstraint(), StringComparison.Ordinal);
+
+    private string? AssignmentPoolConstraint() =>
+        db.Model.FindEntityType(typeof(PluginPoolAssignment))!.GetForeignKeys()
+            .Single(key => key.PrincipalEntityType.ClrType == typeof(PluginPool))
+            .GetConstraintName();
 
     public async Task<IReadOnlyList<PluginPoolView>> ListAsync(Guid actorUserId, CancellationToken cancellationToken = default)
     {
@@ -166,6 +194,11 @@ public sealed class PluginPoolService(
         CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         await EnsureMayChangeAsync(actorUserId, caller, "Assigning a plugin type to a pool is refused.", cancellationToken);
+        if (coordinationMode.IsClustered)
+        {
+            throw PoolRequestRefusals.PoolsClustered();
+        }
+
         ArgumentNullException.ThrowIfNull(poolId);
 
         var factory = FindPooledFactory(pluginTypeId, poolId);
@@ -214,7 +247,22 @@ public sealed class PluginPoolService(
                 actorUserId, AssignedAuditEvent, nameof(PluginPoolAssignment), null,
                 new { pluginTypeId = typeId, fromPoolId = current, toPoolId = poolId }),
             clock.UtcNow));
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw PoolAssignmentRefusals.AssignmentChanged(typeId, poolId);
+        }
+        catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            throw PoolAssignmentRefusals.AssignmentChanged(typeId, poolId);
+        }
+        catch (DbUpdateException e) when (IsAssignmentPoolConstraint(e))
+        {
+            throw PoolAssignmentRefusals.PoolUnknown(typeId, poolId);
+        }
     }
 
     private PooledPluginFactory FindPooledFactory(string pluginTypeId, string poolId)
@@ -246,7 +294,11 @@ public sealed class PluginPoolService(
         {
             throw PoolAssignmentRefusals.VerificationRefused(pluginTypeId, poolId, verdict.VerificationProblem!);
         }
-        catch (PooledPluginCallException failure) when (failure.Code != PluginCallCodes.AssemblyNotLoadable)
+        catch (PooledPluginCallException failure) when (failure.Code == PluginCallCodes.AssemblyNotLoadable)
+        {
+            throw new PluginFilesUnreadableException(failure.Message);
+        }
+        catch (PooledPluginCallException failure)
         {
             throw PoolAssignmentRefusals.PoolNotAnswering(pluginTypeId, poolId, PoolCallLimits.CutMessage(failure.VerificationProblem ?? failure.Message)!);
         }

@@ -471,14 +471,18 @@ reports per running instance. The third block lists what is cut while a type mov
 | Where | What was found | What it reports | What follows |
 |---|---|---|---|
 | The request | The capability `plugin-install` is switched off | The refusal of the capability switch | Nothing is written and nothing stops; the permission is not asked |
-| The request | The caller lacks the permission `integrations.manage`, or the type is not installed or not offered by this replica | The refusal of the permission, or the type is not found | Nothing is written and nothing stops |
+| The request | The caller lacks the permission `integrations.manage` | The refusal of the permission | Nothing is written and nothing stops |
+| The request | The host is clustered, whatever the pool, `default` included | `pools_clustered` | Nothing is read, nothing is written and nothing stops |
+| The request | The type is not installed or not offered by this replica | The type is not found | Nothing is written and nothing stops |
 | The request | The type is not a native type that runs in a pool | `type_not_pooled` | Nothing is written and nothing stops |
 | The request | The pool is not `default` and has no row of `plugin_pools` | `pool_unknown` | Nothing is written and nothing stops |
 | The request | The assignment already names the pool, or the type has no row and the pool is `default` | The request is answered | Nothing is written, nothing is verified and nothing stops |
 | The request | The pool has no published replica | `pool_not_connected` | Nothing is written and nothing stops |
-| The request | The type's assembly cannot be read on this replica | Not a refusal: the request fails with the error that names the file | Nothing is written and nothing stops |
+| The request | The type's assembly cannot be read on this replica | Not a refusal of the pool: the request fails with `PluginFilesUnreadableException` (`plugin_files_unreadable`), whose text names the file | Nothing is written and nothing stops |
 | The request | The pool's verification of the type refuses the build (a verdict) | `verification_refused`, with the verification's problem text, which ends with the pool's name | Nothing is written and nothing stops. The refusal is recorded as every refusal of a verification is, each naming the pool: the Error log, the occurrence on the type's registration and the audit `plugin.load.rejected`. It is kept for that pool. The type's blocks, triggers and alert subscribers are not withdrawn, because the type serves in its own pool. The occurrence is keyed by replica, incarnation, subject and version, without the pool, so refusals of one version by two pools show as one occurrence with the summed count and the reason of the pool that refused last; nothing clears the occurrence until the process restarts, and the kept refusal ends when the type is registered again, when it is released, when a later verification of the same file and declaration passes in the same pool, or at the restart |
 | The request | The verification call to the pool failed: the pool was not running (`pool_not_running`), its session ended (`session_ended`), the describe overran its deadline, or the pool answered the call with a failure that is no verdict (such as `busy`) | `pool_not_answering`, with the failure's text | Nothing is written and nothing stops |
+| The request | Another request wrote the type's assignment between this request's read and its save: the same type was assigned for the first time, or the row was moved or removed | `assignment_changed` | Nothing is changed by this request and it writes no audit entry; no lock is taken and nothing is retried, the operator reads the assignment and tries again |
+| The request | The pool was deleted between this request's read and its save | `pool_unknown` | Nothing is written and no audit entry is made |
 | The convergence, per running instance | The assigned pool verifies the type | The instance is moved: the old copy stops and the start binds in the assigned pool | The instance's log names the pool it started in |
 | The convergence, per running instance | The assigned pool refuses the build (a verdict) | The instance is kept running in its pool | The cause is named in the instance's log, in the occurrence and in the audit `plugin.load.rejected`. As for any refusal in the pool a type is assigned to, the type's workflow blocks, trigger types and alert subscribers are withdrawn ([the pool verifies a type before its first use](#the-pool-verifies-a-type-before-its-first-use)). The failed move logs a Warning that names the instance, the type, both pools and the result, and the walk logs a second one for the instance it left misplaced and repeats until the assigned pool accepts the type or the assignment changes |
 | The convergence, per running instance | The assigned pool is not running | The old copy stops, and the start meets no pool: the instance reads `Faulted`, with the cause `Pool` on a host that reads its own live report, no failure is counted and nothing backs off | The failed move logs a Warning that names the instance, the type, both pools and the result. The instance starts when the pool is published, and otherwise at the recovery sweep after the pool is back (every 60 s, each attempt waiting up to 20 s for the pool) |
@@ -487,7 +491,8 @@ reports per running instance. The third block lists what is cut while a type mov
 | While the type moves | An alert is being delivered to a subscriber of the type | The alert is dropped and logged | The subscriber opens a new scope at its next alert |
 | While the type moves | A flow call is in progress | The call answers `Retry` | The next call goes to the assigned pool |
 
-The texts of the five refusals have one home, `PoolAssignmentRefusals`; each names the type and the pool.
+The texts of the six refusals of the assignment have one home, `PoolAssignmentRefusals`; each names the type and the
+pool. `pools_clustered` is the refusal of `PoolRequestRefusals`.
 
 ### A changed artifact on disk is flagged, never reloaded by itself
 
@@ -1790,8 +1795,25 @@ The request that assigns a type is `IPluginPoolService.AssignAsync` (`PluginPool
 refuses before it writes: [a move reports](#a-move-reports) lists each refusal in the order of the checks. The one
 verification it waits for is the type's verification in the target pool, bounded by the verification's own deadline (a
 describe, 30 s). The row and the audit entry `plugin.pool.assigned` (the type, the pool it left and the pool it
-entered) are written in one save, a row being removed when the pool is `default`. The assignment carries no version
-check and no window check: the change-log type is additive.
+entered) are written in one save, a row being removed when the pool is `default`. A clustered host refuses the request
+with `pools_clustered` before it reads anything, a move to `default` included: a rolling window exists only on a
+clustered host, and a build of 1.3.0 does not read the table: after a roll back it runs every type in `default`
+whatever a row says. The assignment carries no version check and no window check: the change-log type is additive, and a host that runs several replicas
+without `Coordination:Clustered`, which is a misconfiguration, has a replica of 1.3.0 that ignores an assignment.
+
+Two requests that meet are arbitrated by the database, with no lock and no retry. The row's primary key catches two
+first assignments of one type, and the row's pool id is its concurrency token, so a request that updates or removes a
+row another request moved or removed is detected at the save. The request that lost answers `assignment_changed`, and
+nothing it did is kept. A save that finds the pool deleted answers `pool_unknown`. The deletion of a pool that loses
+to an assignment answers `pool_has_types` with the types read again, and the session of the pool is not closed.
+
+The row is removed with the type's last instance when the type does not stay installed, in the save that removes its
+grants and its consent, and by the full uninstall. Both removals are tracked removes, because a bulk delete would write
+no change-log entry. A move that overtook either of them wins: the uninstall answers the 409 of a lost race and removes
+nothing, and the removal with the last instance fails its save, so the instance stays `Deleting` and the deletion is
+repeated. Both need an uninstall inside the verification of a move, which is rare. An assignment whose type is
+uninstalled between the request's check and its save leaves a row for a type that is not installed, and nothing detects
+it; the pool cannot be deleted until the operator installs the type, moves it to `default` or uninstalls it.
 
 A change of the assignment moves what runs in the old pool. The deferred work of the `plugin_pool_assignment`
 generation runs `PluginPoolAssignmentConvergence`, shaped as the grant's: safe mode applies nothing, it waits for the
@@ -3502,9 +3524,9 @@ Neither the token nor its hash is written to an audit entry. Two simultaneous cr
 ### A clustered host refuses extra pools
 
 A rolling window exists only on a clustered host, and an extra pool's session lives in one backend, so a clustered
-host refuses extra pools in three places: at boot, at create and at the socket. Creating a pool answers
-`pools_clustered`. The gateway answers 409 before the limiter. A clustered host whose database already holds a pool
-row fails its boot: `ExtraPoolsBootCheck`, called directly after `DockerSingleInstanceBootCheck`, throws, so the
+host refuses extra pools in four places: at boot, at create, at assignment and at the socket. Creating a pool and
+assigning a type answer `pools_clustered`. The gateway answers 409 before the limiter. A clustered host whose
+database already holds a pool row fails its boot: `ExtraPoolsBootCheck`, called directly after `DockerSingleInstanceBootCheck`, throws, so the
 failure is recorded as a boot failure, counts toward safe mode, and ends the process with exit code 75 when the
 watchdog is on, and is thrown from the host's start otherwise. The text names the ids; the operator deletes the pools
 on a host that is not clustered or unsets `Coordination:Clustered`. The check reads the stored pools only. Creating a

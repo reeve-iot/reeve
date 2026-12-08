@@ -274,8 +274,7 @@ public sealed class PluginPoolServiceTests : IDisposable
 
         var act = () => AssignAsync("edge");
 
-        var failure = (await act.Should().ThrowAsync<PooledPluginCallException>()).Which;
-        failure.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
+        var failure = (await act.Should().ThrowAsync<PluginFilesUnreadableException>()).Which;
         failure.Message.Should().Contain(Path.GetFileName(assemblyPath));
         await verification.DidNotReceiveWithAnyArgs().EnsureAsync(default!, default!, default);
         await AssertNothingWrittenAsync();
@@ -394,6 +393,26 @@ public sealed class PluginPoolServiceTests : IDisposable
         refused.Code.Should().Be(PoolRequestRefusals.PoolsClusteredCode);
         refused.Message.Should().Be("Extra pools are not available on a clustered host.");
         await AssertNoPoolRowAsync("garage");
+    }
+
+    [Theory]
+    [InlineData("edge")]
+    [InlineData(PoolIds.Default)]
+    public async Task An_assignment_on_a_clustered_host_is_refused_before_anything_is_read(string poolId)
+    {
+        PublishPool("edge");
+        coordination.IsClustered.Returns(true);
+        var unusable = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
+            .UseInMemoryDatabase($"pool-assign-{Guid.NewGuid():N}").Options);
+        await unusable.DisposeAsync();
+        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination);
+
+        var act = () => AssignAsync(poolId, service);
+
+        var refused = (await act.Should().ThrowAsync<PluginPoolRefusedException>()).Which;
+        refused.Code.Should().Be(PoolRequestRefusals.PoolsClusteredCode);
+        await verification.DidNotReceiveWithAnyArgs().EnsureAsync(default!, default!, default);
+        await AssertNothingWrittenAsync();
     }
 
     [Fact]

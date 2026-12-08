@@ -883,6 +883,12 @@ public sealed partial class PluginManagementService(
                             dbContext.PluginGrants.RemoveRange(grants);
 
                         await consentStore.RemoveAsync(instance.PluginTypeId, afterTeardown);
+
+                        var poolAssignments = await dbContext.PluginPoolAssignments
+                            .Where(a => a.PluginTypeId == pluginTypeIdKey)
+                            .ToListAsync(afterTeardown);
+                        if (poolAssignments.Count > 0)
+                            dbContext.PluginPoolAssignments.RemoveRange(poolAssignments);
                     }
 
                     await dbContext.SaveChangesAsync(afterTeardown);
