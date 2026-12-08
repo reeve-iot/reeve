@@ -3454,11 +3454,10 @@ process (see [what an external pool does not do](#what-an-external-pool-does-not
 ### The build identity
 
 The pool says its build in the hello and the backend compares it ordinally ([both sides are one
-build](#both-sides-are-one-build), which lists the projects the hash covers). The sources of `Reeve.PluginHost` are
-not in it, so two pool hosts
-of one version that differ only there are admitted as one build, and a hand-built pool host with stale host code runs
-against a backend of the same version string. A released image has its own version, which is what tells its builds
-apart.
+build](#both-sides-are-one-build), which lists the projects the hash covers). The sources of `Reeve.PluginHost` are not
+in it, so two pool hosts of one version that differ only there are admitted as one build, and a hand-built pool host
+with stale host code runs against a backend of the same version string. A released image has its own version, which is
+what tells its builds apart.
 
 ### What a pool request answers
 
@@ -3505,12 +3504,12 @@ pool carries no version check and no window check: the table is additive, and a 
   connects from outside is listed and connected but runs no plugin.
 - The pool does not fetch a type's files: it opens an assembly by the backend's absolute path, which a pool in
   another container does not see, so the backend serves it no plugin files.
-- The pool has no egress of its own: the SOCKS5 proxy listens on loopback, which a pool in another container cannot
-  reach, and a pool has no configured proxy address or address in a grant.
+- The pool has no egress of its own: the SOCKS5 proxy listens on loopback and the grant names that loopback address,
+  which in a pool's own network namespace reaches nothing; no address reachable from another container can be
+  configured.
 - There is no panel, no managed configuration of pools and no deployment support: the chart has no route for
   `/ws/pools`, there is no Compose example, the image starts no init process for the container and nothing sets a
-  restart policy for every exit code. A clustered host's boot check reads the stored pools only; managed
-  declarations are not checked.
+  restart policy for every exit code. A clustered host's boot check reads the stored pools only.
 
 ## Flows
 
