@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Frames;
+using Reeve.PluginHost.Protocol.Handshake;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Protocol.Tests;
@@ -43,6 +44,33 @@ public sealed class PoolSessionWebSocketTests
 
         (await run.WaitAsync(HangGuard)).Should().Be(PoolSessionEnd.PeerClosed);
         logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Error);
+    }
+
+    [Fact]
+    public async Task A_session_that_starts_reading_a_socket_already_aborted_ends_as_a_lost_peer_without_an_error_line()
+    {
+        await using var wire = await Wire.StartAsync();
+        await using var peer = new DuplexStreams();
+        var logs = new RecordingLoggerFactory();
+        await using var session = new PoolSession(wire.Server, peer.AOutput, new PoolSessionOptions(), new FakeTimeProvider(), logs.CreateLogger("session"));
+
+        wire.Server.WebSocket.Abort();
+        var run = session.RunAsync(CancellationToken.None);
+
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolSessionEnd.PeerClosed);
+        logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Error);
+    }
+
+    [Fact]
+    public async Task A_hello_sent_as_a_text_message_that_is_not_valid_text_is_a_handshake_closed_refusal()
+    {
+        await using var wire = await Wire.StartAsync();
+        var accept = PoolHandshake.AcceptAsync(wire.Server, wire.Server, "1.2.0", 5, _ => null, new FakeTimeProvider(), CancellationToken.None);
+
+        await wire.Client.SendAsync(new byte[] { 0xFF }, WebSocketMessageType.Text, true, CancellationToken.None).WaitAsync(HangGuard);
+        var result = await accept.WaitAsync(HangGuard);
+
+        result.Should().Be(new PoolHandshakeResult(false, null, "handshake_closed"));
     }
 
     [Fact]

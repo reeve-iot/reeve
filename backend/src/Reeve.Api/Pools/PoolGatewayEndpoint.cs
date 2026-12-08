@@ -88,12 +88,11 @@ public static partial class PoolGatewayEndpoint
 
         using var socket = await context.WebSockets.AcceptWebSocketAsync();
         await using var stream = WebSocketStream.Create(socket, WebSocketMessageType.Binary, PoolDeadlines.SocketClose);
-        using var admission = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, context.StoppingToken());
         try
         {
-            await sessions.AcceptAsync(poolId!, closeStamp, stream, admission.Token, () => limiter.ReleaseAsync(source, CancellationToken.None));
+            await sessions.AcceptAsync(poolId!, closeStamp, stream, context.RequestAborted, () => limiter.ReleaseAsync(source, CancellationToken.None));
         }
-        catch (OperationCanceledException) when (admission.IsCancellationRequested)
+        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
         {
         }
     }

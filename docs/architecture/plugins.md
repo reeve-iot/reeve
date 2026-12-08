@@ -3319,12 +3319,13 @@ decides after it, in this order:
 | The hello names another build | the acknowledgement refuses with `build_mismatch` | Warning: the pool and the code | the code |
 | The host began to stop after the upgrade | `backend_stopping` | Warning: the pool and the code | the code |
 | The hello names another pool than the route, or the pool was closed after the close stamp the gateway took | `pool_unexpected` | Warning: the pool and the code | the code |
-| The replica id the hello names belongs to a replica published now or to a slot in its grace | `replica_unexpected` | Warning: the pool and the code | the code |
+| The replica id the hello names belongs to a replica published now or to a slot the backend holds, one in its grace or one still in its handshake | `replica_unexpected` | Warning: the pool and the code | the code |
 | The pool's slot is taken, also during the grace below | `pool_already_connected` | Warning: the pool and the code | the code |
 | None of the above | the acknowledgement admits, with the heartbeat of 5 s | Information: the pool and the replica id | the session starts |
 
 The log of a refusal never carries a token and the gateway's answer never says which of the two token refusals it
-was. The four refusals before the limiter log nothing: anyone can reach them without a bound, so a line each would
+was. The five refusals before the limiter (safe mode, a request that is not a WebSocket, a pool id that is not one, a
+clustered host and a host that began to stop) log nothing: anyone can reach them without a bound, so a line each would
 let an anonymous caller fill the log, the workload gateway logs none of its own, a stopping backend says so itself,
 and the pool's own log carries the status of every failed dial. A request without a bearer is bounded by the limiter,
 and is what a proxy that drops the `Authorization` header produces. An operator who points a pool at a clustered host
@@ -3380,10 +3381,9 @@ keeps losing its session.
 
 ### The order at a backend stop
 
-On `ApplicationStopping` the gateway ends a dial that upgraded and is not admitted yet (it links the stop into the
-token of its handshake), and `ExternalPoolSessions` admits no hello, sends `pool.shutdown` to every pool whose session
-is live (one call each, bounded by `ExternalPoolSessions.ShutdownBound`, 5 s) and ends every session whether or not
-the pool answered, which unpublishes the replica; it counts no restart and logs at Information. The pool stops its own
+On `ApplicationStopping` `ExternalPoolSessions` admits no hello, sends `pool.shutdown` to every pool whose session is
+live (one call each, bounded by `ExternalPoolSessions.ShutdownBound`, 5 s) and ends every session whether or not the
+pool answered, which unpublishes the replica; it counts no restart and logs at Information. The pool stops its own
 copies when its session ends. The instances are stopped after, by `PluginHostedService`, and a stop of an instance
 whose session has ended is an ordinary stop. `ExternalPoolSessions.StopAsync` runs after the stop of the instances:
 hosted services stop in the reverse of their registration, and `ExternalPoolSessions` is registered directly after

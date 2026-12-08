@@ -225,29 +225,6 @@ public sealed class PoolGatewayWebSocketTests
         end.Should().Be(PoolSessionEnd.PeerClosed);
     }
 
-    [Fact]
-    public async Task A_dial_that_upgraded_and_sent_no_hello_ends_when_the_backend_begins_to_stop()
-    {
-        await using var host = factory.WithWebHostBuilder(_ => { });
-        var poolId = NewPoolId();
-        var token = await InsertPoolAsync(host, poolId);
-        using var socket = await ConnectAsync(host, poolId, token);
-        var pending = socket.ReceiveAsync(new byte[16], CancellationToken.None);
-
-        host.Services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
-        var ended = false;
-        try
-        {
-            ended = (await pending.WaitAsync(PoolHandshake.Timeout / 2)).MessageType == WebSocketMessageType.Close;
-        }
-        catch (WebSocketException)
-        {
-            ended = true;
-        }
-
-        ended.Should().BeTrue("the stop ends a dial that is not admitted yet before the handshake timeout does");
-    }
-
     private static async Task<string> InsertPoolAsync(WebApplicationFactory<Program> host, string poolId)
     {
         var token = PoolTokens.Generate();

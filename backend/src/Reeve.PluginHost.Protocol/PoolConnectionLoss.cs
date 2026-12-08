@@ -16,8 +16,9 @@ internal static class PoolConnectionLoss
     public static bool IsLostOrCancelledWriting(Exception exception, Stream output) =>
         exception is OperationCanceledException || IsLostWriting(exception, output);
 
-    public static bool IsLostOrAborted(Exception exception, CancellationToken own) =>
-        IsLost(exception) || (exception is OperationCanceledException && !own.IsCancellationRequested);
+    public static bool IsLostInHandshake(Exception exception, CancellationToken own) =>
+        exception is IOException or ObjectDisposedException or WebSocketException
+        || (exception is OperationCanceledException && !own.IsCancellationRequested);
 
     public static bool IsLostReadingOrAborted(Exception exception, Stream input, CancellationToken own) =>
         IsLostReading(exception, input) || (exception is OperationCanceledException && !own.IsCancellationRequested);
