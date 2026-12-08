@@ -421,7 +421,6 @@ jobs:
               - 'Reeve.slnx'
               - '.config/**'
               - '.editorconfig'
-              - 'tools/analyzers/**'
               - 'tools/third-party-notices/**'
             build:
               - *workflows

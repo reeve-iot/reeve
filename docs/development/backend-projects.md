@@ -123,17 +123,12 @@ tiers verify it. See the [testing rules](e2e-testing.md#testing-rules).
 
 ## Analyzer configuration
 
-Analyzer severities come from two files, neither of which sets `TreatWarningsAsErrors`.
+Analyzer severities come from the root `.editorconfig`, which does not set `TreatWarningsAsErrors`.
 
-- `ConfigureAwait`: CA2007 is off for applications and a warning in the packages a plugin or workload compiles
-  against. A project opts in with `<ReevePublishedLibrary>true</ReevePublishedLibrary>`, which makes
-  `Directory.Build.targets` add `tools/analyzers/published-library.globalconfig`. Every project the release
-  workflow packs as a library declares it; `tools/Reeve.PluginDev` is an executable tool and does not. A new
-  published library declares the property in its project file.
 - Test code: the root `.editorconfig` switches off the rules whose findings are noise in tests (CA1861, CA1859,
   CA2027, CA2012, CA1869, CA2241, CA2219, xUnit1042, xUnit1044 and xUnit1045) for the test projects under
-  `backend/tests/`, `backend/contracts-codegen.Tests/`, `backend/src/Reeve.Api.E2E/`, `mobile/`, `services/`,
-  `tools/` and `examples/`. Production code keeps every rule. A new test project outside those folders is added
+  `backend/tests/`, `backend/contracts-codegen.Tests/`, `backend/src/Reeve.Api.E2E/`, `mobile/`, `services/`
+  and `tools/`. Production code keeps every rule. A new test project outside those folders is added
   to the section's glob.
 
 ## Database migrations

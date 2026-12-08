@@ -41,7 +41,6 @@ RUN dotnet restore "backend/src/Reeve.Api/Reeve.Api.csproj" -r "$(cat /src/.rid)
 
 COPY backend/ backend/
 COPY tools/third-party-notices/ tools/third-party-notices/
-COPY tools/analyzers/ tools/analyzers/
 COPY services/adapter-protocol/ services/adapter-protocol/
 ARG VERSION=""
 ARG FILE_VERSION=""

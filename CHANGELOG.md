@@ -19,6 +19,15 @@ Upgrading:
   `VerificationFailed` on every host, and stays so. Pack it with this release's Reeve.PluginDev and publish it again
   under a new version. A host needs no upgrade to verify the new release.
 
+### Changed
+
+- The platform takes the plugin SDK (`Reeve.PluginAbstractions`, `Reeve.PluginAuthoring`, `Reeve.Contracts`, the
+  adapter protocol, the packaging, deployment and observation libraries and the `reeve-plugindev` tool) as the 1.4.0
+  NuGet packages. The SDK sources, the guest SDKs, the WIT package, the plugin templates and the example plugin no longer
+  live in this repository. Reeve scripts that name the REST types of the device, scene, room, home or workflow services,
+  or members the SDK records dropped, stop compiling: a stored user script is edited to the SDK records
+  (`Reeve.Contracts.Devices`, `.Scenes`, `.Household` and `.Automations`, which scripts import).
+
 ### Breaking changes for plugins
 
 - **Breaking (plugin tooling):** `reeve-plugindev observe replay` is an in-memory simulation of an owner and a follower and
