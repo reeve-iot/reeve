@@ -760,7 +760,7 @@ public sealed class PluginMarketplaceApiTests : IDisposable
     {
         var dllPath = HelloWorldManifest.DllPath;
         if (!File.Exists(dllPath))
-            throw new FileNotFoundException($"Test fixture DLL not found at {dllPath}. Build examples/HelloWorldPlugin.");
+            throw new FileNotFoundException($"Test fixture DLL not found at {dllPath}. Build backend/tests/Fixtures/HelloWorldPlugin.");
         return dllPath;
     }
 }

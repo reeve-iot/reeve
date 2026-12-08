@@ -33,6 +33,7 @@
     <Project Path="tools/obs-e2e-adapter/Reeve.ObsE2eAdapter.csproj" />
   </Folder>
   <Folder Name="/backend/tests/Fixtures/">
+    <Project Path="backend/tests/Fixtures/HelloWorldPlugin/HelloWorldPlugin.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithJson12/PluginWithJson12.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithJson13/PluginWithJson13.csproj" />
     <Project Path="backend/tests/Fixtures/PluginForPreflight/PluginForPreflight.csproj" />
