@@ -127,7 +127,7 @@ public sealed class PluginArtifactBootReconcilerTests
         installation.SetArtifactSnapshot(layerDigest, manifestJson);
         db.PluginInstallations.Add(installation);
         var key = new TrustedSigningKey(
-            Guid.NewGuid(), "kR5nJ0nXqCPmL8vQ3sT7yW1zA4bE6gH9jK2mN5pR8uY=", "reeve", Guid.NewGuid(), DateTimeOffset.UnixEpoch, null);
+            Guid.NewGuid(), Convert.ToBase64String(Enumerable.Repeat((byte)1, 1952).ToArray()), "reeve", Guid.NewGuid(), DateTimeOffset.UnixEpoch, null);
         if (revokedBeforeBoot) key.Revoke(Guid.NewGuid(), DateTimeOffset.UnixEpoch.AddHours(1));
         db.TrustedSigningKeys.Add(key);
         await db.SaveChangesAsync();

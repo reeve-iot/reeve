@@ -1,7 +1,5 @@
-using System.Security.Cryptography;
 using System.Text;
 using AwesomeAssertions;
-using NSec.Cryptography;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
 using Xunit;
@@ -10,10 +8,9 @@ namespace Reeve.Infrastructure.Tests.Plugins;
 
 public sealed class PluginInstallSignatureStatusTests : IDisposable
 {
-    private static readonly SignatureAlgorithm Ed25519 = SignatureAlgorithm.Ed25519;
-    private static readonly byte[] TestKeySeed = Enumerable.Range(1, 32).Select(i => (byte)i).ToArray();
+    private const string Manifest = "{\"pluginTypeId\":\"p\",\"version\":\"1.0.0\"}";
 
-    private readonly Key _key;
+    private readonly MlDsaTestKey _key = new();
     private readonly string _publicKeyBase64;
     private readonly string _buildDir;
     private readonly string _dllPath;
@@ -21,11 +18,7 @@ public sealed class PluginInstallSignatureStatusTests : IDisposable
 
     public PluginInstallSignatureStatusTests()
     {
-        _key = Key.Import(Ed25519, TestKeySeed, KeyBlobFormat.RawPrivateKey, new KeyCreationParameters
-        {
-            ExportPolicy = KeyExportPolicies.AllowPlaintextExport,
-        });
-        _publicKeyBase64 = Convert.ToBase64String(_key.PublicKey.Export(KeyBlobFormat.RawPublicKey));
+        _publicKeyBase64 = _key.PublicKeyBase64;
         _buildDir = Path.Combine(Path.GetTempPath(), $"reeve-install-sig-{Guid.NewGuid():N}");
         Directory.CreateDirectory(_buildDir);
         _dllPath = Path.Combine(_buildDir, "Reeve.Plugins.Fixture.dll");
@@ -40,8 +33,9 @@ public sealed class PluginInstallSignatureStatusTests : IDisposable
 
     private string Sign(byte[] bytes)
     {
-        var hex = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-        return Convert.ToBase64String(Ed25519.Sign(_key, Encoding.UTF8.GetBytes(hex)));
+        var path = Path.Combine(_buildDir, $"signed-{Guid.NewGuid():N}.bin");
+        File.WriteAllBytes(path, bytes);
+        return _key.SignSingleFile(Manifest, path);
     }
 
     private (SignatureVerificationResult Result, bool Blocks) Resolve(
@@ -50,12 +44,13 @@ public sealed class PluginInstallSignatureStatusTests : IDisposable
         bool requireSignature = false) =>
         PluginRepositoryService.ResolveInstallSignature(
             _dllPath,
-            isWasm: false,
+            isWasm: true,
+            manifestJson: Manifest,
             manifestSignature: signature,
             manifestSignedBy: null,
             candidates: publicKey is null ? [] : [new SigningKeyCandidate(publicKey, null)],
-            requireSignature: requireSignature,
-            requireSignatureWasm: false);
+            requireSignature: false,
+            requireSignatureWasm: requireSignature);
 
     [Fact]
     public void A_valid_signature_is_recorded_as_Verified()
@@ -115,18 +110,32 @@ public sealed class PluginInstallSignatureStatusTests : IDisposable
     }
 
     [Fact]
+    public void A_native_artifact_without_a_builds_list_cannot_verify_and_blocks_when_signatures_are_required()
+    {
+        var native = PluginRepositoryService.ResolveInstallSignature(
+            _dllPath, isWasm: false, manifestJson: Manifest,
+            manifestSignature: Sign(DllBytes), manifestSignedBy: null,
+            candidates: [new SigningKeyCandidate(_publicKeyBase64, null)],
+            requireSignature: true, requireSignatureWasm: false);
+
+        native.Result.Status.Should().Be(SignatureStatus.VerificationFailed);
+        native.Result.Reason.Should().Be(PluginSignatureVerifier.ManifestInvalid);
+        native.Blocks.Should().BeTrue();
+    }
+
+    [Fact]
     public void The_wasm_lane_is_gated_by_its_own_flag_not_the_native_one()
     {
         var badSignature = Sign(Encoding.UTF8.GetBytes("other"));
 
         var nativeFlagOnly = PluginRepositoryService.ResolveInstallSignature(
-            _dllPath, isWasm: true,
+            _dllPath, isWasm: true, manifestJson: Manifest,
             manifestSignature: badSignature, manifestSignedBy: null,
             candidates: [new SigningKeyCandidate(_publicKeyBase64, null)],
             requireSignature: true, requireSignatureWasm: false);
 
         var wasmFlag = PluginRepositoryService.ResolveInstallSignature(
-            _dllPath, isWasm: true,
+            _dllPath, isWasm: true, manifestJson: Manifest,
             manifestSignature: badSignature, manifestSignedBy: null,
             candidates: [new SigningKeyCandidate(_publicKeyBase64, null)],
             requireSignature: false, requireSignatureWasm: true);

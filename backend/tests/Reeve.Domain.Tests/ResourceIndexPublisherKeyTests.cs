@@ -6,7 +6,7 @@ namespace Reeve.Domain.Tests;
 
 public sealed class ResourceIndexPublisherKeyTests
 {
-    private const string Key = "cBRVRW8USjsP1GEff8x7fynepDJlyamt4Y05VY2//I8=";
+    private static readonly string Key = Convert.ToBase64String(Enumerable.Repeat((byte)3, 1952).ToArray());
 
     private static ResourceIndex Index() => new(
         Guid.NewGuid(), "Official", "https://example.com/index.json", "main", 0,
@@ -17,7 +17,7 @@ public sealed class ResourceIndexPublisherKeyTests
     {
         var index = Index();
 
-        index.PublisherPublicKeyEd25519.Should().BeNull();
+        index.PublisherPublicKeyMlDsa65.Should().BeNull();
         index.PublisherSignedByIdentifier.Should().BeNull();
     }
 
@@ -28,7 +28,7 @@ public sealed class ResourceIndexPublisherKeyTests
 
         index.SetPublisherKey(Key, "reeve");
 
-        index.PublisherPublicKeyEd25519.Should().Be(Key);
+        index.PublisherPublicKeyMlDsa65.Should().Be(Key);
         index.PublisherSignedByIdentifier.Should().Be("reeve");
     }
 
@@ -40,7 +40,7 @@ public sealed class ResourceIndexPublisherKeyTests
 
         index.SetPublisherKey(null, null);
 
-        index.PublisherPublicKeyEd25519.Should().BeNull();
+        index.PublisherPublicKeyMlDsa65.Should().BeNull();
         index.PublisherSignedByIdentifier.Should().BeNull(
             "an identity without a key would leave a stale label attached to nothing");
     }
@@ -51,11 +51,11 @@ public sealed class ResourceIndexPublisherKeyTests
         var index = Index();
 
         index.SetPublisherKey($"  {Key} ", "  reeve  ");
-        index.PublisherPublicKeyEd25519.Should().Be(Key);
+        index.PublisherPublicKeyMlDsa65.Should().Be(Key);
         index.PublisherSignedByIdentifier.Should().Be("reeve");
 
         index.SetPublisherKey("   ", "reeve");
-        index.PublisherPublicKeyEd25519.Should().BeNull();
+        index.PublisherPublicKeyMlDsa65.Should().BeNull();
         index.PublisherSignedByIdentifier.Should().BeNull();
     }
 }

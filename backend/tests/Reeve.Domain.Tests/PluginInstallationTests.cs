@@ -81,7 +81,7 @@ public sealed class PluginInstallationTests
 
         installation.StagedSignatureVersion.Should().Be("1.1.0");
         installation.SignatureStatus.Should().Be(SignatureStatus.Verified);
-        installation.VerifyingPublicKeyEd25519.Should().Be("key-a");
+        installation.VerifyingPublicKeyMlDsa65.Should().Be("key-a");
         installation.UpdatedAtUtc.Should().Be(Now);
     }
 
@@ -92,7 +92,7 @@ public sealed class PluginInstallationTests
 
         installation.StageSignature("1.1.0", SignatureStatus.VerificationFailed, "key-b");
 
-        installation.StagedVerifyingPublicKeyEd25519.Should().BeNull();
+        installation.StagedVerifyingPublicKeyMlDsa65.Should().BeNull();
     }
 
     [Fact]
@@ -117,7 +117,7 @@ public sealed class PluginInstallationTests
         installation.TryAdoptStagedSignature().Should().BeTrue();
 
         installation.SignatureStatus.Should().Be(SignatureStatus.Verified);
-        installation.VerifyingPublicKeyEd25519.Should().Be("key-b");
+        installation.VerifyingPublicKeyMlDsa65.Should().Be("key-b");
         installation.StagedSignatureVersion.Should().BeNull();
         installation.TryAdoptStagedSignature().Should().BeFalse("the staging was spent");
     }

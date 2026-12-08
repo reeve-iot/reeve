@@ -394,7 +394,7 @@ public sealed class WorkloadSettingsAcrossThreeReplicasTests(ClusterAcceptanceFa
     {
         var peers = await BeginAsync();
         await AdministratorAsync("trusted-keys");
-        const string key = "kR5nJ0nXqCPmL8vQ3sT7yW1zA4bE6gH9jK2mN5pR8uY=";
+        var key = Convert.ToBase64String(Enumerable.Repeat((byte)1, 1952).ToArray());
         async Task<Reeve.Application.Plugins.TrustedKeysConfig> ReadAsync(IServiceProvider peer) =>
             await peer.GetRequiredService<Reeve.Application.Plugins.ITrustedKeysSource>().ReadAsync();
 
@@ -404,7 +404,7 @@ public sealed class WorkloadSettingsAcrossThreeReplicasTests(ClusterAcceptanceFa
         var entry = await trusted.Content.ReadFromJsonAsync<Reeve.Contracts.TrustedSigningKeyDto>();
         foreach (var peer in peers)
         {
-            (await ReadAsync(peer.Services)).Trusted.Should().Contain(k => k.PublicKeyEd25519 == key, "the peer reads the trust on its next read");
+            (await ReadAsync(peer.Services)).Trusted.Should().Contain(k => k.PublicKeyMlDsa65 == key, "the peer reads the trust on its next read");
         }
 
         await WriteAsync(() => host.DeleteAsync($"api/plugins/trusted-keys/{entry!.Id}"));
@@ -412,7 +412,7 @@ public sealed class WorkloadSettingsAcrossThreeReplicasTests(ClusterAcceptanceFa
         foreach (var peer in peers)
         {
             var seen = await ReadAsync(peer.Services);
-            seen.Trusted.Should().NotContain(k => k.PublicKeyEd25519 == key, "the peer no longer offers the revoked key");
+            seen.Trusted.Should().NotContain(k => k.PublicKeyMlDsa65 == key, "the peer no longer offers the revoked key");
             seen.Revoked.Should().Contain(key, "the peer reads the revocation on its next read");
         }
 

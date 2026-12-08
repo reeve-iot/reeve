@@ -420,7 +420,8 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
         var missing = Path.Combine(NewDir(), "absent.dll");
 
         var result = PluginSignatureVerifier.Verify(
-            missing, Convert.ToBase64String(new byte[64]), null, Convert.ToBase64String(new byte[32]), null);
+            missing, "{\"pluginTypeId\":\"p\",\"version\":\"1.0.0\"}", Convert.ToBase64String(new byte[3309]), null,
+            [new SigningKeyCandidate(Convert.ToBase64String(new byte[1952]), null)]);
 
         result.Reason.Should().Be(PluginSignatureVerifier.ArtifactUnreadable);
     }
@@ -477,12 +478,9 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
     private static async Task RecordInstallationSignedWrongAsync(IServiceScopeFactory scopes, string dir)
     {
         var manifest = InstalledPluginManifest.TryRead(dir)!;
-        using var key = NSec.Cryptography.Key.Create(
-            NSec.Cryptography.SignatureAlgorithm.Ed25519,
-            new NSec.Cryptography.KeyCreationParameters { ExportPolicy = NSec.Cryptography.KeyExportPolicies.AllowPlaintextExport });
-        var publicKey = Convert.ToBase64String(key.PublicKey.Export(NSec.Cryptography.KeyBlobFormat.RawPublicKey));
-        var wrongSignature = Convert.ToBase64String(
-            NSec.Cryptography.SignatureAlgorithm.Ed25519.Sign(key, System.Text.Encoding.UTF8.GetBytes("not the hash of the entry assembly")));
+        using var key = new Reeve.Infrastructure.Tests.Plugins.MlDsaTestKey();
+        var publicKey = key.PublicKeyBase64;
+        var wrongSignature = key.SignPayload(System.Text.Encoding.UTF8.GetBytes("not the hash of the entry assembly"));
         var installation = new Reeve.Domain.Entities.PluginInstallation(
             Guid.NewGuid(), manifest.PluginTypeId, Version, Guid.NewGuid(), DateTimeOffset.UnixEpoch);
         installation.SetSignature(Reeve.Domain.Entities.SignatureStatus.Verified, publicKey);

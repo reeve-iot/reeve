@@ -2,8 +2,8 @@ namespace Reeve.Domain.Entities;
 
 public sealed class TrustedSigningKey
 {
-    public const int PublicKeyBase64Length = 44;
-    private const int PublicKeyBytes = 32;
+    public const int PublicKeyBytes = 1952;
+    public const int PublicKeyBase64Length = 2604;
 
     private TrustedSigningKey()
     {
@@ -11,14 +11,14 @@ public sealed class TrustedSigningKey
 
     public TrustedSigningKey(
         Guid id,
-        string publicKeyEd25519,
+        string publicKeyMlDsa65,
         string? signedByIdentifier,
         Guid trustedByUserId,
         DateTimeOffset trustedAtUtc,
         string? note)
     {
         Id = id == Guid.Empty ? throw new ArgumentException("Trusted key id is required.", nameof(id)) : id;
-        PublicKeyEd25519 = NormalizeKey(publicKeyEd25519);
+        PublicKeyMlDsa65 = NormalizeKey(publicKeyMlDsa65);
         SignedByIdentifier = Blank(signedByIdentifier) ? null : signedByIdentifier!.Trim();
         TrustedByUserId = trustedByUserId == Guid.Empty
             ? throw new ArgumentException("Trusting user id is required.", nameof(trustedByUserId))
@@ -29,7 +29,7 @@ public sealed class TrustedSigningKey
 
     public Guid Id { get; private set; }
 
-    public string PublicKeyEd25519 { get; private set; } = null!;
+    public string PublicKeyMlDsa65 { get; private set; } = null!;
 
     public string? SignedByIdentifier { get; private set; }
 
@@ -66,16 +66,16 @@ public sealed class TrustedSigningKey
 
     private static bool Blank(string? v) => string.IsNullOrWhiteSpace(v);
 
-    private static string NormalizeKey(string publicKeyEd25519)
+    private static string NormalizeKey(string publicKeyMlDsa65)
     {
-        if (Blank(publicKeyEd25519))
-            throw new ArgumentException("Public key is required.", nameof(publicKeyEd25519));
+        if (Blank(publicKeyMlDsa65))
+            throw new ArgumentException("Public key is required.", nameof(publicKeyMlDsa65));
 
-        var trimmed = publicKeyEd25519.Trim();
+        var trimmed = publicKeyMlDsa65.Trim();
         if (trimmed.Length != PublicKeyBase64Length)
             throw new ArgumentException(
-                $"An Ed25519 public key is {PublicKeyBase64Length} base64 characters; got {trimmed.Length}.",
-                nameof(publicKeyEd25519));
+                $"An ML-DSA-65 public key is {PublicKeyBase64Length} base64 characters; got {trimmed.Length}.",
+                nameof(publicKeyMlDsa65));
 
         byte[] bytes;
         try
@@ -84,13 +84,13 @@ public sealed class TrustedSigningKey
         }
         catch (FormatException ex)
         {
-            throw new ArgumentException("Public key is not valid base64.", nameof(publicKeyEd25519), ex);
+            throw new ArgumentException("Public key is not valid base64.", nameof(publicKeyMlDsa65), ex);
         }
 
         return bytes.Length == PublicKeyBytes
             ? trimmed
             : throw new ArgumentException(
-                $"An Ed25519 public key must decode to {PublicKeyBytes} bytes; got {bytes.Length}.",
-                nameof(publicKeyEd25519));
+                $"An ML-DSA-65 public key must decode to {PublicKeyBytes} bytes; got {bytes.Length}.",
+                nameof(publicKeyMlDsa65));
     }
 }

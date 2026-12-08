@@ -5,7 +5,7 @@ namespace Reeve.Infrastructure.Tests.Plugins;
 
 public sealed class PluginManifestSignatureValidatorTests
 {
-    private static readonly string ValidPublicKeyBase64 = Convert.ToBase64String(new byte[32]);
+    private static readonly string ValidPublicKeyBase64 = Convert.ToBase64String(new byte[1952]);
 
     [Fact]
     public void test_validate_public_key_with_valid_key_returns_no_errors()
@@ -30,27 +30,25 @@ public sealed class PluginManifestSignatureValidatorTests
         var errors = PluginManifestSignatureValidator.ValidatePublicKey(tooShort);
 
         errors.Should().NotBeEmpty();
-        errors.Should().Contain(e => e.Contains("44"));
+        errors.Should().Contain(e => e.Contains("2604"));
     }
 
     [Fact]
-    public void test_validate_public_key_31_byte_key_is_rejected()
+    public void test_validate_public_key_1951_byte_key_is_rejected()
     {
-        var key31 = Convert.ToBase64String(new byte[31]);
-        key31.Length.Should().Be(44);
+        var key31 = Convert.ToBase64String(new byte[1951]);
         var errors = PluginManifestSignatureValidator.ValidatePublicKey(key31);
 
-        errors.Should().NotBeEmpty("a 31-byte key is not a valid Ed25519 public key");
+        errors.Should().NotBeEmpty("a 1951-byte key is not a valid ML-DSA-65 public key");
     }
 
     [Fact]
-    public void test_validate_public_key_33_byte_key_is_rejected()
+    public void test_validate_public_key_1953_byte_key_is_rejected()
     {
-        var key33 = Convert.ToBase64String(new byte[33]);
-        key33.Length.Should().Be(44);
+        var key33 = Convert.ToBase64String(new byte[1953]);
         var errors = PluginManifestSignatureValidator.ValidatePublicKey(key33);
 
-        errors.Should().NotBeEmpty("a 33-byte key is not a valid Ed25519 public key");
+        errors.Should().NotBeEmpty("a 1953-byte key is not a valid ML-DSA-65 public key");
     }
 
     [Fact]

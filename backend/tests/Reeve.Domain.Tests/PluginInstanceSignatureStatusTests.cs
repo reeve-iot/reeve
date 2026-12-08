@@ -5,7 +5,7 @@ namespace Reeve.Domain.Tests;
 
 public sealed class PluginInstanceSignatureStatusTests
 {
-    private const string SampleKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+    private static readonly string SampleKey = Convert.ToBase64String(Enumerable.Repeat((byte)0, 1952).ToArray());
 
     [Fact]
     public void SetSignatureStatus_Verified_persists_the_verifying_key()
@@ -15,7 +15,7 @@ public sealed class PluginInstanceSignatureStatusTests
         instance.SetSignatureStatus(SignatureStatus.Verified, SampleKey);
 
         instance.SignatureStatus.Should().Be(SignatureStatus.Verified);
-        instance.VerifyingPublicKeyEd25519.Should().Be(SampleKey);
+        instance.VerifyingPublicKeyMlDsa65.Should().Be(SampleKey);
     }
 
     [Theory]
@@ -30,7 +30,7 @@ public sealed class PluginInstanceSignatureStatusTests
         instance.SetSignatureStatus(status, SampleKey);
 
         instance.SignatureStatus.Should().Be(status);
-        instance.VerifyingPublicKeyEd25519.Should()
+        instance.VerifyingPublicKeyMlDsa65.Should()
             .BeNull(because: "the catalog logic must not see a stale verifying key once verification stops succeeding");
     }
 

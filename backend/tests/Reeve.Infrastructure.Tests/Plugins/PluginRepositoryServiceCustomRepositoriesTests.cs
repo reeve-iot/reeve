@@ -60,7 +60,7 @@ public sealed class PluginRepositoryServiceCustomRepositoriesTests : IDisposable
 
     private static string NewKey()
     {
-        var bytes = new byte[32];
+        var bytes = new byte[1952];
         System.Security.Cryptography.RandomNumberGenerator.Fill(bytes);
         return Convert.ToBase64String(bytes);
     }
@@ -178,7 +178,7 @@ public sealed class PluginRepositoryServiceCustomRepositoriesTests : IDisposable
         await AssertSwitchedOffAsync(() => service.SetSigningKeyAsync(
             actorId, id, new SetPluginRepositorySigningKeyRequest(NewKey(), null)));
 
-        (await db.PluginRepositories.AsNoTracking().SingleAsync(r => r.Id == id)).PublicKeyEd25519.Should().BeNull();
+        (await db.PluginRepositories.AsNoTracking().SingleAsync(r => r.Id == id)).PublicKeyMlDsa65.Should().BeNull();
         await audit.DidNotReceiveWithAnyArgs().WriteAsync(default!, default);
     }
 
@@ -195,7 +195,7 @@ public sealed class PluginRepositoryServiceCustomRepositoriesTests : IDisposable
         await AssertSwitchedOffAsync(() => service.SetSigningKeyAsync(
             actorId, id, new SetPluginRepositorySigningKeyRequest(null, null)));
 
-        (await db.PluginRepositories.AsNoTracking().SingleAsync(r => r.Id == id)).PublicKeyEd25519.Should().Be(key);
+        (await db.PluginRepositories.AsNoTracking().SingleAsync(r => r.Id == id)).PublicKeyMlDsa65.Should().Be(key);
     }
 
     [Theory]
@@ -208,7 +208,7 @@ public sealed class PluginRepositoryServiceCustomRepositoriesTests : IDisposable
 
         await CreateService(DeploymentCapabilities.All).SetSigningKeyAsync(actorId, id, new SetPluginRepositorySigningKeyRequest(key, "acme"));
 
-        (await db.PluginRepositories.AsNoTracking().SingleAsync(r => r.Id == id)).PublicKeyEd25519.Should().Be(key);
+        (await db.PluginRepositories.AsNoTracking().SingleAsync(r => r.Id == id)).PublicKeyMlDsa65.Should().Be(key);
     }
 
     [Fact]

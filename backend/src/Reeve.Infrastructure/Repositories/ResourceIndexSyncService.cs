@@ -152,7 +152,7 @@ internal sealed partial class ResourceIndexSyncService(
                     entry.Ref, entry.Version, entry.Digest, entry.Yanked, entry.Reason, now));
             }
 
-            index.SetPublisherKey(manifest.Publisher?.PublicKeyEd25519, manifest.Publisher?.SignedBy);
+            index.SetPublisherKey(manifest.Publisher?.PublicKeyMlDsa65, manifest.Publisher?.SignedBy);
             if (manifest.PublisherWarning != null)
                 logger.LogWarning("Resource index {IndexId} ({Name}): {Warning}",
                     index.Id, index.Name, manifest.PublisherWarning);

@@ -999,21 +999,15 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     private void RecordInstallationSigned(bool wrong)
     {
         var assemblyPath = Directory.GetFiles(_root, "PluginForPool.dll", SearchOption.AllDirectories).Single();
-        var build = Reeve.PluginPackaging.PluginBuildDigest.Compute(Path.GetDirectoryName(assemblyPath)!, Path.GetFileName(assemblyPath));
-        using var key = NSec.Cryptography.Key.Create(
-            NSec.Cryptography.SignatureAlgorithm.Ed25519,
-            new NSec.Cryptography.KeyCreationParameters { ExportPolicy = NSec.Cryptography.KeyExportPolicies.AllowPlaintextExport });
-        var publicKey = Convert.ToBase64String(key.PublicKey.Export(NSec.Cryptography.KeyBlobFormat.RawPublicKey));
-        var signed = wrong
-            ? System.Text.Encoding.UTF8.GetBytes("not the digest of the build")
-            : System.Text.Encoding.UTF8.GetBytes("reeve-build-v1:" + build.Digest);
-        var signature = Convert.ToBase64String(NSec.Cryptography.SignatureAlgorithm.Ed25519.Sign(key, signed));
+        var layerDirectory = Path.GetDirectoryName(assemblyPath)!;
+        BuildsLayout.Restage(layerDirectory);
+        using var key = new MlDsaTestKey();
+        var publicKey = key.PublicKeyBase64;
+        var snapshot = key.SignedSnapshotOfBuildsLayout(layerDirectory, wrongSignature: wrong);
         using var db = NewDb();
         var installation = db.PluginInstallations.Single(row => row.PluginTypeId == FixtureTypeId);
         installation.SetSignature(SignatureStatus.Verified, publicKey);
-        installation.SetArtifactSnapshot(
-            new string('a', 64),
-            $$"""{"pluginTypeId":"{{FixtureTypeId}}","version":"1.0.0","minSdkVersion":"1.0.0","dllAssetName":"PluginForPool.dll","signature":"{{signature}}"}""");
+        installation.SetArtifactSnapshot(new string('a', 64), snapshot);
         db.SaveChanges();
     }
 

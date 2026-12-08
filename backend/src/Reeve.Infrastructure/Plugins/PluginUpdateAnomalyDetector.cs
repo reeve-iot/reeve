@@ -39,7 +39,7 @@ public sealed record PluginSnapshot(
     string DllAssetName,
     string? SignedBy,
     SignatureStatus SignatureStatus,
-    string? VerifyingPublicKeyEd25519,
+    string? VerifyingPublicKeyMlDsa65,
     IReadOnlyList<string> Capabilities,
     string Version,
     string Sha256,
@@ -67,9 +67,9 @@ public static class PluginUpdateAnomalyDetector
         var previousVerified = previous.SignatureStatus == SignatureStatus.Verified;
 
         if (previousVerified && candidateVerified
-            && !string.Equals(previous.VerifyingPublicKeyEd25519, candidate.VerifyingPublicKeyEd25519, StringComparison.Ordinal))
+            && !string.Equals(previous.VerifyingPublicKeyMlDsa65, candidate.VerifyingPublicKeyMlDsa65, StringComparison.Ordinal))
             result.Add(new(PluginAnomalyCodes.SigningKeyChanged, PluginAnomalySeverity.Critical,
-                previous.VerifyingPublicKeyEd25519, candidate.VerifyingPublicKeyEd25519));
+                previous.VerifyingPublicKeyMlDsa65, candidate.VerifyingPublicKeyMlDsa65));
 
         if (!candidateIsWasm && previousVerified && !candidateVerified)
             result.Add(new(PluginAnomalyCodes.SignatureDropped, PluginAnomalySeverity.Critical,

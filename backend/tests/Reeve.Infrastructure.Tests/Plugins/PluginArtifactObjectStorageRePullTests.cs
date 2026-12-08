@@ -296,7 +296,7 @@ public sealed class PluginArtifactObjectStorageRePullTests : IDisposable
         SeedRelease(Version, ManifestJson(Version, ModuleDigest), OciReference(), LayerBlobDigest);
         SeedInstallation(Version, LayerBlobDigest, ManifestJson(Version, ModuleDigest));
         var source = new CountingTrustedKeysSource(new TrustedKeysConfig(
-            [new TrustedKeyEntry("kR5nJ0nXqCPmL8vQ3sT7yW1zA4bE6gH9jK2mN5pR8uY=", "reeve", null)], []));
+            [new TrustedKeyEntry(Convert.ToBase64String(Enumerable.Repeat((byte)1, 1952).ToArray()), "reeve", null)], []));
 
         var act = async () => await CreateService(requireSignatureWasm: true, trustedKeys: source)
             .EnsureArtifactPresentAsync(repoId, Version, CancellationToken.None);

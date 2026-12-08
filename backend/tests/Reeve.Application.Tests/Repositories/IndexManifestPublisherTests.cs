@@ -6,7 +6,7 @@ namespace Reeve.Application.Tests.Repositories;
 
 public class IndexManifestPublisherTests
 {
-    private const string ValidKey = "cBRVRW8USjsP1GEff8x7fynepDJlyamt4Y05VY2//I8=";
+    private static readonly string ValidKey = Convert.ToBase64String(Enumerable.Repeat((byte)3, 1952).ToArray());
 
     private static string Index(string? publisherBlock) => $$"""
     {
@@ -22,11 +22,11 @@ public class IndexManifestPublisherTests
     public void Parses_an_index_level_publisher_block()
     {
         var manifest = IndexManifestParser.Parse(
-            Index($$"""{ "name": "reeve", "publicKeyEd25519": "{{ValidKey}}", "signedBy": "reeve" }"""));
+            Index($$"""{ "name": "reeve", "publicKeyMlDsa65": "{{ValidKey}}", "signedBy": "reeve" }"""));
 
         manifest.Publisher.Should().NotBeNull();
         manifest.Publisher!.Name.Should().Be("reeve");
-        manifest.Publisher.PublicKeyEd25519.Should().Be(ValidKey);
+        manifest.Publisher.PublicKeyMlDsa65.Should().Be(ValidKey);
         manifest.Publisher.SignedBy.Should().Be("reeve");
         manifest.PublisherWarning.Should().BeNull();
     }
@@ -42,9 +42,9 @@ public class IndexManifestPublisherTests
     }
 
     [Theory]
-    [InlineData("""{ "name": "reeve" }""", "publicKeyEd25519")]
-    [InlineData("""{ "publicKeyEd25519": "not base64 at all!!" }""", "base64")]
-    [InlineData("""{ "publicKeyEd25519": "c2hvcnQ=" }""", "32 bytes")]
+    [InlineData("""{ "name": "reeve" }""", "publicKeyMlDsa65")]
+    [InlineData("""{ "publicKeyMlDsa65": "not base64 at all!!" }""", "base64")]
+    [InlineData("""{ "publicKeyMlDsa65": "c2hvcnQ=" }""", "1952 bytes")]
     [InlineData("\"a string, not an object\"", "object")]
     public void A_malformed_block_is_reported_and_treated_as_absent(string block, string expectedHint)
     {
@@ -60,7 +60,7 @@ public class IndexManifestPublisherTests
     [Fact]
     public void A_malformed_block_never_throws()
     {
-        var act = () => IndexManifestParser.Parse(Index("""{ "publicKeyEd25519": 42 }"""));
+        var act = () => IndexManifestParser.Parse(Index("""{ "publicKeyMlDsa65": 42 }"""));
 
         act.Should().NotThrow("the parser tolerates unknown entry types the same way — a forward-looking " +
                               "or broken block must degrade, not take the whole index down");
@@ -70,9 +70,9 @@ public class IndexManifestPublisherTests
     public void Surrounding_whitespace_in_the_key_is_trimmed()
     {
         var manifest = IndexManifestParser.Parse(
-            Index($$"""{ "publicKeyEd25519": "  {{ValidKey}}  " }"""));
+            Index($$"""{ "publicKeyMlDsa65": "  {{ValidKey}}  " }"""));
 
         manifest.Publisher.Should().NotBeNull();
-        manifest.Publisher!.PublicKeyEd25519.Should().Be(ValidKey);
+        manifest.Publisher!.PublicKeyMlDsa65.Should().Be(ValidKey);
     }
 }

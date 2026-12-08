@@ -129,7 +129,7 @@ public sealed class PluginMarketplaceService(
                 LatestVersion: latest.Version,
                 SignatureStatus: ProjectSignatureStatus(manifest.Signature,
                     PluginSigningKeyResolver.ThatAccept(
-                        PluginSigningKeyResolver.Resolve(repo.PublicKeyEd25519, repo.SignedByIdentifier, trustedKeys),
+                        PluginSigningKeyResolver.Resolve(repo.PublicKeyMlDsa65, repo.SignedByIdentifier, trustedKeys),
                         manifest.SignedBy).Count > 0),
                 Capabilities: manifest.Capabilities,
                 Author: manifest.Author,
