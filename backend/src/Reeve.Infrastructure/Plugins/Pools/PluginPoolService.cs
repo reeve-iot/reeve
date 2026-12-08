@@ -6,6 +6,7 @@ using Reeve.Application.Authorization;
 using Reeve.Application.Configuration;
 using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
+using Reeve.Contracts.Validation;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Persistence;
@@ -37,6 +38,8 @@ public sealed class PluginPoolService(
     public const string TokenRotatedAuditEvent = "plugin.pool.token-rotated";
     public const string DeletedAuditEvent = "plugin.pool.deleted";
     public const string TokenRotatedCloseReason = "its token was rotated";
+    private static readonly NoControlCharactersAttribute NoControlCharacters = new();
+
     public const string DeletedCloseReason = "the pool was deleted";
 
     public async Task<PluginPoolCreated> CreateAsync(
@@ -60,7 +63,8 @@ public sealed class PluginPoolService(
         }
 
         var trimmed = name?.Trim();
-        if (string.IsNullOrEmpty(trimmed) || trimmed.Length > PoolRequestRefusals.NameMaxLength)
+        if (string.IsNullOrEmpty(trimmed) || trimmed.Length > PoolRequestRefusals.NameMaxLength
+            || !NoControlCharacters.IsValid(trimmed))
         {
             throw PoolRequestRefusals.PoolNameInvalid();
         }

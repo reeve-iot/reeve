@@ -27,7 +27,7 @@ public static class PoolRequestRefusals
         new(PoolReservedCode, $"The pool id '{PoolIds.Default}' is reserved for the default pool.");
 
     public static PluginPoolRefusedException PoolNameInvalid() =>
-        new(PoolNameInvalidCode, $"A pool name is 1 to {NameMaxLength} characters and not blank.");
+        new(PoolNameInvalidCode, $"A pool name is 1 to {NameMaxLength} characters, not blank, and holds no control characters.");
 
     public static PluginPoolRefusedException PoolExists(string poolId) =>
         new(PoolExistsCode, $"The pool '{poolId}' already exists.");

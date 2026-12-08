@@ -94,6 +94,30 @@ public sealed class PluginPoolsApiTests : IDisposable
     }
 
     [Fact]
+    public async Task An_id_inside_the_transport_bound_and_outside_the_domain_shape_is_refused_by_the_service_with_its_code()
+    {
+        await ArrangeAdministratorAsync();
+
+        var response = await client.PostAsJsonAsync("/api/plugins/pools", new PluginPoolCreateRequest(new string('a', 64), "Garage"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        problem.GetProperty("errorCode").GetString().Should().Be("pool_id_invalid");
+    }
+
+    [Fact]
+    public async Task A_name_over_the_transport_bound_is_refused_by_the_framework_without_an_error_code()
+    {
+        await ArrangeAdministratorAsync();
+
+        var response = await client.PostAsJsonAsync("/api/plugins/pools", new PluginPoolCreateRequest(NewPoolId(), new string('n', 201)));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        problem.TryGetProperty("errorCode", out _).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_user_without_integrations_manage_is_refused()
     {
         await ArrangeAdministratorAsync();

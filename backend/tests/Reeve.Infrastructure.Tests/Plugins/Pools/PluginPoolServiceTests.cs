@@ -441,7 +441,20 @@ public sealed class PluginPoolServiceTests : IDisposable
         var refused = await RefusedAsync(() => Sut().CreateAsync(actor, "garage", name));
 
         refused.Code.Should().Be(PoolRequestRefusals.PoolNameInvalidCode);
-        refused.Message.Should().Be("A pool name is 1 to 100 characters and not blank.");
+        refused.Message.Should().Be("A pool name is 1 to 100 characters, not blank, and holds no control characters.");
+        await AssertNoPoolRowAsync("garage");
+    }
+
+    [Theory]
+    [InlineData("Gar\u0000age")]
+    [InlineData("Gar\nage")]
+    [InlineData("Gar\u200Bage")]
+    public async Task Creating_a_pool_whose_name_holds_a_control_character_is_refused_with_its_code_and_text(string name)
+    {
+        var refused = await RefusedAsync(() => Sut().CreateAsync(actor, "garage", name));
+
+        refused.Code.Should().Be(PoolRequestRefusals.PoolNameInvalidCode);
+        refused.Message.Should().Be("A pool name is 1 to 100 characters, not blank, and holds no control characters.");
         await AssertNoPoolRowAsync("garage");
     }
 

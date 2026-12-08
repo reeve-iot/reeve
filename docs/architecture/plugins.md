@@ -1845,10 +1845,13 @@ request live in `PoolRequestRefusals`; the exception is `PluginPoolRefusedExcept
 
 | Request | What it does | Refusals |
 | --- | --- | --- |
-| `CreateAsync` | stores the row with the hash of a generated token and the audit entry `plugin.pool.created` (the id and the name) in one save, and answers the raw token once | `pools_clustered`, `pool_id_invalid`, `pool_reserved`, `pool_name_invalid` (blank or over 100 characters), `pool_exists` |
+| `CreateAsync` | stores the row with the hash of a generated token and the audit entry `plugin.pool.created` (the id and the name) in one save, and answers the raw token once | `pools_clustered`, `pool_id_invalid`, `pool_reserved`, `pool_name_invalid` (blank, over 100 characters or holding a control character), `pool_exists` |
 | `RotateTokenAsync` | replaces the hash and writes `plugin.pool.token-rotated` in one save, then closes the pool's session, and answers the new raw token once | `pool_unknown` |
 | `DeleteAsync` | removes the row and writes `plugin.pool.deleted` in one save, then closes the pool's session | `pool_unknown`, `pool_has_types` (the type ids sorted, ten named and the count of the rest) |
 | `ListAsync` | answers `default` first and then the rows by id, with the presence of each pool from `IPoolPresence`: connected, since when (null for a pool not published since the boot), the replica and the build of a connected pool | none |
+
+The request bounds its strings at the transport, an `id` at 256 and a `name` at 200 characters; a value over them is
+answered 400 by the framework, without an `errorCode`, before the service is reached.
 
 The controller sits at `api/plugins/pools` behind the policy `integrations.manage` and answers the requests as follows.
 The two answers that hold a token are exempt from response compression and carry the token once.

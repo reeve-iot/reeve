@@ -8,7 +8,7 @@ using Serilog.Events;
 
 namespace Reeve.Api.IntegrationTests;
 
-public sealed record CapturedEvent(LogEventLevel Level, string Template, string? PoolId, string? OwnerPoolId, string Text);
+internal sealed record CapturedEvent(LogEventLevel Level, string Template, string? PoolId, string? OwnerPoolId, string Text);
 
 public sealed class CapturedLogEvents : ILogEventSink
 {
@@ -17,7 +17,7 @@ public sealed class CapturedLogEvents : ILogEventSink
 
     public IReadOnlyList<string> Lines => [.. lines];
 
-    public IReadOnlyList<CapturedEvent> Events => [.. events];
+    internal IReadOnlyList<CapturedEvent> Events => [.. events];
 
     public static CapturedLogEvents Attach(IWebHostBuilder builder)
     {
@@ -40,7 +40,7 @@ public sealed class CapturedLogEvents : ILogEventSink
         events.Enqueue(new CapturedEvent(logEvent.Level, logEvent.MessageTemplate.Text, Scalar(logEvent, "PoolId"), Scalar(logEvent, "OwnerPoolId"), text));
     }
 
-    public int Count(LogEventLevel level, string template, string poolId, string? ownerPoolId = null) =>
+    internal int Count(LogEventLevel level, string template, string poolId, string? ownerPoolId = null) =>
         events.Count(entry => entry.Level == level && entry.Template == template && entry.PoolId == poolId && entry.OwnerPoolId == ownerPoolId);
 
     private static string? Scalar(LogEvent logEvent, string name) =>
