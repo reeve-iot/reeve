@@ -1,0 +1,484 @@
+using System.Buffers.Text;
+using System.Net.WebSockets;
+using System.Security.Cryptography;
+using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using Reeve.Adapters.Protocol.Session.Client;
+using Reeve.PluginHost.Protocol;
+using Reeve.PluginHost.Protocol.Frames;
+using Reeve.PluginHost.Protocol.Handshake;
+using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginHost.Protocol.Tests;
+using Xunit;
+
+namespace Reeve.PluginHost.Tests;
+
+public sealed class ConnectedPoolHostTests
+{
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
+    [Fact]
+    public async Task Two_frames_written_back_to_back_are_read_as_two_frames_over_the_socket()
+    {
+        await using var gateway = await LoopbackPoolGateway.StartAsync();
+        using var client = new ClientWebSocket();
+        var dial = client.ConnectAsync(new Uri(gateway.Address, "/ws/pools/garage"), CancellationToken.None);
+        var connection = await gateway.NextAsync();
+        await using var server = await connection.AcceptAsync();
+        await dial.WaitAsync(HangGuard);
+        await using var pool = WebSocketStream.Create(client, WebSocketMessageType.Binary, PoolDeadlines.SocketClose);
+        var large = new byte[70_000];
+        Random.Shared.NextBytes(large);
+
+        await PoolFrameCodec.WriteAsync(pool, new PoolFrame(PoolFrameKind.Request, new byte[] { 1, 2, 3 }), CancellationToken.None);
+        await PoolFrameCodec.WriteAsync(pool, new PoolFrame(PoolFrameKind.Response, large), CancellationToken.None);
+        await PoolFrameCodec.WriteAsync(pool, new PoolFrame(PoolFrameKind.Cancel, new byte[] { 9 }), CancellationToken.None);
+
+        var first = await PoolFrameCodec.ReadAsync(server, CancellationToken.None).AsTask().WaitAsync(HangGuard);
+        var second = await PoolFrameCodec.ReadAsync(server, CancellationToken.None).AsTask().WaitAsync(HangGuard);
+        var third = await PoolFrameCodec.ReadAsync(server, CancellationToken.None).AsTask().WaitAsync(HangGuard);
+
+        first!.Value.Kind.Should().Be(PoolFrameKind.Request);
+        first.Value.Payload.ToArray().Should().Equal(1, 2, 3);
+        second!.Value.Kind.Should().Be(PoolFrameKind.Response);
+        second.Value.Payload.ToArray().Should().Equal(large);
+        third!.Value.Kind.Should().Be(PoolFrameKind.Cancel);
+        third.Value.Payload.ToArray().Should().Equal(9);
+        connection.Release();
+    }
+
+    [Fact]
+    public async Task A_frame_is_read_while_frames_are_being_written_over_the_socket()
+    {
+        await using var gateway = await LoopbackPoolGateway.StartAsync();
+        using var client = new ClientWebSocket();
+        var dial = client.ConnectAsync(new Uri(gateway.Address, "/ws/pools/garage"), CancellationToken.None);
+        var connection = await gateway.NextAsync();
+        await using var server = await connection.AcceptAsync();
+        await dial.WaitAsync(HangGuard);
+        await using var pool = WebSocketStream.Create(client, WebSocketMessageType.Binary, PoolDeadlines.SocketClose);
+
+        var pending = PoolFrameCodec.ReadAsync(pool, CancellationToken.None).AsTask();
+        pending.IsCompleted.Should().BeFalse();
+        for (var index = 0; index < 20; index++)
+        {
+            await PoolFrameCodec.WriteAsync(pool, new PoolFrame(PoolFrameKind.Heartbeat, new byte[] { (byte)index }), CancellationToken.None);
+        }
+
+        await PoolFrameCodec.WriteAsync(server, new PoolFrame(PoolFrameKind.Response, new byte[] { 42 }), CancellationToken.None);
+        var received = await pending.WaitAsync(HangGuard);
+        var echoed = new List<byte>();
+        for (var index = 0; index < 20; index++)
+        {
+            echoed.Add((await PoolFrameCodec.ReadAsync(server, CancellationToken.None).AsTask().WaitAsync(HangGuard))!.Value.Payload.Span[0]);
+        }
+
+        received!.Value.Kind.Should().Be(PoolFrameKind.Response);
+        received.Value.Payload.ToArray().Should().Equal(42);
+        echoed.Should().Equal(Enumerable.Range(0, 20).Select(index => (byte)index));
+        connection.Release();
+    }
+
+    [Fact]
+    public async Task It_dials_the_route_of_its_pool_with_the_bearer_token_and_sends_its_hello()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Start();
+
+        var connection = await rig.Gateway.NextAsync();
+        var accepted = await rig.AcceptAsync(connection, _ => null);
+
+        connection.Path.Should().Be("/ws/pools/garage");
+        (connection.Authorization == "Bearer " + rig.Token).Should().BeTrue("the dial carries the bearer token");
+        accepted.Result.Accepted.Should().BeTrue();
+        accepted.Result.Hello!.PoolId.Should().Be("garage");
+        accepted.Result.Hello.Build.Should().Be(PoolBuild.Current);
+        accepted.Result.Hello.PoolReplicaId.Should().NotBe(Guid.Empty).And.Be(rig.Host!.ReplicaId);
+        await accepted.Stream.DisposeAsync();
+        (await rig.Run!.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.SessionLost);
+    }
+
+    [Fact]
+    public async Task A_url_with_a_path_and_the_http_scheme_is_dialled_below_that_path()
+    {
+        await using var rig = await Rig.StartAsync(scheme: "http", basePath: "/base/");
+        rig.Start();
+
+        var connection = await rig.Gateway.NextAsync();
+
+        connection.Path.Should().Be("/base/ws/pools/garage");
+    }
+
+    [Fact]
+    public async Task A_refused_handshake_is_retried_and_the_next_accepted_session_runs()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Start();
+        var first = await rig.Gateway.NextAsync();
+        var refused = await rig.AcceptAsync(first, _ => "pool_already_connected");
+        await rig.Time.WhenTimerCreated(Rig.FirstDelay).WaitAsync(HangGuard);
+
+        rig.Time.Advance(Rig.FirstDelay);
+        var second = await rig.Gateway.NextAsync();
+        var accepted = await rig.AcceptAsync(second, _ => null);
+        await using var host = rig.StartServerSession(accepted.Stream);
+        var response = await host.Session.CallAsync(PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse).WaitAsync(HangGuard);
+
+        refused.Result.Refusal.Should().Be("pool_already_connected");
+        accepted.Result.Hello!.PoolReplicaId.Should().Be(refused.Result.Hello!.PoolReplicaId);
+        response.Build.Should().Be(PoolBuild.Current);
+        await host.EndAsync();
+        (await rig.Run!.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.SessionLost);
+    }
+
+    [Fact]
+    public async Task An_http_refusal_is_retried()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Start();
+        var first = await rig.Gateway.NextAsync();
+        await first.RefuseAsync(Unauthorized);
+        await rig.Logs.WaitForAsync(entry => entry.Level == LogLevel.Warning && entry.Message.Contains("HTTP 401", StringComparison.Ordinal)).WaitAsync(HangGuard);
+        await rig.Time.WhenTimerCreated(Rig.FirstDelay).WaitAsync(HangGuard);
+
+        rig.Time.Advance(Rig.FirstDelay);
+        var second = await rig.Gateway.NextAsync();
+        var accepted = await rig.AcceptAsync(second, _ => null);
+
+        accepted.Result.Accepted.Should().BeTrue();
+        await accepted.Stream.DisposeAsync();
+        (await rig.Run!.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.SessionLost);
+    }
+
+    [Fact]
+    public async Task A_backend_that_is_not_listening_is_retried()
+    {
+        await using var rig = await Rig.StartAsync(listening: false);
+        rig.Start();
+        await rig.Logs.WaitForAsync(entry => entry.Level == LogLevel.Warning && entry.Message.Contains("250 ms", StringComparison.Ordinal)).WaitAsync(HangGuard);
+        await rig.Time.WhenTimerCreated(Rig.FirstDelay).WaitAsync(HangGuard);
+
+        rig.Time.Advance(Rig.FirstDelay);
+
+        await rig.Logs.WaitForAsync(entry => entry.Level == LogLevel.Warning && entry.Message.Contains("500 ms", StringComparison.Ordinal)).WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task After_an_accepted_session_ended_it_returns_the_session_lost_code_and_does_not_dial_again()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Start();
+        var connection = await rig.Gateway.NextAsync();
+        var accepted = await rig.AcceptAsync(connection, _ => null);
+
+        await accepted.Stream.DisposeAsync();
+        var exitCode = await rig.Run!.WaitAsync(HangGuard);
+
+        exitCode.Should().Be(PoolHostExitCodes.SessionLost);
+        rig.Gateway.HasPending.Should().BeFalse();
+        rig.Logs.Entries.Should().NotContain(entry => entry.Level == LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task A_stop_while_it_waits_returns_zero()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Start();
+        var first = await rig.Gateway.NextAsync();
+        await first.RefuseAsync(Unauthorized);
+        await rig.Time.WhenTimerCreated(Rig.FirstDelay).WaitAsync(HangGuard);
+
+        await rig.StopAsync();
+
+        (await rig.Run!.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.Ok);
+        rig.Gateway.HasPending.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_stop_while_a_dial_is_in_flight_returns_zero()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Start();
+        var pending = await rig.Gateway.NextAsync();
+
+        await rig.StopAsync();
+
+        (await rig.Run!.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.Ok);
+        pending.Release();
+    }
+
+    [Fact]
+    public async Task A_stop_while_the_handshake_is_pending_returns_zero()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Start();
+        var connection = await rig.Gateway.NextAsync();
+        await using var stream = await connection.AcceptAsync();
+
+        await rig.StopAsync();
+
+        (await rig.Run!.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.Ok);
+    }
+
+    [Fact]
+    public async Task A_session_that_ends_at_the_backends_shutdown_request_logs_one_information_line_without_the_token_and_returns_zero()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Start();
+        var connection = await rig.Gateway.NextAsync();
+        var accepted = await rig.AcceptAsync(connection, _ => null);
+        await using var host = rig.StartServerSession(accepted.Stream);
+        await host.Session.CallAsync(PoolTargets.Shutdown, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty).WaitAsync(HangGuard);
+        await host.EndAsync();
+
+        var exitCode = await rig.Run!.WaitAsync(HangGuard);
+
+        var lines = rig.Logs.Entries.Where(entry => entry.Category.EndsWith(nameof(ConnectedPoolHost), StringComparison.Ordinal)).ToList();
+        lines.Any(line => (line.Message + line.Exception).Contains(rig.Token, StringComparison.Ordinal)).Should().BeFalse("no log line holds a secret");
+        exitCode.Should().Be(PoolHostExitCodes.Ok);
+        lines.Count(line => line.Level == LogLevel.Information && line.Message.Contains("asked the pool garage to shut down", StringComparison.Ordinal)).Should().Be(1);
+        rig.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task A_stop_signal_logs_no_requested_shutdown_line()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Start();
+        var connection = await rig.Gateway.NextAsync();
+        var accepted = await rig.AcceptAsync(connection, _ => null);
+        await using var host = rig.StartServerSession(accepted.Stream);
+        await host.Session.CallAsync(PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse).WaitAsync(HangGuard);
+
+        await rig.StopAsync();
+        var exitCode = await rig.Run!.WaitAsync(HangGuard);
+
+        exitCode.Should().Be(PoolHostExitCodes.Ok);
+        rig.Logs.Entries.Should().NotContain(entry => entry.Message.Contains("to shut down", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_refused_dial_logs_one_warning_and_no_error()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Start();
+        var connection = await rig.Gateway.NextAsync();
+        await rig.AcceptAsync(connection, _ => "pool_already_connected");
+        await rig.Time.WhenTimerCreated(Rig.FirstDelay).WaitAsync(HangGuard);
+
+        await rig.StopAsync();
+        await rig.Run!.WaitAsync(HangGuard);
+
+        var warnings = rig.Logs.Entries.Where(entry => entry.Level == LogLevel.Warning).ToList();
+        warnings.Should().ContainSingle().Which.Message.Should().Contain("pool_already_connected").And.Contain("250 ms");
+        rig.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Error);
+    }
+
+    [Fact]
+    public async Task No_log_line_of_a_refused_and_an_accepted_dial_holds_the_token()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Start();
+        var unauthorised = await rig.Gateway.NextAsync();
+        await unauthorised.RefuseAsync(Unauthorized);
+        await rig.Time.WhenTimerCreated(Rig.FirstDelay).WaitAsync(HangGuard);
+        rig.Time.Advance(Rig.FirstDelay);
+        var refused = await rig.AcceptAsync(await rig.Gateway.NextAsync(), _ => "pool_already_connected");
+        await rig.Time.WhenTimerCreated(Rig.SecondDelay).WaitAsync(HangGuard);
+        rig.Time.Advance(Rig.SecondDelay);
+        var accepted = await rig.AcceptAsync(await rig.Gateway.NextAsync(), _ => null);
+        await using var host = rig.StartServerSession(accepted.Stream);
+        await host.Session.CallAsync(PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse).WaitAsync(HangGuard);
+        await host.EndAsync();
+        await rig.Run!.WaitAsync(HangGuard);
+
+        var lines = rig.Logs.Entries.Select(entry => entry.Message + entry.Exception).ToList();
+
+        refused.Result.Accepted.Should().BeFalse();
+        lines.Should().NotBeEmpty();
+        lines.Any(line => line.Contains(rig.Token, StringComparison.Ordinal)).Should().BeFalse("no log line holds a secret");
+    }
+
+    [Fact]
+    public async Task A_connection_aborted_before_the_hello_is_answered_is_retried_with_one_warning_and_a_second_dial()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Start();
+        var first = await rig.Gateway.NextAsync();
+        await first.AcceptAndAbortAsync();
+        await rig.Logs.WaitForAsync(entry => entry.Level == LogLevel.Warning && entry.Message.Contains("250 ms", StringComparison.Ordinal)).WaitAsync(HangGuard);
+        await rig.Time.WhenTimerCreated(Rig.FirstDelay).WaitAsync(HangGuard);
+        var beforeRetry = rig.Logs.Entries;
+
+        rig.Time.Advance(Rig.FirstDelay);
+        var second = await rig.Gateway.NextAsync();
+        var accepted = await rig.AcceptAsync(second, _ => null);
+        await accepted.Stream.DisposeAsync();
+        var exitCode = await rig.Run!.WaitAsync(HangGuard);
+
+        beforeRetry.Count(entry => entry.Level == LogLevel.Warning).Should().Be(1);
+        beforeRetry.Should().NotContain(entry => entry.Level >= LogLevel.Error);
+        accepted.Result.Accepted.Should().BeTrue();
+        exitCode.Should().Be(PoolHostExitCodes.SessionLost);
+    }
+
+    [Fact]
+    public async Task A_session_over_a_socket_whose_peer_aborts_ends_as_a_lost_peer_without_an_error_line()
+    {
+        await using var gateway = await LoopbackPoolGateway.StartAsync();
+        using var client = new ClientWebSocket();
+        var dial = client.ConnectAsync(new Uri(gateway.Address, "/ws/pools/garage"), CancellationToken.None);
+        var connection = await gateway.NextAsync();
+        var server = await connection.AcceptAsync();
+        await dial.WaitAsync(HangGuard);
+        await using var pool = WebSocketStream.Create(client, WebSocketMessageType.Binary, PoolDeadlines.SocketClose);
+        var logs = new RecordingLoggerFactory();
+        await using var session = new PoolSession(pool, pool, new PoolSessionOptions(), new FakeTimeProvider(), logs.CreateLogger("session"));
+        var run = session.RunAsync(CancellationToken.None);
+
+        connection.Abort();
+
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolSessionEnd.PeerClosed);
+        logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Error);
+        await server.DisposeAsync();
+        connection.Release();
+    }
+
+    [Fact]
+    public async Task A_token_with_a_quote_and_a_comma_is_dialled_and_appears_in_no_exception_text_and_no_log_line()
+    {
+        var token = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16)) + "\"," + Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16));
+        await using var rig = await Rig.StartAsync(token: token);
+        rig.Start();
+        var next = rig.Gateway.NextAsync();
+        var first = await Task.WhenAny(next, rig.Run!).WaitAsync(HangGuard);
+        var fault = rig.Run!.IsFaulted ? rig.Run.Exception!.ToString() : string.Empty;
+
+        fault.Contains(rig.Token, StringComparison.Ordinal).Should().BeFalse("no exception text holds a secret");
+        (first == next).Should().BeTrue("the dial reaches the gateway");
+        var connection = await next;
+        var accepted = await rig.AcceptAsync(connection, _ => null);
+        await accepted.Stream.DisposeAsync();
+        await rig.Run.WaitAsync(HangGuard);
+
+        accepted.Result.Accepted.Should().BeTrue();
+        (connection.Authorization == "Bearer " + rig.Token).Should().BeTrue("the dial carries the bearer token");
+        rig.Logs.Entries.Any(entry => (entry.Message + entry.Exception).Contains(rig.Token, StringComparison.Ordinal)).Should().BeFalse("no log line holds a secret");
+    }
+
+    private const int Unauthorized = 401;
+
+    private sealed class Rig : IAsyncDisposable
+    {
+        public static readonly TimeSpan FirstDelay = TimeSpan.FromMilliseconds(250);
+        public static readonly TimeSpan SecondDelay = TimeSpan.FromMilliseconds(500);
+
+        private readonly CancellationTokenSource stop = new();
+        private readonly PoolConnectSettings settings;
+
+        private Rig(LoopbackPoolGateway gateway, PoolConnectSettings settings, string token)
+        {
+            Gateway = gateway;
+            this.settings = settings;
+            Token = token;
+        }
+
+        public LoopbackPoolGateway Gateway { get; }
+        public string Token { get; }
+        public ObservedTimeProvider Time { get; } = new();
+        public FakeTimeProvider ServerTime { get; } = new();
+        public RecordingLoggerFactory Logs { get; } = new();
+        public ConnectedPoolHost? Host { get; private set; }
+        public Task<int>? Run { get; private set; }
+
+        public static async Task<Rig> StartAsync(string scheme = "ws", string basePath = "", bool listening = true, string? token = null)
+        {
+            var gateway = await LoopbackPoolGateway.StartAsync();
+            var url = $"{scheme}://127.0.0.1:{gateway.Address.Port}{basePath}";
+            if (!listening)
+            {
+                await gateway.DisposeAsync();
+            }
+
+            token ??= Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
+            var variables = new Dictionary<string, string>
+            {
+                [PoolConnectSettings.PoolIdVariable] = "garage",
+                [PoolConnectSettings.UrlVariable] = url,
+                [PoolConnectSettings.TokenVariable] = token,
+            };
+            PoolConnectSettings.TryRead(name => variables.GetValueOrDefault(name), _ => null, out var settings, out var error).Should().BeTrue(error);
+            return new Rig(gateway, settings!, token);
+        }
+
+        public void Start()
+        {
+            var bound = new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null);
+            var runner = new PoolHostRunner(Time, Logs, bound);
+            Host = new ConnectedPoolHost(settings, Time, Logs, runner, new ReconnectBackoff(nextUnitSample: () => 0.5));
+            Run = Host.RunAsync(stop.Token);
+        }
+
+        public Task StopAsync() => stop.CancelAsync();
+
+        public async Task<(WebSocketStream Stream, PoolHandshakeResult Result)> AcceptAsync(LoopbackPoolConnection connection, Func<PoolHello, string?> admit)
+        {
+            var stream = await connection.AcceptAsync();
+            var result = await PoolHandshake.AcceptAsync(stream, stream, PoolBuild.Current, 5, admit, ServerTime, CancellationToken.None).WaitAsync(HangGuard);
+            if (!result.Accepted)
+            {
+                await stream.DisposeAsync();
+            }
+
+            return (stream, result);
+        }
+
+        public ServerSession StartServerSession(Stream stream) => new(stream, ServerTime);
+
+        public async ValueTask DisposeAsync()
+        {
+            await stop.CancelAsync();
+            if (Run is not null)
+            {
+                await Run.WaitAsync(HangGuard);
+            }
+
+            await Gateway.DisposeAsync();
+            stop.Dispose();
+        }
+    }
+
+    private sealed class ServerSession : IAsyncDisposable
+    {
+        private readonly CancellationTokenSource end = new();
+        private readonly Stream stream;
+        private readonly Task<PoolSessionEnd> run;
+
+        public ServerSession(Stream stream, TimeProvider time)
+        {
+            this.stream = stream;
+            Session = new PoolSession(stream, stream, new PoolSessionOptions(), time, NullLogger.Instance);
+            run = Session.RunAsync(end.Token);
+        }
+
+        public PoolSession Session { get; }
+
+        public async Task EndAsync()
+        {
+            await end.CancelAsync();
+            await run.WaitAsync(HangGuard);
+            await stream.DisposeAsync();
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await end.CancelAsync();
+            await run.WaitAsync(HangGuard);
+            await Session.DisposeAsync();
+            end.Dispose();
+        }
+    }
+}

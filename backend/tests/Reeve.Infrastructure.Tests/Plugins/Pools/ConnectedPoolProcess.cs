@@ -1,0 +1,157 @@
+using System.Collections;
+using System.Diagnostics;
+using System.Text;
+using Reeve.PluginHost;
+
+namespace Reeve.Infrastructure.Tests.Plugins.Pools;
+
+internal sealed class ConnectedPoolProcess : IAsyncDisposable
+{
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
+    private readonly Process process;
+    private int disposed;
+    private readonly object gate = new();
+    private readonly StringBuilder error = new();
+    private readonly List<(string Fragment, int Count, TaskCompletionSource Seen)> waiters = [];
+    private readonly TaskCompletionSource exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private ConnectedPoolProcess(Process process)
+    {
+        this.process = process;
+    }
+
+    public int ProcessId => process.Id;
+
+    public bool HasExited => process.HasExited;
+
+    public async Task WaitForErrorAsync(string fragment, int count = 1)
+    {
+        TaskCompletionSource seen;
+        lock (gate)
+        {
+            if (Occurrences(error.ToString(), fragment) >= count)
+            {
+                return;
+            }
+
+            seen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            waiters.Add((fragment, count, seen));
+        }
+
+        try
+        {
+            await seen.Task.WaitAsync(HangGuard);
+        }
+        catch (TimeoutException)
+        {
+            throw new TimeoutException($"The pool process did not write '{fragment}' {count} time(s) to its error output within {HangGuard.TotalSeconds:0} s.");
+        }
+    }
+
+    public string ErrorText
+    {
+        get
+        {
+            lock (gate)
+            {
+                return error.ToString();
+            }
+        }
+    }
+
+    public static ConnectedPoolProcess Start(IReadOnlyDictionary<string, string> variables)
+    {
+        var startInfo = new ProcessStartInfo(DotnetPath())
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+            WorkingDirectory = AppContext.BaseDirectory,
+        };
+        startInfo.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "Reeve.PluginHost.dll"));
+        startInfo.Environment.Clear();
+        foreach (DictionaryEntry entry in Environment.GetEnvironmentVariables())
+        {
+            var name = (string)entry.Key;
+            if (name is "PATH" or "HOME" or "DOTNET_ROOT" || name.StartsWith("DOTNET_", StringComparison.Ordinal))
+            {
+                startInfo.Environment[name] = (string?)entry.Value ?? string.Empty;
+            }
+        }
+
+        foreach (var variable in variables)
+        {
+            startInfo.Environment[variable.Key] = variable.Value;
+        }
+
+        var started = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
+        var result = new ConnectedPoolProcess(started);
+        started.ErrorDataReceived += (_, args) =>
+        {
+            if (args.Data is not null)
+            {
+                lock (result.gate)
+                {
+                    result.error.AppendLine(args.Data);
+                    var text = result.error.ToString();
+                    foreach (var waiter in result.waiters.Where(waiter => Occurrences(text, waiter.Fragment) >= waiter.Count).ToArray())
+                    {
+                        result.waiters.Remove(waiter);
+                        waiter.Seen.TrySetResult();
+                    }
+                }
+            }
+        };
+        started.OutputDataReceived += (_, _) => { };
+        started.Exited += (_, _) => result.exited.TrySetResult();
+        started.Start();
+        started.BeginErrorReadLine();
+        started.BeginOutputReadLine();
+        return result;
+    }
+
+    public async Task<int> ExitCodeAsync()
+    {
+        await exited.Task.WaitAsync(HangGuard);
+        process.WaitForExit();
+        return process.ExitCode;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref disposed, 1) == 1)
+        {
+            return;
+        }
+
+        if (!process.HasExited)
+        {
+            process.Kill(entireProcessTree: true);
+            await exited.Task.WaitAsync(HangGuard);
+        }
+
+        process.Dispose();
+    }
+
+    private static int Occurrences(string text, string fragment)
+    {
+        var count = 0;
+        for (var index = text.IndexOf(fragment, StringComparison.Ordinal); index >= 0; index = text.IndexOf(fragment, index + fragment.Length, StringComparison.Ordinal))
+        {
+            count++;
+        }
+
+        return count;
+    }
+
+    private static string DotnetPath()
+    {
+        var current = Environment.ProcessPath;
+        return current is not null && string.Equals(Path.GetFileNameWithoutExtension(current), "dotnet", StringComparison.OrdinalIgnoreCase)
+            ? current
+            : "dotnet";
+    }
+}

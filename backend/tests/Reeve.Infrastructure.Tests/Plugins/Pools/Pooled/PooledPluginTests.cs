@@ -124,7 +124,7 @@ public sealed class PooledPluginTests
         await using var rig = await PooledRig.StartAsync();
         var second = await rig.AddPoolAsync(SecondPool);
         rig.Assignments.Assign(PooledRig.FixtureTypeId, SecondPool);
-        var factory = rig.FactoryOf(rig.Descriptor, RealVerification());
+        var factory = rig.FactoryOf(rig.Descriptor, RealVerification(rig));
 
         await factory.VerifyAsync(CancellationToken.None).WaitAsync(HangGuard);
 
@@ -137,7 +137,7 @@ public sealed class PooledPluginTests
     {
         await using var rig = await PooledRig.StartAsync();
         var second = await rig.AddPoolAsync(SecondPool);
-        var factory = rig.FactoryOf(rig.Descriptor, RealVerification());
+        var factory = rig.FactoryOf(rig.Descriptor, RealVerification(rig));
 
         await factory.VerifyAsync(CancellationToken.None).WaitAsync(HangGuard);
 
@@ -145,10 +145,10 @@ public sealed class PooledPluginTests
         second.Calls.Targets.Should().NotContain(LifecycleTargets.Describe);
     }
 
-    private static PooledTypeVerification RealVerification()
+    private static PooledTypeVerification RealVerification(PooledRig rig)
     {
         var provider = new ServiceCollection().AddSingleton(Substitute.For<IAuditWriter>()).BuildServiceProvider();
-        return new PooledTypeVerification(TimeProvider.System, () => TestPluginRuntimeRecords.Create(), provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<PooledTypeVerification>.Instance);
+        return new PooledTypeVerification(TimeProvider.System, new PoolCalls(() => rig.Replicas), () => TestPluginRuntimeRecords.Create(), provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<PooledTypeVerification>.Instance);
     }
 
     [Fact]

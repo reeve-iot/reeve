@@ -108,4 +108,31 @@ public sealed class PluginPoolEntitiesTests
         malformedPool.Should().Throw<ArgumentException>();
         move.Should().Throw<ArgumentException>();
     }
+
+    [Fact]
+    public void Replacing_the_token_hash_keeps_everything_else_of_the_pool()
+    {
+        var pool = new PluginPool("edge", "Edge", "hash", T0);
+
+        pool.ReplaceTokenHash("other-hash");
+
+        pool.TokenHash.Should().Be("other-hash");
+        pool.Id.Should().Be("edge");
+        pool.Name.Should().Be("Edge");
+        pool.CreatedAtUtc.Should().Be(T0);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void Replacing_the_token_hash_with_a_blank_one_is_refused_and_keeps_the_hash(string? blank)
+    {
+        var pool = new PluginPool("edge", "Edge", "hash", T0);
+
+        var replace = () => pool.ReplaceTokenHash(blank!);
+
+        replace.Should().Throw<ArgumentException>();
+        pool.TokenHash.Should().Be("hash");
+    }
 }

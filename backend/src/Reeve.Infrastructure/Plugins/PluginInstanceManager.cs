@@ -70,7 +70,7 @@ public sealed partial class PluginInstanceManager(
     Reeve.Infrastructure.Plugins.Pools.Pooled.IPluginAssemblyHashes assemblyHashes,
     ISystemAlertBus? systemAlertBus = null,
     IPluginReloadGuard? reloadGuard = null,
-    IHostApplicationLifetime? lifetime = null) : IPluginInstanceManager, IOutputPluginsByType, IRunningPluginGrants, IRunningPluginPools, IRunningPluginInstances, IPluginFaultSnapshot, Reeve.Infrastructure.Plugins.Cluster.IPluginInstanceStarter
+    IHostApplicationLifetime? lifetime = null) : IPluginInstanceManager, IOutputPluginsByType, IRunningPluginGrants, IRunningPluginPools, IRunningPluginInstances, IPluginFaultSnapshot, Reeve.Infrastructure.Plugins.Cluster.IPluginInstanceStarter, Reeve.Infrastructure.Plugins.Pools.Pooled.IWaitingInstanceStarts
 {
     internal static readonly TimeSpan DrainCaptureBudget = TimeSpan.FromSeconds(5);
     internal static readonly TimeSpan LifecycleCallBudget = PluginLifecycleCall.Budget;
@@ -151,13 +151,42 @@ public sealed partial class PluginInstanceManager(
         var enabledInstances = await instanceRows.LoadEnabledAsync(cancellationToken).ConfigureAwait(false);
 
         var needingRecovery = SelectInstancesNeedingRecovery(enabledInstances);
-        if (needingRecovery.Count == 0)
+        return RequestRecoveryStarts(needingRecovery, cancellationToken);
+    }
+
+    public async Task<int> RecoverInstancesAsync(Func<string, bool> ofPluginType, CancellationToken cancellationToken)
+    {
+        if (!runtimeRecords.IsBootFinished)
         {
             return 0;
         }
 
+        var enabledInstances = await instanceRows.LoadEnabledAsync(cancellationToken).ConfigureAwait(false);
+        var ofType = enabledInstances.Where(instance => ofPluginType(instance.PluginTypeId)).ToList();
+        var due = SelectInstancesNeedingRecovery(ofType).ToHashSet();
+        var runsInPoolByType = ofType
+            .Where(instance => due.Contains(instance.Id))
+            .Select(instance => instance.PluginTypeId)
+            .Distinct()
+            .ToDictionary(
+                pluginTypeId => pluginTypeId,
+                pluginTypeId => RunsInPool(ResolveAssemblyPathAndPin(pluginTypeId), pluginRegistry.FindRegistered(pluginTypeId)));
+        var waiting = ofType
+            .Where(instance => due.Contains(instance.Id) && runsInPoolByType[instance.PluginTypeId])
+            .Select(instance => instance.Id)
+            .Distinct()
+            .ToList();
+        return RequestRecoveryStarts(waiting, cancellationToken);
+    }
+
+    private static bool RunsInPool(PluginAssemblyPathSelection resolved, RegisteredFactory? registered) =>
+        resolved is not PluginAssemblyPathSelection.Missing
+        || registered?.Factory is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory;
+
+    private int RequestRecoveryStarts(IReadOnlyList<Guid> instanceIds, CancellationToken cancellationToken)
+    {
         var requested = 0;
-        foreach (var instanceId in needingRecovery)
+        foreach (var instanceId in instanceIds)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var previousReason = faultedPlugins.TryGetValue(instanceId, out var fault) ? fault.ErrorMessage : null;
@@ -441,11 +470,12 @@ public sealed partial class PluginInstanceManager(
             }
             else
             {
-                if (registered?.Factory is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory)
+                if (RunsInPool(resolved, registered))
                 {
-                    var missing = Catalogue.NativePluginRefusals.AssemblyMissingProblem(pluginTypeId, registered.Version);
+                    var version = registered?.Version;
+                    var missing = Catalogue.NativePluginRefusals.AssemblyMissingProblem(pluginTypeId, version);
                     faultedPlugins[instanceId] = (pluginTypeId, missing);
-                    return Faulted(instanceId, pluginTypeId, registered.Version, registered.Version, missing,
+                    return Faulted(instanceId, pluginTypeId, version, version, missing,
                         occurrenceReason: $"{Catalogue.NativePluginRefusals.AssemblyMissing}: {missing}");
                 }
 

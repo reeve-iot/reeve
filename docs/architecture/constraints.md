@@ -321,10 +321,12 @@ the rows and the pause, and appends the `workload_settings` change entry in the 
 
 ### The pool protocol is private and both sides are one build
 
-The pipes between the backend and `Reeve.PluginHost` carry a protocol that nothing else speaks and that is not a
-contract: it has no version negotiation and may change in any release. The hello carries each side's build, compared
-ordinally, and a different build is refused. The pool executable therefore ships in the same artefact as the backend,
-and nothing outside the repository may launch it or talk to it. A change to a frame or message needs no
+The protocol between the backend and `Reeve.PluginHost` is one that nothing else speaks and that is not a
+contract: it has no version negotiation and may change in any release. It travels over two carriers: the pipes of a
+child the backend launches, and the WebSocket of a pool process an operator starts from the backend's image and that
+connects with a token. The hello carries each side's build, compared ordinally, and a different build is refused. The
+pool executable therefore ships in the same artefact as the backend, and nothing but that image and the backend's own
+launcher may start it or talk to it. A change to a frame or message needs no
 compatibility shim, because the two sides are never different builds.
 
 One part of what the protocol carries is a contract. The records `PluginDeclaration` holds, the factory descriptor, the
@@ -394,13 +396,17 @@ contract is synchronous there.
 
 ### The backend reaches a pool through one caller
 
-Backend code that calls into a pool keeps no replica object. It holds the `PoolReplicaId` and calls through `PoolCalls`,
-which looks the replica up with `IPoolReplicas.Find`, which the pool replica directory
-answers, at each call and fails the call with `session_ended` when the
-replica is not published, or when its `Lost` token is cancelled, without touching the session. A replica that
+Two owners receive the replica from `PoolSessionHost`, which keeps none, and call through it for the shutdown request
+only: `DefaultPoolSupervisor` for the default pool, with the caller `PoolSessionHost` hands it at a stop, and
+`ExternalPoolSessions` for a pool that connects from outside, with the replica `PoolSessionHost` hands it at
+publication; the latter also reads its `Lost` token when it admits a hello, which is no call. No other caller keeps
+one: every other caller holds the `PoolReplicaId` and calls through `PoolCalls`, which looks the replica up with
+`IPoolReplicas.Find`, which the pool replica directory answers, at each call and fails the call with `session_ended`
+when the replica is not published, or when its `Lost` token is cancelled, without touching the session. A replica that
 `IPoolReplicas.Abandon` unpublished is therefore never called, although its `Lost` token fires only after the process
-was killed. `PoolCalls` is registered once. Only `PoolCalls` and the
-supervisor call through a `PoolReplica`; a new caller takes `PoolCalls` and never a replica or a wrapper of its own.
+was killed, or, for a pool that connects from outside, after its grace. `PoolCalls` is registered once. Apart from the
+two owners above, only `PoolCalls` calls through a `PoolReplica`. A new caller takes `PoolCalls` and never a replica
+or a wrapper of its own.
 
 ### A host endpoint resolves its binding within the calling replica
 
@@ -878,6 +884,11 @@ A request from a peer over the member ask still reaches a fenced replica, and it
 ### A request that stays open ends when the host stops
 
 An endpoint that holds a request open until its client leaves (a WebSocket, a live stream) ends on `IHostApplicationLifetime.ApplicationStopping`, not on `RequestAborted` alone. Kestrel waits for open requests before any hosted service stops, so one that ignores the stop holds the whole shutdown timeout on every rollout. Send a WebSocket a going-away close first and cancel its loops afterwards. A bounded response such as a download is not ended early, and a body cut for any reason other than the client leaving aborts the connection. `ShutdownAwareRequest` in `Reeve.Api/Http` is the shared helper. It is internal to `Reeve.Api`, so an endpoint mapped from a plugin or library follows the rule only by being written to it.
+
+The pool gateway is the one place this budget has a stated exception. The stop does not end a dial that was upgraded
+and has not finished its handshake. A hello that arrives after the stop is answered `backend_stopping`, and a dial that
+sends none ends with `handshake_timeout` at the handshake timeout of 10 s, so a stop can wait that long for it. A stop
+meets such a handshake only when a token holder's dial stalls at that instant, and the wait is bounded.
 
 ### Postgres arbitrates ownership; windows are Redis claims
 

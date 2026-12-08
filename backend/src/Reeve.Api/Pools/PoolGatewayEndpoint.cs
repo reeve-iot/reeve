@@ -1,0 +1,133 @@
+using System.Net.WebSockets;
+using Microsoft.EntityFrameworkCore;
+using Reeve.Api.Http;
+using Reeve.Api.Workloads;
+using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.External;
+using Reeve.PluginHost.Protocol;
+using PluginPool = Reeve.Domain.Entities.PluginPool;
+
+namespace Reeve.Api.Pools;
+
+public static partial class PoolGatewayEndpoint
+{
+    public const string Route = PoolGatewayRoute.Prefix + "{poolId}";
+
+    public static void MapPoolGateway(this WebApplication app)
+    {
+        app.Map(Route, HandleAsync)
+            .AllowAnonymous()
+            .DisableRateLimiting()
+            .WithName("PoolGateway");
+    }
+
+    private static async Task HandleAsync(HttpContext context)
+    {
+        var logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Reeve.Pools.Gateway");
+
+        if (!context.WebSockets.IsWebSocketRequest)
+        {
+            await RejectAsync(context, StatusCodes.Status400BadRequest, "This endpoint accepts WebSocket connections only.");
+            return;
+        }
+
+        var poolId = context.Request.RouteValues["poolId"]?.ToString();
+        if (!PluginPool.HasShape(poolId) || !PoolIds.ConnectsFromOutside(poolId!))
+        {
+            await RejectAsync(context, StatusCodes.Status404NotFound, "Unknown pool.");
+            return;
+        }
+
+        if (context.RequestServices.GetRequiredService<IOwnershipCoordinationMode>().IsClustered)
+        {
+            await RejectAsync(context, StatusCodes.Status409Conflict, PoolRequestRefusals.PoolsClusteredText);
+            return;
+        }
+
+        if (context.StoppingToken().IsCancellationRequested)
+        {
+            await RejectAsync(context, StatusCodes.Status503ServiceUnavailable, "The backend is stopping.");
+            return;
+        }
+
+        var limiter = context.RequestServices.GetRequiredService<PoolHandshakeRateLimiter>();
+        var source = context.Connection.RemoteIpAddress?.ToString();
+        if (!await limiter.TryAcquireAsync(source, context.RequestAborted))
+        {
+            LogRateLimited(logger, poolId!, source ?? "unknown");
+            await RejectAsync(context, StatusCodes.Status429TooManyRequests, "Too many handshake attempts.");
+            return;
+        }
+
+        var rawToken = WorkloadGatewayEndpoint.ExtractBearerFromHeaderOnly(context);
+        if (rawToken is null)
+        {
+            LogCredentialMissing(logger, poolId!);
+            await RejectAsync(context, StatusCodes.Status401Unauthorized, "Missing pool gateway credential.");
+            return;
+        }
+
+        var sessions = context.RequestServices.GetRequiredService<IExternalPoolSessions>();
+        var closeStamp = sessions.CloseStamp(poolId!);
+        var owner = await FindOwnerAsync(context, rawToken);
+        if (owner is null)
+        {
+            LogCredentialInvalid(logger, poolId!);
+            await RejectAsync(context, StatusCodes.Status401Unauthorized, "Invalid pool gateway credential.");
+            return;
+        }
+
+        if (!string.Equals(owner, poolId, StringComparison.Ordinal))
+        {
+            LogCredentialOfAnotherPool(logger, poolId!, owner);
+            await RejectAsync(context, StatusCodes.Status401Unauthorized, "Invalid pool gateway credential.");
+            return;
+        }
+
+        using var socket = await context.WebSockets.AcceptWebSocketAsync();
+        await using var stream = WebSocketStream.Create(socket, WebSocketMessageType.Binary, PoolDeadlines.SocketClose);
+        try
+        {
+            await sessions.AcceptAsync(poolId!, closeStamp, stream, context.RequestAborted, () => limiter.ReleaseAsync(source, CancellationToken.None));
+        }
+        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+        {
+        }
+    }
+
+    private static async Task<string?> FindOwnerAsync(HttpContext context, string rawToken)
+    {
+        if (!PoolTokens.TryParse(rawToken))
+        {
+            return null;
+        }
+
+        var hash = PoolTokens.Hash(rawToken);
+        var database = context.RequestServices.GetRequiredService<ReeveDbContext>();
+        return await database.PluginPools
+            .AsNoTracking()
+            .Where(pool => pool.TokenHash == hash)
+            .Select(pool => pool.Id)
+            .SingleOrDefaultAsync(context.RequestAborted);
+    }
+
+    private static async Task RejectAsync(HttpContext context, int statusCode, string message)
+    {
+        context.Response.StatusCode = statusCode;
+        await context.Response.WriteAsync(message, context.RequestAborted);
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Pool gateway handshake rate limit exceeded for source {Source} (pool {PoolId}).")]
+    private static partial void LogRateLimited(ILogger logger, string poolId, string source);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "No pool gateway credential was presented for '{PoolId}'.")]
+    private static partial void LogCredentialMissing(ILogger logger, string poolId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A pool gateway credential for '{PoolId}' is not valid.")]
+    private static partial void LogCredentialInvalid(ILogger logger, string poolId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The pool gateway credential presented for '{PoolId}' belongs to another pool, '{OwnerPoolId}'.")]
+    private static partial void LogCredentialOfAnotherPool(ILogger logger, string poolId, string ownerPoolId);
+}

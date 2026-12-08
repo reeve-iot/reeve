@@ -104,6 +104,10 @@ internal sealed partial class PluginPoolAssignmentConvergence(
                 case CallResult.Ok ok:
                     LogInstanceMoved(logger, instance.InstanceId, instance.PluginTypeId, instance.PoolId, instance.AssignedPoolId, ok.Version);
                     break;
+                case CallResult.NotApplicable:
+                case CallResult.Gone:
+                case CallResult.NotStarted:
+                    break;
                 case CallResult.Cancelled:
                 case CallResult.Refused { Kind: RefusalKind.Stopping }:
                     LogInstanceMoveCancelled(logger, instance.InstanceId, instance.PluginTypeId, instance.PoolId, instance.AssignedPoolId);

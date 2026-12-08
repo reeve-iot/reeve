@@ -2,13 +2,19 @@ using Microsoft.Extensions.Logging;
 
 namespace Reeve.Infrastructure.Plugins.Pools;
 
-internal sealed partial class PoolReplicaDirectory(ILogger<PoolReplicaDirectory> logger) : IPoolReplicas, IPoolPublications
+internal sealed partial class PoolReplicaDirectory(ILogger<PoolReplicaDirectory> logger, TimeProvider timeProvider) : IPoolReplicas, IPoolPublications, IPoolPresence
 {
+    private readonly DateTimeOffset createdAt = timeProvider.GetUtcNow();
+
     private sealed class PoolState
     {
         internal PoolPublication? Current { get; set; }
 
         internal bool Retired { get; set; }
+
+        internal bool EverPublished { get; set; }
+
+        internal DateTimeOffset LastEnded { get; set; }
 
         internal TaskCompletionSource<PoolReplica> Waiter { get; set; } = NewWaiter();
     }
@@ -59,6 +65,21 @@ internal sealed partial class PoolReplicaDirectory(ILogger<PoolReplicaDirectory>
         }
     }
 
+    public PoolPresence Of(string poolId)
+    {
+        lock (gate)
+        {
+            if (!pools.TryGetValue(poolId, out var state) || !state.EverPublished)
+            {
+                return new PoolPresence(null, createdAt, false);
+            }
+
+            return Live(state) is { } publication
+                ? new PoolPresence(publication.Replica, publication.PublishedAt, true)
+                : new PoolPresence(null, state.Current is null ? state.LastEnded : timeProvider.GetUtcNow(), true);
+        }
+    }
+
     public Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken)
     {
         lock (gate)
@@ -106,6 +127,7 @@ internal sealed partial class PoolReplicaDirectory(ILogger<PoolReplicaDirectory>
                     if (callback is not null)
                     {
                         state.Current = null;
+                        state.LastEnded = timeProvider.GetUtcNow();
                     }
                 }
                 else
@@ -131,8 +153,9 @@ internal sealed partial class PoolReplicaDirectory(ILogger<PoolReplicaDirectory>
                 throw new InvalidOperationException($"The pool '{replica.PoolId}' already has a published replica.");
             }
 
-            publication = new PoolPublication(this, replica, abandoned, sessionEnded);
+            publication = new PoolPublication(this, replica, abandoned, sessionEnded, timeProvider.GetUtcNow());
             state.Current = publication;
+            state.EverPublished = true;
             waiters = state.Waiter;
             state.Waiter = NewWaiter();
             seeing = [.. observers];
@@ -187,6 +210,7 @@ internal sealed partial class PoolReplicaDirectory(ILogger<PoolReplicaDirectory>
             if (pools.TryGetValue(publication.Replica.PoolId, out var state) && ReferenceEquals(state.Current, publication))
             {
                 state.Current = null;
+                state.LastEnded = timeProvider.GetUtcNow();
             }
         }
     }
@@ -251,13 +275,16 @@ internal sealed class PoolPublication : IDisposable
     private readonly PoolReplicaDirectory directory;
     private Action<string>? abandoned;
 
-    internal PoolPublication(PoolReplicaDirectory directory, PoolReplica replica, Action<string> abandoned, CancellationToken sessionEnded)
+    internal PoolPublication(PoolReplicaDirectory directory, PoolReplica replica, Action<string> abandoned, CancellationToken sessionEnded, DateTimeOffset publishedAt)
     {
+        PublishedAt = publishedAt;
         this.directory = directory;
         Replica = replica;
         SessionEnded = sessionEnded;
         this.abandoned = abandoned;
     }
+
+    internal DateTimeOffset PublishedAt { get; }
 
     internal Lock Exclusion { get; } = new();
 

@@ -24,6 +24,7 @@ internal interface IPooledScopes
 }
 
 internal sealed partial class PooledScopes(
+    TimeProvider timeProvider,
     IPooledTypeVerification verification,
     PluginAssemblyHashes hashes,
     IPoolReplicas replicas,
@@ -55,6 +56,7 @@ internal sealed partial class PooledScopes(
             }
 
             await scope.DisposeAsync().ConfigureAwait(false);
+            await ReleaseInPoolAsync(scope.PoolId, request.PluginTypeId, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -137,7 +139,7 @@ internal sealed partial class PooledScopes(
         catch (PoolCallException exception) when (exception.Code is not PoolCallCodes.DeadlineExceeded)
         {
             bindings.Unbind(bound);
-            throw PooledCallFailures.Map(exception);
+            throw PooledCallFailures.Map(exception, replica.PoolId);
         }
         catch (Exception exception)
         {
@@ -145,7 +147,7 @@ internal sealed partial class PooledScopes(
             _ = PooledScope.CloseRemoteAsync(calls, logger, bound.ReplicaId, bound.BindingId, request.PluginTypeId);
             if (exception is PoolCallException unanswered)
             {
-                throw PooledCallFailures.Map(unanswered);
+                throw PooledCallFailures.Map(unanswered, replica.PoolId);
             }
 
             throw;
@@ -180,13 +182,30 @@ internal sealed partial class PooledScopes(
         }
         catch (PoolCallException exception)
         {
-            LogReleaseFailed(logger, pluginTypeId, exception.Code, PoolCallLimits.CutMessage(exception.Message));
+            LogReleaseFailed(logger, replica.PoolId, pluginTypeId, exception.Code, PoolCallLimits.CutMessage(exception.Message));
         }
     }
 
-    private async Task<PoolReplica> ReplicaFor(string pluginTypeId, CancellationToken cancellationToken) =>
-        await replicas.WaitForLocalAsync(assignments.PoolOf(pluginTypeId), cancellationToken).ConfigureAwait(false);
+    private async Task<PoolReplica> ReplicaFor(string pluginTypeId, CancellationToken cancellationToken)
+    {
+        var poolId = assignments.PoolOf(pluginTypeId);
+        if (!PoolIds.ConnectsFromOutside(poolId))
+        {
+            return await replicas.WaitForLocalAsync(poolId, cancellationToken).ConfigureAwait(false);
+        }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The pool did not release the plugin type {PluginTypeId}: {Code}: {Message}")]
-    private static partial void LogReleaseFailed(ILogger logger, string pluginTypeId, string code, string? message);
+        using var budget = new CancellationTokenSource(PooledPlugin.PoolComesUp, timeProvider);
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
+        try
+        {
+            return await replicas.WaitForLocalAsync(poolId, waiting.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw PooledCallFailures.PoolNotRunningForOpen(poolId);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The pool '{PoolId}' did not release the plugin type {PluginTypeId}: {Code}: {Message}")]
+    private static partial void LogReleaseFailed(ILogger logger, string poolId, string pluginTypeId, string code, string? message);
 }

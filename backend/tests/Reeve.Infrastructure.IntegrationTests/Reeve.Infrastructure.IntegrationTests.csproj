@@ -104,6 +104,8 @@
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Pools\CapturedCreates.cs" Link="Shared\Pools\CapturedCreates.cs" />
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Pools\TestHostApplicationLifetime.cs" Link="Shared\Pools\TestHostApplicationLifetime.cs" />
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Pools\RecordingLoggerProvider.cs" Link="Shared\Pools\RecordingLoggerProvider.cs" />
+    <Compile Include="..\Shared\Pools\LoopbackPoolGateway.cs" Link="Shared\Pools\LoopbackPoolGateway.cs" />
+    <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Pools\ConnectedPoolProcess.cs" Link="Shared\Pools\ConnectedPoolProcess.cs" />
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Pools\PoolHostContainer.cs" Link="Shared\Pools\PoolHostContainer.cs" />
   </ItemGroup>
   <ItemGroup>

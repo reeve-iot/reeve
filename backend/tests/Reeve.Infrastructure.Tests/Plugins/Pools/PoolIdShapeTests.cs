@@ -1,0 +1,48 @@
+using AwesomeAssertions;
+using Reeve.Domain.Entities;
+using Reeve.PluginHost;
+using Xunit;
+
+namespace Reeve.Infrastructure.Tests.Plugins.Pools;
+
+public sealed class PoolIdShapeTests
+{
+    public static TheoryData<string, bool> Ids => new()
+    {
+        { string.Empty, false },
+        { "a", true },
+        { "garage", true },
+        { "a-b-1", true },
+        { new string('a', 63), true },
+        { new string('a', 64), false },
+        { "Garage", false },
+        { "under_score", false },
+        { "garage\n", false },
+        { "default", true },
+    };
+
+    [Theory]
+    [MemberData(nameof(Ids))]
+    public void The_pool_host_and_the_domain_agree_on_the_shape_of_a_pool_id(string id, bool valid)
+    {
+        PoolHostArguments.IsPoolId(id).Should().Be(valid);
+        PluginPool.HasShape(id).Should().Be(valid);
+    }
+
+    [Fact]
+    public void The_connect_settings_refuse_the_pool_id_the_domain_reserves()
+    {
+        var variables = new Dictionary<string, string>
+        {
+            [PoolConnectSettings.PoolIdVariable] = PluginPool.ReservedId,
+            [PoolConnectSettings.UrlVariable] = "ws://backend.example:8080",
+            [PoolConnectSettings.TokenVariable] = "a-token",
+        };
+
+        var read = PoolConnectSettings.TryRead(name => variables.GetValueOrDefault(name), _ => null, out var settings, out var error);
+
+        read.Should().BeFalse();
+        settings.Should().BeNull();
+        error.Should().Contain(PoolConnectSettings.PoolIdVariable);
+    }
+}

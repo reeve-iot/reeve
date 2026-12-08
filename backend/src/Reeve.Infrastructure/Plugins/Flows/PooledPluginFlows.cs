@@ -24,6 +24,7 @@ internal sealed partial class PooledPluginFlows(
     public Task<FlowAnswer<ConfigFlowStep>> ConfigStartAsync(
         PooledPluginFactory type, Guid subjectId, CancellationToken cancellationToken) =>
         RunAsync(
+            type,
             type.ScopeRequest(subjectId, DenyAllHostServices.Instance),
             PoolDeadlines.Call,
             null,
@@ -62,6 +63,7 @@ internal sealed partial class PooledPluginFlows(
         var request = new ConfigSubmitRequest(stepId, FlowWireMapping.Answers(answers), FlowWireMapping.ToWire(context));
         var deadline = PooledDeadlines.Over(bound);
         return RunAsync(
+            type,
             type.ScopeRequest(subjectId, context.HostServices),
             deadline,
             RetryAnswer,
@@ -75,6 +77,7 @@ internal sealed partial class PooledPluginFlows(
         ConfigFlowEndReason reason,
         CancellationToken cancellationToken) =>
         RunAsync(
+            type,
             type.ScopeRequest(Guid.NewGuid(), DenyAllHostServices.Instance),
             PoolDeadlines.Call,
             null,
@@ -89,6 +92,7 @@ internal sealed partial class PooledPluginFlows(
     public Task<FlowAnswer<ConfigFlowStep>> RepairStartAsync(
         Guid instanceId, PooledPluginFactory type, string repairFlowId, CancellationToken cancellationToken) =>
         RunAsync(
+            type,
             type.ScopeRequest(instanceId, DenyAllHostServices.Instance),
             PoolDeadlines.Call,
             null,
@@ -125,6 +129,7 @@ internal sealed partial class PooledPluginFlows(
         var request = new RepairSubmitRequest(context.RepairFlowId, stepId, FlowWireMapping.Answers(answers), FlowWireMapping.ToWire(context));
         var deadline = PooledDeadlines.Over(bound);
         return RunAsync(
+            type,
             type.ScopeRequest(context.PluginInstanceId, context.HostServices),
             deadline,
             RetryAnswer,
@@ -194,6 +199,7 @@ internal sealed partial class PooledPluginFlows(
             context.PluginInstanceId, context.ActionId, stepId, FlowWireMapping.Answers(answers), FlowWireMapping.ToWire(context));
         var deadline = PooledDeadlines.Over(bound);
         return RunAsync(
+            type,
             type.ScopeRequest(context.PluginInstanceId, context.HostServices),
             deadline,
             RetryAnswer,
@@ -277,6 +283,7 @@ internal sealed partial class PooledPluginFlows(
     }
 
     private async Task<TResult> RunAsync<TResult>(
+        PooledPluginFactory type,
         PooledScopeRequest request,
         TimeSpan deadline,
         Func<TResult>? onLoss,
@@ -292,7 +299,11 @@ internal sealed partial class PooledPluginFlows(
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && expiry.IsCancellationRequested)
         {
-            return onLoss is null ? throw PooledCallFailures.PoolNotRunning() : onLoss();
+            return onLoss is null ? throw PooledCallFailures.PoolNotRunning(type.AssignedPool) : onLoss();
+        }
+        catch (PooledPluginCallException exception) when (PooledCallFailures.MetNoPoolAtOpen(exception))
+        {
+            return onLoss is null ? throw PooledCallFailures.PoolNotRunning(type.AssignedPool) : onLoss();
         }
         catch (PooledPluginCallException exception) when (onLoss is not null && exception.Code == PoolCallCodes.SessionEnded)
         {
@@ -312,7 +323,7 @@ internal sealed partial class PooledPluginFlows(
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && expiry.IsCancellationRequested)
         {
-            throw new TimeoutException("The pool did not answer the flow call within its deadline.");
+            throw new TimeoutException($"The pool '{type.AssignedPool}' did not answer the flow call within its deadline.");
         }
         finally
         {

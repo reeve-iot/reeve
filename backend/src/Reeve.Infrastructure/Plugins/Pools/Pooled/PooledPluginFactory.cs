@@ -56,6 +56,8 @@ internal sealed class PooledPluginFactory(
 
     public bool SupportsConfigFlow => factory.SupportsConfigFlow;
 
+    internal string AssignedPool => assignments.PoolOf(pluginTypeId);
+
     internal PooledScopeRequest ScopeRequest(Guid subjectId, IPluginHostServices hostServices) =>
         new(pluginTypeId, assemblyPath, subjectId, hostServices, declared, version);
 

@@ -114,7 +114,7 @@ public sealed class PluginPoolAssignmentConvergenceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_walk_that_leaves_an_instance_misplaced_warns_once_naming_type_instance_and_both_pools_and_the_next_walk_after_the_retry_delay_settles()
+    public async Task A_walk_that_leaves_an_instance_misplaced_warns_twice_once_for_the_failed_move_and_once_for_the_unsettled_walk_each_naming_type_instance_and_both_pools_and_the_next_walk_after_the_retry_delay_settles()
     {
         _records.MarkBootFinished();
         var instance = Guid.NewGuid();
@@ -153,6 +153,28 @@ public sealed class PluginPoolAssignmentConvergenceTests : IDisposable
         var warning = _log.At(LogLevel.Warning).Should().ContainSingle().Subject;
         warning.Should().Contain(TypeT).And.Contain(instance.ToString()).And.Contain("'default'").And.Contain("'second'")
             .And.Contain("the start failed");
+        _log.At(LogLevel.Information).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("not-applicable")]
+    [InlineData("gone")]
+    [InlineData("not-started")]
+    public async Task A_move_that_was_not_applicable_gone_or_not_started_logs_no_warning(string result)
+    {
+        _records.MarkBootFinished();
+        _running.Misplaced.Add(Misplaced(Guid.NewGuid()));
+        _running.Answer = result switch
+        {
+            "not-applicable" => new CallResult.NotApplicable(),
+            "gone" => new CallResult.Gone(),
+            _ => new CallResult.NotStarted(NotStartedReason.RowDisabled),
+        };
+
+        await Convergence().RunAsync(CancellationToken.None).WaitAsync(Bound);
+
+        _running.Requests.Should().HaveCount(1);
+        _log.At(LogLevel.Warning).Should().BeEmpty();
         _log.At(LogLevel.Information).Should().BeEmpty();
     }
 
@@ -240,6 +262,8 @@ public sealed class PluginPoolAssignmentConvergenceTests : IDisposable
 
         public bool FailAndLeave { get; set; }
 
+        public CallResult? Answer { get; set; }
+
         IReadOnlyList<MisplacedInstance> IRunningPluginPools.Misplaced() => [.. Misplaced];
 
         bool IRunningPluginPools.TryRequestReloadForPool(Guid instanceId, string assignedPoolId, out Task<PluginInstanceManager.LaneAnswer> completion)
@@ -247,6 +271,13 @@ public sealed class PluginPoolAssignmentConvergenceTests : IDisposable
             var instance = Misplaced.Single(each => each.InstanceId == instanceId);
             Requests.Add(instance);
             Order.Add("reload");
+            if (Answer is not null)
+            {
+                Misplaced.Remove(instance);
+                completion = Task.FromResult(new PluginInstanceManager.LaneAnswer(Answer, PluginInstanceManager.AnswerThrow.None, null));
+                return true;
+            }
+
             if (FailAndLeave)
             {
                 Misplaced.Remove(instance);

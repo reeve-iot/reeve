@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.PluginHost.Protocol.Session;
@@ -12,7 +13,10 @@ public sealed class PoolReplicaDirectoryTests
 {
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
-    private readonly PoolReplicaDirectory directory = new(NullLogger<PoolReplicaDirectory>.Instance);
+    private readonly FakeTimeProvider clock = new(new DateTimeOffset(2026, 3, 1, 8, 0, 0, TimeSpan.Zero));
+    private readonly PoolReplicaDirectory directory;
+
+    public PoolReplicaDirectoryTests() => directory = new(NullLogger<PoolReplicaDirectory>.Instance, clock);
 
     [Fact]
     public void A_replica_published_for_one_pool_is_not_answered_for_another()
@@ -289,7 +293,7 @@ public sealed class PoolReplicaDirectoryTests
         {
             var calls = 0;
             var countWhenDisposed = -1;
-            var racing = new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance);
+            var racing = new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance, TimeProvider.System);
             var replica = NewReplica("alpha");
             var publication = racing.Publish(replica, _ => Interlocked.Increment(ref calls), CancellationToken.None);
             using var start = new Barrier(3);
@@ -349,8 +353,55 @@ public sealed class PoolReplicaDirectoryTests
         }
     }
 
+    [Fact]
+    public void Presence_of_a_published_pool_is_its_replica_and_the_publish_time()
+    {
+        var replica = NewReplica("alpha");
+        clock.Advance(TimeSpan.FromMinutes(3));
+        var publishedAt = clock.GetUtcNow();
+
+        using var publication = directory.Publish(replica, _ => { }, CancellationToken.None);
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        directory.Of("alpha").Should().Be(new PoolPresence(replica, publishedAt, true));
+    }
+
+    [Fact]
+    public void Presence_after_the_session_ended_is_the_time_it_ended()
+    {
+        var replica = NewReplica("alpha");
+        var publication = directory.Publish(replica, _ => { }, CancellationToken.None);
+        clock.Advance(TimeSpan.FromMinutes(2));
+        var endedAt = clock.GetUtcNow();
+        publication.Dispose();
+        clock.Advance(TimeSpan.FromMinutes(5));
+
+        directory.Of("alpha").Should().Be(new PoolPresence(null, endedAt, true));
+    }
+
+    [Fact]
+    public void Presence_between_the_end_of_the_session_and_the_dispose_of_its_publication_is_no_replica_and_the_present_time()
+    {
+        using var ended = new CancellationTokenSource();
+        using var publication = directory.Publish(NewReplica("alpha"), _ => { }, ended.Token);
+        clock.Advance(TimeSpan.FromMinutes(2));
+        ended.Cancel();
+        clock.Advance(TimeSpan.FromSeconds(4));
+
+        directory.Of("alpha").Should().Be(new PoolPresence(null, clock.GetUtcNow(), true));
+    }
+
+    [Fact]
+    public void Presence_of_a_pool_never_published_is_the_directory_s_start_and_not_ever_published()
+    {
+        var started = clock.GetUtcNow();
+        clock.Advance(TimeSpan.FromMinutes(9));
+
+        directory.Of("alpha").Should().Be(new PoolPresence(null, started, false));
+    }
+
     private static PoolReplicaDirectory NewDirectory(RecordingLoggerProvider recording) =>
-        new(LoggerFactory.Create(builder => builder.AddProvider(recording)).CreateLogger<PoolReplicaDirectory>());
+        new(LoggerFactory.Create(builder => builder.AddProvider(recording)).CreateLogger<PoolReplicaDirectory>(), TimeProvider.System);
 
     private static PoolReplica NewReplica(string poolId) =>
         new(poolId, PoolReplicaId.New(), Environment.ProcessId, Substitute.For<IPoolCaller>(), CancellationToken.None);

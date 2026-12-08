@@ -21,6 +21,8 @@ public enum PluginHealthCause
     Pool,
 }
 
+public sealed record PoolAbsence(string PoolId, PoolPresence Presence);
+
 public sealed record ComposedPluginHealth(
     PluginHealthStatus Status,
     string? Message,
@@ -42,7 +44,7 @@ public sealed partial class PluginHealthView(
     IAdapterSessionPresence sessions,
     IWorkloadPresenceStore presence,
     TimeProvider time,
-    IPoolReplicas replicas,
+    IPoolPresence poolPresence,
     IPoolAssignments assignments,
     PluginRegistry pluginRegistry,
     ILogger<PluginHealthView> logger) : IPluginHealthView
@@ -85,12 +87,17 @@ public sealed partial class PluginHealthView(
         return result;
     }
 
-    private string? PoolNotRunning(PluginInstance instance)
+    private PoolAbsence? PoolNotRunning(PluginInstance instance)
     {
         if (pluginRegistry.Find(instance.PluginTypeId) is not PooledPluginFactory)
             return null;
         var poolId = assignments.PoolOf(instance.PluginTypeId);
-        return replicas.TryGetLocal(poolId) is null ? poolId : null;
+        var present = poolPresence.Of(poolId);
+        if (present.Replica is not null)
+            return null;
+        if (!present.EverPublished && time.GetUtcNow() - present.Since < PooledPlugin.PoolComesUp)
+            return null;
+        return new PoolAbsence(poolId, present);
     }
 
     private async Task<IReadOnlyDictionary<string, IReadOnlyList<PluginInstanceHealthStatus>>> ReadLiveReportAsync(
@@ -219,7 +226,7 @@ public static class PluginHealthComposition
 
     public static ComposedPluginHealth Compose(
         PickedReport report, IReadOnlyList<WorkloadHealthFact> workloads, SessionFact session, bool awaitingFirstReport = false,
-        string? poolNotRunning = null)
+        PoolAbsence? poolNotRunning = null)
     {
         var status = report.Status;
         var cause = PluginHealthCause.Plugin;
@@ -259,7 +266,7 @@ public static class PluginHealthComposition
         }
 
         if (poolNotRunning is not null && report.Status is PluginHealthStatus.Faulted or PluginHealthStatus.Unhealthy or PluginHealthStatus.Unknown)
-            return new ComposedPluginHealth(PluginHealthStatus.Faulted, PooledCallFailures.PoolNotRunningHealth(poolNotRunning), null, PluginHealthCause.Pool, sessionLost);
+            return new ComposedPluginHealth(PluginHealthStatus.Faulted, PooledCallFailures.PoolNotRunningHealth(poolNotRunning.PoolId, poolNotRunning.Presence), null, PluginHealthCause.Pool, sessionLost);
 
         var replicaId = cause == PluginHealthCause.Plugin ? report.ReplicaId : null;
         if (reasons.Count == 0)

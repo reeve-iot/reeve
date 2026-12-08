@@ -536,6 +536,21 @@ public sealed class DefaultPoolSupervisorTests
     }
 
     [Fact]
+    public async Task The_default_pool_logs_its_publication_and_the_end_of_its_session_in_the_words_it_always_used()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var (process, _, replica) = await rig.PublishAsync(1);
+
+        process.ClosePoolSide();
+        await LostAsync(replica);
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 1);
+
+        rig.Logs.Entries.Should().ContainSingle(entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Information && entry.Message == $"Pool default replica {replica.ReplicaId.Value} is running as process {replica.ProcessId}.");
+        rig.Logs.Entries.Should().ContainSingle(entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Warning && entry.Message == "Pool default ended its session with PeerClosed.");
+    }
+
+    [Fact]
     public async Task A_session_that_ended_before_it_was_stable_still_doubles_the_delay()
     {
         await using var rig = new SupervisorRig();

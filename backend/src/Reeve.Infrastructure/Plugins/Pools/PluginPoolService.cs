@@ -1,15 +1,20 @@
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
 using Reeve.Application.Configuration;
 using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
+using Reeve.Contracts.Validation;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using ApplicationAuditEntry = Reeve.Application.Auditing.AuditEntry;
@@ -23,16 +28,144 @@ public sealed class PluginPoolService(
     PluginRegistry pluginRegistry,
     IPoolReplicas replicas,
     IConfigView<PluginTypeState> pluginTypeStateView,
-    IDeploymentCapabilities deploymentCapabilities) : IPluginPoolService
+    IDeploymentCapabilities deploymentCapabilities,
+    IPoolPresence presence,
+    IExternalPoolSessions sessions,
+    IOwnershipCoordinationMode coordinationMode) : IPluginPoolService
 {
     public const string AssignedAuditEvent = "plugin.pool.assigned";
+    public const string CreatedAuditEvent = "plugin.pool.created";
+    public const string TokenRotatedAuditEvent = "plugin.pool.token-rotated";
+    public const string DeletedAuditEvent = "plugin.pool.deleted";
+    public const string TokenRotatedCloseReason = "its token was rotated";
+    public const string DeletedCloseReason = "the pool was deleted";
+    private static readonly NoControlCharactersAttribute NoControlCharacters = new();
+
+    public async Task<PluginPoolCreated> CreateAsync(
+        Guid actorUserId, string? poolId, string? name,
+        CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
+    {
+        await EnsureMayChangeAsync(actorUserId, caller, "Creating a pool is refused.", cancellationToken);
+        if (coordinationMode.IsClustered)
+        {
+            throw PoolRequestRefusals.PoolsClustered();
+        }
+
+        if (!PluginPool.HasShape(poolId))
+        {
+            throw PoolRequestRefusals.PoolIdInvalid();
+        }
+
+        if (!PoolIds.ConnectsFromOutside(poolId))
+        {
+            throw PoolRequestRefusals.PoolReserved();
+        }
+
+        var trimmed = name?.Trim();
+        if (string.IsNullOrEmpty(trimmed) || trimmed.Length > PoolRequestRefusals.NameMaxLength
+            || !NoControlCharacters.IsValid(trimmed))
+        {
+            throw PoolRequestRefusals.PoolNameInvalid();
+        }
+
+        if (await db.PluginPools.AnyAsync(pool => pool.Id == poolId, cancellationToken))
+        {
+            throw PoolRequestRefusals.PoolExists(poolId);
+        }
+
+        var token = PoolTokens.Generate();
+        var row = new PluginPool(poolId, trimmed, token.Hash, clock.UtcNow);
+        db.PluginPools.Add(row);
+        db.AuditEntries.Add(AuditEntryOf(actorUserId, CreatedAuditEvent, new { poolId, name = row.Name }));
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            throw PoolRequestRefusals.PoolExists(poolId);
+        }
+
+        return new PluginPoolCreated(ViewOf(row.Id, row.Name), token.Raw);
+    }
+
+    public async Task<string> RotateTokenAsync(
+        Guid actorUserId, string poolId,
+        CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
+    {
+        await EnsureMayChangeAsync(actorUserId, caller, "Rotating a pool token is refused.", cancellationToken);
+        var row = await FindRowAsync(poolId, cancellationToken);
+        var token = PoolTokens.Generate();
+        row.ReplaceTokenHash(token.Hash);
+        db.AuditEntries.Add(AuditEntryOf(actorUserId, TokenRotatedAuditEvent, new { poolId = row.Id }));
+        await db.SaveChangesAsync(cancellationToken);
+        await sessions.CloseAsync(row.Id, TokenRotatedCloseReason);
+        return token.Raw;
+    }
+
+    public async Task DeleteAsync(
+        Guid actorUserId, string poolId,
+        CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
+    {
+        await EnsureMayChangeAsync(actorUserId, caller, "Deleting a pool is refused.", cancellationToken);
+        var row = await FindRowAsync(poolId, cancellationToken);
+        var assigned = await db.PluginPoolAssignments
+            .AsNoTracking()
+            .Where(assignment => assignment.PoolId == row.Id)
+            .Select(assignment => assignment.PluginTypeId)
+            .ToListAsync(cancellationToken);
+        if (assigned.Count > 0)
+        {
+            assigned.Sort(StringComparer.Ordinal);
+            throw PoolRequestRefusals.PoolHasTypes(row.Id, assigned);
+        }
+
+        db.PluginPools.Remove(row);
+        db.AuditEntries.Add(AuditEntryOf(actorUserId, DeletedAuditEvent, new { poolId = row.Id, name = row.Name }));
+        await db.SaveChangesAsync(cancellationToken);
+        await sessions.CloseAsync(row.Id, DeletedCloseReason);
+    }
+
+    public async Task<IReadOnlyList<PluginPoolView>> ListAsync(Guid actorUserId, CancellationToken cancellationToken = default)
+    {
+        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
+        var rows = await db.PluginPools.AsNoTracking().Select(pool => new { pool.Id, pool.Name }).ToListAsync(cancellationToken);
+        var views = new List<PluginPoolView> { ViewOf(PoolIds.Default, "Default") };
+        views.AddRange(rows.OrderBy(row => row.Id, StringComparer.Ordinal).Select(row => ViewOf(row.Id, row.Name)));
+        return views;
+    }
+
+    private async Task EnsureMayChangeAsync(Guid actorUserId, CapabilityCaller caller, string refusal, CancellationToken cancellationToken)
+    {
+        deploymentCapabilities.Ensure(CapabilitySwitches.PluginInstall, caller, refusal);
+        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
+    }
+
+    private async Task<PluginPool> FindRowAsync(string poolId, CancellationToken cancellationToken) =>
+        (PluginPool.HasShape(poolId) && PoolIds.ConnectsFromOutside(poolId)
+            ? await db.PluginPools.SingleOrDefaultAsync(pool => pool.Id == poolId, cancellationToken)
+            : null)
+        ?? throw PoolRequestRefusals.PoolUnknown(poolId);
+
+    private PluginPoolView ViewOf(string poolId, string name)
+    {
+        var state = presence.Of(poolId);
+        var connected = state.Replica is not null;
+        return new PluginPoolView(
+            poolId, name, PoolIds.ConnectsFromOutside(poolId), connected,
+            state.EverPublished ? state.Since : null, state.Replica?.ReplicaId.Value,
+            connected ? PoolBuild.Current : null);
+    }
+
+    private Domain.Entities.AuditEntry AuditEntryOf(Guid actorUserId, string eventType, object metadata) =>
+        Auditing.AuditWriter.Entity(
+            new ApplicationAuditEntry(actorUserId, eventType, nameof(PluginPool), null, metadata), clock.UtcNow);
 
     public async Task AssignAsync(
         Guid actorUserId, string pluginTypeId, string poolId,
         CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
-        deploymentCapabilities.Ensure(CapabilitySwitches.PluginInstall, caller, "Assigning a plugin type to a pool is refused.");
-        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
+        await EnsureMayChangeAsync(actorUserId, caller, "Assigning a plugin type to a pool is refused.", cancellationToken);
         ArgumentNullException.ThrowIfNull(poolId);
 
         var factory = FindPooledFactory(pluginTypeId, poolId);

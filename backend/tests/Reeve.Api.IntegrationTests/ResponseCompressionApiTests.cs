@@ -121,6 +121,27 @@ public sealed class ResponseCompressionApiTests : IDisposable
         (await response.Content.ReadFromJsonAsync<CreatePersonalAccessTokenResponse>())!.Token.Should().StartWith("pat_");
     }
 
+    [Fact]
+    public async Task A_minted_pool_token_is_not_compressed()
+    {
+        TestAuthHandler.UserId = await factory.CreateUserAsync($"compression-pool-{Guid.NewGuid():N}", SeedIds.AdministratorRoleId);
+        var poolId = PoolDial.NewPoolId();
+
+        using var create = await SendAsync(
+            HttpMethod.Post,
+            "/api/plugins/pools",
+            "br, gzip",
+            JsonContent.Create(new PluginPoolCreateRequest(poolId, "Garage")));
+        using var rotate = await SendAsync(HttpMethod.Post, $"/api/plugins/pools/{poolId}/token", "br, gzip");
+
+        create.StatusCode.Should().Be(HttpStatusCode.Created);
+        create.Content.Headers.ContentEncoding.Should().BeEmpty();
+        (await create.Content.ReadFromJsonAsync<PluginPoolCreatedResponse>())!.Token.Should().NotBeNullOrEmpty();
+        rotate.StatusCode.Should().Be(HttpStatusCode.OK);
+        rotate.Content.Headers.ContentEncoding.Should().BeEmpty();
+        (await rotate.Content.ReadFromJsonAsync<PluginPoolTokenResponse>())!.Token.Should().NotBeNullOrEmpty();
+    }
+
     private static byte[] Decode(byte[] encoded, Func<Stream, Stream> decoder)
     {
         using var input = new MemoryStream(encoded);

@@ -240,7 +240,7 @@ public sealed class PoolLossRecoveryTests : IAsyncDisposable
     [Fact]
     public async Task A_publish_racing_the_start_of_the_service_is_observed_exactly_once()
     {
-        var directory = new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance);
+        var directory = new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance, TimeProvider.System);
         using var lost = new CancellationTokenSource();
         var replica = new PoolReplica(ExtraPool, PoolReplicaId.New(), Environment.ProcessId, Substitute.For<IPoolCaller>(), lost.Token);
         var bound = Bind(replica, 2);

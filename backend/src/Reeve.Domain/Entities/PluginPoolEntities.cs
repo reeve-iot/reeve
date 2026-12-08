@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.RegularExpressions;
 
 namespace Reeve.Domain.Entities;
@@ -16,9 +17,7 @@ public sealed partial class PluginPool
         Name = string.IsNullOrWhiteSpace(name)
             ? throw new ArgumentException("Pool name is required.", nameof(name))
             : name.Trim();
-        TokenHash = string.IsNullOrWhiteSpace(tokenHash)
-            ? throw new ArgumentException("Pool token hash is required.", nameof(tokenHash))
-            : tokenHash;
+        TokenHash = RequireHash(tokenHash);
         CreatedAtUtc = createdAtUtc;
     }
 
@@ -30,12 +29,21 @@ public sealed partial class PluginPool
 
     public DateTimeOffset CreatedAtUtc { get; private set; }
 
-    internal static bool HasShape(string? id) => id is not null && PoolIdPattern().IsMatch(id);
+    public void ReplaceTokenHash(string tokenHash) => TokenHash = RequireHash(tokenHash);
+
+    public const string ShapeText = "A pool id is 1 to 63 characters of lowercase letters, digits and hyphens.";
+
+    public static bool HasShape([NotNullWhen(true)] string? id) => id is not null && PoolIdPattern().IsMatch(id);
 
     internal static string RequireShape(string id, string parameterName) =>
         HasShape(id)
             ? id
-            : throw new ArgumentException("A pool id is 1 to 63 characters of lowercase letters, digits and hyphens.", parameterName);
+            : throw new ArgumentException(ShapeText, parameterName);
+
+    private static string RequireHash(string tokenHash) =>
+        string.IsNullOrWhiteSpace(tokenHash)
+            ? throw new ArgumentException("Pool token hash is required.", nameof(tokenHash))
+            : tokenHash;
 
     private static string RequireRowId(string id, string parameterName) =>
         RequireShape(id, parameterName) is ReservedId

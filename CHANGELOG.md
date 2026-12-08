@@ -51,9 +51,19 @@ Upgrading:
 - On a host with `Coordination:Clustered` unset, and on a clustered host whose roster read fails, a pooled plugin
   instance whose pool is not running now reads `Faulted` with the text "The pool '…' that runs this plugin is not
   running.", instead of a fault with the pool process's message. The system status carries the cause `Pool` and links
-  the instance to the plugin's diagnostics; the plugin page shows the status and the text only.
+  the instance to the plugin's diagnostics; the plugin page shows the status and the text only. A pool that has not
+  been published since the process started is reported only after 20 seconds; until then the instance keeps its
+  own report.
 - The `pool_not_running` fault texts of a plugin start and of a type's verification name the pool by its id ("the pool
   'default'") instead of "the default pool", and the log line of a start reads "started in pool default".
+- A native type that the pool refuses at its first use (for example, its build differs from the declaration, its
+  assembly does not load or a host type it needs is missing) is refused with a text that ends with "Refused by the
+  pool '…'.", naming the pool; for the default pool it reads "Refused by the pool 'default'.". The faulted
+  instance's health, the type's registration occurrence and the failure of a block read it.
+- A plugin instance that waits for its pool because the pool had no replica is started when the pool is published
+  again, not only at the next recovery sweep.
+- The text of a flow call that reached its deadline ("The pool '…' did not answer the flow call within its deadline.")
+  and the Warning for an alert that a pooled subscriber dropped because its pool published no replica name the pool.
 - `Reeve.MatterBridge.Protocol` is no longer published to nuget.org. It is the host's wire contract with the Matter
   bridge sidecar, and no plugin references it.
 

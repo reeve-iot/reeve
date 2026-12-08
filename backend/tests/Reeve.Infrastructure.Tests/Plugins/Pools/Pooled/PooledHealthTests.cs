@@ -136,7 +136,7 @@ public sealed class PooledHealthTests
     [InlineData(PluginCallCodes.PluginForwardedAgain)]
     public async Task A_health_getter_failing_with_a_plugin_code_reports_unhealthy_with_the_getters_message(string code)
     {
-        var health = new PooledHealth(() => throw new PoolCallException(code, "the getter refused"), new FakeTimeProvider());
+        var health = new PooledHealth(() => throw new PoolCallException(code, "the getter refused"), () => PooledPlugin.PoolNotRunningMessage, new FakeTimeProvider());
 
         health.Read();
         await health.Settled.WaitAsync(HangGuard);

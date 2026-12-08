@@ -47,6 +47,11 @@ internal static class PooledBlockFailures
                 : new PooledBlockException(message);
         }
 
+        if (PooledCallFailures.MetNoPool(exception))
+        {
+            return new PooledBlockPoolLostException(message);
+        }
+
         if (PooledCallFailures.CarriesNoVersion(exception))
             return PoolLost(blockTypeId);
 

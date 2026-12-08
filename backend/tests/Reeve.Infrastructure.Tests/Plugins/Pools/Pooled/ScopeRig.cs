@@ -78,10 +78,12 @@ internal sealed class ScopeRig : IAsyncDisposable
             new TriggerHostEndpoints(hostEndpoints, Arms),
         ];
         supervisor = Supervisor = new SupervisorRig(options => options.HeartbeatSeconds = SessionHeartbeatSeconds, endpoints);
-        Scopes = new PooledScopes(InertTypeVerification.Instance, PooledFactories.Hashes, ScopeWaits, replicas, Assignments, calls, Bindings, parts.Access, Options.Create(new PluginsOptions { CacheMaxEntries = cacheMaxEntries }), loggers.CreateLogger<PooledScopes>());
+        Scopes = new PooledScopes(Time, Verification, PooledFactories.Hashes, ScopeWaits, replicas, Assignments, calls, Bindings, parts.Access, Options.Create(new PluginsOptions { CacheMaxEntries = cacheMaxEntries }), loggers.CreateLogger<PooledScopes>());
     }
 
     public SupervisorRig Supervisor { get; }
+
+    public FaultingTypeVerification Verification { get; } = new();
 
     public FakeHostLifetime Lifetime { get; } = new();
 
@@ -155,7 +157,7 @@ internal sealed class ScopeRig : IAsyncDisposable
 
     public static PooledScopes IdleScopes(IPoolReplicas replicas) =>
         new(
-            InertTypeVerification.Instance, PooledFactories.Hashes, replicas, new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance), new FixedPoolAssignments(), new PoolCalls(() => replicas), new PooledBindings(),
+            TimeProvider.System, InertTypeVerification.Instance, PooledFactories.Hashes, replicas, new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance, TimeProvider.System), new FixedPoolAssignments(), new PoolCalls(() => replicas), new PooledBindings(),
             PooledEgressParts.WithoutGates, Options.Create(new PluginsOptions()), NullLogger<PooledScopes>.Instance);
 
     public ExtraPool AddPool(string poolId)

@@ -9,6 +9,7 @@ using Reeve.Application.Authorization;
 using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.IntegrationTests.ClusterCapture;
@@ -16,6 +17,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Onboarding;
 using Reeve.Infrastructure.Workloads.Gateway.Observation;
@@ -34,7 +36,7 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
     private static readonly DateTimeOffset Moment = new(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
 
-    private readonly PoolReplicaDirectory directory = new(NullLogger<PoolReplicaDirectory>.Instance);
+    private readonly PoolReplicaDirectory directory = new(NullLogger<PoolReplicaDirectory>.Instance, TimeProvider.System);
     private readonly List<IDisposable> publications = [];
     private readonly string assemblyPath = Path.GetTempFileName();
 
@@ -179,7 +181,8 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
             var view = Substitute.For<IConfigView<PluginTypeState>>();
             view.TryGet().Returns((PluginTypeState?)null);
             return new PluginPoolService(
-                db, Substitute.For<IAuthorizationService>(), clock, registry, owner.directory, view, DeploymentCapabilities.All);
+                db, Substitute.For<IAuthorizationService>(), clock, registry, owner.directory, view, DeploymentCapabilities.All,
+                owner.directory, Substitute.For<IExternalPoolSessions>(), Substitute.For<IOwnershipCoordinationMode>());
         }
     }
 }

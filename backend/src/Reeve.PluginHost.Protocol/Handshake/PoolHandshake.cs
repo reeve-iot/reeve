@@ -13,7 +13,7 @@ public static class PoolHandshake
         {
             await PoolFrameCodec.WriteAsync(output, PoolProtocolJson.ToFrame(PoolFrameKind.Hello, hello, PoolProtocolJson.Default.PoolHello), cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is IOException or ObjectDisposedException)
+        catch (Exception exception) when (PoolConnectionLoss.IsLostInHandshake(exception, cancellationToken))
         {
             throw new PoolProtocolException(PoolRefusals.HandshakeClosed, "The host closed the stream before the hello was written.");
         }
@@ -92,7 +92,7 @@ public static class PoolHandshake
         {
             await PoolFrameCodec.WriteAsync(output, PoolProtocolJson.ToFrame(PoolFrameKind.HelloAck, ack, PoolProtocolJson.Default.PoolHelloAck), cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is IOException or ObjectDisposedException)
+        catch (Exception exception) when (PoolConnectionLoss.IsLostInHandshake(exception, cancellationToken))
         {
             return new PoolHandshakeResult(false, hello, PoolRefusals.HandshakeClosed);
         }
@@ -107,7 +107,7 @@ public static class PoolHandshake
         {
             await PoolFrameCodec.WriteAsync(output, PoolProtocolJson.ToFrame(PoolFrameKind.HelloAck, ack, PoolProtocolJson.Default.PoolHelloAck), cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is IOException or ObjectDisposedException)
+        catch (Exception exception) when (PoolConnectionLoss.IsLostInHandshake(exception, cancellationToken))
         {
         }
 
@@ -126,7 +126,7 @@ public static class PoolHandshake
         {
             throw new PoolProtocolException(PoolRefusals.HandshakeTimeout, $"No frame arrived within {limit.TotalSeconds:0} seconds.");
         }
-        catch (Exception exception) when (exception is IOException or ObjectDisposedException)
+        catch (Exception exception) when (PoolConnectionLoss.IsLostInHandshake(exception, cancellationToken))
         {
             return null;
         }

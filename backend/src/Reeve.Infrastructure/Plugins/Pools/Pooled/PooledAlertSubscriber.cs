@@ -188,7 +188,7 @@ internal sealed partial class PooledAlertSubscriber(
         var poolId = assignments.PoolOf(owner.PluginTypeId);
         if (replicas().TryGetLocal(poolId) is null && !await WaitForReplicaAsync(poolId, token).ConfigureAwait(false))
         {
-            LogNoReplica(logger, owner.PluginTypeId, subscriberType, alert.Code);
+            LogNoReplica(logger, owner.PluginTypeId, subscriberType, alert.Code, poolId);
             return null;
         }
 
@@ -261,8 +261,8 @@ internal sealed partial class PooledAlertSubscriber(
     [LoggerMessage(Level = LogLevel.Warning, Message = "The alert queue of the subscriber {Subscriber} of the plugin type {PluginTypeId} is full; the alert of the issue {IssueCode} is dropped.")]
     private static partial void LogQueueFull(ILogger logger, string pluginTypeId, string subscriber, string issueCode);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The pool published no replica within the delivery bound; the alert of the issue {IssueCode} for the subscriber {Subscriber} of the plugin type {PluginTypeId} is dropped.")]
-    private static partial void LogNoReplica(ILogger logger, string pluginTypeId, string subscriber, string issueCode);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The pool '{PoolId}' published no replica within the delivery bound; the alert of the issue {IssueCode} for the subscriber {Subscriber} of the plugin type {PluginTypeId} is dropped.")]
+    private static partial void LogNoReplica(ILogger logger, string pluginTypeId, string subscriber, string issueCode, string poolId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The alert of the issue {IssueCode} was not delivered to the subscriber {Subscriber} of the plugin type {PluginTypeId} (step {Step}: {Code}, {ExceptionType}); it is dropped.")]
     private static partial void LogFailed(ILogger logger, string pluginTypeId, string subscriber, string issueCode, string step, string code, string exceptionType);

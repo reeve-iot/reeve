@@ -769,7 +769,7 @@ public sealed class PooledWorkflowBlockPluginTests
     }
 
     [Fact]
-    public async Task A_block_of_a_type_in_the_second_pool_waits_for_that_pools_replica_and_runs_when_it_is_published()
+    public async Task A_block_of_a_type_in_the_second_pool_runs_when_that_pool_is_published_within_the_bound()
     {
         await using var rig = await PooledBlockRig.StartAsync();
         var second = rig.Scopes.AddPool("second");
@@ -781,11 +781,57 @@ public sealed class PooledWorkflowBlockPluginTests
         await rig.Scopes.ScopeWaits.WaitedAsync(1);
         execution.IsCompleted.Should().BeFalse("only the default pool is published");
         rig.Scopes.Opened.Should().BeEmpty();
+        await rig.Scopes.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp);
+        rig.Scopes.Time.Advance(PooledPlugin.PoolComesUp - TimeSpan.FromSeconds(1));
         await second.PublishAsync();
         await execution.WaitAsync(HangGuard);
 
         rig.Scopes.OpenedIn.Should().ContainSingle().Which.PoolId.Should().Be("second");
         rig.Scopes.Executed.Should().ContainSingle();
+        second.Calls.CountOf(BlockTargets.Execute).Should().Be(1);
+        rig.Scopes.Calls.CountOf(BlockTargets.Execute).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_block_of_a_type_in_a_pool_that_is_not_connected_fails_with_plugin_pool_lost_at_the_bound_while_default_is_published()
+    {
+        await using var rig = await PooledBlockRig.StartAsync();
+        rig.Scopes.AddPool("second");
+        rig.Scopes.Assignments.Assign(ScopeRig.TypeId, "second");
+        var factory = rig.Factory();
+        await using var run = rig.NewRun();
+
+        var execution = ExecuteAsync(rig, factory, run);
+        await rig.Scopes.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp);
+        execution.IsCompleted.Should().BeFalse("the bound has not ended");
+        rig.Scopes.Time.Advance(PooledPlugin.PoolComesUp);
+
+        var failure = await FailureAsync(() => execution);
+        failure.Should().BeOfType<PooledBlockPoolLostException>();
+        ((IWorkflowCodedException)failure).Code.Should().Be(PooledBlockCodes.PoolLost);
+        failure.Should().BeAssignableTo<HttpRequestException>("the executor retries it");
+        failure.Message.Should().Contain("'second'").And.Contain("not connected");
+        rig.Scopes.Opened.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_later_execution_of_the_run_opens_again_and_runs_once_the_pool_is_published_after_the_bound()
+    {
+        await using var rig = await PooledBlockRig.StartAsync();
+        var second = rig.Scopes.AddPool("second");
+        rig.Scopes.Assignments.Assign(ScopeRig.TypeId, "second");
+        var factory = rig.Factory();
+        await using var run = rig.NewRun();
+        var first = ExecuteAsync(rig, factory, run);
+        await rig.Scopes.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp);
+        rig.Scopes.Time.Advance(PooledPlugin.PoolComesUp);
+        (await FailureAsync(() => first)).Should().BeOfType<PooledBlockPoolLostException>();
+        rig.Scopes.Opened.Should().BeEmpty();
+
+        await second.PublishAsync();
+        await ExecuteAsync(rig, factory, run);
+
+        rig.Scopes.OpenedIn.Should().ContainSingle().Which.PoolId.Should().Be("second");
         second.Calls.CountOf(BlockTargets.Execute).Should().Be(1);
         rig.Scopes.Calls.CountOf(BlockTargets.Execute).Should().Be(0);
     }

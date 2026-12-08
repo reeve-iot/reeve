@@ -9,26 +9,24 @@ using Reeve.PluginHost.Types;
 
 namespace Reeve.PluginHost;
 
+internal sealed record PoolHostRun(int ExitCode, bool SessionAccepted, string? Refusal, string? HostBuild = null);
+
 public sealed partial class PoolHostRunner
 {
-    private const int LivenessMultiple = 3;
     private const int MinimumHeartbeatSeconds = 1;
     private const int MaximumHeartbeatSeconds = 30;
 
     private readonly TimeProvider timeProvider;
+    private readonly PoolExitBound exitBound;
     private readonly ILoggerFactory loggerFactory;
     private readonly IReadOnlyList<IPoolInstanceEndpoints> endpointSets;
     private readonly IReadOnlyList<IPoolTypeEndpoints> typeEndpointSets;
     private readonly ILogger logger;
 
-    public PoolHostRunner(TimeProvider timeProvider, ILoggerFactory loggerFactory)
-        : this(timeProvider, loggerFactory, null)
-    {
-    }
-
-    internal PoolHostRunner(TimeProvider timeProvider, ILoggerFactory loggerFactory, IReadOnlyList<IPoolInstanceEndpoints>? endpointSets, IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null)
+    internal PoolHostRunner(TimeProvider timeProvider, ILoggerFactory loggerFactory, PoolExitBound exitBound, IReadOnlyList<IPoolInstanceEndpoints>? endpointSets = null, IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null)
     {
         this.timeProvider = timeProvider;
+        this.exitBound = exitBound;
         this.loggerFactory = loggerFactory;
         this.endpointSets = endpointSets ?? PoolEndpointSets.All;
         this.typeEndpointSets = typeEndpointSets ?? PoolEndpointSets.Types;
@@ -37,7 +35,25 @@ public sealed partial class PoolHostRunner
 
     public async Task<int> RunAsync(Stream input, Stream output, PoolHostArguments arguments, CancellationToken cancellationToken)
     {
-        var hello = new PoolHello(PoolBuild.Current, arguments.PoolId, arguments.PoolReplicaId, Environment.ProcessId);
+        var run = await RunOnceAsync(input, output, arguments.PoolId, arguments.PoolReplicaId, cancellationToken).ConfigureAwait(false);
+        if (!run.SessionAccepted)
+        {
+            if (run.ExitCode == PoolHostExitCodes.HandshakeRefused)
+            {
+                LogHandshakeRefused(logger, run.Refusal, PoolBuild.Current, run.HostBuild!);
+            }
+            else if (run.ExitCode == PoolHostExitCodes.SessionLost)
+            {
+                LogHandshakeFailed(logger, run.Refusal!);
+            }
+        }
+
+        return run.ExitCode;
+    }
+
+    internal async Task<PoolHostRun> RunOnceAsync(Stream input, Stream output, string poolId, Guid replicaId, CancellationToken cancellationToken)
+    {
+        var hello = new PoolHello(PoolBuild.Current, poolId, replicaId, Environment.ProcessId);
         PoolHelloAck ack;
         try
         {
@@ -45,28 +61,26 @@ public sealed partial class PoolHostRunner
         }
         catch (PoolProtocolException exception)
         {
-            LogHandshakeFailed(logger, exception.Code);
-            return PoolHostExitCodes.SessionLost;
+            return new PoolHostRun(PoolHostExitCodes.SessionLost, false, exception.Code);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            return PoolHostExitCodes.Ok;
+            return new PoolHostRun(PoolHostExitCodes.Ok, false, null);
         }
 
         if (!ack.Accepted)
         {
-            LogHandshakeRefused(logger, ack.Refusal, PoolBuild.Current, ack.HostBuild);
-            return PoolHostExitCodes.HandshakeRefused;
+            return new PoolHostRun(PoolHostExitCodes.HandshakeRefused, false, ack.Refusal, ack.HostBuild);
         }
 
         if (ack.HeartbeatSeconds is < MinimumHeartbeatSeconds or > MaximumHeartbeatSeconds)
         {
             LogHeartbeatOutOfRange(logger, ack.HeartbeatSeconds);
-            return PoolHostExitCodes.SessionLost;
+            return new PoolHostRun(PoolHostExitCodes.SessionLost, true, null);
         }
 
         var heartbeat = TimeSpan.FromSeconds(ack.HeartbeatSeconds);
-        var options = new PoolSessionOptions { HeartbeatInterval = heartbeat, LivenessTimeout = heartbeat * LivenessMultiple };
+        var options = new PoolSessionOptions { HeartbeatInterval = heartbeat, LivenessTimeout = heartbeat * PoolLiveness.Multiple };
         var shutdownRequested = false;
         await using var session = new PoolSession(input, output, options, timeProvider, loggerFactory.CreateLogger<PoolSession>());
         session.Handle(
@@ -102,16 +116,19 @@ public sealed partial class PoolHostRunner
 
         meters.Start();
         var end = await session.RunAsync(cancellationToken).ConfigureAwait(false);
+        var exitCode = end == PoolSessionEnd.Closed || Volatile.Read(ref shutdownRequested)
+            ? PoolHostExitCodes.Ok
+            : PoolHostExitCodes.SessionLost;
+        exitBound.Arm(exitCode);
         var sessionEnd = new TeardownClock(PoolInstanceHost.ShutdownBudget, timeProvider);
         await types.CloseAllAsync(sessionEnd).ConfigureAwait(false);
         await instances.StopAllAsync(sessionEnd).ConfigureAwait(false);
-        if (end == PoolSessionEnd.Closed || Volatile.Read(ref shutdownRequested))
+        if (exitCode == PoolHostExitCodes.SessionLost)
         {
-            return PoolHostExitCodes.Ok;
+            LogSessionLost(logger, end);
         }
 
-        LogSessionLost(logger, end);
-        return PoolHostExitCodes.SessionLost;
+        return new PoolHostRun(exitCode, true, null);
     }
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The handshake failed with {Code}.")]
