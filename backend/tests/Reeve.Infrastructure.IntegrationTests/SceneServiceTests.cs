@@ -738,4 +738,27 @@ public sealed class SceneServiceTests
             AvailabilityDescriptor: new K.CapabilityAvailabilityDescriptor(deviceType, capabilities),
             CanonicalState: canonicalState);
     }
+
+    [Fact]
+    public async Task The_sdk_facade_lists_only_enabled_scenes_as_records_ordered_by_name()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(The_sdk_facade_lists_only_enabled_scenes_as_records_ordered_by_name));
+        var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
+        var service = new SceneService(dbContext, clock, Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
+        Reeve.PluginAbstractions.Automations.ISceneService sdk = service;
+        var userId = Guid.NewGuid();
+        dbContext.SeedUser(userId);
+        var zebra = new Scene(Guid.NewGuid(), "Zebra", "last", null, null, true, userId, clock.UtcNow);
+        var alpha = new Scene(Guid.NewGuid(), "Alpha", "first", null, null, true, userId, clock.UtcNow);
+        var off = new Scene(Guid.NewGuid(), "Disabled", null, null, null, false, userId, clock.UtcNow);
+        dbContext.Scenes.AddRange(zebra, alpha, off);
+        await dbContext.SaveChangesAsync();
+
+        var scenes = await sdk.GetScenesAsync();
+
+        scenes.Select(scene => scene.Name).Should().Equal("Alpha", "Zebra");
+        scenes.First().Id.Should().Be(alpha.Id);
+        scenes.First().Description.Should().Be("first");
+        scenes.Should().OnlyContain(scene => scene.IsEnabled);
+    }
 }
