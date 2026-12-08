@@ -1,5 +1,6 @@
 using System.Buffers.Text;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using AwesomeAssertions;
 using Xunit;
 
@@ -13,6 +14,14 @@ public sealed class PoolConnectSettingsTests
     private const string TokenFileVariable = "REEVE_POOL_TOKEN_FILE";
 
     private readonly string token = NewToken();
+
+    [Theory]
+    [InlineData("garage")]
+    [InlineData("garage\n")]
+    [InlineData("Garage")]
+    [InlineData("")]
+    public void The_shape_an_operator_is_shown_decides_what_is_a_pool_id_as_the_rule_does(string id) =>
+        Regex.IsMatch(id, PoolHostArguments.PoolIdShape).Should().Be(PoolHostArguments.IsPoolId(id));
 
     [Fact]
     public void A_complete_environment_with_a_token_is_read()
@@ -56,8 +65,8 @@ public sealed class PoolConnectSettingsTests
         var read = Read(Environment_(tokenFile: "/run/secrets/pool-token"), _ => token + "\n\n");
 
         read.Settings.Should().BeNull();
-        read.Error.Should().Contain(TokenFileVariable);
         read.Error!.Contains(token, StringComparison.Ordinal).Should().BeFalse("the refusal names the variable and no value");
+        read.Error.Should().Contain(TokenFileVariable);
     }
 
     [Theory]
@@ -78,8 +87,8 @@ public sealed class PoolConnectSettingsTests
         var read = Read(Environment_(token: token, tokenFile: "/run/secrets/pool-token"), _ => token);
 
         read.Settings.Should().BeNull();
-        read.Error.Should().Contain(TokenVariable).And.Contain(TokenFileVariable);
         read.Error!.Contains(token, StringComparison.Ordinal).Should().BeFalse("the refusal names the variables and no value");
+        read.Error.Should().Contain(TokenVariable).And.Contain(TokenFileVariable);
     }
 
     [Fact]
@@ -112,8 +121,8 @@ public sealed class PoolConnectSettingsTests
         var read = Read(Environment_(token: unusable));
 
         read.Settings.Should().BeNull();
-        read.Error.Should().Contain(TokenVariable);
         (read.Error!.Contains(token, StringComparison.Ordinal) || read.Error.Contains(unusable, StringComparison.Ordinal)).Should().BeFalse("the refusal names the variable and no value");
+        read.Error.Should().Contain(TokenVariable);
     }
 
     [Theory]
@@ -135,8 +144,8 @@ public sealed class PoolConnectSettingsTests
         var read = Read(variables);
 
         read.Settings.Should().BeNull();
-        read.Error.Should().Contain(PoolIdVariable);
         read.Error!.Contains(token, StringComparison.Ordinal).Should().BeFalse("the refusal names the variable and no value");
+        read.Error.Should().Contain(PoolIdVariable);
     }
 
     [Fact]
@@ -170,8 +179,8 @@ public sealed class PoolConnectSettingsTests
         var read = Read(variables);
 
         read.Settings.Should().BeNull();
-        read.Error.Should().Contain(UrlVariable);
         read.Error!.Contains(token, StringComparison.Ordinal).Should().BeFalse("the refusal names the variable and no value");
+        read.Error.Should().Contain(UrlVariable);
     }
 
     [Theory]

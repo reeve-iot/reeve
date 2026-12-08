@@ -30,6 +30,7 @@ public sealed class PluginHealthViewTests
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 5, 21, 33, 0, TimeSpan.Zero);
     private static readonly PluginInstance Instance = new(Guid.NewGuid(), "reeve.virtual-devices", "Virtual devices", true, Now);
+    private static readonly DateTimeOffset LastEnded = Now.AddMinutes(-5);
 
     private readonly IWorkloadInstanceRepository workloads = Substitute.For<IWorkloadInstanceRepository>();
     private readonly IAdapterSessionPresence sessions = Substitute.For<IAdapterSessionPresence>();
@@ -39,9 +40,11 @@ public sealed class PluginHealthViewTests
     private readonly FakeTimeProvider time = new(Now);
     private readonly IPoolReplicas replicas = Substitute.For<IPoolReplicas>();
     private readonly IPoolPresence poolPresence = Substitute.For<IPoolPresence>();
-    private static readonly DateTimeOffset LastEnded = Now.AddMinutes(-5);
     private readonly FixedPoolAssignments assignments = new();
     private readonly Dictionary<string, IPluginFactory> factories = new(StringComparer.Ordinal);
+
+    public PluginHealthViewTests() =>
+        poolPresence.Of(Arg.Any<string>()).Returns(_ => new PoolPresence(null, LastEnded, true));
 
     [Fact]
     public async Task Two_replicas_return_the_same_status_and_message_while_the_owners_live_report_has_moved_on()
@@ -298,9 +301,6 @@ public sealed class PluginHealthViewTests
         health.Should().Be(new ComposedPluginHealth(
             PluginHealthStatus.Faulted, "The pool 'default' that runs this plugin is not running.", null, PluginHealthCause.Pool));
     }
-
-    public PluginHealthViewTests() =>
-        poolPresence.Of(Arg.Any<string>()).Returns(_ => new PoolPresence(null, LastEnded, true));
 
     [Fact]
     public async Task A_pooled_instance_assigned_to_another_pool_names_that_pool_when_only_the_default_pool_is_published()

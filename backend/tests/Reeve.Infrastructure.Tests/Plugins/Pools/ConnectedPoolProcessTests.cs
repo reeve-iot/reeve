@@ -72,8 +72,8 @@ public sealed class ConnectedPoolProcessTests
         var exitCode = await process.ExitCodeAsync();
 
         exitCode.Should().Be(2);
-        process.ErrorText.Should().Contain("REEVE_POOL_URL");
         process.ErrorText.Contains(token, StringComparison.Ordinal).Should().BeFalse("the error text holds no secret");
+        process.ErrorText.Should().Contain("REEVE_POOL_URL");
     }
 
     private Dictionary<string, string> Variables(LoopbackPoolGateway gateway) => new()

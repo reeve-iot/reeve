@@ -130,6 +130,43 @@ public sealed class ExternalPoolSessionsTests
     }
 
     [Fact]
+    public async Task A_hello_whose_replica_id_belongs_to_a_slot_in_its_grace_is_refused_replica_unexpected()
+    {
+        await using var rig = new Rig();
+        var minted = Guid.NewGuid();
+        var first = await rig.ConnectAsync("garage", replicaId: minted);
+        await first.ClosePeerAsync();
+        await first.Accept.WaitAsync(HangGuard);
+        await rig.Time.WaitForTimerAsync(ExternalPoolSessions.Grace);
+
+        var refused = await rig.ConnectAsync("orchard", replicaId: minted);
+        await refused.Accept.WaitAsync(HangGuard);
+
+        rig.Directory.TryGetLocal("garage").Should().BeNull("the replica of the slot in its grace is unpublished");
+        refused.Ack.Accepted.Should().BeFalse();
+        refused.Ack.Refusal.Should().Be(PoolRefusals.ReplicaUnexpected);
+        rig.Directory.TryGetLocal("orchard").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_close_during_the_write_of_the_acknowledgement_logs_the_close_once()
+    {
+        await using var rig = new Rig();
+        var blocked = new BlockedWriteStream();
+        var dial = rig.Open("garage", blockedWrite: blocked);
+
+        var ack = dial.HelloAsync();
+        await blocked.WriteEntered.WaitAsync(HangGuard);
+        var closed = await rig.Sessions.CloseAsync("garage", "its token was rotated");
+        await dial.Accept.WaitAsync(HangGuard);
+
+        closed.Should().BeTrue();
+        ack.IsCompleted.Should().BeFalse("the acknowledgement was never written");
+        rig.Logs.Entries.Count(entry => entry.Level == LogLevel.Information && entry.Message.StartsWith("Pool garage replica ", StringComparison.Ordinal) && entry.Message.EndsWith(" is closed: its token was rotated.", StringComparison.Ordinal)).Should().Be(1);
+        (await rig.ConnectAsync("garage")).Ack.Accepted.Should().BeTrue("the slot is freed");
+    }
+
+    [Fact]
     public async Task A_build_that_differs_is_refused_build_mismatch_and_takes_no_slot()
     {
         await using var rig = new Rig();
@@ -793,10 +830,10 @@ public sealed class ExternalPoolSessionsTests
             return signal.Task;
         }
 
-        internal Dial Open(string route, string? helloPoolId = null, Guid? replicaId = null, string? build = null, bool answersShutdown = true, bool unwritable = false, Func<Task>? handshakeAccepted = null, long? closeStamp = null)
+        internal Dial Open(string route, string? helloPoolId = null, Guid? replicaId = null, string? build = null, bool answersShutdown = true, bool unwritable = false, Func<Task>? handshakeAccepted = null, long? closeStamp = null, BlockedWriteStream? blockedWrite = null)
         {
             var streams = new DuplexStreams();
-            Stream server = new DuplexStream(streams.AInput, unwritable ? new UnwritableStream() : streams.AOutput);
+            Stream server = new DuplexStream(streams.AInput, blockedWrite ?? (unwritable ? new UnwritableStream() : streams.AOutput));
             var accept = Sessions.AcceptAsync(route, closeStamp ?? Sessions.CloseStamp(route), server, CancellationToken.None, handshakeAccepted);
             var hello = new PoolHello(build ?? PoolBuild.Current, helloPoolId ?? route, replicaId ?? Guid.NewGuid(), 4242);
             Dial? dial = null;

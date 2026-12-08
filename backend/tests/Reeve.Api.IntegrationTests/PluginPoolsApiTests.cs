@@ -98,7 +98,7 @@ public sealed class PluginPoolsApiTests : IDisposable
     {
         await ArrangeAdministratorAsync();
 
-        var response = await client.PostAsJsonAsync("/api/plugins/pools", new PluginPoolCreateRequest(new string('a', 64), "Garage"));
+        using var response = await client.PostAsJsonAsync("/api/plugins/pools", new PluginPoolCreateRequest(new string('a', 64), "Garage"));
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
@@ -110,7 +110,7 @@ public sealed class PluginPoolsApiTests : IDisposable
     {
         await ArrangeAdministratorAsync();
 
-        var response = await client.PostAsJsonAsync("/api/plugins/pools", new PluginPoolCreateRequest(NewPoolId(), new string('n', 201)));
+        using var response = await client.PostAsJsonAsync("/api/plugins/pools", new PluginPoolCreateRequest(NewPoolId(), new string('n', 201)));
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>();

@@ -135,7 +135,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         var scopeInDefault = await OpenScopeAsync();
 
         assignments.Assign(FixtureTypeId, External);
-        await Convergence().RunAsync(CancellationToken.None).WaitAsync(HangGuard);
+        await ConvergeWithoutDeferralAsync();
         await probe.WaitForLineAsync($"started {process.ProcessId}");
         var scopeInExternal = await OpenScopeAsync();
 
@@ -148,7 +148,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         scopeInExternal.Ended.IsCancellationRequested.Should().BeFalse();
 
         assignments.Assign(FixtureTypeId, PoolIds.Default);
-        await Convergence().RunAsync(CancellationToken.None).WaitAsync(HangGuard);
+        await ConvergeWithoutDeferralAsync();
         await probe.WaitForLineAsync($"started {defaultReplica.ProcessId}", 2);
         var scopeBack = await OpenScopeAsync();
 
@@ -158,7 +158,6 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         scopeInExternal.Ended.IsCancellationRequested.Should().BeTrue();
         scopeBack.ReplicaId.Should().Be(defaultReplica.ReplicaId);
         manager.GetHealth(_instanceId).Status.Should().Be(PluginHealthStatus.Healthy);
-        convergenceTime.LiveTimersWithDue(new PluginsOptions().TypeCatchUpRetryDelay).Should().Be(0, "no pass was deferred to a retry");
     }
 
     [Fact]
@@ -223,6 +222,15 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         await lifetime.SignalStoppingAsync();
 
         (await process.ExitCodeAsync()).Should().Be(0);
+    }
+
+    private async Task ConvergeWithoutDeferralAsync()
+    {
+        var deferred = convergenceTime.TimerWithDue(new PluginsOptions().TypeCatchUpRetryDelay);
+        var run = Convergence().RunAsync(CancellationToken.None);
+
+        (await Task.WhenAny(run, deferred).WaitAsync(HangGuard)).Should().BeSameAs(run, "no pass was deferred to a retry");
+        await run;
     }
 
     private PluginPoolAssignmentConvergence Convergence()

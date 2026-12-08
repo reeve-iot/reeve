@@ -224,6 +224,43 @@ public sealed class ConnectedPoolHostTests
     }
 
     [Fact]
+    public async Task A_session_that_ends_at_the_backends_shutdown_request_logs_one_information_line_without_the_token_and_returns_zero()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Start();
+        var connection = await rig.Gateway.NextAsync();
+        var accepted = await rig.AcceptAsync(connection, _ => null);
+        await using var host = rig.StartServerSession(accepted.Stream);
+        await host.Session.CallAsync(PoolTargets.Shutdown, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty).WaitAsync(HangGuard);
+        await host.EndAsync();
+
+        var exitCode = await rig.Run!.WaitAsync(HangGuard);
+
+        var lines = rig.Logs.Entries.Where(entry => entry.Category.EndsWith(nameof(ConnectedPoolHost), StringComparison.Ordinal)).ToList();
+        lines.Any(line => (line.Message + line.Exception).Contains(rig.Token, StringComparison.Ordinal)).Should().BeFalse("no log line holds a secret");
+        exitCode.Should().Be(PoolHostExitCodes.Ok);
+        lines.Count(line => line.Level == LogLevel.Information && line.Message.Contains("asked the pool garage to shut down", StringComparison.Ordinal)).Should().Be(1);
+        rig.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task A_stop_signal_logs_no_requested_shutdown_line()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Start();
+        var connection = await rig.Gateway.NextAsync();
+        var accepted = await rig.AcceptAsync(connection, _ => null);
+        await using var host = rig.StartServerSession(accepted.Stream);
+        await host.Session.CallAsync(PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse).WaitAsync(HangGuard);
+
+        await rig.StopAsync();
+        var exitCode = await rig.Run!.WaitAsync(HangGuard);
+
+        exitCode.Should().Be(PoolHostExitCodes.Ok);
+        rig.Logs.Entries.Should().NotContain(entry => entry.Message.Contains("to shut down", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task A_refused_dial_logs_one_warning_and_no_error()
     {
         await using var rig = await Rig.StartAsync();
@@ -320,8 +357,8 @@ public sealed class ConnectedPoolHostTests
         var first = await Task.WhenAny(next, rig.Run!).WaitAsync(HangGuard);
         var fault = rig.Run!.IsFaulted ? rig.Run.Exception!.ToString() : string.Empty;
 
-        first.Should().BeSameAs(next, "the dial reaches the gateway");
         fault.Contains(rig.Token, StringComparison.Ordinal).Should().BeFalse("no exception text holds a secret");
+        (first == next).Should().BeTrue("the dial reaches the gateway");
         var connection = await next;
         var accepted = await rig.AcceptAsync(connection, _ => null);
         await accepted.Stream.DisposeAsync();

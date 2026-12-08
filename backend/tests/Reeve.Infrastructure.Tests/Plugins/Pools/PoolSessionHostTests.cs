@@ -149,7 +149,7 @@ public sealed class PoolSessionHostTests
         replica.Lost.IsCancellationRequested.Should().BeFalse();
         rig.CopiesGoneEnd.Should().BeNull();
         rig.ReleaseCopies.SetResult();
-        await Assert.ThrowsAnyAsync<Exception>(() => running.WaitAsync(HangGuard));
+        (await Assert.ThrowsAsync<InvalidOperationException>(() => running.WaitAsync(HangGuard))).Message.Should().Be("the step right after the publish failed");
 
         replica.Lost.IsCancellationRequested.Should().BeTrue();
     }
