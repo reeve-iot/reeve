@@ -1515,8 +1515,8 @@ public sealed class WorkflowServiceTests
         });
         var update = new Reeve.Contracts.Automations.WorkflowUpdate
         {
-            Name = "After", Description = "Changed", DefinitionJson = SeededWorkflow.StartOnly, InputParametersJson = null, OutputParametersJson = null,
-            ChangeMessage = "from a plugin",
+            Name = "After", Description = "Changed", DefinitionJson = SeededWorkflow.StartOnly.Replace("\"x\":0", "\"x\":40"),
+            InputParametersJson = null, OutputParametersJson = null, ChangeMessage = "from a plugin", AutoPublish = true,
         };
 
         var refused = () => sdk.UpdateWorkflowAsync(stranger, created.Workflow.Id, update);
