@@ -33,9 +33,11 @@ when it is unset. Three limits follow
   be gone.
 - One pool process uses one directory, and nothing locks it. A second process started on the same directory empties
   it, and the first refuses its next load with a text that says to restart the pool. Containers do not share the
-  directory; the case is two pool processes started by hand on one machine with one pool id.
-- The directory must allow files mapped as executable when a plugin ships native libraries. On a file system mounted
-  without that permission, a library of such a plugin does not load in that pool.
+  default directory; the case is two pool processes started by hand on one machine with one pool id, or one volume
+  mounted into two containers of one pool.
+- The operating system maps a native library as executable, so a library of such a plugin fails to load from a file
+  system mounted `noexec`, which a temporary directory often is; the plugin's call that needs it fails. Point
+  `REEVE_POOL_FILES_DIR` at a directory that allows it.
 
 ### A native plugin's manifest is not signed
 

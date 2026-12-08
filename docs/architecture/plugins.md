@@ -479,7 +479,7 @@ reports per running instance. The third block lists what is cut while a type mov
 | The request | The pool is not `default` and has no row of `plugin_pools` | `pool_unknown`, 404 | Nothing is written and nothing stops |
 | The request | The assignment already names the pool, or the type has no row and the pool is `default` | The request is answered, 204 | Nothing is written, nothing is verified and nothing stops |
 | The request | The pool has no published replica | `pool_not_connected`, 409 | Nothing is written and nothing stops |
-| The request | The type's assembly cannot be read on this replica | Not a refusal of the pool: the request fails with `PluginFilesUnreadableException` (`plugin_files_unreadable`, 500), whose text says what could not be read, and names a file by its path within the build, never a directory of the host | Nothing is written and nothing stops |
+| The request | The type's assembly cannot be read on this replica, or its build cannot be listed or offered to a pool that connects from outside | Not a refusal of the pool: the request fails with `PluginFilesUnreadableException` (`plugin_files_unreadable`, 500), whose text says what could not be read; a text that names a file names it by its path within the build, never a directory of the host | Nothing is written and nothing stops |
 | The request | The pool's verification of the type refuses the build (a verdict) | `verification_refused`, 409, with the verification's problem text, which ends with the pool's name | Nothing is written and nothing stops. The refusal is recorded as every refusal of a verification is, each naming the pool: the Error log, the occurrence on the type's registration and the audit `plugin.load.rejected`. It is kept for that pool. The type's blocks, triggers and alert subscribers are not withdrawn, because the type serves in its own pool. The occurrence is keyed by replica, incarnation, subject and version, without the pool, so refusals of one version by two pools show as one occurrence with the summed count and the reason of the pool that refused last; nothing clears the occurrence until the process restarts, and the kept refusal ends when the type is registered again, when it is released, when a later verification of the same file and declaration passes in the same pool, or at the restart |
 | The request | The verification call to the pool failed: the pool was not running (`pool_not_running`), its session ended (`session_ended`), the describe overran its deadline, or the pool answered the call with a failure that is no verdict (such as `busy`, or `plugin_files_unavailable` when it could not fetch or check the build's files) | `pool_not_answering`, 409, with the failure's text | Nothing is written and nothing stops |
 | The request | Another request wrote the type's assignment between this request's read and its save: the same type was assigned for the first time, or the row was moved or removed | `assignment_changed`, 409 | Nothing is changed by this request and it writes no audit entry; no lock is taken and nothing is retried, the operator reads the assignment and tries again |
@@ -496,8 +496,9 @@ The assignment answers `pool_unknown` as 404 and `type_not_pooled`, `pool_not_co
 `verification_refused`, `assignment_changed` and `pools_clustered` as 409, each with the code as `errorCode` and the
 refusal's text as the detail. A type that is not found is answered 404, as the permissions of a type are. Files of the
 type that this host cannot read are answered 500 with `errorCode` `plugin_files_unreadable` and the exception's text,
-which says what could not be read and names a file by its path within the build, never a directory of the host; the
-controller logs that answer at Error. A code the controller does not map is answered as a 500 by the handler.
+which says what could not be read; a text that names a file names it by its path within the build, never a directory of
+the host; the controller logs that answer at Error. A code the controller does not map is answered as a 500 by the
+handler.
 
 The texts of the six refusals of the assignment have one home, `PoolAssignmentRefusals`; each names the type and the
 pool. `pools_clustered` is the refusal of `PoolRequestRefusals`.
@@ -1830,11 +1831,11 @@ verification in the target pool, bounded by the verification's own deadline (a d
 entry `plugin.pool.assigned` (the type, the pool it left and the pool it entered) are written in one save, a row being
 removed when the pool is `default`. A clustered host refuses the request with `pools_clustered` before it reads
 anything, a move to `default` included: a rolling window exists only on a clustered host, and a build of 1.3.0 does not
-read the table: after a roll back it runs every type in `default` whatever a row says, and it leaves the rows where
-they are. A type that is uninstalled in that build leaves its row, and the types return to their pools when a build that
-reads the table starts again. The assignment carries no version check and no window check: the change-log type is
-additive, and a host that runs several replicas without `Coordination:Clustered`, which is a misconfiguration, has a
-replica of 1.3.0 that ignores an assignment.
+read the table: after a roll back it runs every type in `default` whatever a row says, and it leaves the rows where they
+are. A type that is uninstalled in that build leaves its row, which is the row of a type that is not installed described
+below, and the types return to their pools when a build that reads the table starts again. The assignment carries no
+version check and no window check: the change-log type is additive, and a host that runs several replicas without
+`Coordination:Clustered`, which is a misconfiguration, has a replica of 1.3.0 that ignores an assignment.
 
 A move to a pool that connects from outside lists the type's build before the describe, so a build that this host
 cannot list, or whose list is larger than 768 KiB, fails the request with `plugin_files_unreadable` and no row is
@@ -1904,7 +1905,8 @@ nor the generation's activation, the start asks its plugin whether the type is a
 itself, without waiting for it, because the wait would be for the operation that asks. The start's check and the walk
 cover both orders: whichever finds the instance published and misplaced requests the reload, and the other joins it.
 
-The instances of a type move one at a time, so for the seconds a move takes the type has instances in two pools. The
+Each instance moves on its own lane, so while a move runs the type has instances in two pools, and an instance stays in
+the old pool until it has moved, so while the assigned pool refuses the type it stays there. The
 `IOutputPluginLocator` of an instance lists the running outputs of its type that run in its own pool process, so an
 instance that has not moved yet is not returned to one that has, and the reverse; the locator does not reach across
 pools ([the host facade](../development/plugin-authoring.md#using-the-host-facade)).
@@ -3613,15 +3615,15 @@ digest of the list is the build digest a signature covers (`PluginBuildDigest.Di
 full path while its length and last write time are unchanged, in this process only; the list and the hash of the entry
 assembly that keys a type's verification read the same kept hash.
 
-The files are enumerated again at every offer, and only their hashes are kept, so a build that did not change costs a
-directory walk. The list is refused with a `PluginFilesUnreadableException` when the directory cannot be enumerated, a
-file cannot be read, the build holds no entry, a path is longer than 512 characters (`PluginFilesLimits.MaxPathChars`),
-or the list serialized as it is sent is larger than 768 KiB (`PluginFilesLimits.MaxListBytes`). The limit exists
-because a frame is at most 1 MiB, a count of files does not bound the answer, and one write lock serializes frames, so a
-list that travels in one answer has to stay well below a frame; a build of several thousand files cannot run in a pool
-that connects from outside and the text says so, while the default pool is not affected. No text of a refusal names a
-directory of the host, and a text that names a file names it by its path within the build; the full path goes to a
-Warning log line of the backend.
+The files are enumerated again at every offer, and only their hashes are reused from one offer to the next, so a build
+that did not change costs a directory walk. The list is refused with a `PluginFilesUnreadableException` when the
+directory cannot be enumerated, a file cannot be read, the build holds no entry, a path is longer than 512 characters
+(`PluginFilesLimits.MaxPathChars`), or the list serialized as it is sent is larger than 768 KiB
+(`PluginFilesLimits.MaxListBytes`). The limit exists because a frame is at most 1 MiB, a count of files does not bound
+the answer, and one write lock serializes frames, so a list that travels in one answer has to stay well below a frame; a
+build of several thousand files cannot run in a pool that connects from outside and the text says so, while the default
+pool is not affected. No text of a refusal names a directory of the host, and a text that names a file names it by its
+path within the build; the full path goes to a Warning log line of the backend.
 
 #### What a pool is told about a build and the two calls that serve it
 

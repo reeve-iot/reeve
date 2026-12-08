@@ -5,11 +5,11 @@ what the operator is actually deciding when they do.
 
 ## What the operator is trusting
 
-Installing a native plugin means running someone else's code in a pool process, a child of the backend, with full trust.
-There is no sandbox, and the permission grants are **consent and audit, not containment** — see
-[nothing sandboxes a native plugin](plugins.md#nothing-sandboxes-a-native-plugin). Everything on this
-page therefore answers one question: *is this artifact the one the publisher I already decided to
-trust actually shipped?* It answers nothing about what the code does.
+Installing a native plugin means running someone else's code in a pool process, by default a child of the backend, with
+full trust. There is no sandbox, and the permission grants are **consent and audit, not containment** — see [nothing
+sandboxes a native plugin](plugins.md#nothing-sandboxes-a-native-plugin). Everything on this page therefore answers one
+question: *is this artifact the one the publisher I already decided to trust actually shipped?* It answers nothing about
+what the code does.
 
 | Mechanism | What it proves |
 |---|---|
