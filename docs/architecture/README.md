@@ -14,32 +14,29 @@ This repository is the platform. It holds:
 - the backend (`backend/`): an ASP.NET Core application on .NET 11, run as one or more identical replicas;
 - the web client (`frontend/`): a React single-page application, also installable as a PWA;
 - the Android companion (`mobile/`): a .NET MAUI application over a platform-free core;
-- the plugin SDK: the .NET packages `Reeve.PluginAbstractions`, `Reeve.PluginAuthoring` and `Reeve.Contracts`,
-  the WebAssembly contract of record (`wit/`) and the guest SDKs for Go, Python, Rust and the Node workload
-  client (`sdk/`);
-- the services that run beside the backend (`services/`): the adapter wire-protocol contract packages and the
-  Matter bridge;
-- the deployment artefacts (`deploy/`: Docker Compose and the Helm chart) and the repository tooling
-  (`tools/`: the plugin development CLI; `templates/`: the plugin template).
+- the Matter bridge (`services/`), the service that runs beside the backend, and its wire-protocol contract;
+- the deployment artefacts (`deploy/`: Docker Compose and the Helm chart) and the repository tooling (`tools/`).
 
-It holds no plugin source. Every plugin lives in its own repository.
+It holds no plugin source and no plugin SDK. Every plugin lives in its own repository, and the SDK (the packages a
+plugin compiles against, the `reeve-plugindev` tool, the plugin template, the WebAssembly contract and the guest SDKs)
+lives in [reeve-sdk](https://github.com/reeve-iot/reeve-sdk).
 
 ## Where it sits among the Reeve repositories
 
 Reeve is federated: the platform and every plugin, library and catalogue live in their own repositories
 and release on their own cadence. Nothing in this repository's build assumes a sibling checkout. The
-repositories meet only through published artefacts: versioned SDK and library packages, the minimum host
+repositories meet only through published artefacts: versioned SDK and library packages, the minimum SDK
 version every plugin manifest declares, and the plugin index.
 
 | Repository | Kind | What it provides to the platform |
 |---|---|---|
-| reeve | platform | the backend, the clients, the plugin SDK, the services, the deployment artefacts |
+| reeve | platform | the backend, the clients, the Matter bridge, the deployment artefacts |
+| [reeve-sdk](https://github.com/reeve-iot/reeve-sdk) | library (NuGet, npm) | the plugin SDK: the ABI packages a plugin compiles against, the adapter and discovery protocols, the packaging contract, the `reeve-plugindev` tool, the plugin template, the test kit, the WebAssembly ABI and the guest SDKs; one version line, which a manifest's `minSdkVersion` names |
 | [reeve-cluster](https://github.com/reeve-iot/reeve-cluster) | library (NuGet) | single-replica semantics over 1..N replicas on one PostgreSQL: membership, placed units, held slots, the change log ([cluster](cluster.md)) |
 | [reeve-workloads](https://github.com/reeve-iot/reeve-workloads) | library (NuGet) | the workload engine: manifest grammar, providers, reconciler ([workloads](workloads.md)) |
 | [reeve-workflow](https://github.com/reeve-iot/reeve-workflow) | library (NuGet, npm) | the workflow engine and the graph editor ([automation](automation.md)) |
 | [reeve-pipeline](https://github.com/reeve-iot/reeve-pipeline) | library (NuGet) | ordered stages with compensation, walked from a durable journal (the plugin update pipeline) |
 | [reeve-advisory-locks](https://github.com/reeve-iot/reeve-advisory-locks) | library (NuGet) | typed PostgreSQL advisory locks for EF Core and Npgsql |
-| [reeve-testkit](https://github.com/reeve-iot/reeve-testkit) | library (NuGet) | the in-process test harness and recording fakes for plugin authors |
 | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) | plugins | lightweight plugins, each released independently as an OCI artefact |
 | [reeve-plugin-matter](https://github.com/reeve-iot/reeve-plugin-matter) | plugin | the Matter controller and Thread commissioning |
 | [reeve-plugin-bt](https://github.com/reeve-iot/reeve-plugin-bt) | plugin | Bluetooth Low Energy (plugin plus sidecar that owns the radio) |
@@ -49,7 +46,7 @@ version every plugin manifest declares, and the plugin index.
 | [reeve-blueprints](https://github.com/reeve-iot/reeve-blueprints) | catalogue | the official starter blueprints (parametrised workflow templates) |
 | [reeve-widgets](https://github.com/reeve-iot/reeve-widgets) | catalogue | the official sandboxed custom dashboard widgets |
 
-A cross-repository problem is fixed by releasing: bump the SDK version, raise a plugin's minimum host
+A cross-repository problem is fixed by releasing: bump the SDK version, raise a plugin's minimum SDK
 version, or publish a release. Cross-repository decisions are recorded here; the other repositories hold
 only their own.
 
@@ -76,15 +73,13 @@ The backend is layered, with one-way dependencies
 | `Reeve.Application` | use cases and the interfaces the outer ring implements; never touches storage or transport |
 | `Reeve.Infrastructure` | EF Core and the persistence model, authentication, the plugin host, the workflow engine host, the workload reconciler, broker and cache clients |
 | `Reeve.Api` | controllers, the real-time hubs, middleware, the composition root |
-| `Reeve.Contracts` | the canonical device records and the generated capability catalogue, the device events, and the DTOs the plugin host facades exchange; the part of the contracts a plugin can reach, referenced by every tier |
 | `Reeve.Api.Contracts` | the REST, realtime and mobile DTOs the SPA and the mobile core exchange with the backend; referenced by the host tiers and the mobile core, never by a plugin; not published |
-| `Reeve.PluginPackaging` | the packaging contract of a plugin build that `pack` writes and the host reads: the `declared` section, the build digest, the builds reader, `SemVer`, the type-id rule and the strict manifest reader; not published |
 | `Reeve.PluginHost`, `Reeve.PluginHost.Protocol` | the pool executable the backend supervises as a child process, and the private protocol the two speak over pipes |
 | `Reeve.Egress` | the outbound-HTTP code (redirects including the GitLab project rule, recorded-path redaction, certificate pinning, listed-root trust, the record of a rejected certificate, the HTTP version cap, TLS options without session resumption) that the backend and the pool process both load |
-| `Reeve.PluginAbstractions`, `Reeve.PluginAuthoring` | the published plugin SDK: the host facade a plugin sees, and optional driver conveniences |
-| `Reeve.Ble.Decoding`, `Reeve.Discovery.Contracts` | the BLE advertisement decoding library and the discovery contracts plugins share |
 
-No backend project references a plugin. Plugins reach the host only at run time, through the plugin host.
+The plugin SDK (`Reeve.PluginAbstractions`, `Reeve.Contracts`, `Reeve.PluginAuthoring`, `Reeve.PluginPackaging`, the
+adapter and discovery protocols) is not built here: every tier takes it as packages at the one version in
+`ReeveSdkVersion`. No backend project references a plugin. Plugins reach the host only at run time, through the plugin host.
 
 ## Runtime model
 

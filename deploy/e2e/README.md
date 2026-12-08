@@ -52,7 +52,7 @@ A pin goes bad in three ways.
 
 - **The backend refuses the manifest.** The log reads `Plugin OCI sync: repo ... manifest invalid (invalid_manifest);
   skipping.` and the release never appears in a listing. Check a candidate's `reeve-plugin.json` with
-  `reeve-plugindev declare` and the SDK schemas before pinning it.
+  `reeve-plugindev declare` and the schemas in the `schemas/` folder of [the SDK repository](https://github.com/reeve-iot/reeve-sdk) before pinning it.
 
 - **The plugin was built against an older SDK.** The release lists and installs, then every start attempt fails with
   `System.MissingMethodException: Method not found: ...` and the harness reports `Timed out waiting for plugin to be

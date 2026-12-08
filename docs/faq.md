@@ -156,7 +156,7 @@ detail, check the backend and ingress health.
   running, or the pass was abandoned because the cluster lock was lost. Retry on a serving replica.
 
 An unattended auto-update that escalates privileges is parked for an operator to approve, not failed. A parked
-version that needs a newer host is skipped quietly, because approving cannot fix it.
+version that needs a newer Reeve (a higher SDK floor) is skipped quietly, because approving cannot fix it.
 
 ### Uninstall is refused because workload instances did not reach Terminating
 
@@ -188,10 +188,10 @@ same host and port.
 
 Cause: the official publisher key is not in force. First-party releases are signed with it and the host trusts it by
 default, so this means it was revoked on the Trusted keys page, or `Managed:TrustedKeys` is declared and does not list
-it. Fix: trust it again, or list it under `Trusted`
-([the official publisher key](reference/plugin-distribution.md#the-official-publisher-key-is-built-in)). With
-`CompatibilityEnforcement=Warn` a plugin that needs a newer host still installs, and the first-run seed names the
-compatibility reason; with `Enforce` the install is refused.
+it. Fix: trust it again, or list it under `Trusted` ([the official publisher
+key](reference/plugin-distribution.md#the-official-publisher-key-is-built-in)). With `CompatibilityEnforcement=Warn` a
+plugin whose SDK floor is above the SDK this Reeve provides in the same major (`sdk_too_old`) still installs, and the
+first-run seed names the compatibility reason; with `Enforce` the install is refused.
 
 ### A plugin auto-update is on hold with "Needs a newer Reeve backend"
 
@@ -200,6 +200,20 @@ Cause: the newest release declares an SDK floor above the SDK this host provides
 install only. A compatible release newer than the installed one is taken instead when there is one.
 
 Fix: upgrade the backend; the next sync releases the hold and installs the release. Reject skips that version.
+
+### A plugin is refused with `sdk_floor_missing` or `signature_retired` after an upgrade
+
+Cause: the plugin was built and signed before the plugin SDK moved to its own repository. Its manifest declares no
+`minSdkVersion` (it names `minBackendVersion`, or nothing), which reads `sdk_floor_missing`, or it carries an Ed25519
+signature, which reads `signature_retired`. A manifest with both reads `signature_retired`. Reeve refuses such a release
+at install, at load and on a replica that restores it, whatever `Plugins:RequireSignature` and
+`Repositories:CompatibilityEnforcement` say. The instances read `Faulted`, and the installation record, grant and
+consent stay.
+
+Fix: update the plugin to a release its publisher built on SDK 1.4.0 or later and signed with ML-DSA-65. An auto-update
+subscription takes it on the next repository sync. Upgrading Reeve again does not cure it, and neither does a trusted
+key. If the publisher has released no such build, the plugin stays refused
+([upgrading](operations/upgrading.md#the-plugin-sdk-comes-from-its-own-repository)).
 
 ### A plugin installed under `Warn` is faulted with `sdk_too_old` after a restart
 
@@ -407,37 +421,11 @@ every second.
 ### Plugin restore fails with NU1101 for a `Reeve.*` package
 
 Cause: the plugin repository carries a `nuget.config` whose package-source mapping does not route the package to
-nuget.org. All Reeve packages are on nuget.org, and the template's `nuget.config` points restore there. A mapping that
+nuget.org. All Reeve packages are on nuget.org. A mapping that
 lists `Reeve.*` does not match `ReeveWorkflow.*`, because the pattern needs the dot, so that namespace needs its own
 entry or restore finds no source for it.
 
 Fix: map every `Reeve.*` and `ReeveWorkflow.*` package to nuget.org, or remove the source mapping.
-
-### Why does `templates/` have its own `Directory.Packages.props`?
-
-Template content is instantiated on its own with `dotnet new`, outside this repository, and the generated projects
-carry explicit `PackageReference` versions with no central package file. The nearest props file shadows the
-repository root's and turns central package management off for the template tree, so the versions survive extraction.
-
-### Build warning MSB3277 (two EF Core versions) in the plugin development CLI or the bench
-
-The infrastructure project brings one EF Core version and a transitive package another into the tool's output
-folder. It has no effect: the tools use only validator helpers built on `MetadataLoadContext` and no EF runtime path.
-
-### Python plugin toolchain fails with `GLIBC_2.39 not found`
-
-The prebuilt `extism-py` linux-x64 binary links glibc 2.38 and 2.39. Use a base image with glibc 2.39 or later:
-Debian 13 (glibc 2.41) works, Debian 12 (glibc 2.36) aborts with that error.
-
-### A Go plugin build reports every host import as undefined
-
-Cause: the host-import file has a `_wasm` suffix, which adds an implicit `GOARCH=wasm` constraint. TinyGo's
-`-target=wasip1` sets the `tinygo.wasm` tag without that `GOARCH`, so the file is silently excluded and `hostLog` and
-`callHost` are undefined.
-
-Fix: give that file no `GOOS` or `GOARCH` suffix. Functions declared with `//go:wasmimport` cannot be used as values
-("cannot use ... as value"): wrap them in ordinary forwarders. A Go workflow-block plugin that is declined at load
-usually has an empty or unsupported `ValueType`.
 
 ## Building Reeve images
 

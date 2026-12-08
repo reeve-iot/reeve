@@ -125,14 +125,11 @@ OpenSSL 1.x string is in the shipped modules, or when the binary does not declar
 
 CI jobs and the released images install npm packages with `npm ci --ignore-scripts`, so no dependency's lifecycle
 script runs. No locked package needs one. A dependency that does gets its own step after the install (`npm rebuild
-<package>`), and a tool that fetches its own payload runs it by name, as the e2e job runs `playwright install`. Rust
-builds pass `--locked`, so `sdk/rust` commits its `Cargo.lock` as the examples do. The Python toolchain image
-installs pytest from `sdk/python/tools/requirements.txt` with `--require-hashes --only-binary :all:`.
+<package>`), and a tool that fetches its own payload runs it by name, as the e2e job runs `playwright install`. The
+guest SDK toolchains for the WebAssembly lane are built from [the SDK repository](https://github.com/reeve-iot/reeve-sdk/tree/main/languages).
 
 ## Other images
 
 `deploy/test-broker/Dockerfile` is the MQTT broker fixture the test stacks use. It copies files over a published base,
 installs nothing and runs as the `mosquitto` user.
-`sdk/python/tools/Dockerfile.extism-py` is the Python plugin toolchain; see [plugin authoring](plugin-authoring.md).
-It runs as uid 65532 with `HOME=/tmp`; pass `--user "$(id -u):$(id -g)"` so it can write into a mounted checkout.
 `tools/visual.Dockerfile` is the visual harness's browser image; `tools/visual.sh` runs it as the calling user.

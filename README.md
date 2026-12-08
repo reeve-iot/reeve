@@ -181,11 +181,14 @@ on the new host. See [backup and restore](docs/operations/backup-and-restore.md)
 
 Every integration is a plugin, and every plugin lives in a repository outside this one, compiled against the SDK packages on
 [nuget.org](https://www.nuget.org/packages/Reeve.PluginAbstractions). There is no plugin source in this tree. The
-[contribution kit](docs/development/plugin-contribution-kit.md) walks from template to published release, the
-[development CLI](docs/development/plugin-dev-cli.md) and [test kit](docs/development/plugin-testkit.md) are documented
-beside it, and the SDK repository carries a minimal example plugin; a
-backend runs it after `reeve-plugindev declare` has written its declaration
-([the declaration](docs/development/plugin-authoring.md#the-declaration)). The official plugins are the
+[contribution kit](docs/development/plugin-contribution-kit.md) walks from template to published release. The SDK
+repository, [reeve-iot/reeve-sdk](https://github.com/reeve-iot/reeve-sdk), holds the packages, the `reeve-plugindev`
+tool, the template, the test kit, the WebAssembly ABI, the guest SDKs and a minimal example plugin, and documents the
+[tool](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-dev-cli.md) and the
+[test kit](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-testkit.md). A plugin names the SDK it was
+built on (`minSdkVersion`), and the backend refuses one built on an SDK it does not provide
+([the declaration](docs/development/plugin-authoring.md#the-declaration) and
+[compatibility](docs/development/plugin-authoring.md#compatibility-is-enforced)). The official plugins are the
 `reeve-iot/reeve-plugin-*` repositories and the native plugins in
 [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins), and the official plugin index is
 [reeve-iot/reeve-index](https://github.com/reeve-iot/reeve-index).

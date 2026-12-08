@@ -141,8 +141,8 @@ change carries `BREAKING CHANGE:` in the footer.
 
 CI runs on every pull request, every push to `main` and every night on the newest `main` through GitHub Actions
 (`ci.yml`): the backend build, unit and integration tests, the end-to-end suite, the mobile unit tests, the protocol
-package tests, the frontend tests and lint, the Matter bridge typecheck and tests, the plugin template check, the
-contracts code-generation check, the Helm checks and the SDK jobs. On a pull request and a push to `main` each job runs
+package tests, the frontend tests and lint, the Matter bridge typecheck and tests, the contracts code-generation
+check and the Helm checks. On a pull request and a push to `main` each job runs
 only when a path it depends on changed: a change to the docs alone runs none of them, and a change to the frontend
 alone skips the backend build and the integration tests. The `changes` job in `ci.yml` lists the paths behind each job;
 when a job starts reading files from a new place, add that place to its list. A change to `ci.yml` or `e2e.yml` runs
@@ -157,8 +157,9 @@ No credential, token or private address may appear in the diff.
 
 Plugins live in their own repositories and compile against the released SDK packages, not against a
 local project reference. Start with [docs/development/](docs/development/README.md) — the contribution kit
-walks from template to published release, and the development CLI and test kit are documented beside
-it.
+walks from template to published release. The SDK itself, the `reeve-plugindev` tool, the template and the test kit
+are built and released from [the SDK repository](https://github.com/reeve-iot/reeve-sdk); to change one of them, open
+a pull request there, following its [CONTRIBUTING.md](https://github.com/reeve-iot/reeve-sdk/blob/main/CONTRIBUTING.md).
 
 Before you publish, read [docs/architecture/security/plugin-trust.md](docs/architecture/security/plugin-trust.md).
 Operators decide whether to trust you; make that decision easy by signing releases and requesting the
@@ -178,21 +179,19 @@ Maintainers cut a release like this:
    its own `## [1.1.0-rc.1]` section, or the release notes build fails and nothing is published.
 4. Merge to `main` and push the tag `vX.Y.Z`.
 
-`release.yml` first builds everything: the three images, the Helm chart, the NuGet packages and the `Reeve.PluginDev`
-tool, the npm client, the WIT package, the Android APK and the release notes. Only when every build has passed does it
-push the images to ghcr.io (tags `X.Y.Z`, `X.Y`, `X` and `latest`; a prerelease image gets only `X.Y.Z-rc.N`), the chart to `oci://ghcr.io/reeve-iot/charts/reeve`,
-the NuGet packages and the tool to nuget.org through trusted publishing, the WIT package to
-`ghcr.io/reeve-iot/reeve-wit` and `@reeve-iot/workload-client` to npm with provenance. The GitHub Release, with the
-CHANGELOG section as notes and the APK attached, is created last. A tag with a hyphen (`v1.1.0-rc.1`) makes a
-prerelease: npm tag `next`, no WIT `latest`, no `latest` image.
+`release.yml` first builds everything: the three images, the Helm chart, the Android APK and the release notes. Only when
+every build has passed does it push the images to ghcr.io (tags `X.Y.Z`, `X.Y`, `X` and `latest`; a prerelease image
+gets only `X.Y.Z-rc.N`) and the chart to `oci://ghcr.io/reeve-iot/charts/reeve`. The GitHub Release, with the CHANGELOG
+section as notes and the APK attached, is created last. A tag with a hyphen (`v1.1.0-rc.1`) makes a prerelease with no
+`latest` image. The platform publishes no NuGet or npm package: the plugin SDK, its packages, the `reeve-plugindev` tool
+and the WebAssembly package are released from [the SDK repository](https://github.com/reeve-iot/reeve-sdk/blob/main/CONTRIBUTING.md#releasing),
+and a platform release that adopts a new SDK raises `ReeveSdkVersion` in `Directory.Packages.props` first.
 
-`latest` (the images and the WIT package) moves to the stable tag pushed last. Releasing a patch for an older line moves
-`latest` to that patch.
+`latest` moves to the stable tag pushed last. Releasing a patch for an older line moves `latest` to that patch.
 
-The tag sets the version of the images, packages, chart and APK. The Android `versionCode` is the workflow run number,
+The tag sets the version of the images, chart and APK. The Android `versionCode` is the workflow run number,
 so renaming `release.yml` restarts it at 1. The build artifacts are kept for 7 days. Within that window, *Re-run failed jobs* repeats
-only the jobs that failed, and a NuGet package, an npm version or a WIT version that is already published is skipped.
-After 7 days the artifacts are gone, so a failed publish job cannot be repeated on its own. *Re-run all jobs* then
+only the jobs that failed. After 7 days the artifacts are gone, so a failed publish job cannot be repeated on its own. *Re-run all jobs* then
 rebuilds everything and pushes the image tags again over the published ones, so use it only when nothing was published
 yet.
 
