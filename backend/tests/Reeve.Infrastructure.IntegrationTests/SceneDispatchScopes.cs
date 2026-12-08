@@ -5,6 +5,7 @@ using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.PluginAbstractions.Devices;
+using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
 namespace Reeve.Infrastructure.IntegrationTests;
 

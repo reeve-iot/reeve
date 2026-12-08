@@ -709,27 +709,25 @@ public class CanonicalGeneratorTests
     }
 
     [Fact]
-    public void TwoGenerateRunsProduceBytIdenticalOutput()
+    public void TwoGenerateRunsProduceByteIdenticalFrontendOutput()
     {
         var firstCatalog = CanonicalModel.BuildCatalog();
-        var first = (Backend: BackendEmitter.Emit(firstCatalog), Frontend: FrontendEmitter.Emit(firstCatalog));
+        var first = FrontendEmitter.Emit(firstCatalog);
 
         var culture = CultureInfo.CurrentCulture;
         CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("pl-PL");
-        (string Backend, string Frontend) second;
+        string second;
         try
         {
             var secondCatalog = CanonicalModel.BuildCatalog();
-            second = (BackendEmitter.Emit(secondCatalog), FrontendEmitter.Emit(secondCatalog));
+            second = FrontendEmitter.Emit(secondCatalog);
         }
         finally
         {
             CultureInfo.CurrentCulture = culture;
         }
 
-        second.Backend.Should().Be(first.Backend,
-            "two generate runs must produce identical backend output (ordering and InvariantCulture formatting must be stable)");
-        second.Frontend.Should().Be(first.Frontend,
+        second.Should().Be(first,
             "two generate runs must produce identical frontend output (ordering and InvariantCulture formatting must be stable)");
     }
 }

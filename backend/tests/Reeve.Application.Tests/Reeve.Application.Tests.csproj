@@ -32,7 +32,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="..\..\contracts-codegen\CanonicalModel.cs;..\..\contracts-codegen\BackendEmitter.cs;..\..\contracts-codegen\FrontendEmitter.cs" LinkBase="ContractsCodegen" />
+    <Compile Include="..\..\contracts-codegen\CanonicalModel.cs;..\..\contracts-codegen\FrontendEmitter.cs" LinkBase="ContractsCodegen" />
   </ItemGroup>
 
   <ItemGroup>

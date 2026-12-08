@@ -38,12 +38,6 @@
           Link="Plugins\fixtures\official-release\%(Filename)%(Extension)" />
   </ItemGroup>
 
-  <ItemGroup>
-    <None Include="..\..\..\schemas\deployment.schema.json"
-          CopyToOutputDirectory="PreserveNewest"
-          Link="Plugins\Workloads\deployment.schema.json" />
-  </ItemGroup>
-
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Reeve.Infrastructure\Reeve.Infrastructure.csproj" />
@@ -87,7 +81,6 @@
     <Compile Include="..\Shared\AppliedSnapshotTestFeature.cs" Link="Shared\AppliedSnapshotTestFeature.cs" />
     <Compile Include="..\Shared\IndexesConfigFromRows.cs" Link="Shared\IndexesConfigFromRows.cs" />
     <Compile Include="..\Shared\OidcConfigFromStore.cs" Link="Shared\OidcConfigFromStore.cs" />
-    <Compile Include="..\..\..\tools\Reeve.PluginDev\SchemaEvaluator.cs" Link="Shared\SchemaEvaluator.cs" />
     <Compile Include="..\Shared\RecordingWorkflowWriteLog.cs" Link="Shared\RecordingWorkflowWriteLog.cs" />
     <Compile Include="..\Shared\TestOwnedContext.cs" Link="Shared\TestOwnedContext.cs" />
     <Compile Include="..\Shared\WorkloadsTestContext.cs" Link="Shared\WorkloadsTestContext.cs" />

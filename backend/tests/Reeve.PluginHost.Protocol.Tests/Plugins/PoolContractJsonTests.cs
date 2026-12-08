@@ -2,6 +2,7 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices;
+using Reeve.Contracts.Scenes;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -16,57 +17,149 @@ public sealed class PoolContractJsonTests
     private static readonly DateTimeOffset At = new(2026, 12, 2, 9, 15, 0, TimeSpan.Zero);
     private static readonly JsonSerializerOptions HttpApi = new(JsonSerializerDefaults.Web);
 
-    [Fact]
-    public void A_device_summary_survives_the_wire_with_the_json_the_http_api_gives()
+    private static DeviceSummary Summary() => new()
     {
-        var summary = new TypedDeviceSummaryResponse(
-            Id, "src-1", "Lamp", "Light", "Online", UserId, "Hall", Id, "lighting", "Lighting", At, At, "Fresh", true,
-            new EffectiveDeviceAccessResponse(Id, true, true, "role", null),
-            [
-                new UnmappedPropertyResponse("a", "A", "string", "text", null, null, null, false, null, null),
-                new UnmappedPropertyResponse("b", "B", "number", 4.5, null, 0, 10, true, "W", "watts"),
-                new UnmappedPropertyResponse("c", "C", "boolean", true, ["x"], null, null, false, null, null),
-            ],
-            [new DeviceCapabilityResponse("isOn", "On", "Lamp", true, null, null)],
-            new CapabilityAvailabilityDescriptor(DeviceType.Light, [new CapabilityAvailability("isOn", CapabilityKind.Toggle, true, "On")]),
-            new Dictionary<string, CanonicalCapabilityStateValue?>
-            {
-                ["isOn"] = new(CapabilityKind.Toggle, Toggle: true),
-                ["tokens"] = new(CapabilityKind.TokenSet) { Tokens = ["a", "b"] },
-                ["none"] = null,
-            },
-            "reeve.demo", "Demo")
+        Id = Id,
+        SourceId = "src-1",
+        FriendlyName = "Lamp",
+        DeviceType = "Light",
+        Availability = "Online",
+        RoomId = UserId,
+        RoomName = "Hall",
+        CategoryId = Id,
+        CategoryKey = "lighting",
+        CategoryName = "Lighting",
+        CapturedAtUtc = At,
+        LastSeenAtUtc = At,
+        Freshness = "Fresh",
+        IsControllable = true,
+        EffectiveAccess = Access(true),
+        UnmappedProperties =
+        [
+            Unmapped("a", "string", "text", null, null, false, null),
+            Unmapped("b", "number", 4.5, null, 10, true, "W"),
+            Unmapped("c", "boolean", true, null, null, false, null),
+        ],
+        Capabilities = [new DeviceCapability { CapabilityKey = "isOn", DisplayName = "On", FriendlyName = "Lamp", IsControllable = true, Unit = null, AllowedValues = null }],
+        AvailabilityDescriptor = new CapabilityAvailabilityDescriptor(DeviceType.Light, [new CapabilityAvailability("isOn", CapabilityKind.Toggle, true, "On")]),
+        CanonicalState = new Dictionary<string, CanonicalCapabilityStateValue?>
         {
-            LocationSubject = new DeviceLocationSubject(UserId, default, "Phone"),
-            LastEvent = new DeviceLastEventResponse(At, 2),
-            BasicTilePreferences = new BasicTilePreferencesDto("isOn", BasicTileStateLineDto.FromKeys(["isOn"]), BasicTileVisibility.Hidden),
-        };
+            ["isOn"] = new(CapabilityKind.Toggle, Toggle: true),
+            ["tokens"] = new(CapabilityKind.TokenSet) { Tokens = ["a", "b"] },
+            ["none"] = null,
+        },
+        PluginTypeId = "reeve.demo",
+        PluginDisplayName = "Demo",
+        LocationSubject = new DeviceLocationSubject(UserId, default, "Phone"),
+        Silent = false,
+        RetiredAtUtc = null,
+        ReplacedByDeviceId = null,
+        ReplacedByFriendlyName = null,
+        ReplacementRemoved = false,
+        ExcludeFromAverageTemperature = false,
+        LastEvent = new DeviceLastEvent { OccurredAtUtc = At, ButtonIndex = 2 },
+    };
 
-        AssertSurvives(summary);
+    private static DeviceDetail Detail() => new()
+    {
+        Id = Id,
+        SourceId = "src-1",
+        FriendlyName = "Lamp",
+        DeviceType = "Light",
+        Availability = "Online",
+        RoomId = null,
+        RoomName = null,
+        CategoryId = null,
+        CategoryKey = null,
+        CategoryName = null,
+        CapturedAtUtc = At,
+        LastSeenAtUtc = null,
+        Freshness = "Fresh",
+        State = JsonDocument.Parse("""{"isOn":true}""").RootElement.Clone(),
+        IsControllable = true,
+        Capabilities = [new DeviceCapability { CapabilityKey = "isOn", DisplayName = "On", FriendlyName = null, IsControllable = true, Unit = null, AllowedValues = ["a"] }],
+        EffectiveAccess = Access(false),
+        UnmappedProperties = [Unmapped("n", "number", 3, null, null, false, null)],
+        RecentCommands = [new DeviceCommandLogEntry { Id = Id, CommandName = "set", Status = "Completed", PayloadJson = "{}", FailureReason = null, CreatedAtUtc = At, CompletedAtUtc = At }],
+        AvailabilityDescriptor = null,
+        CanonicalState = null,
+        PluginTypeId = null,
+        PluginDisplayName = null,
+        LocationSubject = null,
+        FreshnessTtlSecondsOverride = 30,
+        FreshnessTtlSecondsEffective = null,
+        RetiredAtUtc = null,
+        ReplacedByDeviceId = UserId,
+        ReplacedByFriendlyName = null,
+        ReplacementRemoved = false,
+        ExcludeFromAverageTemperature = false,
+    };
+
+    private static EffectiveDeviceAccess Access(bool canControl) => new()
+    {
+        DeviceId = Id,
+        CanView = true,
+        CanControl = canControl,
+        ResolutionSource = "role",
+        OverrideMode = canControl ? null : "view",
+        IsTimeRestricted = !canControl,
+        IsWithinAllowedWindow = canControl,
+    };
+
+    private static DeviceUnmappedProperty Unmapped(string key, string valueType, object? value, double? min, double? max, bool readOnly, string? unit) => new()
+    {
+        Key = key,
+        DisplayName = key.ToUpperInvariant(),
+        ValueType = valueType,
+        CurrentValue = value,
+        AllowedValues = null,
+        MinValue = min,
+        MaxValue = max,
+        IsReadOnly = readOnly,
+        Unit = unit,
+        Description = null,
+    };
+
+    private static SceneSummary Scene() => new()
+    {
+        Id = Id,
+        Name = "Evening",
+        Description = "Dim",
+        IsEnabled = true,
+        ActionCount = 3,
+        LastActivatedAtUtc = At,
+        CreatedAtUtc = At,
+        UpdatedAtUtc = At,
+        ModelFindingCount = 1,
+        ModelWarningCount = 0,
+        MissingDeviceActionCount = 2,
+    };
+
+    [Fact]
+    public void A_device_summary_survives_the_wire()
+    {
+        AssertSurvives(Summary());
     }
 
     [Fact]
-    public void A_device_detail_survives_the_wire_with_the_json_the_http_api_gives()
+    public void A_device_detail_survives_the_wire()
     {
-        var detail = new TypedDeviceDetailResponse(
-            Id, "src-1", "Lamp", "Light", "Online", null, null, null, null, null, At, null, "Fresh",
-            JsonDocument.Parse("""{"isOn":true}""").RootElement.Clone(), true,
-            [new DeviceCapabilityResponse("isOn", "On", null, true, null, ["a"])],
-            new EffectiveDeviceAccessResponse(Id, true, false, "role", "view", true, false),
-            [new UnmappedPropertyResponse("n", "N", "number", 3, null, null, null, false, null, null)],
-            [new DeviceCommandLogResponse(Id, "set", "Completed", "{}", null, At, At)])
-        {
-            FreshnessTtlSecondsOverride = 30,
-            ReplacedByDeviceId = UserId,
-        };
-
-        AssertSurvives(detail);
+        AssertSurvives(Detail());
     }
 
     [Fact]
-    public void A_device_command_response_survives_the_wire_with_the_json_the_http_api_gives()
+    public void A_device_command_result_survives_the_wire()
     {
-        AssertSurvives(new DeviceCommandResponse(Id, UserId, "set", "Failed", "offline", At, null));
+        AssertSurvives(new DeviceCommandResult
+        {
+            CommandLogId = Id,
+            DeviceId = UserId,
+            CommandName = "set",
+            Status = "Failed",
+            FailureReason = "offline",
+            CreatedAtUtc = At,
+            CompletedAtUtc = null,
+        });
     }
 
     [Fact]
@@ -88,15 +181,9 @@ public sealed class PoolContractJsonTests
     }
 
     [Fact]
-    public void A_scene_summary_survives_the_wire_with_the_json_the_http_api_gives()
+    public void A_scene_summary_survives_the_wire()
     {
-        var scene = new SceneSummaryResponse(Id, "Evening", "Dim", "moon", "#fff", true, 3, At, At, At)
-        {
-            ModelFindingCount = 1,
-            MissingDeviceActionCount = 2,
-        };
-
-        AssertSurvives(scene);
+        AssertSurvives(Scene());
     }
 
     [Fact]
@@ -104,58 +191,50 @@ public sealed class PoolContractJsonTests
     {
         var notAScene = JsonDocument.Parse("""{"id":"not-a-guid"}""").RootElement;
 
-        var bind = () => PoolContractJson.FromElement<SceneSummaryResponse>(notAScene);
+        var bind = () => PoolContractJson.FromElement<SceneSummary>(notAScene);
 
         bind.Should().Throw<PoolCallException>()
-            .Where(error => error.Code == PluginCallCodes.ValueNotCarried && error.Message.Contains(nameof(SceneSummaryResponse)));
+            .Where(error => error.Code == PluginCallCodes.ValueNotCarried && error.Message.Contains(nameof(SceneSummary)));
     }
 
     [Fact]
     public void Json_null_is_refused_with_value_not_carried_and_the_type_name()
     {
-        var bind = () => PoolContractJson.FromElement<SceneSummaryResponse>(JsonDocument.Parse("null").RootElement);
+        var bind = () => PoolContractJson.FromElement<SceneSummary>(JsonDocument.Parse("null").RootElement);
 
         bind.Should().Throw<PoolCallException>()
-            .Where(error => error.Code == PluginCallCodes.ValueNotCarried && error.Message.Contains(nameof(SceneSummaryResponse)));
+            .Where(error => error.Code == PluginCallCodes.ValueNotCarried && error.Message.Contains(nameof(SceneSummary)));
     }
 
     [Fact]
     public void An_undefined_element_is_refused_with_value_not_carried_and_the_type_name()
     {
-        var bind = () => PoolContractJson.FromElement<SceneSummaryResponse>(default);
+        var bind = () => PoolContractJson.FromElement<SceneSummary>(default);
 
         bind.Should().Throw<PoolCallException>()
-            .Where(error => error.Code == PluginCallCodes.ValueNotCarried && error.Message.Contains(nameof(SceneSummaryResponse)));
+            .Where(error => error.Code == PluginCallCodes.ValueNotCarried && error.Message.Contains(nameof(SceneSummary)));
     }
 
     [Fact]
     public void A_type_the_contract_does_not_carry_is_refused_with_its_name()
     {
         var write = () => PoolContractJson.ToElement(new Version(1, 2));
-        var read = () => PoolContractJson.FromElement<SceneResponse>(JsonDocument.Parse("{}").RootElement);
+        var read = () => PoolContractJson.FromElement<SceneDetail>(JsonDocument.Parse("{}").RootElement);
 
         write.Should().Throw<InvalidOperationException>().Where(error => error.Message.Contains(nameof(Version)));
-        read.Should().Throw<InvalidOperationException>().Where(error => error.Message.Contains(nameof(SceneResponse)));
+        read.Should().Throw<InvalidOperationException>().Where(error => error.Message.Contains(nameof(SceneDetail)));
     }
 
     [Fact]
-    public void The_collections_the_facades_carry_survive_the_wire_with_the_json_the_http_api_gives()
+    public void The_collections_the_facades_carry_survive_the_wire()
     {
-        var summary = new TypedDeviceSummaryResponse(
-            Id, "src-1", "Lamp", "Light", "Online", null, null, null, null, null, null, null, "Fresh", false,
-            new EffectiveDeviceAccessResponse(Id, true, true, "role", null), [])
-        {
-            LastEvent = new DeviceLastEventResponse(At, null),
-        };
-        var detail = new TypedDeviceDetailResponse(
-            Id, "src-1", "Lamp", "Light", "Online", null, null, null, null, null, null, null, "Fresh", null, false, [],
-            new EffectiveDeviceAccessResponse(Id, true, true, "role", null), [], []);
-        var scene = new SceneSummaryResponse(Id, "Evening", null, null, null, false, 0, null, At, At);
+        var detail = Detail();
+        var scene = Scene();
 
-        AssertSurvives<IReadOnlyCollection<TypedDeviceSummaryResponse>>([summary, summary]);
-        AssertSurvives<IReadOnlyCollection<TypedDeviceDetailResponse>>([detail]);
-        AssertSurvives<IReadOnlyCollection<SceneSummaryResponse>>([scene]);
-        AssertSurvives<IReadOnlyCollection<SceneSummaryResponse>>([]);
+        AssertSurvives<IReadOnlyCollection<DeviceSummary>>([Summary(), Summary()]);
+        AssertSurvives<IReadOnlyCollection<DeviceDetail>>([detail]);
+        AssertSurvives<IReadOnlyCollection<SceneSummary>>([scene]);
+        AssertSurvives<IReadOnlyCollection<SceneSummary>>([]);
     }
 
     private static void AssertSurvives<T>(T value)
