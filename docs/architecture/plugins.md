@@ -774,13 +774,16 @@ image and the same publish output, so the two are the same build.
 A refusal, no hello within `StartTimeout` or a process that exits before the handshake kills the process and counts as
 a failed start.
 
-The build is the informational version, a `+`, and a 16-character hash over the source files of the protocol project
-and of every project it references, directly or transitively (the plugin SDK, the plugin packaging, the contracts and
-the adapter protocol), stamped into the protocol assembly as a constant at compile time. When the informational
-version already has a `+` part, the hash follows it after a `.`. A change to a record that crosses the pipes, in any
-of those projects, gives a different build, so a pool and a backend built from different sources refuse each other.
-The hash covers source text with line endings normalised, never a path, a time or a machine name, so the two ends of
-one build agree; builds made on other machines or operating systems are not promised to agree. A peer that reports
+The build is the informational version, a `+`, and the source identity of the protocol assembly, stamped into it as a
+constant at compile time. The identity is a 16-character hash over the source files of the protocol project, then
+`.sdk` and the version of the plugin SDK packages the host takes (for example `.sdk1.4.0`). The protocol project
+references packages only, so the hash covers its own sources and no other project's; the plugin SDK, the plugin
+packaging, the contracts and the adapter protocol enter the identity through the SDK version alone. When the
+informational version already has a `+` part, the identity follows it after a `.`. A change to a record that crosses
+the pipes in the protocol project, or a change of the SDK version the host takes, gives a different build, so a pool
+and a backend built from different sources or against different SDK versions refuse each other. The hash covers source
+text with line endings normalised, never a path, a time or a machine name, so the two ends of one build agree; builds
+made on other machines or operating systems are not promised to agree. A peer that reports
 only the version number is refused. The backend and the pool process load the protocol assembly of the same build.
 
 A payload record that the session deserializes is checked against its type: every member of a record of the protocol
@@ -3486,7 +3489,7 @@ process (see [what an external pool does not do](#what-an-external-pool-does-not
 ### The build identity
 
 The pool says its build in the hello and the backend compares it ordinally ([both sides are one
-build](#both-sides-are-one-build), which lists the projects the hash covers). The sources of `Reeve.PluginHost` are not
+build](#both-sides-are-one-build), which says what the identity covers). The sources of `Reeve.PluginHost` are not
 in it, so two pool hosts of one version that differ only there are admitted as one build, and a hand-built pool host
 with stale host code runs against a backend of the same version string. A released image has its own version, which is
 what tells its builds apart.
@@ -3528,7 +3531,7 @@ row fails its boot: `ExtraPoolsBootCheck`, called directly after `DockerSingleIn
 failure is recorded as a boot failure, counts toward safe mode, and ends the process with exit code 75 when the
 watchdog is on, and is thrown from the host's start otherwise. The text names the ids; the operator deletes the pools
 on a host that is not clustered or unsets `Coordination:Clustered`. The check reads the stored pools only. Creating a
-pool carries no version check and no window check: the table is additive, and a build of 1.3.0 does not read it.
+pool carries no version check and no window check: the table is additive, and no older build reads it.
 
 ### What an external pool does not do
 
