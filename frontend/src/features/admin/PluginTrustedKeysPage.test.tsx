@@ -100,7 +100,8 @@ describe('PluginTrustedKeysPage', () => {
 
     wrap()
 
-    await userEvent.type(screen.getByLabelText('Public key (base64, ML-DSA-65)'), KEY_A)
+    await userEvent.click(screen.getByLabelText('Public key (base64, ML-DSA-65)'))
+    await userEvent.paste(KEY_A)
     await userEvent.type(screen.getByLabelText('Signed by (optional label)'), 'reeve')
     await userEvent.click(screen.getByRole('button', { name: /trust key/i }))
 
