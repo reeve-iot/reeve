@@ -121,4 +121,80 @@ public sealed class PluginPreviousSnapshotTests : IDisposable
         previous!.Version.Should().Be("1.0.0");
         previous.PluginTypeId.Should().Be(TypeId);
     }
+
+    private static readonly string Ed25519Signature = Convert.ToBase64String(new byte[64]);
+
+    private static string FlatSigned(string version, string signature) =>
+        Flat(version, 'a').Replace("\"displayName\"", $"\"signature\":\"{signature}\",\"displayName\"");
+
+    private static string ListSigned(string version, string signature) =>
+        List(version).Replace("\"sha256\"", $"\"signature\":\"{signature}\",\"sha256\"");
+
+    private static PluginInstallation InstalledWith(string version, SignatureStatus status)
+    {
+        var installation = Installed(version);
+        installation.SetSignature(status, status == SignatureStatus.Verified ? FillerKey.Of(1) : null);
+        return installation;
+    }
+
+    private static PluginSnapshot CandidateWith(string version, SignatureStatus status, string? key = null) =>
+        new(TypeId, Entry, null, status, key, [], version, new string('a', 64));
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_release_that_dropped_its_signature_after_the_retired_algorithm_walk_back_still_raises_the_critical_anomaly(bool buildsList)
+    {
+        OnDisk("1.0.0", buildsList ? ListSigned("1.0.0", Ed25519Signature) : FlatSigned("1.0.0", Ed25519Signature));
+
+        var previous = await Previous("1.1.0", InstalledWith("1.0.0", SignatureStatus.VerificationFailed));
+        var anomalies = PluginUpdateAnomalyDetector.Detect(previous, CandidateWith("1.1.0", SignatureStatus.Unsigned));
+
+        previous.Should().NotBeNull();
+        anomalies.Should().Contain(a => a.Code == PluginAnomalyCodes.SignatureDropped && a.Severity == PluginAnomalySeverity.Critical);
+    }
+
+    [Fact]
+    public async Task A_walked_back_release_updated_to_a_verified_one_raises_no_signature_anomaly()
+    {
+        OnDisk("1.0.0", FlatSigned("1.0.0", Ed25519Signature));
+
+        var previous = await Previous("1.1.0", InstalledWith("1.0.0", SignatureStatus.VerificationFailed));
+        var anomalies = PluginUpdateAnomalyDetector.Detect(previous, CandidateWith("1.1.0", SignatureStatus.Verified, FillerKey.Of(2)));
+
+        anomalies.Select(a => a.Code).Should().NotContain([PluginAnomalyCodes.SignatureDropped, PluginAnomalyCodes.SigningKeyChanged]);
+    }
+
+    [Fact]
+    public async Task A_previously_unsigned_release_raises_no_dropped_signature_anomaly()
+    {
+        OnDisk("1.0.0", Flat("1.0.0", 'a'));
+
+        var previous = await Previous("1.1.0", InstalledWith("1.0.0", SignatureStatus.Unsigned));
+
+        PluginUpdateAnomalyDetector.Detect(previous, CandidateWith("1.1.0", SignatureStatus.Unsigned))
+            .Select(a => a.Code).Should().NotContain(PluginAnomalyCodes.SignatureDropped);
+    }
+
+    [Fact]
+    public async Task A_release_whose_ed25519_signature_was_never_walked_back_is_not_taken_for_a_signed_one()
+    {
+        OnDisk("1.0.0", FlatSigned("1.0.0", Ed25519Signature));
+
+        var previous = await Previous("1.1.0", InstalledWith("1.0.0", SignatureStatus.Unsigned));
+
+        PluginUpdateAnomalyDetector.Detect(previous, CandidateWith("1.1.0", SignatureStatus.Unsigned))
+            .Select(a => a.Code).Should().NotContain(PluginAnomalyCodes.SignatureDropped);
+    }
+
+    [Fact]
+    public async Task A_previously_verified_release_that_drops_its_signature_still_raises_the_critical_anomaly()
+    {
+        OnDisk("1.0.0", Flat("1.0.0", 'a'));
+
+        var previous = await Previous("1.1.0", InstalledWith("1.0.0", SignatureStatus.Verified));
+
+        PluginUpdateAnomalyDetector.Detect(previous, CandidateWith("1.1.0", SignatureStatus.Unsigned))
+            .Should().Contain(a => a.Code == PluginAnomalyCodes.SignatureDropped);
+    }
 }

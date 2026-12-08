@@ -43,7 +43,10 @@ public sealed record PluginSnapshot(
     IReadOnlyList<string> Capabilities,
     string Version,
     string Sha256,
-    PluginLoaderKind Loader = PluginLoaderKind.Native);
+    PluginLoaderKind Loader = PluginLoaderKind.Native)
+{
+    public bool SignedUnderRetiredAlgorithm { get; init; }
+}
 
 public static class PluginUpdateAnomalyDetector
 {
@@ -65,13 +68,14 @@ public static class PluginUpdateAnomalyDetector
                 previous.Loader.ToString(), candidate.Loader.ToString()));
 
         var previousVerified = previous.SignatureStatus == SignatureStatus.Verified;
+        var previousSigned = previousVerified || previous.SignedUnderRetiredAlgorithm;
 
         if (previousVerified && candidateVerified
             && !string.Equals(previous.VerifyingPublicKeyMlDsa65, candidate.VerifyingPublicKeyMlDsa65, StringComparison.Ordinal))
             result.Add(new(PluginAnomalyCodes.SigningKeyChanged, PluginAnomalySeverity.Critical,
                 previous.VerifyingPublicKeyMlDsa65, candidate.VerifyingPublicKeyMlDsa65));
 
-        if (!candidateIsWasm && previousVerified && !candidateVerified)
+        if (!candidateIsWasm && previousSigned && !candidateVerified)
             result.Add(new(PluginAnomalyCodes.SignatureDropped, PluginAnomalySeverity.Critical,
                 previous.SignatureStatus.ToString(), candidate.SignatureStatus.ToString()));
 
@@ -88,7 +92,7 @@ public static class PluginUpdateAnomalyDetector
             result.Add(new(PluginAnomalyCodes.DllNameChanged, PluginAnomalySeverity.Warning,
                 previous.DllAssetName, candidate.DllAssetName));
 
-        if (!candidateVerified && !previousVerified
+        if (!candidateVerified && !previousSigned
             && string.Equals(previous.Version, candidate.Version, StringComparison.Ordinal))
             result.Add(new(PluginAnomalyCodes.UnsignedInstall, PluginAnomalySeverity.Warning, null, candidate.SignatureStatus.ToString()));
 

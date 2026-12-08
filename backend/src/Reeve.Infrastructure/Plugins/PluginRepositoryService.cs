@@ -5130,7 +5130,13 @@ public sealed partial class PluginRepositoryService(
             if (!File.Exists(manifestPath))
                 continue;
             ManifestDocument prevManifest;
-            try { prevManifest = ParseManifest(await File.ReadAllTextAsync(manifestPath, cancellationToken), logger); }
+            bool retiredSignature;
+            try
+            {
+                var prevManifestJson = await File.ReadAllTextAsync(manifestPath, cancellationToken);
+                retiredSignature = PluginSignatureVerifier.TryStripRetiredAlgorithmSignatures(prevManifestJson, out var readable);
+                prevManifest = ParseManifest(readable, logger);
+            }
             catch (PluginInstallFailedException) { continue; }
 
             if (!string.Equals(prevManifest.PluginTypeId.Trim(), pluginTypeId.Trim(), StringComparison.OrdinalIgnoreCase))
@@ -5162,7 +5168,10 @@ public sealed partial class PluginRepositoryService(
                     prevManifest.Capabilities,
                     prevManifest.Version,
                     prevDigest,
-                    prevManifest.Loader);
+                    prevManifest.Loader)
+                {
+                    SignedUnderRetiredAlgorithm = retiredSignature && priorRecord.SignatureStatus == SignatureStatus.VerificationFailed,
+                };
             }
         }
         return best;
@@ -5622,9 +5631,11 @@ public sealed partial class PluginRepositoryService(
 
     internal static SignatureStatus PredictSignatureStatus(
         string? manifestSignature, bool hasCandidateKey) =>
-        !string.IsNullOrEmpty(manifestSignature) && hasCandidateKey
-            ? SignatureStatus.Verified
-            : SignatureStatus.Unsigned;
+        string.IsNullOrEmpty(manifestSignature) || !hasCandidateKey
+            ? SignatureStatus.Unsigned
+            : PluginSignatureVerifier.IsEd25519Signature(manifestSignature.Trim())
+                ? SignatureStatus.VerificationFailed
+                : SignatureStatus.Verified;
 
     internal static void VerifyRePulledSignatureOrThrow(
         string targetPath,
