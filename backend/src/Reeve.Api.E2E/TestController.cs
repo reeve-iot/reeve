@@ -587,6 +587,7 @@ public sealed class TestController : ControllerBase
             author,
             capabilities = new[] { capability },
             dllAssetName = "HelloWorldPlugin.dll",
+            minSdkVersion = "1.0.0",
             sha256 = E2EPluginFixture.StubBinarySha256Hex,
             permissions = perms.Length > 0 ? perms : null,
             deviceTypes = (deviceTypes != null && deviceTypes.Count > 0) ? deviceTypes : null,

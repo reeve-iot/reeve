@@ -76,6 +76,7 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
               "version": "{{version}}",
               "displayName": "Fixture",
               "dllAssetName": "{{entryDll}}",
+              "minSdkVersion": "{{DeclaredManifests.MinSdkVersion}}",
               "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
             }
             """);

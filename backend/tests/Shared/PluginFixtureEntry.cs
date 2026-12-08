@@ -4,8 +4,6 @@ namespace Reeve.Tests.Shared;
 
 internal static class PluginFixtureEntry
 {
-    public const string MinSdkVersion = "1.0.0";
-
     public static readonly string FilePath = Locate();
 
     public static readonly string Sha256 = Sha256Of(File.ReadAllBytes(FilePath));

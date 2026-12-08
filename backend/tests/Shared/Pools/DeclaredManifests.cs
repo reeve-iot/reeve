@@ -10,6 +10,8 @@ namespace Reeve.Tests.Shared;
 
 internal static class DeclaredManifests
 {
+    public const string MinSdkVersion = "1.0.0";
+
     public static JsonNode Section(
         string assemblyPath, string exportedTypeId, Func<PluginTypeDescriptor, PluginTypeDescriptor>? adjust = null)
     {
@@ -33,7 +35,7 @@ internal static class DeclaredManifests
             ["version"] = version,
             ["loader"] = "native",
             ["dllAssetName"] = Path.GetFileName(assemblyPath),
-            ["minSdkVersion"] = PluginFixtureEntry.MinSdkVersion,
+            ["minSdkVersion"] = DeclaredManifests.MinSdkVersion,
             ["sha256"] = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(assemblyPath))).ToLowerInvariant(),
             [PluginDeclarationSchema.Member] = Section(assemblyPath, describedAs ?? pluginTypeId, adjust),
         };

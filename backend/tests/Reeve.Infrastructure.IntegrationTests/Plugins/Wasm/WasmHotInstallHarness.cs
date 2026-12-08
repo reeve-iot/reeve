@@ -282,6 +282,7 @@ internal sealed class WasmHotInstallHarness : IDisposable
             ["version"] = version,
             ["displayName"] = "Wasm Plugin",
             ["loader"] = "wasm",
+            ["minSdkVersion"] = DeclaredManifests.MinSdkVersion,
             ["moduleAssetName"] = moduleAssetName,
             ["abiVersion"] = "1.0.0",
             ["sha256"] = sha256,

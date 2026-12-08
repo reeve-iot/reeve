@@ -111,7 +111,7 @@ public sealed class PluginInstallBroadcastRoundTripTests
         var dir = Path.Combine(tempRoot, repoId.ToString("D"), version);
         Directory.CreateDirectory(dir);
         File.WriteAllText(Path.Combine(dir, InstalledPluginManifest.FileName),
-            """{"pluginTypeId":"com.example.native","loader":"native","dllAssetName":"plugin.dll","version":"5.0.0"}""");
+            """{"pluginTypeId":"com.example.native","loader":"native","minSdkVersion":"1.0.0","dllAssetName":"plugin.dll","version":"5.0.0"}""");
 
         try
         {
@@ -145,7 +145,7 @@ public sealed class PluginInstallBroadcastRoundTripTests
         var dir = Path.Combine(tempRoot, repoId.ToString("D"), version);
         Directory.CreateDirectory(dir);
         File.WriteAllText(Path.Combine(dir, InstalledPluginManifest.FileName),
-            """{"pluginTypeId":"com.example.native","loader":"native","dllAssetName":"plugin.dll","version":"5.0.0"}""");
+            """{"pluginTypeId":"com.example.native","loader":"native","minSdkVersion":"1.0.0","dllAssetName":"plugin.dll","version":"5.0.0"}""");
 
         try
         {

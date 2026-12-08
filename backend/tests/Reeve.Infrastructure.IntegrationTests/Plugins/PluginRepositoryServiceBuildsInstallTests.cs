@@ -452,7 +452,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
     {
         var dll = Assembly("Flat", _major);
         var flatManifest = $$"""
-        {"pluginTypeId":"{{TypeId}}","version":"{{Version}}","displayName":"Fixture","dllAssetName":"{{Entry}}","declared":{{PluginFixtureEntry.DeclaredSection}},"sha256":"{{new string('3', 64)}}"}
+        {"pluginTypeId":"{{TypeId}}","version":"{{Version}}","displayName":"Fixture","dllAssetName":"{{Entry}}","minSdkVersion":"{{DeclaredManifests.MinSdkVersion}}","declared":{{PluginFixtureEntry.DeclaredSection}},"sha256":"{{new string('3', 64)}}"}
         """;
         using var output = new MemoryStream();
         using (var writer = new TarWriter(output, leaveOpen: true))

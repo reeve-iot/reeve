@@ -1005,6 +1005,7 @@ public sealed class PluginRepositoriesApiTests : IDisposable
             version = "1.0.0",
             displayName,
             dllAssetName = HelloWorldManifest.DllAssetName,
+            minSdkVersion = DeclaredManifests.MinSdkVersion,
             sha256,
             declared = HelloWorldManifest.Section(),
         });
@@ -1192,6 +1193,7 @@ public sealed class PluginRepositoriesApiTests : IDisposable
             version = "1.0.0",
             displayName = "Hello World Plugin v1",
             dllAssetName = HelloWorldManifest.DllAssetName,
+            minSdkVersion = DeclaredManifests.MinSdkVersion,
             sha256 = sha,
             declared = HelloWorldManifest.Section(),
         });
@@ -1213,6 +1215,7 @@ public sealed class PluginRepositoriesApiTests : IDisposable
             version = "2.0.0",
             displayName = "Hello World Plugin v2",
             dllAssetName = renamedDll,
+            minSdkVersion = DeclaredManifests.MinSdkVersion,
             sha256 = sha,
             declared = HelloWorldManifest.Section(),
         });

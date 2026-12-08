@@ -23,7 +23,7 @@ public class TestControllerMarketplaceManifestTests
     private static string PinnedNoDeploymentManifest =>
         "{\"pluginTypeId\":\"acme-widget\",\"version\":\"1.2.3\",\"displayName\":\"Acme Widget\","
         + "\"description\":\"Acme Widget description\",\"author\":\"octocat\",\"capabilities\":[\"lighting\"],"
-        + "\"dllAssetName\":\"HelloWorldPlugin.dll\",\"sha256\":\""
+        + "\"dllAssetName\":\"HelloWorldPlugin.dll\",\"minSdkVersion\":\"1.0.0\",\"sha256\":\""
         + E2EPluginFixture.StubBinarySha256Hex
         + "\"}";
 

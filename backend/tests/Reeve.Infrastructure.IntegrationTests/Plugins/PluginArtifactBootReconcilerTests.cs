@@ -118,7 +118,7 @@ public sealed class PluginArtifactBootReconcilerTests
         var layerBlob = TarWith("plugin.wasm", module);
         var layerDigest = Sha256Hex(layerBlob);
         var manifestJson = $$"""
-            {"pluginTypeId":"zigbee2mqtt","version":"1.1.0","displayName":"Zigbee2MQTT","loader":"wasm","moduleAssetName":"plugin.wasm","abiVersion":"1.0.0","sha256":"{{Sha256Hex(module)}}"}
+            {"pluginTypeId":"zigbee2mqtt","version":"1.1.0","displayName":"Zigbee2MQTT","loader":"wasm","minSdkVersion":"{{DeclaredManifests.MinSdkVersion}}","moduleAssetName":"plugin.wasm","abiVersion":"1.0.0","sha256":"{{Sha256Hex(module)}}"}
             """;
         db.PluginRepositories.Add(new PluginRepository(
             repositoryId, "registry.example/reeve-common-plugins/zigbee2mqtt", "Zigbee2MQTT", null, true,

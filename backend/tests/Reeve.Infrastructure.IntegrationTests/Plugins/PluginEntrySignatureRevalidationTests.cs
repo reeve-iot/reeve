@@ -153,7 +153,7 @@ public sealed class PluginEntrySignatureRevalidationTests
         }
 
         var sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(Path.Combine(installDir, dllName)))).ToLowerInvariant();
-        var manifest = $$"""{"pluginTypeId":"{{typeId}}","version":"{{version}}","displayName":"{{typeId}}","sha256":"{{sha256}}","loader":"native","dllAssetName":"{{dllName}}"}""";
+        var manifest = $$"""{"pluginTypeId":"{{typeId}}","version":"{{version}}","displayName":"{{typeId}}","sha256":"{{sha256}}","loader":"native","minSdkVersion":"{{DeclaredManifests.MinSdkVersion}}","dllAssetName":"{{dllName}}"}""";
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
             Guid.NewGuid(), repositoryId, version, DateTimeOffset.UnixEpoch, manifest,
             $"registry.example/revalidate:{version}", new string('a', 64), false, DateTimeOffset.UnixEpoch));

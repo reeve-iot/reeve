@@ -24,6 +24,7 @@ internal static class HelloWorldManifest
             ["version"] = version,
             ["displayName"] = "Hello World Plugin",
             ["dllAssetName"] = DllAssetName,
+            ["minSdkVersion"] = DeclaredManifests.MinSdkVersion,
             ["sha256"] = sha256,
             [PluginDeclarationSchema.Member] = Section(),
         };
