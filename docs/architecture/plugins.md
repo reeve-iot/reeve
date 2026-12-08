@@ -1244,13 +1244,15 @@ context and the context left behind is retired when its last claim ends, so a bl
 loses its statics at each flip with a run of the older version, until that run ends.
 
 The type host has one lock, which guards the table of scopes, the table of contexts and each context's claim count and
-flags. The load of an assembly and the `ContextCreated` callback of the test seam run under it, because loading runs no
-plugin code, so a slow load delays other opens, closes and releases; no plugin code, plugin call, wait or pool call runs
-under it. A scope has a lock of its own for its running calls and its closed flag, and a context has one for its table
-of constructions; neither is held while plugin code runs. A call that starts and a close that begins are ordered by the
-scope's lock, the call either counted, so that the close waits for it, or refused. A context is neither retired under a
-call nor a construction that still runs, nor missed by an open that arrives meanwhile, and a release that arrives before
-an open leaves the open a new context, one that arrives after leaves the open's context alone.
+flags. The load of an assembly, the check of a fetched copy before it and the `ContextCreated` callback of the test seam
+run under it, because loading runs no plugin code, so a slow load or a slow check delays other opens, closes and
+releases; the fetch of a build is awaited before the lock is taken and never under it; no plugin code, plugin call, wait
+or pool call runs under it. A scope has a lock of its own for its running calls and its closed flag, and a context has
+one for its table of constructions; neither is held while plugin code runs. A call that starts and a close that begins
+are ordered by the scope's lock, the call either counted, so that the close waits for it, or refused. A context is
+neither retired under a call nor a construction that still runs, nor missed by an open that arrives meanwhile, and a
+release that arrives before an open leaves the open a new context, one that arrives after leaves the open's context
+alone.
 
 The backend reads the refusals of a slot as follows. `instance_exists` and `previous_copy_running` mean the previous
 copy of the instance has not left the pool yet, so a replacement for the same id is not started before the old object
@@ -2818,13 +2820,17 @@ pool published.
 
 `plugin.create` carries a `CreateInstanceRequest` of the instance id, the binding id, the instance's configuration and a
 `ScopeGrant`. The grant holds what the instance is allowed, apart from who it is: the plugin type id, the assembly path
-and its SHA-256, the replica id, the granted permissions, the granted device types (a flag for all of them, or the
-names), the lowest log level the backend's logger enables, the gated facades, the egress settings and the cache limit
-(`Plugins:CacheMaxEntries`, at least 1; the pool refuses a grant below 1 with `plugin_argument_invalid`, and builds the
-cache of each binding with it). One function of the backend (`ScopeGrants.From`) derives it from the host services of
-the binding. The pool loads an instance from the grant's assembly path and does not use the SHA-256 for an instance; for
-a type scope it keys the shared load context on it. The backend names the gated facades the host services of the binding
-hold in `ScopeGrant.Facades` when it creates the instance or opens the scope. `TryGet<T>()` in the pool answers the stub
+and its SHA-256, the files digest, the replica id, the granted permissions, the granted device types (a flag for all of
+them, or the names), the lowest log level the backend's logger enables, the gated facades, the egress settings and the
+cache limit (`Plugins:CacheMaxEntries`, at least 1; the pool refuses a grant below 1 with `plugin_argument_invalid`, and
+builds the cache of each binding with it). One function of the backend (`ScopeGrants.From`) derives it from the host
+services of the binding. The files digest is set for a pool that connects from outside and null for every other pool.
+Without a digest the assembly path is the backend's absolute path and the pool loads from it as given; with a digest it
+is the path of the entry assembly within the build, and the pool loads the entry from its own fetched copy of the build
+([the pool's directory for plugin files](#the-pools-directory-for-plugin-files-and-its-fetch)). The pool loads an
+instance from the grant's assembly path and does not use the SHA-256 for an instance; for a type scope it keys the
+shared load context on it. The backend names the gated facades the host services of the binding hold in
+`ScopeGrant.Facades` when it creates the instance or opens the scope. `TryGet<T>()` in the pool answers the stub
 registered for `T` when its facade name is among them and `null` when it is not, so a facade the grant does not hold
 reads the same in the pool as in the backend. The pool creates a stub at the first call, answers the same object
 afterwards and disposes it with the host services. The interface `IOutputPluginLocator` needs no grant and is answered
@@ -3615,6 +3621,24 @@ type id or a digest. Every call has the deadline `PoolDeadlines.Call` and the no
 binding. Every failure, the pool's own and the backend's refusal as the pool read it, is a call failure with the code
 `plugin_files_unavailable`, which is no verdict on the build.
 
+A request that names an assembly carries the digest of the build for a pool that connects from outside, and its
+assembly path then names the entry within the build. The three loads of the pool host read the fetched copy when a
+digest is sent and read the assembly path as given when it is not:
+
+- A describe awaits the fetch with the call's token, then checks the copy and describes the entry of the copy in a
+  load context of its own, as it does without a digest.
+- An instance create awaits the fetch before it builds the instance's host services, checks the copy right before the
+  load context is opened on the entry of the copy, and leaves no slot when the fetch or the check fails.
+- A scope open awaits the fetch before it creates the scope's services and before it takes the type host's lock, so a
+  failed fetch leaves no scope and no context, and an open that waits for a fetch holds up no other open. Under the
+  lock, an open that finds the load context of its type and entry SHA-256 loads nothing and checks nothing; an open
+  that has to load a context checks the copy under the lock, as the load itself runs under it, so the check of a large
+  build delays the opens of other types for the time of one hash. A file that the runtime reads later from the
+  directory, a dependency or a native library loaded lazily, is not checked again.
+
+A failed fetch, a path that is not listed and a failed check each fail the call with `plugin_files_unavailable`. The
+type host's lock is never held while a fetch is awaited.
+
 The fetched build answers the full path of a listed path and refuses one that is not listed, and `Check` hashes every
 listed file again: a missing file, another size, another hash or a file in the directory that is not listed fails with
 a text that names the file by its path within the build and says to restart the pool. The pool neither deletes the
@@ -3624,8 +3648,6 @@ line holds a token or a path of the backend, and none names a directory but by i
 
 ### What an external pool does not do
 
-- The pool host does not fetch the files it is offered: it opens an assembly by the backend's absolute path, which a
-  pool in another container does not see.
 - The pool has no egress of its own: the SOCKS5 proxy listens on loopback and the grant names that loopback address,
   which in a pool's own network namespace reaches nothing; no address reachable from another container can be
   configured.

@@ -9,6 +9,7 @@ using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Repairs;
 using Reeve.PluginHost;
+using Reeve.PluginHost.Files;
 using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Messages;
@@ -236,10 +237,14 @@ internal sealed class PooledRig : IAsyncDisposable
     {
         private readonly CancellationTokenSource lost = new();
 
+        private readonly string filesRoot = Path.Combine(Path.GetTempPath(), "pooled-rig-files-" + Guid.NewGuid().ToString("N"));
+
         internal ExtraPool(string poolId, PooledRig rig)
         {
             Pair = new SessionPair(null, rig.Time);
-            Wired = new WiredPool(Pair, new ObservedTimeProvider(), ReplicaId, rig.Time, rig.Bindings, rig.BackendLog, _ => { });
+            var filesDirectory = PoolFileDirectory.Resolve(poolId, filesRoot);
+            filesDirectory.Prepare();
+            Wired = new WiredPool(Pair, new ObservedTimeProvider(), ReplicaId, rig.Time, rig.Bindings, rig.BackendLog, _ => { }, filesDirectory);
             Replica = new PoolReplica(poolId, ReplicaId, Environment.ProcessId, Wired.Calls, lost.Token);
         }
 
@@ -255,7 +260,14 @@ internal sealed class PooledRig : IAsyncDisposable
 
         internal Task LoseAsync() => lost.CancelAsync();
 
-        internal void Dispose() => lost.Dispose();
+        internal void Dispose()
+        {
+            lost.Dispose();
+            if (Directory.Exists(filesRoot))
+            {
+                Directory.Delete(filesRoot, recursive: true);
+            }
+        }
     }
 
     internal sealed class WiredPool
@@ -263,6 +275,7 @@ internal sealed class PooledRig : IAsyncDisposable
         private readonly ObservedTimeProvider hostTime;
         private readonly GatedPoolCaller poolCaller;
         private readonly GatedPoolCaller backendCaller;
+        private readonly PoolPluginFiles files;
 
         internal WiredPool(
             SessionPair pair,
@@ -271,13 +284,15 @@ internal sealed class PooledRig : IAsyncDisposable
             ObservedTimeProvider backendTime,
             PooledBindings bindings,
             RecordingLogger<HostEndpoints> backendLog,
-            Action<FeedSubscribeRequest> onFeedSubscribe)
+            Action<FeedSubscribeRequest> onFeedSubscribe,
+            PoolFileDirectory? filesDirectory = null)
         {
             Pair = pair;
             this.hostTime = hostTime;
             poolCaller = new GatedPoolCaller(pair.B, pair.TimeB);
             PoolCalls = new RecordingPoolCaller(poolCaller);
-            Host = new PoolInstanceHost(PoolCalls, hostTime, NullLoggerFactory.Instance);
+            files = new PoolPluginFiles(filesDirectory, PoolCalls, hostTime, NullLogger.Instance);
+            Host = new PoolInstanceHost(PoolCalls, files, hostTime, NullLoggerFactory.Instance);
             Host.Register(pair.B);
             foreach (var endpoints in PoolEndpointSets.All)
             {
@@ -337,6 +352,7 @@ internal sealed class PooledRig : IAsyncDisposable
 
         internal async Task DisposeAsync()
         {
+            await files.DisposeAsync();
             poolCaller.Dispose();
             backendCaller.Dispose();
             await Pair.DisposeAsync();

@@ -104,8 +104,8 @@ public sealed partial class PoolHostRunner
         using var caller = new GatedPoolCaller(session, timeProvider);
         await using var files = new PoolPluginFiles(filesDirectory, caller, timeProvider, loggerFactory.CreateLogger<PoolPluginFiles>());
         await using var meters = new PluginMeterForwarder(caller, timeProvider, loggerFactory.CreateLogger<PluginMeterForwarder>());
-        await using var instances = new PoolInstanceHost(caller, timeProvider, loggerFactory);
-        await using var types = new PoolTypeHost(caller, instances, timeProvider, loggerFactory);
+        await using var instances = new PoolInstanceHost(caller, files, timeProvider, loggerFactory);
+        await using var types = new PoolTypeHost(caller, files, instances, timeProvider, loggerFactory);
         instances.Register(session);
         foreach (var endpoints in endpointSets)
         {

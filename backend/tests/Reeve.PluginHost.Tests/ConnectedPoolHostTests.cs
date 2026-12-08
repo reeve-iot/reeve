@@ -6,12 +6,15 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.Adapters.Protocol.Session.Client;
+using Reeve.PluginHost.Files;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Frames;
 using Reeve.PluginHost.Protocol.Handshake;
 using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Protocol.Tests;
+using Reeve.PluginHost.Tests.Files;
 using Xunit;
 
 namespace Reeve.PluginHost.Tests;
@@ -303,6 +306,33 @@ public sealed class ConnectedPoolHostTests
     }
 
     [Fact]
+    public async Task No_log_line_of_a_fetched_build_and_of_a_failed_fetch_holds_the_token()
+    {
+        const string Digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        await using var rig = await Rig.StartAsync();
+        var backend = new ScriptedPluginFiles();
+        backend.OfferFixtureBuild("pool-fixture", Digest);
+        backend.OfferFixtureBuild("pool-fixture-bare", Digest);
+        rig.Start();
+        var accepted = await rig.AcceptAsync(await rig.Gateway.NextAsync(), _ => null);
+        await using var host = rig.StartServerSession(accepted.Stream, backend.Register);
+        var fetched = await host.Session.CallAsync(LifecycleTargets.Describe, new DescribeTypeRequest(PoolRig.BuildEntry, "pool-fixture", Digest), PoolPluginJson.Default.DescribeTypeRequest, PoolPluginJson.Default.PluginTypeDescriptor).WaitAsync(HangGuard);
+        backend.ReadFailure = new PoolCallException("backend_refused", "the backend refused the read");
+        var refused = await Assert.ThrowsAsync<PoolCallException>(() => host.Session.CallAsync(LifecycleTargets.Describe, new DescribeTypeRequest(PoolRig.BuildEntry, "pool-fixture-bare", Digest), PoolPluginJson.Default.DescribeTypeRequest, PoolPluginJson.Default.PluginTypeDescriptor).WaitAsync(HangGuard));
+        await host.EndAsync();
+        await rig.Run!.WaitAsync(HangGuard);
+
+        var lines = rig.Logs.Entries.Where(entry => entry.Category == typeof(PoolPluginFiles).FullName).ToList();
+
+        fetched.Factory!.DisplayName.Should().Be("Pool fixture");
+        refused.Code.Should().Be(PluginCallCodes.FilesUnavailable);
+        lines.Should().Contain(line => line.Level == LogLevel.Information);
+        lines.Should().Contain(line => line.Level == LogLevel.Warning);
+        rig.Logs.Entries.Any(entry => (entry.Message + entry.Exception).Contains(rig.Token, StringComparison.Ordinal)).Should().BeFalse("no log line holds a secret");
+        refused.Message.Should().NotContain(rig.Token);
+    }
+
+    [Fact]
     public async Task A_connection_aborted_before_the_hello_is_answered_is_retried_with_one_warning_and_a_second_dial()
     {
         await using var rig = await Rig.StartAsync();
@@ -378,6 +408,7 @@ public sealed class ConnectedPoolHostTests
 
         private readonly CancellationTokenSource stop = new();
         private readonly PoolConnectSettings settings;
+        private readonly FilesTestDirectory filesRoot = new();
 
         private Rig(LoopbackPoolGateway gateway, PoolConnectSettings settings, string token)
         {
@@ -417,7 +448,9 @@ public sealed class ConnectedPoolHostTests
         public void Start()
         {
             var bound = new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null);
-            var runner = new PoolHostRunner(Time, Logs, bound);
+            var directory = PoolFileDirectory.Resolve("garage", filesRoot.Root);
+            directory.Prepare();
+            var runner = new PoolHostRunner(Time, Logs, bound, filesDirectory: directory);
             Host = new ConnectedPoolHost(settings, Time, Logs, runner, new ReconnectBackoff(nextUnitSample: () => 0.5));
             Run = Host.RunAsync(stop.Token);
         }
@@ -436,7 +469,7 @@ public sealed class ConnectedPoolHostTests
             return (stream, result);
         }
 
-        public ServerSession StartServerSession(Stream stream) => new(stream, ServerTime);
+        public ServerSession StartServerSession(Stream stream, Action<PoolSession>? register = null) => new(stream, ServerTime, register);
 
         public async ValueTask DisposeAsync()
         {
@@ -448,6 +481,7 @@ public sealed class ConnectedPoolHostTests
 
             await Gateway.DisposeAsync();
             stop.Dispose();
+            filesRoot.Dispose();
         }
     }
 
@@ -457,10 +491,11 @@ public sealed class ConnectedPoolHostTests
         private readonly Stream stream;
         private readonly Task<PoolSessionEnd> run;
 
-        public ServerSession(Stream stream, TimeProvider time)
+        public ServerSession(Stream stream, TimeProvider time, Action<PoolSession>? register = null)
         {
             this.stream = stream;
             Session = new PoolSession(stream, stream, new PoolSessionOptions(), time, NullLogger.Instance);
+            register?.Invoke(Session);
             run = Session.RunAsync(end.Token);
         }
 

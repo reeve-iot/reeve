@@ -294,6 +294,90 @@ public sealed class PoolInstanceHostTests
             null,
             CancellationToken.None);
 
+    private const string BuildDigest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    [Fact]
+    public async Task A_describe_with_a_digest_describes_the_pools_own_copy()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        rig.OfferFixtureBuild("pool-fixture", BuildDigest);
+        var loaded = new System.Collections.Concurrent.ConcurrentBag<string>();
+        void Record(object? _, AssemblyLoadEventArgs args) => loaded.Add(args.LoadedAssembly.Location);
+        AppDomain.CurrentDomain.AssemblyLoad += Record;
+        PluginTypeDescriptor descriptor;
+        try
+        {
+            descriptor = await Guarded.For(rig.DescribeAsync(new DescribeTypeRequest(PoolRig.BuildEntry, "pool-fixture", BuildDigest)), "the describe to answer");
+        }
+        finally
+        {
+            AppDomain.CurrentDomain.AssemblyLoad -= Record;
+        }
+
+        descriptor.Factory!.DisplayName.Should().Be("Pool fixture");
+        loaded.Should().Contain(location => location.StartsWith(rig.PoolFilesPath, StringComparison.Ordinal) && location.EndsWith(PoolRig.BuildEntry, StringComparison.Ordinal));
+        rig.Files.ListCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_create_with_a_digest_loads_the_instance_from_the_pools_own_copy()
+    {
+        var contexts = new List<Reeve.PluginPackaging.Loading.PluginLoadContext>();
+        await using var rig = await PoolRig.StartAsync(contextCreated: contexts.Add);
+        rig.OfferFixtureBuild("pool-fixture", BuildDigest);
+        var id = Guid.NewGuid();
+
+        await Guarded.For(rig.CreateAsync(PoolRig.WithBuild(rig.CreateRequest(id), BuildDigest)), "the create to answer");
+
+        rig.Host.InstanceIds.Should().Contain(id);
+        contexts.Should().ContainSingle().Which.Assemblies
+            .Select(assembly => assembly.Location)
+            .Should().Contain(location => location.StartsWith(rig.PoolFilesPath, StringComparison.Ordinal) && location.EndsWith(PoolRig.BuildEntry, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_describe_whose_fetch_fails_answers_files_unavailable_and_leaves_no_context()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        rig.OfferFixtureBuild("pool-fixture", BuildDigest);
+        rig.Files.ReadFailure = new PoolCallException("backend_refused", "the backend refused the read");
+        var loaded = new System.Collections.Concurrent.ConcurrentBag<string>();
+        void Record(object? _, AssemblyLoadEventArgs args) => loaded.Add(args.LoadedAssembly.Location);
+        AppDomain.CurrentDomain.AssemblyLoad += Record;
+        PoolCallException failure;
+        try
+        {
+            failure = await Assert.ThrowsAsync<PoolCallException>(() => Guarded.For(rig.DescribeAsync(new DescribeTypeRequest(PoolRig.BuildEntry, "pool-fixture", BuildDigest)), "the describe to fail"));
+        }
+        finally
+        {
+            AppDomain.CurrentDomain.AssemblyLoad -= Record;
+        }
+
+        failure.Code.Should().Be(PluginCallCodes.FilesUnavailable);
+        loaded.Should().NotContain(location => location.StartsWith(rig.PoolFilesPath, StringComparison.Ordinal));
+        Directory.EnumerateDirectories(rig.PoolFilesPath).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_create_from_a_copy_with_a_changed_file_is_refused_and_leaves_no_instance()
+    {
+        var contexts = 0;
+        await using var rig = await PoolRig.StartAsync(contextCreated: _ => Interlocked.Increment(ref contexts));
+        rig.OfferFixtureBuild("pool-fixture", BuildDigest);
+        await Guarded.For(rig.PluginFiles.EnsureAsync("pool-fixture", BuildDigest, CancellationToken.None).AsTask(), "the build to be fetched");
+        var copy = Directory.EnumerateDirectories(rig.PoolFilesPath).Single();
+        await File.AppendAllTextAsync(Path.Combine(copy, "Geralt.dll"), "changed");
+        var id = Guid.NewGuid();
+
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => Guarded.For(rig.CreateAsync(PoolRig.WithBuild(rig.CreateRequest(id), BuildDigest)), "the create to be refused"));
+
+        failure.Code.Should().Be(PluginCallCodes.FilesUnavailable);
+        failure.Message.Should().Contain("Geralt.dll").And.NotContain(rig.PoolFilesPath);
+        rig.Host.InstanceIds.Should().BeEmpty();
+        contexts.Should().Be(0);
+    }
+
     [Fact]
     public async Task Describe_answers_the_descriptor_of_the_type()
     {

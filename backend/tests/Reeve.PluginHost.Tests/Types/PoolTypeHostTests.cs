@@ -312,6 +312,152 @@ public sealed class PoolTypeHostTests
         rig.Types.ScopeCount.Should().Be(0);
     }
 
+    private const string BuildDigest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    private const string OtherDigest = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+
+    private static Task OpenBuildAsync(PoolRig rig, Guid binding, string sha, string typeId = "pool-fixture", string digest = BuildDigest, CancellationToken cancellationToken = default) =>
+        rig.OpenScopeAsync(binding, sha, typeId, PoolRig.BuildEntry, filesDigest: digest, cancellationToken: cancellationToken);
+
+    private static string CopyOf(PoolRig rig) => Directory.EnumerateDirectories(rig.PoolFilesPath).Single();
+
+    [Fact]
+    public async Task An_open_with_a_digest_loads_the_type_from_the_pools_own_copy()
+    {
+        var contexts = new List<Reeve.PluginPackaging.Loading.PluginLoadContext>();
+        await using var rig = await PoolRig.StartAsync(typeContextCreated: contexts.Add);
+        rig.OfferFixtureBuild("pool-fixture", BuildDigest);
+        var binding = Guid.NewGuid();
+
+        await Guarded.For(OpenBuildAsync(rig, binding, "sha-1"), "the open to answer");
+
+        (await Guarded.For(rig.ProbeAsync(binding), "the probe to answer")).Count.Should().Be(1);
+        contexts.Should().ContainSingle().Which.Assemblies
+            .Select(assembly => assembly.Location)
+            .Should().Contain(location => location.StartsWith(rig.PoolFilesPath, StringComparison.Ordinal) && location.EndsWith(PoolRig.BuildEntry, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_second_open_of_the_same_entry_hash_fetches_nothing_and_checks_nothing()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        rig.OfferFixtureBuild("pool-fixture", BuildDigest);
+        var first = Guid.NewGuid();
+        await Guarded.For(OpenBuildAsync(rig, first, "sha-1"), "the first open to answer");
+        (await Guarded.For(rig.ProbeAsync(first), "the first probe to answer")).Count.Should().Be(1);
+        var lists = rig.Files.ListCalls;
+        var reads = rig.Files.ReadCalls;
+        await File.AppendAllTextAsync(Path.Combine(CopyOf(rig), "Geralt.dll"), "changed");
+        var second = Guid.NewGuid();
+
+        await Guarded.For(OpenBuildAsync(rig, second, "sha-1"), "the second open to answer");
+
+        rig.Files.ListCalls.Should().Be(lists);
+        rig.Files.ReadCalls.Should().Be(reads);
+        rig.Types.ContextCount.Should().Be(1);
+        (await Guarded.For(rig.ProbeAsync(second), "the second probe to answer")).Count.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task An_open_whose_fetch_fails_opens_no_scope_and_leaves_no_context()
+    {
+        var contexts = 0;
+        await using var rig = await PoolRig.StartAsync(typeContextCreated: _ => Interlocked.Increment(ref contexts));
+        rig.OfferFixtureBuild("pool-fixture", BuildDigest);
+        rig.Files.ReadFailure = new PoolCallException("backend_refused", "the backend refused the read");
+
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => Guarded.For(OpenBuildAsync(rig, Guid.NewGuid(), "sha-1"), "the open to fail"));
+
+        failure.Code.Should().Be(PluginCallCodes.FilesUnavailable);
+        rig.Types.ScopeCount.Should().Be(0);
+        rig.Types.ContextCount.Should().Be(0);
+        contexts.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_open_of_another_type_is_admitted_while_a_fetch_is_held()
+    {
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var rig = await PoolRig.StartAsync();
+        rig.OfferFixtureBuild("pool-fixture", BuildDigest);
+        rig.OfferFixtureBuild("pool-fixture-bare", OtherDigest);
+        rig.Files.BeforeRead = async (request, cancellationToken) =>
+        {
+            if (request.PluginTypeId == "pool-fixture")
+            {
+                held.TrySetResult();
+                await release.Task.WaitAsync(cancellationToken);
+            }
+        };
+        var holding = OpenBuildAsync(rig, Guid.NewGuid(), "sha-1");
+        try
+        {
+            await Guarded.For(held.Task, "the read of the first type to be held");
+
+            await Guarded.For(OpenBuildAsync(rig, Guid.NewGuid(), "sha-bare", "pool-fixture-bare", OtherDigest), "the open of the other type to answer");
+
+            holding.IsCompleted.Should().BeFalse();
+            rig.Types.ScopeCount.Should().Be(1);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        await Guarded.For(holding, "the held open to answer");
+        rig.Types.ScopeCount.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task An_open_cancelled_while_its_fetch_runs_opens_no_scope_and_the_fetch_completes_for_the_next_open()
+    {
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var rig = await PoolRig.StartAsync();
+        rig.OfferFixtureBuild("pool-fixture", BuildDigest);
+        rig.Files.BeforeRead = async (_, cancellationToken) =>
+        {
+            held.TrySetResult();
+            await release.Task.WaitAsync(cancellationToken);
+        };
+        using var cancel = new CancellationTokenSource();
+        var opening = OpenBuildAsync(rig, Guid.NewGuid(), "sha-1", cancellationToken: cancel.Token);
+        try
+        {
+            await Guarded.For(held.Task, "the read to be held");
+
+            await cancel.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Guarded.For(opening, "the open to be cancelled"));
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        rig.Types.ScopeCount.Should().Be(0);
+        rig.Types.ContextCount.Should().Be(0);
+        var next = Guid.NewGuid();
+        await Guarded.For(OpenBuildAsync(rig, next, "sha-1"), "the next open to answer");
+        rig.Files.ListCalls.Should().Be(1);
+        rig.Types.ScopeCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task An_open_from_a_copy_with_a_changed_file_is_refused()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        rig.OfferFixtureBuild("pool-fixture", BuildDigest);
+        await Guarded.For(OpenBuildAsync(rig, Guid.NewGuid(), "sha-1"), "the first open to answer");
+        await File.AppendAllTextAsync(Path.Combine(CopyOf(rig), "Geralt.dll"), "changed");
+
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => Guarded.For(OpenBuildAsync(rig, Guid.NewGuid(), "sha-2"), "the open to be refused"));
+
+        failure.Code.Should().Be(PluginCallCodes.FilesUnavailable);
+        failure.Message.Should().Contain("Geralt.dll").And.NotContain(rig.PoolFilesPath);
+        rig.Types.ScopeCount.Should().Be(1);
+        rig.Types.ContextCount.Should().Be(1);
+    }
+
     [Fact]
     public async Task Closing_an_unknown_binding_answers_success()
     {

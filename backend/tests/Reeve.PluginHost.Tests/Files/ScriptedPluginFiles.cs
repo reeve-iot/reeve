@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.Tests.Shared;
 
 namespace Reeve.PluginHost.Tests.Files;
 
@@ -35,6 +36,15 @@ internal sealed class ScriptedPluginFiles
         {
             offered[KeyOf(pluginTypeId, digest)] = new Offered(entries, contents.ToDictionary(file => file.Path, file => file.Content, StringComparer.Ordinal));
         }
+    }
+
+    public void OfferFixtureBuild(string pluginTypeId, string digest)
+    {
+        var root = Path.GetDirectoryName(PoolFixtureAssemblies.PathOf("PluginForPool"))!;
+        var files = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+            .Select(file => (Path.GetRelativePath(root, file).Replace(Path.DirectorySeparatorChar, '/'), File.ReadAllBytes(file)))
+            .ToArray();
+        Offer(pluginTypeId, digest, files);
     }
 
     public void Register(PoolSession session)
