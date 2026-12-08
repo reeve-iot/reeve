@@ -25,6 +25,9 @@ internal static class PoolFileFailures
     public static PoolCallException CopyDiffers(string pluginTypeId, string pathInBuild) =>
         Unavailable($"The file '{pathInBuild}' in this pool's copy of the plugin '{pluginTypeId}' is missing or no longer matches its listed size and hash. {RestartAdvice}");
 
+    public static PoolCallException CopyUnreadable(string pluginTypeId) =>
+        Unavailable($"This pool's copy of the plugin '{pluginTypeId}' cannot be read in full. {RestartAdvice}");
+
     public static PoolCallException CopyHoldsUnlistedFile(string pluginTypeId, string pathInBuild) =>
         Unavailable($"The file '{pathInBuild}' in this pool's copy of the plugin '{pluginTypeId}' is not in the list of its files. {RestartAdvice}");
 

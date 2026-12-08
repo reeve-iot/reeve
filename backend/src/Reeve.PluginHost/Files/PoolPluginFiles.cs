@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
+using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -11,7 +12,10 @@ internal sealed class PoolPluginFiles(PoolFileDirectory? directory, IPoolCaller 
     private readonly object gate = new();
     private readonly Dictionary<string, Task<FetchedBuild>> builds = new(StringComparer.OrdinalIgnoreCase);
     private readonly CancellationTokenSource sessionEnd = new();
+    private int waiting;
     private bool disposed;
+
+    internal Action<int>? CallerWaiting { get; set; }
 
     public async ValueTask<FetchedBuild> EnsureAsync(string pluginTypeId, string digest, CancellationToken cancellationToken)
     {
@@ -32,13 +36,21 @@ internal sealed class PoolPluginFiles(PoolFileDirectory? directory, IPoolCaller 
             if (!builds.TryGetValue(key, out fetch!))
             {
                 Task<FetchedBuild>? started = null;
-                started = Task.Run(() => FetchAndForgetFailureAsync(key, pluginTypeId, digest, () => started!), CancellationToken.None);
+                started = InstanceLoops.Unflowed(() => Task.Run(() => FetchAndForgetFailureAsync(key, pluginTypeId, digest, () => started!), CancellationToken.None));
                 fetch = started;
                 builds[key] = fetch;
             }
         }
 
-        return await fetch.WaitAsync(cancellationToken).ConfigureAwait(false);
+        CallerWaiting?.Invoke(Interlocked.Increment(ref waiting));
+        try
+        {
+            return await fetch.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref waiting);
+        }
     }
 
     public async ValueTask DisposeAsync()
@@ -77,11 +89,17 @@ internal sealed class PoolPluginFiles(PoolFileDirectory? directory, IPoolCaller 
         {
             return await FetchAsync(pluginTypeId, digest).ConfigureAwait(false);
         }
-        catch (PoolCallException failure)
+        catch (Exception exception)
         {
+            var failure = exception as PoolCallException ?? PoolFileFailures.FetchFailed(pluginTypeId, PoolFileFailures.Reason(exception));
             PoolFileLogs.Failed(logger, pluginTypeId, failure.Message);
             Forget(key, self);
-            throw;
+            if (ReferenceEquals(failure, exception))
+            {
+                throw;
+            }
+
+            throw failure;
         }
     }
 

@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
@@ -57,12 +58,17 @@ public sealed class PoolPluginFilesTests
     {
         await using var fixture = await Fixture.StartAsync();
         fixture.Rig.Files.Offer(TypeId, Digest, ("plugin.dll", RandomNumberGenerator.GetBytes(100)));
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allWaiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Files.CallerWaiting = waiting =>
+        {
+            if (waiting == 16)
+            {
+                allWaiting.TrySetResult();
+            }
+        };
         fixture.Rig.Files.BeforeRead = async (_, cancellationToken) =>
         {
-            entered.TrySetResult();
-            await release.Task.WaitAsync(cancellationToken);
+            await allWaiting.Task.WaitAsync(cancellationToken);
         };
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var callers = Enumerable.Range(0, 16)
@@ -74,12 +80,45 @@ public sealed class PoolPluginFilesTests
             .ToList();
 
         start.SetResult();
-        await entered.Task.WaitAsync(HangGuard);
-        release.SetResult();
+        await allWaiting.Task.WaitAsync(HangGuard);
         var builds = await Task.WhenAll(callers).WaitAsync(HangGuard);
 
         fixture.Rig.Files.ListCalls.Should().Be(1);
         builds.Distinct().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_failure_that_is_not_a_pool_failure_is_refused_as_unavailable_and_the_next_caller_fetches_again()
+    {
+        var probe = new CallerProbe();
+        await using var fixture = await Fixture.StartAsync(caller => new WrappedCaller(caller, probe));
+        var content = RandomNumberGenerator.GetBytes(100);
+        fixture.Rig.Files.Offer(TypeId, Digest, ("plugin.dll", content));
+        probe.Failure = new InvalidOperationException("the write failed");
+
+        var failure = await FailureOf(() => fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None));
+
+        failure.Code.Should().Be(PluginCallCodes.FilesUnavailable);
+        Directory.EnumerateFileSystemEntries(fixture.Directory.Path).Should().BeEmpty();
+        probe.Failure = null;
+
+        var build = await fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
+
+        (await File.ReadAllBytesAsync(build.PathOf("plugin.dll"))).Should().Equal(content);
+        await fixture.Files.DisposeAsync().AsTask().WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task The_shared_fetch_does_not_hold_the_execution_context_of_the_caller_that_started_it()
+    {
+        var probe = new CallerProbe();
+        await using var fixture = await Fixture.StartAsync(caller => new WrappedCaller(caller, probe));
+        fixture.Rig.Files.Offer(TypeId, Digest, ("plugin.dll", RandomNumberGenerator.GetBytes(100)));
+        probe.Marker.Value = "first caller";
+
+        await fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
+
+        probe.Seen.Should().NotBeEmpty().And.OnlyContain(value => value == null);
     }
 
     [Fact]
@@ -346,6 +385,34 @@ public sealed class PoolPluginFilesTests
     }
 
     [Fact]
+    [UnsupportedOSPlatform("windows")]
+    public async Task A_directory_of_the_copy_that_cannot_be_read_fails_the_check_with_the_restart_text()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "an unreadable directory is made with POSIX modes");
+        Assert.SkipWhen(Environment.IsPrivilegedProcess, "a privileged process reads any directory");
+        await using var fixture = await Fixture.StartAsync();
+        fixture.Rig.Files.Offer(TypeId, Digest, ("plugin.dll", RandomNumberGenerator.GetBytes(100)));
+        var build = await fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
+        var hidden = Path.Combine(Path.GetDirectoryName(build.PathOf("plugin.dll"))!, "hidden");
+        Directory.CreateDirectory(hidden);
+        File.SetUnixFileMode(hidden, UnixFileMode.None);
+
+        Exception? failure;
+        try
+        {
+            failure = Record.Exception(build.Check);
+        }
+        finally
+        {
+            File.SetUnixFileMode(hidden, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        var refused = failure.Should().BeOfType<PoolCallException>().Subject;
+        refused.Code.Should().Be(PluginCallCodes.FilesUnavailable);
+        refused.Message.Should().Contain($"'{TypeId}'").And.Contain("Restart the pool").And.NotContain(fixture.Root.Root);
+    }
+
+    [Fact]
     public async Task A_path_that_is_not_listed_is_refused_by_the_build()
     {
         await using var fixture = await Fixture.StartAsync();
@@ -407,6 +474,54 @@ public sealed class PoolPluginFilesTests
         lines.Should().NotContain(line => line.Message.Contains(fixture.Root.Root, StringComparison.Ordinal));
     }
 
+    private sealed class CallerProbe
+    {
+        private readonly List<string?> seen = [];
+
+        public AsyncLocal<string?> Marker { get; } = new();
+
+        public Exception? Failure { get; set; }
+
+        public IReadOnlyList<string?> Seen
+        {
+            get
+            {
+                lock (seen)
+                {
+                    return seen.ToList();
+                }
+            }
+        }
+
+        public void Record()
+        {
+            lock (seen)
+            {
+                seen.Add(Marker.Value);
+            }
+        }
+    }
+
+    private sealed class WrappedCaller(IPoolCaller inner, CallerProbe probe) : IPoolCaller
+    {
+        public Task<TResponse> CallAsync<TRequest, TResponse>(
+            string target,
+            TRequest request,
+            System.Text.Json.Serialization.Metadata.JsonTypeInfo<TRequest> requestInfo,
+            System.Text.Json.Serialization.Metadata.JsonTypeInfo<TResponse> responseInfo,
+            PoolCallOptions options,
+            CancellationToken cancellationToken)
+        {
+            probe.Record();
+            if (target == PluginFilesTargets.Read && probe.Failure is { } failure)
+            {
+                return Task.FromException<TResponse>(failure);
+            }
+
+            return inner.CallAsync(target, request, requestInfo, responseInfo, options, cancellationToken);
+        }
+    }
+
     private static async Task<PoolCallException> FailureOf(Func<ValueTask<FetchedBuild>> call)
     {
         try
@@ -423,12 +538,12 @@ public sealed class PoolPluginFilesTests
 
     private sealed class Fixture : IAsyncDisposable
     {
-        private Fixture(FilesTestDirectory root, PoolFileDirectory directory, PoolRig rig)
+        private Fixture(FilesTestDirectory root, PoolFileDirectory directory, PoolRig rig, Func<IPoolCaller, IPoolCaller>? wrap)
         {
             Root = root;
             Directory = directory;
             Rig = rig;
-            Files = new PoolPluginFiles(directory, rig.Caller, rig.HostTime, rig.Logs.CreateLogger<PoolPluginFiles>());
+            Files = new PoolPluginFiles(directory, wrap is null ? rig.Caller : wrap(rig.Caller), rig.HostTime, rig.Logs.CreateLogger<PoolPluginFiles>());
         }
 
         public FilesTestDirectory Root { get; }
@@ -439,12 +554,12 @@ public sealed class PoolPluginFilesTests
 
         public PoolPluginFiles Files { get; }
 
-        public static async Task<Fixture> StartAsync()
+        public static async Task<Fixture> StartAsync(Func<IPoolCaller, IPoolCaller>? wrap = null)
         {
             var root = new FilesTestDirectory();
             var directory = PoolFileDirectory.Resolve("garage", root.Root);
             directory.Prepare();
-            return new Fixture(root, directory, await PoolRig.StartAsync());
+            return new Fixture(root, directory, await PoolRig.StartAsync(), wrap);
         }
 
         public IReadOnlyList<RecordingLoggerFactory.Entry> Lines() =>

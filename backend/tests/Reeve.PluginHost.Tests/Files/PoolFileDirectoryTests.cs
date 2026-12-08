@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using AwesomeAssertions;
 using Reeve.PluginHost.Files;
 using Xunit;
@@ -42,19 +43,41 @@ public sealed class PoolFileDirectoryTests
     }
 
     [Fact]
+    [UnsupportedOSPlatform("windows")]
     public void The_directory_is_created_for_the_owner_only_where_the_platform_has_file_modes()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows has no Unix file modes.");
         using var root = new FilesTestDirectory();
         var directory = PoolFileDirectory.Resolve("garage", root.Root);
 
         directory.Prepare();
 
         File.GetUnixFileMode(directory.Path).Should().Be(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
+    [Fact]
+    [UnsupportedOSPlatform("windows")]
+    public void A_base_that_cannot_be_traversed_is_refused_with_the_name_of_the_directory()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "an untraversable base is made with POSIX modes");
+        Assert.SkipWhen(Environment.IsPrivilegedProcess, "a privileged process traverses any directory");
+        using var root = new FilesTestDirectory();
+        var sealedBase = root.Combine("sealed");
+        Directory.CreateDirectory(sealedBase);
+        var directory = PoolFileDirectory.Resolve("garage", sealedBase);
+        File.SetUnixFileMode(sealedBase, UnixFileMode.None);
+
+        Exception? refusal;
+        try
+        {
+            refusal = Record.Exception(directory.Prepare);
+        }
+        finally
+        {
+            File.SetUnixFileMode(sealedBase, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        refusal.Should().BeOfType<PoolFileDirectoryException>().Which.Message.Should().Contain(directory.Path);
     }
 
     [Fact]

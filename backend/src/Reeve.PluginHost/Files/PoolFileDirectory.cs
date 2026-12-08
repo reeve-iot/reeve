@@ -26,13 +26,13 @@ internal sealed class PoolFileDirectory
 
     public void Prepare()
     {
-        if (IsLink(Folder) || IsLink(Path))
-        {
-            throw new PoolFileDirectoryException($"The files directory '{Path}' of this pool, or the folder '{FolderName}' that holds it, is a link. Replace the link with a directory or set {PoolConnectSettings.FilesDirectoryVariable} to another directory.");
-        }
-
         try
         {
+            if (IsLink(Folder) || IsLink(Path))
+            {
+                throw new PoolFileDirectoryException($"The files directory '{Path}' of this pool, or the folder '{FolderName}' that holds it, is a link. Replace the link with a directory or set {PoolConnectSettings.FilesDirectoryVariable} to another directory.");
+            }
+
             if (Directory.Exists(Path))
             {
                 Directory.Delete(Path, recursive: true);

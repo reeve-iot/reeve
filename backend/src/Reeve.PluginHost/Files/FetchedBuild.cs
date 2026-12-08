@@ -36,13 +36,20 @@ internal sealed class FetchedBuild
         }
 
         var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false };
-        foreach (var present in Directory.EnumerateFiles(directory, "*", options))
+        try
         {
-            var relative = Path.GetRelativePath(directory, present).Replace(Path.DirectorySeparatorChar, '/');
-            if (!byPath.ContainsKey(relative))
+            foreach (var present in Directory.EnumerateFiles(directory, "*", options))
             {
-                throw Refused(PoolFileFailures.CopyHoldsUnlistedFile(pluginTypeId, relative));
+                var relative = Path.GetRelativePath(directory, present).Replace(Path.DirectorySeparatorChar, '/');
+                if (!byPath.ContainsKey(relative))
+                {
+                    throw Refused(PoolFileFailures.CopyHoldsUnlistedFile(pluginTypeId, relative));
+                }
             }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw Refused(PoolFileFailures.CopyUnreadable(pluginTypeId));
         }
     }
 
@@ -57,13 +64,13 @@ internal sealed class FetchedBuild
     private bool Matches(PluginFileEntry file)
     {
         var info = new FileInfo(FullPathOf(file.Path));
-        if (!info.Exists || info.Length != file.Size)
-        {
-            return false;
-        }
-
         try
         {
+            if (!info.Exists || info.Length != file.Size)
+            {
+                return false;
+            }
+
             using var stream = info.OpenRead();
             return string.Equals(Convert.ToHexStringLower(SHA256.HashData(stream)), file.Sha256, StringComparison.OrdinalIgnoreCase);
         }
