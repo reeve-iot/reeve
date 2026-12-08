@@ -195,8 +195,8 @@ compatibility reason; with `Enforce` the install is refused.
 
 ### A plugin auto-update is on hold with "Needs a newer Reeve backend"
 
-Cause: the newest release declares a `minBackendVersion` above this host, or ships builds only for a newer .NET
-runtime. Auto-update never installs such a release, under `Enforce` or `Warn`; `Warn` covers an operator's own
+Cause: the newest release declares an SDK floor above the SDK this host provides, or ships builds only for a newer
+.NET runtime. Auto-update never installs such a release, under `Enforce` or `Warn`; `Warn` covers an operator's own
 install only. A compatible release newer than the installed one is taken instead when there is one.
 
 Fix: upgrade the backend; the next sync releases the hold and installs the release. Reject skips that version.

@@ -560,7 +560,7 @@ cross-host redirect. See [Plugin distribution](plugin-distribution.md).
 Every plugin declares the minimum host version it needs. It is checked at install, reload and cold start. By
 default an incompatible plugin is refused. A warning mode, for an operator's own install only, logs and loads it.
 Auto-update never takes a version the running host cannot satisfy. It takes the newest compatible version, or
-holds the subscription with the host as the reason. An instance loaded under the warning that then fails to start
+holds the subscription with the host as the reason. A native plugin instance loaded under the warning that then fails to start
 is faulted as `sdk_too_old`. The host does not fall back to an earlier version.
 
 A native plugin whose entry assembly targets a newer .NET major than the host runs is refused. The install answers

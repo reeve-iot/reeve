@@ -1,8 +1,8 @@
 # Changelog
 
 All notable changes to Reeve are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
-and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The host version is what a plugin
-manifest's `minBackendVersion` is checked against. The plugin ABI carries its own version, starting at 1.0.0; see [wit/README.md](wit/README.md).
+and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The SDK a Reeve provides is what a plugin
+manifest's SDK floor is checked against. The plugin ABI carries its own version, starting at 1.0.0; see [wit/README.md](wit/README.md).
 
 ## [Unreleased]
 
