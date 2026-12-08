@@ -22,8 +22,7 @@ accidental coupling and closes the obvious paths. **It is not a security boundar
 backend's objects, but the default pool process runs as the backend's operating-system user with the backend's network,
 and a pool that connects from outside with the user and network its operator gives its container, and code that wants
 more than its facades give it can reach it by files, sockets and the host calls of every binding in its pool. The
-facades
-are a real boundary only for the WASM lane.
+facades are a real boundary only for the WASM lane.
 Neither is the SDK's `internal` surface: the published `Reeve.PluginAbstractions` grants internal access to the
 host's assembly names, which any plugin assembly can take.
 
