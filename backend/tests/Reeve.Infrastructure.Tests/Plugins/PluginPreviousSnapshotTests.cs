@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Reeve.Application.Plugins;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
 using Xunit;
@@ -240,6 +241,18 @@ public sealed class PluginPreviousSnapshotTests : IDisposable
         var previous = await Previous("1.1.0", InstalledWith("1.0.0", SignatureStatus.Unsigned));
 
         previous.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_candidate_release_carrying_a_retired_signature_is_refused_with_the_named_reason(bool buildsList)
+    {
+        var failure = Assert.Throws<PluginInstallFailedException>(
+            () => PluginRepositoryService.ParseManifest(buildsList ? ListSigned("1.0.0", Ed25519Signature) : FlatSigned("1.0.0", Ed25519Signature)));
+
+        failure.Reason.Should().Be("signature_retired");
+        PluginRepositoryService.ParseManifest(Flat("1.0.0", 'a')).PluginTypeId.Should().Be(TypeId);
     }
 
     [Fact]

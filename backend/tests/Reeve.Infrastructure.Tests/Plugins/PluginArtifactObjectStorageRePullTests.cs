@@ -486,6 +486,42 @@ public sealed class PluginArtifactObjectStorageRePullTests : IDisposable
         await ociClient.DidNotReceiveWithAnyArgs().PullBlobAsync(default!, default!, default, default, default);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_update_baseline_of_a_pre_split_install_whose_files_are_gone_comes_from_the_manifest_the_installation_holds(bool recordHoldsManifest)
+    {
+        var manifest = PreSplit(ManifestJson(Version, ModuleDigest));
+        SeedRepository(PluginRepositoryProvider.Oci, OciSlug());
+        SeedRelease(Version, manifest, OciReference(), LayerBlobDigest);
+        SeedInstallation(Version, LayerBlobDigest, recordHoldsManifest ? manifest : null);
+
+        var previous = await CreateService().BuildPreviousSnapshotAsync(repoId, PluginTypeId, LaterVersion, CancellationToken.None);
+
+        previous.Should().NotBeNull();
+        previous!.SignedUnderRetiredAlgorithm.Should().BeTrue();
+        previous.Version.Should().Be(Version);
+        PluginUpdateAnomalyDetector.Detect(previous, new PluginSnapshot(
+                PluginTypeId, ModuleAssetName, null, SignatureStatus.Unsigned, null, [], LaterVersion, new string('a', 64), Reeve.PluginAbstractions.PluginLoaderKind.Wasm))
+            .Should().BeEmpty("a WASM candidate is not judged by signature_dropped, and nothing else differs");
+        PluginUpdateAnomalyDetector.Detect(previous, new PluginSnapshot(
+                PluginTypeId, "x.dll", null, SignatureStatus.Unsigned, null, [], LaterVersion, new string('a', 64)))
+            .Should().Contain(a => a.Code == PluginAnomalyCodes.SignatureDropped);
+    }
+
+    [Fact]
+    public async Task An_install_that_is_not_pre_split_and_has_no_files_gives_no_baseline_of_its_own()
+    {
+        var manifest = ManifestJson(Version, ModuleDigest);
+        SeedRepository(PluginRepositoryProvider.Oci, OciSlug());
+        SeedRelease(Version, manifest, OciReference(), LayerBlobDigest);
+        SeedInstallation(Version, LayerBlobDigest, manifest);
+
+        var previous = await CreateService().BuildPreviousSnapshotAsync(repoId, PluginTypeId, LaterVersion, CancellationToken.None);
+
+        previous.Should().BeNull();
+    }
+
     private sealed class CountingTrustedKeysSource(TrustedKeysConfig config) : ITrustedKeysSource
     {
         public int Reads { get; private set; }

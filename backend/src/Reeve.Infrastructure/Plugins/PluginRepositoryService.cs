@@ -5098,7 +5098,7 @@ public sealed partial class PluginRepositoryService(
             manifest.Loader);
     }
 
-    private async Task<PluginSnapshot?> BuildPreviousSnapshotAsync(
+    internal async Task<PluginSnapshot?> BuildPreviousSnapshotAsync(
         Guid repositoryId, string pluginTypeId, string candidateVersion, CancellationToken cancellationToken)
     {
         var installations = await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken);
