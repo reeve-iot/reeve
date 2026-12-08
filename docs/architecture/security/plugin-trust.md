@@ -19,9 +19,10 @@ shared-assembly list, so a native plugin cannot bind their types through the nor
 are also never handed a raw cache connection, HTTP client factory, data-protection provider or service
 provider, and the facades they do get are built from their grant. For a native plugin all of that narrows
 accidental coupling and closes the obvious paths. **It is not a security boundary**: the pool process holds none of the
-backend's objects, but the default pool process runs as the backend's operating-system user with the backend's network, and a pool that
-connects from outside with the user and network its operator gives its container, and code that wants more
-than its facades give it can reach it by files, sockets and the host calls of every binding in its pool. The facades
+backend's objects, but the default pool process runs as the backend's operating-system user with the backend's network,
+and a pool that connects from outside with the user and network its operator gives its container, and code that wants
+more than its facades give it can reach it by files, sockets and the host calls of every binding in its pool. The
+facades
 are a real boundary only for the WASM lane.
 Neither is the SDK's `internal` surface: the published `Reeve.PluginAbstractions` grants internal access to the
 host's assembly names, which any plugin assembly can take.

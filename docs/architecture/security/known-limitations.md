@@ -127,9 +127,10 @@ build order. Mitigation: run a pool from the image of the release, never from a 
 
 After its session ends, a pool process ends within 15 s whatever its plugins do, through `Environment.Exit`. A
 `ProcessExit` handler of a plugin runs inside `Environment.Exit` and is not covered: a handler that never returns keeps
-the process alive: nothing asks it to stop and it does not exit, so no restart policy fires either. It is accepted because a handler that never returns is a defect of the plugin, and the case is rare. Mitigation: none
-that acts by itself; an operator who finds a pool container still running after its session ended restarts it by hand,
-and the container's stop timeout then ends the process.
+the process alive: nothing asks it to stop and it does not exit, so no restart policy fires either. It is accepted
+because a handler that never returns is a defect of the plugin, and the case is rare. Mitigation: none that acts by
+itself; an operator who finds a pool container still running after its session ended restarts it by hand, and the
+container's stop timeout then ends the process.
 
 ### Workflow scripts run with full trust
 
