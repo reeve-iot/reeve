@@ -24,7 +24,7 @@ Upgrading:
 - **Plugins built before the SDK split are refused until you update them.** A manifest with no `minSdkVersion` is
   refused with `sdk_floor_missing`, and one signed with Ed25519 with `signature_retired`, at install, at load and on a
   replica that restores it, whatever `Plugins:RequireSignature` and `Repositories:CompatibilityEnforcement` say. The
-  plugin stays installed with its grant, consent, files and workloads, its instances read `Faulted` and its devices
+  plugin stays installed with its installation record, grant and consent, its instances read `Faulted` and its devices
   Offline. Update it to a release built on SDK 1.4.0 or later and signed with ML-DSA-65: an auto-update subscription
   takes it on the next repository sync, and a held subscription is judged again on every sync. A plugin whose publisher
   has not released such a build stays refused. A host upgrade does not cure either refusal.
@@ -32,9 +32,10 @@ Upgrading:
   or `reeve-file-v2` payload, which covers the manifest, and refuses `reeve-build-v1` payloads (`signature_invalid`).
   Trusted keys, repository pins, index publisher keys and the key a verdict names are now 2604-character ML-DSA-65
   keys: the settings and API fields `publicKeyEd25519` are named `publicKeyMlDsa65` (a resource index's publisher block
-  uses the same name), and `Managed:TrustedKeys` entries must be ML-DSA-65 keys; replace yours before the upgrade. The
+  uses the same name), and `Managed:TrustedKeys` entries must be ML-DSA-65 keys; replace yours in the change that deploys this release, while
+  the fleet is stopped (the build before it refuses an ML-DSA-65 key and exits with 78, this one an Ed25519 key). The
   migration deletes the trusted keys an operator added through the API (an Ed25519 key can verify nothing), replaces the
-  shipped official key, keeps a repository's pinned key as it is (a pin that is not an ML-DSA-65 key refuses every
+  shipped official key, clears a repository's pin that is the old official key and keeps any other pin (a pin that is not an ML-DSA-65 key refuses every
   release of that repository until you replace it), clears index proposals and verifying keys, and sets every `Verified`
   verdict to `VerificationFailed`. A platform whose crypto provider has no ML-DSA (never the published images) refuses
   to start with `Plugins:RequireSignature` or `Plugins:RequireSignatureWasm` on, and records `ml_dsa_unsupported`
@@ -50,8 +51,8 @@ Upgrading:
 
 - **Breaking:** a plugin names the SDK it needs. The manifest field `minSdkVersion` replaces `minBackendVersion` in a
   committed manifest and in every build of a released one, and a plugin carries no application version range: a
-  manifest that declares `minSdkVersion` beside `minBackendVersion` or a `compatibility` block is invalid. Widgets and
-  blueprints keep their application-version floors. The SDK, the `reeve-plugindev` tool, the plugin template and the
+  manifest that declares `minSdkVersion` beside `minBackendVersion` or a `compatibility` block is invalid. A widget keeps its
+  `minBackendVersion`, and a blueprint's `minPlatformVersion` is informational. The SDK, the `reeve-plugindev` tool, the plugin template and the
   test kit are released from the SDK repository; its changelog lists what changed for plugin authors.
 - **Breaking:** the `Reeve.Contracts` package no longer carries the SPA and mobile DTOs, which are host-internal and now
   live in the unpublished `Reeve.Api.Contracts`, and no longer depends on `Reeve.Workloads.Abstractions`. The
@@ -68,6 +69,8 @@ Upgrading:
   `sdk_floor_missing`, and records whether a host upgrade cures it; an auto-update hold persists that, so a plugin
   built for a newer SDK major is released by an upgrade and one built for an older major is not.
   `Repositories:CompatibilityEnforcement=Warn` keeps its meaning for `sdk_too_old` only.
+- The install and load reason `incompatible_host_version` is gone. A refusal by the floor carries one of the `sdk_*`
+  codes above; an API client that matched the old reason matches these.
 - A build whose floor is below, or in another major than, the SDK recorded in its signed `deps.json` is refused with
   `sdk_floor_below_build` once its signature verifies.
 - The system status response carries `sdkVersion`, the status page shows it beside the application version, and the
