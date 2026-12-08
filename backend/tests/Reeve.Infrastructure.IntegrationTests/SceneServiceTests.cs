@@ -761,4 +761,26 @@ public sealed class SceneServiceTests
         scenes.First().Description.Should().Be("first");
         scenes.Should().OnlyContain(scene => scene.IsEnabled);
     }
+
+    [Fact]
+    public async Task The_sdk_facade_activates_an_enabled_scene_as_its_creator_and_refuses_an_unknown_one()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(The_sdk_facade_activates_an_enabled_scene_as_its_creator_and_refuses_an_unknown_one));
+        var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
+        var deviceService = Substitute.For<IDeviceService>();
+        var auditWriter = Substitute.For<IAuditWriter>();
+        var service = new SceneService(dbContext, clock, deviceService, auditWriter, modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: SceneDispatchScopes.Over(deviceService, Substitute.For<Reeve.Application.Devices.IPrivilegedDeviceCommandDispatcher>(), Substitute.For<Reeve.Application.Devices.ICommandAssignmentPreflight>()));
+        Reeve.PluginAbstractions.Automations.ISceneService sdk = service;
+        var userId = Guid.NewGuid();
+        dbContext.SeedUser(userId);
+        var scene = new Scene(Guid.NewGuid(), "Evening", null, null, null, true, userId, clock.UtcNow);
+        dbContext.Scenes.Add(scene);
+        await dbContext.SaveChangesAsync();
+
+        await sdk.ActivateSceneAsync(scene.Id);
+        var unknown = () => sdk.ActivateSceneAsync(Guid.NewGuid());
+
+        (await dbContext.Scenes.AsNoTracking().SingleAsync(item => item.Id == scene.Id)).LastActivatedAtUtc.Should().Be(clock.UtcNow);
+        await unknown.Should().ThrowAsync<SceneNotFoundException>();
+    }
 }

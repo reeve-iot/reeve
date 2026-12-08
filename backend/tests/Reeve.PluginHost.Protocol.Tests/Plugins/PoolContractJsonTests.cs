@@ -263,15 +263,48 @@ public sealed class PoolContractJsonTests
         bind.Should().Throw<PoolCallException>().Where(error => error.Code == PluginCallCodes.ValueNotCarried);
     }
 
-    private static IReadOnlyList<string> RequiredOnTheWire<T>(T value)
+    private static IReadOnlyList<string> RequiredOnTheWire<T>(T value) =>
+        RequiredOnTheWire(typeof(T), PoolContractJson.ToElement(value), typeof(T).Name).ToList();
+
+    private static IEnumerable<string> RequiredOnTheWire(Type type, JsonElement wire, string path)
     {
-        var wire = PoolContractJson.ToElement(value);
-        return typeof(T).GetProperties()
-            .Where(property => property.GetCustomAttributes(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute), true).Length > 0)
-            .Select(property => JsonNamingPolicy.CamelCase.ConvertName(property.Name))
-            .Where(name => !wire.TryGetProperty(name, out _))
-            .ToList();
+        foreach (var property in type.GetProperties())
+        {
+            var name = JsonNamingPolicy.CamelCase.ConvertName(property.Name);
+            var isRequired = property.GetCustomAttributes(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute), true).Length > 0;
+            if (!wire.TryGetProperty(name, out var member))
+            {
+                if (isRequired)
+                    yield return $"{path}.{name}";
+                continue;
+            }
+
+            var memberType = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+            if (member.ValueKind == JsonValueKind.Object && IsRecordWithMembers(memberType))
+            {
+                foreach (var missing in RequiredOnTheWire(memberType, member, $"{path}.{name}"))
+                    yield return missing;
+            }
+            else if (member.ValueKind == JsonValueKind.Array && ElementTypeOf(memberType) is { } elementType && IsRecordWithMembers(elementType))
+            {
+                var index = 0;
+                foreach (var item in member.EnumerateArray())
+                {
+                    foreach (var missing in RequiredOnTheWire(elementType, item, $"{path}.{name}[{index}]"))
+                        yield return missing;
+                    index++;
+                }
+            }
+        }
     }
+
+    private static bool IsRecordWithMembers(Type type) =>
+        type.IsClass && type != typeof(string) && type.Namespace?.StartsWith("System", StringComparison.Ordinal) != true;
+
+    private static Type? ElementTypeOf(Type type) =>
+        type.IsArray ? type.GetElementType()
+        : type.IsGenericType && type.GetGenericArguments().Length == 1 ? type.GetGenericArguments()[0]
+        : null;
 
     private static void AssertSurvives<T>(T value)
     {

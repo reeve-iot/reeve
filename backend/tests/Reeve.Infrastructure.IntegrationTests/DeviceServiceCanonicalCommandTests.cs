@@ -190,7 +190,8 @@ public sealed class DeviceServiceCanonicalCommandTests
         var clock = new TestClock(new DateTimeOffset(2026, 6, 4, 12, 0, 0, TimeSpan.Zero));
         var (service, plugin, user, deviceId, _) = Arrange(dbContext, clock, deviceType: "Lock", descriptor: LockOnlyDescriptor(), supportsTypedCommands: true);
         Reeve.PluginAbstractions.Devices.IDeviceService sdk = service;
-        dbContext.DeviceAccessOverrides.Add(new DeviceAccessOverride(user.Id, deviceId, DeviceAccessOverrideMode.Hidden, clock.UtcNow));
+        var hiding = new DeviceAccessOverride(user.Id, deviceId, DeviceAccessOverrideMode.Hidden, clock.UtcNow);
+        dbContext.DeviceAccessOverrides.Add(hiding);
         await dbContext.SaveChangesAsync();
         var values = new Dictionary<string, JsonElement> { ["lock.lockState"] = JsonSerializer.SerializeToElement("locked") };
 
@@ -202,6 +203,13 @@ public sealed class DeviceServiceCanonicalCommandTests
         await fromValues.Should().ThrowAsync<DeviceAccessDeniedException>();
         await raw.Should().ThrowAsync<DeviceAccessDeniedException>();
         plugin.ReceivedCommands.Should().BeEmpty();
+
+        dbContext.DeviceAccessOverrides.Remove(hiding);
+        await dbContext.SaveChangesAsync();
+
+        await canonical.Should().NotThrowAsync<DeviceAccessDeniedException>();
+        await fromValues.Should().NotThrowAsync<DeviceAccessDeniedException>();
+        await raw.Should().NotThrowAsync<DeviceAccessDeniedException>();
     }
 
     private static CanonicalDeviceCommandRequest LockCommand() =>

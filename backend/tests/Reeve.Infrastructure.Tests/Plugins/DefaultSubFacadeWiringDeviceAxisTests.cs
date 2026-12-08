@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Security;
@@ -27,6 +28,10 @@ public sealed class DefaultSubFacadeWiringDeviceAxisTests
         var index = new PluginDeviceOwnershipIndex();
         var services = new ServiceCollection();
         services.AddSingleton(Substitute.For<IPluginInstanceManager>());
+        services.AddSingleton(new DeviceIngestViewCache(
+            (_, _) => Task.FromResult<DeviceIngestView?>(null),
+            Substitute.For<Reeve.Application.Abstractions.ISystemClock>(), Substitute.For<Reeve.Application.Abstractions.IClusterBus>(),
+            new DeviceIngestViewPending(), new InstalledDeviceState()));
         var sp = services.BuildServiceProvider();
         var ssrfOptions = Options.Create(new SsrfGuardOptions());
         var ssrfGuard = new SsrfGuard(ssrfOptions, NullLogger<SsrfGuard>.Instance, HostTlsTrust.None, CertificateRejectionAlertReporter.None);
@@ -96,12 +101,7 @@ public sealed class DefaultSubFacadeWiringDeviceAxisTests
         var (wiring, _) = Build();
 
         var bag = wiring.Wire(
-            new[]
-            {
-                PluginPermissions.DevicesRead, PluginPermissions.DevicesControl, PluginPermissions.PluginsInvoke,
-                PluginPermissions.ScenesControl, PluginPermissions.UsersPush, PluginPermissions.OAuthClient,
-                PluginPermissions.Settings, PluginPermissions.Storage, PluginPermissions.Cache,
-            },
+            typeof(PluginPermissions).GetFields().Where(field => field.IsLiteral && field.FieldType == typeof(string)).Select(field => (string)field.GetRawConstantValue()!).ToArray(),
             PluginDeviceTypeScope.AllTypes, PluginEgressScope.DenyAll, Ctx());
 
         bag.Should().ContainKey(typeof(IDeviceReadAccess));

@@ -5,12 +5,23 @@ namespace Reeve.Application.Tests.Plugins;
 
 internal sealed class DistinctValueFactory
 {
-    private const int MaxDepth = 3;
+    private const int MaxDepth = 4;
 
     private readonly HashSet<Type> _absent;
+    private readonly bool _inverted;
     private int _next;
+    private bool _flag;
 
-    public DistinctValueFactory(params Type[] absent) => _absent = [.. absent];
+    public DistinctValueFactory(params Type[] absent)
+        : this(false, absent)
+    {
+    }
+
+    public DistinctValueFactory(bool inverted, params Type[] absent)
+    {
+        _inverted = inverted;
+        _absent = [.. absent];
+    }
 
     public T Create<T>() => (T)Create(typeof(T))!;
 
@@ -27,13 +38,17 @@ internal sealed class DistinctValueFactory
         if (type == typeof(string)) return $"s{++_next}";
         if (type == typeof(object)) return $"o{++_next}";
         if (type == typeof(Guid)) return new Guid(++_next, 0, 0, new byte[8]);
-        if (type == typeof(bool)) return true;
+        if (type == typeof(bool)) return NextBool();
         if (type == typeof(int)) return ++_next;
         if (type == typeof(long)) return (long)++_next;
         if (type == typeof(double)) return ++_next + 0.5;
         if (type == typeof(DateTimeOffset)) return new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero).AddMinutes(++_next);
         if (type == typeof(JsonElement)) return JsonDocument.Parse($"{{\"v\":{++_next}}}").RootElement.Clone();
-        if (type.IsEnum) return Enum.GetValues(type).Cast<object>().Last();
+        if (type.IsEnum)
+        {
+            var values = Enum.GetValues(type).Cast<object>().ToArray();
+            return values[(++_next + (_inverted ? 1 : 0)) % values.Length];
+        }
 
         if (type.IsGenericType)
         {
@@ -56,6 +71,12 @@ internal sealed class DistinctValueFactory
         }
 
         return CreateObject(type, depth);
+    }
+
+    private bool NextBool()
+    {
+        _flag = !_flag;
+        return _flag != _inverted;
     }
 
     private static bool IsDictionary(Type definition) =>

@@ -23,9 +23,6 @@ public sealed class PluginFacadeRecordMapperTests
     private static readonly Type[] SharedWithoutValue =
     [
         typeof(BasicTilePreferencesDto),
-        typeof(CapabilityAvailabilityDescriptor),
-        typeof(IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>),
-        typeof(DeviceLocationSubject),
     ];
 
     private sealed record Outbound(Type Dto, Func<object, object> Map, string[] DtoOnly);
@@ -48,14 +45,24 @@ public sealed class PluginFacadeRecordMapperTests
         ["expression schema node"] = new(typeof(ExpressionContextSchemaNode), dto => PluginFacadeRecordMapper.ToRecord((ExpressionContextSchemaNode)dto), []),
     };
 
-    public static TheoryData<string> OutboundNames() => [.. OutboundFamilies.Keys];
+    public static TheoryData<string, bool> OutboundNamesWithBothSeeds()
+    {
+        var data = new TheoryData<string, bool>();
+        foreach (var name in OutboundFamilies.Keys)
+        {
+            data.Add(name, false);
+            data.Add(name, true);
+        }
+
+        return data;
+    }
 
     [Theory]
-    [MemberData(nameof(OutboundNames))]
-    public void A_host_answer_reaches_the_plugin_with_every_member_carried_over(string family)
+    [MemberData(nameof(OutboundNamesWithBothSeeds))]
+    public void A_host_answer_reaches_the_plugin_with_every_member_carried_over(string family, bool inverted)
     {
         var (dtoType, map, dtoOnly) = OutboundFamilies[family];
-        var dto = new DistinctValueFactory(SharedWithoutValue).Create(dtoType);
+        var dto = new DistinctValueFactory(inverted, SharedWithoutValue).Create(dtoType);
 
         var record = map(dto!);
 
@@ -65,7 +72,7 @@ public sealed class PluginFacadeRecordMapperTests
     [Fact]
     public void A_list_of_host_answers_keeps_its_members_and_their_order()
     {
-        var factory = new DistinctValueFactory(SharedWithoutValue);
+        var factory = new DistinctValueFactory(false, SharedWithoutValue);
         var scenes = new[] { factory.Create<SceneSummaryResponse>(), factory.Create<SceneSummaryResponse>() };
 
         var records = scenes.ToRecords();
@@ -74,10 +81,12 @@ public sealed class PluginFacadeRecordMapperTests
         records.Select(scene => scene.Name).Should().Equal(scenes.Select(scene => scene.Name));
     }
 
-    [Fact]
-    public void A_history_filter_reaches_the_host_with_every_member_carried_over()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_history_filter_reaches_the_host_with_every_member_carried_over(bool inverted)
     {
-        var filter = new DistinctValueFactory().Create<DeviceHistoryFilter>();
+        var filter = new DistinctValueFactory(inverted).Create<DeviceHistoryFilter>();
 
         var query = PluginFacadeRecordMapper.ToDto(filter);
 
@@ -86,30 +95,36 @@ public sealed class PluginFacadeRecordMapperTests
         query.Limit.Should().Be(filter.Limit);
     }
 
-    [Fact]
-    public void A_new_workflow_reaches_the_host_with_every_member_carried_over()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_new_workflow_reaches_the_host_with_every_member_carried_over(bool inverted)
     {
-        var workflow = new DistinctValueFactory().Create<NewWorkflow>();
+        var workflow = new DistinctValueFactory(inverted).Create<NewWorkflow>();
 
         var request = PluginFacadeRecordMapper.ToDto(workflow);
 
         AssertSame(Shape(request), Shape(workflow), nameof(request));
     }
 
-    [Fact]
-    public void A_workflow_update_reaches_the_host_with_every_member_carried_over()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_workflow_update_reaches_the_host_with_every_member_carried_over(bool inverted)
     {
-        var update = new DistinctValueFactory().Create<WorkflowUpdate>();
+        var update = new DistinctValueFactory(inverted).Create<WorkflowUpdate>();
 
         var request = PluginFacadeRecordMapper.ToDto(update);
 
         AssertSame(Shape(request), Shape(update), nameof(request));
     }
 
-    [Fact]
-    public void A_workflow_import_reaches_the_host_with_every_member_carried_over()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_workflow_import_reaches_the_host_with_every_member_carried_over(bool inverted)
     {
-        var import = new DistinctValueFactory().Create<WorkflowImport>();
+        var import = new DistinctValueFactory(inverted).Create<WorkflowImport>();
 
         var request = PluginFacadeRecordMapper.ToDto(import);
 
@@ -135,6 +150,8 @@ public sealed class PluginFacadeRecordMapperTests
             case JsonObject members:
                 foreach (var name in names)
                     members.Remove(name);
+                foreach (var falseMember in members.Where(member => member.Value is JsonValue value && value.TryGetValue<bool>(out var flag) && !flag).Select(member => member.Key).ToArray())
+                    members.Remove(falseMember);
                 foreach (var member in members)
                     Omit(member.Value, names);
                 break;
