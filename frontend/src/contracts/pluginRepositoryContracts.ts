@@ -47,7 +47,9 @@ export function manifestSdkFloor(manifest: PluginManifest | null): string | null
   if (!manifest) return null
   if (manifest.minSdkVersion) return manifest.minSdkVersion
   const floors = (manifest.builds ?? []).map((build) => build.minSdkVersion).filter((floor): floor is string => !!floor)
-  return floors.length === 0 ? null : floors.reduce((lowest, floor) => (compareSdkVersions(floor, lowest) < 0 ? floor : lowest))
+  const [first, ...rest] = floors
+  if (first === undefined) return null
+  return rest.reduce((lowest, floor) => (compareSdkVersions(floor, lowest) < 0 ? floor : lowest), first)
 }
 
 export function manifestRequestedPermissions(manifest: PluginManifest | null): RequestedPermission[] {
