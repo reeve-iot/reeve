@@ -216,9 +216,9 @@ jq -n --arg id "${PLUGIN_TYPE_ID}" --arg version "${FIXTURE_VERSION}" --arg sha 
 }' >"${ARTIFACT_DIR}/reeve-plugin.json"
 
 step "declaring the fixture"
-dotnet build "${REPO_ROOT}/tools/Reeve.PluginDev" -c Release --nologo -v q >"${WORK_DIR}/declare-build.log" 2>&1 \
-  || { tail -30 "${WORK_DIR}/declare-build.log"; fail "reeve-plugindev did not build"; }
-dotnet run --no-build -c Release --project "${REPO_ROOT}/tools/Reeve.PluginDev" -- declare --manifest "${ARTIFACT_DIR}/reeve-plugin.json" \
+dotnet tool install reeve-plugindev --version 1.4.0 --tool-path "${WORK_DIR}/plugindev" --add-source https://api.nuget.org/v3/index.json >"${WORK_DIR}/tool-install.log" 2>&1 \
+  || { tail -30 "${WORK_DIR}/tool-install.log" >&2; fail "reeve-plugindev 1.4.0 did not install"; }
+"${WORK_DIR}/plugindev/reeve-plugindev" declare --manifest "${ARTIFACT_DIR}/reeve-plugin.json" \
   || fail "declare refused the fixture"
 
 step "building the backend image"

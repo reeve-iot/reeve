@@ -78,8 +78,8 @@ The scripts read the release from the registry that hosts the plugin repository.
 | `MIRROR_USE_DOCKER_CREDS` | unset | Set to `1` to read the Docker credential store instead |
 | `MIRROR_CONTAINER` | `reeve-e2e-mirror` | Name of the local `registry:2` mirror container |
 
-`declare-artifact.sh` needs `oras` (or Docker), `jq`, `tar` and the .NET SDK, because it builds and runs
-`tools/Reeve.PluginDev` from this repository once per run. It stops with the tool's message when `declare` refuses the
+`declare-artifact.sh` needs `oras` (or Docker), `jq`, `tar` and the .NET SDK, because it installs and runs
+`reeve-plugindev` 1.4.0 from nuget.org once per run. It stops with the tool's message when `declare` refuses the
 artifact. The backend image carries `Reeve.PluginHost.deps.json`, which the pool process resolves its assemblies from, and the image build fails without it.
 
 The mirror step hands the credentials to `oras` through a temporary registry configuration with mode 600 that is removed

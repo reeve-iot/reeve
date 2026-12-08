@@ -74,10 +74,9 @@ mkdir -p "${ARTIFACT_DIR}"
 tar -xf "${WORK}/layer.tar" -C "${ARTIFACT_DIR}"
 cp "${WORK}/config.json" "${ARTIFACT_DIR}/reeve-plugin.json"
 
-TOOL="${REPO_ROOT}/tools/Reeve.PluginDev"
-dotnet build "${TOOL}" -c Release --nologo -v q >"${WORK}/tool-build.log" 2>&1 \
-  || { tail -30 "${WORK}/tool-build.log" >&2; fail "reeve-plugindev did not build"; }
-dotnet run --no-build -c Release --project "${TOOL}" -- declare --manifest "${ARTIFACT_DIR}/reeve-plugin.json"
+dotnet tool install reeve-plugindev --version 1.4.0 --tool-path "${WORK}/plugindev" --add-source https://api.nuget.org/v3/index.json >"${WORK}/tool-install.log" 2>&1 \
+  || { tail -30 "${WORK}/tool-install.log" >&2; fail "reeve-plugindev 1.4.0 did not install"; }
+"${WORK}/plugindev/reeve-plugindev" declare --manifest "${ARTIFACT_DIR}/reeve-plugin.json"
 
 NEW_CONFIG="${ARTIFACT_DIR}/reeve-plugin.json"
 SCHEMA_VERSION="$(jq -r '.declared.schemaVersion // empty' "${NEW_CONFIG}")"

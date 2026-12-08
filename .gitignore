@@ -46,10 +46,6 @@ mobile/**/Platforms/Android/.gradle/
 *.keystore
 *.jks
 
-# Examples
-examples/**/bin/
-examples/**/obj/
-
 # Containers / local infra
 .env
 .env.local

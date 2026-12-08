@@ -77,9 +77,9 @@ curl -sfL -H "Authorization: Bearer ${BEARER}" \
 
 command -v dotnet >/dev/null || fail "dotnet is required to declare the plugin"
 command -v jq >/dev/null || fail "jq is required to declare the plugin"
-dotnet build "${REPO_ROOT}/tools/Reeve.PluginDev" -c Release --nologo -v q >"${TMP}/tool-build.log" 2>&1 \
-  || { tail -30 "${TMP}/tool-build.log" >&2; fail "reeve-plugindev did not build"; }
-dotnet run --no-build -c Release --project "${REPO_ROOT}/tools/Reeve.PluginDev" -- declare --manifest "${TMP}/unpacked/reeve-plugin.json" \
+dotnet tool install reeve-plugindev --version 1.4.0 --tool-path "${TMP}/plugindev" --add-source https://api.nuget.org/v3/index.json >"${TMP}/tool-install.log" 2>&1 \
+  || { tail -30 "${TMP}/tool-install.log" >&2; fail "reeve-plugindev 1.4.0 did not install"; }
+"${TMP}/plugindev/reeve-plugindev" declare --manifest "${TMP}/unpacked/reeve-plugin.json" \
   || fail "declare refused ${PLUGIN_REPO}:${PLUGIN_VERSION}"
 
 SCHEMA_VERSION="$(jq -r '.declared.schemaVersion // empty' "${TMP}/unpacked/reeve-plugin.json")"
