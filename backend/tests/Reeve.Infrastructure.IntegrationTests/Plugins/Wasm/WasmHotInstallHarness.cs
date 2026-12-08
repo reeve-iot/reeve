@@ -145,7 +145,6 @@ internal sealed class WasmHotInstallHarness : IDisposable
             systemClock,
             NullLogger<PluginInstanceManager>.Instance,
             new DomainMetrics(new DummyMeterFactory()),
-            Substitute.For<ICompatibilityEnforcer>(),
             instanceRows: new TablePluginInstanceRowStore(scopeFactory),
             TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), generationGuard: PermissivePluginGenerationGuard.Instance, runtimeRecords: runtimeRecords,
             assemblyPaths: new InstalledAssemblyPaths(pluginsOptions, scopeFactory, Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance), pooledTypes: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(), assemblyHashes: new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance));
@@ -207,7 +206,6 @@ internal sealed class WasmHotInstallHarness : IDisposable
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEvaluator>(),
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService>(),
             Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
-            Substitute.For<Reeve.Application.Versioning.ICompatibilityEnforcer>(),
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             hostBuilds: Substitute.For<Reeve.Application.Abstractions.IHostBuildConsensus>(),

@@ -24,6 +24,8 @@ internal sealed record NativePluginRefusal(
     public bool Audited { get; init; }
 
     public bool RepeatsOnBoot { get; init; } = true;
+
+    public bool UpgradeHostCures { get; init; }
 }
 
 internal abstract record NativeEntryReading

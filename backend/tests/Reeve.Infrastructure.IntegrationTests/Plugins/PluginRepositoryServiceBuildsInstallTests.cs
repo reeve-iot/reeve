@@ -566,7 +566,6 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEvaluator>(),
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService>(),
             Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
-            Substitute.For<Reeve.Application.Versioning.ICompatibilityEnforcer>(),
             _store,
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             hostBuilds: Substitute.For<IHostBuildConsensus>(),

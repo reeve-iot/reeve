@@ -239,8 +239,6 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
     private PluginRepositoryService CreateService(CompatibilityEnforcementMode mode)
     {
         SemVer.TryParse(HostVersion, out var host);
-        var enforcer = new CompatibilityEnforcer(
-            new FakeAppVersion(host), Options.Create(new CompatibilityOptions { CompatibilityEnforcement = mode }));
         var pluginsOptions = Options.Create(new PluginsOptions { PluginsDirectory = pluginsRoot });
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions
         {
@@ -278,7 +276,6 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEvaluator>(),
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService>(),
             Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
-            enforcer,
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             hostBuilds: Substitute.For<IHostBuildConsensus>(),

@@ -29,7 +29,6 @@ public sealed class PluginInstanceManagerRemedyBookkeepingTests
         Substitute.For<ISystemClock>(),
         NullLogger<PluginInstanceManager>.Instance,
         TestDomainMetrics.Create(),
-        Substitute.For<ICompatibilityEnforcer>(),
         Substitute.For<IPluginInstanceRowStore>(),
         TimeProvider.System,
         new Reeve.Infrastructure.Cluster.ReplicaEligibility(),

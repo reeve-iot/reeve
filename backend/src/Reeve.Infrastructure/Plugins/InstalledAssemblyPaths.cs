@@ -9,7 +9,10 @@ namespace Reeve.Infrastructure.Plugins;
 public abstract record PluginAssemblyPathSelection
 {
     private PluginAssemblyPathSelection() { }
-    public sealed record Resolved(string Path, string? Pin, bool PinReadFailed) : PluginAssemblyPathSelection;
+    public sealed record Resolved(string Path, string? Pin, bool PinReadFailed) : PluginAssemblyPathSelection
+    {
+        public Reeve.PluginPackaging.SemVer? UnmetFloor { get; init; }
+    }
     public sealed record Refused(
         Reeve.Application.Versioning.PluginEntry.Refused Reason, string? Pin) : PluginAssemblyPathSelection;
     public sealed record Missing(bool PinReadFailed) : PluginAssemblyPathSelection;
@@ -41,7 +44,7 @@ internal sealed class InstalledAssemblyPaths(
         return selection switch
         {
             PluginInstalledAssemblyResolution.Refused refused => new PluginAssemblyPathSelection.Refused(refused.Reason, pin),
-            PluginInstalledAssemblyResolution.Found found => new PluginAssemblyPathSelection.Resolved(found.Path, pin, readFailed),
+            PluginInstalledAssemblyResolution.Found found => new PluginAssemblyPathSelection.Resolved(found.Path, pin, readFailed) { UnmetFloor = found.UnmetFloor },
             _ => new PluginAssemblyPathSelection.Missing(readFailed)
         };
     }

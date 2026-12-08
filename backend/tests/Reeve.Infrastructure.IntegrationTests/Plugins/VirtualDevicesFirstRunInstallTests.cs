@@ -434,7 +434,7 @@ public sealed class VirtualDevicesFirstRunInstallTests
         dbContext.SaveAll();
         var preflight = new DemoContentPreflight(
             dbContext, WorkloadsTestContext.For(dbContext), Substitute.For<IResourceIndexService>(), PassingPreflight(),
-            Reeve.Application.Versioning.HostRuntimeVersion.Current, new NoOpCompatibilityEnforcer(),
+            Reeve.Application.Versioning.HostRuntimeVersion.Current,
             NullLogger<DemoContentPreflight>.Instance);
 
         var response = await preflight.CheckAsync(CancellationToken.None);
@@ -617,7 +617,6 @@ public sealed class VirtualDevicesFirstRunInstallTests
             preflight ?? PassingPreflight(),
             runtimeState ?? EmptyRuntimeState(),
             Reeve.Application.Versioning.HostRuntimeVersion.Current,
-            new NoOpCompatibilityEnforcer(),
             NullLogger<VirtualDevicesDemoContentSeeder>.Instance)
         {
             SimulatorCallTimeout = simulatorCallTimeout ?? VirtualDevicesDemoContentSeeder.DefaultSimulatorCallTimeout,

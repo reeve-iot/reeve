@@ -323,8 +323,8 @@ internal sealed partial class NativePluginCatalogue(
                 {
                     var refusal = (PluginEntry.Refused)choice.Entry!;
                     logger.LogWarning(
-                        "Plugin '{PluginTypeId}' in '{Directory}' is not loaded: {Reason} (this host runs .NET {RuntimeMajor}, version {HostVersion}).",
-                        installManifest.PluginTypeId, installManifest.DirectoryPath, refusal.Describe(), hostRuntime.Major, hostRuntime.HostVersion);
+                        "Plugin '{PluginTypeId}' in '{Directory}' is not loaded: {Reason} (this host runs .NET {RuntimeMajor} and provides SDK {HostSdk}).",
+                        installManifest.PluginTypeId, installManifest.DirectoryPath, refusal.Describe(), hostRuntime.Major, hostRuntime.SdkVersion);
                     ledger?.RecordOccurrence(installManifest.PluginTypeId,
                         InstalledPluginFiles.PinOf(installedVersionByTypeId, installManifest.PluginTypeId), refusal.Reason);
                     installedPluginFiles.AuditLoadFireAndForget("plugin.load.rejected", installManifest.PluginTypeId, new
@@ -340,6 +340,7 @@ internal sealed partial class NativePluginCatalogue(
                     {
                         OccurrenceVersion = InstalledPluginFiles.PinOf(installedVersionByTypeId, installManifest.PluginTypeId),
                         Audited = true,
+                        UpgradeHostCures = refusal.UpgradeHostCures,
                     });
                     continue;
                 }

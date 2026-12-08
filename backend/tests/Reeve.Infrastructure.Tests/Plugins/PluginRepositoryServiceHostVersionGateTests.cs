@@ -152,9 +152,6 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
     private PluginRepositoryService CreateService(CompatibilityEnforcementMode mode)
     {
         SemVer.TryParse(HostVersion, out var host);
-        var enforcer = new CompatibilityEnforcer(
-            new FakeAppVersion(host),
-            Options.Create(new CompatibilityOptions { CompatibilityEnforcement = mode }));
 
         var pluginsOptions = Options.Create(new PluginsOptions { CustomPluginsDirectory = pluginsRoot });
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions
@@ -194,7 +191,6 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEvaluator>(),
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService>(),
             Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
-            enforcer,
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             hostBuilds: Substitute.For<Reeve.Application.Abstractions.IHostBuildConsensus>(),
@@ -274,7 +270,7 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
         instanceManager.ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>())
             .Returns(new Reeve.Infrastructure.Plugins.Runtime.CallResult.Failed(
                 $"sdk_too_old: built for Reeve SDK {FloorAboveHost}; this Reeve provides SDK {HostSdk}.",
-                "2.0.0"));
+                "2.0.0") { UpgradeHostCures = true });
 
         var response = await CreateService(CompatibilityEnforcementMode.Warn)
             .InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
@@ -383,7 +379,7 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
     {
         SeedRunningInstanceAwaitingUpdate(FloorBelowHost);
         var sub = SubscribeToMinorUpdates();
-        sub.SetPendingApproval(NewVersion, AutoUpdateHostGate.HoldAnomaliesJson(TooOld), DateTimeOffset.UnixEpoch);
+        sub.SetPendingApproval(NewVersion, AutoUpdateHostGate.HoldAnomaliesJson(TooOld, upgradeHostCures: true), DateTimeOffset.UnixEpoch);
         db.SaveChanges();
 
         await CreateService(CompatibilityEnforcementMode.Enforce).ProcessAutoUpdateSubscriptionsAsync(repoId, CancellationToken.None);

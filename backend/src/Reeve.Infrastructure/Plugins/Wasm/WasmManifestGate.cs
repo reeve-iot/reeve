@@ -47,7 +47,7 @@ internal static partial class WasmManifestGate
             logger.LogWarning(
                 "Skipping WASM plugin '{PluginTypeId}' in '{Directory}': {Reason}.",
                 manifest.PluginTypeId, manifest.DirectoryPath, floorRefusal.Describe());
-            return WasmGateResult.Decline(floorRefusal.Reason, judgesArtifact: true);
+            return WasmGateResult.Decline(floorRefusal.Reason, judgesArtifact: true) with { UpgradeHostCures = floorRefusal.UpgradeHostCures };
         }
 
         if (string.IsNullOrWhiteSpace(manifest.ModuleAssetName))
@@ -267,6 +267,8 @@ internal sealed record WasmGateResult(
     bool RepeatsOnBoot = false)
 {
     public Reeve.PluginPackaging.SemVer? UnmetFloor { get; init; }
+
+    public bool UpgradeHostCures { get; init; }
 
     public static WasmGateResult Pass(WasmPluginDescriptor descriptor, string wasmPath, IWasmModule module) =>
         new(true, descriptor, wasmPath, module, descriptor.Kind, null);

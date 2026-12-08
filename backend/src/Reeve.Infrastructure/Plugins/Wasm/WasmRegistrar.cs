@@ -108,7 +108,8 @@ internal sealed partial class WasmRegistrar(
         var gate = await WasmManifestGate.EvaluateAsync(
             manifest, hostRuntime, runtime, _options.RequireSignatureWasm, logger, ct, candidates);
         if (!gate.Passed)
-            return WasmPrepared.OfDecline(Decline(manifest, gate.Kind, gate.DeclineReason!, gate.JudgesArtifact ? version : null, gate.RepeatsOnBoot));
+            return WasmPrepared.OfDecline(Decline(
+                manifest, gate.Kind, gate.DeclineReason!, gate.JudgesArtifact ? version : null, gate.RepeatsOnBoot, gate.UpgradeHostCures));
 
         var prepared = new WasmPrepared(manifest, version, gate.WasmPath!, gate.Descriptor!, gate.Module!);
         try
@@ -481,10 +482,12 @@ internal sealed partial class WasmRegistrar(
             OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
     private static WasmRegisterOutcome Decline(
-        InstalledPluginManifest manifest, WasmPluginKind kind, string reason, string? version, bool repeatsOnBoot) =>
+        InstalledPluginManifest manifest, WasmPluginKind kind, string reason, string? version, bool repeatsOnBoot,
+        bool upgradeHostCures = false) =>
         new(false, kind, manifest.PluginTypeId, reason)
         {
-            Result = new CallResult.Failed(reason, version) { RepeatsOnBoot = repeatsOnBoot },
+            Result = new CallResult.Failed(reason, version) { RepeatsOnBoot = repeatsOnBoot, UpgradeHostCures = upgradeHostCures },
+            UpgradeHostCures = upgradeHostCures,
         };
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Kind change for WASM plugin '{PluginTypeId}': removed its stale factory-lane registration after registering the new kind.")]
@@ -550,6 +553,8 @@ internal sealed class WasmPrepared
 
 public sealed record WasmRegisterOutcome(bool Registered, WasmPluginKind Kind, string PluginTypeId, string? DeclineReason)
 {
+    public bool UpgradeHostCures { get; init; }
+
     public CallResult Result { get; init; } = new CallResult.NotApplicable();
 
     public ActivationCall Call => new(CallKind.Registration, new FaultSubject.Registration(PluginTypeId), Result);
