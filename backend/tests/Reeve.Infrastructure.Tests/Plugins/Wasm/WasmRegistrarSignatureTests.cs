@@ -45,6 +45,7 @@ public sealed class WasmRegistrarSignatureTests : IDisposable
               "version": "1.0.0",
               "displayName": "Wasm",
               "loader": "wasm",
+              "minSdkVersion": "1.0.0",
               "moduleAssetName": "signed.wasm",
               "abiVersion": "1.0.0",
               "permissions": [],
@@ -84,7 +85,7 @@ public sealed class WasmRegistrarSignatureTests : IDisposable
             Microsoft.Extensions.Options.Options.Create(new PluginsOptions { RequireSignatureWasm = true }),
             NullLogger<WasmRegistrar>.Instance,
             new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), TestTypeRegistry.Create(),
-            runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
+            runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), Reeve.Application.Versioning.HostRuntimeVersion.Current);
     }
 
     private static PluginRegistry EmptyRegistry() =>

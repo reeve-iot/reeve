@@ -50,8 +50,8 @@ setup, long after the mirrored release was refused at sync.
 A pin goes bad in two ways.
 
 - **The backend refuses the manifest.** The log reads `Plugin OCI sync: repo ... manifest invalid (invalid_manifest);
-  skipping.` and the release never appears in a listing. Check a candidate's `reeve-plugin.json` against
-  `schemas/deployment.schema.json` and `schemas/reeve-extension.schema.json` before pinning it.
+  skipping.` and the release never appears in a listing. Check a candidate's `reeve-plugin.json` with
+  `reeve-plugindev declare` and the SDK schemas before pinning it.
 
 - **The plugin was built against an older SDK.** The release lists and installs, then every start attempt fails with
   `System.MissingMethodException: Method not found: ...` and the harness reports `Timed out waiting for plugin to be
@@ -79,7 +79,7 @@ The scripts read the release from the registry that hosts the plugin repository.
 | `MIRROR_CONTAINER` | `reeve-e2e-mirror` | Name of the local `registry:2` mirror container |
 
 `declare-artifact.sh` needs `oras` (or Docker), `jq`, `tar` and the .NET SDK, because it installs and runs
-`reeve-plugindev` 1.4.0 from nuget.org once per run. It stops with the tool's message when `declare` refuses the
+`Reeve.PluginDev` (the SDK version in `Directory.Packages.props`, command `reeve-plugindev`) from nuget.org once per run. It stops with the tool's message when `declare` refuses the
 artifact. The backend image carries `Reeve.PluginHost.deps.json`, which the pool process resolves its assemblies from, and the image build fails without it.
 
 The mirror step hands the credentials to `oras` through a temporary registry configuration with mode 600 that is removed

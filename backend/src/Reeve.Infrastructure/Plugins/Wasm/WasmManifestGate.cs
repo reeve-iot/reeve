@@ -11,6 +11,7 @@ internal static partial class WasmManifestGate
 {
     public static async Task<WasmGateResult> EvaluateAsync(
         InstalledPluginManifest manifest,
+        Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime,
         IWasmRuntime runtime,
         bool requireSignature,
         ILogger logger,
@@ -38,6 +39,14 @@ internal static partial class WasmManifestGate
                 + "Nothing from that directory is registered; rename the plugin type and re-install it.",
                 manifest.DirectoryPath, manifest.PluginTypeId);
             return WasmGateResult.Decline("reserved_storage_namespace", repeatsOnBoot: true);
+        }
+
+        if (Reeve.Application.Versioning.PluginEntryResolver.JudgeWasmFloor(manifest.RawManifestJson, hostRuntime) is { } floorRefusal)
+        {
+            logger.LogWarning(
+                "Skipping WASM plugin '{PluginTypeId}' in '{Directory}': {Reason}.",
+                manifest.PluginTypeId, manifest.DirectoryPath, floorRefusal.Describe());
+            return WasmGateResult.Decline(floorRefusal.Reason, judgesArtifact: true);
         }
 
         if (string.IsNullOrWhiteSpace(manifest.ModuleAssetName))

@@ -1,4 +1,5 @@
 using Reeve.PluginPackaging.Loading;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using Reeve.PluginHost.Loading;
@@ -10,7 +11,10 @@ namespace Reeve.Tests.Shared;
 
 internal static class DeclaredManifests
 {
-    public const string MinSdkVersion = "1.0.0";
+    public static readonly string MinSdkVersion = Reeve.PluginPackaging.SemVer.TryParse(
+        typeof(Reeve.PluginAbstractions.IPluginFactory).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
+        out var sdk) ? sdk.ToString() : throw new InvalidOperationException("The loaded SDK assembly carries no version.");
 
     public static JsonNode Section(
         string assemblyPath, string exportedTypeId, Func<PluginTypeDescriptor, PluginTypeDescriptor>? adjust = null)

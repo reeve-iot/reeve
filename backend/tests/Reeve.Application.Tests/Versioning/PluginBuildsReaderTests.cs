@@ -65,15 +65,6 @@ public sealed class PluginBuildsReaderTests
     }
 
     [Fact]
-    public void A_list_with_a_build_that_has_no_floor_is_unconstrained_for_the_floor_gates()
-    {
-        var facts = PluginEntryResolver.ReadRelease(List(
-            Build("net10.0", Hash10, floor: null) + "," + Build("net11.0", Hash11, floor: "8.0.0")));
-
-        facts.Compatibility.Should().Be(new CompatibilityRange(null, null));
-    }
-
-    [Fact]
     public void An_unsigned_list_reads_as_unsigned()
     {
         PluginEntryResolver.ReadRelease(List(Build("net10.0", Hash10))).Signature.Should().BeNull();

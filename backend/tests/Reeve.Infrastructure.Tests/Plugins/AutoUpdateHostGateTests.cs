@@ -13,7 +13,8 @@ namespace Reeve.Infrastructure.Tests.Plugins;
 public sealed class AutoUpdateHostGateTests
 {
     private const string Hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-    private const string HostVersion = "1.4.0";
+    private const string HostVersion = "8.4.1";
+    private const string HostSdkVersion = "1.4.0";
     private const string Baseline = "7.16.0";
 
     private sealed class FakeAppVersion(SemVer version) : IAppVersionProvider
@@ -26,9 +27,10 @@ public sealed class AutoUpdateHostGateTests
         CompatibilityEnforcementMode mode, int runtime = 10)
     {
         SemVer.TryParse(HostVersion, out var version);
+        SemVer.TryParse(HostSdkVersion, out var sdk);
         var enforcer = new CompatibilityEnforcer(
             new FakeAppVersion(version), Options.Create(new CompatibilityOptions { CompatibilityEnforcement = mode }));
-        return (new HostRuntimeVersion(runtime, version, WarnOnFloor: mode == CompatibilityEnforcementMode.Warn), enforcer);
+        return (new HostRuntimeVersion(runtime, version, WarnOnFloor: mode == CompatibilityEnforcementMode.Warn) { SdkVersion = sdk }, enforcer);
     }
 
     private static string Build(int framework, string floor) =>
@@ -68,7 +70,7 @@ public sealed class AutoUpdateHostGateTests
         pick.Candidate.Should().Be("7.16.2");
         pick.HeldVersion.Should().Be("7.17.0");
         pick.HeldBy!.Value.Reason.Should().Be("sdk_too_old");
-        pick.HeldBy.Value.Detail.Should().Contain("1.5.0").And.Contain(HostVersion);
+        pick.HeldBy.Value.Detail.Should().Contain("1.5.0").And.Contain(HostSdkVersion);
     }
 
     [Theory]

@@ -2293,8 +2293,11 @@ public sealed partial class PluginRepositoryService(
         var judgedBy = unattended && hostRuntime.WarnOnFloor
             ? new Reeve.Application.Versioning.HostRuntimeVersion(hostRuntime.Major, hostRuntime.HostVersion) { SdkVersion = hostRuntime.SdkVersion }
             : hostRuntime;
-        if (Reeve.Application.Versioning.PluginEntryResolver.ResolveManifest(manifestJson, judgedBy).Entry
-            is Reeve.Application.Versioning.PluginEntry.Refused refusal
+        var resolved = Reeve.Application.Versioning.PluginEntryResolver.ResolveManifest(manifestJson, judgedBy);
+        var entry = resolved.Entry is Reeve.Application.Versioning.PluginEntry.NotNative
+            ? (Reeve.Application.Versioning.PluginEntry?)Reeve.Application.Versioning.PluginEntryResolver.JudgeWasmFloor(manifestJson, judgedBy)
+            : resolved.Entry;
+        if (entry is Reeve.Application.Versioning.PluginEntry.Refused refusal
             && (refusal.Code == Reeve.Application.Versioning.PluginEntryRefusal.SdkIncompatible || refusal.UpgradeHostCures))
             return (refusal.Reason, $"Plugin '{pluginTypeId}' v{version}: {DescribeEntryRefusal(refusal, hostRuntime)}");
 

@@ -160,7 +160,7 @@ internal sealed class WasmHotInstallHarness : IDisposable
             NullLoggerFactory.Instance,
             pluginsOptions,
             NullLogger<WasmRegistrar>.Instance,
-            new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), TestTypeRegistry.Create(), runtimeRecords);
+            new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), TestTypeRegistry.Create(), runtimeRecords, Reeve.Application.Versioning.HostRuntimeVersion.Current);
         var bootActivator = new WasmBootRegistrationActivator(
             registrar, pluginRegistry, pluginsOptions,
             NullLogger<WasmBootRegistrationActivator>.Instance, scopeFactory, runtimeRecords);

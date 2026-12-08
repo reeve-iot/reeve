@@ -77,8 +77,10 @@ curl -sfL -H "Authorization: Bearer ${BEARER}" \
 
 command -v dotnet >/dev/null || fail "dotnet is required to declare the plugin"
 command -v jq >/dev/null || fail "jq is required to declare the plugin"
-dotnet tool install reeve-plugindev --version 1.4.0 --tool-path "${TMP}/plugindev" --add-source https://api.nuget.org/v3/index.json >"${TMP}/tool-install.log" 2>&1 \
-  || { tail -30 "${TMP}/tool-install.log" >&2; fail "reeve-plugindev 1.4.0 did not install"; }
+SDK_VERSION="$(sed -n 's:.*<ReeveSdkVersion>\(.*\)</ReeveSdkVersion>.*:\1:p' "${SCRIPT_DIR}/../../Directory.Packages.props")"
+[[ -n "${SDK_VERSION}" ]] || fail "ReeveSdkVersion is not set in Directory.Packages.props"
+dotnet tool install Reeve.PluginDev --version "${SDK_VERSION}" --tool-path "${TMP}/plugindev" --add-source https://api.nuget.org/v3/index.json >"${TMP}/tool-install.log" 2>&1 \
+  || { tail -30 "${TMP}/tool-install.log" >&2; fail "Reeve.PluginDev ${SDK_VERSION} did not install"; }
 "${TMP}/plugindev/reeve-plugindev" declare --manifest "${TMP}/unpacked/reeve-plugin.json" \
   || fail "declare refused ${PLUGIN_REPO}:${PLUGIN_VERSION}"
 

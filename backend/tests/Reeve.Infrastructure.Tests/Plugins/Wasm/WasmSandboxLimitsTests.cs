@@ -54,7 +54,7 @@ public sealed class WasmSandboxLimitsTests : IDisposable
             Describe(behaviour), new WasmGuestBehaviour.Answer(WasmGuestModule.NoOutputs)));
 
         var result = await Task.Run(() => WasmManifestGate.EvaluateAsync(
-            manifest, runtime, requireSignature: false, NullLogger.Instance, CancellationToken.None)).WaitAsync(HangGuard);
+            manifest, Reeve.Application.Versioning.HostRuntimeVersion.Current, runtime, requireSignature: false, NullLogger.Instance, CancellationToken.None)).WaitAsync(HangGuard);
 
         result.Passed.Should().Be(passes);
         if (passes)
@@ -141,6 +141,7 @@ public sealed class WasmSandboxLimitsTests : IDisposable
               "version": "1.0.0",
               "displayName": "Guest",
               "loader": "wasm",
+              "minSdkVersion": "1.0.0",
               "moduleAssetName": "plugin.wasm",
               "abiVersion": "1.0.0",
               "permissions": [],
@@ -163,7 +164,7 @@ public sealed class WasmSandboxLimitsTests : IDisposable
             NullLoggerFactory.Instance,
             Microsoft.Extensions.Options.Options.Create(new PluginsOptions()),
             NullLogger<WasmRegistrar>.Instance,
-            new FakeTargetableTypes(), TestTypeRegistry.Create(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
+            new FakeTargetableTypes(), TestTypeRegistry.Create(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
     private static WorkflowBlockContext Context() => new()
     {

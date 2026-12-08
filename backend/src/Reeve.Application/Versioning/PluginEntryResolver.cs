@@ -124,8 +124,6 @@ public static class PluginEntryResolver
         var facts = Facts(manifestJson!, root);
         if (string.Equals(String(root, "loader")?.Trim(), "wasm", StringComparison.OrdinalIgnoreCase))
         {
-            if (JudgeFlat(PluginBuildsReader.Read(manifestJson), host) is { } wasmRefusal)
-                return new PluginEntryResolution(facts, wasmRefusal);
             return new PluginEntryResolution(facts, new PluginEntry.NotNative());
         }
         var dllName = String(root, "dllAssetName");
@@ -172,6 +170,9 @@ public static class PluginEntryResolver
 
     private static PluginEntry.Refused SdkRefusal(SemVer? floor, SdkCompatibilityVerdict verdict) =>
         new(PluginEntryRefusal.SdkIncompatible, null, floor, verdict);
+
+    public static PluginEntry.Refused? JudgeWasmFloor(string? manifestJson, IHostRuntimeVersion host) =>
+        JudgeFlat(PluginBuildsReader.Read(manifestJson), host);
 
     private static PluginEntry.Refused? JudgeFlat(PluginBuildsReading reading, IHostRuntimeVersion host)
     {

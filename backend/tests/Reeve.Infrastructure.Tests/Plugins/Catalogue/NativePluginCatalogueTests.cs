@@ -573,7 +573,7 @@ public sealed class NativePluginCatalogueTests : IDisposable
         Directory.CreateDirectory(directory);
         File.WriteAllText(
             Path.Combine(directory, InstalledPluginManifest.FileName),
-            """{"pluginTypeId":"wasmy","version":"1.0.0","loader":"wasm","moduleAssetName":"wasmy.wasm","abiVersion":"1.0.0","minSdkVersion":"1.0.0"}""");
+            """{"pluginTypeId":"wasmy","version":"1.0.0","loader":"wasm","moduleAssetName":"wasmy.wasm","abiVersion":"1.0.0"}""");
         File.WriteAllBytes(Path.Combine(directory, "wasmy.wasm"), [0x00, 0x61, 0x73, 0x6D]);
 
         var scan = Catalogue().Scan(new Dictionary<string, string?> { ["wasmy"] = "1.0.0" });

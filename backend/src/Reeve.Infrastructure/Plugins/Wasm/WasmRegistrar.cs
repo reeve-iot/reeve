@@ -44,7 +44,8 @@ internal sealed partial class WasmRegistrar(
     ILogger<WasmRegistrar> logger,
     ITargetableTypes targetable,
     IWorkflowTypeRegistry typeRegistry,
-    PluginRuntimeRecords runtimeRecords) : IWasmRegistrar
+    PluginRuntimeRecords runtimeRecords,
+    Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime) : IWasmRegistrar
 {
     private readonly PluginsOptions _options = pluginsOptions.Value;
 
@@ -105,7 +106,7 @@ internal sealed partial class WasmRegistrar(
             ? await SigningCandidatesAsync(manifest.PluginTypeId, ct)
             : null;
         var gate = await WasmManifestGate.EvaluateAsync(
-            manifest, runtime, _options.RequireSignatureWasm, logger, ct, candidates);
+            manifest, hostRuntime, runtime, _options.RequireSignatureWasm, logger, ct, candidates);
         if (!gate.Passed)
             return WasmPrepared.OfDecline(Decline(manifest, gate.Kind, gate.DeclineReason!, gate.JudgesArtifact ? version : null, gate.RepeatsOnBoot));
 

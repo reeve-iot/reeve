@@ -12,6 +12,7 @@ namespace Reeve.Infrastructure.Tests.Plugins;
 public sealed class VirtualDevicesReleasePickTests
 {
     private const string Hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    private const string HostSdkVersion = "1.4.0";
     private static readonly Guid RepositoryId = Guid.NewGuid();
 
     private sealed class FakeAppVersion(SemVer version) : IAppVersionProvider
@@ -30,7 +31,8 @@ public sealed class VirtualDevicesReleasePickTests
         SemVer.TryParse("8.4.1", out var version);
         var enforcer = new CompatibilityEnforcer(
             new FakeAppVersion(version), Options.Create(new CompatibilityOptions { CompatibilityEnforcement = mode }));
-        var host = new HostRuntimeVersion(10, version, WarnOnFloor: mode == CompatibilityEnforcementMode.Warn);
+        SemVer.TryParse(HostSdkVersion, out var sdk);
+        var host = new HostRuntimeVersion(10, version, WarnOnFloor: mode == CompatibilityEnforcementMode.Warn) { SdkVersion = sdk };
         return release => VirtualDevicesRelease.HostRefusal(release, host, enforcer);
     }
 
@@ -54,7 +56,7 @@ public sealed class VirtualDevicesReleasePickTests
 
         pick.Version.Should().BeNull();
         pick.RepositoryId.Should().Be(RepositoryId);
-        pick.HostRefusal.Should().Contain("1.5.0").And.Contain("SDK 1.4.0");
+        pick.HostRefusal.Should().Contain("1.5.0").And.Contain($"SDK {HostSdkVersion}");
     }
 
     [Fact]

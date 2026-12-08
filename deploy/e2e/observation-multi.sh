@@ -186,11 +186,12 @@ mkdir -p "${ARTIFACT_DIR}"
 cp "${WORK_DIR}/plugin-build/PluginWithObserver.dll" "${ARTIFACT_DIR}/"
 FIXTURE_SHA256="$(sha256sum "${ARTIFACT_DIR}/PluginWithObserver.dll" | cut -d' ' -f1)"
 tar -C "${ARTIFACT_DIR}" -cf "${ARTIFACT_DIR}/layer.tar" PluginWithObserver.dll
-jq -n --arg id "${PLUGIN_TYPE_ID}" --arg version "${FIXTURE_VERSION}" --arg sha "${FIXTURE_SHA256}" --arg workload "${WORKLOAD_ID}" '{
+jq -n --arg sdk "$(sed -n 's:.*<ReeveSdkVersion>\(.*\)</ReeveSdkVersion>.*:\1:p' "${REPO_ROOT}/Directory.Packages.props")" --arg id "${PLUGIN_TYPE_ID}" --arg version "${FIXTURE_VERSION}" --arg sha "${FIXTURE_SHA256}" --arg workload "${WORKLOAD_ID}" '{
   pluginTypeId: $id,
   displayName: "Observer Fixture",
   version: $version,
   dllAssetName: "PluginWithObserver.dll",
+  minSdkVersion: $sdk,
   sha256: $sha,
   permissions: [
     { code: "workloads.deploy", required: true },
@@ -216,8 +217,10 @@ jq -n --arg id "${PLUGIN_TYPE_ID}" --arg version "${FIXTURE_VERSION}" --arg sha 
 }' >"${ARTIFACT_DIR}/reeve-plugin.json"
 
 step "declaring the fixture"
-dotnet tool install reeve-plugindev --version 1.4.0 --tool-path "${WORK_DIR}/plugindev" --add-source https://api.nuget.org/v3/index.json >"${WORK_DIR}/tool-install.log" 2>&1 \
-  || { tail -30 "${WORK_DIR}/tool-install.log" >&2; fail "reeve-plugindev 1.4.0 did not install"; }
+SDK_VERSION="$(sed -n 's:.*<ReeveSdkVersion>\(.*\)</ReeveSdkVersion>.*:\1:p' "${SCRIPT_DIR}/../../Directory.Packages.props")"
+[[ -n "${SDK_VERSION}" ]] || fail "ReeveSdkVersion is not set in Directory.Packages.props"
+dotnet tool install Reeve.PluginDev --version "${SDK_VERSION}" --tool-path "${WORK_DIR}/plugindev" --add-source https://api.nuget.org/v3/index.json >"${WORK_DIR}/tool-install.log" 2>&1 \
+  || { tail -30 "${WORK_DIR}/tool-install.log" >&2; fail "Reeve.PluginDev ${SDK_VERSION} did not install"; }
 "${WORK_DIR}/plugindev/reeve-plugindev" declare --manifest "${ARTIFACT_DIR}/reeve-plugin.json" \
   || fail "declare refused the fixture"
 
