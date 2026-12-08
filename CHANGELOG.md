@@ -27,8 +27,9 @@ Upgrading:
   entries must be ML-DSA-65 keys. The migration deletes the trusted keys an operator added (an Ed25519 key can verify
   nothing), replaces the shipped official key, keeps a repository's pinned key as it is (a pin that is not an ML-DSA-65
   key refuses every release of that repository until you replace it), clears index proposals and verifying keys, and sets
-  every `Verified` verdict to `VerificationFailed`. A plugin signed with Ed25519 stays refused under
-  `Plugins:RequireSignature` until you update it to a release signed with ML-DSA-65. A platform whose crypto provider has
+  every `Verified` verdict to `VerificationFailed`. A plugin release whose manifest carries an Ed25519 signature is
+  refused with the reason `signature_retired` on every deployment, whatever `Plugins:RequireSignature` says: it does not
+  load and is not restored until you update it to a release signed with ML-DSA-65. A platform whose crypto provider has
   no ML-DSA (never the published images) refuses to start with `Plugins:RequireSignature` or
   `Plugins:RequireSignatureWasm` on, and records `ml_dsa_unsupported` otherwise.
 

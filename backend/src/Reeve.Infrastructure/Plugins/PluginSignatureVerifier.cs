@@ -34,8 +34,6 @@ internal static class PluginSignatureVerifier
 
     public const string FlatLayerNotSingleFile = "flat_layer_not_single_file";
 
-    private const int Ed25519SignatureLength = 64;
-
     public static bool JudgesArtifact(string? reason) =>
         reason is not (KeyNotConfigured or ArtifactUnreadable or SigningInfoMissing or SigningInfoUnavailable or PlatformUnsupported);
 
@@ -163,11 +161,11 @@ internal static class PluginSignatureVerifier
     public static bool TryStripRetiredAlgorithmSignatures(string? manifestJson, out string stripped)
     {
         stripped = manifestJson ?? "";
-        if (string.IsNullOrWhiteSpace(manifestJson))
+        if (!Reeve.Application.Versioning.PluginManifestEra.IsSignedUnderRetiredAlgorithm(manifestJson))
             return false;
         try
         {
-            if (JsonNode.Parse(manifestJson) is not JsonObject root)
+            if (JsonNode.Parse(manifestJson!) is not JsonObject root)
                 return false;
             var holders = root["builds"] is JsonArray builds ? builds.OfType<JsonObject>().ToList() : [root];
             var found = false;
@@ -186,17 +184,14 @@ internal static class PluginSignatureVerifier
                 stripped = root.ToJsonString();
             return found;
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException)
         {
             return false;
         }
     }
 
-    internal static bool IsEd25519Signature(string signature)
-    {
-        var buffer = new byte[signature.Length / 4 * 3 + 3];
-        return Convert.TryFromBase64String(signature, buffer, out var written) && written == Ed25519SignatureLength;
-    }
+    internal static bool IsEd25519Signature(string signature) =>
+        Reeve.Application.Versioning.PluginManifestEra.IsRetiredSignature(signature);
 
     private static SignatureVerificationResult VerifyAgainstCandidates(
         Func<string, PluginSignatureResult> verify, string? manifestSignedBy, IReadOnlyList<SigningKeyCandidate> candidates)

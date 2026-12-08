@@ -54,9 +54,13 @@ a signature requirement.
   verdicts on the same wake (and on a managed list's reload, which is local to each replica), so the next start after a
   revoke or a trust is judged again. The cluster-bus wake is best effort: a replica that misses it keeps those verdicts
   until the entry file changes or the replica restarts.
-- An Ed25519 signature, a `reeve-build-v1:` payload and a signature over a manifest that changed after signing all read
-  `VerificationFailed`, provided some key accepts the manifest's signer; with no such key the release reads `Unsigned`
-  (`key_not_configured`), as any other release does. A platform whose crypto provider has no ML-DSA-65 verifies nothing: the host
+- A `reeve-build-v1:` payload and a signature over a manifest that changed after signing read `VerificationFailed`,
+  provided some key accepts the manifest's signer; with no such key the release reads `Unsigned` (`key_not_configured`),
+  as any other release does.
+- An installed release whose manifest carries an Ed25519 signature (top level or per build) is not judged by that
+  verdict at all: one classifier reads the manifest text before any other reader parses it, and every reader (restore,
+  boot reconciliation, catalogue, load, install) refuses it with `signature_retired`. The update check counts it as a
+  signed release, so a candidate that is unsigned or unverified raises `signature_dropped`, whatever verdict is stored. A platform whose crypto provider has no ML-DSA-65 verifies nothing: the host
   refuses to start while `Plugins:RequireSignature` or `Plugins:RequireSignatureWasm` is on, and otherwise records
   `ml_dsa_unsupported`.
 - A repository with no key at all yields "unsigned", never "verified".

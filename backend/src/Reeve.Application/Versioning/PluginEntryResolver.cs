@@ -10,6 +10,7 @@ public enum PluginEntryRefusal
     TargetFrameworkUnsupported,
     InvalidManifest,
     SdkIncompatible,
+    SignatureRetired,
 }
 
 public interface IHostRuntimeVersion
@@ -78,6 +79,7 @@ public abstract record PluginEntry
         {
             PluginEntryRefusal.TargetFrameworkUnsupported => "target_framework_unsupported",
             PluginEntryRefusal.SdkIncompatible => Verdict?.ReasonCode ?? SdkCompatibility.FloorMissingCode,
+            PluginEntryRefusal.SignatureRetired => PluginManifestEra.SignatureRetiredCode,
             _ => "invalid_manifest",
         };
 
@@ -85,6 +87,7 @@ public abstract record PluginEntry
         {
             PluginEntryRefusal.TargetFrameworkUnsupported => $"target_framework_unsupported: requires .NET {RequiredRuntimeMajor}",
             PluginEntryRefusal.SdkIncompatible => $"{Reason}: {Verdict?.Message}",
+            PluginEntryRefusal.SignatureRetired => $"{Reason}: {PluginManifestEra.SignatureRetiredMessage}",
             _ => "invalid_manifest",
         };
 
@@ -117,6 +120,8 @@ public static class PluginEntryResolver
             return new PluginEntryResolution(Empty, new PluginEntry.Refused(PluginEntryRefusal.InvalidManifest));
         var root = document.RootElement;
         var facts = Facts(manifestJson!, root);
+        if (PluginManifestEra.IsSignedUnderRetiredAlgorithm(manifestJson))
+            return new PluginEntryResolution(facts, new PluginEntry.Refused(PluginEntryRefusal.SignatureRetired));
         if (string.Equals(String(root, "loader")?.Trim(), "wasm", StringComparison.OrdinalIgnoreCase))
         {
             return new PluginEntryResolution(facts, new PluginEntry.NotNative());
@@ -171,6 +176,8 @@ public static class PluginEntryResolver
 
     public static WasmFloorJudgement JudgeWasm(string? manifestJson, IHostRuntimeVersion host)
     {
+        if (PluginManifestEra.IsSignedUnderRetiredAlgorithm(manifestJson))
+            return new WasmFloorJudgement(new PluginEntry.Refused(PluginEntryRefusal.SignatureRetired), null);
         var reading = PluginBuildsReader.Read(manifestJson);
         if (reading.InvalidDetail is not null || reading.Builds.Count == 0)
             return new WasmFloorJudgement(new PluginEntry.Refused(PluginEntryRefusal.InvalidManifest), null);

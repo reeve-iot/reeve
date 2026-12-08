@@ -998,7 +998,7 @@ A contract step is a step of a host migration's `Up`, or of boot-time DDL, after
 
 Additions, relaxations (`DROP NOT NULL`, a wider column), `Down`, and EF's own `DropForeignKey` and `DropCheckConstraint` do not count. A rename is an add, a copy and a later drop.
 
-A contract step expands first: a build stops using the object (the expand, shipped in the build whose core is E), and the removal ships in a release whose `ReeveRollFrom` is above E. The migration carries one line comment `// CONTRACT (expand X.Y.Z)` with E as a plain core. While `ReeveRollFrom` is unset every upgrade is a full stop and the marker is only required to be present. Once it is set, E must be strictly below `ReeveRollFrom`. A removal in the release that stops using the object would break the build one release back, which still reads and writes the old shape.
+A contract step expands first: a build stops using the object (the expand, shipped in the build whose core is E), and the removal ships in a release whose `ReeveRollFrom` is above E. The migration carries one line comment `// CONTRACT (expand X.Y.Z)` with E as a plain core. While `ReeveRollFrom` is unset every upgrade is a full stop and the marker is only required to be present. Once it is set, E must be strictly below `ReeveRollFrom`, except in a full-stop release, whose `ReeveRollFrom` is its own core and which names its own core. A removal in the release that stops using the object would break the build one release back, which still reads and writes the old shape.
 
 ### A hot table is never rebuilt in a rolling release
 

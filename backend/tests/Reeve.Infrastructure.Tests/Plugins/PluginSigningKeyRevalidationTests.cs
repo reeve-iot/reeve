@@ -219,6 +219,23 @@ public sealed class PluginSigningKeyRevalidationTests : IDisposable
     }
 
     [Fact]
+    public async Task A_pre_split_release_is_not_revalidated_so_a_key_change_does_not_rewrite_its_verdict()
+    {
+        Seed(repoKey: null, recordedStatus: SignatureStatus.Unsigned);
+        db.PluginRepositoryReleases.RemoveRange(await db.PluginRepositoryReleases.ToListAsync());
+        var preSplit = JsonNode.Parse(releaseManifest)!.AsObject();
+        preSplit["builds"]![0]!["signature"] = Convert.ToBase64String(new byte[64]);
+        db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(Guid.NewGuid(), repoId, Version,
+            DateTimeOffset.UnixEpoch, preSplit.ToJsonString(),
+            "registry.example/reeve-plugin-matter:2.15.0", new string('a', 64), false, DateTimeOffset.UnixEpoch));
+        await db.SaveChangesAsync();
+
+        var status = await StatusAfterAsync(publicKeyBase64);
+
+        status.Should().Be(SignatureStatus.Unsigned, "a revalidation that ran would have judged the Ed25519 signature and recorded a failure");
+    }
+
+    [Fact]
     public async Task Pinning_records_the_key_that_did_the_verifying()
     {
         Seed(repoKey: null, recordedStatus: SignatureStatus.Unsigned);

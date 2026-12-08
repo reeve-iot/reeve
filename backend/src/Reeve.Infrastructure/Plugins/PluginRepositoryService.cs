@@ -2286,6 +2286,7 @@ public sealed partial class PluginRepositoryService(
         Reeve.Application.Versioning.PluginEntryRefusal.TargetFrameworkUnsupported =>
             $"Plugin requires .NET {refusal.RequiredRuntimeMajor}; this host runs on .NET {hostRuntime.Major}. Upgrade the backend before installing this version.",
         Reeve.Application.Versioning.PluginEntryRefusal.SdkIncompatible => refusal.Verdict?.Message ?? "The plugin declares an SDK floor this host cannot judge.",
+        Reeve.Application.Versioning.PluginEntryRefusal.SignatureRetired => Reeve.Application.Versioning.PluginManifestEra.SignatureRetiredMessage,
         _ => "The plugin manifest cannot be resolved.",
     };
 
@@ -4186,7 +4187,14 @@ public sealed partial class PluginRepositoryService(
 
             ManifestDocument manifest;
             try { manifest = ParseManifest(manifestJson); }
-            catch (PluginInstallFailedException) { continue; }
+            catch (PluginInstallFailedException ex)
+            {
+                if (ex.Reason == Reeve.Application.Versioning.PluginManifestEra.SignatureRetiredCode)
+                    logger.LogWarning(
+                        "Signing-key revalidation: version {Version} of repository {RepositoryId} is not revalidated ({Reason}); its signature verdict is left untouched. {Detail}",
+                        version, repo.Id, ex.Reason, ex.Message);
+                continue;
+            }
 
             if (string.IsNullOrWhiteSpace(manifest.PluginTypeId)) continue;
             if (!onDiskByType.TryGetValue(manifest.PluginTypeId, out var forType))
@@ -5008,6 +5016,7 @@ public sealed partial class PluginRepositoryService(
 
     internal static ManifestDocument ParseManifest(string json, ILogger? logger = null)
     {
+        RefuseSignatureRetired(json);
         Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest? deployment = null;
         Reeve.PluginPackaging.PluginManifestDocument document;
         try { document = Reeve.PluginPackaging.PluginManifestReader.Read(json, section => Reeve.PluginDeployment.PluginDeploymentRule.Refuse(section, out deployment)); }
@@ -5035,6 +5044,14 @@ public sealed partial class PluginRepositoryService(
             document.Builds,
             document.Declared,
             document.DeclaredProblem);
+    }
+
+    internal static void RefuseSignatureRetired(string? manifestJson)
+    {
+        if (Reeve.Application.Versioning.PluginManifestEra.IsSignedUnderRetiredAlgorithm(manifestJson))
+            throw new PluginInstallFailedException(
+                Reeve.Application.Versioning.PluginManifestEra.SignatureRetiredCode,
+                Reeve.Application.Versioning.PluginManifestEra.SignatureRetiredMessage);
     }
 
     internal async Task<PluginSnapshot?> BuildCandidateSnapshotForVersionAsync(
@@ -5087,10 +5104,25 @@ public sealed partial class PluginRepositoryService(
         var installations = await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken);
         var sourceRepositoryId = PluginInstallationPrecedence.Pick(installations, pluginTypeId)?.RepositoryId ?? repositoryId;
         var repoRoot = Path.Combine(ResolvePluginsRoot(), sourceRepositoryId.ToString("D"));
-        if (!Directory.Exists(repoRoot))
-            return null;
+        var onDisk = Directory.Exists(repoRoot)
+            ? await PreviousSnapshotAsync(repoRoot, pluginTypeId, candidateVersion, installations, logger, cancellationToken)
+            : null;
+        return onDisk ?? await SnapshotOfRetiredInstallAsync(installations, pluginTypeId, cancellationToken);
+    }
 
-        return await PreviousSnapshotAsync(repoRoot, pluginTypeId, candidateVersion, installations, logger, cancellationToken);
+    private async Task<PluginSnapshot?> SnapshotOfRetiredInstallAsync(
+        IReadOnlyList<PluginInstallation> installations, string pluginTypeId, CancellationToken cancellationToken)
+    {
+        var record = PluginInstallationPrecedence.Pick(installations, pluginTypeId);
+        if (record is null)
+            return null;
+        var manifestJson = string.IsNullOrWhiteSpace(record.ArtifactManifestJson)
+            ? await db.PluginRepositoryReleases.AsNoTracking()
+                .Where(r => r.RepositoryId == record.RepositoryId && r.Version == record.InstalledVersion)
+                .Select(r => r.ManifestJson)
+                .FirstOrDefaultAsync(cancellationToken)
+            : record.ArtifactManifestJson;
+        return SnapshotOfRetiredRecord(manifestJson, installations, pluginTypeId, logger);
     }
 
     private async Task<IReadOnlyList<PluginUpdateAnomaly>> SourceChangeAnomaliesAsync(
@@ -5152,29 +5184,53 @@ public sealed partial class PluginRepositoryService(
             if (bestVersion is null || IsHigher(version, bestVersion))
             {
                 bestVersion = version;
-                var prevAsset = prevManifest.Loader == Reeve.PluginAbstractions.PluginLoaderKind.Native
-                    ? (prevManifest.DllAssetName ?? string.Empty)
-                    : (prevManifest.ModuleAssetName ?? string.Empty);
-                var prevDigest = prevManifest.Builds is null
-                    ? prevManifest.Sha256
-                    : AnomalyDigest(prevManifest, string.Equals(priorRecord.InstalledVersion, version, StringComparison.Ordinal)
-                        ? priorRecord.ArtifactSha256 ?? string.Empty : string.Empty);
-                best = new PluginSnapshot(
-                    prevManifest.PluginTypeId,
-                    prevAsset,
-                    prevManifest.SignedBy,
-                    priorRecord.SignatureStatus,
-                    priorRecord.VerifyingPublicKeyMlDsa65,
-                    prevManifest.Capabilities,
-                    prevManifest.Version,
-                    prevDigest,
-                    prevManifest.Loader)
-                {
-                    SignedUnderRetiredAlgorithm = retiredSignature && priorRecord.SignatureStatus == SignatureStatus.VerificationFailed,
-                };
+                best = SnapshotOfInstalled(prevManifest, priorRecord, version, retiredSignature);
             }
         }
         return best;
+    }
+
+    private static PluginSnapshot SnapshotOfInstalled(
+        ManifestDocument manifest, PluginInstallation record, string version, bool signedUnderRetiredAlgorithm)
+    {
+        var asset = manifest.Loader == Reeve.PluginAbstractions.PluginLoaderKind.Native
+            ? (manifest.DllAssetName ?? string.Empty)
+            : (manifest.ModuleAssetName ?? string.Empty);
+        var digest = manifest.Builds is null
+            ? manifest.Sha256
+            : AnomalyDigest(manifest, string.Equals(record.InstalledVersion, version, StringComparison.Ordinal)
+                ? record.ArtifactSha256 ?? string.Empty : string.Empty);
+        return new PluginSnapshot(
+            manifest.PluginTypeId,
+            asset,
+            manifest.SignedBy,
+            record.SignatureStatus,
+            record.VerifyingPublicKeyMlDsa65,
+            manifest.Capabilities,
+            manifest.Version,
+            digest,
+            manifest.Loader)
+        {
+            SignedUnderRetiredAlgorithm = signedUnderRetiredAlgorithm,
+        };
+    }
+
+    internal static PluginSnapshot? SnapshotOfRetiredRecord(
+        string? manifestJson, IReadOnlyList<PluginInstallation> installations, string pluginTypeId, ILogger logger)
+    {
+        if (!Reeve.Application.Versioning.PluginManifestEra.IsSignedUnderRetiredAlgorithm(manifestJson))
+            return null;
+        var record = PluginInstallationPrecedence.Pick(installations, pluginTypeId);
+        if (record is null || !PluginSignatureVerifier.TryStripRetiredAlgorithmSignatures(manifestJson, out var readable))
+            return null;
+        try
+        {
+            return SnapshotOfInstalled(ParseManifest(readable, logger), record, record.InstalledVersion, true);
+        }
+        catch (PluginInstallFailedException)
+        {
+            return null;
+        }
     }
 
     private static void ValidateSlug(string slug)
@@ -5352,6 +5408,7 @@ public sealed partial class PluginRepositoryService(
         var repo = await db.PluginRepositories.FirstOrDefaultAsync(r => r.Id == repositoryId, cancellationToken);
 
         var installation = await ReadArtifactRecordAsync(repositoryId, version, cancellationToken);
+        RefuseSignatureRetired(installation?.ArtifactManifestJson);
         if (installation is not null
             && await TryEnsureFromObjectStorageAsync(repositoryId, version, repo, installation, cancellationToken) is { } storedDir)
         {

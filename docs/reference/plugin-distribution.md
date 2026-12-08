@@ -128,8 +128,9 @@ a single file, so its layer must be the entry assembly and nothing else (the hos
 `.artifact-sha256` aside); a flat layer with other files reads `VerificationFailed` with the reason
 `flat_layer_not_single_file`.
 
-A `reeve-build-v1:` signature, an Ed25519 signature (reason `signature_ed25519_unsupported`) and a signature over the
-entry assembly alone all read `VerificationFailed`. Re-sign the release with a current `reeve-plugindev pack`.
+A `reeve-build-v1:` signature and a signature over the entry assembly alone read `VerificationFailed`. A manifest
+whose `signature` (top level, or on a build) is an Ed25519 signature is refused before it is parsed, with the reason
+`signature_retired`, at install, restore, catalogue and load. Re-sign the release with a current `reeve-plugindev pack`.
 
 A verified build whose `minSdkVersion` is below, or in another major than, the `Reeve.PluginAbstractions` version its
 signed `deps.json` names is refused at install and at load as `sdk_floor_below_build`.
@@ -549,6 +550,7 @@ it flags the instance for re-authorisation (`plugin.oauth.reauth_required`) or c
 | `repository_not_found` | The targeted repository does not exist. |
 | `release_not_found` | No cached release with that version. |
 | `invalid_manifest` | Strict validation failed — a missing field, malformed JSON, or an unknown permission code. |
+| `signature_retired` | The manifest carries an Ed25519 signature (top level or on a build): the release was signed before the SDK split with an algorithm Reeve no longer accepts. Update the plugin to a release signed with ML-DSA-65. |
 | `invalid_build` | A `builds` list is malformed or one of its builds fails verification. Malformed: declared beside a top-level `sha256`, `signature`, `minBackendVersion` or `compatibility`; empty; a framework that is not `netN.0` (N below 1000); two builds of one framework; some builds signed and others not; an unknown or malformed build field; on a WASM, GitHub or GitLab release. Failing: a missing build directory or entry, a non-managed entry, a framework attribute that differs from the declared framework, a SHA-256 that differs from the claim, builds that verify to different statuses or keys, or a `reeve-plugin.json` below the layer's top. The detail names the build; the whole install is refused and nothing reaches the version directory (422). A flat manifest's entry hash mismatch uses the same reason. |
 | `target_framework_unsupported` | The native entry assembly targets a .NET major newer than the host's runtime, or, for a list, no build targets a major the runtime can run. The extracted file is deleted, `plugin.install.failed` is audited and the request answers 422; the compatibility warning mode does not admit it. A host upgrade is the remedy. |
 | `incompatible_host_version` | The host version is below the minimum the release asks of it: the release's floor, or, for a list, the lowest floor among the builds this runtime can run. The compatibility warning mode installs anyway. |
