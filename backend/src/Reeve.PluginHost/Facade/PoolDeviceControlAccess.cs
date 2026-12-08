@@ -1,5 +1,5 @@
 using System.Text.Json;
-using Reeve.Contracts;
+using Reeve.Contracts.Devices;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -9,19 +9,19 @@ namespace Reeve.PluginHost.Facade;
 
 internal sealed class PoolDeviceControlAccess(Guid instanceId, HostCalls calls) : IDeviceControlAccess
 {
-    public Task<DeviceCommandResponse> SendCanonicalCommandAsync(Guid deviceId, CanonicalDeviceCommandRequest request, CancellationToken ct)
+    public Task<DeviceCommandResult> SendCanonicalCommandAsync(Guid deviceId, CanonicalDeviceCommandRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         return CommandAsync(null, deviceId, request, ct);
     }
 
-    public Task<DeviceCommandResponse> SendCanonicalCommandForUserAsync(Guid userId, Guid deviceId, CanonicalDeviceCommandRequest request, CancellationToken ct)
+    public Task<DeviceCommandResult> SendCanonicalCommandForUserAsync(Guid userId, Guid deviceId, CanonicalDeviceCommandRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         return CommandAsync(userId, deviceId, request, ct);
     }
 
-    public async Task<DeviceCommandResponse> SetRawPropertiesAsync(Guid deviceId, IReadOnlyDictionary<string, JsonElement> properties, CancellationToken ct)
+    public async Task<DeviceCommandResult> SetRawPropertiesAsync(Guid deviceId, IReadOnlyDictionary<string, JsonElement> properties, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(properties);
         var answer = await calls.CallAsync(
@@ -33,7 +33,7 @@ internal sealed class PoolDeviceControlAccess(Guid instanceId, HostCalls calls) 
         return ReadResponse(answer, DeviceTargets.RawProperties);
     }
 
-    private async Task<DeviceCommandResponse> CommandAsync(Guid? userId, Guid deviceId, CanonicalDeviceCommandRequest request, CancellationToken ct)
+    private async Task<DeviceCommandResult> CommandAsync(Guid? userId, Guid deviceId, CanonicalDeviceCommandRequest request, CancellationToken ct)
     {
         var answer = await calls.CallAsync(
             DeviceTargets.Command,
@@ -44,8 +44,8 @@ internal sealed class PoolDeviceControlAccess(Guid instanceId, HostCalls calls) 
         return ReadResponse(answer, DeviceTargets.Command);
     }
 
-    private static DeviceCommandResponse ReadResponse(DeviceCommandAnswer answer, string target)
+    private static DeviceCommandResult ReadResponse(DeviceCommandAnswer answer, string target)
     {
-        return PoolAnswers.Read<DeviceCommandResponse>(answer.Response, target);
+        return PoolAnswers.Read<DeviceCommandResult>(answer.Response, target);
     }
 }
