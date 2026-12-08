@@ -438,6 +438,7 @@ export type SystemStatusBox = z.infer<typeof systemStatusBoxSchema>
 export const systemStatusResponseSchema = z.object({
   statusLine: z.string(),
   version: z.string(),
+  sdkVersion: z.string(),
   incomplete: z.array(z.string()),
   boxes: z.array(systemStatusBoxSchema),
   managedFeatures: z.array(z.string()).nullable().optional(),

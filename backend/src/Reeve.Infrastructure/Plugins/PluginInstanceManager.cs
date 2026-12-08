@@ -40,7 +40,10 @@ using RunningEntry = (Reeve.PluginAbstractions.IReevePlugin Plugin, Infrastructu
 public abstract record PluginInstalledAssemblyResolution
 {
     private PluginInstalledAssemblyResolution() { }
-    public sealed record Found(string Path) : PluginInstalledAssemblyResolution;
+    public sealed record Found(string Path) : PluginInstalledAssemblyResolution
+    {
+        public UnmetSdkFloor? UnmetFloor { get; init; }
+    }
     public sealed record Refused(Reeve.Application.Versioning.PluginEntry.Refused Reason) : PluginInstalledAssemblyResolution;
     public sealed record Missing : PluginInstalledAssemblyResolution;
 }
@@ -59,7 +62,6 @@ public sealed partial class PluginInstanceManager(
     ISystemClock systemClock,
     ILogger<PluginInstanceManager> logger,
     DomainMetrics domainMetrics,
-    ICompatibilityEnforcer compatibilityEnforcer,
     IPluginInstanceRowStore instanceRows,
     TimeProvider timeProvider,
     Reeve.Infrastructure.Cluster.ReplicaEligibility eligibility,
@@ -395,7 +397,7 @@ public sealed partial class PluginInstanceManager(
                 if (frameworkRefusal.Reason.UpgradeHostCures)
                     MarkHostUpgradeRequired(instanceId, reason);
                 return Faulted(instanceId, pluginTypeId, frameworkRefusal.Pin, frameworkRefusal.Pin, reason,
-                    occurrenceReason: code, repeatsOnBoot: true);
+                    occurrenceReason: code, repeatsOnBoot: true, upgradeHostCures: frameworkRefusal.Reason.UpgradeHostCures);
             }
             if (resolved is PluginAssemblyPathSelection.Resolved selectedEntry)
             {
@@ -416,15 +418,8 @@ public sealed partial class PluginInstanceManager(
                         "the installed version could not be read; the newest version on disk was used");
             }
 
-            var (registered, judgeAt) = CompatibilityTarget(pluginTypeId, assemblyPath, pin);
-            var compatibility = await JudgeCompatibilityAsync(instanceId, pluginTypeId, judgeAt, cancellationToken);
-            if (compatibility.BlockedReason is { } blocked)
-            {
-                faultedPlugins[instanceId] = (pluginTypeId, blocked);
-                MarkHostUpgradeRequired(instanceId, blocked);
-                return Faulted(instanceId, pluginTypeId, recordVersion: judgeAt, occurrenceVersion: compatibility.JudgedVersion, blocked);
-            }
-            compatibilityWarning = compatibility.Warning;
+            compatibilityWarning = UnmetFloorWarning(resolved as PluginAssemblyPathSelection.Resolved);
+            var registered = string.IsNullOrEmpty(assemblyPath) ? pluginRegistry.FindRegistered(pluginTypeId) : null;
 
             if (!string.IsNullOrEmpty(assemblyPath))
             {
@@ -432,6 +427,8 @@ public sealed partial class PluginInstanceManager(
                 {
                     case Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Refused typeRefusal:
                         faultedPlugins[instanceId] = (pluginTypeId, typeRefusal.Problem);
+                        if (typeRefusal.UpgradeHostCures)
+                            MarkHostUpgradeRequired(instanceId, typeRefusal.Problem);
                         return FaultedByRefusal(instanceId, pluginTypeId, pin, typeRefusal);
                     case Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Selected selected:
                         factory = selected.Factory;
@@ -783,11 +780,12 @@ public sealed partial class PluginInstanceManager(
 
             var occurrenceVersion = inPluginCode && !Pools.Pooled.PooledCallFailures.CarriesNoVersion(ex) ? loadedVersion : null;
             if (string.IsNullOrEmpty(pluginTypeId))
-                return new CallExit(new CallResult.Failed(failure, null), ExceptionDispatchInfo.Capture(ex));
+                return new CallExit(new CallResult.Failed(failure, null) { UpgradeHostCures = refusal.HostUpgradeCures }, ExceptionDispatchInfo.Capture(ex));
 
             var faulted = Faulted(
                 instanceId, pluginTypeId, loadedVersion, occurrenceVersion, failure, refusal.Occurrence,
-                repeatsOnBoot: (ex as Pools.Pooled.PooledPluginCallException)?.IsVerificationVerdict == true);
+                repeatsOnBoot: (ex as Pools.Pooled.PooledPluginCallException)?.IsVerificationVerdict == true,
+                upgradeHostCures: refusal.HostUpgradeCures);
             return faulted with { Failure = ExceptionDispatchInfo.Capture(ex) };
         }
     }
@@ -824,8 +822,8 @@ public sealed partial class PluginInstanceManager(
     internal static string WarnedStartFailure(string failure, string? compatibilityWarning) =>
         compatibilityWarning is null
             ? failure
-            : $"{PluginEntry.Refused.IncompatibleHostVersion}: this version {compatibilityWarning} It was loaded only because compatibility is set to warn, "
-              + $"and its start failed: {failure} Upgrade the backend, or install a release this host supports.";
+            : $"{SdkCompatibility.TooOldCode}: {compatibilityWarning} It was loaded only because compatibility is set to warn, "
+              + $"and its start failed: {failure} Upgrade Reeve, or install a release this host supports.";
 
     private readonly record struct StartRefusal(string Failure, string? Occurrence, bool HostUpgradeCures);
 
@@ -838,51 +836,8 @@ public sealed partial class PluginInstanceManager(
             compatibilityWarning is not null);
     }
 
-    private readonly record struct CompatibilityJudgement(string? BlockedReason, string? JudgedVersion, string? Warning);
-
-    private (RegisteredFactory? Registered, string? JudgeAt) CompatibilityTarget(
-        string pluginTypeId, string assemblyPath, string? pin)
-    {
-        var registered = string.IsNullOrEmpty(assemblyPath) ? pluginRegistry.FindRegistered(pluginTypeId) : null;
-        return (registered, registered is null ? pin : registered.Version);
-    }
-
-    private async Task<CompatibilityJudgement> JudgeCompatibilityAsync(
-        Guid instanceId, string pluginTypeId, string? version, CancellationToken cancellationToken)
-    {
-        var (range, judgedVersion) = await ResolvePluginCompatibilityAsync(pluginTypeId, version, cancellationToken);
-        var decision = compatibilityEnforcer.Evaluate(range, out var compatReason);
-        if (decision == CompatibilityDecision.Allowed)
-        {
-            return new CompatibilityJudgement(null, judgedVersion, null);
-        }
-
-        var newRefusal = recoveryBackoff.IsNewRefusal(instanceId, $"compatibility.{decision}: {compatReason}");
-        var compatibilityLevel = !newRefusal ? LogLevel.Debug : decision == CompatibilityDecision.Blocked ? LogLevel.Error : LogLevel.Warning;
-        if (logger.IsEnabled(compatibilityLevel))
-        {
-            logger.Log(
-                compatibilityLevel,
-                "Plugin instance {InstanceId} ({PluginTypeId}) compatibility: {Reason}",
-                instanceId, pluginTypeId, compatReason);
-        }
-
-        if (newRefusal)
-        {
-            using var auditScope = serviceScopeFactory.CreateScope();
-            var auditWriter = auditScope.ServiceProvider.GetRequiredService<IAuditWriter>();
-            await auditWriter.WriteAsync(new AuditEntry(
-                null,
-                decision == CompatibilityDecision.Blocked ? "plugin.compatibility.blocked" : "plugin.compatibility.warned",
-                "PluginInstance",
-                instanceId,
-                new { instanceId, pluginTypeId, reason = compatReason }), cancellationToken);
-        }
-
-        return decision == CompatibilityDecision.Blocked
-            ? new CompatibilityJudgement($"{PluginEntry.Refused.IncompatibleHostVersion}: {compatReason ?? "incompatible host version"}", judgedVersion, null)
-            : new CompatibilityJudgement(null, judgedVersion, compatReason ?? "is outside this host's compatibility range.");
-    }
+    private static string? UnmetFloorWarning(PluginAssemblyPathSelection.Resolved? selected) =>
+        selected?.UnmetFloor?.Message;
 
     private Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection SelectNativeType(
         Guid instanceId, string pluginTypeId, string assemblyPath)
@@ -904,10 +859,11 @@ public sealed partial class PluginInstanceManager(
     }
 
     private CallExit Faulted(Guid instanceId, string pluginTypeId, string? recordVersion, string? occurrenceVersion,
-        string reason, string? occurrenceReason = null, bool repeatsOnBoot = false)
+        string reason, string? occurrenceReason = null, bool repeatsOnBoot = false, bool upgradeHostCures = false)
     {
         RecordFault(instanceId, pluginTypeId, recordVersion, occurrenceVersion, occurrenceReason ?? reason);
-        return new CallExit(new CallResult.Failed(reason, occurrenceVersion) { RepeatsOnBoot = repeatsOnBoot }, null);
+        return new CallExit(
+            new CallResult.Failed(reason, occurrenceVersion) { RepeatsOnBoot = repeatsOnBoot, UpgradeHostCures = upgradeHostCures }, null);
     }
 
     private void RecordFault(Guid instanceId, string pluginTypeId, string? recordVersion, string? occurrenceVersion, string occurrenceReason)
@@ -920,7 +876,7 @@ public sealed partial class PluginInstanceManager(
         Guid instanceId, string pluginTypeId, string? pin, Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Refused refusal)
     {
         RecordFault(instanceId, pluginTypeId, pin, pin, refusal.Occurrence);
-        return new CallExit(CallResult.Failed.Refusal(refusal.Problem, pin, refusal.RepeatsOnBoot), null);
+        return new CallExit(CallResult.Failed.Refusal(refusal.Problem, pin, refusal.RepeatsOnBoot, refusal.UpgradeHostCures), null);
     }
 
     private bool IsStopping => runtimeRecords.IsStopping || StoppingToken.IsCancellationRequested;
@@ -1102,7 +1058,10 @@ public sealed partial class PluginInstanceManager(
         switch (choice.Outcome)
         {
             case InstalledManifestOutcome.Chosen:
-                return new PluginInstalledAssemblyResolution.Found(((Reeve.Application.Versioning.PluginEntry.Resolved)choice.Entry!).EntryPath);
+            {
+                var chosen = (Reeve.Application.Versioning.PluginEntry.Resolved)choice.Entry!;
+                return new PluginInstalledAssemblyResolution.Found(chosen.EntryPath) { UnmetFloor = chosen.UnmetFloor is { } unmet ? new UnmetSdkFloor(unmet, host.SdkVersion) : null };
+            }
             case InstalledManifestOutcome.EntryRefused:
                 return new PluginInstalledAssemblyResolution.Refused((Reeve.Application.Versioning.PluginEntry.Refused)choice.Entry!);
             case InstalledManifestOutcome.EntryDllMissing:
@@ -1520,7 +1479,7 @@ public sealed partial class PluginInstanceManager(
         if (hostUpgradeCures)
             MarkHostUpgradeRequired(instanceId, reason);
         return new CallExit(
-            CallResult.Failed.Refusal(reason, version, repeatsOnBoot),
+            CallResult.Failed.Refusal(reason, version, repeatsOnBoot, hostUpgradeCures),
             ExceptionDispatchInfo.Capture(new InvalidOperationException(reason)));
     }
 
@@ -1528,10 +1487,8 @@ public sealed partial class PluginInstanceManager(
         Guid instanceId, string pluginTypeId, PluginAssemblyPathSelection.Resolved? targetEntry, CancellationToken cancellationToken)
     {
         var assemblyPath = targetEntry?.Path ?? "";
-        var (_, judgeAt) = CompatibilityTarget(pluginTypeId, assemblyPath, targetEntry?.Pin);
-        var compatibility = await JudgeCompatibilityAsync(instanceId, pluginTypeId, judgeAt, cancellationToken);
-        if (compatibility.BlockedReason is { } blocked)
-            return RefuseReload(instanceId, pluginTypeId, compatibility.JudgedVersion, blocked, blocked, hostUpgradeCures: true, repeatsOnBoot: true);
+        var judgeAt = targetEntry?.Pin;
+        var compatibilityWarning = UnmetFloorWarning(targetEntry);
 
         if (string.IsNullOrEmpty(assemblyPath))
             return null;
@@ -1540,7 +1497,7 @@ public sealed partial class PluginInstanceManager(
         {
             case Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Refused typeRefusal:
                 return RefuseReload(
-                    instanceId, pluginTypeId, judgeAt, typeRefusal.Problem, typeRefusal.Occurrence, hostUpgradeCures: false,
+                    instanceId, pluginTypeId, judgeAt, typeRefusal.Problem, typeRefusal.Occurrence, hostUpgradeCures: typeRefusal.UpgradeHostCures,
                     repeatsOnBoot: typeRefusal.RepeatsOnBoot);
             case Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Selected { Factory: Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory pooled }:
                 try
@@ -1549,7 +1506,7 @@ public sealed partial class PluginInstanceManager(
                 }
                 catch (Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginCallException verdict) when (verdict.IsVerificationVerdict)
                 {
-                    var refusal = StartRefusalOf(verdict, compatibility.Warning);
+                    var refusal = StartRefusalOf(verdict, compatibilityWarning);
                     return RefuseReload(
                         instanceId, pluginTypeId, judgeAt, refusal.Failure, refusal.Occurrence!, refusal.HostUpgradeCures, repeatsOnBoot: true);
                 }
@@ -1688,84 +1645,6 @@ public sealed partial class PluginInstanceManager(
 
     private void RecordDrainOccurrence(Guid instanceId, string pluginTypeId, string? runningVersion, string reason) =>
         runtimeRecords.RecordOccurrence(pluginTypeId, new FaultSubject.Instance(instanceId), runningVersion, reason);
-
-    private async Task<(CompatibilityRange Range, string? JudgedVersion)> ResolvePluginCompatibilityAsync(
-        string pluginTypeId, string? pin, CancellationToken cancellationToken)
-    {
-        try
-        {
-            using var scope = serviceScopeFactory.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            if (await InstalledManifestJsonAsync(db, pluginTypeId, pin, cancellationToken) is { } installedManifest)
-            {
-                return (Reeve.Application.Versioning.PluginEntryResolver.ReadRelease(installedManifest).Compatibility, pin);
-            }
-
-            var pluginTypeProbe = System.Text.Json.JsonSerializer.Serialize(new { pluginTypeId });
-            var matchingReleases = await db.PluginRepositoryReleases
-                .AsNoTracking()
-                .Where(r => EF.Functions.JsonContains(r.ManifestJson, pluginTypeProbe))
-                .ToListAsync(cancellationToken);
-            var candidates = PluginReleaseOrdering.OrderBySemverDesc(matchingReleases)
-                .Where(r => ManifestDeclaresPluginType(r.ManifestJson, pluginTypeId))
-                .Take(50)
-                .ToList();
-            var judged = JudgedRelease(candidates, pin);
-
-            return judged is null
-                ? (new CompatibilityRange(null, null), null)
-                : (Reeve.Application.Versioning.PluginEntryResolver.ReadRelease(judged.ManifestJson).Compatibility,
-                    AttributedVersion(judged, pin));
-        }
-        catch (Exception ex)
-        {
-            LogCompatibilityUnresolved(logger, ex, pluginTypeId);
-            return (new CompatibilityRange(null, null), null);
-        }
-    }
-
-    private static async Task<string?> InstalledManifestJsonAsync(
-        ReeveDbContext db, string pluginTypeId, string? version, CancellationToken cancellationToken)
-        => InstalledSnapshotFor(
-            Reeve.Domain.Entities.PluginInstallationPrecedence.Pick(
-                await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken), pluginTypeId),
-            version);
-
-    internal static string? InstalledSnapshotFor(Reeve.Domain.Entities.PluginInstallation? installation, string? version)
-        => installation is not null
-            && !string.IsNullOrWhiteSpace(installation.ArtifactManifestJson)
-            && string.Equals(installation.InstalledVersion, version?.Trim(), StringComparison.Ordinal)
-                ? installation.ArtifactManifestJson
-                : null;
-
-    internal static Reeve.Domain.Entities.PluginRepositoryRelease? JudgedRelease(
-        IReadOnlyList<Reeve.Domain.Entities.PluginRepositoryRelease> newestFirst, string? pin) =>
-        newestFirst.FirstOrDefault(r => string.Equals(r.Version, pin, StringComparison.Ordinal))
-        ?? (newestFirst.Count > 0 ? newestFirst[0] : null);
-
-    internal static string? AttributedVersion(Reeve.Domain.Entities.PluginRepositoryRelease judged, string? pin) =>
-        string.Equals(judged.Version, pin, StringComparison.Ordinal) ? pin : null;
-
-    private static bool ManifestDeclaresPluginType(string manifestJson, string pluginTypeId)
-    {
-        try
-        {
-            using var doc = System.Text.Json.JsonDocument.Parse(manifestJson);
-            if (doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object) return false;
-            foreach (var prop in doc.RootElement.EnumerateObject())
-            {
-                if (string.Equals(prop.Name, "pluginTypeId", StringComparison.OrdinalIgnoreCase)
-                    && prop.Value.ValueKind == System.Text.Json.JsonValueKind.String)
-                {
-                    return string.Equals(prop.Value.GetString(), pluginTypeId, StringComparison.Ordinal);
-                }
-            }
-        }
-        catch (System.Text.Json.JsonException)
-        {
-        }
-        return false;
-    }
 
     private bool Admitted(Reeve.Infrastructure.Plugins.Cluster.IPluginDispatchView view, Guid instanceId, string pluginTypeId)
     {
@@ -2231,9 +2110,6 @@ public sealed partial class PluginInstanceManager(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Reload of plugin instance {InstanceId} ({PluginTypeId}) could not verify its target before the stop; the start verifies it again.")]
     private static partial void LogReloadTargetUnverified(ILogger logger, Exception exception, Guid instanceId, string pluginTypeId);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Could not resolve compatibility for plugin type {PluginTypeId}; treating as unconstrained.")]
-    private static partial void LogCompatibilityUnresolved(ILogger logger, Exception exception, string pluginTypeId);
 }
 
 public sealed partial class PluginInstanceRecoveryHostedService(

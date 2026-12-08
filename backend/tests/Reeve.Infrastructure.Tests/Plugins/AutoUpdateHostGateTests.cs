@@ -1,9 +1,7 @@
 using AwesomeAssertions;
-using Microsoft.Extensions.Options;
 using Reeve.Application.Versioning;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Versioning;
 using Reeve.PluginPackaging;
 using Reeve.Tests.Shared;
 using Xunit;
@@ -17,20 +15,11 @@ public sealed class AutoUpdateHostGateTests
     private const string HostSdkVersion = "1.4.0";
     private const string Baseline = "7.16.0";
 
-    private sealed class FakeAppVersion(SemVer version) : IAppVersionProvider
-    {
-        public string InformationalVersion => version.ToString();
-        public SemVer Version => version;
-    }
-
-    private static (IHostRuntimeVersion Host, ICompatibilityEnforcer Enforcer) Host(
-        CompatibilityEnforcementMode mode, int runtime = 10)
+    private static IHostRuntimeVersion Host(CompatibilityEnforcementMode mode, int runtime = 10, string sdkVersion = HostSdkVersion)
     {
         SemVer.TryParse(HostVersion, out var version);
-        SemVer.TryParse(HostSdkVersion, out var sdk);
-        var enforcer = new CompatibilityEnforcer(
-            new FakeAppVersion(version), Options.Create(new CompatibilityOptions { CompatibilityEnforcement = mode }));
-        return (new HostRuntimeVersion(runtime, version, WarnOnFloor: mode == CompatibilityEnforcementMode.Warn) { SdkVersion = sdk }, enforcer);
+        SemVer.TryParse(sdkVersion, out var sdk);
+        return new HostRuntimeVersion(runtime, version, WarnOnFloor: mode == CompatibilityEnforcementMode.Warn) { SdkVersion = sdk };
     }
 
     private static string Build(int framework, string floor) =>
@@ -54,8 +43,7 @@ public sealed class AutoUpdateHostGateTests
 
     private static AutoUpdateHostPick Pick(CompatibilityEnforcementMode mode, params PluginRepositoryRelease[] releases)
     {
-        var (host, enforcer) = Host(mode);
-        return AutoUpdateHostGate.Pick(PluginAutoUpdateMode.FollowLatestMinor, Baseline, releases, "matter", host, enforcer);
+        return AutoUpdateHostGate.Pick(PluginAutoUpdateMode.FollowLatestMinor, Baseline, releases, "matter", Host(mode));
     }
 
     [Theory]
@@ -153,11 +141,11 @@ public sealed class AutoUpdateHostGateTests
     [Fact]
     public void Warn_still_lets_an_operator_install_the_release_auto_update_holds()
     {
-        var (host, enforcer) = Host(CompatibilityEnforcementMode.Warn);
+        var host = Host(CompatibilityEnforcementMode.Warn);
         var manifest = DualBuild("7.17.0", "1.5.0");
 
-        PluginRepositoryService.HostRefusal(manifest, "matter", "7.17.0", host, enforcer, unattended: false).Should().BeNull();
-        PluginRepositoryService.HostRefusal(manifest, "matter", "7.17.0", host, enforcer, unattended: true).Should().NotBeNull();
+        PluginRepositoryService.HostRefusal(manifest, "matter", "7.17.0", host, unattended: false).Should().BeNull();
+        PluginRepositoryService.HostRefusal(manifest, "matter", "7.17.0", host, unattended: true).Should().NotBeNull();
     }
 
     [Fact]
@@ -165,13 +153,49 @@ public sealed class AutoUpdateHostGateTests
     {
         var held = new PluginAutoUpdateSubscription(
             Guid.NewGuid(), "matter", Guid.NewGuid(), Baseline, PluginAutoUpdateMode.FollowLatestMinor, DateTimeOffset.UnixEpoch);
-        held.SetPendingApproval("7.17.0", AutoUpdateHostGate.HoldAnomaliesJson("sdk_too_old"), DateTimeOffset.UnixEpoch);
+        held.SetPendingApproval("7.17.0", AutoUpdateHostGate.HoldAnomaliesJson("sdk_too_old", upgradeHostCures: true), DateTimeOffset.UnixEpoch);
         var anomalous = new PluginAutoUpdateSubscription(
             Guid.NewGuid(), "matter", Guid.NewGuid(), Baseline, PluginAutoUpdateMode.FollowLatestMinor, DateTimeOffset.UnixEpoch);
         anomalous.SetPendingApproval("7.17.0",
-            """[{"Code":"sdk_too_old"},{"Code":"signing_key_changed"}]""", DateTimeOffset.UnixEpoch);
+            """[{"Code":"sdk_too_old","UpgradeHostCures":true},{"Code":"signing_key_changed"}]""", DateTimeOffset.UnixEpoch);
 
         AutoUpdateHostGate.IsHostHold(held).Should().BeTrue();
         AutoUpdateHostGate.IsHostHold(anomalous).Should().BeFalse();
+        var heldDto = PluginMarketplaceService.ToDto(held);
+        heldDto.PendingApprovalIsRefusalHold.Should().BeTrue();
+        heldDto.PendingApprovalHoldCuredByUpgrade.Should().BeTrue();
+        var anomalousDto = PluginMarketplaceService.ToDto(anomalous);
+        anomalousDto.PendingApprovalIsRefusalHold.Should().BeFalse();
+        anomalousDto.PendingApprovalHoldCuredByUpgrade.Should().BeFalse();
+    }
+    [Theory]
+    [InlineData("2.0.0", true)]
+    [InlineData("0.9.0", false)]
+    public void A_major_mismatch_is_a_host_hold_only_when_the_plugin_is_built_for_a_newer_major(string floor, bool cured)
+    {
+        var refusal = PluginRepositoryService.HostRefusal(
+            Flat("7.17.0", floor), "matter", "7.17.0", Host(CompatibilityEnforcementMode.Enforce), unattended: true)!.Value;
+        var parked = new PluginAutoUpdateSubscription(
+            Guid.NewGuid(), "matter", Guid.NewGuid(), Baseline, PluginAutoUpdateMode.FollowLatestMinor, DateTimeOffset.UnixEpoch);
+        parked.SetPendingApproval("7.17.0", AutoUpdateHostGate.HoldAnomaliesJson(refusal.Reason, refusal.UpgradeHostCures), DateTimeOffset.UnixEpoch);
+
+        refusal.Reason.Should().Be("sdk_major_mismatch");
+        AutoUpdateHostGate.IsHostHold(parked).Should().Be(cured);
+        var dto = PluginMarketplaceService.ToDto(parked);
+        dto.PendingApprovalIsRefusalHold.Should().BeTrue();
+        dto.PendingApprovalHoldCuredByUpgrade.Should().Be(cured);
+    }
+
+    [Fact]
+    public void A_missing_floor_is_a_hold_no_host_upgrade_cures()
+    {
+        var parked = new PluginAutoUpdateSubscription(
+            Guid.NewGuid(), "matter", Guid.NewGuid(), Baseline, PluginAutoUpdateMode.FollowLatestMinor, DateTimeOffset.UnixEpoch);
+        parked.SetPendingApproval("7.17.0", AutoUpdateHostGate.HoldAnomaliesJson("sdk_floor_missing", upgradeHostCures: false), DateTimeOffset.UnixEpoch);
+
+        var dto = PluginMarketplaceService.ToDto(parked);
+
+        dto.PendingApprovalIsRefusalHold.Should().BeTrue();
+        dto.PendingApprovalHoldCuredByUpgrade.Should().BeFalse();
     }
 }

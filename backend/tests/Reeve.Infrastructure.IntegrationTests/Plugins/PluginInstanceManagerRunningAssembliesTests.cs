@@ -135,7 +135,6 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
             Substitute.For<ISystemClock>(),
             NullLogger<PluginInstanceManager>.Instance,
             TestDomainMetrics.Create(),
-            new NoOpCompatibilityEnforcer(),
             runtimeRecords: _records,
             instanceRows: new TablePluginInstanceRowStore(serviceScopeFactory),
             timeProvider: TimeProvider.System, eligibility: new Reeve.Infrastructure.Cluster.ReplicaEligibility(), generationGuard: PermissivePluginGenerationGuard.Instance,

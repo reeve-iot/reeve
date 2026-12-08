@@ -21,11 +21,33 @@ export interface PluginManifest {
   sha256: string
   signature?: string
   capabilities?: string[]
-  minBackendVersion?: string
+  minSdkVersion?: string
+  builds?: Array<{ minSdkVersion?: string }>
   permissions?: Array<string | { code: string; required?: boolean }>
   deviceTypes?: string[]
   hosts?: string[]
   [key: string]: unknown
+}
+
+function sdkVersionParts(version: string): number[] {
+  return version.split(/[-+]/)[0].split('.').map((part) => Number.parseInt(part, 10) || 0)
+}
+
+function compareSdkVersions(left: string, right: string): number {
+  const a = sdkVersionParts(left)
+  const b = sdkVersionParts(right)
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    const difference = (a[index] ?? 0) - (b[index] ?? 0)
+    if (difference !== 0) return difference
+  }
+  return 0
+}
+
+export function manifestSdkFloor(manifest: PluginManifest | null): string | null {
+  if (!manifest) return null
+  if (manifest.minSdkVersion) return manifest.minSdkVersion
+  const floors = (manifest.builds ?? []).map((build) => build.minSdkVersion).filter((floor): floor is string => !!floor)
+  return floors.length === 0 ? null : floors.reduce((lowest, floor) => (compareSdkVersions(floor, lowest) < 0 ? floor : lowest))
 }
 
 export function manifestRequestedPermissions(manifest: PluginManifest | null): RequestedPermission[] {

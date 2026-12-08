@@ -150,14 +150,15 @@ public sealed class WasmManifestGateParityTests
         hotRuntime.DidNotReceive().LoadModule(Arg.Any<string>(), Arg.Any<WasmModuleOptions>());
     }
 
-    public static TheoryData<string?, string> RefusedFloors()
+    public static TheoryData<string?, string, bool> RefusedFloors()
     {
         var sdk = Reeve.Application.Versioning.HostRuntimeVersion.Current.SdkVersion;
         return new()
         {
-            { null, "sdk_floor_missing" },
-            { $"{sdk.Major + 1}.0.0", "sdk_major_mismatch" },
-            { $"{sdk.Major}.{sdk.Minor + 1}.0", "sdk_too_old" },
+            { null, "sdk_floor_missing", false },
+            { $"{sdk.Major + 1}.0.0", "sdk_major_mismatch", true },
+            { $"{Math.Max(sdk.Major - 1, 0)}.0.0", "sdk_major_mismatch", false },
+            { $"{sdk.Major}.{sdk.Minor + 1}.0", "sdk_too_old", true },
         };
     }
 
@@ -183,7 +184,7 @@ public sealed class WasmManifestGateParityTests
 
     [Theory]
     [MemberData(nameof(RefusedFloors))]
-    public async Task Gate_and_registrar_both_refuse_a_wasm_manifest_whose_sdk_floor_this_host_cannot_meet(string? floor, string reason)
+    public async Task Gate_and_registrar_both_refuse_a_wasm_manifest_whose_sdk_floor_this_host_cannot_meet(string? floor, string reason, bool upgradeCures)
     {
         var root = Path.Combine(Path.GetTempPath(), "GateParity_" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -195,6 +196,7 @@ public sealed class WasmManifestGateParityTests
             NullLogger.Instance, CancellationToken.None);
         gate.Passed.Should().BeFalse();
         gate.DeclineReason.Should().Be(reason);
+        gate.UpgradeHostCures.Should().Be(upgradeCures);
         gateRuntime.DidNotReceive().LoadModule(Arg.Any<string>(), Arg.Any<WasmModuleOptions>());
 
         var pluginRegistry = EmptyPluginRegistry();
@@ -202,6 +204,9 @@ public sealed class WasmManifestGateParityTests
             .RegisterOrReplaceAsync(InstalledPluginManifest.TryRead(dir)!, null, CancellationToken.None);
         outcome.Registered.Should().BeFalse();
         outcome.DeclineReason.Should().Be(reason);
+        outcome.UpgradeHostCures.Should().Be(upgradeCures);
+        outcome.Result.Should().BeOfType<Reeve.Infrastructure.Plugins.Runtime.CallResult.Failed>()
+            .Which.UpgradeHostCures.Should().Be(upgradeCures);
         pluginRegistry.Find("wasm-floor").Should().BeNull();
     }
 

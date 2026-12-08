@@ -6,6 +6,7 @@ namespace Reeve.Contracts;
 public sealed record SystemStatusResponse(
     string StatusLine,
     string Version,
+    string SdkVersion,
     IReadOnlyList<string> Incomplete,
     IReadOnlyList<SystemStatusBox> Boxes)
 {

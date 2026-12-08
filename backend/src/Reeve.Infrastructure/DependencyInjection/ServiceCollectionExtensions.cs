@@ -155,7 +155,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Application.Versioning.IHostRuntimeVersion>(sp => new Reeve.Application.Versioning.HostRuntimeVersion(
             Environment.Version.Major,
             sp.GetRequiredService<Reeve.Application.Versioning.IAppVersionProvider>().Version,
-            sp.GetRequiredService<Reeve.Application.Versioning.ICompatibilityEnforcer>().Mode == Reeve.Application.Versioning.CompatibilityEnforcementMode.Warn));
+            sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<Reeve.Infrastructure.Versioning.CompatibilityOptions>>().Value.CompatibilityEnforcement
+                == Reeve.Application.Versioning.CompatibilityEnforcementMode.Warn));
         services.AddOptions<Reeve.Infrastructure.Alerts.AlertRetentionOptions>()
             .Bind(configuration.GetSection(Reeve.Infrastructure.Alerts.AlertRetentionOptions.SectionName))
             .ValidateOnStart();
@@ -858,8 +859,6 @@ public static class ServiceCollectionExtensions
             Reeve.Infrastructure.Versioning.AppVersionProvider>();
         services.Configure<Reeve.Infrastructure.Versioning.CompatibilityOptions>(
             configuration.GetSection(Reeve.Infrastructure.Versioning.CompatibilityOptions.SectionName));
-        services.AddSingleton<Reeve.Application.Versioning.ICompatibilityEnforcer,
-            Reeve.Infrastructure.Versioning.CompatibilityEnforcer>();
         services.AddScoped<Reeve.Application.Repositories.IRepositoryCredentialStore,
             Reeve.Infrastructure.Repositories.RepositoryCredentialStore>();
         services.Configure<Reeve.Infrastructure.Repositories.RepositoryHostPolicyOptions>(

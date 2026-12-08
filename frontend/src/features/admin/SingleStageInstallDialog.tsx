@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -29,6 +29,7 @@ import {
   manifestRequestedDeviceTypes,
   manifestRequestedHosts,
   manifestRequestedPermissions,
+  manifestSdkFloor,
   type PluginManifest,
 } from '../../contracts/pluginRepositoryContracts'
 import { PluginInstallAnomalyModal } from './PluginInstallAnomalyModal'
@@ -82,6 +83,13 @@ export function SingleStageInstallDialog({
   const closeSetupNotice = () => setSetupNotice(null)
   const [instanceFailureReason, setInstanceFailureReason] = useState<string | null>(null)
 
+  const sdkFloor = useMemo(() => manifestSdkFloor(manifest), [manifest])
+  const hostStatus = useQuery({
+    queryKey: queryKeys.systemStatus,
+    queryFn: ({ signal }) => apiClient.system.getStatus(signal),
+    enabled: open && sdkFloor !== null,
+    retry: false,
+  })
   const requested = useMemo(() => manifestRequestedPermissions(manifest), [manifest])
   const requestedTypes = useMemo(() => manifestRequestedDeviceTypes(manifest), [manifest])
   const requestedHosts = useMemo(() => manifestRequestedHosts(manifest), [manifest])
@@ -256,10 +264,13 @@ export function SingleStageInstallDialog({
                     <Typography variant="subtitle2" color="textSecondary">Plugin type</Typography>
                     <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>{manifest.pluginTypeId}</Typography>
                   </Box>
-                  {manifest.minBackendVersion && (
+                  {sdkFloor && (
                     <Box>
-                      <Typography variant="subtitle2" color="textSecondary">Minimum backend</Typography>
-                      <Typography variant="body2">{manifest.minBackendVersion}</Typography>
+                      <Typography variant="subtitle2" color="textSecondary">Minimum Reeve SDK</Typography>
+                      <Typography variant="body2" data-testid="plugin-install-sdk-floor">
+                        {sdkFloor}
+                        {hostStatus.data ? ` (this Reeve provides SDK ${hostStatus.data.sdkVersion})` : ''}
+                      </Typography>
                     </Box>
                   )}
                   {manifest.capabilities && manifest.capabilities.length > 0 && (

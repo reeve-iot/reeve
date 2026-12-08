@@ -46,7 +46,7 @@ import {
 } from '../../contracts/pluginRepositoryContracts'
 import { useIsCapabilityOn, usePermissions } from '../auth/authStore'
 import { CAPABILITY_SWITCHED_OFF_TITLE, CapabilitySwitchedOffNotice } from '../../components/CapabilitySwitchedOffNotice'
-import { ANOMALY_CODE_LABELS, deviceTypeChoiceText, isHostHold } from './pluginAnomalyLabels'
+import { ANOMALY_CODE_LABELS, deviceTypeChoiceText, hostHoldText } from './pluginAnomalyLabels'
 import { PluginAnomalyValueChange } from './PluginAnomalyValueChange'
 import { usePluginConfigFields } from './usePluginConfigFields'
 import { pluginSignatureChip, pluginSignatureChipHref } from './pluginSignatureChip'
@@ -666,7 +666,7 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
   const hasPending = Boolean(subscription?.pendingApprovalVersion)
   const pendingVersion = subscription?.pendingApprovalVersion ?? ''
   const pendingAnomalies = subscription?.pendingApprovalAnomalies ?? []
-  const hostHold = isHostHold(pendingAnomalies)
+  const hostHold = subscription?.pendingApprovalIsRefusalHold === true
   const deviceTypeHold = deviceTypeChoiceText(pendingAnomalies)
   const configFields = usePluginConfigFields(pluginTypeId, latestManifest, [
     ...latestReqHosts,
@@ -882,7 +882,7 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
             </Typography>
             <Typography variant="caption" color="textSecondary">
               {hostHold
-                ? 'This version needs a newer backend. It is taken automatically once the backend is upgraded.'
+                ? hostHoldText(subscription?.pendingApprovalHoldCuredByUpgrade === true)
                 : deviceTypeHold ?? 'Anomalies were detected that require operator approval.'}
             </Typography>
             {pendingAnomalies.length > 0 && (

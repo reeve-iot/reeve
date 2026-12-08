@@ -16,14 +16,16 @@ export const ANOMALY_CODE_LABELS: Record<string, string> = {
   source_repository_changed: 'Installed from another repository',
   update_rolled_back: 'Update rolled back repeatedly',
   update_rollback_failed: 'Update rollback failed',
-  incompatible_host_version: 'Needs a newer Reeve backend',
   target_framework_unsupported: 'Needs a newer .NET runtime',
+  sdk_too_old: 'Needs a newer Reeve backend',
+  sdk_major_mismatch: 'Built for another Reeve SDK generation',
+  sdk_floor_missing: 'Does not declare the Reeve SDK it needs',
 }
 
-const HOST_HOLD_CODES = new Set(['incompatible_host_version', 'target_framework_unsupported'])
-
-export function isHostHold(anomalies: readonly { code: string }[]): boolean {
-  return anomalies.length > 0 && anomalies.every((a) => HOST_HOLD_CODES.has(a.code))
+export function hostHoldText(curedByUpgrade: boolean): string {
+  return curedByUpgrade
+    ? 'This version needs a newer backend. It is taken automatically once the backend is upgraded.'
+    : 'No upgrade of this backend runs this version. Reject it, or wait for a release of the plugin that this Reeve can run.'
 }
 
 export function deviceTypeChoiceText(anomalies: readonly { code: string; previous?: string | null }[]): string | null {

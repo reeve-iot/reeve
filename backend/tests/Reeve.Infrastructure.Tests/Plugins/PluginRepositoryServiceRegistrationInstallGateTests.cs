@@ -96,7 +96,7 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
         var subscription = new PluginAutoUpdateSubscription(
             Guid.NewGuid(), "duplicate-id", _repoId, "0.9.0", PluginAutoUpdateMode.FollowLatestMinor, DateTimeOffset.UnixEpoch);
         subscription.SetPendingApproval(
-            Version, Reeve.Infrastructure.Plugins.AutoUpdateHostGate.HoldAnomaliesJson(PluginAnomalyCodes.UnsignedInstall), DateTimeOffset.UnixEpoch);
+            Version, Reeve.Infrastructure.Plugins.AutoUpdateHostGate.HoldAnomaliesJson(PluginAnomalyCodes.UnsignedInstall, upgradeHostCures: false), DateTimeOffset.UnixEpoch);
         _db.PluginAutoUpdateSubscriptions.Add(subscription);
         await _db.SaveChangesAsync();
 
@@ -589,7 +589,6 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEvaluator>(),
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService>(),
             Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
-            Substitute.For<Reeve.Application.Versioning.ICompatibilityEnforcer>(),
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             hostBuilds: Substitute.For<Reeve.Application.Abstractions.IHostBuildConsensus>(),

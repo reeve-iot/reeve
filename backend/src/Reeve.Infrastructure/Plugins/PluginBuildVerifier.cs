@@ -113,8 +113,12 @@ internal static class PluginBuildVerifier
         if (!string.Equals(actual, declared.Sha256, StringComparison.Ordinal))
             throw Invalid($"Build {label}: sha256 of '{dllAssetName}' is {actual}, the manifest declares {declared.Sha256}.");
 
-        return new VerifiedBuild(declared, directory, entry,
-            PluginSignatureVerifier.VerifyBuild(entry, declared.Signature, signedBy, candidates));
+        var signature = PluginSignatureVerifier.VerifyBuild(entry, declared.Signature, signedBy, candidates);
+        if (signature.Status == SignatureStatus.Verified
+            && PluginFloorBound.Judge(declared.SdkFloor, entry) is { IsCompatible: false } belowBuild)
+            throw new PluginInstallFailedException(belowBuild.ReasonCode!, $"Build {label}: {belowBuild.Message}");
+
+        return new VerifiedBuild(declared, directory, entry, signature);
     }
 
     public static void RefuseNestedManifests(string layerDirectory)

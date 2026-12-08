@@ -195,19 +195,19 @@ compatibility reason; with `Enforce` the install is refused.
 
 ### A plugin auto-update is on hold with "Needs a newer Reeve backend"
 
-Cause: the newest release declares a `minBackendVersion` above this host, or ships builds only for a newer .NET
-runtime. Auto-update never installs such a release, under `Enforce` or `Warn`; `Warn` covers an operator's own
+Cause: the newest release declares an SDK floor above the SDK this host provides, or ships builds only for a newer
+.NET runtime. Auto-update never installs such a release, under `Enforce` or `Warn`; `Warn` covers an operator's own
 install only. A compatible release newer than the installed one is taken instead when there is one.
 
 Fix: upgrade the backend; the next sync releases the hold and installs the release. Reject skips that version.
 
-### A plugin installed under `Warn` is faulted with `incompatible_host_version` after a restart
+### A plugin installed under `Warn` is faulted with `sdk_too_old` after a restart
 
-Cause: this backend is outside the host range the version declares, and the version was loaded only because of
+Cause: the version asks for a newer Reeve SDK than this backend provides, and the version was loaded only because of
 `CompatibilityEnforcement=Warn`, and its start failed (for example a missing type or method). The host does not fall
 back to an earlier version on its own.
 
-Fix: run a backend the version supports, or install a release this host supports from the plugin's marketplace page.
+Fix: run a backend that provides the SDK the version needs, or install a release this host supports from the plugin's marketplace page.
 
 ### Devices are missing after a plugin version moved
 

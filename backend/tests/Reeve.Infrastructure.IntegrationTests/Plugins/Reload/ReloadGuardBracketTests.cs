@@ -178,7 +178,6 @@ public sealed class ReloadGuardBracketTests
             Substitute.For<Reeve.Application.Abstractions.ISystemClock>(),
             NullLogger<PluginInstanceManager>.Instance,
             TestDomainMetrics.Create(),
-            new NoOpCompatibilityEnforcer(),
             systemAlertBus: null,
             reloadGuard: guard,
             instanceRows: new TablePluginInstanceRowStore(serviceScopeFactory),

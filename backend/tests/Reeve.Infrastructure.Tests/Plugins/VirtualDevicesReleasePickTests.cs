@@ -29,11 +29,9 @@ public sealed class VirtualDevicesReleasePickTests
     private static Func<PluginRepositoryRelease, string?> Host(CompatibilityEnforcementMode mode)
     {
         SemVer.TryParse("8.4.1", out var version);
-        var enforcer = new CompatibilityEnforcer(
-            new FakeAppVersion(version), Options.Create(new CompatibilityOptions { CompatibilityEnforcement = mode }));
         SemVer.TryParse(HostSdkVersion, out var sdk);
         var host = new HostRuntimeVersion(10, version, WarnOnFloor: mode == CompatibilityEnforcementMode.Warn) { SdkVersion = sdk };
-        return release => VirtualDevicesRelease.HostRefusal(release, host, enforcer);
+        return release => VirtualDevicesRelease.HostRefusal(release, host);
     }
 
     [Theory]

@@ -113,7 +113,6 @@ public sealed partial class PluginRepositoryService(
     Reeve.Workloads.Abstractions.Network.INetworkAttachmentEvaluator networkAttachmentEvaluator,
     Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService networkAttachmentEnumeration,
     Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder attachmentPins,
-    Reeve.Application.Versioning.ICompatibilityEnforcer compatibilityEnforcer,
     IPluginArtifactStore artifactStore,
     Reeve.Workloads.Abstractions.Providers.IWorkloadProviderRegistry providerRegistry,
     IHostBuildConsensus hostBuilds,
@@ -2003,7 +2002,7 @@ public sealed partial class PluginRepositoryService(
                     cancellationToken);
             }
 
-            var pick = AutoUpdateHostGate.Pick(sub.Mode, baseline, releases, sub.PluginTypeId, hostRuntime, compatibilityEnforcer);
+            var pick = AutoUpdateHostGate.Pick(sub.Mode, baseline, releases, sub.PluginTypeId, hostRuntime);
             await ReconcileHostHoldAsync(sub, pick, cancellationToken);
 
             var candidate = pick.Candidate;
@@ -2252,14 +2251,19 @@ public sealed partial class PluginRepositoryService(
         if (sub.PendingApprovalVersion is not null)
             return;
 
-        sub.SetPendingApproval(held, AutoUpdateHostGate.HoldAnomaliesJson(refusal.Reason), clock.UtcNow);
+        sub.SetPendingApproval(held, AutoUpdateHostGate.HoldAnomaliesJson(refusal.Reason, refusal.UpgradeHostCures), clock.UtcNow);
         await auditWriter.WriteAsync(new AuditEntry(null, "plugin.autoupdate.blocked",
             "PluginAutoUpdateSubscription", sub.Id,
             new { sub.PluginTypeId, newVersion = held, reason = refusal.Reason, detail = refusal.Detail }),
             cancellationToken);
-        logger.LogWarning(
-            "Plugin auto-update: subscription {SubId} holds {Version} until the backend is upgraded — {Detail}",
-            sub.Id, held, refusal.Detail);
+        if (refusal.UpgradeHostCures)
+            logger.LogWarning(
+                "Plugin auto-update: subscription {SubId} holds {Version} until the backend is upgraded — {Detail}",
+                sub.Id, held, refusal.Detail);
+        else
+            logger.LogWarning(
+                "Plugin auto-update: subscription {SubId} holds {Version}; no upgrade of this backend admits it, only a different release — {Detail}",
+                sub.Id, held, refusal.Detail);
     }
 
     private async Task<bool> TryBookRolloutAsync(
@@ -2285,10 +2289,9 @@ public sealed partial class PluginRepositoryService(
         _ => "The plugin manifest cannot be resolved.",
     };
 
-    internal static (string Reason, string Detail)? HostRefusal(
+    internal static (string Reason, string Detail, bool UpgradeHostCures)? HostRefusal(
         string manifestJson, string pluginTypeId, string version,
-        Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime, Reeve.Application.Versioning.ICompatibilityEnforcer compatibilityEnforcer,
-        bool unattended)
+        Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime, bool unattended)
     {
         var judgedBy = unattended && hostRuntime.WarnOnFloor
             ? new Reeve.Application.Versioning.HostRuntimeVersion(hostRuntime.Major, hostRuntime.HostVersion) { SdkVersion = hostRuntime.SdkVersion }
@@ -2297,19 +2300,10 @@ public sealed partial class PluginRepositoryService(
         var entry = resolved.Entry is Reeve.Application.Versioning.PluginEntry.NotNative
             ? (Reeve.Application.Versioning.PluginEntry?)Reeve.Application.Versioning.PluginEntryResolver.JudgeWasmFloor(manifestJson, judgedBy)
             : resolved.Entry;
-        if (entry is Reeve.Application.Versioning.PluginEntry.Refused refusal
-            && (refusal.Code == Reeve.Application.Versioning.PluginEntryRefusal.SdkIncompatible || refusal.UpgradeHostCures))
-            return (refusal.Reason, $"Plugin '{pluginTypeId}' v{version}: {DescribeEntryRefusal(refusal, hostRuntime)}");
-
-        if (Reeve.PluginPackaging.PluginBuildsReader.Read(manifestJson).IsList)
-            return null;
-
-        var decision = compatibilityEnforcer.Evaluate(
-            Reeve.Application.Versioning.PluginEntryResolver.ReadRelease(manifestJson).Compatibility, out var reason);
-        return decision == Reeve.Application.Versioning.CompatibilityDecision.Blocked
-            || (unattended && decision == Reeve.Application.Versioning.CompatibilityDecision.Warned)
-            ? (Reeve.Application.Versioning.PluginEntry.Refused.IncompatibleHostVersion, $"Plugin '{pluginTypeId}' v{version} {reason} Upgrade the backend before installing this version.")
-            : null;
+        return entry is Reeve.Application.Versioning.PluginEntry.Refused refusal
+            && (refusal.Code == Reeve.Application.Versioning.PluginEntryRefusal.SdkIncompatible || refusal.UpgradeHostCures)
+                ? (refusal.Reason, $"Plugin '{pluginTypeId}' v{version}: {DescribeEntryRefusal(refusal, hostRuntime)}", refusal.UpgradeHostCures)
+                : null;
     }
 
     public async Task<IReadOnlyCollection<PluginRepositoryReleaseDto>> ListReleasesAsync(Guid actorUserId, Guid repositoryId, CancellationToken cancellationToken = default)
@@ -2728,7 +2722,7 @@ public sealed partial class PluginRepositoryService(
                 + "It would be stored trimmed under a different identity — strip the whitespace and re-release the plugin.");
         }
 
-        if (HostRefusal(release.ManifestJson, manifest.PluginTypeId, release.Version, hostRuntime, compatibilityEnforcer,
+        if (HostRefusal(release.ManifestJson, manifest.PluginTypeId, release.Version, hostRuntime,
                 unattended: isAutoUpdate) is { } hostRefusal)
         {
             await auditWriter.WriteAsync(
@@ -3651,7 +3645,7 @@ public sealed partial class PluginRepositoryService(
                     logger.LogWarning(
                         "Plugin install: native type '{PluginTypeId}' was not hot-registered ({Reason}); it will not appear in the plugin-type catalogue until the backend restarts.",
                         manifest.PluginTypeId, nativeRegistration?.DeclineReason ?? "no_outcome");
-                    if (Reeve.Application.Versioning.PluginEntry.Refused.IsCuredByHostUpgrade(nativeRegistration?.DeclineReason))
+                    if (nativeRegistration is { UpgradeHostCures: true })
                         await auditWriter.WriteAsync(new AuditEntry(actorUserId, "plugin.load.rejected", "PluginType",
                             null, new { pluginTypeId = manifest.PluginTypeId, reason = nativeRegistration!.DeclineReason }),
                             cancellationToken);

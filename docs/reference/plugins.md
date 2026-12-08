@@ -610,7 +610,7 @@ a start's verification gives; it creates nothing in the pool. A verification tha
 running, a deadline passes) is not a verdict: the reload goes on and the start verifies again. A refused reload fails at
 the target version naming the refusal, the running instance keeps running, is not marked faulted and keeps answering,
 and the request answers 409 with the refusal's reason. A verification refusal is recorded once on the type and in the
-`plugin.load.rejected` audit entry, and once on the instance; a floor refusal is audited `plugin.compatibility.blocked`
+`plugin.load.rejected` audit entry, and once on the instance; a floor refusal is audited `plugin.load.rejected`
 (`plugin.compatibility.warned` under `Warn`). A factory a host registers itself and a WebAssembly type are reloaded
 without the verification. Metadata checks that need no running pool (the manifest's capabilities against the code, the
 type id against the manifest) are `reeve-plugindev validate`'s; the host refuses a type id mismatch when the instance

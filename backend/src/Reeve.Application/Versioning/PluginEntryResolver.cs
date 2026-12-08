@@ -74,8 +74,6 @@ public abstract record PluginEntry
         SemVer? RequiredSdkVersion = null,
         SdkCompatibilityVerdict? Verdict = null) : PluginEntry
     {
-        public const string IncompatibleHostVersion = "incompatible_host_version";
-
         public string Reason => Code switch
         {
             PluginEntryRefusal.TargetFrameworkUnsupported => "target_framework_unsupported",
@@ -97,11 +95,6 @@ public abstract record PluginEntry
             _ => false,
         };
 
-        public static bool IsCuredByHostUpgrade(string? reason) =>
-            reason is not null
-            && (reason.StartsWith("target_framework_unsupported", StringComparison.Ordinal)
-                || reason.StartsWith(SdkCompatibility.TooOldCode, StringComparison.Ordinal)
-                || reason.StartsWith(IncompatibleHostVersion, StringComparison.Ordinal));
     }
 }
 

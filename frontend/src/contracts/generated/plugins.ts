@@ -36,6 +36,8 @@ export const autoUpdateSubscriptionSchema = z.object({
   pendingApprovalVersion: z.string().nullable().optional(),
   pendingApprovalAnomalies: z.array(pluginUpdateAnomalySchema).nullable().optional(),
   pendingApprovalDetectedUtc: z.iso.datetime({ offset: true }).nullable().optional(),
+  pendingApprovalIsRefusalHold: z.boolean(),
+  pendingApprovalHoldCuredByUpgrade: z.boolean(),
 })
 export type AutoUpdateSubscription = z.infer<typeof autoUpdateSubscriptionSchema>
 

@@ -522,7 +522,7 @@ Every change, and every failure worth an operator's attention, emits an entry: `
 `removed` / `sync_failed`; `plugin.install.started` / `succeeded` / `failed` / `confirmed` / `consent_covered`;
 `plugin.load.identity_mismatch`; `plugin.update.anomaly_detected`; `plugin.autoupdate.blocked` /
 `approved` / `rejected` / `applied`; `plugin.reload.requested` / `completed` / `failed`;
-`plugin.compatibility.blocked` / `warned`; `plugin.signature.rejected`;
+`plugin.compatibility.warned`; `plugin.signature.rejected`;
 `plugin.oauth.reauth_required` / `reauth_cleared`.
 
 Routine passes that find nothing leave no row. `plugin.repository.synced` is written only when a sync added a

@@ -144,7 +144,6 @@ public sealed class PluginRepositoryServiceInstallConsentGateTests : IDisposable
             attachmentEvaluator,
             attachmentEnumeration,
             new Reeve.Infrastructure.Workloads.Consent.AttachmentPinBuilder(),
-            Substitute.For<Reeve.Application.Versioning.ICompatibilityEnforcer>(),
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             hostBuilds: Substitute.For<Reeve.Application.Abstractions.IHostBuildConsensus>(),

@@ -122,6 +122,8 @@ function mockUpdates(opts: {
         baselineVersion: '1.0.0',
         lastCheckedUtc: null,
         lastAppliedVersion: null,
+        pendingApprovalIsRefusalHold: false,
+        pendingApprovalHoldCuredByUpgrade: false,
       })
     }),
     http.post(`/api/plugins/types/${PLUGIN_TYPE_ID}/auto-update/reject`, async ({ request }) => {
@@ -138,6 +140,8 @@ function mockUpdates(opts: {
         baselineVersion: '1.0.0',
         lastCheckedUtc: null,
         lastAppliedVersion: null,
+        pendingApprovalIsRefusalHold: false,
+        pendingApprovalHoldCuredByUpgrade: false,
       })
     }),
     http.post(`/api/workloads/updates/${INTENT_ID}/abandon`, () => {

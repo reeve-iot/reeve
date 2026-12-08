@@ -1,5 +1,4 @@
 using AwesomeAssertions;
-using NSubstitute;
 using Reeve.Application.Versioning;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginPackaging;
@@ -25,10 +24,9 @@ public sealed class PluginRepositoryServiceHostRefusalTests
 
     private static string FloorOtherMajor => $"{Sdk.Major + 8}.0.0";
 
-    private static (string Reason, string Detail)? Refusal(string manifest, int runtime)
+    private static (string Reason, string Detail, bool UpgradeHostCures)? Refusal(string manifest, int runtime)
     {
-        var enforcer = Substitute.For<ICompatibilityEnforcer>();
-        return PluginRepositoryService.HostRefusal(manifest, "p", "1.0.0", new HostRuntimeVersion(runtime), enforcer, unattended: false);
+        return PluginRepositoryService.HostRefusal(manifest, "p", "1.0.0", new HostRuntimeVersion(runtime), unattended: false);
     }
 
     [Fact]
@@ -71,10 +69,10 @@ public sealed class PluginRepositoryServiceHostRefusalTests
         Flat(FloorMet).Should().BeNull();
     }
 
-    private static (string Reason, string Detail)? Flat(string floor) =>
+    private static (string Reason, string Detail, bool UpgradeHostCures)? Flat(string floor) =>
         PluginRepositoryService.HostRefusal(
             $$"""{"pluginTypeId":"p","dllAssetName":"P.dll","minSdkVersion":"{{floor}}"}""", "p", "1.0.0",
-            new HostRuntimeVersion(10), Substitute.For<ICompatibilityEnforcer>(), unattended: false);
+            new HostRuntimeVersion(10), unattended: false);
 
     [Fact]
     public void A_wasm_release_is_judged_by_its_sdk_floor_at_install()
@@ -93,11 +91,10 @@ public sealed class PluginRepositoryServiceHostRefusalTests
         var manifest =
             $$"""{"pluginTypeId":"p","loader":"wasm","moduleAssetName":"p.wasm","minSdkVersion":"{{FloorTooNew}}"}""";
         var warn = new HostRuntimeVersion(10, WarnOnFloor: true);
-        var enforcer = Substitute.For<ICompatibilityEnforcer>();
 
-        PluginRepositoryService.HostRefusal(manifest, "p", "1.0.0", warn, enforcer, unattended: false)
+        PluginRepositoryService.HostRefusal(manifest, "p", "1.0.0", warn, unattended: false)
             .Should().BeNull();
-        PluginRepositoryService.HostRefusal(manifest, "p", "1.0.0", warn, enforcer, unattended: true)!.Value.Reason
+        PluginRepositoryService.HostRefusal(manifest, "p", "1.0.0", warn, unattended: true)!.Value.Reason
             .Should().Be("sdk_too_old");
     }
 }

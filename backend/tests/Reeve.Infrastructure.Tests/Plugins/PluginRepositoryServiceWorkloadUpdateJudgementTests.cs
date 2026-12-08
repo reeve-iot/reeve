@@ -663,7 +663,6 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEvaluator>(),
             Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService>(),
             new Reeve.Infrastructure.Workloads.Consent.AttachmentPinBuilder(),
-            Substitute.For<Reeve.Application.Versioning.ICompatibilityEnforcer>(),
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             workloadRequirements: withRequirements ? requirements : null,

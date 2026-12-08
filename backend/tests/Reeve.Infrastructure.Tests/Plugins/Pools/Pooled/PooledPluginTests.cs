@@ -795,7 +795,6 @@ public sealed class PooledPluginTests
             Substitute.For<ISystemClock>(),
             NullLogger<PluginInstanceManager>.Instance,
             new DomainMetrics(new MeterFactory()),
-            Substitute.For<ICompatibilityEnforcer>(),
             instanceRows: new TablePluginInstanceRowStore(scopeFactory),
             timeProvider: TimeProvider.System,
             eligibility: new ReplicaEligibility(),

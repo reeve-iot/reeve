@@ -73,6 +73,13 @@ public sealed class HostWindowDecisionTests
     public void The_roll_from_window_counts_a_member_below_it_in_any_state(string state)
         => HostWindowDecision.Decide([Member("7.0.0", state)], Own, rollFrom: "8.0.0").Admitted.Should().BeFalse();
 
+    [Theory]
+    [InlineData("8.0.9", false)]
+    [InlineData("8.1.0", true)]
+    [InlineData("8.1.0+99", true)]
+    public void A_roll_from_equal_to_the_own_core_is_a_full_stop_against_every_earlier_release(string member, bool admitted)
+        => HostWindowDecision.Decide([Member(member)], Own, rollFrom: "8.1.0").Admitted.Should().Be(admitted);
+
     [Fact]
     public void One_member_outside_the_window_refuses_beside_members_inside_it()
         => HostWindowDecision.Decide([Member("8.0.0", id: "a-0"), Member("7.0.0", id: "a-1")], Own, "8.0.0").Admitted.Should().BeFalse();
