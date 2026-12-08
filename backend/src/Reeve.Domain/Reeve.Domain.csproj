@@ -1,7 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
-    <ProjectReference Include="..\Reeve.Contracts\Reeve.Contracts.csproj" />
+    <PackageReference Include="Reeve.Contracts" />
     <ProjectReference Include="..\Reeve.Api.Contracts\Reeve.Api.Contracts.csproj" />
     <InternalsVisibleTo Include="Reeve.Domain.Tests" />
     <InternalsVisibleTo Include="Reeve.Infrastructure" />

@@ -13,6 +13,10 @@
   </PropertyGroup>
 
   <PropertyGroup>
+    <WarningsAsErrors>$(WarningsAsErrors);NU1605;NU1608</WarningsAsErrors>
+  </PropertyGroup>
+
+  <PropertyGroup>
     <Authors>grzonu</Authors>
     <Company>grzonu</Company>
     <Copyright>Copyright (c) 2026 grzonu</Copyright>

@@ -10,8 +10,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Reeve.PluginAbstractions\Reeve.PluginAbstractions.csproj" />
-    <ProjectReference Include="..\Reeve.PluginPackaging\Reeve.PluginPackaging.csproj" />
+    <PackageReference Include="Reeve.PluginAbstractions" />
+    <PackageReference Include="Reeve.PluginPackaging" />
   </ItemGroup>
 
   <UsingTask TaskName="HashCompileInputs" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">

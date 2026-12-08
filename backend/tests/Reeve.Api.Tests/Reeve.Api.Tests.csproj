@@ -35,7 +35,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Reeve.Api\Reeve.Api.csproj" />
-    <ProjectReference Include="..\..\..\services\adapter-protocol\Reeve.Adapters.Protocol\Reeve.Adapters.Protocol.csproj" />
+    <PackageReference Include="Reeve.Adapters.Protocol" />
   </ItemGroup>
 
   <ItemGroup>

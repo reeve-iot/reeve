@@ -3,10 +3,10 @@
   <ItemGroup>
     <ProjectReference Include="..\Reeve.Domain\Reeve.Domain.csproj" />
     <PackageReference Include="ReeveWorkflow.Core" />
-    <ProjectReference Include="..\Reeve.Contracts\Reeve.Contracts.csproj" />
+    <PackageReference Include="Reeve.Contracts" />
     <ProjectReference Include="..\Reeve.Api.Contracts\Reeve.Api.Contracts.csproj" />
-    <ProjectReference Include="..\Reeve.PluginAbstractions\Reeve.PluginAbstractions.csproj" />
-    <ProjectReference Include="..\Reeve.PluginPackaging\Reeve.PluginPackaging.csproj" />
+    <PackageReference Include="Reeve.PluginAbstractions" />
+    <PackageReference Include="Reeve.PluginPackaging" />
     <PackageReference Include="Reeve.Workloads.Abstractions" />
   </ItemGroup>
 

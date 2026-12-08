@@ -49,7 +49,7 @@
     <ProjectReference Include="..\..\src\Reeve.Infrastructure\Reeve.Infrastructure.csproj" />
     <PackageReference Include="ReeveWorkflow.EntityFrameworkCore" />
     <PackageReference Include="ReeveWorkflow.EntityFrameworkCore.PostgreSql" />
-    <ProjectReference Include="..\..\src\Reeve.Discovery.Contracts\Reeve.Discovery.Contracts.csproj" />
+    <PackageReference Include="Reeve.Discovery.Contracts" />
     <ProjectReference Include="..\..\src\Reeve.PluginHost\Reeve.PluginHost.csproj" />
     <PackageReference Include="Reeve.Workloads.DeploymentFixtures" />
     <PackageReference Include="Reeve.Workloads.Testing" />
