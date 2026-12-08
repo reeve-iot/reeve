@@ -77,7 +77,7 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
     public async Task Installing_a_signed_wasm_release_verifies_the_signature_its_manifest_declares()
     {
         SeedRepository(withKey: true);
-        SeedRelease(CandidateVersion, signed: true, minBackendVersion: null);
+        SeedRelease(CandidateVersion, signed: true, minSdkVersion: "1.4.0");
 
         var failure = await Record.ExceptionAsync(() => CreateService(CompatibilityEnforcementMode.Enforce)
             .InstallAsync(actorId, repoId, new Reeve.Contracts.InstallPluginFromRepositoryRequest(CandidateVersion, "Wasm"),
@@ -108,7 +108,7 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
     public async Task Installing_a_wasm_release_whose_floor_is_above_the_host_is_refused_before_the_download()
     {
         SeedRepository(withKey: false);
-        SeedRelease(CandidateVersion, signed: false, minBackendVersion: FloorAboveHost);
+        SeedRelease(CandidateVersion, signed: false, minSdkVersion: FloorAboveHost);
 
         var act = () => CreateService(CompatibilityEnforcementMode.Enforce)
             .InstallAsync(actorId, repoId, new Reeve.Contracts.InstallPluginFromRepositoryRequest(CandidateVersion, "Wasm"),
@@ -154,7 +154,7 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
     public async Task The_candidate_snapshot_of_a_signed_wasm_release_predicts_a_verified_signature()
     {
         SeedRepository(withKey: true);
-        SeedRelease(CandidateVersion, signed: true, minBackendVersion: null);
+        SeedRelease(CandidateVersion, signed: true, minSdkVersion: "1.4.0");
 
         var snapshot = await CreateService(CompatibilityEnforcementMode.Enforce)
             .BuildCandidateSnapshotForVersionAsync(repoId, CandidateVersion, CancellationToken.None);
@@ -176,7 +176,7 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
         return output.ToArray();
     }
 
-    private string ManifestJson(string version, bool signed, string? minBackendVersion)
+    private string ManifestJson(string version, bool signed, string? minSdkVersion)
     {
         var hex = Convert.ToHexString(SHA256.HashData(moduleBytes)).ToLowerInvariant();
         var signature = Convert.ToBase64String(SignatureAlgorithm.Ed25519.Sign(signingKey, Encoding.UTF8.GetBytes(hex)));
@@ -188,7 +188,7 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
           "loader": "wasm",
           "moduleAssetName": "{{ModuleAssetName}}",
           "abiVersion": "{{Reeve.PluginPackaging.PluginWasmAbi.CurrentAbiVersion}}",
-          "sha256": "{{LayerDigest}}"{{(signed ? $",\n  \"signature\": \"{signature}\",\n  \"signedBy\": \"reeve\"" : "")}}{{(minBackendVersion is null ? "" : $",\n  \"minBackendVersion\": \"{minBackendVersion}\"")}}
+          "sha256": "{{LayerDigest}}"{{(signed ? $",\n  \"signature\": \"{signature}\",\n  \"signedBy\": \"reeve\"" : "")}}{{(minSdkVersion is null ? "" : $",\n  \"minSdkVersion\": \"{minSdkVersion}\"")}}
         }
         """;
     }
@@ -204,8 +204,8 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
         db.SaveChanges();
     }
 
-    private void SeedRelease(string version, bool signed, string? minBackendVersion) =>
-        SeedReleaseJson(version, ManifestJson(version, signed, minBackendVersion));
+    private void SeedRelease(string version, bool signed, string? minSdkVersion) =>
+        SeedReleaseJson(version, ManifestJson(version, signed, minSdkVersion));
 
     private void SeedReleaseJson(string version, string manifestJson)
     {
@@ -217,9 +217,9 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
 
     private void SeedUpdateScenario(string candidateFloor)
     {
-        SeedRelease(StaleBaseline, signed: false, minBackendVersion: null);
-        SeedRelease(InstalledVersion, signed: false, minBackendVersion: null);
-        SeedRelease(CandidateVersion, signed: true, minBackendVersion: candidateFloor);
+        SeedRelease(StaleBaseline, signed: false, minSdkVersion: "1.4.0");
+        SeedRelease(InstalledVersion, signed: false, minSdkVersion: "1.4.0");
+        SeedRelease(CandidateVersion, signed: true, minSdkVersion: candidateFloor);
         db.PluginGrants.Add(new PluginGrant(
             repoId, PluginTypeId, [], [], [], DateTimeOffset.UnixEpoch, installedVersion: InstalledVersion));
         db.PluginAutoUpdateSubscriptions.Add(new PluginAutoUpdateSubscription(

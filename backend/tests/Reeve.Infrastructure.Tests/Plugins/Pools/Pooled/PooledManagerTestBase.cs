@@ -55,6 +55,7 @@ public abstract class PooledManagerTestBase : PluginInstanceManagerExitTestCore
                 pluginTypeId = FixtureTypeId,
                 version = InstalledVersion,
                 displayName = "Fixture",
+                minSdkVersion = "1.0.0",
                 dllAssetName = "PluginForPool.dll",
                 sha256 = new string('0', 64),
                 permissions = requestedPermissions,

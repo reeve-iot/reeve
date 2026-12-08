@@ -10,6 +10,7 @@ using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Api.Http;
 using Reeve.Domain.Permissions;
+using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
 namespace Reeve.Api.Controllers;
 

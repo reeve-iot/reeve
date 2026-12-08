@@ -116,7 +116,7 @@ public sealed class PluginEntrySignatureRevalidationTests
             var bytes = ManagedAssembly(typeId, major);
             var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
             var signature = Convert.ToBase64String(NSec.Cryptography.SignatureAlgorithm.Ed25519.Sign(key, System.Text.Encoding.UTF8.GetBytes(hash)));
-            builds.Add($"{{\"targetFramework\":\"net{major}.0\",\"sha256\":\"{hash}\",\"signature\":\"{signature}\",\"minBackendVersion\":\"0.0.1\"}}");
+            builds.Add($"{{\"targetFramework\":\"net{major}.0\",\"sha256\":\"{hash}\",\"signature\":\"{signature}\",\"minSdkVersion\":\"1.4.0\"}}");
             Directory.CreateDirectory(Path.Combine(installDir, $"net{major}.0"));
             File.WriteAllBytes(Path.Combine(installDir, $"net{major}.0", "Plugin.dll"),
                 tamper && major == runtimeMajor ? ManagedAssembly("Replaced", major) : bytes);
@@ -153,7 +153,7 @@ public sealed class PluginEntrySignatureRevalidationTests
         }
 
         var sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(Path.Combine(installDir, dllName)))).ToLowerInvariant();
-        var manifest = $$"""{"pluginTypeId":"{{typeId}}","version":"{{version}}","displayName":"{{typeId}}","sha256":"{{sha256}}","loader":"native","dllAssetName":"{{dllName}}"}""";
+        var manifest = $$"""{"pluginTypeId":"{{typeId}}","version":"{{version}}","displayName":"{{typeId}}","sha256":"{{sha256}}","loader":"native","minSdkVersion":"{{DeclaredManifests.MinSdkVersion}}","dllAssetName":"{{dllName}}"}""";
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
             Guid.NewGuid(), repositoryId, version, DateTimeOffset.UnixEpoch, manifest,
             $"registry.example/revalidate:{version}", new string('a', 64), false, DateTimeOffset.UnixEpoch));

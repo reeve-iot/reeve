@@ -1,5 +1,0 @@
-Reeve.PluginAbstractions
-ReeveWorkflow.Abstractions
-Reeve.Contracts
-Reeve.Adapters.Protocol
-Microsoft.Extensions.Logging.Abstractions

@@ -44,6 +44,12 @@ Upgrading:
 
 ### Changed
 
+- The platform takes the plugin SDK (`Reeve.PluginAbstractions`, `Reeve.PluginAuthoring`, `Reeve.Contracts`, the
+  adapter protocol, the packaging, deployment and observation libraries and the `reeve-plugindev` tool) as the 1.4.0
+  NuGet packages. The SDK sources, the guest SDKs, the WIT package, the plugin templates and the example plugin no longer
+  live in this repository. Reeve scripts that name the REST types of the device, scene, room, home or workflow services,
+  or members the SDK records dropped, stop compiling: a stored user script is edited to the SDK records
+  (`Reeve.Contracts.Devices`, `.Scenes`, `.Household` and `.Automations`, which scripts import).
 - The frontend image no longer runs as root. nginx keeps its PID file in `/tmp`, so the chart drops the `/var/run`
   volume of the frontend pod, and redirects carry a relative `Location`.
 - The Python plugin toolchain image (`sdk/python/tools/Dockerfile.extism-py`) runs as uid 65532 and installs pytest

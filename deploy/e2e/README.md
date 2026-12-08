@@ -37,21 +37,22 @@ runtime and the backend deploys the simulator itself. `docker-compose.e2e.yml` i
 The shared stack rotates the bootstrap administrator password between runs. `POST /api/test/reset` restores the
 default before a spec run.
 
-### One pinned version
+### Pinned versions
 
-`VIRTUAL_DEVICES_VERSION` is the only pin. The preflight `docker pull` of the CI job, `fetch-device-source.sh`,
-`mirror-artifacts.sh` and `tools/visual-stack.sh` all read it and must agree, because a mismatch is invisible from
+`VIRTUAL_DEVICES_VERSION` pins the simulator plugin and its image, and `NOTIFICATIONS_PLUGIN_VERSION` pins the
+notifications plugin. The preflight `docker pull` of the CI job, `fetch-device-source.sh`,
+`mirror-artifacts.sh` and `tools/visual-stack.sh` all read the first and must agree, because a mismatch is invisible from
 inside the stack: nothing in the stack checks the version. `up.sh` waits for the backend to answer, and the backend logs
 `Hot-registered native plugin type 'virtual-devices' ... version <version> ...` at the install and `Registered plugin
 type virtual-devices <version> from its manifest` at a later boot of a stack that kept its data, whatever the version.
 What surfaces instead is `virtual-devices releases in the mirror: Expected > 0, Received 0` in the suite's global
 setup, long after the mirrored release was refused at sync.
 
-A pin goes bad in two ways.
+A pin goes bad in three ways.
 
 - **The backend refuses the manifest.** The log reads `Plugin OCI sync: repo ... manifest invalid (invalid_manifest);
-  skipping.` and the release never appears in a listing. Check a candidate's `reeve-plugin.json` against
-  `schemas/deployment.schema.json` and `schemas/reeve-extension.schema.json` before pinning it.
+  skipping.` and the release never appears in a listing. Check a candidate's `reeve-plugin.json` with
+  `reeve-plugindev declare` and the SDK schemas before pinning it.
 
 - **The plugin was built against an older SDK.** The release lists and installs, then every start attempt fails with
   `System.MissingMethodException: Method not found: ...` and the harness reports `Timed out waiting for plugin to be
@@ -66,6 +67,10 @@ A pin goes bad in two ways.
   Nothing rebuilds a published tag. Rebuild the plugin against the current `Reeve.PluginAbstractions`, release it, and
   raise `VIRTUAL_DEVICES_VERSION`.
 
+- **The release declares no SDK floor, or one this host cannot meet.** The backend refuses it with `sdk_floor_missing`,
+  `sdk_major_mismatch` or `sdk_too_old`. Pin a release built on the SDK version the host compiles against. The
+  notifications plugin has its own pin, `NOTIFICATIONS_PLUGIN_VERSION`, in `fetch-device-source.sh`.
+
 ### Credentials and registry settings
 
 The scripts read the release from the registry that hosts the plugin repository. `PLUGIN_REPO`,
@@ -78,9 +83,10 @@ The scripts read the release from the registry that hosts the plugin repository.
 | `MIRROR_USE_DOCKER_CREDS` | unset | Set to `1` to read the Docker credential store instead |
 | `MIRROR_CONTAINER` | `reeve-e2e-mirror` | Name of the local `registry:2` mirror container |
 
-`declare-artifact.sh` needs `oras` (or Docker), `jq`, `tar` and the .NET SDK, because it builds and runs
-`tools/Reeve.PluginDev` from this repository once per run. It stops with the tool's message when `declare` refuses the
-artifact. The backend image carries `Reeve.PluginHost.deps.json`, which the pool process resolves its assemblies from, and the image build fails without it.
+`declare-artifact.sh` needs `oras` (or Docker), `jq`, `tar` and the .NET SDK, because it installs and runs
+`Reeve.PluginDev` (the SDK version in `Directory.Packages.props`, command `reeve-plugindev`) from nuget.org once per
+run. It stops with the tool's message when `declare` refuses the artifact. The backend image carries
+`Reeve.PluginHost.deps.json`, which the pool process resolves its assemblies from, and the image build fails without it.
 
 The mirror step hands the credentials to `oras` through a temporary registry configuration with mode 600 that is removed
 on exit, never on the command line.

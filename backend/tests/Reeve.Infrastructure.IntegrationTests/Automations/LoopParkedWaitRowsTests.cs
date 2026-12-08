@@ -21,6 +21,7 @@ using ReeveWorkflow.Blocks;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Model;
 using Xunit;
+using IWorkflowService = Reeve.Application.Automations.IWorkflowService;
 
 namespace Reeve.Infrastructure.IntegrationTests.Automations;
 

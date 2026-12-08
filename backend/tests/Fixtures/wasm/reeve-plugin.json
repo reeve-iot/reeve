@@ -6,5 +6,6 @@
   "moduleAssetName": "workflow-block-hello.wasm",
   "abiVersion": "1.0.0",
   "sha256": "8cdb7df4849101bbc74a09127c108d27f9cc8c950c9621a7fe487ec7a6f29c93",
+  "minSdkVersion": "1.4.0",
   "capabilities": []
 }

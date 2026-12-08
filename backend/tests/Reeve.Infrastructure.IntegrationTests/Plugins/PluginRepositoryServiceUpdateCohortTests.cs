@@ -54,6 +54,7 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
       "version": "{{CandidateVersion}}",
       "displayName": "Cohort Agent",
       "dllAssetName": "{{DllAssetName}}",
+      "minSdkVersion": "{{DeclaredManifests.MinSdkVersion}}",
       "declared": {{PluginFixtureEntry.DeclaredSection}},
       "sha256": "{{PluginFixtureEntry.Sha256}}",
       "permissions": ["workloads.deploy"],

@@ -8,6 +8,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Scenes;
 using Reeve.PluginAbstractions.Devices;
+using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
 namespace Reeve.Infrastructure.IntegrationTests;
 

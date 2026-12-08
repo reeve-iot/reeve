@@ -741,6 +741,7 @@ public sealed class StatusAndBuildsTests(ClusterAcceptanceFactory factory) : IDi
             version,
             displayName = "Roll Plugin",
             dllAssetName = "RollPlugin.dll",
+            minSdkVersion = DeclaredManifests.MinSdkVersion,
             sha256 = digest,
         });
         var now = DateTimeOffset.UtcNow;

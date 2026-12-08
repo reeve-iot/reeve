@@ -11,6 +11,7 @@ using Reeve.Contracts.Devices;
 using Reeve.Domain.Entities;
 using Reeve.PluginAbstractions.Devices;
 using Xunit;
+using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
 namespace Reeve.Api.Tests.Controllers;
 

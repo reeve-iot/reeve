@@ -182,6 +182,7 @@ public sealed class NativeHotInstallTypeVisibilityTests
               "version": "1.0.0",
               "displayName": "Wasm thing",
               "loader": "wasm",
+              "minSdkVersion": "{{DeclaredManifests.MinSdkVersion}}",
               "moduleAssetName": "module.wasm",
               "abiVersion": "1.0.0",
               "sha256": "0000000000000000000000000000000000000000000000000000000000000000"

@@ -42,44 +42,11 @@ the shared adapter wire-protocol contracts and NuGet packages, never the applica
 API-contracts assemblies. Those are the only assemblies shared with a plugin's load context. Anything else a plugin
 ships loads isolated, and a shared type whose identity splits fails with a missing-method error at first use.
 
-The projects that make up the plugin SDK declare `ReeveSdkProject=true`. `REEVE0007` fails the build of such a project
-that has a project reference to a project without the property, or a package reference whose id starts with `Reeve.`
-or `ReeveWorkflow.` (compared without regard to case) and is not listed in `ReeveSdkAllowedPackage` in the root
-`Directory.Build.targets`. Other NuGet packages are not restricted. A reference that violates the rule and cannot be removed
-yet is named as a `ReeveSdkBoundaryExemption` item in the same file, one per project and reference. An
-exemption that matches no violation of its project fails that project's build. No exemption exists today.
-
-The `Reeve.Workloads.*` packages (`ReeveSdkWorkloadsPackage`) are allowed only in a project that also sets
-`ReeveSdkWorkloads=true`, and no project without that property may reference one that sets it. `Reeve.PluginDeployment`
-and the tool that reads and renders a sidecar's deployment section set it; `Reeve.PluginAbstractions`, `Reeve.Contracts`,
-`Reeve.PluginAuthoring`, `Reeve.Adapters.Protocol`, `Reeve.Discovery.Contracts` and `Reeve.PluginPackaging` do not, so a
-plugin never receives a Workloads dependency through them. A project that is packable as a library (`IsPackable` not
-`false`, `PackAsTool` not `true`) is refused if it sets the property.
-
-`Reeve.PluginDeployment` holds what a sidecar's deployment section and Reeve extension mean: the extension validator
-and model, the variables and credential a sidecar receives, the gateway route and the bundle format of
-`trustedCaCertificates`, the shipped provider descriptors, the deployment rule of the manifest reader
-(`PluginDeploymentRule`) and the published `deployment.schema.json`, embedded in the assembly from `schemas/`.
-
-`Reeve.PluginObservation` holds what a plugin's observer must satisfy: the rule that decides which frame kinds replicate
-(`ObservedFrameRule`, which the host's observation engine calls too, so the replay and the engine cannot disagree about
-it) and the in-memory simulation of an owner and a follower that `reeve-plugindev observe replay` runs. The host's
-replication engine (the Redis writer and reader, the share a replica gets, the keys and the cluster seams) is a contract
-between host replicas, not between a plugin and the host. It stays in `Reeve.Infrastructure` with its own tests, and
-the simulation does not cover it.
-
-`Reeve.PluginPackaging` is one of those projects. It holds the packaging contract that the `pack` command writes and the
-host reads, so the format has one implementation: the `declared` section model with its reader and rules, the build
-digest, the builds reader, the target-framework reader, `SemVer`, the plugin type-id rule, the build selector and the
-strict manifest reader. The manifest reader checks everything the document alone decides:
-the manifest's fields, asset names, hashes, builds, signature fields, permissions and device scopes, the WASM ABI,
-the grammar and conflicts of `hosts` tokens (`PluginHostTokenRules`, `PluginConfigHostToken`, `SsrfHostPattern`), the
-`declared` section's shape and the factory rules a `declared` factory must meet (`PluginFactoryRules`). `pack`,
-`validate` and the install run these checks through the same code. The `deployment` section is judged by the
-`PluginDeploymentRule` of `Reeve.PluginDeployment`, which the caller passes to the reader as a delegate, because the
-reader is AOT-compatible and takes no Workloads dependency; `pack`, `validate` and the install pass the same rule. A refusal is a
-`PluginManifestException` with a reason code. It is not shared with a
-plugin's load context and is not published as a package.
+The plugin SDK is not in this repository. Its projects live in the SDK repository and reach the host as NuGet packages
+at the one version in `ReeveSdkVersion` (`Directory.Packages.props`), and the build refuses a package downgrade
+(NU1605) or an unmet package dependency (NU1608). `REEVE0004` fails the build of a backend project that references a
+package whose id starts with `Reeve` or `ReeveWorkflow` and is not in the project's `ReeveAllowedPackageReference`
+list in `backend/Directory.Build.targets`, so the SDK packages each layer takes are named per layer.
 
 ### Hardware-bound integrations run beside the backend
 
@@ -256,14 +223,11 @@ A plugin ships a configuration schema plus server-driven views rendered generica
 capability or kind, never on plugin identity. Author-supplied text is rendered quarantined and attributed to the
 author, never as product copy.
 
-### SDK projects grant their internals to nobody
+### A packed project grants its internals to nobody
 
-A project marked `ReeveSdkProject` has no `InternalsVisibleTo`: not to the host, not to a test assembly. Whatever the
-host or a test needs from an SDK project is public API a plugin author could use, or it lives in the host. `REEVE0006`
-fails the build of an SDK project that grants `InternalsVisibleTo` through an `InternalsVisibleTo` item, an
-`AssemblyAttribute` item or a `[assembly: InternalsVisibleTo]` in a compiled source file. The same code fails
-`dotnet pack` of any other package that grants it through an `InternalsVisibleTo` or `AssemblyAttribute` item.
-`Reeve.PluginDev` is an executable tool that only its test projects reference, so the types they use are public.
+A project that is packed as a package for code outside this repository has no `InternalsVisibleTo`: not to the host,
+not to a test assembly. `REEVE0006` fails `dotnet pack` of a project whose assembly grants it through an
+`InternalsVisibleTo` or `AssemblyAttribute` item.
 
 ### Plugin contracts are append-only and move in lockstep
 

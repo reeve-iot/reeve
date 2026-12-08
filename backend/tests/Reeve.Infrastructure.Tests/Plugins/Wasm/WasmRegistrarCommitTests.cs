@@ -27,6 +27,7 @@ public sealed class WasmRegistrarCommitTests
               "version": "1.0.0",
               "displayName": "Wasm",
               "loader": "wasm",
+              "minSdkVersion": "1.0.0",
               "moduleAssetName": "m.wasm",
               "abiVersion": "1.0.0",
               "permissions": [],
@@ -65,7 +66,7 @@ public sealed class WasmRegistrarCommitTests
             Registrar = new WasmRegistrar(
                 Runtime, Plugins, Blocks, Triggers, Substitute.For<IServiceScopeFactory>(),
                 NullLoggerFactory.Instance, Microsoft.Extensions.Options.Options.Create(new PluginsOptions()),
-                NullLogger<WasmRegistrar>.Instance, new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), TestTypeRegistry.Create(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
+                NullLogger<WasmRegistrar>.Instance, new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), TestTypeRegistry.Create(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), Reeve.Application.Versioning.HostRuntimeVersion.Current);
         }
 
         public int EvictCalls => Runtime.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(IWasmRuntime.Evict));

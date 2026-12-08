@@ -69,7 +69,7 @@ public sealed class ReservedPluginTypeIdBootLaneTests : IDisposable
         var manifest = InstalledPluginManifest.TryRead(installDir)!;
 
         var result = await WasmManifestGate.EvaluateAsync(
-            manifest, Substitute.For<IWasmRuntime>(), requireSignature: false, NullLogger.Instance, default);
+            manifest, Reeve.Application.Versioning.HostRuntimeVersion.Current, Substitute.For<IWasmRuntime>(), requireSignature: false, NullLogger.Instance, default);
 
         result.Passed.Should().BeFalse();
         result.DeclineReason.Should().Be(Reason);
@@ -123,6 +123,7 @@ public sealed class ReservedPluginTypeIdBootLaneTests : IDisposable
               "version": "1.0.0",
               "displayName": "{{pluginTypeId}}",
               "loader": "wasm",
+              "minSdkVersion": "1.0.0",
               "moduleAssetName": "plugin.wasm",
               "abiVersion": "1.0.0",
               "permissions": [],
@@ -149,7 +150,7 @@ public sealed class ReservedPluginTypeIdBootLaneTests : IDisposable
             NullLoggerFactory.Instance,
             Options.Create(new PluginsOptions { PluginsDirectory = root }),
             NullLogger<WasmRegistrar>.Instance,
-            new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), TestTypeRegistry.Create(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
+            new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), TestTypeRegistry.Create(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
         return new WasmBootRegistrationActivator(
             registrar, registry,

@@ -1,5 +1,5 @@
 using System.Text.Json;
-using Reeve.Contracts;
+using Reeve.Contracts.Devices;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Feeds;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -15,7 +15,7 @@ internal sealed class PoolDeviceReadAccess(HostCallIdentity identity, HostCalls 
 
     public IPluginDeviceMetadata DeviceMetadata { get; } = new PoolDeviceMetadata(identity.SubjectId, calls);
 
-    public async Task<IReadOnlyCollection<TypedDeviceSummaryResponse>> GetVisibleDevicesAsync(CancellationToken ct)
+    public async Task<IReadOnlyCollection<DeviceSummary>> GetVisibleDevicesAsync(CancellationToken ct)
     {
         var answer = await calls.CallAsync(
             DeviceTargets.Visible,
@@ -26,7 +26,7 @@ internal sealed class PoolDeviceReadAccess(HostCallIdentity identity, HostCalls 
         return ReadSummaries(answer.Devices, DeviceTargets.Visible);
     }
 
-    public async Task<IReadOnlyCollection<TypedDeviceSummaryResponse>> GetVisibleDevicesForUserAsync(Guid userId, CancellationToken ct)
+    public async Task<IReadOnlyCollection<DeviceSummary>> GetVisibleDevicesForUserAsync(Guid userId, CancellationToken ct)
     {
         var answer = await calls.CallAsync(
             DeviceTargets.Visible,
@@ -37,7 +37,7 @@ internal sealed class PoolDeviceReadAccess(HostCallIdentity identity, HostCalls 
         return ReadSummaries(answer.Devices, DeviceTargets.Visible);
     }
 
-    public async Task<IReadOnlyCollection<TypedDeviceDetailResponse>> GetVisibleDevicesForUserAsync(Guid userId, IReadOnlyCollection<Guid> deviceIds, CancellationToken ct)
+    public async Task<IReadOnlyCollection<DeviceDetail>> GetVisibleDevicesForUserAsync(Guid userId, IReadOnlyCollection<Guid> deviceIds, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(deviceIds);
         var answer = await calls.CallAsync(
@@ -46,11 +46,11 @@ internal sealed class PoolDeviceReadAccess(HostCallIdentity identity, HostCalls 
             PoolPluginJson.Default.DevicesDetailsRequest,
             PoolPluginJson.Default.DeviceListResponse,
             ct).ConfigureAwait(false);
-        var details = Read<IReadOnlyCollection<TypedDeviceDetailResponse>>(answer.Devices, DeviceTargets.Details);
+        var details = Read<IReadOnlyCollection<DeviceDetail>>(answer.Devices, DeviceTargets.Details);
         return details.Select(WithClrValues).ToList();
     }
 
-    public async Task<TypedDeviceDetailResponse?> GetDeviceAsync(Guid deviceId, CancellationToken ct)
+    public async Task<DeviceDetail?> GetDeviceAsync(Guid deviceId, CancellationToken ct)
     {
         var answer = await calls.CallAsync(
             DeviceTargets.Get,
@@ -58,24 +58,24 @@ internal sealed class PoolDeviceReadAccess(HostCallIdentity identity, HostCalls 
             PoolPluginJson.Default.DevicesGetRequest,
             PoolPluginJson.Default.DeviceResponse,
             ct).ConfigureAwait(false);
-        return answer.Device is { } device ? WithClrValues(Read<TypedDeviceDetailResponse>(device, DeviceTargets.Get)) : null;
+        return answer.Device is { } device ? WithClrValues(Read<DeviceDetail>(device, DeviceTargets.Get)) : null;
     }
 
     private PoolStateFeeds Feeds() =>
         feeds() ?? throw new ObjectDisposedException(nameof(IDeviceReadAccess));
 
-    private static IReadOnlyCollection<TypedDeviceSummaryResponse> ReadSummaries(JsonElement devices, string target) =>
-        Read<IReadOnlyCollection<TypedDeviceSummaryResponse>>(devices, target).Select(WithClrValues).ToList();
+    private static IReadOnlyCollection<DeviceSummary> ReadSummaries(JsonElement devices, string target) =>
+        Read<IReadOnlyCollection<DeviceSummary>>(devices, target).Select(WithClrValues).ToList();
 
     private static T Read<T>(JsonElement element, string target) => PoolAnswers.Read<T>(element, target);
 
-    private static TypedDeviceSummaryResponse WithClrValues(TypedDeviceSummaryResponse device) =>
+    private static DeviceSummary WithClrValues(DeviceSummary device) =>
         device with { UnmappedProperties = ClrValues(device.UnmappedProperties) };
 
-    private static TypedDeviceDetailResponse WithClrValues(TypedDeviceDetailResponse device) =>
+    private static DeviceDetail WithClrValues(DeviceDetail device) =>
         device with { UnmappedProperties = ClrValues(device.UnmappedProperties) };
 
-    private static List<UnmappedPropertyResponse> ClrValues(IReadOnlyCollection<UnmappedPropertyResponse> properties) =>
+    private static List<DeviceUnmappedProperty> ClrValues(IReadOnlyCollection<DeviceUnmappedProperty> properties) =>
         properties
             .Select(property => property.CurrentValue is JsonElement value ? property with { CurrentValue = PoolJsonValues.ToClr(value) } : property)
             .ToList();

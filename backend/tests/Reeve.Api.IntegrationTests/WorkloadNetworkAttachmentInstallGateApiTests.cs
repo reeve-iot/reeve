@@ -459,6 +459,7 @@ public sealed class WorkloadNetworkAttachmentInstallGateApiTests : IDisposable
           "version": "{{version}}",
           "displayName": "Network Gate Plugin",
           "dllAssetName": "{{HelloWorldManifest.DllAssetName}}",
+          "minSdkVersion": "{{DeclaredManifests.MinSdkVersion}}",
           "declared": {{HelloWorldManifest.SectionJson}},
           "sha256": "{{sha}}",
           "permissions": [ { "code": "workloads.deploy", "required": true } ],

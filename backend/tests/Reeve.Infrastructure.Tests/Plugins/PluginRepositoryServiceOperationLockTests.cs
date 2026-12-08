@@ -383,6 +383,7 @@ public sealed class PluginRepositoryServiceOperationLockTests : IAsyncDisposable
 
     private static string ManifestJson(string version = Version) => $$"""
         { "pluginTypeId": "matter", "version": "{{version}}", "displayName": "Matter", "dllAssetName": "Matter.dll", "declared": {{PluginFixtureEntry.DeclaredSection}},
+          "minSdkVersion": "1.0.0",
           "sha256": "abc123def456abc123def456abc123def456abc123def456abc123def456abc1" }
         """;
 

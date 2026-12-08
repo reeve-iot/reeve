@@ -74,10 +74,11 @@ mkdir -p "${ARTIFACT_DIR}"
 tar -xf "${WORK}/layer.tar" -C "${ARTIFACT_DIR}"
 cp "${WORK}/config.json" "${ARTIFACT_DIR}/reeve-plugin.json"
 
-TOOL="${REPO_ROOT}/tools/Reeve.PluginDev"
-dotnet build "${TOOL}" -c Release --nologo -v q >"${WORK}/tool-build.log" 2>&1 \
-  || { tail -30 "${WORK}/tool-build.log" >&2; fail "reeve-plugindev did not build"; }
-dotnet run --no-build -c Release --project "${TOOL}" -- declare --manifest "${ARTIFACT_DIR}/reeve-plugin.json"
+SDK_VERSION="$(sed -n 's:.*<ReeveSdkVersion>\(.*\)</ReeveSdkVersion>.*:\1:p' "${SCRIPT_DIR}/../../Directory.Packages.props")"
+[[ -n "${SDK_VERSION}" ]] || fail "ReeveSdkVersion is not set in Directory.Packages.props"
+dotnet tool install Reeve.PluginDev --version "${SDK_VERSION}" --tool-path "${WORK}/plugindev" --add-source https://api.nuget.org/v3/index.json >"${WORK}/tool-install.log" 2>&1 \
+  || { tail -30 "${WORK}/tool-install.log" >&2; fail "Reeve.PluginDev ${SDK_VERSION} did not install"; }
+"${WORK}/plugindev/reeve-plugindev" declare --manifest "${ARTIFACT_DIR}/reeve-plugin.json"
 
 NEW_CONFIG="${ARTIFACT_DIR}/reeve-plugin.json"
 SCHEMA_VERSION="$(jq -r '.declared.schemaVersion // empty' "${NEW_CONFIG}")"

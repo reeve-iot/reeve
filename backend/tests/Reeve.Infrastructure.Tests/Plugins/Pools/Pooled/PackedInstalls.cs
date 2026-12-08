@@ -18,11 +18,12 @@ internal static class PackedInstalls
         var assemblyPath = Path.Combine(buildDirectory, entryDll);
         var manifest = DeclaredManifests.Of(assemblyPath, pluginTypeId, version);
         manifest.Remove("sha256");
+        manifest.Remove("minSdkVersion");
         manifest["builds"] = new JsonArray(new JsonObject
         {
             ["targetFramework"] = TestBuildOutput.FixtureTargetFramework,
             ["sha256"] = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(assemblyPath))).ToLowerInvariant(),
-            ["minBackendVersion"] = "1.0.0",
+            ["minSdkVersion"] = DeclaredManifests.MinSdkVersion,
         });
         File.WriteAllText(Path.Combine(versionDirectory, "reeve-plugin.json"), manifest.ToJsonString());
         return assemblyPath;

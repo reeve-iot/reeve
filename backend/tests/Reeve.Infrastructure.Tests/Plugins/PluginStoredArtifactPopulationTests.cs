@@ -331,6 +331,7 @@ public sealed class PluginStoredArtifactPopulationTests : IDisposable
       "loader": "wasm",
       "moduleAssetName": "{{ModuleAssetName}}",
       "abiVersion": "{{AbiVersion}}",
+      "minSdkVersion": "1.0.0",
       "sha256": "{{sha256}}"
     }
     """;

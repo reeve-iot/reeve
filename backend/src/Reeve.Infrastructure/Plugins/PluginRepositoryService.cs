@@ -2281,8 +2281,7 @@ public sealed partial class PluginRepositoryService(
     {
         Reeve.Application.Versioning.PluginEntryRefusal.TargetFrameworkUnsupported =>
             $"Plugin requires .NET {refusal.RequiredRuntimeMajor}; this host runs on .NET {hostRuntime.Major}. Upgrade the backend before installing this version.",
-        Reeve.Application.Versioning.PluginEntryRefusal.MinBackendVersion =>
-            $"Plugin requires backend >= {refusal.RequiredHostVersion}; this host is {hostRuntime.HostVersion}. Upgrade the backend before installing this version.",
+        Reeve.Application.Versioning.PluginEntryRefusal.SdkIncompatible => refusal.Verdict?.Message ?? "The plugin declares an SDK floor this host cannot judge.",
         _ => "The plugin manifest cannot be resolved.",
     };
 
@@ -2291,16 +2290,19 @@ public sealed partial class PluginRepositoryService(
         Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime, Reeve.Application.Versioning.ICompatibilityEnforcer compatibilityEnforcer,
         bool unattended)
     {
+        var judgedBy = unattended && hostRuntime.WarnOnFloor
+            ? new Reeve.Application.Versioning.HostRuntimeVersion(hostRuntime.Major, hostRuntime.HostVersion) { SdkVersion = hostRuntime.SdkVersion }
+            : hostRuntime;
+        var resolved = Reeve.Application.Versioning.PluginEntryResolver.ResolveManifest(manifestJson, judgedBy);
+        var entry = resolved.Entry is Reeve.Application.Versioning.PluginEntry.NotNative
+            ? (Reeve.Application.Versioning.PluginEntry?)Reeve.Application.Versioning.PluginEntryResolver.JudgeWasmFloor(manifestJson, judgedBy)
+            : resolved.Entry;
+        if (entry is Reeve.Application.Versioning.PluginEntry.Refused refusal
+            && (refusal.Code == Reeve.Application.Versioning.PluginEntryRefusal.SdkIncompatible || refusal.UpgradeHostCures))
+            return (refusal.Reason, $"Plugin '{pluginTypeId}' v{version}: {DescribeEntryRefusal(refusal, hostRuntime)}");
+
         if (Reeve.PluginPackaging.PluginBuildsReader.Read(manifestJson).IsList)
-        {
-            var judgedBy = unattended && hostRuntime.WarnOnFloor
-                ? new Reeve.Application.Versioning.HostRuntimeVersion(hostRuntime.Major, hostRuntime.HostVersion)
-                : hostRuntime;
-            return Reeve.Application.Versioning.PluginEntryResolver.ResolveManifest(manifestJson, judgedBy).Entry
-                is Reeve.Application.Versioning.PluginEntry.Refused { UpgradeHostCures: true } refusal
-                ? (refusal.Reason, $"Plugin '{pluginTypeId}' v{version}: {DescribeEntryRefusal(refusal, hostRuntime)}")
-                : null;
-        }
+            return null;
 
         var decision = compatibilityEnforcer.Evaluate(
             Reeve.Application.Versioning.PluginEntryResolver.ReadRelease(manifestJson).Compatibility, out var reason);
@@ -3067,7 +3069,7 @@ public sealed partial class PluginRepositoryService(
                         new
                         {
                             repo.Slug, release.Version, reason = entryRefusal.Reason, requiredRuntimeMajor = entryRefusal.RequiredRuntimeMajor,
-                            requiredHostVersion = entryRefusal.RequiredHostVersion?.ToString(),
+                            requiredSdkVersion = entryRefusal.RequiredSdkVersion?.ToString(),
                         }),
                     cancellationToken);
                 throw new PluginInstallFailedException(entryRefusal.Reason, DescribeEntryRefusal(entryRefusal, hostRuntime));
@@ -4909,7 +4911,7 @@ public sealed partial class PluginRepositoryService(
         string? DllAssetName,
         string Sha256,
         IReadOnlyList<string> Capabilities,
-        string? MinBackendVersion,
+        Reeve.PluginPackaging.SemVer? SdkFloor,
         string? Signature,
         string? SignedBy,
         Reeve.PluginAbstractions.PluginManifestPermissions Permissions,
@@ -5026,7 +5028,7 @@ public sealed partial class PluginRepositoryService(
             document.DllAssetName,
             document.Sha256,
             document.Capabilities,
-            document.MinBackendVersion,
+            document.SdkFloor,
             document.Signature,
             document.SignedBy,
             document.Permissions,

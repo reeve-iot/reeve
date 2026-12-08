@@ -146,6 +146,7 @@ public sealed class PluginSigningApiTests : IDisposable
             version = "1.0.0",
             displayName = "Hello World Plugin",
             dllAssetName = HelloWorldManifest.DllAssetName,
+            minSdkVersion = DeclaredManifests.MinSdkVersion,
             sha256,
             signature,
             signedBy,

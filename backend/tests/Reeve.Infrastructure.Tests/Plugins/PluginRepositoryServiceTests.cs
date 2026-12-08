@@ -62,7 +62,7 @@ public sealed class PluginRepositoryServiceTests
         result.DllAssetName.Should().Be("HelloWorldPlugin.dll");
         result.Sha256.Should().Be("abc123def456abc123def456abc123def456abc123def456abc123def456abc1");
         result.Capabilities.Should().BeEmpty();
-        result.MinBackendVersion.Should().BeNull();
+        result.SdkFloor.Should().BeNull();
     }
 
     [Fact]
@@ -159,7 +159,7 @@ public sealed class PluginRepositoryServiceTests
     }
 
     [Fact]
-    public void ParseManifest_AcceptsMinBackendVersion()
+    public void ParseManifest_ReadsTheSdkFloor()
     {
         var manifest = """
             {
@@ -168,18 +168,18 @@ public sealed class PluginRepositoryServiceTests
               "displayName": "Hello World Plugin",
               "dllAssetName": "HelloWorldPlugin.dll",
               "sha256": "abc123def456abc123def456abc123def456abc123def456abc123def456abc1",
-              "minBackendVersion": "1.2.0"
+              "minSdkVersion": "1.2.0"
             }
             """;
 
         var result = PluginRepositoryService.ParseManifest(manifest);
 
-        result.MinBackendVersion.Should().Be("1.2.0");
+        result.SdkFloor.Should().Be(new Reeve.PluginPackaging.SemVer(1, 2, 0));
     }
 
     [Theory]
-    [InlineData("minBackendVersion", "latest")]
-    [InlineData("minBackendVersion", "1.x")]
+    [InlineData("minSdkVersion", "latest")]
+    [InlineData("minSdkVersion", "1.x")]
     public void ParseManifest_RefusesAFloorThatIsNotAVersion(string field, string value)
     {
         var manifest = $$"""

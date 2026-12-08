@@ -58,6 +58,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
       "displayName": "Zigbee2MQTT",
       "dllAssetName": "{{DllAssetName}}",
       "declared": {{PluginFixtureEntry.DeclaredSection}},
+      "minSdkVersion": "1.0.0",
       "sha256": "{{PluginFixtureEntry.Sha256}}"
     }
     """;

@@ -59,6 +59,7 @@ public sealed class PluginPermissionsApiTests : IDisposable
             version,
             displayName = "Hello World Plugin",
             dllAssetName = HelloWorldManifest.DllAssetName,
+            minSdkVersion = DeclaredManifests.MinSdkVersion,
             sha256 = sha,
             permissions = permissions.Select(p => required.Contains(p)
                 ? (object)new { code = p, required = true }
@@ -201,7 +202,7 @@ public sealed class PluginPermissionsApiTests : IDisposable
             var manifestV2 = JsonSerializer.Serialize(new
             {
                 pluginTypeId = fixturePluginTypeId, version = "2.0.0", displayName = "Hello World Plugin",
-                dllAssetName = HelloWorldManifest.DllAssetName, sha256 = sha,
+                dllAssetName = HelloWorldManifest.DllAssetName, sha256 = sha, minSdkVersion = DeclaredManifests.MinSdkVersion,
                 permissions = new[] { PluginPermissions.DevicesRead },
                 declared = HelloWorldManifest.Section(),
             });
@@ -248,7 +249,7 @@ public sealed class PluginPermissionsApiTests : IDisposable
                 JsonSerializer.Serialize(new
                 {
                     pluginTypeId = fixturePluginTypeId, version = "2.0.0", displayName = "Hello World Plugin",
-                    dllAssetName = HelloWorldManifest.DllAssetName, sha256 = sha,
+                    dllAssetName = HelloWorldManifest.DllAssetName, sha256 = sha, minSdkVersion = DeclaredManifests.MinSdkVersion,
                     permissions = new[] { PluginPermissions.DevicesRead, PluginPermissions.ScenesControl },
                     declared = HelloWorldManifest.Section(),
                 }),

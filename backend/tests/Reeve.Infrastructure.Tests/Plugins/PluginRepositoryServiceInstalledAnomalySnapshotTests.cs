@@ -48,6 +48,7 @@ public sealed class PluginRepositoryServiceInstalledAnomalySnapshotTests : IDisp
       "displayName": "Zigbee2MQTT",
       "dllAssetName": "{{DllAssetName}}",
       "declared": {{PluginFixtureEntry.DeclaredSection}},
+      "minSdkVersion": "1.0.0",
       "sha256": "{{PluginFixtureEntry.Sha256}}"
     }
     """;
@@ -109,6 +110,7 @@ public sealed class PluginRepositoryServiceInstalledAnomalySnapshotTests : IDisp
               "loader": "wasm",
               "moduleAssetName": "{{ModuleAssetName}}",
               "abiVersion": "1.0.0",
+              "minSdkVersion": "1.0.0",
               "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
             }
             """);

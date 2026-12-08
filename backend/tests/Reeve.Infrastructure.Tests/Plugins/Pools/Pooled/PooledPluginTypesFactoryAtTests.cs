@@ -163,7 +163,7 @@ public sealed class PooledPluginTypesFactoryAtTests : IDisposable
     {
         var assemblyPath = PackedInstalls.Stage(root, Guid.NewGuid(), "1.0.1", "PluginForPool", "PluginForPool.dll", "pool-fixture");
         File.WriteAllText(Path.Combine(Path.GetDirectoryName(assemblyPath)!, "reeve-plugin.json"),
-            """{"pluginTypeId":"pool-fixture","version":"9.9.9","dllAssetName":"PluginForPool.dll"}""");
+            """{"pluginTypeId":"pool-fixture","version":"9.9.9","minSdkVersion":"1.0.0","dllAssetName":"PluginForPool.dll"}""");
 
         var selection = Types(PooledFactories.EmptyRegistry(TimeProvider.System)).FactoryAt("pool-fixture", assemblyPath);
 
@@ -386,14 +386,14 @@ public sealed class PooledPluginTypesFactoryAtTests : IDisposable
             new NSec.Cryptography.KeyCreationParameters { ExportPolicy = NSec.Cryptography.KeyExportPolicies.AllowPlaintextExport });
         var publicKey = Convert.ToBase64String(key.PublicKey.Export(NSec.Cryptography.KeyBlobFormat.RawPublicKey));
         var signature = Convert.ToBase64String(NSec.Cryptography.SignatureAlgorithm.Ed25519.Sign(
-            key, Reeve.PluginPackaging.PluginBuildDigest.Payload(tampered ? new string('0', build.Digest.Length) : build.Digest)));
+            key, System.Text.Encoding.UTF8.GetBytes("reeve-build-v1:" + (tampered ? new string('0', build.Digest.Length) : build.Digest))));
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Persistence.ReeveDbContext>();
         var installation = db.PluginInstallations.Single();
         installation.SetSignature(Reeve.Domain.Entities.SignatureStatus.Verified, publicKey);
         installation.SetArtifactSnapshot(
             new string('a', 64),
-            $$"""{"pluginTypeId":"{{pluginTypeId}}","version":"{{version}}","dllAssetName":"PluginForPool.dll","signature":"{{signature}}"}""");
+            $$"""{"pluginTypeId":"{{pluginTypeId}}","version":"{{version}}","minSdkVersion":"1.0.0","dllAssetName":"PluginForPool.dll","signature":"{{signature}}"}""");
         db.SaveChanges();
         return scopes;
     }

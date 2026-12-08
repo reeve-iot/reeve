@@ -409,6 +409,7 @@ public sealed class PluginArtifactObjectStorageRePullTests : IDisposable
           "displayName": "Installed",
           "loader": "native",
           "dllAssetName": "Installed.dll",
+          "minSdkVersion": "1.0.0",
           "sha256": "{{Sha256Hex(assembly)}}"
         }
         """;
@@ -525,6 +526,7 @@ public sealed class PluginArtifactObjectStorageRePullTests : IDisposable
       "loader": "wasm",
       "moduleAssetName": "{{ModuleAssetName}}",
       "abiVersion": "{{AbiVersion}}",
+      "minSdkVersion": "1.0.0",
       "sha256": "{{sha256}}"
     }
     """;

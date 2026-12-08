@@ -26,6 +26,7 @@ public sealed class WasmRegistrarTests
               "version": "1.0.0",
               "displayName": "Wasm",
               "loader": "wasm",
+              "minSdkVersion": "1.0.0",
               "moduleAssetName": "{{module}}",
               "abiVersion": "1.0.0",
               "permissions": {{permissionsJson}},
@@ -46,6 +47,7 @@ public sealed class WasmRegistrarTests
               "version": "1.0.0",
               "displayName": "Wasm",
               "loader": "wasm",
+              "minSdkVersion": "1.0.0",
               "moduleAssetName": "{{module}}",
               "abiVersion": "1.0.0",
               "hosts": {{hostsJson}},
@@ -74,7 +76,7 @@ public sealed class WasmRegistrarTests
             NullLoggerFactory.Instance,
             Microsoft.Extensions.Options.Options.Create(options ?? new PluginsOptions()),
             NullLogger<WasmRegistrar>.Instance,
-            new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), TestTypeRegistry.Create(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
+            new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), TestTypeRegistry.Create(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
     private static PluginRegistry EmptyPluginRegistry() =>
         new(
@@ -147,6 +149,7 @@ public sealed class WasmRegistrarTests
               "pluginTypeId": "wasm-old-abi",
               "version": "1.0.0",
               "loader": "wasm",
+              "minSdkVersion": "1.0.0",
               "moduleAssetName": "old.wasm",
               "abiVersion": "2.0.0",
               "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -965,6 +968,7 @@ public sealed class WasmRegistrarTests
             new Reeve.Tests.Shared.Fakes.FakeTargetableTypes());
         services.AddSingleton(TestTypeRegistry.Create());
         services.AddSingleton(Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
+        services.AddSingleton<Reeve.Application.Versioning.IHostRuntimeVersion>(Reeve.Application.Versioning.HostRuntimeVersion.Current);
         services.AddSingleton<WasmRegistrar>();
 
         using var provider = services.BuildServiceProvider();
@@ -982,7 +986,7 @@ public sealed class WasmRegistrarTests
         var blockDir = Path.Combine(root, Guid.NewGuid().ToString("D"), "1.0.0");
         Directory.CreateDirectory(blockDir);
         File.WriteAllText(Path.Combine(blockDir, "reeve-plugin.json"), """
-            { "pluginTypeId":"boot-block","version":"1.0.0","loader":"wasm",
+            { "pluginTypeId":"boot-block","version":"1.0.0","loader":"wasm","minSdkVersion":"1.0.0",
               "moduleAssetName":"b.wasm","abiVersion":"1.0.0",
               "sha256":"0000000000000000000000000000000000000000000000000000000000000000" }
             """);
@@ -990,7 +994,7 @@ public sealed class WasmRegistrarTests
         var sinkDir = Path.Combine(root, Guid.NewGuid().ToString("D"), "1.0.0");
         Directory.CreateDirectory(sinkDir);
         File.WriteAllText(Path.Combine(sinkDir, "reeve-plugin.json"), """
-            { "pluginTypeId":"boot-sink","version":"1.0.0","loader":"wasm",
+            { "pluginTypeId":"boot-sink","version":"1.0.0","loader":"wasm","minSdkVersion":"1.0.0",
               "moduleAssetName":"s.wasm","abiVersion":"1.0.0",
               "sha256":"0000000000000000000000000000000000000000000000000000000000000000" }
             """);

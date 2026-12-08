@@ -1,3 +1,5 @@
+using Reeve.Application.Plugins;
+using Reeve.Contracts.Devices;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
@@ -1043,7 +1045,7 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
 
             var result = new List<MatterBridgeExposeDevice>();
             var exposedVisible = new Dictionary<Guid, DeviceType>();
-            var exposable = new List<(TypedDeviceSummaryResponse Device, DeviceType Type)>();
+            var exposable = new List<(DeviceSummary Device, DeviceType Type)>();
             foreach (var device in visible)
             {
                 if (!deviceState.TryGetRecord(device.Id, out var record) || record.RetiredAtUtc is not null)
@@ -1068,7 +1070,7 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
                         Availability = fresh.Availability,
                         CanonicalState = fresh.CanonicalState,
                         AvailabilityDescriptor = device.AvailabilityDescriptor ?? fresh.Descriptor,
-                        UnmappedProperties = device.UnmappedProperties.Count == 0 && fresh.UnmappedProperties is { } props ? props : device.UnmappedProperties,
+                        UnmappedProperties = device.UnmappedProperties.Count == 0 && fresh.UnmappedProperties is { } props ? props.ToRecords() : device.UnmappedProperties,
                     }
                     : device;
                 var exposure = state.ExposedDevices[device.Id];

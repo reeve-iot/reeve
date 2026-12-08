@@ -100,7 +100,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
                     { DataStream = new MemoryStream(build.Dll) });
                 var hash = Hex(build.Dll);
                 var signature = build.Signed ? $",\"signature\":\"{Convert.ToBase64String(Ed25519.Sign(key, Encoding.UTF8.GetBytes(hash)))}\"" : "";
-                elements.Add($"{{\"targetFramework\":\"{build.Framework}\",\"sha256\":\"{build.Hash ?? hash}\"{signature},\"minBackendVersion\":\"0.0.1\"}}");
+                elements.Add($"{{\"targetFramework\":\"{build.Framework}\",\"sha256\":\"{build.Hash ?? hash}\"{signature},\"minSdkVersion\":\"1.4.0\"}}");
             }
             foreach (var (name, content) in extra)
                 writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, name) { DataStream = new MemoryStream(Encoding.UTF8.GetBytes(content)) });
@@ -452,7 +452,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
     {
         var dll = Assembly("Flat", _major);
         var flatManifest = $$"""
-        {"pluginTypeId":"{{TypeId}}","version":"{{Version}}","displayName":"Fixture","dllAssetName":"{{Entry}}","declared":{{PluginFixtureEntry.DeclaredSection}},"sha256":"{{new string('3', 64)}}"}
+        {"pluginTypeId":"{{TypeId}}","version":"{{Version}}","displayName":"Fixture","dllAssetName":"{{Entry}}","minSdkVersion":"{{DeclaredManifests.MinSdkVersion}}","declared":{{PluginFixtureEntry.DeclaredSection}},"sha256":"{{new string('3', 64)}}"}
         """;
         using var output = new MemoryStream();
         using (var writer = new TarWriter(output, leaveOpen: true))

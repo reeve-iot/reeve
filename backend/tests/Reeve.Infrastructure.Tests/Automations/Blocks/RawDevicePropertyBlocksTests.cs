@@ -16,6 +16,7 @@ using Reeve.PluginAbstractions;
 using Xunit;
 using CanonicalContracts = Reeve.Contracts.Devices.Canonical;
 using ReeveWorkflow.Abstractions;
+using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
 namespace Reeve.Infrastructure.Tests.Automations.Blocks;
 
@@ -257,7 +258,7 @@ public sealed class RawDevicePropertyBlocksTests
     public async Task SetRaw_fails_the_node_when_the_command_was_not_carried_out()
     {
         var deviceId = Guid.NewGuid();
-        var service = Substitute.For<Reeve.PluginAbstractions.Devices.IDeviceService>();
+        var service = Substitute.For<Reeve.Application.Devices.IDeviceService>();
         service.SetRawPropertiesAsync(Arg.Any<Guid>(), deviceId, Arg.Any<IReadOnlyDictionary<string, JsonElement>>(), Arg.Any<CancellationToken>())
             .Returns(Response(deviceId, CommandExecutionStatus.Failed, "device offline"));
 
@@ -276,7 +277,7 @@ public sealed class RawDevicePropertyBlocksTests
     {
         var deviceId = Guid.NewGuid();
         Exception thrown = refusal == "not-found" ? new DeviceNotFoundException(deviceId) : new DeviceOfflineCommandException();
-        var service = Substitute.For<Reeve.PluginAbstractions.Devices.IDeviceService>();
+        var service = Substitute.For<Reeve.Application.Devices.IDeviceService>();
         service.SetRawPropertiesAsync(Arg.Any<Guid>(), deviceId, Arg.Any<IReadOnlyDictionary<string, JsonElement>>(), Arg.Any<CancellationToken>())
             .Returns<Task<DeviceCommandResponse>>(_ => throw thrown);
 
@@ -291,7 +292,7 @@ public sealed class RawDevicePropertyBlocksTests
     public async Task SetRaw_answers_a_device_hidden_from_the_owner_as_not_found()
     {
         var deviceId = Guid.NewGuid();
-        var service = Substitute.For<Reeve.PluginAbstractions.Devices.IDeviceService>();
+        var service = Substitute.For<Reeve.Application.Devices.IDeviceService>();
         service.SetRawPropertiesAsync(Arg.Any<Guid>(), deviceId, Arg.Any<IReadOnlyDictionary<string, JsonElement>>(), Arg.Any<CancellationToken>())
             .Returns<Task<DeviceCommandResponse>>(_ => throw new DeviceAccessDeniedException(deviceId));
 
@@ -306,7 +307,7 @@ public sealed class RawDevicePropertyBlocksTests
     public async Task SetRaw_keeps_the_access_refusal_for_a_device_the_owner_may_view_but_not_control()
     {
         var deviceId = Guid.NewGuid();
-        var service = Substitute.For<Reeve.PluginAbstractions.Devices.IDeviceService>();
+        var service = Substitute.For<Reeve.Application.Devices.IDeviceService>();
         service.SetRawPropertiesAsync(Arg.Any<Guid>(), deviceId, Arg.Any<IReadOnlyDictionary<string, JsonElement>>(), Arg.Any<CancellationToken>())
             .Returns<Task<DeviceCommandResponse>>(_ => throw new DeviceAccessDeniedException(deviceId));
 
@@ -369,12 +370,12 @@ public sealed class RawDevicePropertyBlocksTests
     private static Dictionary<string, object?> SetInputs(Guid deviceId, string propertyKey, object? value) =>
         new() { ["DeviceId"] = new DevicePortValue(deviceId), ["PropertyKey"] = propertyKey, ["Value"] = value };
 
-    private static Reeve.PluginAbstractions.Devices.IDeviceService AcceptingDeviceService(
+    private static Reeve.Application.Devices.IDeviceService AcceptingDeviceService(
         Guid deviceId, out IReadOnlyDictionary<string, JsonElement>? sent)
     {
         var holder = new Dictionary<string, JsonElement>();
         sent = holder;
-        var service = Substitute.For<Reeve.PluginAbstractions.Devices.IDeviceService>();
+        var service = Substitute.For<Reeve.Application.Devices.IDeviceService>();
         service.SetRawPropertiesAsync(Arg.Any<Guid>(), deviceId, Arg.Any<IReadOnlyDictionary<string, JsonElement>>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
@@ -389,7 +390,7 @@ public sealed class RawDevicePropertyBlocksTests
         new(Guid.NewGuid(), deviceId, "vendor_quirk", status.ToString(), failureReason, Now, Now);
 
     private static WorkflowBlockContext CreateSetContext(
-        Reeve.PluginAbstractions.Devices.IDeviceService service, Guid deviceId, IInputPlugin plugin, Guid? userId = null, bool hiddenFromOwner = false)
+        Reeve.Application.Devices.IDeviceService service, Guid deviceId, IInputPlugin plugin, Guid? userId = null, bool hiddenFromOwner = false)
     {
         var manager = Substitute.For<IPluginInstanceManager>();
         manager.GetInputPlugin(Arg.Any<Guid>()).Returns(plugin);
@@ -398,7 +399,7 @@ public sealed class RawDevicePropertyBlocksTests
         return BuildContext(db, services =>
         {
             services.GetService(typeof(IPluginInstanceManager)).Returns(manager);
-            services.GetService(typeof(Reeve.PluginAbstractions.Devices.IDeviceService)).Returns(service);
+            services.GetService(typeof(Reeve.Application.Devices.IDeviceService)).Returns(service);
         }, userId ?? Guid.NewGuid(), hiddenFromOwner ? [deviceId] : []);
     }
 

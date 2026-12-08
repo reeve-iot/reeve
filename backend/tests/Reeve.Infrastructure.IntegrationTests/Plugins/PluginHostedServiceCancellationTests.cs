@@ -197,7 +197,7 @@ public sealed class PluginHostedServiceCancellationTests
                 var wasmDir = Path.Combine(bundledRoot, "wasm", "1.0.0");
                 Directory.CreateDirectory(wasmDir);
                 await File.WriteAllTextAsync(Path.Combine(wasmDir, InstalledPluginManifest.FileName),
-                    """{"pluginTypeId":"test.wasm","loader":"wasm","moduleAssetName":"test.wasm","version":"1.0.0"}""");
+                    """{"pluginTypeId":"test.wasm","loader":"wasm","minSdkVersion":"1.0.0","moduleAssetName":"test.wasm","version":"1.0.0"}""");
             }
 
             var registrar = Substitute.For<IWasmRegistrar>();

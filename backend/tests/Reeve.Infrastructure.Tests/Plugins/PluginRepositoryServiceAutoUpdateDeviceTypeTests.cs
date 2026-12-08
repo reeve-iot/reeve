@@ -188,6 +188,7 @@ public sealed class PluginRepositoryServiceAutoUpdateDeviceTypeTests : IDisposab
           "displayName": "Acme lights",
           "dllAssetName": "{{DllName}}",
           "declared": {{PluginFixtureEntry.DeclaredSection}},
+          "minSdkVersion": "1.0.0",
           "sha256": "{{PluginFixtureEntry.Sha256}}",
           "permissions": [{{string.Join(",", permissions)}}],
           "hosts": [{{string.Join(",", Split(hosts).Select(h => $"\"{h}\""))}}],

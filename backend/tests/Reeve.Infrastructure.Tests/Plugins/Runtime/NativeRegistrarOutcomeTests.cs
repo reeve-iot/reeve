@@ -205,6 +205,7 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
               "loader": "wasm",
               "moduleAssetName": "module.wasm",
               "abiVersion": "1.0.0",
+              "minSdkVersion": "1.0.0",
               "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
             }
             """);
@@ -451,7 +452,7 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
         installation.SetSignature(Reeve.Domain.Entities.SignatureStatus.Verified, publicKey);
         installation.SetArtifactSnapshot(
             new string('a', 64),
-            $$"""{"pluginTypeId":"{{manifest.PluginTypeId}}","version":"{{Version}}","dllAssetName":"{{manifest.DllAssetName}}","signature":"{{wrongSignature}}"}""");
+            $$"""{"pluginTypeId":"{{manifest.PluginTypeId}}","version":"{{Version}}","minSdkVersion":"1.0.0","dllAssetName":"{{manifest.DllAssetName}}","signature":"{{wrongSignature}}"}""");
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Persistence.ReeveDbContext>();
         db.PluginInstallations.Add(installation);
@@ -537,6 +538,7 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
               "version": "{{Version}}",
               "displayName": "{{pluginTypeId}}",
               "loader": "native",
+              "minSdkVersion": "1.0.0",
               "dllAssetName": "{{entryDll}}"{{permissions}}
             }
             """);

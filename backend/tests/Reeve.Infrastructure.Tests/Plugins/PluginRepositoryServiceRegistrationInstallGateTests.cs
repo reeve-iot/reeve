@@ -475,7 +475,7 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
         var assetField = loader == "wasm"
             ? $"\"moduleAssetName\": \"{assetName}\",\n  \"abiVersion\": \"{Reeve.PluginPackaging.PluginWasmAbi.CurrentAbiVersion}\""
             : $"\"dllAssetName\": \"{assetName}\"";
-        var hostsField = hostToken is null ? "" : $",\n  \"minBackendVersion\": \"1.0.0\",\n  \"permissions\": [\"http.outbound\"],\n  \"hosts\": [\"{hostToken}\"]";
+        var hostsField = hostToken is null ? "" : $",\n  \"permissions\": [\"http.outbound\"],\n  \"hosts\": [\"{hostToken}\"]";
         var declaredField = declared is null ? "" : $",\n  \"declared\": {declared.ToJsonString()}";
         var manifestJson = $$"""
         {
@@ -484,6 +484,7 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
           "displayName": "{{pluginTypeId}}",
           "loader": "{{loader}}",
           {{assetField}},
+          "minSdkVersion": "1.0.0",
           "sha256": "{{_entrySha256}}"{{signatureField}}{{hostsField}}{{declaredField}}
         }
         """;

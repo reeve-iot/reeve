@@ -10,8 +10,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Reeve.PluginAbstractions\Reeve.PluginAbstractions.csproj" />
-    <ProjectReference Include="..\Reeve.PluginPackaging\Reeve.PluginPackaging.csproj" />
+    <PackageReference Include="Reeve.PluginAbstractions" />
+    <PackageReference Include="Reeve.PluginPackaging" />
   </ItemGroup>
 
   <UsingTask TaskName="HashCompileInputs" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
@@ -70,7 +70,7 @@ using (var sha = SHA256.Create())
     </HashCompileInputs>
     <PropertyGroup>
       <PoolBuildSourceFile>$(IntermediateOutputPath)PoolBuildSource.g.cs</PoolBuildSourceFile>
-      <PoolBuildSourceText>namespace Reeve.PluginHost.Protocol%3B%0A%0Ainternal static class PoolBuildSource%0A{%0A    internal const string Identity = "$(PoolBuildSourceHash)"%3B%0A}%0A</PoolBuildSourceText>
+      <PoolBuildSourceText>namespace Reeve.PluginHost.Protocol%3B%0A%0Ainternal static class PoolBuildSource%0A{%0A    internal const string Identity = "$(PoolBuildSourceHash).sdk$(ReeveSdkVersion)"%3B%0A}%0A</PoolBuildSourceText>
     </PropertyGroup>
     <WriteLinesToFile File="$(PoolBuildSourceFile)" Lines="$(PoolBuildSourceText)" Overwrite="true" WriteOnlyWhenDifferent="true" />
     <ItemGroup>

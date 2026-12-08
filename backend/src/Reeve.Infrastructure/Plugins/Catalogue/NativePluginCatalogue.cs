@@ -332,7 +332,7 @@ internal sealed partial class NativePluginCatalogue(
                         pluginTypeId = installManifest.PluginTypeId,
                         reason = refusal.Reason,
                         requiredRuntimeMajor = refusal.RequiredRuntimeMajor,
-                        requiredHostVersion = refusal.RequiredHostVersion?.ToString(),
+                        requiredSdkVersion = refusal.RequiredSdkVersion?.ToString(),
                     });
                     refusals.Add(new NativePluginRefusal(
                         installManifest.PluginTypeId, installManifest.Version, installManifest.DirectoryPath,

@@ -51,6 +51,8 @@ public sealed class NativePluginCatalogueTests : IDisposable
         return new NativePluginCatalogue(loader, _log, host, options);
     }
 
+    private static string FloorAboveHost => $"{LoadedSdkVersion.Current.Major}.{LoadedSdkVersion.Current.Minor + 1}.0";
+
     private static int Runtime => HostRuntimeVersion.Current.Major;
 
     private static string InstallBuilds(string directory, string version, params (int Framework, string Floor, bool Managed)[] builds)
@@ -59,6 +61,7 @@ public sealed class NativePluginCatalogueTests : IDisposable
         var source = PoolFixtureAssemblies.PathOf("PluginForPool");
         var manifest = DeclaredManifests.Of(source, PoolType, version);
         manifest.Remove("sha256");
+        manifest.Remove("minSdkVersion");
         var declared = new JsonArray();
         foreach (var (framework, floor, managed) in builds)
         {
@@ -73,7 +76,7 @@ public sealed class NativePluginCatalogueTests : IDisposable
             {
                 ["targetFramework"] = $"net{framework}.0",
                 ["sha256"] = new string('a', 64),
-                ["minBackendVersion"] = floor,
+                ["minSdkVersion"] = floor,
             });
         }
 
@@ -393,24 +396,24 @@ public sealed class NativePluginCatalogueTests : IDisposable
     public void A_release_whose_floors_the_host_misses_is_refused_under_enforce()
     {
         var directory = Path.Combine(_root, PoolType, "1.0.0");
-        InstallBuilds(directory, "1.0.0", (Runtime, "7.5.0", true));
-        var host = new HostRuntimeVersion(Runtime, new SemVer(7, 0, 0));
+        InstallBuilds(directory, "1.0.0", (Runtime, FloorAboveHost, true));
+        var host = new HostRuntimeVersion(Runtime);
 
         var scan = Catalogue(host: host).Scan(PinnedAt1);
         var read = Catalogue(host: host).Read(InstalledPluginManifest.TryRead(directory)!);
 
         scan.Entries.Should().BeEmpty();
         var refusal = scan.Refusals.Should().ContainSingle().Subject;
-        refusal.Code.Should().Be("incompatible_host_version");
-        refusal.Problem.Should().StartWith("incompatible_host_version: requires backend >= 7.5.0");
-        read.Should().BeOfType<NativeEntryReading.Refused>().Which.Refusal.Code.Should().Be("incompatible_host_version");
+        refusal.Code.Should().Be("sdk_too_old");
+        refusal.Problem.Should().StartWith("sdk_too_old:").And.Contain(FloorAboveHost);
+        read.Should().BeOfType<NativeEntryReading.Refused>().Which.Refusal.Code.Should().Be("sdk_too_old");
     }
 
     [Fact]
     public void Under_warn_the_same_release_is_looked_at_instead_of_refused()
     {
-        InstallBuilds(Path.Combine(_root, PoolType, "1.0.0"), "1.0.0", (Runtime, "7.5.0", false));
-        var host = new HostRuntimeVersion(Runtime, new SemVer(7, 0, 0), WarnOnFloor: true);
+        InstallBuilds(Path.Combine(_root, PoolType, "1.0.0"), "1.0.0", (Runtime, FloorAboveHost, false));
+        var host = new HostRuntimeVersion(Runtime, WarnOnFloor: true);
 
         var scan = Catalogue(host: host).Scan(PinnedAt1);
 
@@ -420,8 +423,8 @@ public sealed class NativePluginCatalogueTests : IDisposable
     [Fact]
     public void Under_warn_a_release_whose_floors_the_host_misses_is_an_entry()
     {
-        InstallBuilds(Path.Combine(_root, PoolType, "1.0.0"), "1.0.0", (Runtime, "7.5.0", true));
-        var host = new HostRuntimeVersion(Runtime, new SemVer(7, 0, 0), WarnOnFloor: true);
+        InstallBuilds(Path.Combine(_root, PoolType, "1.0.0"), "1.0.0", (Runtime, FloorAboveHost, true));
+        var host = new HostRuntimeVersion(Runtime, WarnOnFloor: true);
 
         var scan = Catalogue(host: host).Scan(PinnedAt1);
 

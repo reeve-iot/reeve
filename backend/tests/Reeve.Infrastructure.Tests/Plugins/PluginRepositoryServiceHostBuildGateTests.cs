@@ -65,6 +65,7 @@ public sealed class PluginRepositoryServiceHostBuildGateTests : IDisposable
           "displayName": "Host Build Agent",
           "dllAssetName": "{{DllAssetName}}",
           "declared": {{PluginFixtureEntry.DeclaredSection}},
+          "minSdkVersion": "1.0.0",
           "sha256": "{{LayerDigest}}",
           "deployment": {
             "schemaVersion": 1,
@@ -88,6 +89,7 @@ public sealed class PluginRepositoryServiceHostBuildGateTests : IDisposable
           "displayName": "Host Build Agent",
           "dllAssetName": "{{DllAssetName}}",
           "declared": {{PluginFixtureEntry.DeclaredSection}},
+          "minSdkVersion": "1.0.0",
           "sha256": "{{LayerDigest}}"
         }
         """;

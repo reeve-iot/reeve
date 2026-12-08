@@ -2,24 +2,29 @@
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.targets', '$(MSBuildThisFileDirectory)../'))" />
 
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.Domain'">
-    <ReeveAllowedProjectReference Include="Reeve.Contracts" />
     <ReeveAllowedProjectReference Include="Reeve.Api.Contracts" />
-  </ItemGroup>
-
-  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.Contracts'">
-    <ReeveAllowedProjectReference Include="__none__" />
+    <ReeveAllowedPackageReference Include="Reeve.Contracts" />
+    <ReeveAllowedPackageReference Include="Reeve.Workloads.Abstractions" />
+    <ReeveAllowedCompileReference Include="Reeve.Contracts" />
+    <ReeveAllowedCompileReference Include="Reeve.Api.Contracts" />
+    <ReeveAllowedCompileReference Include="Reeve.Workloads.Abstractions" />
+    <ReeveAllowedCompileReference Include="Reeve.Pipeline" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.Api.Contracts'">
-    <ReeveAllowedProjectReference Include="Reeve.Contracts" />
+    <ReeveAllowedProjectReference Include="__none__" />
+    <ReeveAllowedPackageReference Include="Reeve.Contracts" />
+    <ReeveAllowedPackageReference Include="ReeveWorkflow.Abstractions" />
+    <ReeveAllowedPackageReference Include="Reeve.Workloads.Abstractions" />
     <ReeveAllowedCompileReference Include="Reeve.Contracts" />
     <ReeveAllowedCompileReference Include="Reeve.Workloads.Abstractions" />
     <ReeveAllowedCompileReference Include="Reeve.Pipeline" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.PluginHost.Protocol'">
-    <ReeveAllowedProjectReference Include="Reeve.PluginAbstractions" />
-    <ReeveAllowedProjectReference Include="Reeve.PluginPackaging" />
+    <ReeveAllowedProjectReference Include="__none__" />
+    <ReeveAllowedPackageReference Include="Reeve.PluginAbstractions" />
+    <ReeveAllowedPackageReference Include="Reeve.PluginPackaging" />
     <ReeveAllowedCompileReference Include="Reeve.PluginAbstractions" />
     <ReeveAllowedCompileReference Include="Reeve.PluginPackaging" />
     <ReeveAllowedCompileReference Include="Reeve.Contracts" />
@@ -30,13 +35,14 @@
 
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.PluginHost'">
     <ReeveAllowedProjectReference Include="Reeve.PluginHost.Protocol" />
-    <ReeveAllowedProjectReference Include="Reeve.PluginAbstractions" />
-    <ReeveAllowedProjectReference Include="Reeve.PluginPackaging" />
     <ReeveAllowedProjectReference Include="Reeve.Egress" />
+    <ReeveAllowedPackageReference Include="Reeve.PluginAbstractions" />
+    <ReeveAllowedPackageReference Include="Reeve.PluginPackaging" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.Egress'">
-    <ReeveAllowedProjectReference Include="Reeve.PluginAbstractions" />
+    <ReeveAllowedProjectReference Include="__none__" />
+    <ReeveAllowedPackageReference Include="Reeve.PluginAbstractions" />
     <ReeveAllowedCompileReference Include="Reeve.PluginAbstractions" />
     <ReeveAllowedCompileReference Include="Reeve.Contracts" />
     <ReeveAllowedCompileReference Include="Reeve.Adapters.Protocol" />
@@ -46,20 +52,12 @@
 
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.Application'">
     <ReeveAllowedProjectReference Include="Reeve.Domain" />
-    <ReeveAllowedProjectReference Include="Reeve.Contracts" />
     <ReeveAllowedProjectReference Include="Reeve.Api.Contracts" />
-    <ReeveAllowedProjectReference Include="Reeve.PluginAbstractions" />
-    <ReeveAllowedProjectReference Include="Reeve.PluginPackaging" />
-  </ItemGroup>
-
-  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.Domain'">
-    <ReeveAllowedCompileReference Include="Reeve.Contracts" />
-    <ReeveAllowedCompileReference Include="Reeve.Api.Contracts" />
-    <ReeveAllowedCompileReference Include="Reeve.Workloads.Abstractions" />
-    <ReeveAllowedCompileReference Include="Reeve.Pipeline" />
-  </ItemGroup>
-
-  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.Application'">
+    <ReeveAllowedPackageReference Include="ReeveWorkflow.Core" />
+    <ReeveAllowedPackageReference Include="Reeve.Contracts" />
+    <ReeveAllowedPackageReference Include="Reeve.PluginAbstractions" />
+    <ReeveAllowedPackageReference Include="Reeve.PluginPackaging" />
+    <ReeveAllowedPackageReference Include="Reeve.Workloads.Abstractions" />
     <ReeveAllowedCompileReference Include="Reeve.Domain" />
     <ReeveAllowedCompileReference Include="Reeve.Contracts" />
     <ReeveAllowedCompileReference Include="Reeve.Api.Contracts" />
@@ -93,41 +91,20 @@
            Text="Layering violation: $(MSBuildProjectName) references @(_ReeveUndeclaredReference, ', '), which is not in its declared reference set (@(ReeveAllowedProjectReference, ', ')). Remove the reference, or — if the layering itself is changing — amend $(ReeveLayerRulePage) and the matching ReeveAllowedProjectReference list in backend/Directory.Build.targets." />
   </Target>
 
-  <Target Name="ReeveEnforceSelfContainedPackage"
-          BeforeTargets="BeforeBuild"
-          Condition="'$(ReeveSelfContainedPackage)' == 'true'">
-
-    <ItemGroup>
-      <_ReeveForbiddenSelfContainedReference Include="@(ReeveDeclaredProjectReference)"
-                                             Exclude="@(ReeveAllowedSiblingProjectReference)" />
-    </ItemGroup>
-
-    <Error Condition="'@(_ReeveForbiddenSelfContainedReference)' != ''"
-           Code="REEVE0005"
-           Text="Closure violation: $(MSBuildProjectName) project-references @(_ReeveForbiddenSelfContainedReference, ', '). This package is published for authors outside this repository, so it must reach nothing in it — the reference has to become a package reference, or the type has to stay behind. A package published alongside this one may be named in ReeveAllowedSiblingProjectReference instead." />
-
-    <ItemGroup>
-      <_ReeveExtraFrameworkReference Include="@(FrameworkReference)" Exclude="Microsoft.NETCore.App" />
-      <_ReeveExtraFrameworkReference Remove="@(ReeveAllowedFrameworkReference)" />
-    </ItemGroup>
-
-    <Error Condition="'@(_ReeveExtraFrameworkReference)' != ''"
-           Code="REEVE0005"
-           Text="Closure violation: $(MSBuildProjectName) declares FrameworkReference @(_ReeveExtraFrameworkReference, ', '), which is not in its declared set (@(ReeveAllowedFrameworkReference, ', ')). A block author must not have to bring ASP.NET along to compile a block. Microsoft.NETCore.App is excluded because the SDK adds it to every project — it is the runtime, not a dependency anyone chose." />
-  </Target>
-
   <Target Name="ReeveEnforceDeclaredPackageReferences"
           BeforeTargets="BeforeBuild"
           Condition="'@(ReeveAllowedPackageReference)' != ''">
 
     <ItemGroup>
-      <_ReeveUndeclaredPackage Include="@(PackageReference->'%(Identity)')"
+      <_ReeveFamilyPackage Include="@(PackageReference->'%(Identity)')"
+                           Condition="$([System.String]::Copy('%(Identity)').StartsWith('Reeve', System.StringComparison.OrdinalIgnoreCase))" />
+      <_ReeveUndeclaredPackage Include="@(_ReeveFamilyPackage)"
                                Exclude="@(ReeveAllowedPackageReference)" />
     </ItemGroup>
 
     <Error Condition="'@(_ReeveUndeclaredPackage)' != ''"
            Code="REEVE0004"
-           Text="Dependency violation: $(MSBuildProjectName) references the package @(_ReeveUndeclaredPackage, ', '), which is not in its declared set (@(ReeveAllowedPackageReference, ', ')). This package's whole reason to exist is that its dependency list stays this short; widening it needs an argument, made by editing the list in backend/Directory.Build.targets." />
+           Text="Dependency violation: $(MSBuildProjectName) references the package @(_ReeveUndeclaredPackage, ', '), which is not in its declared set of Reeve packages (@(ReeveAllowedPackageReference, ', ')). A layer takes only the Reeve packages it is declared to take; widening the set needs an argument, made by editing the list in backend/Directory.Build.targets." />
   </Target>
 
   <Target Name="ReeveEnforceDeclaredCompileClosure"

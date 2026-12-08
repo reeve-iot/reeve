@@ -76,6 +76,7 @@ public sealed class PluginRepositoryServiceAutoUpdateRolloutTests : IDisposable
       "displayName": "My Plugin",
       "dllAssetName": "MyPlugin.dll",
       "declared": {{PluginFixtureEntry.DeclaredSection}},
+      "minSdkVersion": "1.0.0",
       "sha256": "{{Sha256}}",
       "permissions": ["devices.read"]
     }

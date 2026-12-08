@@ -62,6 +62,7 @@ public sealed class PluginFirstInstallDeploysNoWorkloadsTests : IDisposable
       "displayName": "First Install Agent",
       "dllAssetName": "{{DllAssetName}}",
       "declared": {{PluginFixtureEntry.DeclaredSection}},
+      "minSdkVersion": "1.0.0",
       "sha256": "{{PluginFixtureEntry.Sha256}}",
       "deployment": {
         "schemaVersion": 1,

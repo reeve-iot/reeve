@@ -13,6 +13,7 @@ using ReeveWorkflow.Core.Catalog;
 using ReeveWorkflow.Core.Execution;
 using Xunit;
 using Reeve.Tests.Shared;
+using IWorkflowService = Reeve.Application.Automations.IWorkflowService;
 
 namespace Reeve.Infrastructure.IntegrationTests.DependencyInjection;
 

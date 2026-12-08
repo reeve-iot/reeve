@@ -24,20 +24,12 @@ COPY ["tools/third-party-notices/ThirdPartyNotices.targets", "tools/third-party-
 COPY ["backend/src/Reeve.Api/Reeve.Api.csproj", "backend/src/Reeve.Api/"]
 COPY ["backend/src/Reeve.Api.Contracts/Reeve.Api.Contracts.csproj", "backend/src/Reeve.Api.Contracts/"]
 COPY ["backend/src/Reeve.Application/Reeve.Application.csproj", "backend/src/Reeve.Application/"]
-COPY ["backend/src/Reeve.Contracts/Reeve.Contracts.csproj", "backend/src/Reeve.Contracts/"]
-COPY ["backend/src/Reeve.Discovery.Contracts/Reeve.Discovery.Contracts.csproj", "backend/src/Reeve.Discovery.Contracts/"]
 COPY ["backend/src/Reeve.Domain/Reeve.Domain.csproj", "backend/src/Reeve.Domain/"]
 COPY ["backend/src/Reeve.Egress/Reeve.Egress.csproj", "backend/src/Reeve.Egress/"]
 COPY ["backend/src/Reeve.Infrastructure/Reeve.Infrastructure.csproj", "backend/src/Reeve.Infrastructure/"]
 COPY ["backend/src/Reeve.Infrastructure/ExtismRuntime.targets", "backend/src/Reeve.Infrastructure/"]
-COPY ["backend/src/Reeve.PluginAbstractions/Reeve.PluginAbstractions.csproj", "backend/src/Reeve.PluginAbstractions/"]
-COPY ["backend/src/Reeve.PluginAuthoring/Reeve.PluginAuthoring.csproj", "backend/src/Reeve.PluginAuthoring/"]
-COPY ["backend/src/Reeve.PluginDeployment/Reeve.PluginDeployment.csproj", "backend/src/Reeve.PluginDeployment/"]
-COPY ["backend/src/Reeve.PluginObservation/Reeve.PluginObservation.csproj", "backend/src/Reeve.PluginObservation/"]
 COPY ["backend/src/Reeve.PluginHost/Reeve.PluginHost.csproj", "backend/src/Reeve.PluginHost/"]
 COPY ["backend/src/Reeve.PluginHost.Protocol/Reeve.PluginHost.Protocol.csproj", "backend/src/Reeve.PluginHost.Protocol/"]
-COPY ["backend/src/Reeve.PluginPackaging/Reeve.PluginPackaging.csproj", "backend/src/Reeve.PluginPackaging/"]
-COPY ["services/adapter-protocol/Reeve.Adapters.Protocol/Reeve.Adapters.Protocol.csproj", "services/adapter-protocol/Reeve.Adapters.Protocol/"]
 COPY ["services/adapter-protocol/Reeve.MatterBridge.Protocol/Reeve.MatterBridge.Protocol.csproj", "services/adapter-protocol/Reeve.MatterBridge.Protocol/"]
 ARG TARGETARCH
 RUN case "${TARGETARCH:-$(uname -m)}" in \
@@ -49,9 +41,7 @@ RUN dotnet restore "backend/src/Reeve.Api/Reeve.Api.csproj" -r "$(cat /src/.rid)
 
 COPY backend/ backend/
 COPY tools/third-party-notices/ tools/third-party-notices/
-COPY tools/analyzers/ tools/analyzers/
 COPY services/adapter-protocol/ services/adapter-protocol/
-COPY schemas/deployment.schema.json schemas/deployment.schema.json
 ARG VERSION=""
 ARG FILE_VERSION=""
 ARG REEVE_ROLL_FROM=""

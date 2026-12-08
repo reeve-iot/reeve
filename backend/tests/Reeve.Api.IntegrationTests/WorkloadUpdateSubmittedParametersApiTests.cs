@@ -146,6 +146,7 @@ public sealed class WorkloadUpdateSubmittedParametersApiTests : IAsyncLifetime
       "version": "{{version}}",
       "displayName": "Update Params Plugin",
       "dllAssetName": "{{HelloWorldManifest.DllAssetName}}",
+      "minSdkVersion": "{{DeclaredManifests.MinSdkVersion}}",
       "declared": {{HelloWorldManifest.SectionJson}},
       "sha256": "{{sha}}",
       "permissions": [ { "code": "workloads.deploy", "required": true } ],

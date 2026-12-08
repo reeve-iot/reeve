@@ -42,7 +42,7 @@ public sealed class ReloadGuardBracketTests
         var entryPath = Path.Combine(install, "Reeve.Plugins.Future.dll");
         WriteTargetFrameworkAssembly(entryPath, runtimeMajor + 1);
         File.WriteAllText(Path.Combine(install, InstalledPluginManifest.FileName),
-            "{\"pluginTypeId\":\"plugin.test\",\"version\":\"1.0.0\",\"dllAssetName\":\"Reeve.Plugins.Future.dll\"}");
+            "{\"pluginTypeId\":\"plugin.test\",\"version\":\"1.0.0\",\"minSdkVersion\":\"1.0.0\",\"dllAssetName\":\"Reeve.Plugins.Future.dll\"}");
         var log = new List<string>();
         var audit = Substitute.For<IAuditWriter>();
         using var services = new ServiceCollection().AddScoped(_ => audit).BuildServiceProvider();

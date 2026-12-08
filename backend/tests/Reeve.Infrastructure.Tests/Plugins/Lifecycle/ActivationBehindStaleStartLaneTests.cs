@@ -79,7 +79,7 @@ public sealed class ActivationBehindStaleStartLaneTests : PluginInstanceManagerE
         var dir = Path.Combine(_root, "artifact", Target);
         Directory.CreateDirectory(dir);
         File.WriteAllText(Path.Combine(dir, InstalledPluginManifest.FileName),
-            $$"""{"pluginTypeId":"{{TypeId}}","loader":"native","dllAssetName":"plugin.dll","version":"{{Target}}"}""");
+            $$"""{"pluginTypeId":"{{TypeId}}","loader":"native","minSdkVersion":"1.0.0","dllAssetName":"plugin.dll","version":"{{Target}}"}""");
         var rePull = Substitute.For<IPluginArtifactRePull>();
         rePull.EnsureArtifactPresentAsync(_repositoryId, Target, Arg.Any<CancellationToken>()).Returns(dir);
 

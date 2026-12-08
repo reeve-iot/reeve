@@ -42,7 +42,10 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
     private const string OciHost = "registry.example";
 
     private const string HostVersion = "2.37.1";
-    private const string FloorAboveHost = "2.39.0";
+    private static readonly string HostSdk = LoadedSdkVersion.Current.ToString();
+    private static readonly string FloorAboveHost = $"{LoadedSdkVersion.Current.Major}.{LoadedSdkVersion.Current.Minor + 1}.0";
+    private const string FloorBelowHost = "1.0.0";
+    private const string TooOld = "sdk_too_old";
 
     private readonly ReeveDbContext db;
     private readonly IAuthorizationService authz = Substitute.For<IAuthorizationService>();
@@ -109,24 +112,24 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
         return output.ToArray();
     }
 
-    private static string ManifestJson(string? minBackendVersion) => $$"""
+    private static string ManifestJson(string? minSdkVersion) => $$"""
     {
       "pluginTypeId": "{{PluginTypeId}}",
       "version": "{{NewVersion}}",
       "displayName": "Zigbee2MQTT",
       "dllAssetName": "{{DllAssetName}}",
       "declared": {{PluginFixtureEntry.DeclaredSection}},
-      "sha256": "{{PluginFixtureEntry.Sha256}}"{{(minBackendVersion is null ? "" : $",\n      \"minBackendVersion\": \"{minBackendVersion}\"")}}
+      "sha256": "{{PluginFixtureEntry.Sha256}}"{{(minSdkVersion is null ? "" : $",\n      \"minSdkVersion\": \"{minSdkVersion}\"")}}
     }
     """;
 
-    private void SeedRunningInstanceAwaitingUpdate(string? minBackendVersion)
+    private void SeedRunningInstanceAwaitingUpdate(string? minSdkVersion)
     {
         db.PluginRepositories.Add(new PluginRepository(
             repoId, $"{OciHost}/reeve-common-plugins/{PluginTypeId}", "Zigbee2MQTT", null, true,
             PluginRepositoryProvider.Oci, actorId, DateTimeOffset.UnixEpoch));
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
-            Guid.NewGuid(), repoId, NewVersion, DateTimeOffset.UnixEpoch, ManifestJson(minBackendVersion),
+            Guid.NewGuid(), repoId, NewVersion, DateTimeOffset.UnixEpoch, ManifestJson(minSdkVersion),
             $"{OciHost}/reeve-common-plugins/{PluginTypeId}:{NewVersion}", LayerDigest,
             isYanked: false, DateTimeOffset.UnixEpoch));
 
@@ -228,8 +231,8 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
             .InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
         var failure = (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which;
-        failure.Reason.Should().Be("incompatible_host_version");
-        failure.Message.Should().Contain(FloorAboveHost).And.Contain(HostVersion);
+        failure.Reason.Should().Be(TooOld);
+        failure.Message.Should().Contain(FloorAboveHost).And.Contain(HostSdk);
     }
 
     [Fact]
@@ -270,7 +273,7 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
         SeedRunningInstanceAwaitingUpdate(FloorAboveHost);
         instanceManager.ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>())
             .Returns(new Reeve.Infrastructure.Plugins.Runtime.CallResult.Failed(
-                $"incompatible_host_version: requires host >= {FloorAboveHost}; running host is {HostVersion}.",
+                $"sdk_too_old: built for Reeve SDK {FloorAboveHost}; this Reeve provides SDK {HostSdk}.",
                 "2.0.0"));
 
         var response = await CreateService(CompatibilityEnforcementMode.Warn)
@@ -278,13 +281,13 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
 
         response.RequiresRestart.Should().BeFalse("a restart re-runs the same comparison and refuses again");
         response.HostUpgradeReason.Should().NotBeNull()
-            .And.Subject.As<string>().Should().Contain(FloorAboveHost).And.Contain(HostVersion);
+            .And.Subject.As<string>().Should().Contain(FloorAboveHost).And.Contain(HostSdk);
     }
 
     [Fact]
     public async Task A_floor_this_host_satisfies_installs_under_Enforce()
     {
-        SeedRunningInstanceAwaitingUpdate("2.30.0");
+        SeedRunningInstanceAwaitingUpdate(FloorBelowHost);
 
         var act = async () => await CreateService(CompatibilityEnforcementMode.Enforce)
             .InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
@@ -292,15 +295,17 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
         await act.Should().NotThrowAsync();
     }
 
-    [Fact]
-    public async Task A_manifest_declaring_no_floor_installs_under_Enforce()
+    [Theory]
+    [InlineData(CompatibilityEnforcementMode.Enforce)]
+    [InlineData(CompatibilityEnforcementMode.Warn)]
+    public async Task A_manifest_declaring_no_floor_is_refused_in_both_modes(CompatibilityEnforcementMode mode)
     {
-        SeedRunningInstanceAwaitingUpdate(minBackendVersion: null);
+        SeedRunningInstanceAwaitingUpdate(minSdkVersion: null);
 
-        var act = async () => await CreateService(CompatibilityEnforcementMode.Enforce)
+        var act = async () => await CreateService(mode)
             .InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
-        await act.Should().NotThrowAsync();
+        (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which.Reason.Should().Be("sdk_floor_missing");
     }
 
     [Fact]
@@ -314,12 +319,12 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
 
         await auditWriter.Received().WriteAsync(
             Arg.Is<AuditEntry>(e => e.Action == "plugin.install.failed"
-                && AuditMetadataReader.Reason(e) == "incompatible_host_version"),
+                && AuditMetadataReader.Reason(e) == TooOld),
             Arg.Any<CancellationToken>());
         await auditWriter.Received().WriteAsync(
             Arg.Is<AuditEntry>(e => e.Action == "plugin.install.failed"
                 && (AuditMetadataReader.Field(e, "detail") ?? "").Contains(FloorAboveHost)
-                && (AuditMetadataReader.Field(e, "detail") ?? "").Contains(HostVersion)),
+                && (AuditMetadataReader.Field(e, "detail") ?? "").Contains(HostSdk)),
             Arg.Any<CancellationToken>());
         await auditWriter.DidNotReceive().WriteAsync(
             Arg.Is<AuditEntry>(e => e.Action == "plugin.install.succeeded"), Arg.Any<CancellationToken>());
@@ -346,13 +351,13 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
 
         var held = await db.PluginAutoUpdateSubscriptions.AsNoTracking().SingleAsync(s => s.Id == sub.Id);
         held.PendingApprovalVersion.Should().Be(NewVersion);
-        held.PendingApprovalAnomaliesJson.Should().Contain("incompatible_host_version");
+        held.PendingApprovalAnomaliesJson.Should().Contain(TooOld);
         (await db.PluginGrants.AsNoTracking().SingleAsync()).InstalledVersion.Should().Be(OldVersion);
         await ociClient.DidNotReceive().PullBlobAsync(
             Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<long?>(), Arg.Any<CancellationToken>());
         await auditWriter.Received(1).WriteAsync(
             Arg.Is<AuditEntry>(e => e.Action == "plugin.autoupdate.blocked"
-                && AuditMetadataReader.Reason(e) == "incompatible_host_version"
+                && AuditMetadataReader.Reason(e) == TooOld
                 && (AuditMetadataReader.Field(e, "detail") ?? "").Contains(FloorAboveHost)),
             Arg.Any<CancellationToken>());
     }
@@ -376,9 +381,9 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
     [Fact]
     public async Task A_host_hold_is_released_once_the_host_satisfies_the_release()
     {
-        SeedRunningInstanceAwaitingUpdate("2.30.0");
+        SeedRunningInstanceAwaitingUpdate(FloorBelowHost);
         var sub = SubscribeToMinorUpdates();
-        sub.SetPendingApproval(NewVersion, AutoUpdateHostGate.HoldAnomaliesJson("incompatible_host_version"), DateTimeOffset.UnixEpoch);
+        sub.SetPendingApproval(NewVersion, AutoUpdateHostGate.HoldAnomaliesJson(TooOld), DateTimeOffset.UnixEpoch);
         db.SaveChanges();
 
         await CreateService(CompatibilityEnforcementMode.Enforce).ProcessAutoUpdateSubscriptionsAsync(repoId, CancellationToken.None);
@@ -386,6 +391,6 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
         await auditWriter.Received(1).WriteAsync(
             Arg.Is<AuditEntry>(e => e.Action == "plugin.autoupdate.park_superseded"), Arg.Any<CancellationToken>());
         var after = await db.PluginAutoUpdateSubscriptions.AsNoTracking().SingleAsync(s => s.Id == sub.Id);
-        (after.PendingApprovalAnomaliesJson ?? "").Should().NotContain("incompatible_host_version");
+        (after.PendingApprovalAnomaliesJson ?? "").Should().NotContain(TooOld);
     }
 }
