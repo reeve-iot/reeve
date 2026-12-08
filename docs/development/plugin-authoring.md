@@ -342,14 +342,21 @@ A request reaches a running instance of the type whose grant includes `http.endp
 
 Fetch a gated capability from the bag and degrade when it is absent. Never catch an exception to discover a denial. The baseline capabilities are always present and need no declaration: logger, audit sink, own-device event sink, private memory cache, issue registry, instance-scoped data protector, replica id and connection-ownership lease.
 
-`IOutputPluginLocator` is present in every facade and returns only the running output instances of your own plugin type: the instance's type, or the type your manifest declares for a type-level part such as an alert subscriber. A second plugin type exported from the same assembly is another type and is not returned, and the parts of an assembly installed without a manifest belong to its file name, so their locator returns nothing. To reach another plugin type, use `IPeerPluginInvoke`, which the `plugins.invoke` grant gates.
+`IOutputPluginLocator` is present in every facade and returns only the running output instances of your own plugin type
+that run in your own pool process: the instance's type, or the type your manifest declares for a type-level part such as
+an alert subscriber. A second plugin type exported from the same assembly is another type and is not returned, and the
+parts of an assembly installed without a manifest belong to its file name, so their locator returns nothing. To reach
+another plugin type, use `IPeerPluginInvoke`, which the `plugins.invoke` grant gates.
 
 The locator returns the running instances themselves, which live in the same pool process as your
 subscriber but in another load context: use them inside the delivery that located them and do not keep them, and
 cross to them only through SDK interfaces such as `INotificationSink`, never by casting to a type of your own assembly.
 An instance pinned to another version of the type is returned too; to pick instances by class, compare
 `GetType().FullName`. The locator does not check whether the replica is eligible, so on
-a fenced replica it still returns the instances that run in its pool.
+a fenced replica it still returns the instances that run in its pool. An operator can move a plugin type to another pool
+while it runs, and the instances move one after another, so for the seconds a move takes the locator of an instance in
+one pool does not return the instances of the type that are still in the other; a plugin that needs every output of its
+type reads the locator again at its next delivery.
 
 `IHostTlsTrust` is also baseline. A plugin that opens its own TLS connection passes its `ValidationCallback` (or `IsTrusted`, for a client that takes a predicate), so the connection trusts the system roots and then the operator's `Tls__TrustedCaCertificates` list. A wrong host name is never rescued by the list. The `http.outbound` client already applies it.
 

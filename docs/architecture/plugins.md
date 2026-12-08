@@ -479,9 +479,9 @@ reports per running instance. The third block lists what is cut while a type mov
 | The request | The pool is not `default` and has no row of `plugin_pools` | `pool_unknown`, 404 | Nothing is written and nothing stops |
 | The request | The assignment already names the pool, or the type has no row and the pool is `default` | The request is answered, 204 | Nothing is written, nothing is verified and nothing stops |
 | The request | The pool has no published replica | `pool_not_connected`, 409 | Nothing is written and nothing stops |
-| The request | The type's assembly cannot be read on this replica | Not a refusal of the pool: the request fails with `PluginFilesUnreadableException` (`plugin_files_unreadable`, 500), whose text names the file | Nothing is written and nothing stops |
+| The request | The type's assembly cannot be read on this replica | Not a refusal of the pool: the request fails with `PluginFilesUnreadableException` (`plugin_files_unreadable`, 500), whose text says what could not be read, and names a file by its path within the build, never a directory of the host | Nothing is written and nothing stops |
 | The request | The pool's verification of the type refuses the build (a verdict) | `verification_refused`, 409, with the verification's problem text, which ends with the pool's name | Nothing is written and nothing stops. The refusal is recorded as every refusal of a verification is, each naming the pool: the Error log, the occurrence on the type's registration and the audit `plugin.load.rejected`. It is kept for that pool. The type's blocks, triggers and alert subscribers are not withdrawn, because the type serves in its own pool. The occurrence is keyed by replica, incarnation, subject and version, without the pool, so refusals of one version by two pools show as one occurrence with the summed count and the reason of the pool that refused last; nothing clears the occurrence until the process restarts, and the kept refusal ends when the type is registered again, when it is released, when a later verification of the same file and declaration passes in the same pool, or at the restart |
-| The request | The verification call to the pool failed: the pool was not running (`pool_not_running`), its session ended (`session_ended`), the describe overran its deadline, or the pool answered the call with a failure that is no verdict (such as `busy`) | `pool_not_answering`, 409, with the failure's text | Nothing is written and nothing stops |
+| The request | The verification call to the pool failed: the pool was not running (`pool_not_running`), its session ended (`session_ended`), the describe overran its deadline, or the pool answered the call with a failure that is no verdict (such as `busy`, or `plugin_files_unavailable` when it could not fetch or check the build's files) | `pool_not_answering`, 409, with the failure's text | Nothing is written and nothing stops |
 | The request | Another request wrote the type's assignment between this request's read and its save: the same type was assigned for the first time, or the row was moved or removed | `assignment_changed`, 409 | Nothing is changed by this request and it writes no audit entry; no lock is taken and nothing is retried, the operator reads the assignment and tries again |
 | The request | The pool was deleted between this request's read and its save | `pool_unknown`, 404 | Nothing is written and no audit entry is made |
 | The convergence, per running instance | The assigned pool verifies the type | The instance is moved: the old copy stops and the start binds in the assigned pool | The instance's log names the pool it started in |
@@ -496,8 +496,8 @@ The assignment answers `pool_unknown` as 404 and `type_not_pooled`, `pool_not_co
 `verification_refused`, `assignment_changed` and `pools_clustered` as 409, each with the code as `errorCode` and the
 refusal's text as the detail. A type that is not found is answered 404, as the permissions of a type are. Files of the
 type that this host cannot read are answered 500 with `errorCode` `plugin_files_unreadable` and the exception's text,
-which names the file by its path within the build; the controller logs that answer at Error. A code the controller does
-not map is answered as a 500 by the handler.
+which says what could not be read and names a file by its path within the build, never a directory of the host; the
+controller logs that answer at Error. A code the controller does not map is answered as a 500 by the handler.
 
 The texts of the six refusals of the assignment have one home, `PoolAssignmentRefusals`; each names the type and the
 pool. `pools_clustered` is the refusal of `PoolRequestRefusals`.
@@ -1830,9 +1830,18 @@ verification in the target pool, bounded by the verification's own deadline (a d
 entry `plugin.pool.assigned` (the type, the pool it left and the pool it entered) are written in one save, a row being
 removed when the pool is `default`. A clustered host refuses the request with `pools_clustered` before it reads
 anything, a move to `default` included: a rolling window exists only on a clustered host, and a build of 1.3.0 does not
-read the table: after a roll back it runs every type in `default` whatever a row says. The assignment carries no version
-check and no window check: the change-log type is additive, and a host that runs several replicas without
-`Coordination:Clustered`, which is a misconfiguration, has a replica of 1.3.0 that ignores an assignment.
+read the table: after a roll back it runs every type in `default` whatever a row says, and it leaves the rows where
+they are. A type that is uninstalled in that build leaves its row, and the types return to their pools when a build that
+reads the table starts again. The assignment carries no version check and no window check: the change-log type is
+additive, and a host that runs several replicas without `Coordination:Clustered`, which is a misconfiguration, has a
+replica of 1.3.0 that ignores an assignment.
+
+A move to a pool that connects from outside lists the type's build before the describe, so a build that this host
+cannot list, or whose list is larger than 768 KiB, fails the request with `plugin_files_unreadable` and no row is
+written ([the file list of a build](#the-file-list-of-a-build)). A move to `default` lists nothing. After the move the
+first scope the pool opens for the type checks the whole fetched build under the type host's lock, which delays the
+opens of other types for the time of one hash, and a file the runtime reads later is not checked again
+([plugin files in a pool that connects from outside](#plugin-files-in-a-pool-that-connects-from-outside)).
 
 Two requests that meet are arbitrated by the database, with no lock and no retry. The row's primary key catches two
 first assignments of one type, and the row's pool id is its concurrency token, so a request that updates or removes a
@@ -1894,6 +1903,11 @@ A start can finish after the assignment moved and after the walk. After its publ
 nor the generation's activation, the start asks its plugin whether the type is assigned elsewhere and requests the move
 itself, without waiting for it, because the wait would be for the operation that asks. The start's check and the walk
 cover both orders: whichever finds the instance published and misplaced requests the reload, and the other joins it.
+
+The instances of a type move one at a time, so for the seconds a move takes the type has instances in two pools. The
+`IOutputPluginLocator` of an instance lists the running outputs of its type that run in its own pool process, so an
+instance that has not moved yet is not returned to one that has, and the reverse; the locator does not reach across
+pools ([the host facade](../development/plugin-authoring.md#using-the-host-facade)).
 
 ### A pooled type starts through the pool
 
@@ -3375,7 +3389,7 @@ decides after it, in this order:
 | The token of another pool | 401, the same text | Warning: the pool and the pool the token belongs to | HTTP 401 |
 | The upgrade is accepted and no hello arrives within `PoolHandshake.Timeout` (10 s), or the first frame is not a hello | the handshake ends with `handshake_timeout` and no acknowledgement, or the acknowledgement refuses with `hello_expected` | Warning: the pool and the code | a failed handshake, or the refusal's code |
 | The pool closes the connection before its hello, or the acknowledgement cannot be written | the handshake ends with `handshake_closed` and no acknowledgement | Warning: the pool and the code | a closed connection |
-| The hello names another build | the acknowledgement refuses with `build_mismatch` | Warning: the pool and the code | the code |
+| The hello names another build | the acknowledgement refuses with `build_mismatch` | Warning: the pool, the code, the pool's build (control characters removed, cut to 128 characters) and the backend's build | the code, and in the connect mode both builds |
 | The host began to stop after the upgrade | `backend_stopping` | Warning: the pool and the code | the code |
 | The hello names another pool than the route, or the pool was closed after the close stamp the gateway took | `pool_unexpected` | Warning: the pool and the code | the code |
 | The replica id the hello names belongs to a replica published now or to a slot the backend holds, one in its grace or one still in its handshake | `replica_unexpected` | Warning: the pool and the code | the code |
@@ -3499,7 +3513,7 @@ fresh process, which mints a fresh replica id.
 
 | Exit code | Meaning in the connect mode |
 |---|---|
-| 0 | A stop signal, or a shutdown the backend requested (the pool logs one Information line for the latter) |
+| 0 | A stop signal, or a shutdown the backend requested (the pool logs one Information line for either) |
 | 1 | The pool failed with an unexpected error |
 | 2 | A setting is wrong or missing |
 | 4 | A session that was accepted ended otherwise (the socket closed or broke, which a rotation or a deletion causes too, the heartbeat stopped, a protocol error), or the backend asked for a heartbeat interval out of range |
@@ -3553,8 +3567,10 @@ only. The codes and texts of a refused request live in `PoolRequestRefusals`; th
 | `DeleteAsync`, `DELETE api/plugins/pools/{id}` | 204 | removes the row and writes `plugin.pool.deleted` in one save, then closes the pool's session | `pool_unknown`, `pool_has_types` (the type ids sorted, ten named and the count of the rest) |
 | `ListAsync`, `GET api/plugins/pools` | 200, the list (`PluginPoolResponse`) | answers `default` first and then the rows by id, with the presence of each pool from `IPoolPresence`: connected, since when (null for a pool not published since the boot), the replica and the build of a connected pool | none |
 
-The records are in `Reeve.Api.Contracts`. A refused request is answered with the refusal's code as `errorCode` and its
-text as the detail: `pool_unknown` is 404; `pool_id_invalid`, `pool_name_invalid` and `pool_reserved` are 400;
+The assignment of a type, `PUT api/plugins/pools/{id}/types/{pluginTypeId}`, has no body and no contract record and is
+described under [moving a type](#moving-a-type). The records are in `Reeve.Api.Contracts`. A refused request is answered
+with the refusal's code as `errorCode` and its text as the detail: `pool_unknown` is 404; `pool_id_invalid`,
+`pool_name_invalid` and `pool_reserved` are 400;
 `pool_exists`, `pool_has_types` and `pools_clustered` are 409. A blank or missing `id` or `name` reaches the service
 and is refused as `pool_id_invalid` or `pool_name_invalid`; a code the controller does not map is answered as a 500.
 The request bounds its strings at the transport, an `id` at 256 and a `name` at 200 characters, to guard against
@@ -3578,7 +3594,16 @@ ids; the operator deletes the pools on a host that is not clustered or unsets `C
 the stored pools only. Creating a pool carries no version check and no window check: the table is additive, and a build
 of 1.3.0 does not read it.
 
-### The file list of a build
+### Plugin files in a pool that connects from outside
+
+A pool in a container of its own cannot read the backend's file system, so the backend does not send it the path of a
+plugin's files and expects it to open them. It names a build to the pool, serves the build's files over the session on
+request, and the pool keeps its own copy and loads from it. A pool that runs with the pipes, the default pool, reads
+the backend's path as it is and none of this applies to it. What follows describes the list of a build, what a pool is
+told, the pool's directory and its fetch, what a slow fetch does to the first use of a build, and the failure that
+neither side counts as a verdict on the build.
+
+#### The file list of a build
 
 `IPluginFileLists` lists the build of a pooled type: the build directory is the directory of the entry assembly, so an
 entry under a framework directory lists that directory only. The list holds every regular file of the build below that
@@ -3588,12 +3613,17 @@ digest of the list is the build digest a signature covers (`PluginBuildDigest.Di
 full path while its length and last write time are unchanged, in this process only; the list and the hash of the entry
 assembly that keys a type's verification read the same kept hash.
 
-The list is refused with a `PluginFilesUnreadableException` when the directory cannot be enumerated, a file cannot be
-read, the build holds no entry, a path is longer than 512 characters, or the list serialized for the wire is larger
-than 768 KiB. The text of every refusal names a file by its path within the build and never a directory of the host;
-the full path goes to a Warning log line of the backend.
+The files are enumerated again at every offer, and only their hashes are kept, so a build that did not change costs a
+directory walk. The list is refused with a `PluginFilesUnreadableException` when the directory cannot be enumerated, a
+file cannot be read, the build holds no entry, a path is longer than 512 characters (`PluginFilesLimits.MaxPathChars`),
+or the list serialized as it is sent is larger than 768 KiB (`PluginFilesLimits.MaxListBytes`). The limit exists
+because a frame is at most 1 MiB, a count of files does not bound the answer, and one write lock serializes frames, so a
+list that travels in one answer has to stay well below a frame; a build of several thousand files cannot run in a pool
+that connects from outside and the text says so, while the default pool is not affected. No text of a refusal names a
+directory of the host, and a text that names a file names it by its path within the build; the full path goes to a
+Warning log line of the backend.
 
-### What a pool is told about a build and the two calls that serve it
+#### What a pool is told about a build and the two calls that serve it
 
 `PoolFileOffers` decides what a pool is told about a build. The request that names a type's assembly (the describe, the
 scope grant, the instance create) takes the assembly from it. For a replica of the default pool the offer is the
@@ -3618,10 +3648,10 @@ A type id longer than 512 characters, a digest that is not 64 lowercase hexadeci
 512 characters are refused with `plugin_files_not_offered` before any lookup. A path from the pool is looked up in the
 offered list and never joined to a directory, so `..`, an absolute path and the name of a file the host wrote into the
 directory are not in it. The two calls answer no directory of the host: every answer is built from a file's path within
-the build, its size and its hash, and the text of a refusal names a file by that path. A refusal is logged at Debug
+the build, its size and its hash, and a refusal that names a file names it by that path. A refusal is logged at Debug
 only; the backend's log names the full path of a file that cannot be read.
 
-### The pool's directory for plugin files and its fetch
+#### The pool's directory for plugin files and its fetch
 
 `PoolFileDirectory` resolves the directory of a pool that connects from outside as `reeve-pool-files/{pool id}` below
 the value of `REEVE_POOL_FILES_DIR`, or below the temporary directory of the process when the variable is unset. Before
@@ -3671,6 +3701,29 @@ a text that names the file by its path within the build and says to restart the 
 directory nor fetches it again. The pool host logs at Information a fetched build (the type, the number of files, their
 bytes, the time and the name of the directory) and at Warning a failed fetch or check (the type and the reason); no
 line holds a token or a path of the backend, and none names a directory but by its own name.
+
+#### A slow fetch and the first use of a build
+
+The fetch runs inside the call that needs it and no budget changes for it. A start holds the wait for the pool, the
+describe and the create in one budget of 30 s, and a describe has the budget of 30 s, so the first use of a large build
+over a slow link can overrun. A describe that overran is `pool_not_answering` for the request that assigns a type and a
+failed start for an instance, as it is for the default pool; the fetch is not cancelled by it and goes on until it ends
+or the session does, so the next attempt finds the directory and the use succeeds. The first start of a large build in a
+pool that connects from outside can therefore fail once and succeed at the next attempt of the recovery back-off. An
+update whose judgement in the pool overran stops the old copy before the new one can start, because the reload goes on
+after a failure that is no verdict, so the instance is down until that attempt. The backend lists a build before the
+budget of the describe starts, so hashing a large build is not read as a pool that did not describe.
+
+#### What `plugin_files_unavailable` means
+
+A failure of the pool's fetch, or of its check of the fetched copy before a load, answers the call code
+`plugin_files_unavailable`, with a text that says what failed and, for a copy that no longer matches its list, to
+restart the pool. It is no verdict on the build: nothing is kept, no refusal is recorded, no part of the type is
+withdrawn. A request that assigns a type answers it as `pool_not_answering` with the text, a start that meets it is a
+failed start like any other, a scope open fails the use that asked, and a block fails with a failure whose text starts
+with the code
+([the pool verifies a type before its first use](#the-pool-verifies-a-type-before-its-first-use)). A build that the
+backend cannot list is not this code: it is the `PluginFilesUnreadableException`, which no call carries.
 
 ### What an external pool does not do
 

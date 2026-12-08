@@ -19,9 +19,23 @@ namespace gives it the backend's network, loopback included, and one who mounts 
 volume gives it those files. Either way the plugin can reach whatever its process can read or connect to, whatever its
 declared permissions say. The permission prompt is consent and an audit trail, not containment. Mitigation: install
 native plugins only from publishers you would let run any program on the server, prefer the sandboxed WASM lane for
-community code, and pin or trust signing keys. A pool that connects from outside empties
-`reeve-pool-files/{pool id}` below the directory `REEVE_POOL_FILES_DIR` names, the temporary directory when it is
-unset, each time it starts. See [plugin trust](plugin-trust.md#the-two-lanes).
+community code, and pin or trust signing keys. See [plugin trust](plugin-trust.md#the-two-lanes).
+
+A pool that connects from outside runs a plugin from its own copy of the build, which it fetches into
+`reeve-pool-files/{pool id}` below the directory `REEVE_POOL_FILES_DIR` names, the temporary directory of its process
+when it is unset. Three limits follow
+([the pool's directory](../plugins.md#the-pools-directory-for-plugin-files-and-its-fetch)):
+
+- The pool holds a copy of every build it has run until its process starts again, and it empties the directory only
+  then. An uninstall, an update and a release leave what was fetched, so the files of an uninstalled type, and of
+  every earlier version, stay on the pool's disk until the pool or the backend restarts, and the directory grows by
+  one build per version the pool has run. Restart the pool to free the space and to remove the files of a type that must
+  be gone.
+- One pool process uses one directory, and nothing locks it. A second process started on the same directory empties
+  it, and the first refuses its next load with a text that says to restart the pool. Containers do not share the
+  directory; the case is two pool processes started by hand on one machine with one pool id.
+- The directory must allow files mapped as executable when a plugin ships native libraries. On a file system mounted
+  without that permission, a library of such a plugin does not load in that pool.
 
 ### A native plugin's manifest is not signed
 
