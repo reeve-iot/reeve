@@ -16,6 +16,8 @@ public abstract record PooledTypeSelection
 
     public sealed record Refused(string Code, string Problem, bool RepeatsOnBoot) : PooledTypeSelection
     {
+        public bool UpgradeHostCures { get; init; }
+
         public string Occurrence => NativePluginRefusals.Occurrence(Code, Problem);
     }
 }

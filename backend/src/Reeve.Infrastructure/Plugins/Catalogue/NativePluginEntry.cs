@@ -26,6 +26,13 @@ internal sealed record NativePluginRefusal(
     public bool RepeatsOnBoot { get; init; } = true;
 
     public bool UpgradeHostCures { get; init; }
+
+    public static NativePluginRefusal OfEntry(
+        string? pluginTypeId, string? version, string directoryPath, Reeve.Application.Versioning.PluginEntry.Refused refusal) =>
+        new(pluginTypeId, version, directoryPath, refusal.Reason, refusal.Describe())
+        {
+            UpgradeHostCures = refusal.UpgradeHostCures,
+        };
 }
 
 internal abstract record NativeEntryReading

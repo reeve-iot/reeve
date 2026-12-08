@@ -55,7 +55,7 @@ public sealed class NativePluginCatalogueTests : IDisposable
 
     private static int Runtime => HostRuntimeVersion.Current.Major;
 
-    private static string InstallBuilds(string directory, string version, params (int Framework, string Floor, bool Managed)[] builds)
+    private static string InstallBuilds(string directory, string version, params (int Framework, string? Floor, bool Managed)[] builds)
     {
         Directory.CreateDirectory(directory);
         var source = PoolFixtureAssemblies.PathOf("PluginForPool");
@@ -407,6 +407,39 @@ public sealed class NativePluginCatalogueTests : IDisposable
         refusal.Code.Should().Be("sdk_too_old");
         refusal.Problem.Should().StartWith("sdk_too_old:").And.Contain(FloorAboveHost);
         read.Should().BeOfType<NativeEntryReading.Refused>().Which.Refusal.Code.Should().Be("sdk_too_old");
+    }
+
+    public static TheoryData<string?, int, string, bool> RefusalsAndCurability()
+    {
+        var sdk = LoadedSdkVersion.Current;
+        var runtime = HostRuntimeVersion.Current.Major;
+        return new TheoryData<string?, int, string, bool>
+        {
+            { $"{sdk.Major}.{sdk.Minor + 1}.0", runtime, "sdk_too_old", true },
+            { $"{sdk.Major + 1}.0.0", runtime, "sdk_major_mismatch", true },
+            { $"{sdk.Major - 1}.9.0", runtime, "sdk_major_mismatch", false },
+            { $"{sdk.Major}.0.0", runtime + 50, "target_framework_unsupported", true },
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(RefusalsAndCurability))]
+    public void A_refusal_carries_whether_a_host_upgrade_cures_it_at_boot_and_at_hot_registration(
+        string? floor, int framework, string code, bool upgradeCures)
+    {
+        var directory = Path.Combine(_root, PoolType, "1.0.0");
+        InstallBuilds(directory, "1.0.0", (framework, floor, true));
+        var host = new HostRuntimeVersion(Runtime);
+
+        var scan = Catalogue(host: host).Scan(PinnedAt1);
+        var read = Catalogue(host: host).Read(InstalledPluginManifest.TryRead(directory)!);
+
+        var boot = scan.Refusals.Should().ContainSingle().Subject;
+        var hot = read.Should().BeOfType<NativeEntryReading.Refused>().Which.Refusal;
+        boot.Code.Should().Be(code);
+        hot.Code.Should().Be(code);
+        boot.UpgradeHostCures.Should().Be(upgradeCures);
+        hot.UpgradeHostCures.Should().Be(upgradeCures);
     }
 
     [Fact]

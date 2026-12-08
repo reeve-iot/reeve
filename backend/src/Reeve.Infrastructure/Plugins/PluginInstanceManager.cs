@@ -43,6 +43,8 @@ public abstract record PluginInstalledAssemblyResolution
     public sealed record Found(string Path) : PluginInstalledAssemblyResolution
     {
         public Reeve.PluginPackaging.SemVer? UnmetFloor { get; init; }
+
+        public Reeve.PluginPackaging.SemVer? ProvidedSdk { get; init; }
     }
     public sealed record Refused(Reeve.Application.Versioning.PluginEntry.Refused Reason) : PluginInstalledAssemblyResolution;
     public sealed record Missing : PluginInstalledAssemblyResolution;
@@ -835,7 +837,7 @@ public sealed partial class PluginInstanceManager(
     }
 
     private static string? UnmetFloorWarning(PluginAssemblyPathSelection.Resolved? selected) =>
-        selected?.UnmetFloor is { } floor ? SdkCompatibility.Judge(LoadedSdkVersion.Current, floor).Message : null;
+        selected is { UnmetFloor: { } floor, ProvidedSdk: { } provided } ? SdkCompatibility.Judge(provided, floor).Message : null;
 
     private Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection SelectNativeType(
         Guid instanceId, string pluginTypeId, string assemblyPath)
@@ -874,7 +876,7 @@ public sealed partial class PluginInstanceManager(
         Guid instanceId, string pluginTypeId, string? pin, Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Refused refusal)
     {
         RecordFault(instanceId, pluginTypeId, pin, pin, refusal.Occurrence);
-        return new CallExit(CallResult.Failed.Refusal(refusal.Problem, pin, refusal.RepeatsOnBoot), null);
+        return new CallExit(CallResult.Failed.Refusal(refusal.Problem, pin, refusal.RepeatsOnBoot, refusal.UpgradeHostCures), null);
     }
 
     private bool IsStopping => runtimeRecords.IsStopping || StoppingToken.IsCancellationRequested;
@@ -1058,7 +1060,7 @@ public sealed partial class PluginInstanceManager(
             case InstalledManifestOutcome.Chosen:
             {
                 var chosen = (Reeve.Application.Versioning.PluginEntry.Resolved)choice.Entry!;
-                return new PluginInstalledAssemblyResolution.Found(chosen.EntryPath) { UnmetFloor = chosen.UnmetFloor };
+                return new PluginInstalledAssemblyResolution.Found(chosen.EntryPath) { UnmetFloor = chosen.UnmetFloor, ProvidedSdk = chosen.UnmetFloor is null ? null : host.SdkVersion };
             }
             case InstalledManifestOutcome.EntryRefused:
                 return new PluginInstalledAssemblyResolution.Refused((Reeve.Application.Versioning.PluginEntry.Refused)choice.Entry!);
@@ -1495,7 +1497,7 @@ public sealed partial class PluginInstanceManager(
         {
             case Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Refused typeRefusal:
                 return RefuseReload(
-                    instanceId, pluginTypeId, judgeAt, typeRefusal.Problem, typeRefusal.Occurrence, hostUpgradeCures: false,
+                    instanceId, pluginTypeId, judgeAt, typeRefusal.Problem, typeRefusal.Occurrence, hostUpgradeCures: typeRefusal.UpgradeHostCures,
                     repeatsOnBoot: typeRefusal.RepeatsOnBoot);
             case Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Selected { Factory: Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory pooled }:
                 try

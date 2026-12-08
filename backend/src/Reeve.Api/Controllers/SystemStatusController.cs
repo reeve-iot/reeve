@@ -60,6 +60,7 @@ public sealed class SystemStatusController(
     ILogger<SystemStatusController> logger,
     Reeve.Application.Configuration.IDeploymentCapabilities deploymentCapabilities,
     Reeve.Application.Configuration.IDeclaredCapabilities declaredCapabilities,
+    Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime,
     Reeve.Application.Configuration.Snapshots.IAppliedSnapshotStatusReader? snapshotStatus = null) : ReeveControllerBase
 {
     private const string LogsRelayKind = ReplicaLogsRelayHandler.Kind;
@@ -139,7 +140,7 @@ public sealed class SystemStatusController(
         var afterRestart = boxIds.Contains("cluster", StringComparer.Ordinal) ? ReadCapabilitiesAfterRestart() : null;
         var showsCapabilities = (managed.Length > 0 && deploymentCapabilities.IsManaged) || afterRestart is not null;
         return Ok(new SystemStatusResponse(
-            statusLine, appVersion.InformationalVersion, Reeve.Application.Versioning.LoadedSdkVersion.Current.ToString(), incompleteReplicas, boxes)
+            statusLine, appVersion.InformationalVersion, hostRuntime.SdkVersion.ToString(), incompleteReplicas, boxes)
         {
             ManagedFeatures = managed.Length > 0 ? managed : null,
             Capabilities = showsCapabilities ? CapabilitiesOf(deploymentCapabilities) : null,

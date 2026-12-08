@@ -444,7 +444,9 @@ public sealed partial class InstalledPluginFiles(
         {
             rejectReason = belowBuild.ReasonCode;
             logger.LogWarning("Refusing to load '{Assembly}': {Reason}", assemblyPath, belowBuild.Message);
-            AuditLoadFireAndForget("plugin.load.rejected", dllName, new { dllName, reason = belowBuild.ReasonCode, detail = belowBuild.Message });
+            AuditLoadFireAndForget(
+                "plugin.load.rejected", installedOwnerTypeId ?? dllName,
+                new { pluginTypeId = installedOwnerTypeId, dllName, reason = belowBuild.ReasonCode, detail = belowBuild.Message });
             return false;
         }
 

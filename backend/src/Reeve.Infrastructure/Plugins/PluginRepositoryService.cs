@@ -2256,9 +2256,14 @@ public sealed partial class PluginRepositoryService(
             "PluginAutoUpdateSubscription", sub.Id,
             new { sub.PluginTypeId, newVersion = held, reason = refusal.Reason, detail = refusal.Detail }),
             cancellationToken);
-        logger.LogWarning(
-            "Plugin auto-update: subscription {SubId} holds {Version} until the backend is upgraded — {Detail}",
-            sub.Id, held, refusal.Detail);
+        if (refusal.UpgradeHostCures)
+            logger.LogWarning(
+                "Plugin auto-update: subscription {SubId} holds {Version} until the backend is upgraded — {Detail}",
+                sub.Id, held, refusal.Detail);
+        else
+            logger.LogWarning(
+                "Plugin auto-update: subscription {SubId} holds {Version}; no upgrade of this backend admits it, only a different release — {Detail}",
+                sub.Id, held, refusal.Detail);
     }
 
     private async Task<bool> TryBookRolloutAsync(

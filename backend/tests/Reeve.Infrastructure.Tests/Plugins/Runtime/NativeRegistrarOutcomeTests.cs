@@ -73,6 +73,41 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
         _records.Occurrences.ForType(FixtureTypeId).Should().BeEmpty();
     }
 
+    public static TheoryData<string?, ActivationRemedy> FloorsAndRemedies()
+    {
+        var sdk = Reeve.Application.Versioning.LoadedSdkVersion.Current;
+        return new TheoryData<string?, ActivationRemedy>
+        {
+            { $"{sdk.Major}.{sdk.Minor + 1}.0", ActivationRemedy.UpgradeHost },
+            { $"{sdk.Major + 1}.0.0", ActivationRemedy.UpgradeHost },
+            { $"{sdk.Major - 1}.9.0", ActivationRemedy.ReplaceArtifact },
+            { null, ActivationRemedy.ReplaceArtifact },
+            { $"{sdk.Major}.0.0", ActivationRemedy.None },
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(FloorsAndRemedies))]
+    public async Task A_hot_install_whose_floor_the_host_misses_is_classified_by_whether_a_host_upgrade_cures_it(
+        string? floor, ActivationRemedy expected)
+    {
+        var dir = StageFixture("PluginWithLazyDependency", FixtureDll, FixtureTypeId);
+        var manifestPath = Path.Combine(dir, InstalledPluginManifest.FileName);
+        var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(manifestPath))!.AsObject();
+        if (floor is null)
+            manifest.Remove("minSdkVersion");
+        else
+            manifest["minSdkVersion"] = floor;
+        File.WriteAllText(manifestPath, manifest.ToJsonString());
+
+        var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
+
+        outcome.Registered.Should().Be(expected == ActivationRemedy.None);
+        ActivationRemedyFunction.Classify(
+            ActivationOutcome.Ran(Version, [outcome.Call], hostFailure: null, stopping: false), partsAfterRestart: null)
+            .Remedy.Should().Be(expected);
+    }
+
     [Fact]
     public async Task A_hot_install_registers_a_pooled_factory_and_its_parts_without_loading_code()
     {
