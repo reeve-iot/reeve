@@ -13,6 +13,7 @@ using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Core.Execution;
 using Reeve.Tests.Shared;
+using IWorkflowService = Reeve.Application.Automations.IWorkflowService;
 
 namespace Reeve.Infrastructure.IntegrationTests.Automations;
 

@@ -39,6 +39,7 @@ using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Blocks;
 using IDeviceService = Reeve.Application.Devices.IDeviceService;
+using IWorkflowService = Reeve.Application.Automations.IWorkflowService;
 
 namespace Reeve.Infrastructure.IntegrationTests;
 
@@ -571,7 +572,7 @@ public sealed partial class DemoContentBuilderTests
         services.GetService(typeof(ReeveWorkflow.Abstractions.IWorkflowEngine)).Returns(engine);
         services.GetService(typeof(Reeve.Infrastructure.Automations.IWorkflowEnabledGate)).Returns(TestWorkflowEnabledGate.AllEnabled);
 
-        services.GetService(typeof(Reeve.PluginAbstractions.Automations.IWorkflowService)).Returns(
+        services.GetService(typeof(Reeve.Application.Automations.IWorkflowService)).Returns(
             new Reeve.Infrastructure.Automations.WorkflowService(
                 db,
                 db.WorkflowStore(),

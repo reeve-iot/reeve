@@ -19,6 +19,8 @@ using Xunit;
 using IAppSceneService = Reeve.Application.Scenes.ISceneService;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
+using IDeviceService = Reeve.Application.Devices.IDeviceService;
+using IWorkflowService = Reeve.Application.Automations.IWorkflowService;
 
 namespace Reeve.Infrastructure.Tests;
 

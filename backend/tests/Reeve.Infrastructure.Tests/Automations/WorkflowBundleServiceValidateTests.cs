@@ -15,6 +15,7 @@ using Xunit;
 
 using ReeveWorkflow.Abstractions;
 using WorkflowImportValidationResult = Reeve.Contracts.WorkflowImportValidationResult;
+using IWorkflowService = Reeve.Application.Automations.IWorkflowService;
 namespace Reeve.Infrastructure.Tests.Automations;
 
 public sealed class WorkflowBundleServiceValidateTests : IDisposable

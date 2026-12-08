@@ -13,7 +13,7 @@ public sealed class PluginBuildsReaderTests
     private static string Build(string framework, string hash, string? signature = null, string? floor = "7.5.0") =>
         "{\"targetFramework\":\"" + framework + "\",\"sha256\":\"" + hash + "\""
         + (signature is null ? "" : ",\"signature\":\"" + signature + "\"")
-        + (floor is null ? "" : ",\"minBackendVersion\":\"" + floor + "\"") + "}";
+        + (floor is null ? "" : ",\"minSdkVersion\":\"" + floor + "\"") + "}";
 
     private static string List(string builds, string extraTopLevel = "") =>
         "{\"pluginTypeId\":\"p\",\"dllAssetName\":\"P.dll\"" + extraTopLevel + ",\"builds\":[" + builds + "]}";
@@ -27,13 +27,13 @@ public sealed class PluginBuildsReaderTests
     }
 
     [Theory]
-    [InlineData("\"compatibility\":{\"minAppVersion\":\"2.0.0\",\"maxAppVersion\":\"3.0.0\"}", "2.0.0", "3.0.0")]
-    [InlineData("\"minBackendVersion\":\"2.0.0\"", "2.0.0", null)]
-    [InlineData("\"compatibility\":{\"minAppVersion\":\"2.0.0\"},\"minBackendVersion\":\"9.0.0\"", "2.0.0", null)]
-    public void A_flat_manifest_reads_as_a_list_of_one_with_the_hash_signature_floor_and_ceiling_the_release_facts_carry(
-        string compatibility, string? min, string? max)
+    [InlineData("\"minSdkVersion\":\"1.4.0\"", "1.4.0")]
+    [InlineData("\"minSdkVersion\":\"1.2.3\"", "1.2.3")]
+    [InlineData("\"name\":\"p\"", null)]
+    public void A_flat_manifest_reads_as_a_list_of_one_with_the_hash_signature_and_sdk_floor_the_release_facts_carry(
+        string floorMember, string? floor)
     {
-        var json = "{\"dllAssetName\":\"P.dll\",\"sha256\":\"" + Hash10 + "\",\"signature\":\"sig\"," + compatibility + "}";
+        var json = "{\"dllAssetName\":\"P.dll\",\"sha256\":\"" + Hash10 + "\",\"signature\":\"sig\"," + floorMember + "}";
 
         var reading = PluginBuildsReader.Read(json);
         var facts = PluginEntryResolver.ReadRelease(json);
@@ -44,9 +44,8 @@ public sealed class PluginBuildsReaderTests
         only.TargetFramework.Should().BeNull("a flat manifest's framework is known only from its entry assembly");
         only.Sha256.Should().Be(facts.Sha256);
         only.Signature.Should().Be(facts.Signature);
-        only.Compatibility.Should().Be(facts.Compatibility);
-        only.Compatibility.MinInclusive.Should().Be(SemVer.TryParse(min, out var lo) ? lo : null);
-        only.Compatibility.MaxExclusive.Should().Be(SemVer.TryParse(max, out var hi) ? hi : null);
+        only.SdkFloor.Should().Be(facts.SdkFloor);
+        only.SdkFloor.Should().Be(SemVer.TryParse(floor, out var parsed) ? parsed : null);
     }
 
     [Fact]

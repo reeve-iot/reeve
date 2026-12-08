@@ -10,6 +10,7 @@ using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Scenes;
 using Reeve.PluginAbstractions.Devices;
 using K = Reeve.Contracts.Devices.Canonical;
+using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
 namespace Reeve.Infrastructure.IntegrationTests;
 

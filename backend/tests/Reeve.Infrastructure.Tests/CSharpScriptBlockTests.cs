@@ -12,6 +12,7 @@ using Reeve.PluginAbstractions;
 using Xunit;
 using AwesomeAssertions;
 using ReeveWorkflow.Abstractions;
+using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
 namespace Reeve.Infrastructure.Tests;
 
@@ -25,7 +26,7 @@ public class CSharpScriptBlockTests
     public CSharpScriptBlockTests()
     {
         var services = new ServiceCollection();
-        services.AddScoped<Reeve.PluginAbstractions.Devices.IDeviceService>(_ => Substitute.For<Reeve.PluginAbstractions.Devices.IDeviceService>());
+        services.AddScoped<Reeve.Application.Devices.IDeviceService>(_ => Substitute.For<Reeve.Application.Devices.IDeviceService>());
         services.AddSingleton(Substitute.For<IHttpClientFactory>());
         var provider = services.BuildServiceProvider();
         _hostFactory = new ScriptHostServicesFactory(

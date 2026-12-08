@@ -33,6 +33,7 @@ using Reeve.PluginAbstractions.Automations;
 using Reeve.PluginAbstractions.Devices;
 using Reeve.Tests.Shared;
 using Xunit;
+using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
 namespace Reeve.Infrastructure.Tests.Integrations.MatterBridge;
 

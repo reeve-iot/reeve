@@ -12,6 +12,7 @@ using Reeve.Infrastructure.Scenes;
 using Reeve.PluginAbstractions.Devices;
 using Xunit;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
+using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
 namespace Reeve.Infrastructure.Tests.Scenes;
 
