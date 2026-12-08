@@ -1,3 +1,0 @@
-is_global = true
-
-dotnet_diagnostic.CA2007.severity = warning
