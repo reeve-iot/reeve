@@ -34,6 +34,8 @@ internal static class PluginSignatureVerifier
 
     public const string EntryOnlySignature = "signature_entry_only";
 
+    private const string BuildPayloadPrefix = "reeve-build-v1:";
+
     public const string BuildUnhashable = "build_unhashable";
 
     /// <summary>
@@ -104,7 +106,7 @@ internal static class PluginSignatureVerifier
                 return new SignatureVerificationResult(SignatureStatus.VerificationFailed, ArtifactUnreadable);
             }
 
-            var buildPayload = PluginBuildDigest.Payload(listing.Digest);
+            var buildPayload = Encoding.UTF8.GetBytes(BuildPayloadPrefix + listing.Digest);
             if (listing.EntryOnly)
                 return VerifyPayloads([buildPayload, entryPayload], signatureBytes!, manifestSignedBy, candidates);
 

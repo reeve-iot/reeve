@@ -23,6 +23,7 @@ using Reeve.PluginAbstractions.Devices;
 using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.PluginAbstractions.Repairs;
 using StackExchange.Redis;
+using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
 namespace Reeve.Infrastructure.Plugins;
 
