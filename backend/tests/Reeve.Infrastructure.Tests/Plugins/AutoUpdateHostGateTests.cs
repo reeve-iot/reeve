@@ -174,4 +174,19 @@ public sealed class AutoUpdateHostGateTests
         AutoUpdateHostGate.IsHostHold(held).Should().BeTrue();
         AutoUpdateHostGate.IsHostHold(anomalous).Should().BeFalse();
     }
+    [Theory]
+    [InlineData("2.0.0", true)]
+    [InlineData("0.9.0", false)]
+    public void A_major_mismatch_is_a_host_hold_only_when_the_plugin_is_built_for_a_newer_major(string floor, bool cured)
+    {
+        var (host, enforcer) = Host(CompatibilityEnforcementMode.Enforce);
+        var refusal = PluginRepositoryService.HostRefusal(
+            Flat("7.17.0", floor), "matter", "7.17.0", host, enforcer, unattended: true)!.Value;
+        var parked = new PluginAutoUpdateSubscription(
+            Guid.NewGuid(), "matter", Guid.NewGuid(), Baseline, PluginAutoUpdateMode.FollowLatestMinor, DateTimeOffset.UnixEpoch);
+        parked.SetPendingApproval("7.17.0", AutoUpdateHostGate.HoldAnomaliesJson(refusal.Reason), DateTimeOffset.UnixEpoch);
+
+        refusal.Reason.Should().Be("sdk_major_mismatch");
+        AutoUpdateHostGate.IsHostHold(parked).Should().Be(cured);
+    }
 }
