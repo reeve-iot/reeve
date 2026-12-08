@@ -183,7 +183,7 @@ internal sealed partial class NativePluginCatalogue(
         return SignatureRefusal(manifest, rejectedReason) with { RepeatsOnBoot = rejectedVersion is not null };
     }
 
-    private static NativePluginRefusal SignatureRefusal(InstalledPluginManifest manifest, string? reason) =>
+    internal static NativePluginRefusal SignatureRefusal(InstalledPluginManifest manifest, string? reason) =>
         reason == SdkCompatibility.FloorBelowBuildCode
             ? new NativePluginRefusal(
                 manifest.PluginTypeId, manifest.Version, manifest.DirectoryPath,

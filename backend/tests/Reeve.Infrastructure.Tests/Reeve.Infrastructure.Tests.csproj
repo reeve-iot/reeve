@@ -35,6 +35,8 @@
           Link="Cameras\fixtures\%(Filename)%(Extension)" />
     <None Include="..\Fixtures\official-release\*.dll" CopyToOutputDirectory="PreserveNewest"
           Link="Plugins\fixtures\official-release\%(Filename)%(Extension)" />
+    <None Include="Plugins\MlDsaVector\*" CopyToOutputDirectory="PreserveNewest"
+          Link="Plugins\MlDsaVector\%(Filename)%(Extension)" />
   </ItemGroup>
 
 

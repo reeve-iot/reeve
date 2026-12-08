@@ -69,6 +69,31 @@ internal static class PluginSignatureVerifier
         }
     }
 
+    internal static SignatureVerificationResult VerifySingleFileDigest(
+        string sha256Hex,
+        string manifestJson,
+        string? manifestSignature,
+        string? manifestSignedBy,
+        IReadOnlyList<SigningKeyCandidate> candidates,
+        Func<bool>? platformSupported = null) =>
+        Precheck(manifestSignature, manifestSignedBy, candidates, platformSupported)
+        ?? VerifyAgainstCandidates(
+            key => SdkSignatureVerifier.VerifySingleFile(key, sha256Hex, manifestJson, manifestSignature!.Trim()),
+            manifestSignedBy, candidates);
+
+    internal static SignatureVerificationResult VerifyBuildDigest(
+        string buildDigest,
+        string manifestJson,
+        string? targetFramework,
+        string? manifestSignature,
+        string? manifestSignedBy,
+        IReadOnlyList<SigningKeyCandidate> candidates,
+        Func<bool>? platformSupported = null) =>
+        Precheck(manifestSignature, manifestSignedBy, candidates, platformSupported)
+        ?? VerifyAgainstCandidates(
+            key => SdkSignatureVerifier.VerifyBuild(key, buildDigest, manifestJson, targetFramework ?? "", manifestSignature!.Trim()),
+            manifestSignedBy, candidates);
+
     public static SignatureVerificationResult VerifyBuild(
         string entryPath,
         string manifestJson,
