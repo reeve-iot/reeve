@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Files;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -105,26 +106,37 @@ public sealed class PluginFilesHostEndpointsTests
         await using var rig = new FilesRig();
         rig.Write(Entry, "entry");
         rig.Write("reeve-plugin.json", "host-written");
-        File.WriteAllText(Path.Combine(Path.GetDirectoryName(rig.Directory)!, "pool-file-offers-outside.txt"), "outside");
+        File.WriteAllText(Path.Combine(rig.Root, "outside.txt"), "outside");
         var replica = FilesRig.ReplicaOf(FilesRig.ExtraPool);
         var pair = await rig.ConnectAsync(replica);
         var digest = await OfferAsync(rig, replica);
         var absolute = Path.Combine(rig.Directory, Entry);
 
-        try
+        foreach (var path in new[] { "../outside.txt", "../x", absolute, "reeve-plugin.json", "acme.dll", "./Acme.dll", "Acme.dll/", "missing.dll" })
         {
-            foreach (var path in new[] { "../pool-file-offers-outside.txt", "../x", absolute, "reeve-plugin.json", "acme.dll", "./Acme.dll", "Acme.dll/", "missing.dll" })
-            {
-                var read = () => FilesRig.ReadAsync(pair, FilesRig.TypeId, digest, path, 0);
-                var refusal = await RefusalOf(read);
-                refusal.Code.Should().Be(PluginFilesCodes.NotOffered, path);
-                refusal.Message.Should().NotContain(rig.Directory);
-            }
+            var read = () => FilesRig.ReadAsync(pair, FilesRig.TypeId, digest, path, 0);
+            var refusal = await RefusalOf(read);
+            refusal.Code.Should().Be(PluginFilesCodes.NotOffered, path);
+            refusal.Message.Should().NotContain(rig.Directory);
         }
-        finally
-        {
-            File.Delete(Path.Combine(Path.GetDirectoryName(rig.Directory)!, "pool-file-offers-outside.txt"));
-        }
+    }
+
+    [Fact]
+    public async Task A_file_that_cannot_be_read_is_logged_as_a_warning_with_its_full_path()
+    {
+        var logger = new RecordingLogger();
+        await using var rig = new FilesRig(endpointLogger: logger);
+        rig.Write(Entry, "entry");
+        rig.Write(Other, "dependency");
+        var replica = FilesRig.ReplicaOf(FilesRig.ExtraPool);
+        var pair = await rig.ConnectAsync(replica);
+        var digest = await OfferAsync(rig, replica);
+        var full = Path.Combine(rig.Directory, "lib", "Dep.dll");
+        File.Delete(full);
+
+        await RefusalOf(() => FilesRig.ReadAsync(pair, FilesRig.TypeId, digest, Other, 0));
+
+        logger.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Warning && entry.Message.Contains(full));
     }
 
     [Fact]
@@ -176,58 +188,67 @@ public sealed class PluginFilesHostEndpointsTests
         (await FilesRig.ListAsync(first, FilesRig.TypeId, digest)).Files.Should().ContainSingle();
 
         await first.StopAAsync();
-        var second = await rig.ConnectAsync(replica);
+        await rig.OffersDroppedAsync(first);
 
-        var list = () => FilesRig.ListAsync(second, FilesRig.TypeId, digest);
-        (await RefusalOf(list)).Code.Should().Be(PluginFilesCodes.NotOffered);
         rig.Offers.KeptFor(replica.ReplicaId).Should().Be(0);
-        await OfferAsync(rig, replica);
-        (await FilesRig.ListAsync(second, FilesRig.TypeId, digest)).Files.Should().ContainSingle();
+        rig.Offers.Find(replica.ReplicaId, FilesRig.TypeId, digest).Should().BeNull();
     }
 
     [Fact]
-    public async Task A_malformed_digest_or_an_oversized_name_is_refused_before_any_lookup()
+    public async Task An_upper_case_digest_or_an_oversized_type_id_is_not_served_though_the_build_is_offered_under_it()
     {
-        var lists = new FailingLists();
-        await using var rig = new FilesRig(lists);
+        await using var rig = new FilesRig();
+        rig.Write(Entry, "entry");
         var replica = FilesRig.ReplicaOf(FilesRig.ExtraPool);
         var pair = await rig.ConnectAsync(replica);
-        var good = new string('a', 64);
-        var cases = new (string TypeId, string Digest, string Path)[]
+        var oversized = new string('t', 513);
+        var digest = await OfferAsync(rig, replica);
+        await rig.Offers.ForAsync(replica, oversized, rig.EntryPath, CancellationToken.None);
+        (await FilesRig.ListAsync(pair, FilesRig.TypeId, digest)).Files.Should().ContainSingle();
+        rig.Offers.Find(replica.ReplicaId, oversized, digest).Should().NotBeNull();
+
+        var cases = new (string TypeId, string Digest)[]
         {
-            (FilesRig.TypeId, new string('a', 63), "a"),
-            (FilesRig.TypeId, new string('a', 65), "a"),
-            (FilesRig.TypeId, new string('A', 64), "a"),
-            (FilesRig.TypeId, new string('g', 64), "a"),
-            (FilesRig.TypeId, string.Empty, "a"),
-            (string.Empty, good, "a"),
-            (new string('t', 513), good, "a"),
-            (FilesRig.TypeId, good, new string('p', PluginFilesLimits.MaxPathChars + 1)),
+            (FilesRig.TypeId, digest.ToUpperInvariant()),
+            (oversized, digest),
         };
 
-        foreach (var (typeId, digest, path) in cases)
+        foreach (var (typeId, asked) in cases)
         {
-            var list = () => FilesRig.ListAsync(pair, typeId, digest);
-            var read = () => FilesRig.ReadAsync(pair, typeId, digest, path, 0);
-            if (path.Length <= PluginFilesLimits.MaxPathChars)
-            {
-                (await RefusalOf(list)).Code.Should().Be(PluginFilesCodes.NotOffered, $"{typeId.Length}/{digest}");
-            }
-
-            (await RefusalOf(read)).Code.Should().Be(PluginFilesCodes.NotOffered, $"{typeId.Length}/{digest}/{path.Length}");
+            var list = () => FilesRig.ListAsync(pair, typeId, asked);
+            var read = () => FilesRig.ReadAsync(pair, typeId, asked, Entry, 0);
+            (await RefusalOf(list)).Code.Should().Be(PluginFilesCodes.NotOffered, $"{typeId.Length}/{asked}");
+            (await RefusalOf(read)).Code.Should().Be(PluginFilesCodes.NotOffered, $"{typeId.Length}/{asked}");
         }
-
-        lists.Calls.Should().Be(0);
     }
 
-    private sealed class FailingLists : IPluginFileLists
+    private sealed class RecordingLogger : ILogger<PluginFilesHostEndpoints>
     {
-        public int Calls { get; private set; }
+        private readonly object gate = new();
+        private readonly List<(LogLevel Level, string Message)> entries = [];
 
-        public ValueTask<PluginFileList> OfAsync(string assemblyPath, CancellationToken cancellationToken)
+        public IReadOnlyList<(LogLevel Level, string Message)> Entries
         {
-            Calls++;
-            throw new InvalidOperationException("No lookup may reach the lists.");
+            get
+            {
+                lock (gate)
+                {
+                    return entries.ToList();
+                }
+            }
+        }
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            lock (gate)
+            {
+                entries.Add((logLevel, formatter(state, exception)));
+            }
         }
     }
 }

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -15,14 +16,18 @@ internal sealed class FilesRig : IAsyncDisposable
     public const string ExtraPool = "extra";
 
     private readonly List<SessionPair> pairs = [];
+    private readonly Dictionary<SessionPair, Task> dropped = [];
 
-    public FilesRig(IPluginFileLists? lists = null)
+    public FilesRig(IPluginFileLists? lists = null, ILogger<PluginFilesHostEndpoints>? endpointLogger = null)
     {
-        Directory = System.IO.Directory.CreateTempSubdirectory("pool-file-offers-").FullName;
+        Root = System.IO.Directory.CreateTempSubdirectory("pool-file-offers-").FullName;
+        Directory = System.IO.Directory.CreateDirectory(Path.Combine(Root, "build")).FullName;
         Lists = lists ?? new PluginFileLists(NullLogger<PluginFileLists>.Instance, new PluginFileHashCache());
         Offers = new PoolFileOffers(Lists, NullLogger<PoolFileOffers>.Instance);
-        Endpoints = new PluginFilesHostEndpoints(Offers, NullLogger<PluginFilesHostEndpoints>.Instance);
+        Endpoints = new PluginFilesHostEndpoints(Offers, endpointLogger ?? NullLogger<PluginFilesHostEndpoints>.Instance);
     }
+
+    public string Root { get; }
 
     public string Directory { get; }
 
@@ -51,10 +56,20 @@ internal sealed class FilesRig : IAsyncDisposable
     {
         var pair = new SessionPair();
         pairs.Add(pair);
+        dropped[pair] = DroppedAfterEnd(pair);
         Endpoints.Register(pair.A, replica.ReplicaId);
         await pair.StartAsync();
         return pair;
     }
+
+    public static Task DroppedAfterEnd(SessionPair pair)
+    {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        pair.A.Ended.Register(done.SetResult);
+        return done.Task;
+    }
+
+    public Task OffersDroppedAsync(SessionPair pair) => dropped[pair].WaitAsync(Guard);
 
     public static Task<PluginFilesListResponse> ListAsync(SessionPair pair, string typeId, string digest) =>
         pair.B.CallAsync(
@@ -77,6 +92,6 @@ internal sealed class FilesRig : IAsyncDisposable
             await pair.DisposeAsync();
         }
 
-        System.IO.Directory.Delete(Directory, recursive: true);
+        System.IO.Directory.Delete(Root, recursive: true);
     }
 }

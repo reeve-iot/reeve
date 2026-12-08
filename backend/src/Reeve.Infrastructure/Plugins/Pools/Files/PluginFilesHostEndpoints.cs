@@ -96,6 +96,6 @@ internal sealed partial class PluginFilesHostEndpoints(PoolFileOffers offers, IL
     [LoggerMessage(Level = LogLevel.Debug, Message = "A pool replica {ReplicaId} asked for a plugin file that is not offered to it.")]
     private static partial void LogRefused(ILogger logger, Guid replicaId);
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "The file '{FilePath}' of an offered plugin build cannot be read.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The file '{FilePath}' of an offered plugin build cannot be read.")]
     private static partial void LogUnreadable(ILogger logger, string filePath, Exception exception);
 }

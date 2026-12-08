@@ -68,12 +68,14 @@ public sealed class PoolFileOffersTests
         rig.Write("Acme.dll", "entry");
         var replica = FilesRig.ReplicaOf(FilesRig.ExtraPool);
         await using var pair = new Reeve.PluginHost.Protocol.Tests.SessionPair();
+        var dropped = FilesRig.DroppedAfterEnd(pair);
         endpoints.Register(pair.A, replica.ReplicaId);
         await pair.StartAsync();
 
         var pending = offers.ForAsync(replica, FilesRig.TypeId, rig.EntryPath, CancellationToken.None).AsTask();
         await started.Task.WaitAsync(FilesRig.Guard);
         await pair.StopAAsync();
+        await dropped.WaitAsync(FilesRig.Guard);
         gate.SetResult();
         var late = await pending.WaitAsync(FilesRig.Guard);
         var after = await offers.ForAsync(replica, FilesRig.TypeId, rig.EntryPath, CancellationToken.None).AsTask().WaitAsync(FilesRig.Guard);

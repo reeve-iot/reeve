@@ -37,11 +37,6 @@ internal sealed partial class PoolFileOffers(IPluginFileLists lists, ILogger<Poo
     internal IDisposable Begin(PoolReplicaId replicaId)
     {
         var offers = new ReplicaOffers(this, replicaId);
-        if (replicas.TryGetValue(replicaId, out var previous))
-        {
-            previous.Dispose();
-        }
-
         replicas[replicaId] = offers;
         return offers;
     }
@@ -59,7 +54,6 @@ internal sealed partial class PoolFileOffers(IPluginFileLists lists, ILogger<Poo
     {
         private readonly object gate = new();
         private readonly Dictionary<string, PluginFileList> kept = new(StringComparer.OrdinalIgnoreCase);
-        private bool closed;
 
         public int Count
         {
@@ -76,7 +70,7 @@ internal sealed partial class PoolFileOffers(IPluginFileLists lists, ILogger<Poo
         {
             lock (gate)
             {
-                return !closed && kept.TryAdd(KeyOf(pluginTypeId, list.Digest), list);
+                return kept.TryAdd(KeyOf(pluginTypeId, list.Digest), list);
             }
         }
 
@@ -92,7 +86,6 @@ internal sealed partial class PoolFileOffers(IPluginFileLists lists, ILogger<Poo
         {
             lock (gate)
             {
-                closed = true;
                 kept.Clear();
             }
 
