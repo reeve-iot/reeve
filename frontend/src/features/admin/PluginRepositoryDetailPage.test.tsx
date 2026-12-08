@@ -33,7 +33,7 @@ const releaseFixture: PluginRepositoryRelease = {
     dllAssetName: 'Reeve.Plugins.AcmeFoo.dll',
     sha256: 'a'.repeat(64),
     capabilities: ['lights', 'sensors'],
-    minBackendVersion: '0.1.0',
+    minSdkVersion: '1.0.0',
   }),
   assetDownloadUrl: 'https://github.com/acme/reeve-foo/releases/download/v1.2.3/Reeve.Plugins.AcmeFoo.dll',
   sha256: 'a'.repeat(64),

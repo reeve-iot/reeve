@@ -138,7 +138,8 @@ public sealed class SystemStatusController(
         var appliedSnapshots = boxIds.Contains("cluster", StringComparer.Ordinal) ? await ReadAppliedSnapshotsAsync(cancellationToken) : null;
         var afterRestart = boxIds.Contains("cluster", StringComparer.Ordinal) ? ReadCapabilitiesAfterRestart() : null;
         var showsCapabilities = (managed.Length > 0 && deploymentCapabilities.IsManaged) || afterRestart is not null;
-        return Ok(new SystemStatusResponse(statusLine, appVersion.InformationalVersion, incompleteReplicas, boxes)
+        return Ok(new SystemStatusResponse(
+            statusLine, appVersion.InformationalVersion, Reeve.Application.Versioning.LoadedSdkVersion.Current.ToString(), incompleteReplicas, boxes)
         {
             ManagedFeatures = managed.Length > 0 ? managed : null,
             Capabilities = showsCapabilities ? CapabilitiesOf(deploymentCapabilities) : null,
