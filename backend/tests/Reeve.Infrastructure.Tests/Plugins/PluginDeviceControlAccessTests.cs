@@ -100,4 +100,45 @@ public sealed class PluginDeviceControlAccessTests
         await svc.Received(1).SendCanonicalCommandAsync(LinkedUser, OtherClimateId, Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>());
         await svc.DidNotReceive().SendCanonicalCommandAsync(SystemUser, Arg.Any<Guid>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>());
     }
+
+    [Fact]
+    public async Task SetRawProperties_answers_with_the_record_of_the_hosts_command_and_actuates_as_the_system_user()
+    {
+        var (wrapper, svc) = Build(PluginDeviceTypeScope.FromNames(["Climate"]));
+        var answer = Ok(OwnedLockId);
+        var properties = new Dictionary<string, System.Text.Json.JsonElement> { ["x"] = System.Text.Json.JsonSerializer.SerializeToElement(1) };
+        svc.SetRawPropertiesAsync(SystemUser, OwnedLockId, properties, Arg.Any<CancellationToken>()).Returns(answer);
+
+        var result = await wrapper.SetRawPropertiesAsync(OwnedLockId, properties, CancellationToken.None);
+
+        result.CommandLogId.Should().Be(answer.CommandLogId);
+        result.DeviceId.Should().Be(OwnedLockId);
+        result.CommandName.Should().Be(answer.CommandName);
+        result.Status.Should().Be(answer.Status);
+    }
+
+    [Fact]
+    public async Task SetRawProperties_denies_other_device_of_disallowed_type_and_never_invokes_service()
+    {
+        var (wrapper, svc) = Build(PluginDeviceTypeScope.FromNames(["Climate"]));
+
+        var act = async () => await wrapper.SetRawPropertiesAsync(OtherLockId, new Dictionary<string, System.Text.Json.JsonElement>(), CancellationToken.None);
+
+        await act.Should().ThrowAsync<PluginPermissionDeniedException>().Where(e => e.Code == PluginPermissions.DevicesControl);
+        await svc.DidNotReceive().SetRawPropertiesAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<IReadOnlyDictionary<string, System.Text.Json.JsonElement>>(), Arg.Any<CancellationToken>(), Arg.Any<string?>());
+    }
+
+    [Fact]
+    public async Task A_command_answers_with_the_record_of_the_hosts_command()
+    {
+        var (wrapper, svc) = Build(PluginDeviceTypeScope.FromNames(["Climate"]));
+        var answer = Ok(OtherClimateId);
+        svc.SendCanonicalCommandAsync(LinkedUser, OtherClimateId, Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>()).Returns(answer);
+
+        var result = await wrapper.SendCanonicalCommandForUserAsync(LinkedUser, OtherClimateId, Cmd(), CancellationToken.None);
+
+        result.CommandLogId.Should().Be(answer.CommandLogId);
+        result.Status.Should().Be(answer.Status);
+        result.CreatedAtUtc.Should().Be(answer.CreatedAtUtc);
+    }
 }

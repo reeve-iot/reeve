@@ -1465,4 +1465,95 @@ public sealed class WorkflowServiceTests
         detail.OutputsJson.Should().NotBeNull();
         JsonNode.Parse(detail.OutputsJson!)!["result"]!.GetValue<string>().Should().Be("hello");
     }
+
+    [Fact]
+    public async Task The_sdk_facade_creates_a_workflow_with_every_setting_the_plugin_supplied()
+    {
+        var db = TestDbContextFactory.Create(nameof(The_sdk_facade_creates_a_workflow_with_every_setting_the_plugin_supplied));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        Reeve.PluginAbstractions.Automations.IWorkflowService sdk = CreateService(db);
+
+        var created = await sdk.CreateWorkflowAsync(userId, new Reeve.Contracts.Automations.NewWorkflow
+        {
+            Name = "Sdk Flow",
+            Description = "Sdk Desc",
+            DefinitionJson = SeededWorkflow.StartOnly,
+            InputParametersJson = InputParam,
+            OutputParametersJson = OutputParam,
+            ExecutionTimeoutSeconds = 45,
+            Mode = nameof(WorkflowMode.Restart),
+            MaxConcurrentRuns = 3,
+            MaxQueuedRuns = 25,
+            OverflowBehavior = nameof(WorkflowOverflowBehavior.Error),
+        });
+
+        created.Outcome.Should().Be(Reeve.Contracts.Automations.WorkflowSaveStatus.Published);
+        created.VersionNumber.Should().NotBeNull();
+        created.Workflow.Name.Should().Be("Sdk Flow");
+        created.Workflow.Description.Should().Be("Sdk Desc");
+        created.Workflow.ExecutionTimeoutSeconds.Should().Be(45);
+        created.Workflow.Mode.Should().Be(nameof(WorkflowMode.Restart));
+        created.Workflow.MaxConcurrentRuns.Should().Be(3);
+        created.Workflow.MaxQueuedRuns.Should().Be(25);
+        created.Workflow.OverflowBehavior.Should().Be(nameof(WorkflowOverflowBehavior.Error));
+        created.Workflow.CreatedByUserId.Should().Be(userId);
+    }
+
+    [Fact]
+    public async Task The_sdk_facade_updates_a_workflow_for_its_owner_and_refuses_another_user()
+    {
+        var db = TestDbContextFactory.Create(nameof(The_sdk_facade_updates_a_workflow_for_its_owner_and_refuses_another_user));
+        var owner = Guid.NewGuid();
+        var stranger = Guid.NewGuid();
+        db.SeedUser(owner);
+        db.SeedUser(stranger);
+        Reeve.PluginAbstractions.Automations.IWorkflowService sdk = CreateService(db);
+        var created = await sdk.CreateWorkflowAsync(owner, new Reeve.Contracts.Automations.NewWorkflow
+        {
+            Name = "Before", Description = null, DefinitionJson = SeededWorkflow.StartOnly, InputParametersJson = null, OutputParametersJson = null,
+        });
+        var update = new Reeve.Contracts.Automations.WorkflowUpdate
+        {
+            Name = "After", Description = "Changed", DefinitionJson = SeededWorkflow.StartOnly, InputParametersJson = null, OutputParametersJson = null,
+            ChangeMessage = "from a plugin",
+        };
+
+        var refused = () => sdk.UpdateWorkflowAsync(stranger, created.Workflow.Id, update);
+        await refused.Should().ThrowAsync<WorkflowNotFoundException>();
+        (await sdk.GetWorkflowAsync(owner, created.Workflow.Id)).Name.Should().Be("Before");
+
+        var updated = await sdk.UpdateWorkflowAsync(owner, created.Workflow.Id, update);
+
+        updated.Workflow.Name.Should().Be("After");
+        updated.Workflow.Description.Should().Be("Changed");
+        updated.Outcome.Should().Be(Reeve.Contracts.Automations.WorkflowSaveStatus.Published);
+    }
+
+    [Fact]
+    public async Task The_sdk_facade_imports_an_export_with_its_concurrency_settings_and_reports_missing_block_types()
+    {
+        var db = TestDbContextFactory.Create(nameof(The_sdk_facade_imports_an_export_with_its_concurrency_settings_and_reports_missing_block_types));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        Reeve.PluginAbstractions.Automations.IWorkflowService sdk = CreateService(db);
+        var export = new WorkflowExportDto(
+            SchemaVersion: "1.0", ExportedAtUtc: _now, Name: "Exported", Description: null, DefinitionJson: SeededWorkflow.StartOnly,
+            InputParametersJson: null, OutputParametersJson: null, ExecutionTimeoutSeconds: null, RetryPolicyJson: null,
+            Mode: nameof(WorkflowMode.Restart), MaxConcurrentRuns: 3, MaxQueuedRuns: 25, OverflowBehavior: nameof(WorkflowOverflowBehavior.Error));
+
+        var imported = await sdk.ImportWorkflowAsync(userId, new Reeve.Contracts.Automations.WorkflowImport { Definition = export, OverrideName = "Renamed" });
+        var missing = await sdk.ValidateWorkflowImportAsync(
+            """{"nodes":[{"id":"start","blockTypeId":"WorkflowInput","position":{"x":-100,"y":0},"configuration":{}},{"id":"n1","blockTypeId":"UnknownBlock","position":{"x":0,"y":0},"configuration":{}}],"edges":[{"id":"e_start","sourceNodeId":"start","targetNodeId":"n1","mappings":{}}]}""",
+            null, null);
+        var none = await sdk.ValidateWorkflowImportAsync(SeededWorkflow.StartOnly, null, null);
+
+        imported.Workflow.Name.Should().Be("Renamed");
+        imported.Workflow.Mode.Should().Be(nameof(WorkflowMode.Restart));
+        imported.Workflow.MaxConcurrentRuns.Should().Be(3);
+        imported.Workflow.MaxQueuedRuns.Should().Be(25);
+        imported.Workflow.OverflowBehavior.Should().Be(nameof(WorkflowOverflowBehavior.Error));
+        missing.MissingBlockTypeIds.Should().ContainSingle().Which.Should().Be("UnknownBlock");
+        none.MissingBlockTypeIds.Should().BeEmpty();
+    }
 }

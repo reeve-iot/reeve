@@ -237,6 +237,75 @@ public sealed class PoolContractJsonTests
         AssertSurvives<IReadOnlyCollection<SceneSummary>>([]);
     }
 
+    [Fact]
+    public void Every_required_member_of_a_carried_record_is_on_the_wire_even_when_it_is_null()
+    {
+        RequiredOnTheWire(Summary()).Should().BeEmpty();
+        RequiredOnTheWire(Detail()).Should().BeEmpty();
+        RequiredOnTheWire(Scene()).Should().BeEmpty();
+        RequiredOnTheWire(new DeviceCommandResult
+        {
+            CommandLogId = Id, DeviceId = UserId, CommandName = "set", Status = "Failed", FailureReason = null, CreatedAtUtc = At, CompletedAtUtc = null,
+        }).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_wire_answer_missing_a_required_member_is_refused_while_the_complete_one_binds()
+    {
+        var complete = PoolContractJson.ToElement(Scene());
+        var members = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(complete.GetRawText())!;
+        members.Remove("modelFindingCount");
+        var incomplete = JsonSerializer.SerializeToElement(members);
+
+        var bind = () => PoolContractJson.FromElement<SceneSummary>(incomplete);
+
+        PoolContractJson.FromElement<SceneSummary>(complete).Id.Should().Be(Id);
+        bind.Should().Throw<PoolCallException>().Where(error => error.Code == PluginCallCodes.ValueNotCarried);
+    }
+
+    private static IReadOnlyList<string> RequiredOnTheWire<T>(T value) =>
+        RequiredOnTheWire(typeof(T), PoolContractJson.ToElement(value), typeof(T).Name).ToList();
+
+    private static IEnumerable<string> RequiredOnTheWire(Type type, JsonElement wire, string path)
+    {
+        foreach (var property in type.GetProperties())
+        {
+            var name = JsonNamingPolicy.CamelCase.ConvertName(property.Name);
+            var isRequired = property.GetCustomAttributes(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute), true).Length > 0;
+            if (!wire.TryGetProperty(name, out var member))
+            {
+                if (isRequired)
+                    yield return $"{path}.{name}";
+                continue;
+            }
+
+            var memberType = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+            if (member.ValueKind == JsonValueKind.Object && IsRecordWithMembers(memberType))
+            {
+                foreach (var missing in RequiredOnTheWire(memberType, member, $"{path}.{name}"))
+                    yield return missing;
+            }
+            else if (member.ValueKind == JsonValueKind.Array && ElementTypeOf(memberType) is { } elementType && IsRecordWithMembers(elementType))
+            {
+                var index = 0;
+                foreach (var item in member.EnumerateArray())
+                {
+                    foreach (var missing in RequiredOnTheWire(elementType, item, $"{path}.{name}[{index}]"))
+                        yield return missing;
+                    index++;
+                }
+            }
+        }
+    }
+
+    private static bool IsRecordWithMembers(Type type) =>
+        type.IsClass && type != typeof(string) && type.Namespace?.StartsWith("System", StringComparison.Ordinal) != true;
+
+    private static Type? ElementTypeOf(Type type) =>
+        type.IsArray ? type.GetElementType()
+        : type.IsGenericType && type.GetGenericArguments().Length == 1 ? type.GetGenericArguments()[0]
+        : null;
+
     private static void AssertSurvives<T>(T value)
     {
         var expected = JsonSerializer.Serialize(value, HttpApi);

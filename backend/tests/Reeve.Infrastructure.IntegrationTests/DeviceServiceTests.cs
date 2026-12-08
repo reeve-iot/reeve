@@ -104,6 +104,50 @@ public sealed class DeviceServiceTests
     }
 
     [Fact]
+    public async Task The_sdk_facade_answers_reads_as_records_and_hides_a_device_from_a_caller_who_may_not_view_it()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(The_sdk_facade_answers_reads_as_records_and_hides_a_device_from_a_caller_who_may_not_view_it));
+        var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
+        var (_, manager) = CreatePluginInfra();
+        var cache = Substitute.For<IMemoryCache>();
+        var deviceAuthz = new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), clock);
+        var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
+        var service = new DeviceService(dbContext, clock, manager, new FakeDeviceRealtimeNotifier(), TestDomainMetrics.Create(), Substitute.For<IAuditWriter>(), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, cache, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
+        Reeve.PluginAbstractions.Devices.IDeviceService sdk = service;
+        var user = CreateHouseholdMember(dbContext, clock.UtcNow);
+        var device = LogicalDeviceTestBuilder.AddLogicalDevice(dbContext, Guid.NewGuid(), "0x00124b0022aa55bd", "Hall Sensor", "Sensor", null, DeviceAvailability.Online, clock.UtcNow);
+        dbContext.TelemetrySamples.AddRange(
+            new TelemetrySample(Guid.NewGuid(), device.Id, clock.UtcNow.AddMinutes(-5), "temperature", 20.2, null, null, "C", "reported"),
+            new TelemetrySample(Guid.NewGuid(), device.Id, clock.UtcNow.AddMinutes(-4), "humidity", 45, null, null, "%", "reported"));
+        await dbContext.SaveChangesAsync();
+        var window = new Reeve.Contracts.Devices.DeviceHistoryFilter { FromUtc = clock.UtcNow.AddHours(-1), ToUtc = clock.UtcNow, Limit = 10 };
+
+        var listed = await sdk.GetTypedDevicesAsync(user.Id);
+        var detail = await sdk.GetTypedDeviceAsync(user.Id, device.Id);
+        var bulk = await sdk.GetTypedDevicesBulkAsync(user.Id, [device.Id]);
+        var humidity = await sdk.GetDeviceHistoryAsync(user.Id, device.Id, window with { MetricName = "humidity" });
+        var everything = await sdk.GetDeviceHistoryAsync(user.Id, device.Id, window);
+
+        listed.Should().ContainSingle(entry => entry.Id == device.Id && entry.FriendlyName == "Hall Sensor" && entry.SourceId == "0x00124b0022aa55bd");
+        detail.Id.Should().Be(device.Id);
+        detail.FriendlyName.Should().Be("Hall Sensor");
+        bulk.Should().ContainSingle(entry => entry.Id == device.Id);
+        humidity.DeviceId.Should().Be(device.Id);
+        humidity.Telemetry.Should().ContainSingle().Which.MetricName.Should().Be("humidity");
+        everything.Telemetry.Should().HaveCount(2);
+
+        dbContext.DeviceAccessOverrides.Add(new DeviceAccessOverride(user.Id, device.Id, DeviceAccessOverrideMode.Hidden, clock.UtcNow));
+        await dbContext.SaveChangesAsync();
+
+        (await sdk.GetTypedDevicesAsync(user.Id)).Should().NotContain(entry => entry.Id == device.Id);
+        (await sdk.GetTypedDevicesBulkAsync(user.Id, [device.Id])).Should().BeEmpty();
+        var readDetail = () => sdk.GetTypedDeviceAsync(user.Id, device.Id);
+        var readHistory = () => sdk.GetDeviceHistoryAsync(user.Id, device.Id, window);
+        await readDetail.Should().ThrowAsync<DeviceNotFoundException>();
+        await readHistory.Should().ThrowAsync<DeviceNotFoundException>();
+    }
+
+    [Fact]
     public async Task GetDeviceHistoryAsync_matches_a_camel_case_metric_name()
     {
         using var dbContext = TestDbContextFactory.Create(nameof(GetDeviceHistoryAsync_matches_a_camel_case_metric_name));
