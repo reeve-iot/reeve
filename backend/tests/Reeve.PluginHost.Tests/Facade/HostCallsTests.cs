@@ -434,7 +434,7 @@ public sealed class HostCallsTests
             foreach (var field in type.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static).Where(field => field.IsLiteral))
             {
                 var code = (string)field.GetRawConstantValue()!;
-                if (!BackendToPoolOnlyCodes.Contains(code))
+                if (!BackendToPoolOnlyCodes.Contains(code) && !AnswersToPoolFileCallsCodes.Contains(code))
                 {
                     yield return (type.Name, code);
                 }
@@ -445,6 +445,7 @@ public sealed class HostCallsTests
     private static readonly HashSet<string> BackendToPoolOnlyCodes =
     [
         PluginCallCodes.AssemblyNotLoadable,
+        PluginCallCodes.FilesUnavailable,
         PluginCallCodes.TypeNotFound,
         PluginCallCodes.FactoryFailed,
         PluginCallCodes.HostTypeMissing,
@@ -461,6 +462,12 @@ public sealed class HostCallsTests
         PluginCallCodes.TriggerUnknown,
         PluginCallCodes.SubscriberUnknown,
         PluginCallCodes.SessionUnknown,
+    ];
+
+    private static readonly HashSet<string> AnswersToPoolFileCallsCodes =
+    [
+        PluginFilesCodes.NotOffered,
+        PluginFilesCodes.Unreadable,
     ];
 
     private static JsonTypeInfo<PoolEmpty> Empty => PoolProtocolJson.Default.PoolEmpty;

@@ -56,7 +56,7 @@ internal static class PluginWireSamples
         var command = new DeviceCommand(DeviceType.Light, [DeviceCommandValue.Toggle("isOn", true)]);
 
         Add("populated", new DescribeTypeRequest("/plugins/demo.dll", "reeve.demo", null), json.DescribeTypeRequest);
-        Add("fetched", new DescribeTypeRequest("/plugins/demo.dll", "reeve.demo", "digest"), json.DescribeTypeRequest);
+        Add("fetched", new DescribeTypeRequest("lib/net11.0/demo.dll", "reeve.demo", "digest"), json.DescribeTypeRequest);
         Add("populated", new PluginFilesListRequest("reeve.demo", "digest"), json.PluginFilesListRequest);
         Add("populated", new PluginFilesListResponse([new PluginFileEntry("lib/net11.0/demo.dll", 1024, "ab12")]), json.PluginFilesListResponse);
         Add("empty", new PluginFilesListResponse([]), json.PluginFilesListResponse);
