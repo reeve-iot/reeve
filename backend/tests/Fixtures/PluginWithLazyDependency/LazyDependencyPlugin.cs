@@ -56,7 +56,11 @@ public sealed class LazyDependencyPluginInstance : IReevePlugin
             HealthDependency.Touch();
         }
 
+#if LAZY_DEPENDENCY_UPDATED
+        return new PluginHealthReport(PluginHealthStatus.Healthy, $"updated read {read}", DateTimeOffset.UtcNow);
+#else
         return new PluginHealthReport(PluginHealthStatus.Healthy, $"read {read}", DateTimeOffset.UtcNow);
+#endif
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;

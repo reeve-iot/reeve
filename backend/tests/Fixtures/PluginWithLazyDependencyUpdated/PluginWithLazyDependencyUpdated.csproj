@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>$(ReeveSdkTargetFramework)</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <AssemblyName>PluginWithLazyDependency</AssemblyName>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants>$(DefineConstants);LAZY_DEPENDENCY_UPDATED</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../PluginWithLazyDependency/LazyDependencyPlugin.cs" />
+    <PackageReference Include="Reeve.PluginAbstractions" />
+    <PackageReference Include="Newtonsoft.Json" />
+    <PackageReference Include="Cronos" />
+  </ItemGroup>
+
+</Project>

@@ -40,6 +40,8 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
     private const string LazyTypeId = "lazy-dependency";
     private const string LazyVersion = "2.0.0";
     private const string LazyFixture = "PluginWithLazyDependency";
+    private const string UpdatedLazyFixture = "PluginWithLazyDependencyUpdated";
+    private const string UpdatedLazyVersion = "3.0.0";
     private const string NeverLoadedFile = "runtimes/win-x64/native/libsodium.dll";
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
@@ -161,6 +163,31 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         {
             Directory.Move(away, installed);
         }
+    }
+
+    [Fact]
+    public async Task An_update_of_a_type_in_the_external_pool_fetches_the_new_build_beside_the_old_one_and_the_instance_runs_the_new_code()
+    {
+        assignments.Assign(LazyTypeId, External);
+        var process = await container.StartExternalPoolAsync(External);
+        await container.ExternalReplicaAsync(External);
+        var installedBefore = InstallLazyFixture();
+        var id = AddLazyInstance();
+        RequireOk(await manager.StartInstanceWithResultAsync(id, CancellationToken.None).WaitAsync(HangGuard));
+        var oldBuild = BuildsIn(process.FilesDirectory).Should().ContainSingle().Subject;
+        var oldFingerprint = Fingerprint(oldBuild);
+        (await AssertHealthyAsync(id)).Message.Should().StartWith("read ");
+        var installedAfter = InstallLazyFixture(UpdatedLazyVersion, PoolFixtureAssemblies.PathOf(UpdatedLazyFixture, LazyFixture), DateTimeOffset.UtcNow.AddMinutes(5));
+
+        RequireOk(await manager.ReloadPluginInstanceWithResultAsync(id, CancellationToken.None).WaitAsync(HangGuard));
+
+        var builds = BuildsIn(process.FilesDirectory);
+        builds.Should().HaveCount(2).And.Contain(oldBuild);
+        var newBuild = builds.Single(build => build != oldBuild);
+        Fingerprint(newBuild).Should().Equal(BuildFilesOf(installedAfter));
+        Fingerprint(newBuild).Should().NotEqual(oldFingerprint);
+        Fingerprint(oldBuild).Should().Equal(oldFingerprint).And.Equal(BuildFilesOf(installedBefore));
+        (await AssertHealthyAsync(id)).Message.Should().StartWith("updated read ");
     }
 
     [Fact]
@@ -320,10 +347,13 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         (await process.ExitCodeAsync()).Should().Be(0);
     }
 
-    private string InstallLazyFixture()
+    private string InstallLazyFixture() =>
+        InstallLazyFixture(LazyVersion, PoolFixtureAssemblies.PathOf(LazyFixture), DateTimeOffset.UtcNow);
+
+    private string InstallLazyFixture(string version, string builtAssemblyPath, DateTimeOffset installedAt)
     {
-        var installed = Path.Combine(_root, "repo", LazyVersion);
-        var built = Path.GetDirectoryName(PoolFixtureAssemblies.PathOf(LazyFixture))!;
+        var installed = Path.Combine(_root, "repo", version);
+        var built = Path.GetDirectoryName(builtAssemblyPath)!;
         foreach (var file in Directory.EnumerateFiles(built, "*", SearchOption.AllDirectories))
         {
             var target = Path.Combine(installed, Path.GetRelativePath(built, file));
@@ -331,9 +361,9 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
             File.Copy(file, target);
         }
 
-        DeclaredManifests.Write(installed, Path.Combine(installed, LazyFixture + ".dll"), LazyTypeId, LazyVersion);
+        DeclaredManifests.Write(installed, Path.Combine(installed, LazyFixture + ".dll"), LazyTypeId, version);
         using var db = NewDb();
-        db.PluginInstallations.Add(new PluginInstallation(Guid.NewGuid(), LazyTypeId, LazyVersion, Guid.NewGuid(), DateTimeOffset.UtcNow));
+        db.PluginInstallations.Add(new PluginInstallation(Guid.NewGuid(), LazyTypeId, version, Guid.NewGuid(), installedAt));
         db.SaveChanges();
         return installed;
     }

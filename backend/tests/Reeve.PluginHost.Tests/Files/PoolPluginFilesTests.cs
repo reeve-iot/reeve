@@ -14,6 +14,7 @@ public sealed class PoolPluginFilesTests
 {
     private const string TypeId = "pool-fixture";
     private const string Digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    private const string UpdatedDigest = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     public static TheoryData<string> RefusedPaths => new()
@@ -51,6 +52,30 @@ public sealed class PoolPluginFilesTests
         new FileInfo(first.PathOf("empty.bin")).Length.Should().Be(0);
         first.PathOf("plugin.dll").Should().StartWith(fixture.Directory.Path);
         Directory.EnumerateDirectories(fixture.Directory.Path).Should().ContainSingle().Which.Should().NotEndWith(".partial");
+    }
+
+    [Fact]
+    public async Task A_second_digest_of_one_type_is_fetched_into_its_own_directory_and_the_first_build_still_passes_its_check()
+    {
+        await using var fixture = await Fixture.StartAsync();
+        var oldEntry = RandomNumberGenerator.GetBytes(100);
+        var newEntry = RandomNumberGenerator.GetBytes(120);
+        var dependency = RandomNumberGenerator.GetBytes(40);
+        fixture.Rig.Files.Offer(TypeId, Digest, ("plugin.dll", oldEntry), ("lib/dep.dll", dependency));
+        fixture.Rig.Files.Offer(TypeId, UpdatedDigest, ("plugin.dll", newEntry), ("lib/dep.dll", dependency));
+        var first = await fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
+
+        var second = await fixture.Files.EnsureAsync(TypeId, UpdatedDigest, CancellationToken.None).AsTask().WaitAsync(HangGuard);
+
+        second.Should().NotBeSameAs(first);
+        fixture.Rig.Files.ListCalls.Should().Be(2);
+        Directory.EnumerateDirectories(fixture.Directory.Path).Should().HaveCount(2);
+        first.PathOf("plugin.dll").Should().NotBe(second.PathOf("plugin.dll"));
+        first.Check();
+        second.Check();
+        (await File.ReadAllBytesAsync(first.PathOf("plugin.dll"))).Should().Equal(oldEntry);
+        (await File.ReadAllBytesAsync(second.PathOf("plugin.dll"))).Should().Equal(newEntry);
+        (await fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None).AsTask().WaitAsync(HangGuard)).Should().BeSameAs(first);
     }
 
     [Fact]

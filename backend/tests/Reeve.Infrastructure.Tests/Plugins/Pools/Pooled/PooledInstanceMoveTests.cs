@@ -22,6 +22,8 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
 {
     private const string FixtureTypeId = "pool-fixture";
     private const string InstalledVersion = "1.0.0";
+    private const string FixtureAssembly = "PluginForPool/PluginForPool";
+    private const string UpdatedVersion = "2.0.0";
     private const string EchoBlockId = "pool-fixture.echo";
     private const string SecondPool = "second";
     private const string ThirdPool = "third";
@@ -87,6 +89,48 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
         create.Grant.AssemblyPath.Should().Be("PluginForPool.dll", "the pool is told the entry within the build, never the backend's directory");
         Directory.EnumerateFiles(second.FilesRoot, "PluginForPool.dll", SearchOption.AllDirectories).Should().ContainSingle("the pool holds its own copy");
         rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_update_of_a_type_assigned_to_a_pool_that_connects_from_outside_describes_and_creates_with_a_new_digest_while_the_old_digest_is_still_offered()
+    {
+        var second = await rig.AddPoolAsync(SecondPool);
+        rig.Assignments.Assign(FixtureTypeId, SecondPool);
+        InstallPoolFixture();
+        SetConfig();
+        manager = NewManager(pooledTypes: Types(RealVerification()));
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
+        var oldDigest = second.Calls.RequestsTo<CreateInstanceRequest>(LifecycleTargets.Create).Should().ContainSingle().Which.Grant.FilesDigest;
+        Install(UpdatedVersion, FixtureAssembly, FixtureTypeId);
+        var updatedDirectory = Path.Combine(_root, "repo", UpdatedVersion);
+        var updatedEntry = Path.Combine(updatedDirectory, "PluginForPool.dll");
+        using (var entry = new FileStream(updatedEntry, FileMode.Append))
+        {
+            entry.Write([0x00, 0x01, 0x02, 0x03]);
+        }
+
+        DeclaredManifests.Write(updatedDirectory, updatedEntry, FixtureTypeId, UpdatedVersion);
+        using (var db = NewDb())
+        {
+            db.PluginInstallations.Add(new Reeve.Domain.Entities.PluginInstallation(
+                Guid.NewGuid(), FixtureTypeId, UpdatedVersion, Guid.NewGuid(), DateTimeOffset.UtcNow.AddMinutes(5)));
+            db.SaveChanges();
+        }
+
+        RequireOk(await manager.ReloadPluginInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
+
+        var creates = second.Calls.RequestsTo<CreateInstanceRequest>(LifecycleTargets.Create);
+        creates.Should().HaveCount(2);
+        var newDigest = creates[1].Grant.FilesDigest;
+        oldDigest.Should().NotBeNullOrEmpty();
+        newDigest.Should().NotBeNullOrEmpty().And.NotBe(oldDigest);
+        second.Calls.RequestsTo<DescribeTypeRequest>(LifecycleTargets.Describe).Select(request => request.FilesDigest)
+            .Should().Contain(newDigest).And.Contain(oldDigest);
+        rig.Offers.Find(second.ReplicaId, FixtureTypeId, oldDigest!).Should().NotBeNull("the old build is still served");
+        rig.Offers.Find(second.ReplicaId, FixtureTypeId, newDigest!).Should().NotBeNull();
+        Directory.EnumerateFiles(second.FilesRoot, "PluginForPool.dll", SearchOption.AllDirectories).Should().HaveCount(2, "the pool holds both builds");
+        manager.IsInstanceRunning(_instanceId).Should().BeTrue();
+        PoolOfRunning().Should().Be(SecondPool);
     }
 
     [Fact]
