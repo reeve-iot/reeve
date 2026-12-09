@@ -36,7 +36,7 @@ public sealed class PoolFacadeTests
     {
         var caller = new CapturingCaller();
         var grant = TestIdentity.GrantOf([HostFacades.DevicesRead]);
-        await using var services = new PoolHostServices(TestIdentity.OfType("Vendor.Thing"), grant, caller, TimeProvider.System, NullLoggerFactory.Instance);
+        await using var services = new PoolHostServices(TestIdentity.OfType("Vendor.Thing"), grant, caller, TimeProvider.System, NullLoggerFactory.Instance, connectsFromOutside: false);
         var read = services.TryGet<IDeviceReadAccess>()!;
 
         var state = () => read.StateFeed.Subscribe((_, _) => Task.CompletedTask);

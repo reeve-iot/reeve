@@ -21,7 +21,7 @@ internal sealed partial class PoolFacades
     private bool disposed;
     private bool published;
 
-    public PoolFacades(HostCallIdentity identity, ScopeGrant grant, HostCalls calls, TimeProvider timeProvider, ILogger logger, ILogger? pluginLogger = null, IOutputPluginLocator? outputPlugins = null, bool connectsFromOutside = false)
+    public PoolFacades(HostCallIdentity identity, ScopeGrant grant, HostCalls calls, TimeProvider timeProvider, ILogger logger, bool connectsFromOutside, ILogger? pluginLogger = null, IOutputPluginLocator? outputPlugins = null)
     {
         RequireProxySettings(grant);
         granted = grant.Facades.ToHashSet(StringComparer.Ordinal);

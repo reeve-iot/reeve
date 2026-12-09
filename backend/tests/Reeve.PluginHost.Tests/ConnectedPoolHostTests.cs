@@ -580,7 +580,7 @@ public sealed class ConnectedPoolHostTests
             var bound = new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null);
             var directory = PoolFileDirectory.Resolve("garage", filesRoot.Root);
             directory.Prepare();
-            var runner = new PoolHostRunner(Time, Logs, bound, filesDirectory: directory);
+            var runner = new PoolHostRunner(Time, Logs, bound, connectsFromOutside: true, filesDirectory: directory);
             Host = new ConnectedPoolHost(settings, Time, Logs, runner, new ReconnectBackoff(nextUnitSample: () => 0.5));
             Run = Host.RunAsync(stop.Token);
         }

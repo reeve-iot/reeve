@@ -26,7 +26,7 @@ public sealed partial class PoolHostRunner
     private readonly bool connectsFromOutside;
     private readonly ILogger logger;
 
-    internal PoolHostRunner(TimeProvider timeProvider, ILoggerFactory loggerFactory, PoolExitBound exitBound, IReadOnlyList<IPoolInstanceEndpoints>? endpointSets = null, IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null, PoolFileDirectory? filesDirectory = null, bool connectsFromOutside = false)
+    internal PoolHostRunner(TimeProvider timeProvider, ILoggerFactory loggerFactory, PoolExitBound exitBound, bool connectsFromOutside, IReadOnlyList<IPoolInstanceEndpoints>? endpointSets = null, IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null, PoolFileDirectory? filesDirectory = null)
     {
         this.connectsFromOutside = connectsFromOutside;
         this.timeProvider = timeProvider;
@@ -107,8 +107,8 @@ public sealed partial class PoolHostRunner
         using var caller = new GatedPoolCaller(session, timeProvider);
         await using var files = new PoolPluginFiles(filesDirectory, caller, timeProvider, loggerFactory.CreateLogger<PoolPluginFiles>());
         await using var meters = new PluginMeterForwarder(caller, timeProvider, loggerFactory.CreateLogger<PluginMeterForwarder>());
-        await using var instances = new PoolInstanceHost(caller, files, timeProvider, loggerFactory, connectsFromOutside);
-        await using var types = new PoolTypeHost(caller, files, instances, timeProvider, loggerFactory, connectsFromOutside);
+        await using var instances = new PoolInstanceHost(caller, files, timeProvider, loggerFactory, connectsFromOutside: connectsFromOutside);
+        await using var types = new PoolTypeHost(caller, files, instances, timeProvider, loggerFactory, connectsFromOutside: connectsFromOutside);
         instances.Register(session);
         foreach (var endpoints in endpointSets)
         {

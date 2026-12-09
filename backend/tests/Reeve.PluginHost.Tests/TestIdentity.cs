@@ -17,10 +17,10 @@ internal static class TestIdentity
         new(Guid.NewGuid(), bindingId ?? Guid.NewGuid(), PoolOwners.Type(pluginTypeId), false);
 
     public static PoolHostServices Services(CreateInstanceRequest request, IPoolCaller host, TimeProvider timeProvider, ILoggerFactory loggerFactory) =>
-        new(Of(request), request.Grant, host, timeProvider, loggerFactory);
+        new(Of(request), request.Grant, host, timeProvider, loggerFactory, connectsFromOutside: false);
 
     public static PoolFacades Facades(CreateInstanceRequest request, HostCalls calls, TimeProvider timeProvider, ILogger logger, ILogger? pluginLogger = null) =>
-        new(Of(request), request.Grant, calls, timeProvider, logger, pluginLogger);
+        new(Of(request), request.Grant, calls, timeProvider, logger, connectsFromOutside: false, pluginLogger: pluginLogger);
 
     public static IAsyncDisposable Disposing(this PoolFacades facades) => new FacadesDisposal(facades);
 

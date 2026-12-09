@@ -29,7 +29,7 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims
     private bool stopping;
     private TeardownClock? shutdownClock;
 
-    internal PoolTypeHost(IPoolCaller host, PoolPluginFiles files, PoolInstanceHost instances, TimeProvider timeProvider, ILoggerFactory loggerFactory, bool connectsFromOutside = false)
+    internal PoolTypeHost(IPoolCaller host, PoolPluginFiles files, PoolInstanceHost instances, TimeProvider timeProvider, ILoggerFactory loggerFactory, bool connectsFromOutside)
     {
         this.connectsFromOutside = connectsFromOutside;
         this.host = host;
@@ -197,7 +197,7 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims
             ? await files.EnsureAsync(grant.PluginTypeId, digest, cancellationToken).ConfigureAwait(false)
             : null;
         var identity = new HostCallIdentity(request.SubjectId, request.BindingId, PoolOwners.Type(grant.PluginTypeId), ForInstance: false);
-        var services = new PoolHostServices(identity, grant, host, timeProvider, loggerFactory, new PoolOutputPluginLocator(instances, grant.PluginTypeId), connectsFromOutside);
+        var services = new PoolHostServices(identity, grant, host, timeProvider, loggerFactory, connectsFromOutside: connectsFromOutside, outputPlugins: new PoolOutputPluginLocator(instances, grant.PluginTypeId));
         List<PoolTypeContext> retired = [];
         try
         {

@@ -34,7 +34,7 @@ public sealed partial class PoolInstanceHost : IAsyncDisposable
     private bool stopping;
     private TeardownClock? shutdownClock;
 
-    internal PoolInstanceHost(IPoolCaller host, PoolPluginFiles files, TimeProvider timeProvider, ILoggerFactory loggerFactory, bool connectsFromOutside = false)
+    internal PoolInstanceHost(IPoolCaller host, PoolPluginFiles files, TimeProvider timeProvider, ILoggerFactory loggerFactory, bool connectsFromOutside)
     {
         this.connectsFromOutside = connectsFromOutside;
         this.host = host;
@@ -346,8 +346,8 @@ public sealed partial class PoolInstanceHost : IAsyncDisposable
                 host,
                 timeProvider,
                 loggerFactory,
-                new PoolOutputPluginLocator(this, request.Grant.PluginTypeId),
-                connectsFromOutside);
+                connectsFromOutside: connectsFromOutside,
+                outputPlugins: new PoolOutputPluginLocator(this, request.Grant.PluginTypeId));
             PoolInstance instance;
             try
             {
