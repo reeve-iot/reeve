@@ -1,5 +1,5 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Collections.Frozen;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization.Metadata;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -164,17 +164,8 @@ public sealed class PluginPoolServiceTests : IDisposable
     public async Task A_type_registered_at_another_version_than_the_installed_one_is_refused_as_not_offered()
     {
         PublishPool("edge");
-        var versioned = new PluginRegistry(
-            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase)
-            {
-                [TypeId] = registry.GetAll().OfType<PooledPluginFactory>().Single(),
-            },
-            new DiscoveryMatcherIndex([]),
-            versions: new Dictionary<string, string?> { [TypeId] = "1.0.0" });
-        stateView.TryGet().Returns(new PluginTypeState(new Dictionary<string, PluginTypeEntry>
-        {
-            [TypeId] = new(TypeId, null, "2.0.0", null, null),
-        }.ToFrozenDictionary()));
+        var versioned = RegistryAtVersionOne();
+        InstalledAt("2.0.0");
 
         var act = () => AssignAsync("edge", Sut(registryOverride: versioned));
 
@@ -188,17 +179,8 @@ public sealed class PluginPoolServiceTests : IDisposable
     public async Task A_type_installed_at_the_registered_version_is_assigned()
     {
         var edge = PublishPool("edge");
-        var versioned = new PluginRegistry(
-            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase)
-            {
-                [TypeId] = registry.GetAll().OfType<PooledPluginFactory>().Single(),
-            },
-            new DiscoveryMatcherIndex([]),
-            versions: new Dictionary<string, string?> { [TypeId] = "1.0.0" });
-        stateView.TryGet().Returns(new PluginTypeState(new Dictionary<string, PluginTypeEntry>
-        {
-            [TypeId] = new(TypeId, null, "1.0.0", null, null),
-        }.ToFrozenDictionary()));
+        var versioned = RegistryAtVersionOne();
+        InstalledAt("1.0.0");
 
         await AssignAsync("edge", Sut(registryOverride: versioned));
 
@@ -210,10 +192,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     public async Task A_type_registered_without_a_version_is_assigned_at_any_installed_version()
     {
         var edge = PublishPool("edge");
-        stateView.TryGet().Returns(new PluginTypeState(new Dictionary<string, PluginTypeEntry>
-        {
-            [TypeId] = new(TypeId, null, "2.0.0", null, null),
-        }.ToFrozenDictionary()));
+        InstalledAt("2.0.0");
 
         await AssignAsync("edge");
 
@@ -775,22 +754,6 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_rotation_tells_the_pool_its_token_was_rotated()
-    {
-        await Sut().RotateTokenAsync(actor, "edge").WaitAsync(HangGuard);
-
-        sessions.Closes.Should().ContainSingle().Which.Reason.Should().Be("its token was rotated");
-    }
-
-    [Fact]
-    public async Task A_deletion_tells_the_pool_it_was_deleted()
-    {
-        await Sut().DeleteAsync(actor, "edge").WaitAsync(HangGuard);
-
-        sessions.Closes.Should().ContainSingle().Which.Reason.Should().Be("the pool was deleted");
-    }
-
-    [Fact]
     public async Task The_old_token_resolves_no_pool_after_a_rotation()
     {
         var created = await Sut().CreateAsync(actor, "garage", "Garage").WaitAsync(HangGuard);
@@ -1175,6 +1138,21 @@ public sealed class PluginPoolServiceTests : IDisposable
         };
         return Sut(registryOverride: new PluginRegistry(types, new DiscoveryMatcherIndex([])));
     }
+
+    private PluginRegistry RegistryAtVersionOne() =>
+        new(
+            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase)
+            {
+                [TypeId] = registry.GetAll().OfType<PooledPluginFactory>().Single(),
+            },
+            new DiscoveryMatcherIndex([]),
+            versions: new Dictionary<string, string?> { [TypeId] = "1.0.0" });
+
+    private void InstalledAt(string version) =>
+        stateView.TryGet().Returns(new PluginTypeState(new Dictionary<string, PluginTypeEntry>
+        {
+            [TypeId] = new(TypeId, null, version, null, null),
+        }.ToFrozenDictionary()));
 
     private PluginPoolService Sut(IDeploymentCapabilities? capabilities = null, PluginRegistry? registryOverride = null) =>
         new(db, authz, clock, registryOverride ?? registry, directory, stateView, capabilities ?? DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig);

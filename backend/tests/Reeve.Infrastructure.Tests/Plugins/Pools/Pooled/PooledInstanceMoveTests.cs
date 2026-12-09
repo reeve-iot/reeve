@@ -231,7 +231,7 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
         await using var parts = await PooledEgressParts.StartAsync(
             new PoolEgressProxyOptions { ListenAddress = "127.0.0.1", Port = 0, AdvertisedHost = "egress.pools.test" },
             new FixedGrantStore([PluginPermissions.HttpOutbound]), InstallRecordScopes());
-        var second = await rig.AddPoolAsync(SecondPool);
+        await rig.AddPoolAsync(SecondPool);
         InstallPoolFixture([PluginPermissions.HttpOutbound]);
         SetConfig();
         manager = NewManager(pooledTypes: Types(egress: parts.Access));
@@ -249,7 +249,7 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
     public async Task A_reload_whose_grant_cannot_be_read_still_verifies_its_target_before_the_stop()
     {
         await using var parts = await PooledEgressParts.StartAsync(grantStore: new FailingGrantStore(), scopes: InstallRecordScopes());
-        var second = await rig.AddPoolAsync(SecondPool);
+        await rig.AddPoolAsync(SecondPool);
         InstallPoolFixture([PluginPermissions.HttpOutbound]);
         SetConfig();
         manager = NewManager(pooledTypes: Types(egress: parts.Access));
@@ -532,7 +532,7 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
     [Fact]
     public async Task The_running_pools_answer_the_pool_each_running_instance_was_started_in_and_nothing_for_a_stopped_one()
     {
-        var second = await rig.AddPoolAsync(SecondPool);
+        await rig.AddPoolAsync(SecondPool);
         await StartRunningAsync();
         Running.RunningPools().Should().Equal(new Dictionary<Guid, string> { [_instanceId] = PoolIds.Default });
 

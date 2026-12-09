@@ -152,7 +152,6 @@ internal sealed partial class PluginPoolAssignmentConvergence(
     {
         CallResult.Refused { Kind: RefusalKind.LeaseLost } => "a refusal, the lease was lost",
         CallResult.Refused { Kind: RefusalKind.BudgetSpent } => "a refusal, the budget was spent",
-        CallResult.Refused => "a refusal",
         CallResult.FailedToStop => "a failure to stop the instance",
         CallResult.Stopped => "the instance stopped",
         CallResult.SkippedSafeMode => "a skip, safe mode is active",

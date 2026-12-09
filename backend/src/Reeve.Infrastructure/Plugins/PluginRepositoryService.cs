@@ -1697,6 +1697,10 @@ public sealed partial class PluginRepositoryService(
                 var loggedReason = LogValue.Safe(outcome.Reason);
                 if (load is { Kind: Runtime.CallKind.Reload, Result: Runtime.CallResult.Failed { IsRefusal: true } })
                     LogNativeInstanceReloadRefusedBeforeStop(logger, targetVersion, loggedInstance, loggedReason);
+                else if (load is { Result: Runtime.CallResult.Failed { AwayPoolId: { } awayPool } })
+                    LogNativeInstanceDidNotStartInOutsidePool(logger, targetVersion, loggedInstance, awayPool, loggedReason);
+                else if (load is { Result: Runtime.CallResult.Failed { UnsettledPoolId: { } unsettledPool } })
+                    LogNativeInstanceDidNotStartInOutsidePool(logger, targetVersion, loggedInstance, unsettledPool, loggedReason);
                 else
                     LogNativeInstanceFailedAfterRegistration(logger, targetVersion, loggedInstance, loggedReason);
             }
@@ -5812,6 +5816,9 @@ public sealed partial class PluginRepositoryService(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin install: native plugin at {Version} is registered; instance {InstanceId} failed in that version's own code ({Reason}). Its health shows the fault, and the replica retries the start.")]
     private static partial void LogNativeInstanceFailedAfterRegistration(ILogger logger, string version, string instanceId, string? reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin install: native plugin at {Version} is registered; instance {InstanceId} did not start in the pool '{PoolId}', which connects from outside ({Reason}); its health shows the fault, and the replica retries the start.")]
+    private static partial void LogNativeInstanceDidNotStartInOutsidePool(ILogger logger, string version, string instanceId, string poolId, string? reason);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin install: native plugin at {Version} is registered; instance {InstanceId} kept running the previous version because its reload was refused ({Reason}); the refusal is recorded at that version.")]
     private static partial void LogNativeInstanceReloadRefusedBeforeStop(ILogger logger, string version, string instanceId, string? reason);

@@ -1,7 +1,7 @@
 using System.Collections.Frozen;
 using Reeve.Domain.Entities;
-using Reeve.PluginAbstractions;
 using Reeve.Infrastructure.Plugins;
+using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Plugins.Cluster;
 

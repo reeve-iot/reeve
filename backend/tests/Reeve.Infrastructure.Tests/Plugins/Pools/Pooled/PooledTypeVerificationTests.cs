@@ -868,7 +868,7 @@ public sealed class PooledTypeVerificationTests
     }
 
     [Fact]
-    public async Task A_second_replica_of_a_pool_that_connects_from_outside_refusing_the_same_key_is_answered_from_the_kept_refusal()
+    public async Task Two_replicas_of_a_pool_that_connects_from_outside_each_describe_and_both_refusals_end_with_the_kept_sentence()
     {
         var answer = new TaskCompletionSource<PluginTypeDescriptor>(TaskCreationOptions.RunContinuationsAsynchronously);
         pool.AnswerWhen(answer.Task);
@@ -969,7 +969,9 @@ public sealed class PooledTypeVerificationTests
         {
             for (var seen = 0; seen < count; seen++)
             {
-                await arrived.WaitAsync(TimeSpan.FromSeconds(60));
+                Assert.True(
+                    await arrived.WaitAsync(TimeSpan.FromSeconds(60)),
+                    $"Request {seen + 1} of {count} did not arrive within 60 s.");
             }
         }
 

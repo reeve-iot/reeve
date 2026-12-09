@@ -751,6 +751,55 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     }
 
     [Fact]
+    public async Task A_start_that_met_a_lost_pool_logs_the_pool_and_not_the_versions_own_code()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager
+        {
+            RunningIds = { instanceId },
+            ReloadResult = new Rt.CallResult.Failed("The pool 'second' is not connected.", null) { AwayPoolId = "second" },
+        };
+        var logger = new LineLogger();
+
+        await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: true, Target, Registered, logger, CancellationToken.None);
+
+        var line = logger.Lines.Should().ContainSingle().Subject;
+        line.Should().StartWith(
+            $"Plugin install: native plugin at {Target} is registered; instance {instanceId} did not start in the pool 'second', "
+            + "which connects from outside (");
+        line.Should().Contain("is not connected");
+        line.Should().EndWith("); its health shows the fault, and the replica retries the start.");
+        line.Should().NotContain("own code");
+    }
+
+    [Fact]
+    public async Task A_start_whose_verdict_in_a_pool_is_unsettled_logs_the_pool_and_not_the_versions_own_code()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager
+        {
+            RunningIds = { instanceId },
+            ReloadResult = new Rt.CallResult.Failed("The pool 'second' did not describe the type within 30 s.", null)
+            {
+                UnsettledPoolId = "second",
+            },
+        };
+        var logger = new LineLogger();
+
+        await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: true, Target, Registered, logger, CancellationToken.None);
+
+        var line = logger.Lines.Should().ContainSingle().Subject;
+        line.Should().StartWith(
+            $"Plugin install: native plugin at {Target} is registered; instance {instanceId} did not start in the pool 'second', "
+            + "which connects from outside (");
+        line.Should().Contain("did not describe the type");
+        line.Should().EndWith("); its health shows the fault, and the replica retries the start.");
+        line.Should().NotContain("own code");
+    }
+
+    [Fact]
     public async Task An_update_whose_new_copy_faults_in_its_own_code_asks_for_nothing_and_leaves_the_fault_to_the_instances_health()
     {
         var instanceId = Guid.NewGuid();
