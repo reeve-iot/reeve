@@ -80,7 +80,7 @@ internal sealed partial class PoolEgressProxy : IHostedService, IAsyncDisposable
                 exception);
         }
 
-        LogListening(logger, network.EndPoint, DialHost(section!.AdvertisedHost!), network.EndPoint.Port);
+        LogListening(logger, network.EndPoint, DialHost(AdvertisedEndPoint!.Value.Host), network.EndPoint.Port);
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
@@ -107,11 +107,7 @@ internal sealed partial class PoolEgressProxy : IHostedService, IAsyncDisposable
 
     internal bool LoopbackStopped => loopback.Stopped;
 
-    private static string DialHost(string advertisedHost)
-    {
-        var host = advertisedHost.Trim('[', ']');
-        return host.Contains(':') ? $"[{host}]" : host;
-    }
+    private static string DialHost(string host) => host.Contains(':') ? $"[{host}]" : host;
 
     private Socks5Server NewServer(
         PoolEgressGrants grants,

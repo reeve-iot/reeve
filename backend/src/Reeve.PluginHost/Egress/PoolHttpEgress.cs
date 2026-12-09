@@ -20,6 +20,8 @@ internal sealed class PoolHttpEgress : IHttpEgress, IAsyncDisposable
     private readonly PoolTlsTrust trust;
     private readonly PoolTlsReports reports;
     private readonly TimeProvider timeProvider;
+    private readonly bool connectsFromOutside;
+    private readonly Func<HttpMessageHandler>? transport;
     private readonly AdmittedEndpoints admitted = new();
     private readonly object gate = new();
     private HttpMessageHandler? shared;
@@ -32,8 +34,12 @@ internal sealed class PoolHttpEgress : IHttpEgress, IAsyncDisposable
         ILogger logger,
         PoolTlsTrust trust,
         PoolTlsReports reports,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        bool connectsFromOutside = false,
+        Func<HttpMessageHandler>? transport = null)
     {
+        this.connectsFromOutside = connectsFromOutside;
+        this.transport = transport;
         this.instanceId = instanceId;
         this.settings = settings;
         this.calls = calls;
@@ -99,9 +105,9 @@ internal sealed class PoolHttpEgress : IHttpEgress, IAsyncDisposable
                 RemoteCertificateValidationCallback = (sender, certificate, chain, errors) => Validate(sender, certificate, chain, errors, pins),
             }.WithoutSessionResumption(),
         };
-        var versionCap = new TcpHttpVersionHandler { InnerHandler = sockets };
+        var versionCap = new TcpHttpVersionHandler { InnerHandler = transport?.Invoke() ?? sockets };
         var admission = new PoolEgressAdmissionHandler(instanceId, calls, admitted) { InnerHandler = versionCap };
-        var logging = new PoolHttpCallLogHandler(logger, timeProvider, settings.ProxyHost, settings.ProxyPort) { InnerHandler = admission };
+        var logging = new PoolHttpCallLogHandler(logger, timeProvider, settings.ProxyHost, settings.ProxyPort, connectsFromOutside) { InnerHandler = admission };
         return new SafeRedirectHandler { InnerHandler = logging };
     }
 

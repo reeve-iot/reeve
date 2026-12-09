@@ -18,7 +18,7 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
     private readonly PoolLogForwarder logForwarder;
     private readonly TimeProvider timeProvider;
 
-    public PoolHostServices(HostCallIdentity identity, ScopeGrant grant, IPoolCaller host, TimeProvider timeProvider, ILoggerFactory loggerFactory, IOutputPluginLocator? outputPlugins = null)
+    public PoolHostServices(HostCallIdentity identity, ScopeGrant grant, IPoolCaller host, TimeProvider timeProvider, ILoggerFactory loggerFactory, IOutputPluginLocator? outputPlugins = null, bool connectsFromOutside = false)
     {
         if (grant.CacheMaxEntries < 1)
         {
@@ -31,7 +31,7 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
         calls = new HostCalls(identity, host);
         logForwarder = new PoolLogForwarder(identity.SubjectId, calls);
         Logger = new PoolLogger(logForwarder, (LogLevel)grant.MinimumLogLevel);
-        Facades = new PoolFacades(identity, grant, calls, timeProvider, loggerFactory.CreateLogger<PoolFacades>(), Logger, outputPlugins);
+        Facades = new PoolFacades(identity, grant, calls, timeProvider, loggerFactory.CreateLogger<PoolFacades>(), Logger, outputPlugins, connectsFromOutside);
         AuditSink = new PoolAuditSink(identity.SubjectId, calls);
         DeviceEvents = new PoolDeviceEventSink(identity.SubjectId, calls);
         IssueRegistry = new PoolIssueRegistry(identity.SubjectId, calls);

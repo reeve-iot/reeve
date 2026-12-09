@@ -911,7 +911,7 @@ public sealed class PoolEgressProxyTests
     [InlineData("[2001:db8::1]")]
     public async Task An_ipv6_advertised_host_is_handed_to_pools_without_brackets(string advertisedHost)
     {
-        await using var proxy = NewProxy(new PoolEgressProxyOptions { ListenAddress = "::1", Port = 0, AdvertisedHost = advertisedHost });
+        await using var proxy = NewProxy(new PoolEgressProxyOptions { ListenAddress = "127.0.0.1", Port = 0, AdvertisedHost = advertisedHost });
 
         await proxy.StartAsync(TestContext.Current.CancellationToken);
 
