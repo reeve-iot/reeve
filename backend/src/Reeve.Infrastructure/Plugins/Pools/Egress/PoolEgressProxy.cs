@@ -49,7 +49,7 @@ internal sealed partial class PoolEgressProxy : IHostedService, IAsyncDisposable
         get
         {
             _ = loopback.EndPoint;
-            return network is null ? null : (section!.AdvertisedHost!, network.EndPoint.Port);
+            return network is null ? null : (section!.AdvertisedHost!.Trim('[', ']'), network.EndPoint.Port);
         }
     }
 

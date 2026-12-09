@@ -906,6 +906,18 @@ public sealed class PoolEgressProxyTests
             + $"they are told to dial [2001:db8::1]:{port}.");
     }
 
+    [Theory]
+    [InlineData("2001:db8::1")]
+    [InlineData("[2001:db8::1]")]
+    public async Task An_ipv6_advertised_host_is_handed_to_pools_without_brackets(string advertisedHost)
+    {
+        await using var proxy = NewProxy(new PoolEgressProxyOptions { ListenAddress = "::1", Port = 0, AdvertisedHost = advertisedHost });
+
+        await proxy.StartAsync(TestContext.Current.CancellationToken);
+
+        proxy.AdvertisedEndPoint!.Value.Host.Should().Be("2001:db8::1");
+    }
+
     private static PoolEgressProxy NewProxy(PoolEgressProxyOptions section, bool safeMode = false, ILogger<PoolEgressProxy>? logger = null)
     {
         var options = Options.Create(new SsrfGuardOptions());

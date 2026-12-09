@@ -29,7 +29,7 @@ internal sealed partial class PoolHttpCallLogHandler(ILogger logger, TimeProvide
             {
                 var error = exception.GetType().Name;
                 var durationMs = DurationMs(started);
-                if (exception is HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError })
+                if (exception is HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError })
                 {
                     var proxy = proxyHost.Contains(':', StringComparison.Ordinal) ? $"[{proxyHost}]:{proxyPort}" : $"{proxyHost}:{proxyPort}";
                     LogProxyUnreachable(logger, method, host, path, proxy, error, durationMs);
