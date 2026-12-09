@@ -79,9 +79,32 @@ public sealed class ManagedPoolRowsTests(ClusterCaptureWorld world) : IClassFixt
             .ToDictionaryAsync(group => group.Key, group => group.Count());
     }
 
+    private async Task<HashSet<Guid>> AuditIdsAsync()
+    {
+        await using var scope = world.Scope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        return (await db.AuditEntries.AsNoTracking()
+            .Where(entry => entry.EventType.StartsWith("plugin.pool"))
+            .Select(entry => entry.Id)
+            .ToListAsync()).ToHashSet();
+    }
+
+    private async Task<List<string>> AuditMetadataAddedAfterAsync(HashSet<Guid> before, string eventType)
+    {
+        await using var scope = world.Scope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var rows = await db.AuditEntries.AsNoTracking()
+            .Where(entry => entry.EventType == eventType)
+            .Select(entry => new { entry.Id, entry.MetadataJson })
+            .ToListAsync();
+        return rows.Where(row => !before.Contains(row.Id)).Select(row => row.MetadataJson ?? string.Empty).ToList();
+    }
+
     [Fact]
     public async Task An_empty_database_gets_the_declared_pools_with_the_hash_of_each_token_and_the_declared_assignments()
     {
+        var auditBefore = await AuditCountsAsync();
+
         await ApplyAsync(Declare(
             Pool("garage", "Garage", TokenA, "acme-lock", "acme-camera"),
             Pool("attic", "Attic", TokenB)));
@@ -94,9 +117,12 @@ public sealed class ManagedPoolRowsTests(ClusterCaptureWorld world) : IClassFixt
         await using var scope = world.Scope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         (await db.PluginPools.AsNoTracking().AllAsync(pool => pool.CreatedAtUtc == Moment)).Should().BeTrue("a declared pool carries the moment of the apply");
-        var audit = await db.AuditEntries.AsNoTracking().Where(entry => entry.EventType.StartsWith("plugin.pool")).ToListAsync();
-        audit.Should().HaveCount(4);
-        audit.All(entry => entry.UserId == null).Should().BeTrue("the declaration has no actor");
+        var after = await AuditCountsAsync();
+        int Added(string eventType) => after.GetValueOrDefault(eventType) - auditBefore.GetValueOrDefault(eventType);
+        Added(PluginPoolService.CreatedAuditEvent).Should().Be(2);
+        Added(PluginPoolService.AssignedAuditEvent).Should().Be(2);
+        (await db.AuditEntries.AsNoTracking().AnyAsync(entry => entry.EventType.StartsWith("plugin.pool") && entry.UserId != null))
+            .Should().BeFalse("the declaration has no actor");
     }
 
     [Fact]
@@ -137,15 +163,12 @@ public sealed class ManagedPoolRowsTests(ClusterCaptureWorld world) : IClassFixt
     public async Task A_type_declared_under_another_pool_moves_its_row()
     {
         await ApplyAsync(Declare(Pool("garage", "Garage", TokenA, "acme-lock"), Pool("attic", "Attic", TokenB)));
+        var auditBefore = await AuditIdsAsync();
 
         await ApplyAsync(Declare(Pool("garage", "Garage", TokenA), Pool("attic", "Attic", TokenB, "acme-lock")));
 
         (await AssignmentsAsync()).Should().Equal(("acme-lock", "attic"));
-        await using var scope = world.Scope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var assigned = await db.AuditEntries.AsNoTracking()
-            .Where(entry => entry.EventType == PluginPoolService.AssignedAuditEvent)
-            .Select(entry => entry.MetadataJson ?? string.Empty).ToListAsync();
+        var assigned = await AuditMetadataAddedAfterAsync(auditBefore, PluginPoolService.AssignedAuditEvent);
         assigned.Any(text => text.Contains("garage", StringComparison.Ordinal) && text.Contains("attic", StringComparison.Ordinal))
             .Should().BeTrue("the move is audited from the old pool to the new one");
     }
@@ -225,10 +248,10 @@ public sealed class ManagedPoolRowsTests(ClusterCaptureWorld world) : IClassFixt
     {
         await using var scope = world.Scope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var metadata = await db.AuditEntries.AsNoTracking()
+        var metadata = (await db.AuditEntries.AsNoTracking()
             .Where(entry => entry.EventType.StartsWith("plugin.pool"))
-            .Select(entry => entry.MetadataJson ?? string.Empty)
-            .ToListAsync();
+            .Select(entry => entry.MetadataJson)
+            .ToListAsync()).Select(text => text ?? string.Empty).ToList();
         foreach (var token in tokens)
         {
             metadata.Any(text => text.Contains(token, StringComparison.Ordinal) || text.Contains(PoolTokens.Hash(token), StringComparison.Ordinal))

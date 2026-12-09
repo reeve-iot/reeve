@@ -134,7 +134,7 @@ public static class ManagedPools
     }
 
     private static bool IsClustered(IConfiguration configuration) =>
-        configuration.GetSection(CoordinationOptions.SectionName).Get<CoordinationOptions>()?.Clustered ?? false;
+        OwnershipCoordinationMode.IsClusteredBy(configuration.GetSection(CoordinationOptions.SectionName).Get<CoordinationOptions>());
 
     private static void ValidateId(ManagedPoolOptions pool, string at, int position, Dictionary<string, int> ids, List<string> problems)
     {

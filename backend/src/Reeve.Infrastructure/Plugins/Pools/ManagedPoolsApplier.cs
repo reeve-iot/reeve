@@ -32,7 +32,7 @@ public sealed partial class ManagedPoolsApplier(ReeveDbContext db, ISystemClock 
         await scope.ServiceProvider.GetRequiredService<ManagedPoolsApplier>().ApplyAsync(config, cancellationToken);
     }
 
-    public async Task<int> ApplyAsync(PoolsConfig config, CancellationToken cancellationToken = default)
+    public async Task ApplyAsync(PoolsConfig config, CancellationToken cancellationToken = default)
     {
         var now = clock.UtcNow;
         var rows = await db.PluginPools.ToListAsync(cancellationToken);
@@ -110,8 +110,6 @@ public sealed partial class ManagedPoolsApplier(ReeveDbContext db, ISystemClock 
         {
             await db.SaveChangesAsync(cancellationToken);
         }
-
-        return changes;
     }
 
     private void RecordAssigned(string pluginTypeId, string fromPoolId, string toPoolId)

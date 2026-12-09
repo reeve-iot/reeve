@@ -3691,7 +3691,8 @@ whole wanted state. Each entry of `Pools` has an `Id`, an optional `Name` (the i
 and never prints a token: it refuses an id that is not a pool id or is `default`, a repeated id, a name outside the
 rule of the create request, a missing or repeated token source, a token that is not a pool token, two pools with one
 token, a blank type id or one longer than 256 characters, a type declared twice after folding (under two pools or twice
-under one), and any pool on a clustered host. The token is made by the operator: `rpt_` and 43 characters of the URL-safe base64 alphabet.
+under one), and any pool on a clustered host. The token is made by the operator: `rpt_` and 43 characters of the
+URL-safe base64 alphabet.
 
 After `ExtraPoolsBootCheck`, `ManagedPoolsApplier` makes `plugin_pools` and `plugin_pool_assignments` equal to the
 declaration in one save: a declared pool gets its row with its name and the hash of its token, a pool that is not

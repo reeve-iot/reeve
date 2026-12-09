@@ -10,7 +10,9 @@ public interface IOwnershipCoordinationMode
 public sealed class OwnershipCoordinationMode : IOwnershipCoordinationMode
 {
     public OwnershipCoordinationMode(IOptions<CoordinationOptions> coordination)
-        => IsClustered = coordination.Value.Clustered ?? false;
+        => IsClustered = IsClusteredBy(coordination.Value);
+
+    public static bool IsClusteredBy(CoordinationOptions? options) => options?.Clustered ?? false;
 
     public bool IsClustered { get; }
 }

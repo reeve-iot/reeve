@@ -18,7 +18,7 @@ public sealed class ManagedPoolsApplierTests
     private static readonly string TokenA = PoolTokens.Prefix + new string('A', 43);
 
     private readonly DbContextOptions<ReeveDbContext> options =
-        new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql("Host=unreachable.invalid;Database=never;Username=never;Password=never").Options;
+        new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql("Host=unreachable.invalid;Database=never;Username=never;Password=never;Timeout=1").Options;
 
     private readonly ISystemClock clock = Substitute.For<ISystemClock>();
 
