@@ -35,7 +35,7 @@ using Xunit;
 namespace Reeve.Infrastructure.IntegrationTests.Plugins.Pools;
 
 [Collection("InfrastructureIntegration")]
-public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : IClassFixture<ClusterCaptureWorld>, IDisposable
+public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : IClassFixture<ClusterCaptureWorld>, IAsyncDisposable
 {
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
     private static readonly DateTimeOffset Moment = new(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
@@ -49,14 +49,14 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
     private readonly List<IDisposable> publications = [];
     private readonly string assemblyPath = Path.GetTempFileName();
 
-    private PooledStartIntegrationTests.StartedEgress? startedEgress;
+    private readonly PooledStartIntegrationTests.StartedEgress startedEgress =
+        PooledStartIntegrationTests.NewStartedEgress(world.Services.GetRequiredService<IServiceScopeFactory>());
 
-    private PoolEgressAccess Egress =>
-        (startedEgress ??= PooledStartIntegrationTests.NewStartedEgress(world.Services.GetRequiredService<IServiceScopeFactory>())).Access;
+    private PoolEgressAccess Egress => startedEgress.Access;
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
-        startedEgress?.Dispose();
+        await startedEgress.DisposeAsync();
         foreach (var publication in publications)
         {
             publication.Dispose();

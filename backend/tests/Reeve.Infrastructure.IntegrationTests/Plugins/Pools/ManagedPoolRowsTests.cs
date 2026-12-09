@@ -121,6 +121,7 @@ public sealed class ManagedPoolRowsTests(ClusterCaptureWorld world) : IClassFixt
         int Added(string eventType) => after.GetValueOrDefault(eventType) - auditBefore.GetValueOrDefault(eventType);
         Added(PluginPoolService.CreatedAuditEvent).Should().Be(2);
         Added(PluginPoolService.AssignedAuditEvent).Should().Be(2);
+        (after.Values.Sum() - auditBefore.Values.Sum()).Should().Be(4, "no other plugin.pool audit event was written");
         (await db.AuditEntries.AsNoTracking().AnyAsync(entry => entry.EventType.StartsWith("plugin.pool") && entry.UserId != null))
             .Should().BeFalse("the declaration has no actor");
     }
@@ -196,7 +197,7 @@ public sealed class ManagedPoolRowsTests(ClusterCaptureWorld world) : IClassFixt
 
         entries.Should().BeEmpty("the second application changes no row, so the save writes no change-log entry");
         (await AuditCountsAsync()).Should().Equal(auditBefore);
-        lines.Texts.Should().BeEmpty();
+        lines.Texts.Count.Should().Be(0, "a declaration that matches the tables logs nothing");
     }
 
     [Fact]
@@ -221,10 +222,10 @@ public sealed class ManagedPoolRowsTests(ClusterCaptureWorld world) : IClassFixt
         Added(PluginPoolService.AssignedAuditEvent).Should().Be(3);
         entries.Where(entry => entry.Type == "plugin_pool_assignment").Select(entry => entry.Key)
             .Should().BeEquivalentTo("acme-camera", "acme-sensor", "acme-meter");
-        lines.Texts.Should().HaveCount(7);
         await AssertNoTokenInAuditAsync(TokenA, TokenB, TokenC, TokenD);
         lines.Texts.Any(text => new[] { TokenA, TokenB, TokenC, TokenD }.Any(token => text.Contains(token, StringComparison.Ordinal)))
             .Should().BeFalse();
+        lines.Texts.Count.Should().Be(7, "one Information line for each row the apply changed");
     }
 
     [Fact]

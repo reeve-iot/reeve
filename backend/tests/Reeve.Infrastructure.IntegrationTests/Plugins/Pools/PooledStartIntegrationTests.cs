@@ -190,7 +190,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
 
     internal static StartedEgress NewStartedEgress(IServiceScopeFactory scopes) => new(scopes);
 
-    internal sealed class StartedEgress : IDisposable
+    internal sealed class StartedEgress : IAsyncDisposable
     {
         private readonly PoolEgressProxy proxy;
 
@@ -201,7 +201,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
 
         public PoolEgressAccess Access { get; }
 
-        public void Dispose() => proxy.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        public ValueTask DisposeAsync() => proxy.DisposeAsync();
     }
 
     private static PoolEgressAccess NewEgressAccess(IServiceScopeFactory scopes, bool started) => Build(scopes, started).Access;

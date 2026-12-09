@@ -206,7 +206,19 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         }
         catch (TimeoutException timeout)
         {
-            throw new TimeoutException($"{timeout.Message}{Environment.NewLine}{EvidenceOfWait(poolId)}", timeout);
+            throw new TimeoutException($"{timeout.Message}{Environment.NewLine}{EvidenceOrItsFailure(poolId)}", timeout);
+        }
+    }
+
+    private string EvidenceOrItsFailure(string poolId)
+    {
+        try
+        {
+            return EvidenceOfWait(poolId);
+        }
+        catch (Exception failure)
+        {
+            return $"The evidence of the wait could not be collected ({failure.GetType().Name}).";
         }
     }
 
