@@ -10,6 +10,7 @@ using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
@@ -26,6 +27,7 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
     private readonly List<IAsyncDisposable> services = [];
     private PooledRig rig = null!;
     private PluginInstanceManager? manager;
+    private CountingPublications? seen;
 
     public async ValueTask InitializeAsync()
     {
@@ -73,14 +75,16 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
     {
         InstallAndAssign();
         manager = NewManager(pooledTypes: Types());
+        var first = await rig.PreparePoolAsync(SecondPool);
+        first.Calls.FailCalls(LifecycleTargets.Create, new PoolCallException(PoolCallCodes.SessionEnded, "The pool session ended."));
+        _records.MarkBootFinished();
         var observed = new ObservedStarts(manager);
         await RecoveryAsync(observed);
         await observed.WhenCalledAsync(1).WaitAsync(HangGuard);
-        var first = await rig.AddPoolAsync(SecondPool);
+        rig.Publish(first);
         await observed.WhenCalledAsync(2).WaitAsync(HangGuard);
-        first.Calls.FailCalls(LifecycleTargets.Create, new PoolCallException(PoolCallCodes.SessionEnded, "The pool session ended."));
-        (await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard)).Should().BeOfType<CallResult.Failed>();
-        _records.MarkBootFinished();
+        await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);
+        manager.IsInstanceRunning(_instanceId).Should().BeFalse();
         (await manager.RecoverEnabledInstancesAsync(CancellationToken.None).WaitAsync(HangGuard)).Should().Be(1);
         await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);
         manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().BeEmpty("two failures are recorded and the retry is not due");
@@ -100,14 +104,18 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
     {
         InstallAndAssign();
         manager = NewManager(pooledTypes: Types());
+        var first = await rig.PreparePoolAsync(SecondPool);
+        first.Calls.FailCalls(LifecycleTargets.Create, new PoolCallException(PoolCallCodes.SessionEnded, "The pool session ended."));
+        _records.MarkBootFinished();
         var observed = new ObservedStarts(manager);
         await RecoveryAsync(observed);
         await observed.WhenCalledAsync(1).WaitAsync(HangGuard);
-        var first = await rig.AddPoolAsync(SecondPool);
+        rig.Publish(first);
         await observed.WhenCalledAsync(2).WaitAsync(HangGuard);
-        first.Calls.FailCalls(LifecycleTargets.Create, new PoolCallException(PoolCallCodes.SessionEnded, "The pool session ended."));
-        (await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard)).Should().BeOfType<CallResult.Failed>();
-        _records.MarkBootFinished();
+        await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);
+        observed.Answers[1].Should().Be(1, "the publication requested the start that failed");
+        first.Calls.CountOf(LifecycleTargets.Create).Should().Be(1);
+        manager.IsInstanceRunning(_instanceId).Should().BeFalse();
         manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().Equal([_instanceId], "one failure is recorded and its retry is due");
 
         var second = await rig.AddPoolAsync(SecondPool);
@@ -184,20 +192,120 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
     }
 
     [Fact]
-    public async Task A_publish_before_the_boot_finished_starts_nothing()
+    public async Task A_publish_before_the_boot_finished_starts_its_waiting_instances_when_the_boot_finishes()
     {
         await StartMeetingNoPoolAsync();
         var observed = new ObservedStarts(manager!);
         await RecoveryAsync(observed);
-        await observed.WhenCalledAsync(1).WaitAsync(HangGuard);
-
         var second = await rig.AddPoolAsync(SecondPool);
-        await observed.WhenCalledAsync(2).WaitAsync(HangGuard);
+        await PublicationsSeenAsync(2);
+        await BootWaitersAsync(1);
+
+        manager!.IsInstanceRunning(_instanceId).Should().BeFalse("the publication of the pool that connects from outside waits for the boot");
+        observed.Answers.Should().BeEmpty();
+        _records.MarkBootFinished();
+        await observed.WhenCalledAsync(1).WaitAsync(HangGuard);
+        await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);
+
+        observed.Answers.Sum().Should().Be(1);
+        manager.IsInstanceRunning(_instanceId).Should().BeTrue();
+        PoolOfRunning().Should().Be(SecondPool);
+        second.Calls.CountOf(LifecycleTargets.Create).Should().Be(1);
+        log.At(LogLevel.Information).Should().Equal("Pool second is published; starting its 1 waiting plugin instances.");
+    }
+
+    [Fact]
+    public async Task A_publish_before_a_boot_that_never_finishes_ends_with_the_stop_and_starts_nothing()
+    {
+        await StartMeetingNoPoolAsync();
+        var observed = new ObservedStarts(manager!);
+        var recovery = await RecoveryAsync(observed);
+        var second = await rig.AddPoolAsync(SecondPool);
+        await PublicationsSeenAsync(2);
+        await BootWaitersAsync(1);
+
+        await recovery.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
+
+        observed.Answers.Should().BeEmpty();
+        manager!.IsInstanceRunning(_instanceId).Should().BeFalse();
+        second.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
+        log.Everything().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_pool_published_and_lost_again_before_the_boot_finished_starts_nothing_that_stays()
+    {
+        await StartMeetingNoPoolAsync();
+        var observed = new ObservedStarts(manager!);
+        await RecoveryAsync(observed);
+        var second = await rig.AddPoolAsync(SecondPool);
+        await PublicationsSeenAsync(2);
+        await BootWaitersAsync(1);
+        await second.LoseAsync();
+        var waits = rig.Time.CreatedCount(PooledPlugin.PoolComesUp);
+
+        _records.MarkBootFinished();
+        await observed.WhenCalledAsync(1).WaitAsync(HangGuard);
         await manager!.SettledAsync(_instanceId).WaitAsync(HangGuard);
 
-        observed.Answers.Should().Equal(0, 0);
+        observed.Answers.Should().Equal(1);
         manager.IsInstanceRunning(_instanceId).Should().BeFalse();
+        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PluginCallCodes.PoolNotRunning).And.Contain("is not connected");
+        manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().Equal([_instanceId], "the start that failed at once as not connected records no back-off");
+        rig.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(waits, "the start fails at once as not connected");
         second.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_publish_of_the_default_pool_before_the_boot_finished_starts_nothing_and_logs_nothing()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        manager = NewManager(pooledTypes: Types());
+        var observed = new ObservedStarts(manager);
+        var recovery = await RecoveryAsync(observed);
+        await rig.AddPoolAsync(OtherPool);
+        await PublicationsSeenAsync(2);
+        await BootWaitersAsync(1);
+
+        _records.MarkBootFinished();
+        await observed.WhenCalledAsync(1).WaitAsync(HangGuard);
+        await recovery.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
+
+        observed.Entered.Should().Be(1, "only the publication of the pool that connects from outside started a recovery");
+        observed.Answers.Should().Equal(0);
+        manager.IsInstanceRunning(_instanceId).Should().BeFalse("the default pool's publication inside the boot starts nothing");
+        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
+        log.Everything().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_default_pool_instance_whose_boot_pass_start_failed_is_started_by_the_first_sweep_not_at_the_boot_end()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        manager = NewManager(pooledTypes: Types());
+        rig.Calls.FailCalls(LifecycleTargets.Create, new PoolCallException(PoolCallCodes.SessionEnded, "The pool session ended."));
+        (await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard)).Should().NotBeOfType<CallResult.Ok>();
+        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(1);
+        var observed = new ObservedStarts(manager);
+        var recovery = await RecoveryAsync(observed);
+        await rig.AddPoolAsync(OtherPool);
+        await PublicationsSeenAsync(2);
+        await BootWaitersAsync(1);
+
+        _records.MarkBootFinished();
+        await observed.WhenCalledAsync(1).WaitAsync(HangGuard);
+        await recovery.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
+
+        observed.Entered.Should().Be(1, "only the publication of the pool that connects from outside started a recovery");
+        observed.Answers.Should().Equal(0);
+        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(1, "the boot end did not retry the failed start");
+        log.Everything().Should().BeEmpty();
+        (await manager.RecoverEnabledInstancesAsync(CancellationToken.None).WaitAsync(HangGuard)).Should().Be(1);
+        await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);
+
+        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(2, "the first sweep started it");
     }
 
     [Fact]
@@ -225,17 +333,18 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         await observed.WhenCalledAsync(2).WaitAsync(HangGuard);
         await lossSees.WhenSeenAsync(2).WaitAsync(HangGuard);
         var second = await rig.PreparePoolAsync(SecondPool);
-        var create = second.Calls.HoldCalls(LifecycleTargets.Create);
+        var read = rig.Assignments.HoldNextRead(FixtureTypeId);
 
         await first.LoseAsync();
+        await read.Reached.WaitAsync(HangGuard);
         await restartRequested.Task.WaitAsync(HangGuard);
         rig.Publish(second);
-        await second.Calls.WaitForCallAsync(LifecycleTargets.Create).WaitAsync(HangGuard);
         await observed.WhenCalledAsync(3).WaitAsync(HangGuard);
 
         observed.Answers[2].Should().Be(0, "the restart's start is in flight and the publish joins it");
-        manager.IsInstanceRunning(_instanceId).Should().BeFalse("the restart's create has not returned");
-        create.Release();
+        manager.IsInstanceRunning(_instanceId).Should().BeFalse("the restart's start has not reached its pool");
+        second.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
+        read.Release();
         await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);
 
         manager.IsInstanceRunning(_instanceId).Should().BeTrue("one running copy");
@@ -253,19 +362,55 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         await RecoveryAsync(observed);
         await observed.WhenCalledAsync(1).WaitAsync(HangGuard);
         var second = await rig.PreparePoolAsync(SecondPool);
-        var create = second.Calls.HoldCalls(LifecycleTargets.Create);
+        var read = rig.Assignments.HoldNextRead(FixtureTypeId);
         (await manager.RecoverEnabledInstancesAsync(CancellationToken.None).WaitAsync(HangGuard)).Should().Be(1);
+        await read.Reached.WaitAsync(HangGuard);
 
         rig.Publish(second);
-        await second.Calls.WaitForCallAsync(LifecycleTargets.Create).WaitAsync(HangGuard);
         await observed.WhenCalledAsync(2).WaitAsync(HangGuard);
 
         observed.Answers[1].Should().Be(0, "the sweep's start is in flight and the publish joins it");
-        manager.IsInstanceRunning(_instanceId).Should().BeFalse("the sweep's create has not returned");
-        create.Release();
+        manager.IsInstanceRunning(_instanceId).Should().BeFalse("the sweep's start has not reached its pool");
+        second.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
+        read.Release();
         await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);
 
         manager.IsInstanceRunning(_instanceId).Should().BeTrue();
+        second.Calls.CountOf(LifecycleTargets.Create).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Interleaving_a_publish_after_an_outside_pool_start_looked_for_its_replica_joins_the_start_that_then_fails_and_the_next_sweep_starts_the_instance()
+    {
+        InstallAndAssign();
+        var look = new HoldingLook(rig.Replicas);
+        manager = NewManager(pooledTypes: PooledFactories.TypesOver(
+            look, new PoolCalls(() => look), rig.Bindings, rig.Time,
+            options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: rig.Verifications));
+        _records.MarkBootFinished();
+        var observed = new ObservedStarts(manager);
+        await RecoveryAsync(observed);
+        await observed.WhenCalledAsync(1).WaitAsync(HangGuard);
+        var second = await rig.PreparePoolAsync(SecondPool);
+        var held = look.HoldNext(SecondPool);
+        (await manager.RecoverEnabledInstancesAsync(CancellationToken.None).WaitAsync(HangGuard)).Should().Be(1);
+        await held.Reached.WaitAsync(HangGuard);
+
+        rig.Publish(second);
+        await observed.WhenCalledAsync(2).WaitAsync(HangGuard);
+
+        observed.Answers[1].Should().Be(0, "the sweep's start is in flight and the publish joins it");
+        second.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
+        held.Release();
+        await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);
+
+        manager.IsInstanceRunning(_instanceId).Should().BeFalse("the start looked before the publication and failed");
+        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PluginCallCodes.PoolNotRunning).And.Contain("is not connected");
+        second.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
+        (await manager.RecoverEnabledInstancesAsync(CancellationToken.None).WaitAsync(HangGuard)).Should().Be(1);
+        await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);
+
+        manager.IsInstanceRunning(_instanceId).Should().BeTrue("the next sweep starts it");
         second.Calls.CountOf(LifecycleTargets.Create).Should().Be(1);
     }
 
@@ -316,7 +461,7 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
                 secondCall.TrySetResult();
                 return Task.FromResult(0);
             });
-        var recovery = new PoolPublishRecovery(replicas, starts, Substitute.For<IPoolAssignments>(), new SafeModeState(false, null), log);
+        var recovery = new PoolPublishRecovery(replicas, starts, Substitute.For<IPoolAssignments>(), new SafeModeState(false, null), _records, log);
         services.Add(new Stopping(recovery));
         await recovery.StartAsync(CancellationToken.None);
 
@@ -332,15 +477,19 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         log.At(LogLevel.Error).Should().ContainSingle();
     }
 
+    private Task PublicationsSeenAsync(int count) => seen!.WhenSeenAsync(count).WaitAsync(HangGuard);
+
+    private Task BootWaitersAsync(int count) =>
+        Spin.UntilAsync(() => _records.BootWaiters >= count, because: "the recoveries never reached the boot wait");
+
     private async Task StartMeetingNoPoolAsync()
     {
         InstallAndAssign();
         manager = NewManager(pooledTypes: Types());
         var waits = rig.Time.CreatedCount(PooledPlugin.PoolComesUp);
         var start = manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
-        await rig.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp, waits + 1).WaitAsync(HangGuard);
-        rig.Time.Advance(PooledPlugin.PoolComesUp);
         (await start.WaitAsync(HangGuard)).Should().NotBeOfType<CallResult.Ok>();
+        rig.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(waits, "a start for a pool that connects from outside does not wait");
         manager.IsInstanceRunning(_instanceId).Should().BeFalse();
     }
 
@@ -353,7 +502,8 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
 
     private async Task<PoolPublishRecovery> RecoveryAsync(IWaitingInstanceStarts starts, bool safeMode = false)
     {
-        var recovery = new PoolPublishRecovery(rig.Publications, starts, rig.Assignments, new SafeModeState(safeMode, safeMode ? "test" : null), log);
+        seen = new CountingPublications(rig.Publications);
+        var recovery = new PoolPublishRecovery(seen, starts, rig.Assignments, new SafeModeState(safeMode, safeMode ? "test" : null), _records, log);
         services.Add(new Stopping(recovery));
         await recovery.StartAsync(CancellationToken.None);
         return recovery;
@@ -375,41 +525,45 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         }
     }
 
-    private sealed class CountingPublications(IPoolPublications inner) : IPoolPublications
+    private sealed class HoldingLook(IPoolReplicas inner) : IPoolReplicas
     {
         private readonly Lock gate = new();
-        private readonly List<(int Count, TaskCompletionSource Signal)> waiting = [];
-        private int seen;
+        private (string PoolId, FixedPoolAssignments.ReadHold Hold)? held;
 
-        public IReadOnlyList<PoolReplica> Published => inner.Published;
-
-        public IDisposable Observe(Action<PoolReplica> published) => inner.Observe(replica =>
+        public FixedPoolAssignments.ReadHold HoldNext(string poolId)
         {
-            published(replica);
+            var hold = new FixedPoolAssignments.ReadHold();
             lock (gate)
             {
-                seen++;
-                foreach (var (count, signal) in waiting.Where(entry => seen >= entry.Count))
-                {
-                    signal.TrySetResult();
-                }
+                held = (poolId, hold);
             }
-        });
 
-        public Task WhenSeenAsync(int count)
-        {
-            lock (gate)
-            {
-                if (seen >= count)
-                {
-                    return Task.CompletedTask;
-                }
-
-                var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                waiting.Add((count, signal));
-                return signal.Task;
-            }
+            return hold;
         }
+
+        public PoolReplica? TryGetLocal(string poolId)
+        {
+            var found = inner.TryGetLocal(poolId);
+            FixedPoolAssignments.ReadHold? hold = null;
+            lock (gate)
+            {
+                if (held is { } current && current.PoolId == poolId)
+                {
+                    held = null;
+                    hold = current.Hold;
+                }
+            }
+
+            hold?.Pass();
+            return found;
+        }
+
+        public PoolReplica? Find(PoolReplicaId replicaId) => inner.Find(replicaId);
+
+        public Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken) =>
+            inner.WaitForLocalAsync(poolId, cancellationToken);
+
+        public void Abandon(PoolReplicaId replicaId, string reason) => inner.Abandon(replicaId, reason);
     }
 
     private sealed class ObservedStarts(IWaitingInstanceStarts inner) : IWaitingInstanceStarts
@@ -417,6 +571,9 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         private readonly Lock gate = new();
         private readonly List<int> answers = [];
         private readonly List<(int Count, TaskCompletionSource Signal)> waiting = [];
+        private int entered;
+
+        public int Entered => Volatile.Read(ref entered);
 
         public IReadOnlyList<int> Answers
         {
@@ -446,6 +603,7 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
 
         public async Task<int> RecoverInstancesAsync(Func<string, bool> ofPluginType, CancellationToken cancellationToken)
         {
+            Interlocked.Increment(ref entered);
             var requested = await inner.RecoverInstancesAsync(ofPluginType, cancellationToken);
             lock (gate)
             {

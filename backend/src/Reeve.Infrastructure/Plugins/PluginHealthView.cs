@@ -95,7 +95,7 @@ public sealed partial class PluginHealthView(
         var present = poolPresence.Of(poolId);
         if (present.Replica is not null)
             return null;
-        if (!present.EverPublished && time.GetUtcNow() - present.Since < PooledPlugin.PoolComesUp)
+        if (!present.EverPublished && PooledPlugin.StartWaitsFor(poolId) && time.GetUtcNow() - present.Since < PooledPlugin.PoolComesUp)
             return null;
         return new PoolAbsence(poolId, present);
     }

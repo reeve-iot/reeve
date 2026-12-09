@@ -17,13 +17,19 @@ using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginPackaging.Declarations;
+using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 
 public sealed class PooledEgressStartTests
 {
+    private const string OutsidePool = "garage";
+
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
+    private static async Task<PooledPluginCallException> FailureOf(Func<Task> start) =>
+        (await start.Should().ThrowAsync<PooledPluginCallException>()).Which;
 
     [Fact]
     public async Task An_instance_with_http_outbound_is_created_with_proxy_settings_that_authenticate()
@@ -40,7 +46,42 @@ public sealed class PooledEgressStartTests
         settings.Username.Should().Be(instance.Id.ToString("N"));
         settings.ConnectTimeoutMs.Should().Be(7000);
         settings.MaxResponseContentBufferBytes.Should().Be(Rig.GateBufferBytes);
-        rig.Authenticate(settings).Should().NotBeNull().And.Match<PoolEgressGrant>(grant => grant.SubjectId == instance.Id);
+        (rig.Authenticate(settings)?.SubjectId == instance.Id).Should().BeTrue("the credentials are accepted and belong to the instance");
+        await instance.Plugin.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task An_instance_with_http_outbound_in_a_pool_that_connects_from_outside_is_refused_while_no_proxy_address_is_configured()
+    {
+        await using var rig = await Rig.StartAsync(poolId: OutsidePool);
+        var instance = rig.NewInstance(withGate: true);
+
+        var first = await FailureOf(() => instance.Plugin.StartAsync(CancellationToken.None));
+        var second = await FailureOf(() => instance.Plugin.StartAsync(CancellationToken.None));
+
+        foreach (var failure in new[] { first, second })
+        {
+            failure.Code.Should().Be(PooledCallFailures.EgressProxyNotConfigured);
+            failure.Message.Should().Be(
+                "The plugin type 'p.type' uses network egress and runs in the pool 'garage', which connects from outside, "
+                + "but no egress proxy address is configured for such pools (Plugins:Pools:EgressProxy).");
+        }
+
+        rig.Parts.Grants.Count.Should().Be(0);
+        rig.Caller.Created.Count.Should().Be(0);
+        rig.Bindings.FindInstance(instance.Id, rig.ReplicaId).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_instance_without_http_outbound_in_a_pool_that_connects_from_outside_starts_without_proxy_settings()
+    {
+        await using var rig = await Rig.StartAsync(poolId: OutsidePool);
+        var instance = rig.NewInstance(withGate: false);
+
+        await instance.Plugin.StartAsync(CancellationToken.None);
+
+        rig.Caller.Created.Count.Should().Be(1);
+        (rig.Caller.Created[0].Grant.Egress is null).Should().BeTrue("the instance has no egress gate, so no proxy is needed");
         await instance.Plugin.DisposeAsync();
     }
 
@@ -77,11 +118,11 @@ public sealed class PooledEgressStartTests
         var instance = rig.NewInstance(withGate: true);
         await instance.Plugin.StartAsync(CancellationToken.None);
         var settings = rig.Caller.Created.Single().Grant.Egress!;
-        rig.Authenticate(settings).Should().NotBeNull();
+        (rig.Authenticate(settings) is not null).Should().BeTrue("the credentials are accepted");
 
         await instance.Plugin.DisposeAsync();
 
-        rig.Authenticate(settings).Should().BeNull();
+        (rig.Authenticate(settings) is null).Should().BeTrue("the credentials are refused");
     }
 
     [Theory]
@@ -96,7 +137,7 @@ public sealed class PooledEgressStartTests
         var start = () => instance.Plugin.StartAsync(CancellationToken.None);
 
         await start.Should().ThrowAsync<PooledPluginCallException>();
-        rig.Authenticate(rig.Caller.Created.Single().Grant.Egress!).Should().BeNull();
+        (rig.Authenticate(rig.Caller.Created.Single().Grant.Egress!) is null).Should().BeTrue("the credentials are refused");
     }
 
     [Fact]
@@ -110,11 +151,11 @@ public sealed class PooledEgressStartTests
         var start = instance.Plugin.StartAsync(cancellation.Token);
         await rig.Caller.HeldAsync(LifecycleTargets.Create).WaitAsync(HangGuard);
         var settings = rig.Caller.Created.Single().Grant.Egress!;
-        rig.Authenticate(settings).Should().NotBeNull();
+        (rig.Authenticate(settings) is not null).Should().BeTrue("the credentials are accepted");
         await cancellation.CancelAsync();
 
         await start.Awaiting(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<OperationCanceledException>();
-        rig.Authenticate(settings).Should().BeNull();
+        (rig.Authenticate(settings) is null).Should().BeTrue("the credentials are refused");
     }
 
     [Fact]
@@ -136,7 +177,7 @@ public sealed class PooledEgressStartTests
             await rig.LoseAsync();
             await rig.Cleanup.WhenCalledAsync(1, HangGuard);
 
-            rig.Authenticate(settings).Should().BeNull();
+            (rig.Authenticate(settings) is null).Should().BeTrue("the credentials are refused");
         }
         finally
         {
@@ -159,8 +200,8 @@ public sealed class PooledEgressStartTests
         var secondSettings = rig.Caller.Created.Last().Grant.Egress!;
         secondSettings.Username.Should().Be(firstSettings.Username);
         (secondSettings.Password == firstSettings.Password).Should().BeFalse("a restart draws a new password");
-        rig.Authenticate(firstSettings).Should().BeNull();
-        rig.Authenticate(secondSettings).Should().NotBeNull();
+        (rig.Authenticate(firstSettings) is null).Should().BeTrue("the credentials are refused");
+        (rig.Authenticate(secondSettings) is not null).Should().BeTrue("the credentials are accepted");
         await second.Plugin.DisposeAsync();
     }
 
@@ -177,8 +218,8 @@ public sealed class PooledEgressStartTests
 
         var secondSettings = rig.Caller.Created.Last().Grant.Egress!;
         (secondSettings.Password == firstSettings.Password).Should().BeFalse("a restart draws a new password");
-        rig.Authenticate(firstSettings).Should().BeNull();
-        rig.Authenticate(secondSettings).Should().NotBeNull();
+        (rig.Authenticate(firstSettings) is null).Should().BeTrue("the credentials are refused");
+        (rig.Authenticate(secondSettings) is not null).Should().BeTrue("the credentials are accepted");
         await second.Plugin.DisposeAsync();
     }
 
@@ -191,10 +232,25 @@ public sealed class PooledEgressStartTests
         host.TryGet<PluginEgressGate>().Returns(NewGate(instanceId));
         var binding = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", instanceId, PoolReplicaId.New(), host);
 
-        var open = () => parts.Access.Open(binding);
+        var open = () => parts.Access.Open(binding, PoolIds.Default);
 
         open.Should().Throw<InvalidOperationException>();
-        parts.Grants.Invoking(grants => grants.Open(binding)).Should().NotThrow();
+        parts.Grants.Invoking(grants => grants.Open(binding, PoolEgressListener.Loopback)).Should().NotThrow();
+    }
+
+    [Fact]
+    public async Task A_proxy_whose_address_is_read_before_it_started_fails_the_open_for_an_outside_pool_before_any_grant()
+    {
+        await using var parts = PooledEgressParts.NotStarted();
+        var instanceId = Guid.NewGuid();
+        var host = Substitute.For<IPluginHostServices>();
+        host.TryGet<PluginEgressGate>().Returns(NewGate(instanceId));
+        var binding = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", instanceId, PoolReplicaId.New(), host);
+
+        var open = () => parts.Access.Open(binding, OutsidePool);
+
+        open.Should().Throw<InvalidOperationException>();
+        parts.Grants.Count.Should().Be(0);
     }
 
     [Theory]
@@ -210,7 +266,7 @@ public sealed class PooledEgressStartTests
         var host = Substitute.For<IPluginHostServices>();
         host.TryGet<PluginEgressGate>().Returns(NewGate(instanceId));
 
-        var settings = access.Open(new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", instanceId, PoolReplicaId.New(), host));
+        var settings = access.Open(new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", instanceId, PoolReplicaId.New(), host), PoolIds.Default);
 
         settings!.ConnectTimeoutMs.Should().Be(expectedMs);
     }
@@ -228,7 +284,7 @@ public sealed class PooledEgressStartTests
         await start.Should().ThrowAsync<InvalidOperationException>().WithMessage(ThrowingLogger.Message);
         rig.Bindings.FindInstance(first.Id, rig.ReplicaId).Should().BeNull();
         var failedBinding = rig.Cleanup.Calls[^1];
-        rig.Parts.Grants.Invoking(grants => grants.Open(failedBinding)).Should().NotThrow();
+        rig.Parts.Grants.Invoking(grants => grants.Open(failedBinding, PoolEgressListener.Loopback)).Should().NotThrow();
     }
 
     [Fact]
@@ -241,7 +297,7 @@ public sealed class PooledEgressStartTests
         var start = () => instance.Plugin.StartAsync(CancellationToken.None);
 
         await start.Should().ThrowAsync<PooledPluginCallException>();
-        rig.Authenticate(rig.Caller.Created.Single().Grant.Egress!).Should().BeNull();
+        (rig.Authenticate(rig.Caller.Created.Single().Grant.Egress!) is null).Should().BeTrue("the credentials are refused");
     }
 
     private static PluginEgressGate NewGate(Guid instanceId) =>
@@ -271,7 +327,7 @@ public sealed class PooledEgressStartTests
         private readonly CancellationTokenSource lost = new();
         private readonly Replica replica;
 
-        private Rig(PooledEgressParts parts, bool bindFailsWhenReplacing)
+        private Rig(PooledEgressParts parts, bool bindFailsWhenReplacing, string poolId)
         {
             Parts = parts;
             Cleanup = new RecordingCleanup(throws: bindFailsWhenReplacing);
@@ -280,10 +336,12 @@ public sealed class PooledEgressStartTests
                 : new PooledBindings([parts.Grants, Cleanup], NullLogger<PooledBindings>.Instance);
             Caller = new ScriptedCaller();
             ReplicaId = PoolReplicaId.New();
-            var poolReplica = new PoolReplica(PoolIds.Default, ReplicaId, Environment.ProcessId, Caller, lost.Token);
+            var poolReplica = new PoolReplica(poolId, ReplicaId, Environment.ProcessId, Caller, lost.Token);
             replica = new Replica(poolReplica);
             Replicas = replica;
-            Factory = PooledFactories.Of(Descriptor(), PoolFixtureAssemblies.PathOf("PluginForPool"), Replicas, new PoolCalls(() => Replicas), Bindings, TimeProvider.System, parts.Access, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance), 10_000);
+            var assignments = new FixedPoolAssignments();
+            assignments.Assign("p.type", poolId);
+            Factory = PooledFactories.Of(Descriptor(), PoolFixtureAssemblies.PathOf("PluginForPool"), Replicas, new PoolCalls(() => Replicas), Bindings, TimeProvider.System, parts.Access, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance), 10_000, assignments: assignments);
         }
 
         public PooledEgressParts Parts { get; }
@@ -302,7 +360,8 @@ public sealed class PooledEgressStartTests
 
         public PooledPluginFactory Factory { get; }
 
-        public static async Task<Rig> StartAsync(bool bindFailsWhenReplacing = false) => new(await PooledEgressParts.StartAsync(), bindFailsWhenReplacing);
+        public static async Task<Rig> StartAsync(bool bindFailsWhenReplacing = false, string poolId = PoolIds.Default) =>
+            new(await PooledEgressParts.StartAsync(), bindFailsWhenReplacing, poolId);
 
         public StartedInstance NewInstance(bool withGate, Guid? instanceId = null, bool namesFacades = false, bool loseReplicaAtGateLookup = false)
         {
@@ -333,7 +392,7 @@ public sealed class PooledEgressStartTests
         }
 
         public PoolEgressGrant? Authenticate(PoolEgressSettings settings) =>
-            Parts.Grants.Authenticate(Encoding.UTF8.GetBytes(settings.Username), Encoding.UTF8.GetBytes(settings.Password));
+            Parts.Grants.Authenticate(PoolEgressListener.Loopback, Encoding.UTF8.GetBytes(settings.Username), Encoding.UTF8.GetBytes(settings.Password));
 
         public async Task LoseAsync()
         {

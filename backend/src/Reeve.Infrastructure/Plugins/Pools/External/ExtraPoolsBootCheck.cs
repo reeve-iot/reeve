@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Persistence;
 
@@ -12,6 +13,13 @@ public static class ExtraPoolsBootCheck
         if (!services.GetRequiredService<IOwnershipCoordinationMode>().IsClustered)
         {
             return;
+        }
+
+        if (services.GetRequiredService<IOptions<PluginPoolsOptions>>().Value.EgressProxy is { IsSet: true })
+        {
+            throw new InvalidOperationException(
+                "This host is clustered and Plugins:Pools:EgressProxy is set. A clustered host runs no pools that connect from outside, "
+                + "so nothing would use the egress proxy address: remove the Plugins:Pools:EgressProxy section, or unset Coordination:Clustered.");
         }
 
         using var scope = services.CreateScope();

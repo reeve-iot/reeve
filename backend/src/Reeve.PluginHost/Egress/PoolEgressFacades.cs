@@ -7,7 +7,7 @@ namespace Reeve.PluginHost.Egress;
 
 internal static class PoolEgressFacades
 {
-    public static void Register(PoolFacades facades, HostCallIdentity identity, ScopeGrant grant, HostCalls calls, TimeProvider timeProvider, ILogger logger)
+    public static void Register(PoolFacades facades, HostCallIdentity identity, ScopeGrant grant, HostCalls calls, TimeProvider timeProvider, ILogger logger, bool connectsFromOutside)
     {
         var shared = new SharedPieces(identity.SubjectId, calls, timeProvider, logger);
         facades.Own(shared);
@@ -16,7 +16,7 @@ internal static class PoolEgressFacades
         {
             facades.Add<IHttpEgress>(
                 HostFacades.HttpEgress,
-                () => new PoolHttpEgress(identity.SubjectId, egress, calls, logger, shared.Trust(), shared.Reports(), timeProvider));
+                () => new PoolHttpEgress(identity.SubjectId, egress, calls, logger, shared.Trust(), shared.Reports(), timeProvider, connectsFromOutside: connectsFromOutside, transport: PoolHttpEgress.SocketsTransport));
         }
     }
 

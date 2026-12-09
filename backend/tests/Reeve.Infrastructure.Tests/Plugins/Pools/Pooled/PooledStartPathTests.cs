@@ -193,6 +193,24 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_start_refused_for_a_missing_proxy_address_is_retried_with_the_recovery_back_off()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(PooledCallFailures.ProxyAddressMissing(FixtureTypeId, "second")));
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+
+        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
+        failed.RepeatsOnBoot.Should().BeFalse();
+        failed.Version.Should().Be("1.0.0");
+        failed.Reason.Should().Contain("Plugins:Pools:EgressProxy");
+        manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().Equal([_instanceId], "the first retry of a failed start is due at once");
+        await RecoverAsync();
+        manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().BeEmpty("the second failure was recorded and its back-off is not due");
+    }
+
+    [Fact]
     public async Task A_start_that_failed_in_the_plugin_still_backs_off()
     {
         InstallPoolFixture();
@@ -233,6 +251,66 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         Count(logger, LogLevel.Debug, "re-attempting start").Should().Be(3);
         Count(logger, LogLevel.Warning, "failed again").Should().Be(0);
         Count(logger, LogLevel.Error, "Failed to start plugin instance").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_sweep_start_for_a_pool_that_connects_from_outside_fails_at_once_and_frees_the_lane()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        rig.Assignments.Assign(FixtureTypeId, "ghost");
+        manager = NewManager(pooledTypes: ManagerTypesAssigned());
+        _records.MarkBootFinished();
+        var waits = rig.Time.CreatedCount(PooledPlugin.PoolComesUp);
+
+        (await manager.RecoverEnabledInstancesAsync(CancellationToken.None).WaitAsync(HangGuard)).Should().Be(1);
+        await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);
+
+        manager.IsInstanceRunning(_instanceId).Should().BeFalse();
+        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PluginCallCodes.PoolNotRunning).And.Contain("the pool 'ghost' is not connected");
+        var again = await manager.ReloadPluginInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+        again.Should().BeOfType<CallResult.Gone>("the lane is free and the instance is not running");
+        rig.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(waits, "the start did not wait for the pool");
+    }
+
+    [Fact]
+    public async Task A_lost_pool_that_connects_from_outside_has_its_instances_stopped_and_reported_without_a_wait()
+    {
+        var second = await rig.AddPoolAsync("second");
+        rig.Assignments.Assign(FixtureTypeId, "second");
+        InstallPoolFixture();
+        SetConfig();
+        manager = NewManager(pooledTypes: ManagerTypesAssigned());
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
+        var waits = rig.Time.CreatedCount(PooledPlugin.PoolComesUp);
+        var restarting = Substitute.For<IPluginInstanceManager>();
+        var restarted = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        restarting.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            var result = await manager.RestartInstanceWithResultAsync(call.Arg<Guid>(), call.Arg<CancellationToken>());
+            restarted.TrySetResult(result);
+            return result;
+        });
+        var seen = new CountingPublications(rig.Publications);
+        var loss = new PoolLossRecovery(seen, rig.Bindings, restarting, NullLogger<PoolLossRecovery>.Instance);
+        using var lossService = loss;
+        await loss.StartAsync(CancellationToken.None);
+        await seen.WhenSeenAsync(2).WaitAsync(HangGuard);
+
+        try
+        {
+            await second.LoseAsync();
+            var result = await restarted.Task.WaitAsync(HangGuard);
+
+            result.Should().BeOfType<CallResult.Failed>().Which.Reason.Should().Contain("the pool 'second' is not connected");
+            manager.IsInstanceRunning(_instanceId).Should().BeFalse("the instance was stopped");
+            manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PluginCallCodes.PoolNotRunning);
+            rig.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(waits, "the restart did not wait for the pool");
+        }
+        finally
+        {
+            await loss.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
+        }
     }
 
     [Fact]
@@ -1039,6 +1117,11 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     private PooledPluginTypes ManagerTypes() =>
         PooledFactories.TypesOver(rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time, options: new PluginsOptions { PluginsDirectory = _root });
 
+    private PooledPluginTypes ManagerTypesAssigned() =>
+        PooledFactories.TypesOver(
+            rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
+            options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: rig.Verifications);
+
     private static async Task AdvanceUntilCompletedAsync(TimerCountingTimeProvider clock, Task<CallResult> start)
     {
         using var guard = new CancellationTokenSource(HangGuard);
@@ -1047,20 +1130,6 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
             guard.Token.ThrowIfCancellationRequested();
             clock.Advance(PluginLifecycleCall.Budget);
             await Task.Yield();
-        }
-    }
-
-    private sealed class NeverPublishedReplicas : IPoolReplicas
-    {
-        public PoolReplica? TryGetLocal(string poolId) => null;
-
-        public PoolReplica? Find(PoolReplicaId replicaId) => null;
-
-        public Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken) =>
-            new TaskCompletionSource<PoolReplica>().Task.WaitAsync(cancellationToken);
-
-        public void Abandon(PoolReplicaId replicaId, string reason)
-        {
         }
     }
 

@@ -8,6 +8,12 @@ using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Egress;
 
+internal enum PoolEgressListener
+{
+    Loopback,
+    Network,
+}
+
 internal sealed record PoolEgressCredentials(string Username, string Password)
 {
     private bool PrintMembers(StringBuilder builder)
@@ -29,9 +35,10 @@ internal sealed partial class PoolEgressGrant
     private int limitReported;
     private int dialLimitReported;
 
-    public PoolEgressGrant(Guid subjectId, PluginEgressGate gate, byte[] username, byte[] password, ILogger logger)
+    public PoolEgressGrant(Guid subjectId, PoolEgressListener listener, PluginEgressGate gate, byte[] username, byte[] password, ILogger logger)
     {
         SubjectId = subjectId;
+        Listener = listener;
         Gate = gate;
         usernameBytes = username;
         passwordBytes = password;
@@ -41,18 +48,22 @@ internal sealed partial class PoolEgressGrant
 
     public Guid SubjectId { get; }
 
+    public PoolEgressListener Listener { get; }
+
     public PluginEgressGate Gate { get; }
 
     public CancellationToken Closed { get; }
 
-    internal bool Matches(ReadOnlySpan<byte> username, ReadOnlySpan<byte> password)
+    internal bool Matches(PoolEgressListener listener, ReadOnlySpan<byte> username, ReadOnlySpan<byte> password)
     {
         if (Volatile.Read(ref closing) != 0)
         {
             return false;
         }
 
-        var matched = username.SequenceEqual(usernameBytes) & CryptographicOperations.FixedTimeEquals(password, passwordBytes);
+        var matched = CryptographicOperations.FixedTimeEquals(username, usernameBytes)
+            & CryptographicOperations.FixedTimeEquals(password, passwordBytes)
+            & (listener == Listener);
         return matched && Volatile.Read(ref closing) == 0;
     }
 
@@ -145,7 +156,7 @@ internal sealed class PoolEgressGrants(ILogger<PoolEgressGrants> logger) : IPool
 
     internal int Count => grants.Count;
 
-    public PoolEgressCredentials? Open(PooledBinding binding)
+    public PoolEgressCredentials? Open(PooledBinding binding, PoolEgressListener listener)
     {
         var gate = binding.HostServices.TryGet<PluginEgressGate>();
         if (gate is null)
@@ -156,7 +167,7 @@ internal sealed class PoolEgressGrants(ILogger<PoolEgressGrants> logger) : IPool
         var username = binding.SubjectId.ToString("N");
         var password = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(PasswordBytesLength));
         var grant = new PoolEgressGrant(
-            binding.SubjectId, gate, Encoding.UTF8.GetBytes(username), Encoding.UTF8.GetBytes(password), logger);
+            binding.SubjectId, listener, gate, Encoding.UTF8.GetBytes(username), Encoding.UTF8.GetBytes(password), logger);
 
         if (!grants.TryAdd(binding, grant))
         {
@@ -176,11 +187,11 @@ internal sealed class PoolEgressGrants(ILogger<PoolEgressGrants> logger) : IPool
 
     public void Unbound(PooledBinding binding) => Close(binding);
 
-    public PoolEgressGrant? Authenticate(ReadOnlySpan<byte> username, ReadOnlySpan<byte> password)
+    public PoolEgressGrant? Authenticate(PoolEgressListener listener, ReadOnlySpan<byte> username, ReadOnlySpan<byte> password)
     {
         foreach (var pair in grants)
         {
-            if (pair.Value.Matches(username, password))
+            if (pair.Value.Matches(listener, username, password))
             {
                 return pair.Value;
             }

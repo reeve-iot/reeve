@@ -19,6 +19,7 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims
     private readonly PoolInstanceHost instances;
     private readonly TimeProvider timeProvider;
     private readonly ILoggerFactory loggerFactory;
+    private readonly bool connectsFromOutside;
     private readonly object gate = new();
     private readonly Dictionary<Guid, PoolTypeScope> scopes = [];
     private readonly Dictionary<string, List<PoolTypeContext>> contexts = new(StringComparer.OrdinalIgnoreCase);
@@ -28,8 +29,9 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims
     private bool stopping;
     private TeardownClock? shutdownClock;
 
-    internal PoolTypeHost(IPoolCaller host, PoolPluginFiles files, PoolInstanceHost instances, TimeProvider timeProvider, ILoggerFactory loggerFactory)
+    internal PoolTypeHost(IPoolCaller host, PoolPluginFiles files, PoolInstanceHost instances, TimeProvider timeProvider, ILoggerFactory loggerFactory, bool connectsFromOutside)
     {
+        this.connectsFromOutside = connectsFromOutside;
         this.host = host;
         this.files = files;
         this.instances = instances;
@@ -195,7 +197,7 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims
             ? await files.EnsureAsync(grant.PluginTypeId, digest, cancellationToken).ConfigureAwait(false)
             : null;
         var identity = new HostCallIdentity(request.SubjectId, request.BindingId, PoolOwners.Type(grant.PluginTypeId), ForInstance: false);
-        var services = new PoolHostServices(identity, grant, host, timeProvider, loggerFactory, new PoolOutputPluginLocator(instances, grant.PluginTypeId));
+        var services = new PoolHostServices(identity, grant, host, timeProvider, loggerFactory, connectsFromOutside: connectsFromOutside, outputPlugins: new PoolOutputPluginLocator(instances, grant.PluginTypeId));
         List<PoolTypeContext> retired = [];
         try
         {

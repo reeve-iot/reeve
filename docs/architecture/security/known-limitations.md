@@ -15,11 +15,13 @@ in its container, or a pool the operator runs in a container of its own, when th
 pool process shares the backend's operating-system user, files and network. The backend does not launch a pool that
 connects from outside, so it decides none of its user, files or network: they are those its operator gives its
 container, and the image's default user is `app`. An operator who places such a pool in the backend's pod or network
-namespace gives it the backend's network, loopback included, and one who mounts the backend's data or the plugin
-volume gives it those files. Either way the plugin can reach whatever its process can read or connect to, whatever its
-declared permissions say. The permission prompt is consent and an audit trail, not containment. Mitigation: install
-native plugins only from publishers you would let run any program on the server, prefer the sandboxed WASM lane for
-community code, and pin or trust signing keys. See [plugin trust](plugin-trust.md#the-two-lanes).
+namespace gives it the backend's network, loopback included, though its vended client then reaches the proxy only
+through the network listener, which needs the `Plugins:Pools:EgressProxy` section too; one who mounts the backend's
+data or the plugin volume gives it those files. Either way the plugin can reach whatever its process can read or
+connect to, whatever its declared permissions say. The permission prompt is consent and an audit trail, not
+containment. Mitigation: install native plugins only from publishers you would let run any program on the server,
+prefer the sandboxed WASM lane for community code, and pin or trust signing keys. See [plugin
+trust](plugin-trust.md#the-two-lanes).
 
 A pool that connects from outside runs a plugin from its own copy of the build, which it fetches into
 `reeve-pool-files/{pool id}` below the directory `REEVE_POOL_FILES_DIR` names, the temporary directory of its process
@@ -65,35 +67,47 @@ Only the HTTP client the host vends to a plugin is guarded. A native plugin that
 reaches any address, and the call appears in neither the block log nor the call log. The host does not
 try to intercept such calls in the application. Mitigation: a Kubernetes network policy or an egress firewall around the backend.
 
-### A plugin in the default pool reaches the network through the proxy only by its vended client
+### A plugin reaches the network through the proxy only by its vended client
 
-A plugin that runs in the [default pool process](../plugins.md#the-default-pool-process) sends its vended HTTP
-client's requests through the backend's SOCKS5 proxy, where the grant and the address rule apply. Its own sockets do
-not pass the proxy: the default pool process is a child of the backend with the backend's network, so a raw socket or a
-client the plugin builds itself reaches any address the container reaches, and the backend sees nothing of it. A pool
-that connects from outside has the network its operator gives its container, which the backend does not see either, and
-the proxy does not serve it.
-Mitigation: a network policy or an egress firewall around the backend container.
+A plugin sends its vended HTTP client's requests through the backend's SOCKS5 proxy, where the grant and the address
+rule apply: in the [default pool process](../plugins.md#the-default-pool-process) through the loopback listener, and
+in a pool that connects from outside through the network listener, which exists when `Plugins:Pools:EgressProxy` is
+set. Its own sockets do not pass the proxy. The default pool process is a child of the backend with the backend's
+network, so a raw socket or a client the plugin builds itself reaches any address the container reaches, and the
+backend sees nothing of it. A pool that connects from outside has the network its operator gives its container, which
+the backend does not see either, and a raw socket there bypasses the proxy as well.
+Mitigation: a network policy or an egress firewall around the backend container and around the pool containers.
 
 The unit of isolation is the pool process, not the instance or the scope. The backend authenticates the pool, not the
 binding, so a binding can name any binding its pool hosts on every `host.*` call. Within the grant of the binding it
 names, that includes reading its tokens and configuration, using its egress grant, taking its leases and setting its
 OAuth refresh context; it can also read the proxy credentials of every binding in the process from memory, so one
-binding can borrow another's egress and file certificate reports for it. Proxy credentials isolate a binding only from
-other local processes. Every native type assigned to a pool shares that pool's process; no configuration separates two
-pooled types of one pool from each other. See
+binding can borrow another's egress and file certificate reports for it. For the default pool, proxy credentials
+isolate a binding only from other local processes. For a pool that connects from outside, the password crosses the
+pools' network in clear, because SOCKS5 username and password authentication is not encrypted, and it protects one
+binding and its allowlist, not the backend. Every native type assigned to a pool shares that pool's process; no
+configuration separates two pooled types of one pool from each other. See
 [the pool process is the unit of isolation](../plugins.md#the-pool-process-is-the-unit-of-isolation).
 
-The proxy credentials are valid on the replica that supervises the binding only. They are drawn at each start or
-scope open and kept in memory, and no other replica can check them, so the proxy listens on loopback and a pool process
-has to share the backend's loopback, as the default pool does.
+The proxy credentials are valid on the replica that supervises the binding only, and on the listener of the binding's
+pool only: the loopback listener for the default pool, the network listener for a pool that connects from outside.
+They are drawn at each start or scope open and kept in memory, and no other replica can check them, so a pool that
+connects from outside has to dial the proxy of the replica it is connected to; presented to the other listener, a
+credential is answered as wrong credentials, so a password of the default pool does not open the network listener.
 
 Further consequences an operator should know:
 
-- The 128 handshakes that may be pending are one pool for every binding and are counted before authentication. Any
-  local process that holds 128 silent connections to the proxy delays the new connections of every binding until
-  its connections time out (10 s each); established relays and dials in progress are unaffected. The backend warns once
-  per saturation and names the session when authenticated connections hold the places.
+- The 128 handshakes that may be pending are one pool for every binding of a listener and are counted before
+  authentication. Any local process that holds 128 silent connections to the loopback listener delays the new
+  connections of every binding of the default pool until its connections time out (10 s each); established relays and
+  dials in progress are unaffected. The backend warns once per saturation and names the session when authenticated
+  connections hold the places. The network listener has the same limits and no limit on authentication attempts, since
+  a password is 32 random bytes: a peer without credentials on the pools' network can hold its 128 places and delay the
+  egress of the pools that connect from outside, and no more. The default pool's places are not affected.
+- The network listener is open to whoever can reach its port. The port is to be reachable from the pools' network only:
+  a network policy, a firewall rule or a Compose network that admits the pool containers and nothing else.
+- The network listener is not started in safe mode, and a clustered host refuses the section at start, so no listener
+  is open in either case for a pool that cannot use it.
 - Nothing bounds the total number of relays across bindings: each binding has at most 256, and every relay holds two
   sockets on the backend. An idle relay holds no buffer; a buffer is rented only while a chunk is being copied.
 - The host in a refused admission is whatever the pool names, checked for syntax only, so a pool process can create

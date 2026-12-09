@@ -160,7 +160,7 @@ public sealed class PoolEgressRelayTests
 
         (await Awaited.For(targetEnded.Task, "the target to see its connection end")).Should().BeTrue();
         await rig.AssertIdleAsync();
-        var grant = rig.Grants.Authenticate(
+        var grant = rig.Grants.Authenticate(PoolEgressListener.Loopback,
             Encoding.UTF8.GetBytes(instance.Credentials.Username), Encoding.UTF8.GetBytes(instance.Credentials.Password))!;
         for (var slot = 0; slot < PoolEgressLimits.MaxConnectionsPerInstance; slot++)
         {

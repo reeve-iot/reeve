@@ -145,9 +145,9 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         poolId = running.PoolId;
         var replicaId = running.ReplicaId;
         var bound = new PooledBinding(PooledBindingKind.Instance, pluginTypeId, InstanceId, replicaId, host);
+        var settings = egress.Open(bound, running.PoolId);
         binding = bound;
         bound.BeginStart(cancellationToken);
-        var settings = egress.Open(bound);
         try
         {
             bindings.Bind(bound);
@@ -231,23 +231,30 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         PluginDeclaration declared,
         CancellationToken cancellationToken)
     {
-        PoolReplica running;
-        using (var budget = new CancellationTokenSource(PoolComesUp, timeProvider))
-        using (var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token))
-        {
-            try
-            {
-                running = await replicas.WaitForLocalAsync(poolId, waiting.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-            {
-                throw PooledCallFailures.PoolNotRunningForStart(pluginTypeId, poolId, PoolComesUp);
-            }
-        }
+        var running = StartWaitsFor(poolId)
+            ? await WaitForDefaultPoolAsync(replicas, timeProvider, pluginTypeId, poolId, cancellationToken).ConfigureAwait(false)
+            : replicas.TryGetLocal(poolId) ?? throw PooledCallFailures.PoolNotConnectedForStart(pluginTypeId, poolId);
 
         var assemblySha256 = await VerifyTypeInAsync(
             running, verification, hashes, pluginTypeId, version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
         return (running, assemblySha256);
+    }
+
+    internal static bool StartWaitsFor(string poolId) => !PoolIds.ConnectsFromOutside(poolId);
+
+    private static async Task<PoolReplica> WaitForDefaultPoolAsync(
+        IPoolReplicas replicas, TimeProvider timeProvider, string pluginTypeId, string poolId, CancellationToken cancellationToken)
+    {
+        using var budget = new CancellationTokenSource(PoolComesUp, timeProvider);
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
+        try
+        {
+            return await replicas.WaitForLocalAsync(poolId, waiting.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw PooledCallFailures.PoolNotRunningForStart(pluginTypeId, poolId, PoolComesUp);
+        }
     }
 
     internal static async Task<string> VerifyTypeInAsync(

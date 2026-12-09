@@ -227,7 +227,9 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
             ssrf, NullLogger<Reeve.Infrastructure.Security.SsrfGuard>.Instance, Reeve.Infrastructure.Security.HostTlsTrust.None,
             Reeve.Infrastructure.Security.CertificateRejectionAlertReporter.None);
         var proxy = new Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressProxy(
-            grants, guard, ssrf, TimeProvider.System, NullLogger<Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressProxy>.Instance);
+            grants, guard, ssrf, Options.Create(new Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptions()),
+            new Reeve.Application.Bootstrap.SafeModeState(false, null), TimeProvider.System,
+            NullLogger<Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressProxy>.Instance);
         return new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactories(
             Reeve.Tests.Shared.InertTypeVerification.Instance,
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance),

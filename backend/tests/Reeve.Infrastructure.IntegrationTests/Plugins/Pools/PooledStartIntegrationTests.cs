@@ -191,7 +191,9 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
         var options = Options.Create(new SsrfGuardOptions());
         var grants = new PoolEgressGrants(NullLogger<PoolEgressGrants>.Instance);
         var guard = new SsrfGuard(options, NullLogger<SsrfGuard>.Instance, HostTlsTrust.None, CertificateRejectionAlertReporter.None);
-        var proxy = new PoolEgressProxy(grants, guard, options, TimeProvider.System, NullLogger<PoolEgressProxy>.Instance);
+        var proxy = new PoolEgressProxy(
+            grants, guard, options, Options.Create(new PluginPoolsOptions()),
+            new Reeve.Application.Bootstrap.SafeModeState(false, null), TimeProvider.System, NullLogger<PoolEgressProxy>.Instance);
         return new PoolEgressAccess(grants, proxy, options);
     }
 

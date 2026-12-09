@@ -442,7 +442,7 @@ public sealed class PoolHostRunnerTests
     {
         await using var streams = new DuplexStreams();
         var input = new FailingReadStream(streams.AInput);
-        var runner = new PoolHostRunner(new FakeTimeProvider(), NullLoggerFactory.Instance, new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null));
+        var runner = new PoolHostRunner(new FakeTimeProvider(), NullLoggerFactory.Instance, new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null), connectsFromOutside: false);
         var run = runner.RunAsync(input, streams.AOutput, Arguments, CancellationToken.None);
         await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, PoolBuild.Current, HeartbeatSeconds, _ => null, new FakeTimeProvider(), CancellationToken.None);
 
@@ -460,7 +460,7 @@ public sealed class PoolHostRunnerTests
     {
         await using var streams = new DuplexStreams();
         var logs = new RecordingLoggerFactory();
-        var runner = new PoolHostRunner(new FakeTimeProvider(), logs, new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null));
+        var runner = new PoolHostRunner(new FakeTimeProvider(), logs, new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null), connectsFromOutside: false);
         var run = runner.RunAsync(streams.AInput, streams.AOutput, Arguments, CancellationToken.None);
 
         await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, "another-build", HeartbeatSeconds, _ => null, new FakeTimeProvider(), CancellationToken.None).WaitAsync(HangGuard);
@@ -475,7 +475,7 @@ public sealed class PoolHostRunnerTests
     {
         await using var streams = new DuplexStreams();
         var logs = new RecordingLoggerFactory();
-        var runner = new PoolHostRunner(new FakeTimeProvider(), logs, new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null));
+        var runner = new PoolHostRunner(new FakeTimeProvider(), logs, new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null), connectsFromOutside: false);
         var run = runner.RunAsync(streams.AInput, streams.AOutput, Arguments, CancellationToken.None);
 
         await streams.BOutput.DisposeAsync();
@@ -490,7 +490,7 @@ public sealed class PoolHostRunnerTests
     {
         await using var streams = new DuplexStreams();
         var logs = new RecordingLoggerFactory();
-        var runner = new PoolHostRunner(new FakeTimeProvider(), logs, new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null));
+        var runner = new PoolHostRunner(new FakeTimeProvider(), logs, new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null), connectsFromOutside: false);
         var run = runner.RunOnceAsync(streams.AInput, streams.AOutput, "garage", ReplicaId, CancellationToken.None);
 
         await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, PoolBuild.Current, HeartbeatSeconds, _ => "pool_already_connected", new FakeTimeProvider(), CancellationToken.None).WaitAsync(HangGuard);
@@ -505,7 +505,7 @@ public sealed class PoolHostRunnerTests
     {
         await using var streams = new DuplexStreams();
         var logs = new RecordingLoggerFactory();
-        var runner = new PoolHostRunner(new FakeTimeProvider(), logs, new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null));
+        var runner = new PoolHostRunner(new FakeTimeProvider(), logs, new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null), connectsFromOutside: false);
         var run = runner.RunOnceAsync(streams.AInput, streams.AOutput, "garage", ReplicaId, CancellationToken.None);
         await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, PoolBuild.Current, HeartbeatSeconds, _ => null, new FakeTimeProvider(), CancellationToken.None).WaitAsync(HangGuard);
 
@@ -519,7 +519,7 @@ public sealed class PoolHostRunnerTests
     {
         await using var streams = new DuplexStreams();
         var logs = new RecordingLoggerFactory();
-        var runner = new PoolHostRunner(new FakeTimeProvider(), logs, new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null));
+        var runner = new PoolHostRunner(new FakeTimeProvider(), logs, new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null), connectsFromOutside: false);
         var run = runner.RunAsync(streams.AInput, streams.AOutput, Arguments, CancellationToken.None);
         await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, PoolBuild.Current, HeartbeatSeconds, _ => null, new FakeTimeProvider(), CancellationToken.None).WaitAsync(HangGuard);
         await using var host = new PoolSession(streams.BInput, streams.BOutput, new PoolSessionOptions(), new FakeTimeProvider(), NullLogger.Instance);
@@ -559,7 +559,7 @@ public sealed class PoolHostRunnerTests
 
         public Task<int> Start(CancellationToken cancellationToken, IReadOnlyList<IPoolInstanceEndpoints>? endpointSets = null, IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null)
         {
-            var runner = new PoolHostRunner(PoolTime, NullLoggerFactory.Instance, Bound, endpointSets, typeEndpointSets);
+            var runner = new PoolHostRunner(PoolTime, NullLoggerFactory.Instance, Bound, connectsFromOutside: false, endpointSets, typeEndpointSets);
             run = runner.RunAsync(streams.AInput, streams.AOutput, Arguments, cancellationToken);
             return run;
         }

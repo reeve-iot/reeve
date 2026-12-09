@@ -6,13 +6,14 @@ namespace Reeve.Infrastructure.Plugins.Pools.Egress;
 
 internal sealed class PoolEgressAuthority(
     PoolEgressGrants grants,
+    PoolEgressListener listener,
     SsrfGuard guard,
     TimeSpan connectTimeout,
     TimeProvider timeProvider,
     ILogger logger) : ISocks5Authority
 {
     public ISocks5Session? Authenticate(ReadOnlySpan<byte> username, ReadOnlySpan<byte> password) =>
-        grants.Authenticate(username, password) is { } grant
+        grants.Authenticate(listener, username, password) is { } grant
             ? new PoolEgressSession(grant, guard, connectTimeout, timeProvider, logger)
             : null;
 }

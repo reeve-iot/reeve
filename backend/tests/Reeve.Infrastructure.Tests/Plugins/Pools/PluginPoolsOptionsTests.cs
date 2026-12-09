@@ -105,6 +105,185 @@ public sealed class PluginPoolsOptionsTests : IDisposable
         new DefaultPoolOptions { HostPath = hostFile }.ResolveHostPath().Should().Be(hostFile);
     }
 
+    private PluginPoolsOptions WithSection(string? listenAddress, int? port, string? advertisedHost)
+    {
+        File.WriteAllBytes(hostFile, []);
+        return new PluginPoolsOptions
+        {
+            Default = { HostPath = hostFile },
+            EgressProxy = new PoolEgressProxyOptions { ListenAddress = listenAddress, Port = port, AdvertisedHost = advertisedHost },
+        };
+    }
+
+    [Fact]
+    public void Without_the_egress_proxy_section_the_options_are_valid()
+    {
+        File.WriteAllBytes(hostFile, []);
+        var options = new PluginPoolsOptions { Default = { HostPath = hostFile } };
+
+        new PluginPoolsOptionsValidator().Validate(null, options).Succeeded.Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_section_with_none_of_the_three_keys_is_the_same_as_no_section()
+    {
+        var options = WithSection(null, null, null);
+
+        new PluginPoolsOptionsValidator().Validate(null, options).Succeeded.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("0.0.0.0", 9000, "reeve.example.org")]
+    [InlineData("10.1.2.3", 1, "10.1.2.3")]
+    [InlineData("::", 65535, "backend")]
+    public void A_complete_egress_proxy_section_is_valid_for_an_address_a_port_and_a_host_name(
+        string listenAddress, int port, string advertisedHost)
+    {
+        var options = WithSection(listenAddress, port, advertisedHost);
+
+        new PluginPoolsOptionsValidator().Validate(null, options).Succeeded.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("0.0.0.0", null, null, "Port", "AdvertisedHost")]
+    [InlineData(null, 9000, null, "ListenAddress", "AdvertisedHost")]
+    [InlineData(null, null, "backend", "ListenAddress", "Port")]
+    [InlineData("0.0.0.0", 9000, null, "AdvertisedHost", null)]
+    [InlineData(null, 9000, "backend", "ListenAddress", null)]
+    [InlineData("0.0.0.0", null, "backend", "Port", null)]
+    public void A_partial_egress_proxy_section_is_refused_naming_the_missing_keys(
+        string? listenAddress, int? port, string? advertisedHost, string missing, string? alsoMissing)
+    {
+        var options = WithSection(listenAddress, port, advertisedHost);
+
+        var result = new PluginPoolsOptionsValidator().Validate(null, options);
+
+        result.Failed.Should().BeTrue();
+        var expectedMissing = alsoMissing is null ? new[] { missing } : new[] { missing, alsoMissing };
+        foreach (var key in new[] { "ListenAddress", "Port", "AdvertisedHost" })
+        {
+            if (expectedMissing.Contains(key))
+            {
+                result.FailureMessage.Should().Contain($"Plugins:Pools:EgressProxy:{key}");
+            }
+            else
+            {
+                result.FailureMessage.Should().NotContain($"Plugins:Pools:EgressProxy:{key}");
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("backend.example")]
+    [InlineData("1")]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("1.2.3")]
+    [InlineData("10.0.0.256")]
+    [InlineData("010.0.0.1")]
+    [InlineData("0x7f.0.0.1")]
+    [InlineData("[::]:9000")]
+    [InlineData("[::1]")]
+    public void A_listen_address_that_is_not_an_address_is_refused_naming_its_key(string listenAddress)
+    {
+        var options = WithSection(listenAddress, 9000, "backend");
+
+        var result = new PluginPoolsOptionsValidator().Validate(null, options);
+
+        result.Failed.Should().BeTrue();
+        result.FailureMessage.Should().Contain("Plugins:Pools:EgressProxy:ListenAddress");
+    }
+
+    [Theory]
+    [InlineData("::1")]
+    [InlineData("::")]
+    [InlineData("fe80::1")]
+    [InlineData("0:0:0:0:0:0:0:1")]
+    [InlineData("2001:0db8:0000:0000:0000:0000:0000:0001")]
+    public void An_ipv6_listen_address_is_valid(string listenAddress)
+    {
+        var options = WithSection(listenAddress, 9000, "backend");
+
+        new PluginPoolsOptionsValidator().Validate(null, options).Succeeded.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(65536)]
+    [InlineData(-1)]
+    public void A_port_outside_its_range_is_refused_naming_its_key(int port)
+    {
+        var options = WithSection("0.0.0.0", port, "backend");
+
+        var result = new PluginPoolsOptionsValidator().Validate(null, options);
+
+        result.Failed.Should().BeTrue();
+        result.FailureMessage.Should().Contain("Plugins:Pools:EgressProxy:Port");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("has space")]
+    [InlineData("http://backend")]
+    [InlineData("backend:9000")]
+    public void An_advertised_host_that_is_no_host_name_is_refused_naming_its_key(string advertisedHost)
+    {
+        var options = WithSection("0.0.0.0", 9000, advertisedHost);
+
+        var result = new PluginPoolsOptionsValidator().Validate(null, options);
+
+        result.Failed.Should().BeTrue();
+        result.FailureMessage.Should().Contain("Plugins:Pools:EgressProxy:AdvertisedHost");
+    }
+
+    [Theory]
+    [InlineData(253, true)]
+    [InlineData(254, false)]
+    public void An_advertised_host_is_valid_up_to_253_characters(int length, bool valid)
+    {
+        var host = HostOfLength(length);
+        host.Length.Should().Be(length);
+        var options = WithSection("0.0.0.0", 9000, host);
+
+        var result = new PluginPoolsOptionsValidator().Validate(null, options);
+
+        result.Succeeded.Should().Be(valid);
+        if (!valid)
+        {
+            result.FailureMessage.Should().Contain("Plugins:Pools:EgressProxy:AdvertisedHost");
+        }
+    }
+
+    private static string HostOfLength(int length)
+    {
+        var labels = new List<string>();
+        var remaining = length;
+        while (remaining > 61)
+        {
+            labels.Add(new string('a', 60));
+            remaining -= 61;
+        }
+
+        labels.Add(new string('a', remaining));
+        return string.Join('.', labels);
+    }
+
+    [Theory]
+    [InlineData("backend")]
+    [InlineData("back_end")]
+    [InlineData("backend.example.org.")]
+    [InlineData("192.168.1.10")]
+    [InlineData("::1")]
+    [InlineData("[::1]")]
+    [InlineData("fd00::10")]
+    public void An_advertised_host_the_framework_accepts_is_valid(string advertisedHost)
+    {
+        var options = WithSection("0.0.0.0", 9000, advertisedHost);
+
+        new PluginPoolsOptionsValidator().Validate(null, options).Succeeded.Should().BeTrue();
+    }
+
     public void Dispose()
     {
         File.Delete(hostFile);

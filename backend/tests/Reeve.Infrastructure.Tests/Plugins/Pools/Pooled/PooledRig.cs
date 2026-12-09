@@ -299,7 +299,7 @@ internal sealed class PooledRig : IAsyncDisposable
             poolCaller = new GatedPoolCaller(pair.B, pair.TimeB);
             PoolCalls = new RecordingPoolCaller(poolCaller);
             files = new PoolPluginFiles(filesDirectory, PoolCalls, hostTime, NullLogger.Instance);
-            Host = new PoolInstanceHost(PoolCalls, files, hostTime, NullLoggerFactory.Instance);
+            Host = new PoolInstanceHost(PoolCalls, files, hostTime, NullLoggerFactory.Instance, connectsFromOutside: false);
             Host.Register(pair.B);
             foreach (var endpoints in PoolEndpointSets.All)
             {
@@ -401,12 +401,14 @@ internal sealed class PooledRig : IAsyncDisposable
 
         public IDisposable Observe(Action<PoolReplica> published)
         {
+            IReadOnlyList<PoolReplica> now;
             lock (observersGate)
             {
                 observers.Add(published);
+                now = Published;
             }
 
-            foreach (var each in Published)
+            foreach (var each in now)
             {
                 published(each);
             }

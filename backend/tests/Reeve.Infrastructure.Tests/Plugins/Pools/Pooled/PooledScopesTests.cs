@@ -356,6 +356,27 @@ public sealed class PooledScopesTests
     }
 
     [Fact]
+    public async Task A_scope_with_http_outbound_in_a_pool_that_connects_from_outside_is_refused_while_no_proxy_address_is_configured()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        var second = rig.AddPool(SecondPool);
+        await second.PublishAsync();
+        rig.Assignments.Assign(ScopeRig.TypeId, SecondPool);
+        var subjectId = Guid.NewGuid();
+        var fakes = PoolHostFakes.Create();
+        fakes.Host.TryGet<PluginEgressGate>().Returns(NewGate(subjectId));
+
+        var open = () => rig.OpenAsync(rig.RequestFor(fakes.Host, subjectId: subjectId));
+
+        var refused = (await open.Should().ThrowAsync<PooledPluginCallException>()).Which;
+        refused.Code.Should().Be(PooledCallFailures.EgressProxyNotConfigured);
+        refused.Message.Should().Contain($"'{ScopeRig.TypeId}'").And.Contain($"'{SecondPool}'").And.Contain("Plugins:Pools:EgressProxy");
+        rig.Parts.Grants.Count.Should().Be(0);
+        rig.Opened.Count.Should().Be(0);
+        rig.Scopes.OpenAssemblyPaths().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_scope_with_an_egress_gate_gets_a_grant_of_its_own_that_ends_with_it()
     {
         await using var rig = await ScopeRig.StartAsync();
@@ -364,10 +385,10 @@ public sealed class PooledScopesTests
         fakes.Host.TryGet<PluginEgressGate>().Returns(NewGate(subjectId));
         var scope = await rig.OpenAsync(rig.RequestFor(fakes.Host, subjectId: subjectId));
         var settings = rig.Calls.RequestsTo<OpenScopeRequest>(ScopeTargets.Open).Single().Grant.Egress!;
-        PoolEgressGrant? Authenticate() => rig.Parts.Grants.Authenticate(Encoding.UTF8.GetBytes(settings.Username), Encoding.UTF8.GetBytes(settings.Password));
+        PoolEgressGrant? Authenticate() => rig.Parts.Grants.Authenticate(PoolEgressListener.Loopback, Encoding.UTF8.GetBytes(settings.Username), Encoding.UTF8.GetBytes(settings.Password));
         try
         {
-            Authenticate().Should().NotBeNull();
+            (Authenticate() is not null).Should().BeTrue("the running instance's credentials authenticate");
             settings.Username.Should().Be(subjectId.ToString("N"));
         }
         finally
@@ -375,7 +396,7 @@ public sealed class PooledScopesTests
             await rig.CloseAsync(scope);
         }
 
-        Authenticate().Should().BeNull();
+        (Authenticate() is null).Should().BeTrue("the credentials are refused once the scope is closed");
     }
 
     [Fact]
@@ -391,7 +412,7 @@ public sealed class PooledScopesTests
 
         await open.Should().ThrowAsync<InvalidOperationException>();
         rig.Parts.Grants.Count.Should().Be(0);
-        rig.Opened.Should().BeEmpty();
+        rig.Opened.Count.Should().Be(0);
         rig.Closed.Should().BeEmpty();
         rig.Calls.CountOf(ScopeTargets.Open).Should().Be(0);
         rig.Calls.CountOf(ScopeTargets.Close).Should().Be(0);
@@ -556,7 +577,8 @@ public sealed class PooledScopesTests
 
         await rig.OpenAsync(request);
 
-        var grant = rig.Opened.Should().ContainSingle().Which.Grant;
+        rig.Opened.Count.Should().Be(1);
+        var grant = rig.Opened.Single().Grant;
         grant.AssemblyPath.Should().Be(FakeFileLists.EntryInBuild);
         grant.FilesDigest.Should().Be(FakeFileLists.Digest);
         rig.Scopes.OpenAssemblyPaths().Should().ContainSingle().Which.Should().Be(request.AssemblyPath);
@@ -570,7 +592,8 @@ public sealed class PooledScopesTests
 
         await rig.OpenAsync(request);
 
-        var grant = rig.Opened.Should().ContainSingle().Which.Grant;
+        rig.Opened.Count.Should().Be(1);
+        var grant = rig.Opened.Single().Grant;
         grant.AssemblyPath.Should().Be(request.AssemblyPath);
         grant.FilesDigest.Should().BeNull();
         rig.FileLists.Calls.Should().Be(0);
@@ -594,7 +617,7 @@ public sealed class PooledScopesTests
 
         (await open.Should().ThrowAsync<PluginFilesUnreadableException>()).Which.Message.Should().Contain("bin/Verified.dll");
         rig.Parts.Grants.Count.Should().Be(0);
-        rig.Opened.Should().BeEmpty();
+        rig.Opened.Count.Should().Be(0);
         second.Calls.CountOf(ScopeTargets.Open).Should().Be(0);
         rig.Scopes.OpenAssemblyPaths().Should().BeEmpty();
         rig.Cleanup.Calls.Should().BeEmpty("no binding was made, so none was unbound");
@@ -841,7 +864,7 @@ public sealed class PooledScopesTests
         failure.Code.Should().Be(PluginCallCodes.PoolNotRunning);
         failure.Message.Should().Contain($"'{SecondPool}'").And.Contain("not connected");
         PooledCallFailures.MetNoPool(failure).Should().BeTrue();
-        rig.Opened.Should().BeEmpty();
+        rig.Opened.Count.Should().Be(0);
     }
 
     [Fact]

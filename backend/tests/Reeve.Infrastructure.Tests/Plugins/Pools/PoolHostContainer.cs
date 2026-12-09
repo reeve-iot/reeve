@@ -120,7 +120,14 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             pools.Default.HostPath = Path.Combine(AppContext.BaseDirectory, DefaultPoolOptions.HostFileName);
             pools.Default.RestartDelay = RestartDelay;
             pools.Default.HeartbeatSeconds = options.HeartbeatSeconds;
+            pools.EgressProxy = options.EgressProxy;
         });
+        if (options.EgressProxy is not null)
+        {
+            services.RemoveAll<IValidateOptions<PluginPoolsOptions>>();
+            services.AddSingleton<IValidateOptions<PluginPoolsOptions>, ValidatesWithoutEgressProxySection>();
+        }
+
         if (options.MutexOptions is { } mutex)
         {
             services.RemoveAll<IOptions<ClusterMutexOptions>>();
@@ -335,9 +342,25 @@ internal sealed record PoolHostContainerOptions
 
     public ClusterMutexOptions? MutexOptions { get; init; }
 
+    public PoolEgressProxyOptions? EgressProxy { get; init; }
+
     public bool CaptureCreates { get; init; }
 
     public string? PluginsDirectory { get; init; }
 
     public Action<IServiceCollection>? Replace { get; init; }
+}
+
+internal sealed class ValidatesWithoutEgressProxySection : IValidateOptions<PluginPoolsOptions>
+{
+    private readonly PluginPoolsOptionsValidator validator = new();
+
+    public ValidateOptionsResult Validate(string? name, PluginPoolsOptions options) =>
+        validator.Validate(name, new PluginPoolsOptions
+        {
+            Default = options.Default,
+            EgressProxy = options.EgressProxy is { Port: 0 } section
+                ? new PoolEgressProxyOptions { ListenAddress = section.ListenAddress, Port = 1, AdvertisedHost = section.AdvertisedHost }
+                : options.EgressProxy,
+        });
 }

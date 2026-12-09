@@ -98,7 +98,7 @@ internal sealed partial class PooledScopes(
             replica, new PooledTypeSource(request.PluginTypeId, request.Version, request.AssemblyPath, hash, request.Declared), cancellationToken).ConfigureAwait(false);
         var offer = await offers.ForAsync(replica, request.PluginTypeId, request.AssemblyPath, cancellationToken).ConfigureAwait(false);
         var bound = new PooledBinding(PooledBindingKind.Type, request.PluginTypeId, request.SubjectId, replica.ReplicaId, request.HostServices);
-        var settings = egress.Open(bound);
+        var settings = egress.Open(bound, replica.PoolId);
         ScopeGrant grant;
         try
         {

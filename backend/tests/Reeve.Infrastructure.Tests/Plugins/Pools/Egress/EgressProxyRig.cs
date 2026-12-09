@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
@@ -19,6 +20,8 @@ internal sealed class EgressProxyRig : IAsyncDisposable
 {
     public const string PluginType = "p.type";
 
+    public const string AdvertisedHost = "egress.pools.test";
+
     public static readonly TimeSpan ConnectTimeout = new SsrfGuardOptions().ConnectTimeout;
 
     private static readonly PoolReplicaId Replica = PoolReplicaId.New();
@@ -26,7 +29,7 @@ internal sealed class EgressProxyRig : IAsyncDisposable
     private readonly ILoggerFactory loggers;
     private int resolveCalls;
 
-    private EgressProxyRig(LoopbackTarget target, bool allowLoopback, TimeSpan connectTimeout)
+    private EgressProxyRig(LoopbackTarget target, bool allowLoopback, TimeSpan connectTimeout, PoolEgressProxyOptions? section)
     {
         Target = target;
         Time = new ObservedTimeProvider();
@@ -51,7 +54,9 @@ internal sealed class EgressProxyRig : IAsyncDisposable
             },
         };
         Grants = new PoolEgressGrants(loggers.CreateLogger<PoolEgressGrants>());
-        Proxy = new PoolEgressProxy(Grants, Guard, options, Time, loggers.CreateLogger<PoolEgressProxy>());
+        Proxy = new PoolEgressProxy(
+            Grants, Guard, options, Options.Create(new PluginPoolsOptions { EgressProxy = section }),
+            new SafeModeState(false, null), Time, loggers.CreateLogger<PoolEgressProxy>());
     }
 
     public ObservedTimeProvider Time { get; }
@@ -75,10 +80,16 @@ internal sealed class EgressProxyRig : IAsyncDisposable
     public int ResolveCalls => Volatile.Read(ref resolveCalls);
 
     public static async Task<EgressProxyRig> StartAsync(
-        Func<Socket, Task>? targetHandler = null, bool allowLoopback = true, TimeSpan? connectTimeout = null)
+        Func<Socket, Task>? targetHandler = null,
+        bool allowLoopback = true,
+        TimeSpan? connectTimeout = null,
+        bool network = false)
     {
         var target = new LoopbackTarget(targetHandler);
-        var rig = new EgressProxyRig(target, allowLoopback, connectTimeout ?? ConnectTimeout);
+        var section = network
+            ? new PoolEgressProxyOptions { ListenAddress = "127.0.0.1", Port = 0, AdvertisedHost = AdvertisedHost }
+            : null;
+        var rig = new EgressProxyRig(target, allowLoopback, connectTimeout ?? ConnectTimeout, section);
         try
         {
             await rig.Proxy.StartAsync(TestContext.Current.CancellationToken);
@@ -91,7 +102,9 @@ internal sealed class EgressProxyRig : IAsyncDisposable
         }
     }
 
-    public RigInstance Open(params string[] granted)
+    public RigInstance Open(params string[] granted) => OpenOn(PoolEgressListener.Loopback, granted);
+
+    public RigInstance OpenOn(PoolEgressListener listener, params string[] granted)
     {
         var id = Guid.NewGuid();
         var scope = PluginEgressScope.FromGrant(PluginHostScope.FromTokens(granted));
@@ -101,16 +114,21 @@ internal sealed class EgressProxyRig : IAsyncDisposable
         var services = Substitute.For<IPluginHostServices>();
         services.TryGet<PluginEgressGate>().Returns(gate);
         var binding = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", id, Replica, services);
-        var credentials = Grants.Open(binding)!;
+        var credentials = Grants.Open(binding, listener)!;
         return new RigInstance(binding, credentials, id);
     }
 
+    public IPEndPoint NetworkEndPoint =>
+        new(IPAddress.Loopback, Proxy.AdvertisedEndPoint!.Value.Port);
+
     public Task<SocksClient> RawClientAsync() => SocksClient.ConnectAsync(Proxy.EndPoint);
 
+    public Task<SocksClient> RawNetworkClientAsync() => SocksClient.ConnectAsync(NetworkEndPoint);
+
     public async Task<SocksClient> ConnectAsync(
-        RigInstance instance, string host, int port, byte command = 1, byte[]? trailing = null)
+        RigInstance instance, string host, int port, byte command = 1, byte[]? trailing = null, bool onNetwork = false)
     {
-        var client = await RawClientAsync();
+        var client = onNetwork ? await RawNetworkClientAsync() : await RawClientAsync();
         try
         {
             (await client.AuthenticateAsync(instance.Credentials.Username, instance.Credentials.Password)).Should().Be(0);

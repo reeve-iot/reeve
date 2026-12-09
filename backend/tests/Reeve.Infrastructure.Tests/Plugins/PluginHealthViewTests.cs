@@ -335,11 +335,10 @@ public sealed class PluginHealthViewTests
             PluginHealthCause.Pool));
     }
 
-    [Theory]
-    [InlineData("default")]
-    [InlineData("garage")]
-    public async Task A_pool_not_published_since_the_boot_is_not_reported_before_the_pool_comes_up_bound(string poolId)
+    [Fact]
+    public async Task A_pool_not_published_since_the_boot_is_not_reported_before_the_pool_comes_up_bound()
     {
+        const string poolId = PoolIds.Default;
         RegisterPooledType();
         assignments.Assign(Instance.PluginTypeId, poolId);
         poolPresence.Of(poolId).Returns(new PoolPresence(null, Now, false));
@@ -350,6 +349,23 @@ public sealed class PluginHealthViewTests
 
         health.Status.Should().Be(PluginHealthStatus.Unknown);
         health.Cause.Should().NotBe(PluginHealthCause.Pool);
+    }
+
+    [Fact]
+    public async Task A_pool_that_connects_from_outside_and_never_connected_is_shown_as_absent_at_once()
+    {
+        RegisterPooledType();
+        assignments.Assign(Instance.PluginTypeId, "garage");
+        poolPresence.Of("garage").Returns(new PoolPresence(null, Now, false));
+        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "reeve-0", AdapterSessionReading.Present);
+
+        var health = await ReadLiveAsync(PluginHealthStatus.Unknown, "Nothing reported yet.");
+
+        health.Should().Be(new ComposedPluginHealth(
+            PluginHealthStatus.Faulted,
+            "The pool 'garage' that runs this plugin is not connected. It has not connected since the backend started.",
+            null,
+            PluginHealthCause.Pool));
     }
 
     [Theory]

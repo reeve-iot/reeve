@@ -33,4 +33,16 @@ public sealed class PooledBlockFailuresTests
         mapped.Should().BeOfType<PooledBlockPoolLostException>();
         mapped.Message.Should().Be(PooledBlockFailures.PoolLost(BlockTypeId).Message);
     }
+
+    [Fact]
+    public void A_block_whose_scope_is_refused_for_a_missing_proxy_address_fails_without_a_retry_and_keeps_the_text()
+    {
+        var refused = PooledCallFailures.ProxyAddressMissing(BlockTypeId, "second");
+
+        var mapped = PooledBlockFailures.Map(refused, BlockTypeId);
+
+        mapped.Should().BeOfType<PooledBlockException>();
+        mapped.Should().NotBeAssignableTo<HttpRequestException>();
+        mapped.Message.Should().Contain(refused.Message).And.Contain("Plugins:Pools:EgressProxy");
+    }
 }
