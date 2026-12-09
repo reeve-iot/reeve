@@ -21,6 +21,7 @@ internal sealed class PoolHttpEgress : IHttpEgress, IAsyncDisposable
     private readonly PoolTlsReports reports;
     private readonly TimeProvider timeProvider;
     private readonly bool connectsFromOutside;
+    private readonly Func<SocketsHttpHandler, HttpMessageHandler> transport;
     private readonly AdmittedEndpoints admitted = new();
     private readonly object gate = new();
     private HttpMessageHandler? shared;
@@ -34,9 +35,11 @@ internal sealed class PoolHttpEgress : IHttpEgress, IAsyncDisposable
         PoolTlsTrust trust,
         PoolTlsReports reports,
         TimeProvider timeProvider,
-        bool connectsFromOutside)
+        bool connectsFromOutside,
+        Func<SocketsHttpHandler, HttpMessageHandler> transport)
     {
         this.connectsFromOutside = connectsFromOutside;
+        this.transport = transport;
         this.instanceId = instanceId;
         this.settings = settings;
         this.calls = calls;
@@ -45,6 +48,8 @@ internal sealed class PoolHttpEgress : IHttpEgress, IAsyncDisposable
         this.reports = reports;
         this.timeProvider = timeProvider;
     }
+
+    internal static HttpMessageHandler SocketsTransport(SocketsHttpHandler sockets) => sockets;
 
     public HttpClient CreateHttpClient(PluginHttpClientOptions? options = null)
     {
@@ -102,7 +107,7 @@ internal sealed class PoolHttpEgress : IHttpEgress, IAsyncDisposable
                 RemoteCertificateValidationCallback = (sender, certificate, chain, errors) => Validate(sender, certificate, chain, errors, pins),
             }.WithoutSessionResumption(),
         };
-        var versionCap = new TcpHttpVersionHandler { InnerHandler = sockets };
+        var versionCap = new TcpHttpVersionHandler { InnerHandler = transport(sockets) };
         var admission = new PoolEgressAdmissionHandler(instanceId, calls, admitted) { InnerHandler = versionCap };
         var logging = new PoolHttpCallLogHandler(logger, timeProvider, settings.ProxyHost, settings.ProxyPort, connectsFromOutside: connectsFromOutside) { InnerHandler = admission };
         return new SafeRedirectHandler { InnerHandler = logging };

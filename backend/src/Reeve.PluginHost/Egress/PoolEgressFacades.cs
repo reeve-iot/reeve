@@ -16,7 +16,7 @@ internal static class PoolEgressFacades
         {
             facades.Add<IHttpEgress>(
                 HostFacades.HttpEgress,
-                () => new PoolHttpEgress(identity.SubjectId, egress, calls, logger, shared.Trust(), shared.Reports(), timeProvider, connectsFromOutside: connectsFromOutside));
+                () => new PoolHttpEgress(identity.SubjectId, egress, calls, logger, shared.Trust(), shared.Reports(), timeProvider, connectsFromOutside: connectsFromOutside, transport: PoolHttpEgress.SocketsTransport));
         }
     }
 

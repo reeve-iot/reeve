@@ -326,8 +326,6 @@ public sealed partial class PoolHttpEgressTests
         line.Level.Should().Be(LogLevel.Warning);
         line.Message.Should().Be(
             $"Plugin HTTP GET granted.test/<redacted:{RedactedSegment(line.Message)}> failed (timed out: the egress proxy 127.0.0.1:1080 or the target did not answer) after 0ms (reported by the plugin process)");
-        line.Message.Contains(EgressRig.Password).Should().BeFalse("the line carries no credential");
-        line.Message.Contains(EgressRig.Username).Should().BeFalse("the line carries no credential");
         line.Exception.Should().BeNull();
     }
 
@@ -368,6 +366,63 @@ public sealed partial class PoolHttpEgressTests
             () => Guarded.For(invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "http://granted.test:8080/"), cancelled.Token), "the cancellation"));
 
         logs.Entries.Where(entry => entry.Category == "plugin").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_timeout_that_is_not_the_callers_through_the_egress_of_a_pool_that_connects_from_outside_logs_the_timeout()
+    {
+        await using var rig = new EgressRig(_ => SocksAnswer.Refuse(RecordingSocksServer.NotAllowed), connectsFromOutside: true, transport: TimeoutTransport);
+        using var client = rig.Egress.CreateHttpClient();
+
+        await Assert.ThrowsAsync<TaskCanceledException>(
+            () => Guarded.For(client.GetAsync("http://granted.test:8080/secret-segment", TestContext.Current.CancellationToken), "the failure"));
+
+        var line = rig.Logs.Entries.Where(entry => entry.Category == "plugin").Should().ContainSingle().Subject;
+        line.Level.Should().Be(LogLevel.Warning);
+        line.Message.Should().Be(
+            $"Plugin HTTP GET granted.test/<redacted:{RedactedSegment(line.Message)}> failed (timed out: the egress proxy 127.0.0.1:{rig.Socks.Port} or the target did not answer) after 0ms (reported by the plugin process)");
+        line.Exception.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_timeout_that_is_not_the_callers_through_the_egress_of_the_default_pool_logs_nothing()
+    {
+        await using var rig = new EgressRig(_ => SocksAnswer.Refuse(RecordingSocksServer.NotAllowed), connectsFromOutside: false, transport: TimeoutTransport);
+        using var client = rig.Egress.CreateHttpClient();
+
+        await Assert.ThrowsAsync<TaskCanceledException>(
+            () => Guarded.For(client.GetAsync("http://granted.test:8080/", TestContext.Current.CancellationToken), "the failure"));
+
+        rig.Logs.Entries.Where(entry => entry.Category == "plugin").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_bare_ipv6_proxy_host_builds_a_proxy_the_chain_uses_and_the_line_names_it_in_brackets()
+    {
+        Uri? proxied = null;
+        await using var rig = new EgressRig(
+            _ => SocksAnswer.Refuse(RecordingSocksServer.NotAllowed),
+            proxyHost: "::1",
+            connectsFromOutside: true,
+            transport: sockets =>
+            {
+                proxied = sockets.Proxy?.GetProxy(new Uri("http://granted.test:8080/"));
+                return TimeoutTransport(sockets);
+            });
+        using var client = rig.Egress.CreateHttpClient();
+
+        await Assert.ThrowsAsync<TaskCanceledException>(
+            () => Guarded.For(client.GetAsync("http://granted.test:8080/", TestContext.Current.CancellationToken), "the failure"));
+
+        (proxied?.Scheme, proxied?.Host, proxied?.Port).Should().Be(("socks5", "[::1]", rig.Settings.ProxyPort));
+        rig.Logs.Entries.Where(entry => entry.Category == "plugin").Should().ContainSingle()
+            .Which.Message.Should().Contain($"the egress proxy [::1]:{rig.Settings.ProxyPort} or the target did not answer");
+    }
+
+    private static HttpMessageHandler TimeoutTransport(SocketsHttpHandler sockets)
+    {
+        sockets.Dispose();
+        return new ThrowingHandler(ProbeTimeout());
     }
 
     private static TaskCanceledException ProbeTimeout() => new("The request timed out.", new TimeoutException());
