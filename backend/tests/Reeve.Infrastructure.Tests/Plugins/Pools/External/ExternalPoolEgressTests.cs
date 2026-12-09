@@ -91,14 +91,13 @@ public sealed class ExternalPoolEgressTests : PooledManagerTestBase, IAsyncLifet
         probe.Lines().Should().Contain("fetch 200");
         target.Accepted.Should().Be(1);
         var advertised = container.Proxy.AdvertisedEndPoint!.Value;
-        var egress = container.Creates.Created.Should().ContainSingle().Subject.Grant.Egress!;
+        container.Creates.Created.Count.Should().Be(1);
+        var egress = container.Creates.Created[0].Grant.Egress!;
         (egress.ProxyHost == advertised.Host).Should().BeTrue("the pool is told the advertised host");
         (egress.ProxyPort == advertised.Port).Should().BeTrue("the pool is told the network listener's port");
         (egress.ProxyPort != container.Proxy.EndPoint.Port).Should().BeTrue("the network listener is not the loopback listener");
-        container.Grants.Authenticate(PoolEgressListener.Loopback, Encoding.UTF8.GetBytes(egress.Username), Encoding.UTF8.GetBytes(egress.Password))
-            .Should().BeNull("the loopback listener refuses a credential made for the network listener");
-        container.Grants.Authenticate(PoolEgressListener.Network, Encoding.UTF8.GetBytes(egress.Username), Encoding.UTF8.GetBytes(egress.Password))
-            .Should().NotBeNull("the network listener accepts it");
+        (container.Grants.Authenticate(PoolEgressListener.Loopback, Encoding.UTF8.GetBytes(egress.Username), Encoding.UTF8.GetBytes(egress.Password)) is null).Should().BeTrue("the loopback listener refuses a credential made for the network listener");
+        (container.Grants.Authenticate(PoolEgressListener.Network, Encoding.UTF8.GetBytes(egress.Username), Encoding.UTF8.GetBytes(egress.Password)) is not null).Should().BeTrue("the network listener accepts it");
         blocked.Signals.Should().BeEmpty();
     }
 
@@ -156,7 +155,8 @@ public sealed class ExternalPoolEgressTests : PooledManagerTestBase, IAsyncLifet
         var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
         failed.Reason.Should().Contain("Plugins:Pools:EgressProxy").And.Contain($"'{External}'").And.Contain(FixtureTypeId);
         manager.GetLoadedPlugin(_instanceId).Should().BeNull();
-        container.Creates.Created.Should().BeEmpty();
+        container.Creates.Created.Count.Should().Be(0, "the start is refused before the credentials are made");
+        container.Grants.Count.Should().Be(0, "no grant is made for a start the proxy section refuses");
         target.Accepted.Should().Be(0);
     }
 

@@ -172,8 +172,7 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
         await FetchAsync();
         container.Creates.Created.Count.Should().Be(1);
         var firstSettings = container.Creates.Created[0].Grant.Egress!;
-        container.Grants.Authenticate(PoolEgressListener.Loopback, Encoding.UTF8.GetBytes(firstSettings.Username), Encoding.UTF8.GetBytes(firstSettings.Password))
-            .Should().NotBeNull("the running instance's credentials authenticate");
+        (container.Grants.Authenticate(PoolEgressListener.Loopback, Encoding.UTF8.GetBytes(firstSettings.Username), Encoding.UTF8.GetBytes(firstSettings.Password)) is not null).Should().BeTrue("the running instance's credentials authenticate");
         var restarted = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var forwarding = Substitute.For<IPluginInstanceManager>();
         forwarding.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
@@ -203,10 +202,8 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
         var secondSettings = container.Creates.Created[^1].Grant.Egress!;
         secondSettings.Username.Should().Be(firstSettings.Username);
         (secondSettings.Password == firstSettings.Password).Should().BeFalse("a restart draws a new password");
-        container.Grants.Authenticate(PoolEgressListener.Loopback, Encoding.UTF8.GetBytes(firstSettings.Username), Encoding.UTF8.GetBytes(firstSettings.Password))
-            .Should().BeNull("the password of the lost pool is refused");
-        container.Grants.Authenticate(PoolEgressListener.Loopback, Encoding.UTF8.GetBytes(secondSettings.Username), Encoding.UTF8.GetBytes(secondSettings.Password))
-            .Should().NotBeNull();
+        (container.Grants.Authenticate(PoolEgressListener.Loopback, Encoding.UTF8.GetBytes(firstSettings.Username), Encoding.UTF8.GetBytes(firstSettings.Password)) is null).Should().BeTrue("the password of the lost pool is refused");
+        (container.Grants.Authenticate(PoolEgressListener.Loopback, Encoding.UTF8.GetBytes(secondSettings.Username), Encoding.UTF8.GetBytes(secondSettings.Password)) is not null).Should().BeTrue("the credentials are accepted");
     }
 
     private static async Task AnswerOkAsync(Socket socket)

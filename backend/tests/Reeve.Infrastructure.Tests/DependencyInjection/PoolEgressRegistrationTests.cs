@@ -71,11 +71,11 @@ public sealed class PoolEgressRegistrationTests
         instances.Bind(binding);
         var username = Encoding.UTF8.GetBytes(credentials.Username);
         var password = Encoding.UTF8.GetBytes(credentials.Password);
-        grants.Authenticate(PoolEgressListener.Loopback, username, password).Should().NotBeNull();
+        (grants.Authenticate(PoolEgressListener.Loopback, username, password) is not null).Should().BeTrue("the credentials are accepted");
 
         instances.Unbind(binding);
 
-        grants.Authenticate(PoolEgressListener.Loopback, username, password).Should().BeNull();
+        (grants.Authenticate(PoolEgressListener.Loopback, username, password) is null).Should().BeTrue("the credentials are refused");
     }
 
     private static bool Produces<T>(ServiceDescriptor descriptor, IServiceProvider provider)

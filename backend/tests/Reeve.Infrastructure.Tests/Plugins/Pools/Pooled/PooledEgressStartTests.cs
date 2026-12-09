@@ -46,7 +46,7 @@ public sealed class PooledEgressStartTests
         settings.Username.Should().Be(instance.Id.ToString("N"));
         settings.ConnectTimeoutMs.Should().Be(7000);
         settings.MaxResponseContentBufferBytes.Should().Be(Rig.GateBufferBytes);
-        rig.Authenticate(settings).Should().NotBeNull().And.Match<PoolEgressGrant>(grant => grant.SubjectId == instance.Id);
+        (rig.Authenticate(settings)?.SubjectId == instance.Id).Should().BeTrue("the credentials are accepted and belong to the instance");
         await instance.Plugin.DisposeAsync();
     }
 
@@ -68,7 +68,7 @@ public sealed class PooledEgressStartTests
         }
 
         rig.Parts.Grants.Count.Should().Be(0);
-        rig.Caller.Created.Should().BeEmpty();
+        rig.Caller.Created.Count.Should().Be(0);
         rig.Bindings.FindInstance(instance.Id, rig.ReplicaId).Should().BeNull();
     }
 
@@ -118,11 +118,11 @@ public sealed class PooledEgressStartTests
         var instance = rig.NewInstance(withGate: true);
         await instance.Plugin.StartAsync(CancellationToken.None);
         var settings = rig.Caller.Created.Single().Grant.Egress!;
-        rig.Authenticate(settings).Should().NotBeNull();
+        (rig.Authenticate(settings) is not null).Should().BeTrue("the credentials are accepted");
 
         await instance.Plugin.DisposeAsync();
 
-        rig.Authenticate(settings).Should().BeNull();
+        (rig.Authenticate(settings) is null).Should().BeTrue("the credentials are refused");
     }
 
     [Theory]
@@ -137,7 +137,7 @@ public sealed class PooledEgressStartTests
         var start = () => instance.Plugin.StartAsync(CancellationToken.None);
 
         await start.Should().ThrowAsync<PooledPluginCallException>();
-        rig.Authenticate(rig.Caller.Created.Single().Grant.Egress!).Should().BeNull();
+        (rig.Authenticate(rig.Caller.Created.Single().Grant.Egress!) is null).Should().BeTrue("the credentials are refused");
     }
 
     [Fact]
@@ -151,11 +151,11 @@ public sealed class PooledEgressStartTests
         var start = instance.Plugin.StartAsync(cancellation.Token);
         await rig.Caller.HeldAsync(LifecycleTargets.Create).WaitAsync(HangGuard);
         var settings = rig.Caller.Created.Single().Grant.Egress!;
-        rig.Authenticate(settings).Should().NotBeNull();
+        (rig.Authenticate(settings) is not null).Should().BeTrue("the credentials are accepted");
         await cancellation.CancelAsync();
 
         await start.Awaiting(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<OperationCanceledException>();
-        rig.Authenticate(settings).Should().BeNull();
+        (rig.Authenticate(settings) is null).Should().BeTrue("the credentials are refused");
     }
 
     [Fact]
@@ -177,7 +177,7 @@ public sealed class PooledEgressStartTests
             await rig.LoseAsync();
             await rig.Cleanup.WhenCalledAsync(1, HangGuard);
 
-            rig.Authenticate(settings).Should().BeNull();
+            (rig.Authenticate(settings) is null).Should().BeTrue("the credentials are refused");
         }
         finally
         {
@@ -200,8 +200,8 @@ public sealed class PooledEgressStartTests
         var secondSettings = rig.Caller.Created.Last().Grant.Egress!;
         secondSettings.Username.Should().Be(firstSettings.Username);
         (secondSettings.Password == firstSettings.Password).Should().BeFalse("a restart draws a new password");
-        rig.Authenticate(firstSettings).Should().BeNull();
-        rig.Authenticate(secondSettings).Should().NotBeNull();
+        (rig.Authenticate(firstSettings) is null).Should().BeTrue("the credentials are refused");
+        (rig.Authenticate(secondSettings) is not null).Should().BeTrue("the credentials are accepted");
         await second.Plugin.DisposeAsync();
     }
 
@@ -218,8 +218,8 @@ public sealed class PooledEgressStartTests
 
         var secondSettings = rig.Caller.Created.Last().Grant.Egress!;
         (secondSettings.Password == firstSettings.Password).Should().BeFalse("a restart draws a new password");
-        rig.Authenticate(firstSettings).Should().BeNull();
-        rig.Authenticate(secondSettings).Should().NotBeNull();
+        (rig.Authenticate(firstSettings) is null).Should().BeTrue("the credentials are refused");
+        (rig.Authenticate(secondSettings) is not null).Should().BeTrue("the credentials are accepted");
         await second.Plugin.DisposeAsync();
     }
 
@@ -297,7 +297,7 @@ public sealed class PooledEgressStartTests
         var start = () => instance.Plugin.StartAsync(CancellationToken.None);
 
         await start.Should().ThrowAsync<PooledPluginCallException>();
-        rig.Authenticate(rig.Caller.Created.Single().Grant.Egress!).Should().BeNull();
+        (rig.Authenticate(rig.Caller.Created.Single().Grant.Egress!) is null).Should().BeTrue("the credentials are refused");
     }
 
     private static PluginEgressGate NewGate(Guid instanceId) =>
