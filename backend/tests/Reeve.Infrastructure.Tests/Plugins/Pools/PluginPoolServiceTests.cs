@@ -26,6 +26,9 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.Tests.Shared;
+using Reeve.PluginPackaging.Declarations;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
@@ -275,6 +278,40 @@ public sealed class PluginPoolServiceTests : IDisposable
         await verification.Received(1).EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>());
         (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).PoolId.Should().Be("far");
         (await db.AuditEntries.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_kept_refusal_of_a_pool_that_connects_from_outside_says_what_ends_it_in_the_assignments_refusal()
+    {
+        var caller = Substitute.For<IPoolCaller>();
+        var edge = new PoolReplica("edge", PoolReplicaId.New(), Environment.ProcessId, caller, CancellationToken.None);
+        publications.Add(directory.Publish(edge, _ => { }, CancellationToken.None));
+        caller.CallAsync(
+                LifecycleTargets.Describe,
+                Arg.Any<DescribeTypeRequest>(),
+                Arg.Any<System.Text.Json.Serialization.Metadata.JsonTypeInfo<DescribeTypeRequest>>(),
+                Arg.Any<System.Text.Json.Serialization.Metadata.JsonTypeInfo<PluginTypeDescriptor>>(),
+                Arg.Any<PoolCallOptions>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<PluginTypeDescriptor>(new PoolCallException(PluginCallCodes.TypeNotFound, "The assembly exports no such type.")));
+        var provider = new ServiceCollection()
+            .AddSingleton(Substitute.For<Reeve.Application.Auditing.IAuditWriter>()).BuildServiceProvider();
+        var real = new PooledTypeVerification(
+            time, new PoolCalls(() => directory), InertFileOffers.Instance, () => TestPluginRuntimeRecords.Create(),
+            provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<PooledTypeVerification>.Instance);
+        var pooled = PooledFactories
+            .FactoriesOver(directory, new PoolCalls(() => directory), new PooledBindings(), TimeProvider.System, verification: real)
+            .Create(TypeId, "1.0.0", assemblyPath, PooledFactories.MinimalDeclaration);
+        var realRegistry = new PluginRegistry(
+            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [TypeId] = pooled },
+            new DiscoveryMatcherIndex([]));
+
+        var act = () => AssignAsync("edge", Sut(registryOverride: realRegistry));
+
+        var refused = (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
+        refused.Code.Should().Be(PoolAssignmentRefusals.VerificationRefusedCode);
+        refused.Message.Should().EndWith("This verdict is kept until the type is installed again or the backend restarts; a restart of the pool does not clear it.");
+        await AssertNothingWrittenAsync();
     }
 
     [Fact]

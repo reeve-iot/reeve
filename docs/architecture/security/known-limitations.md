@@ -555,3 +555,9 @@ These are not security boundaries, but an operator reading the figures they affe
   until the deadline, and the next update of that subscription takes the place again. The 8 subscriptions an instance
   may have cannot take all 16, but hung handlers of several instances can fill the 48 places of the pool replica's
   direction and delay the other instances' commands until the deadlines pass.
+- **A refusal kept for a pool that connects from outside outlives that pool's restart.** A native type that the pool
+  refused at its first use stays refused after the pool's process restarts, though the operator may have repaired
+  the pool's image or files directory. A refusal withdraws the type's blocks, triggers and alert subscribers, and only
+  a registration or the backend's boot adds them again, so dropping it with the pool's replica would bring the
+  instances back without their parts; the refusal's text says so. Install the type again, the same version
+  included, or restart the backend.

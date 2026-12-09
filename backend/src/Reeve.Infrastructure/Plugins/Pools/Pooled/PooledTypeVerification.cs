@@ -50,6 +50,16 @@ internal sealed class PooledTypeVerification(
     internal static bool RefusesTheBuild(string code) =>
         code == PluginCallCodes.DeclarationMismatch || JudgingCodes.Contains(code);
 
+    private const string KeptUntil =
+        "This verdict is kept until the type is installed again or the backend restarts; a restart of the pool does not clear it.";
+
+    private enum RefusalOutcome
+    {
+        NotKept,
+        KeptBefore,
+        Raised,
+    }
+
     private readonly Lock sync = new();
     [SingleNodeState("The verification verdicts this process holds for the types of its own pool replicas, keyed by replica and declaration. A peer replica verifies against its own pools, and a restarted process starts with none and verifies each type again when it next uses it.")]
     private readonly Dictionary<PoolReplicaId, Dictionary<string, Task>> verdicts = [];
@@ -70,7 +80,7 @@ internal sealed class PooledTypeVerification(
         {
             if (refusals.TryGetValue(key, out var kept))
             {
-                return Task.FromException(Failure(kept));
+                return Task.FromException(Failure(kept, kept: true));
             }
 
             var ofReplica = VerdictsOf(replica);
@@ -157,12 +167,13 @@ internal sealed class PooledTypeVerification(
             return;
         }
 
-        if (Refuse(replica, key, verdict.Task, refusal))
+        var outcome = Refuse(replica, key, verdict.Task, refusal);
+        if (outcome == RefusalOutcome.Raised)
         {
             Report(refusal);
         }
 
-        verdict.SetException(Failure(refusal));
+        verdict.SetException(Failure(refusal, outcome != RefusalOutcome.NotKept));
     }
 
     private async Task<PluginTypeDescriptor> DescribeAsync(PoolReplica replica, PooledTypeSource source)
@@ -215,21 +226,16 @@ internal sealed class PooledTypeVerification(
         }
     }
 
-    private bool Refuse(PoolReplica replica, string key, Task verdict, PooledTypeRefusal refusal)
+    private RefusalOutcome Refuse(PoolReplica replica, string key, Task verdict, PooledTypeRefusal refusal)
     {
         lock (sync)
         {
             if (!Drop(replica, key, verdict))
             {
-                return false;
+                return RefusalOutcome.NotKept;
             }
 
-            if (!refusals.TryAdd(key, refusal))
-            {
-                return false;
-            }
-
-            return true;
+            return refusals.TryAdd(key, refusal) ? RefusalOutcome.Raised : RefusalOutcome.KeptBefore;
         }
     }
 
@@ -315,8 +321,10 @@ internal sealed class PooledTypeVerification(
         return false;
     }
 
-    private static PooledPluginCallException Failure(PooledTypeRefusal refusal) =>
-        PooledCallFailures.Verification(refusal.Code, refusal.Problem);
+    private static PooledPluginCallException Failure(PooledTypeRefusal refusal, bool kept) =>
+        PooledCallFailures.Verification(
+            refusal.Code,
+            kept && PoolIds.ConnectsFromOutside(refusal.PoolId) ? $"{refusal.Problem} {KeptUntil}" : refusal.Problem);
 
     private static string KeyPrefix(string pluginTypeId) => pluginTypeId.ToLowerInvariant() + "\n";
 
