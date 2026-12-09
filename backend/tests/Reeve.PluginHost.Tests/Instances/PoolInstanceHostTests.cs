@@ -361,6 +361,27 @@ public sealed class PoolInstanceHostTests
     }
 
     [Fact]
+    public async Task A_second_create_after_a_file_was_written_beside_the_assembly_is_refused_with_the_text_for_it()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        rig.OfferFixtureBuild("pool-fixture", BuildDigest);
+        await Guarded.For(rig.CreateAsync(PoolRig.WithBuild(rig.CreateRequest(Guid.NewGuid()), BuildDigest)), "the first create to answer");
+        var copy = Directory.EnumerateDirectories(rig.PoolFilesPath).Single();
+        await File.WriteAllTextAsync(Path.Combine(copy, "cache.bin"), "written by the plugin");
+        var second = Guid.NewGuid();
+
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => Guarded.For(rig.CreateAsync(PoolRig.WithBuild(rig.CreateRequest(second), BuildDigest)), "the second create to be refused"));
+
+        failure.Code.Should().Be(PluginCallCodes.FilesUnavailable);
+        failure.Message.Should().Contain("'cache.bin'")
+            .And.Contain("is not one of the plugin's files")
+            .And.Contain("run the type in the default pool")
+            .And.NotContain(rig.PoolFilesPath)
+            .And.NotEndWith("Restart the pool to fetch its files again.");
+        rig.Host.InstanceIds.Should().NotContain(second);
+    }
+
+    [Fact]
     public async Task A_describe_of_a_copy_with_a_changed_file_answers_files_unavailable()
     {
         await using var rig = await PoolRig.StartAsync();

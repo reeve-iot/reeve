@@ -411,7 +411,11 @@ public sealed class PoolPluginFilesTests
         var failure = Record.Exception(build.Check);
 
         failure.Should().BeOfType<PoolCallException>().Which.Code.Should().Be(PluginCallCodes.FilesUnavailable);
-        failure!.Message.Should().Contain("lib/.added.dll").And.Contain("Restart the pool to fetch its files again.");
+        failure!.Message.Should().Contain("'lib/.added.dll'")
+            .And.Contain("is not one of the plugin's files")
+            .And.Contain("runs a plugin only from the files of its build")
+            .And.Contain("run the type in the default pool")
+            .And.NotEndWith("Restart the pool to fetch its files again.");
     }
 
     [Fact]

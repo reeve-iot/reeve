@@ -29,7 +29,7 @@ internal static class PoolFileFailures
         Unavailable($"This pool's copy of the plugin '{pluginTypeId}' cannot be read in full. {RestartAdvice}");
 
     public static PoolCallException CopyHoldsUnlistedFile(string pluginTypeId, string pathInBuild) =>
-        Unavailable($"The file '{pathInBuild}' in this pool's copy of the plugin '{pluginTypeId}' is not in the list of its files. {RestartAdvice}");
+        Unavailable($"The file '{pathInBuild}' in this pool's copy of the plugin '{pluginTypeId}' is not one of the plugin's files; it was written there after the files were fetched. A pool that connects from outside runs a plugin only from the files of its build. If the plugin writes beside its assembly, run the type in the default pool or use a release that does not. A restart of the pool fetches a clean copy.");
 
     public static PoolCallException EntryNotListed(string pluginTypeId) =>
         Unavailable($"The entry assembly of the plugin '{pluginTypeId}' is not among the files fetched for it.");

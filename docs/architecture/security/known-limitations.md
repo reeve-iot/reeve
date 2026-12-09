@@ -25,7 +25,7 @@ trust](plugin-trust.md#the-two-lanes).
 
 A pool that connects from outside runs a plugin from its own copy of the build, which it fetches into
 `reeve-pool-files/{pool id}` below the directory `REEVE_POOL_FILES_DIR` names, the temporary directory of its process
-when it is unset. Three limits follow
+when it is unset. Four limits follow
 ([the pool's directory](../plugins.md#the-pools-directory-for-plugin-files-and-its-fetch)):
 
 - The pool holds a copy of every build it has run until its process starts again, and it empties the directory only
@@ -40,6 +40,11 @@ when it is unset. Three limits follow
 - The operating system maps a native library as executable, so a library of such a plugin fails to load from a file
   system mounted `noexec`, which a temporary directory often is; the plugin's call that needs it fails. Point
   `REEVE_POOL_FILES_DIR` at a directory that allows it.
+- The pool refuses to run a plugin that has written a file beside its assembly, and a restart of the pool does not end
+  it: the next start fetches a clean copy and the plugin writes the file again. The pool neither removes the file nor
+  tolerates it, since an unlisted file beside the assembly could be loaded. The text of the refusal names the file and
+  says to run the type in the default pool, where nothing checks the directory, or to use a release that does not write
+  there.
 
 ### A native plugin's manifest is not signed
 

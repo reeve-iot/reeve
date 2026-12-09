@@ -509,6 +509,14 @@ What a plugin notices in a pool:
   plugins of the pool; a static field of your own assembly is per load context.
 - **Working directory.** The working directory is the pool host's, so a relative path resolves there and not where the
   backend runs. Use a path the host services or your configuration give you.
+- **The assembly's directory.** In a pool that connects from outside the directory of your assembly is a checked copy
+  of the build's files, without `reeve-plugin.json`: the pool fetches the files the backend lists and, before every
+  load, checks that each one is there unchanged and that no other file is. Write nothing there, neither a cache nor
+  a native library unpacked at first use. Keep state behind the host's services and in your storage. A plugin that adds
+  a file fails its next start in that pool with a text that names the file and says that the type can run in the
+  default pool, where nothing checks the directory, or from a release that does not write there; a restart of the
+  pool fetches a clean copy and the plugin writes the file again
+  ([the pool's check](../architecture/plugins.md#the-pools-directory-for-plugin-files-and-its-fetch)).
 - **Environment.** The default pool process sees only the environment variables of
   [the allowlist](../operations/configuration.md#the-default-pool-process) (`PATH`, `HOME`, `USER`, `TMPDIR`, `TMP`,
   `TEMP`, `LANG`, `LC_ALL`, `TZ`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `XDG_CACHE_HOME`, `SystemRoot`) and every `DOTNET_`
