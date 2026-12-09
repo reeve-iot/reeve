@@ -155,10 +155,6 @@ internal sealed class ScriptHostServices : IScriptHostServices
             {
                 await svc.GetWorkflowAsync(OwnerUserId, workflowId, innerCt);
             }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
             catch (WorkflowNotFoundException ex)
             {
                 throw new InvalidOperationException(

@@ -198,7 +198,7 @@ public sealed class BlueprintRepository
     public void SetOwnerIndex(Guid? ownerIndexId, bool adopted = false)
     {
         OwnerIndexId = ownerIndexId;
-        OwnerIndexAdopted = ownerIndexId is null ? false : adopted;
+        OwnerIndexAdopted = ownerIndexId is not null && adopted;
     }
 
     public void MarkSyncInProgress()

@@ -22,8 +22,7 @@ public sealed partial class GitHubRetryHandler(ILogger<GitHubRetryHandler> logge
 
         LogGitHubRateLimitBackOff(logger, delay);
         response.Dispose();
-        try { await Task.Delay(delay.Value, Time, cancellationToken); }
-        catch (OperationCanceledException) { throw; }
+        await Task.Delay(delay.Value, Time, cancellationToken);
 
         using var retry = await CloneRequestAsync(request, cancellationToken);
         return await base.SendAsync(retry, cancellationToken);

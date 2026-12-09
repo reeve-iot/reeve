@@ -36,7 +36,7 @@ internal sealed partial class PoolInstance(
     private const string StopStep = "the plugin's StopAsync";
     private const string DisposeStep = "the plugin's DisposeAsync";
 
-    private readonly object healthGate = new();
+    private readonly Lock healthGate = new();
     private Task<PluginHealthReport>? healthRead;
     private Task<InstanceMenu>? menuRead;
     private int lifecycle;

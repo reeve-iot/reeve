@@ -260,7 +260,7 @@ public sealed class HouseholdService(
 
         var capabilityFriendlyNames = device.Capabilities
             .Where(c => c.FriendlyName is not null)
-            .ToDictionary(c => c.CapabilityKey, c => (string?)c.FriendlyName);
+            .ToDictionary(c => c.CapabilityKey, c => c.FriendlyName);
 
         foreach (var label in device.ChannelLabels)
         {

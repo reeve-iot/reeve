@@ -22,7 +22,7 @@ public sealed class ManagedOidcLocalLogin
 {
     public const string AlertFeature = ManagedConfigurationError.OidcLocalLoginRule;
 
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private volatile Verdict? verdict;
     private volatile OidcConfig? announced;
     private TaskCompletionSource next = NewSource();

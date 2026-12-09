@@ -6,6 +6,8 @@ namespace Reeve.Infrastructure.Workloads.Gateway.Observation;
 
 internal sealed class ObservationCheckpoints(ObservationTransactions transactions, ObservationTrimmer trimmer, ILogger logger)
 {
+    private const string TokenField = "token";
+
     public async Task<ObservationCheckpointStatus> CheckpointAsync(Guid instanceId, Guid sessionId, long q, StreamId resumeId,
         bool complete, string json, long shareBytes, CancellationToken ct)
     {
@@ -24,12 +26,12 @@ internal sealed class ObservationCheckpoints(ObservationTransactions transaction
             if (Encoding.UTF8.GetByteCount(json) * 2L > shareBytes) return (true, ObservationCheckpointStatus.TooLarge);
 
             var tx = transactions.Db.CreateTransaction();
-            tx.AddCondition(Condition.HashEqual(ckpt, "token", snap.GetCheckpoint("token") ?? RedisValue.Null));
+            tx.AddCondition(Condition.HashEqual(ckpt, TokenField, snap.GetCheckpoint(TokenField) ?? RedisValue.Null));
             _ = tx.KeyDeleteAsync(ckpt);
             _ = tx.HashSetAsync(ckpt,
             [
                 new("s", s), new("q", q), new("resumeId", resumeId.ToString()), new("complete", complete ? 1 : 0),
-                new("at", snap.NowMs), new("token", token), new("json", json),
+                new("at", snap.NowMs), new(TokenField, token), new("json", json),
             ]);
             return (await transactions.CommitAsync(tx, ct).ConfigureAwait(false), ObservationCheckpointStatus.Accepted);
         }, ct).ConfigureAwait(false);
@@ -39,12 +41,12 @@ internal sealed class ObservationCheckpoints(ObservationTransactions transaction
         var usage = await db.ExecuteAsync("MEMORY", "USAGE", ckpt, "SAMPLES", "0").WaitAsync(ct).ConfigureAwait(false);
         var bytes = ObservationValues.UsageOf(usage);
         var label = db.CreateTransaction();
-        label.AddCondition(Condition.HashEqual(ckpt, "token", token));
+        label.AddCondition(Condition.HashEqual(ckpt, TokenField, token));
         _ = label.HashSetAsync(ckpt, "bytes", bytes);
         if (!await transactions.CommitAsync(label, ct).ConfigureAwait(false)) return ObservationCheckpointStatus.Accepted;
 
         await trimmer.TrimToShareAsync(instanceId, shareBytes, ct).ConfigureAwait(false);
-        var stored = (string?)await db.HashGetAsync(ckpt, "token").WaitAsync(ct).ConfigureAwait(false);
+        var stored = (string?)await db.HashGetAsync(ckpt, TokenField).WaitAsync(ct).ConfigureAwait(false);
         return stored is null ? ObservationCheckpointStatus.TooLarge : ObservationCheckpointStatus.Accepted;
     }
 

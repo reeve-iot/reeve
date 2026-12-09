@@ -81,7 +81,7 @@ internal sealed partial class DefaultPoolSupervisor(
             signal = pending;
         }
 
-        LogAbandoned(logger, PoolIds.Default, replicaId.Value, LogValue.Safe(reason)!);
+        LogAbandoned(logger, PoolIds.Default, replicaId.Value, LogValue.Safe(reason));
         signal.TrySetResult();
     }
 
@@ -179,7 +179,7 @@ internal sealed partial class DefaultPoolSupervisor(
                 {
                     if (logger.IsEnabled(LogLevel.Information))
                     {
-                        var loggedLine = LogValue.Safe(line)!;
+                        var loggedLine = LogValue.Safe(line);
                         LogOutput(logger, PoolIds.Default, loggedLine);
                     }
                 });

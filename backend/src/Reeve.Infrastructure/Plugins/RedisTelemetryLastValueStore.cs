@@ -36,7 +36,7 @@ internal sealed partial class RedisTelemetryLastValueStore(
     private long unavailableUntilTicks;
     private long untrustedBeforeTicks;
     private readonly ConcurrentDictionary<TelemetrySeriesKey, PendingForget> pendingForget = new();
-    private readonly object pendingForgetGate = new();
+    private readonly System.Threading.Lock pendingForgetGate = new();
 
     private readonly record struct PendingForget(long AddedAt, long ReadingAt);
 
@@ -452,7 +452,7 @@ internal sealed partial class RedisTelemetryLastValueStore(
             return false;
         }
 
-        var text = (string)stored!;
+        var text = ((string)stored)!;
         var separator = text.IndexOf('|');
         if (separator <= 0
             || !long.TryParse(text.AsSpan(0, separator), NumberStyles.None, CultureInfo.InvariantCulture, out var ticks)

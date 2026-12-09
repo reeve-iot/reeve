@@ -13,6 +13,8 @@ namespace Reeve.Mobile.Core.ViewModels;
 
 public partial class SettingsViewModel : ObservableObject
 {
+    private const string ErrorDialogTitle = "Error";
+
     private readonly IReeveApiClient apiClient;
     private readonly IDialogService dialogService;
     private readonly IGeolocationService geolocationService;
@@ -222,7 +224,7 @@ public partial class SettingsViewModel : ObservableObject
             }
             catch (Exception ex)
             {
-                await dialogService.DisplayAlertAsync("Error", $"Failed to load home settings: {ex.Message}", "OK");
+                await dialogService.DisplayAlertAsync(ErrorDialogTitle, $"Failed to load home settings: {ex.Message}", "OK");
                 alerted = true;
             }
 
@@ -236,7 +238,7 @@ public partial class SettingsViewModel : ObservableObject
             {
                 if (!alerted)
                 {
-                    await dialogService.DisplayAlertAsync("Error", $"Failed to load device settings: {ex.Message}", "OK");
+                    await dialogService.DisplayAlertAsync(ErrorDialogTitle, $"Failed to load device settings: {ex.Message}", "OK");
                 }
             }
 
@@ -489,7 +491,7 @@ public partial class SettingsViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            await dialogService.DisplayAlertAsync("Error", $"Failed to save home settings: {ex.Message}", "OK");
+            await dialogService.DisplayAlertAsync(ErrorDialogTitle, $"Failed to save home settings: {ex.Message}", "OK");
         }
         finally
         {
@@ -519,7 +521,7 @@ public partial class SettingsViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            await dialogService.DisplayAlertAsync("Error", $"Failed to get current location: {ex.Message}", "OK");
+            await dialogService.DisplayAlertAsync(ErrorDialogTitle, $"Failed to get current location: {ex.Message}", "OK");
         }
         finally
         {
@@ -537,7 +539,7 @@ public partial class SettingsViewModel : ObservableObject
             }
             catch (Exception ex)
             {
-                await dialogService.DisplayAlertAsync("Error", $"Failed to save biometric unlock setting: {ex.Message}", "OK");
+                await dialogService.DisplayAlertAsync(ErrorDialogTitle, $"Failed to save biometric unlock setting: {ex.Message}", "OK");
             }
         });
     }
@@ -552,7 +554,7 @@ public partial class SettingsViewModel : ObservableObject
             {
                 var name = string.IsNullOrWhiteSpace(user.DisplayName) ? user.UserName : user.DisplayName;
                 DisplayName = name;
-                Email = string.IsNullOrWhiteSpace(user.Email) ? user.UserName : user.Email!;
+                Email = string.IsNullOrWhiteSpace(user.Email) ? user.UserName : user.Email;
                 RoleSummary = DeriveRoleSummary(user);
                 AccountInitial = DeriveInitial(name);
                 HasUser = true;
@@ -758,7 +760,7 @@ public partial class SettingsViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            await dialogService.DisplayAlertAsync("Error", $"Failed to sign out: {ex.Message}", "OK");
+            await dialogService.DisplayAlertAsync(ErrorDialogTitle, $"Failed to sign out: {ex.Message}", "OK");
         }
     }
 }

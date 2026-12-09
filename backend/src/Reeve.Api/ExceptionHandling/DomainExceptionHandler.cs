@@ -44,6 +44,15 @@ namespace Reeve.Api.ExceptionHandling;
 
 internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHandler> logger) : IExceptionHandler
 {
+    private const string ErrorCodeKey = "errorCode";
+    private const string BadRequestTitle = "Bad Request";
+    private const string UnauthorizedTitle = "Unauthorized";
+    private const string ForbiddenTitle = "Forbidden";
+    private const string ConflictTitle = "Conflict";
+    private const string NotFoundTitle = "Not Found";
+    private const string ServiceUnavailableTitle = "Service Unavailable";
+    private const string TooManyRequestsTitle = "Too Many Requests";
+
     private const string GenericForbiddenDetail = "You do not have permission to perform this action.";
 
     private const string CompilationRetryAfterSeconds = "5";
@@ -118,46 +127,46 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
         problem.Extensions["traceId"] = httpContext.TraceIdentifier;
         if (exception is BuiltInAdministratorProtectedException)
         {
-            problem.Extensions["errorCode"] = "built_in_administrator";
+            problem.Extensions[ErrorCodeKey] = "built_in_administrator";
         }
         if (exception is BlueprintCSharpScriptApprovalRequiredException approvalRequired)
         {
-            problem.Extensions["errorCode"] = BlueprintCSharpScriptApprovalRequiredException.ErrorCode;
+            problem.Extensions[ErrorCodeKey] = BlueprintCSharpScriptApprovalRequiredException.ErrorCode;
             problem.Extensions["scriptNodeIds"] = approvalRequired.ScriptNodeIds;
         }
         if (exception is WidgetUpdateRefusedException updateRefused)
-            problem.Extensions["errorCode"] = updateRefused.Code;
+            problem.Extensions[ErrorCodeKey] = updateRefused.Code;
         if (exception is LocationReporterLimitException)
-            problem.Extensions["errorCode"] = LocationReporterLimitException.ErrorCode;
+            problem.Extensions[ErrorCodeKey] = LocationReporterLimitException.ErrorCode;
         if (exception is AutomationBlockedByDeviceModelException)
-            problem.Extensions["errorCode"] = "automation.blocked.device-model";
+            problem.Extensions[ErrorCodeKey] = "automation.blocked.device-model";
         if (exception is CapabilitySwitchedOffException switchedOff)
         {
-            problem.Extensions["errorCode"] = CapabilitySwitchedOffException.ErrorCode;
+            problem.Extensions[ErrorCodeKey] = CapabilitySwitchedOffException.ErrorCode;
             problem.Extensions["capability"] = switchedOff.Capability;
             problem.Extensions["setting"] = switchedOff.Setting;
         }
         if (exception is FeatureManagedException managed)
         {
-            problem.Extensions["errorCode"] = FeatureManagedException.ErrorCode;
+            problem.Extensions[ErrorCodeKey] = FeatureManagedException.ErrorCode;
             problem.Extensions["feature"] = managed.Feature;
         }
 
         if (exception is ManagedWorkloadSettingsNotServedException notServed)
         {
-            problem.Extensions["errorCode"] = ManagedWorkloadSettingsNotServedException.ErrorCode;
+            problem.Extensions[ErrorCodeKey] = ManagedWorkloadSettingsNotServedException.ErrorCode;
             problem.Extensions["feature"] = notServed.Feature;
             problem.Extensions["reason"] = notServed.Reason;
         }
 
         if (exception is WorkloadConsentRenewalRefusedException renewalRefused)
         {
-            problem.Extensions["errorCode"] = renewalRefused.Code;
+            problem.Extensions[ErrorCodeKey] = renewalRefused.Code;
         }
 
         if (exception is WorkloadProviderSwitchPendingException switchPending)
         {
-            problem.Extensions["errorCode"] = WorkloadProviderSwitchPendingException.ErrorCode;
+            problem.Extensions[ErrorCodeKey] = WorkloadProviderSwitchPendingException.ErrorCode;
             problem.Extensions["declaredTarget"] = switchPending.Pending.DeclaredTarget;
             problem.Extensions["activeProvider"] = switchPending.Pending.ActiveProvider;
             problem.Extensions["pendingCode"] = switchPending.Pending.Code;
@@ -219,7 +228,7 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
                 problem.Extensions[WorkflowStartRefusedException.ProblemExtension] = refused.Code;
                 if (refused.Code == WorkflowScriptingSwitch.RefusedStartCode)
                 {
-                    problem.Extensions["errorCode"] = CapabilitySwitchedOffException.ErrorCode;
+                    problem.Extensions[ErrorCodeKey] = CapabilitySwitchedOffException.ErrorCode;
                     problem.Extensions["capability"] = CapabilitySwitches.CSharpScripting.Capability;
                     problem.Extensions["setting"] = CapabilitySwitches.CSharpScripting.Setting;
                 }
@@ -233,143 +242,143 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
     private static (int StatusCode, string Title) MapException(Exception exception) =>
         exception switch
         {
-            ArgumentNullException => (StatusCodes.Status400BadRequest, "Bad Request"),
-            ArgumentException => (StatusCodes.Status400BadRequest, "Bad Request"),
-            InvalidWorkflowDefinitionException => (StatusCodes.Status400BadRequest, "Bad Request"),
-            WorkflowDoesNotCompileException => (StatusCodes.Status400BadRequest, "Bad Request"),
-            WorkflowStartFindingsException => (StatusCodes.Status400BadRequest, "Bad Request"),
-            WorkflowValidationException => (StatusCodes.Status400BadRequest, "Bad Request"),
-            WorkflowSaveRefusedException => (StatusCodes.Status400BadRequest, "Bad Request"),
-            WorkflowImportMissingBlockTypesException => (StatusCodes.Status400BadRequest, "Bad Request"),
-            WorkflowImportMissingWorkflowsException => (StatusCodes.Status400BadRequest, "Bad Request"),
-            BundleWorkflowRefusedException => (StatusCodes.Status400BadRequest, "Bad Request"),
-            InvalidTriggerTypeException => (StatusCodes.Status400BadRequest, "Bad Request"),
-            InvalidBlockTypeException => (StatusCodes.Status400BadRequest, "Bad Request"),
-            FormulaValidationException => (StatusCodes.Status400BadRequest, "Bad Request"),
-            FormulaEvaluationException => (StatusCodes.Status400BadRequest, "Bad Request"),
-            MissingVariableMappingException => (StatusCodes.Status400BadRequest, "Bad Request"),
-            MissingScheduledCoefficientValueException => (StatusCodes.Status400BadRequest, "Bad Request"),
-            ConfigFlowBackNotAllowedException => (StatusCodes.Status400BadRequest, "Bad Request"),
-            InvalidLogicalDeviceOperationException => (StatusCodes.Status400BadRequest, "Bad Request"),
-            LogicalDeviceMergeRejectedException => (StatusCodes.Status400BadRequest, "Bad Request"),
-            LogicalDeviceDetachRejectedException => (StatusCodes.Status400BadRequest, "Bad Request"),
-            InvalidBlueprintManifestException => (StatusCodes.Status400BadRequest, "Bad Request"),
-            InvalidBlueprintRepositoryUrlException => (StatusCodes.Status400BadRequest, "Bad Request"),
-            BlueprintInputBindingValidationException => (StatusCodes.Status400BadRequest, "Bad Request"),
-            InvalidBlueprintInputSchemaException => (StatusCodes.Status400BadRequest, "Bad Request"),
-            BlueprintContentMemberUnknownException => (StatusCodes.Status400BadRequest, "Bad Request"),
-            BlueprintUpdateRequiresNewBindingsException => (StatusCodes.Status400BadRequest, "Bad Request"),
-            BlueprintTamperedOrUnavailableException => (StatusCodes.Status400BadRequest, "Bad Request"),
-            InvalidWidgetManifestException => (StatusCodes.Status400BadRequest, "Bad Request"),
-            InvalidWidgetRepositoryUrlException => (StatusCodes.Status400BadRequest, "Bad Request"),
+            ArgumentNullException => (StatusCodes.Status400BadRequest, BadRequestTitle),
+            ArgumentException => (StatusCodes.Status400BadRequest, BadRequestTitle),
+            InvalidWorkflowDefinitionException => (StatusCodes.Status400BadRequest, BadRequestTitle),
+            WorkflowDoesNotCompileException => (StatusCodes.Status400BadRequest, BadRequestTitle),
+            WorkflowStartFindingsException => (StatusCodes.Status400BadRequest, BadRequestTitle),
+            WorkflowValidationException => (StatusCodes.Status400BadRequest, BadRequestTitle),
+            WorkflowSaveRefusedException => (StatusCodes.Status400BadRequest, BadRequestTitle),
+            WorkflowImportMissingBlockTypesException => (StatusCodes.Status400BadRequest, BadRequestTitle),
+            WorkflowImportMissingWorkflowsException => (StatusCodes.Status400BadRequest, BadRequestTitle),
+            BundleWorkflowRefusedException => (StatusCodes.Status400BadRequest, BadRequestTitle),
+            InvalidTriggerTypeException => (StatusCodes.Status400BadRequest, BadRequestTitle),
+            InvalidBlockTypeException => (StatusCodes.Status400BadRequest, BadRequestTitle),
+            FormulaValidationException => (StatusCodes.Status400BadRequest, BadRequestTitle),
+            FormulaEvaluationException => (StatusCodes.Status400BadRequest, BadRequestTitle),
+            MissingVariableMappingException => (StatusCodes.Status400BadRequest, BadRequestTitle),
+            MissingScheduledCoefficientValueException => (StatusCodes.Status400BadRequest, BadRequestTitle),
+            ConfigFlowBackNotAllowedException => (StatusCodes.Status400BadRequest, BadRequestTitle),
+            InvalidLogicalDeviceOperationException => (StatusCodes.Status400BadRequest, BadRequestTitle),
+            LogicalDeviceMergeRejectedException => (StatusCodes.Status400BadRequest, BadRequestTitle),
+            LogicalDeviceDetachRejectedException => (StatusCodes.Status400BadRequest, BadRequestTitle),
+            InvalidBlueprintManifestException => (StatusCodes.Status400BadRequest, BadRequestTitle),
+            InvalidBlueprintRepositoryUrlException => (StatusCodes.Status400BadRequest, BadRequestTitle),
+            BlueprintInputBindingValidationException => (StatusCodes.Status400BadRequest, BadRequestTitle),
+            InvalidBlueprintInputSchemaException => (StatusCodes.Status400BadRequest, BadRequestTitle),
+            BlueprintContentMemberUnknownException => (StatusCodes.Status400BadRequest, BadRequestTitle),
+            BlueprintUpdateRequiresNewBindingsException => (StatusCodes.Status400BadRequest, BadRequestTitle),
+            BlueprintTamperedOrUnavailableException => (StatusCodes.Status400BadRequest, BadRequestTitle),
+            InvalidWidgetManifestException => (StatusCodes.Status400BadRequest, BadRequestTitle),
+            InvalidWidgetRepositoryUrlException => (StatusCodes.Status400BadRequest, BadRequestTitle),
 
-            InvalidCredentialsException => (StatusCodes.Status401Unauthorized, "Unauthorized"),
-            InvalidRefreshTokenException => (StatusCodes.Status401Unauthorized, "Unauthorized"),
-            InvalidBootstrapPasswordChangeTokenException => (StatusCodes.Status401Unauthorized, "Unauthorized"),
-            TotpWrongCodeException => (StatusCodes.Status401Unauthorized, "Unauthorized"),
-            TotpBackupCodeInvalidException => (StatusCodes.Status401Unauthorized, "Unauthorized"),
-            WebAuthnVerificationException => (StatusCodes.Status401Unauthorized, "Unauthorized"),
-            TotpResetTokenInvalidException => (StatusCodes.Status401Unauthorized, "Unauthorized"),
+            InvalidCredentialsException => (StatusCodes.Status401Unauthorized, UnauthorizedTitle),
+            InvalidRefreshTokenException => (StatusCodes.Status401Unauthorized, UnauthorizedTitle),
+            InvalidBootstrapPasswordChangeTokenException => (StatusCodes.Status401Unauthorized, UnauthorizedTitle),
+            TotpWrongCodeException => (StatusCodes.Status401Unauthorized, UnauthorizedTitle),
+            TotpBackupCodeInvalidException => (StatusCodes.Status401Unauthorized, UnauthorizedTitle),
+            WebAuthnVerificationException => (StatusCodes.Status401Unauthorized, UnauthorizedTitle),
+            TotpResetTokenInvalidException => (StatusCodes.Status401Unauthorized, UnauthorizedTitle),
 
-            UnauthorizedAccessException => (StatusCodes.Status403Forbidden, "Forbidden"),
-            LocalLoginDisabledException => (StatusCodes.Status403Forbidden, "Forbidden"),
-            LogicalDeviceForbiddenException => (StatusCodes.Status403Forbidden, "Forbidden"),
-            RoleMutationNotAllowedException => (StatusCodes.Status403Forbidden, "Forbidden"),
-            DeleteRoleNotAllowedException => (StatusCodes.Status403Forbidden, "Forbidden"),
-            BootstrapPasswordChangeNotRequiredException => (StatusCodes.Status403Forbidden, "Forbidden"),
-            DashboardAccessDeniedException => (StatusCodes.Status403Forbidden, "Forbidden"),
-            ConfigFlowAccessDeniedException => (StatusCodes.Status403Forbidden, "Forbidden"),
-            WorkflowScriptingPermissionException => (StatusCodes.Status403Forbidden, "Forbidden"),
-            BlueprintCSharpScriptApprovalRequiredException => (StatusCodes.Status403Forbidden, "Forbidden"),
-            WorkflowStartRefusedException { IsFault: false, Code: WorkflowScriptingSwitch.RefusedStartCode } => (StatusCodes.Status409Conflict, "Conflict"),
-            WorkflowStartRefusedException { IsFault: false, Code: NativeBlockRetirements.RefusedStartCode } => (StatusCodes.Status409Conflict, "Conflict"),
-            WorkflowStartRefusedException { IsFault: false } => (StatusCodes.Status403Forbidden, "Forbidden"),
+            UnauthorizedAccessException => (StatusCodes.Status403Forbidden, ForbiddenTitle),
+            LocalLoginDisabledException => (StatusCodes.Status403Forbidden, ForbiddenTitle),
+            LogicalDeviceForbiddenException => (StatusCodes.Status403Forbidden, ForbiddenTitle),
+            RoleMutationNotAllowedException => (StatusCodes.Status403Forbidden, ForbiddenTitle),
+            DeleteRoleNotAllowedException => (StatusCodes.Status403Forbidden, ForbiddenTitle),
+            BootstrapPasswordChangeNotRequiredException => (StatusCodes.Status403Forbidden, ForbiddenTitle),
+            DashboardAccessDeniedException => (StatusCodes.Status403Forbidden, ForbiddenTitle),
+            ConfigFlowAccessDeniedException => (StatusCodes.Status403Forbidden, ForbiddenTitle),
+            WorkflowScriptingPermissionException => (StatusCodes.Status403Forbidden, ForbiddenTitle),
+            BlueprintCSharpScriptApprovalRequiredException => (StatusCodes.Status403Forbidden, ForbiddenTitle),
+            WorkflowStartRefusedException { IsFault: false, Code: WorkflowScriptingSwitch.RefusedStartCode } => (StatusCodes.Status409Conflict, ConflictTitle),
+            WorkflowStartRefusedException { IsFault: false, Code: NativeBlockRetirements.RefusedStartCode } => (StatusCodes.Status409Conflict, ConflictTitle),
+            WorkflowStartRefusedException { IsFault: false } => (StatusCodes.Status403Forbidden, ForbiddenTitle),
 
-            UserNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            RoleNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            WorkflowNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            AutomationBlockedByDeviceModelException => (StatusCodes.Status409Conflict, "Conflict"),
-            AutomationNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            AutomationFolderNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            AutomationTriggerNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            WorkflowExecutionNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            RoomNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            BabyMonitorProfileNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            LogicalDeviceNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            DeviceSourceNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            MergeSuggestionNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            UtilityMeterNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            TariffPlanNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            TariffVariableNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            TariffComponentNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            TariffFormulaNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            ScheduledCoefficientRuleNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            SceneNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            DashboardNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            WidgetNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            WidgetRepositoryNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            WidgetInstallationNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            WidgetUpdateRefusedException => (StatusCodes.Status409Conflict, "Conflict"),
-            OidcProviderNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            ExternalIdentityLinkNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            WebAuthnCredentialNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            PluginTypeNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            PluginInstanceNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            ConfigFlowNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            BlueprintNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            BlueprintRepositoryNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
-            BlueprintInstallationNotFoundException => (StatusCodes.Status404NotFound, "Not Found"),
+            UserNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            RoleNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            WorkflowNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            AutomationBlockedByDeviceModelException => (StatusCodes.Status409Conflict, ConflictTitle),
+            AutomationNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            AutomationFolderNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            AutomationTriggerNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            WorkflowExecutionNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            RoomNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            BabyMonitorProfileNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            LogicalDeviceNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            DeviceSourceNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            MergeSuggestionNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            UtilityMeterNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            TariffPlanNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            TariffVariableNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            TariffComponentNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            TariffFormulaNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            ScheduledCoefficientRuleNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            SceneNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            DashboardNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            WidgetNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            WidgetRepositoryNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            WidgetInstallationNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            WidgetUpdateRefusedException => (StatusCodes.Status409Conflict, ConflictTitle),
+            OidcProviderNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            ExternalIdentityLinkNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            WebAuthnCredentialNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            PluginTypeNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            PluginInstanceNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            ConfigFlowNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            BlueprintNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            BlueprintRepositoryNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
+            BlueprintInstallationNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
 
-            FeatureManagedException => (StatusCodes.Status409Conflict, "Conflict"),
-            WorkloadProviderSwitchPendingException => (StatusCodes.Status409Conflict, "Conflict"),
-            ManagedWorkloadSettingsNotServedException => (StatusCodes.Status503ServiceUnavailable, "Service Unavailable"),
-            CapabilitySwitchedOffException => (StatusCodes.Status409Conflict, "Conflict"),
-            HomeNotConfiguredException => (StatusCodes.Status409Conflict, "Conflict"),
-            DuplicateResourceException => (StatusCodes.Status409Conflict, "Conflict"),
-            LocationReporterLimitException => (StatusCodes.Status409Conflict, "Conflict"),
-            BuiltInAdministratorProtectedException => (StatusCodes.Status409Conflict, "Conflict"),
-            BabyMonitorProfileConflictException => (StatusCodes.Status409Conflict, "Conflict"),
-            WorkflowInUseException => (StatusCodes.Status409Conflict, "Conflict"),
-            WorkflowHasActiveExecutionsException => (StatusCodes.Status409Conflict, "Conflict"),
-            WorkflowDraftChangedException => (StatusCodes.Status409Conflict, "Conflict"),
-            WorkflowRevisionMismatchException => (StatusCodes.Status409Conflict, "Conflict"),
-            WorkflowHasBlueprintInstallationException => (StatusCodes.Status409Conflict, "Conflict"),
-            PluginTypeHasInstancesException => (StatusCodes.Status409Conflict, "Conflict"),
-            PluginUpdateInProgressException => (StatusCodes.Status409Conflict, "Conflict"),
-            PluginInstanceDeletingException => (StatusCodes.Status409Conflict, "Conflict"),
-            PluginInstanceDeleteUnfinishedException => (StatusCodes.Status409Conflict, "Conflict"),
-            WorkflowConcurrencyException => (StatusCodes.Status409Conflict, "Conflict"),
+            FeatureManagedException => (StatusCodes.Status409Conflict, ConflictTitle),
+            WorkloadProviderSwitchPendingException => (StatusCodes.Status409Conflict, ConflictTitle),
+            ManagedWorkloadSettingsNotServedException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
+            CapabilitySwitchedOffException => (StatusCodes.Status409Conflict, ConflictTitle),
+            HomeNotConfiguredException => (StatusCodes.Status409Conflict, ConflictTitle),
+            DuplicateResourceException => (StatusCodes.Status409Conflict, ConflictTitle),
+            LocationReporterLimitException => (StatusCodes.Status409Conflict, ConflictTitle),
+            BuiltInAdministratorProtectedException => (StatusCodes.Status409Conflict, ConflictTitle),
+            BabyMonitorProfileConflictException => (StatusCodes.Status409Conflict, ConflictTitle),
+            WorkflowInUseException => (StatusCodes.Status409Conflict, ConflictTitle),
+            WorkflowHasActiveExecutionsException => (StatusCodes.Status409Conflict, ConflictTitle),
+            WorkflowDraftChangedException => (StatusCodes.Status409Conflict, ConflictTitle),
+            WorkflowRevisionMismatchException => (StatusCodes.Status409Conflict, ConflictTitle),
+            WorkflowHasBlueprintInstallationException => (StatusCodes.Status409Conflict, ConflictTitle),
+            PluginTypeHasInstancesException => (StatusCodes.Status409Conflict, ConflictTitle),
+            PluginUpdateInProgressException => (StatusCodes.Status409Conflict, ConflictTitle),
+            PluginInstanceDeletingException => (StatusCodes.Status409Conflict, ConflictTitle),
+            PluginInstanceDeleteUnfinishedException => (StatusCodes.Status409Conflict, ConflictTitle),
+            WorkflowConcurrencyException => (StatusCodes.Status409Conflict, ConflictTitle),
 
-            WorkloadConcurrencyConflictException => (StatusCodes.Status409Conflict, "Conflict"),
-            WorkloadConsentRenewalRefusedException => (StatusCodes.Status409Conflict, "Conflict"),
+            WorkloadConcurrencyConflictException => (StatusCodes.Status409Conflict, ConflictTitle),
+            WorkloadConsentRenewalRefusedException => (StatusCodes.Status409Conflict, ConflictTitle),
             WorkloadParameterReferenceResolutionException => (StatusCodes.Status422UnprocessableEntity, "Unprocessable Entity"),
 
             DbUpdateConcurrencyException when DatabaseContention.IsLostOptimisticRace(exception)
-                => (StatusCodes.Status409Conflict, "Conflict"),
+                => (StatusCodes.Status409Conflict, ConflictTitle),
 
             HelperCycleDetectedException => (StatusCodes.Status422UnprocessableEntity, "Unprocessable Entity"),
 
-            LoginAddressBlockedException => (StatusCodes.Status429TooManyRequests, "Too Many Requests"),
-            TotpRateLimitedException => (StatusCodes.Status429TooManyRequests, "Too Many Requests"),
-            TotpLockedException => (StatusCodes.Status429TooManyRequests, "Too Many Requests"),
-            ConfigFlowCapExceededException => (StatusCodes.Status429TooManyRequests, "Too Many Requests"),
-            CameraViewerLimitExceededException => (StatusCodes.Status429TooManyRequests, "Too Many Requests"),
-            CameraEventMediaLimitExceededException => (StatusCodes.Status429TooManyRequests, "Too Many Requests"),
+            LoginAddressBlockedException => (StatusCodes.Status429TooManyRequests, TooManyRequestsTitle),
+            TotpRateLimitedException => (StatusCodes.Status429TooManyRequests, TooManyRequestsTitle),
+            TotpLockedException => (StatusCodes.Status429TooManyRequests, TooManyRequestsTitle),
+            ConfigFlowCapExceededException => (StatusCodes.Status429TooManyRequests, TooManyRequestsTitle),
+            CameraViewerLimitExceededException => (StatusCodes.Status429TooManyRequests, TooManyRequestsTitle),
+            CameraEventMediaLimitExceededException => (StatusCodes.Status429TooManyRequests, TooManyRequestsTitle),
 
-            WebAuthnNotConfiguredException => (StatusCodes.Status503ServiceUnavailable, "Service Unavailable"),
-            ObjectStorageUnavailableException => (StatusCodes.Status503ServiceUnavailable, "Service Unavailable"),
-            PluginTypeNotLoadedException => (StatusCodes.Status503ServiceUnavailable, "Service Unavailable"),
-            WorkflowCompilationUnansweredException => (StatusCodes.Status503ServiceUnavailable, "Service Unavailable"),
-            WorkflowStartRefusedException => (StatusCodes.Status503ServiceUnavailable, "Service Unavailable"),
-            CompilationFaultException => (StatusCodes.Status503ServiceUnavailable, "Service Unavailable"),
-            WorkflowSaveNotPublishedException => (StatusCodes.Status503ServiceUnavailable, "Service Unavailable"),
-            RedisConnectionException or RedisTimeoutException => (StatusCodes.Status503ServiceUnavailable, "Service Unavailable"),
+            WebAuthnNotConfiguredException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
+            ObjectStorageUnavailableException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
+            PluginTypeNotLoadedException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
+            WorkflowCompilationUnansweredException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
+            WorkflowStartRefusedException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
+            CompilationFaultException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
+            WorkflowSaveNotPublishedException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
+            RedisConnectionException or RedisTimeoutException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
 
             DbUpdateException dbUpdate when IsClientDataException(dbUpdate)
-                => (StatusCodes.Status400BadRequest, "Bad Request"),
+                => (StatusCodes.Status400BadRequest, BadRequestTitle),
 
             PostgresException { SqlState: "22021" or "22P05" or "22001" or "22007" or "22008" or "22003" or "22P02" }
-                => (StatusCodes.Status400BadRequest, "Bad Request"),
+                => (StatusCodes.Status400BadRequest, BadRequestTitle),
 
             _ => (StatusCodes.Status500InternalServerError, "An error occurred processing your request")
         };

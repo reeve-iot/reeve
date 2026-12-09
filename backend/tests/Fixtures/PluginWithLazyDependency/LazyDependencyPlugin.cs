@@ -28,7 +28,7 @@ public sealed class LazyDependencyFactory : IPluginFactory
     public PluginCategory Category => PluginCategory.Output;
     public IReadOnlyCollection<PluginConfigField> ConfigurationSchema => [];
 
-    public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices hostServices)
+    public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host)
     {
         PrivateDependency.Touch();
         return new LazyDependencyPluginInstance();

@@ -231,9 +231,8 @@ internal sealed class TariffService(ReeveDbContext dbContext, IFormulaEngine for
 
     public async Task<TariffVariableResponse> UpsertVariableAsync(Guid userId, Guid planId, Guid? variableId, UpsertTariffVariableRequest request, CancellationToken ct = default)
     {
-        var plan = await dbContext.TariffPlans
-            .FirstOrDefaultAsync(p => p.Id == planId, ct)
-            ?? throw new TariffPlanNotFoundException(planId);
+        if (!await dbContext.TariffPlans.AnyAsync(p => p.Id == planId, ct))
+            throw new TariffPlanNotFoundException(planId);
 
         TariffVariable variable;
         if (variableId.HasValue)
@@ -330,9 +329,8 @@ internal sealed class TariffService(ReeveDbContext dbContext, IFormulaEngine for
 
     public async Task<TariffComponentResponse> UpsertComponentAsync(Guid userId, Guid planId, Guid? componentId, UpsertTariffComponentRequest request, CancellationToken ct = default)
     {
-        var plan = await dbContext.TariffPlans
-            .FirstOrDefaultAsync(p => p.Id == planId, ct)
-            ?? throw new TariffPlanNotFoundException(planId);
+        if (!await dbContext.TariffPlans.AnyAsync(p => p.Id == planId, ct))
+            throw new TariffPlanNotFoundException(planId);
 
         if (request.FixedValue.HasValue && request.FixedValue.Value < 0)
         {
@@ -391,9 +389,8 @@ internal sealed class TariffService(ReeveDbContext dbContext, IFormulaEngine for
             throw new ArgumentException("Tariff rate value must not be negative.", nameof(request));
         }
 
-        var variable = await dbContext.TariffVariables
-            .FirstOrDefaultAsync(v => v.Id == variableId && v.TariffPlanId == planId, ct)
-            ?? throw new TariffVariableNotFoundException(variableId);
+        if (!await dbContext.TariffVariables.AnyAsync(v => v.Id == variableId && v.TariffPlanId == planId, ct))
+            throw new TariffVariableNotFoundException(variableId);
 
         ScheduledCoefficientRule rule;
         if (ruleId.HasValue)

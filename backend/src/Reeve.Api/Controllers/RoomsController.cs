@@ -11,6 +11,8 @@ namespace Reeve.Api.Controllers;
 [Authorize(Policy = AuthorizationPolicies.AccessToken)]
 public sealed class RoomsController(IHouseholdService householdService) : ReeveControllerBase
 {
+    private const string InvalidAccessTokenMessage = "Invalid access token";
+
     private readonly IHouseholdService householdService = householdService;
 
     [HttpGet]
@@ -19,7 +21,7 @@ public sealed class RoomsController(IHouseholdService householdService) : ReeveC
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -40,7 +42,7 @@ public sealed class RoomsController(IHouseholdService householdService) : ReeveC
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -70,7 +72,7 @@ public sealed class RoomsController(IHouseholdService householdService) : ReeveC
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -98,7 +100,7 @@ public sealed class RoomsController(IHouseholdService householdService) : ReeveC
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try

@@ -89,7 +89,7 @@ internal static class ReaderRole
         var percent = cpu.Percent();
         var settled = await SettleAsync(service, consumer, args, ct);
         var readers = followSet.Readers();
-        var lags = consumer.Lags.Order().ToList();
+        var lags = consumer.Lags().Order().ToList();
         var result = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             ["role"] = "reader",
@@ -108,12 +108,12 @@ internal static class ReaderRole
             ["skipped_forward"] = consumer.SkippedForward,
             ["skipped_forward_covered"] = consumer.SkippedCovered,
             ["skipped_forward_uncovered"] = consumer.SkippedUncovered,
-            ["uncovered_samples"] = consumer.UncoveredSamples,
+            ["uncovered_samples"] = consumer.UncoveredSamples(),
             ["restores"] = router.Checkpoints.Restores,
             ["restores_verified"] = restores.Verified,
             ["restores_unverified"] = restores.Unverified,
             ["settled"] = settled,
-            ["gaps"] = consumer.Gaps,
+            ["gaps"] = consumer.Gaps(),
             ["followed"] = readers.Count,
             ["complete"] = readers.Count(reader => reader.Complete),
             ["availability"] = readers.Select(reader => reader.Availability.ToString()).Distinct().Order().ToList(),

@@ -52,7 +52,7 @@ public sealed partial class BabyMonitorEvaluator(IBabyMonitorClock clock, IBabyM
                 _motionBlockedUntil = now + TimeSpan.FromSeconds(Math.Max(options.Value.ProfileRefreshSeconds, 30));
             }
         }
-        var household = _household!.Household;
+        var household = _household.Household;
         if (!household.Enabled)
         {
             board.SetTargets(new Dictionary<Guid, BabyMonitorCameraRoute?>(), []);

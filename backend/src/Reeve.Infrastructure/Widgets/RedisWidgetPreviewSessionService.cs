@@ -61,7 +61,7 @@ public sealed partial class RedisWidgetPreviewSessionService(
         WidgetPreviewSessionDto? dto;
         try
         {
-            dto = JsonSerializer.Deserialize<WidgetPreviewSessionDto>((string)json!, JsonOpts);
+            dto = JsonSerializer.Deserialize<WidgetPreviewSessionDto>(((string)json)!, JsonOpts);
         }
         catch (JsonException ex)
         {
@@ -91,7 +91,7 @@ public sealed partial class RedisWidgetPreviewSessionService(
 
         try
         {
-            var dto = JsonSerializer.Deserialize<WidgetPreviewSessionDto>((string)json!, JsonOpts);
+            var dto = JsonSerializer.Deserialize<WidgetPreviewSessionDto>(((string)json)!, JsonOpts);
             if (dto != null)
                 await db.SortedSetRemoveAsync(UserIndexKey(dto.UserId), sessionId.ToString("D"));
         }

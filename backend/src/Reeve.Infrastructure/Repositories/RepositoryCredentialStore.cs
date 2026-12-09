@@ -83,8 +83,8 @@ internal sealed class RepositoryCredentialStore : IRepositoryCredentialStore
         var blueprintRepos = await db.BlueprintRepositories.Where(r => r.CredentialId == credentialId).ToListAsync(cancellationToken);
         foreach (var r in blueprintRepos) r.SetCredential(null);
 
-        var indexes = await db.ResourceIndexes.Where(i => i.CredentialId == credentialId).ToListAsync(cancellationToken);
-        foreach (var i in indexes) i.SetCredential(null);
+        var resourceIndexes = await db.ResourceIndexes.Where(i => i.CredentialId == credentialId).ToListAsync(cancellationToken);
+        foreach (var i in resourceIndexes) i.SetCredential(null);
 
         var pluginRepos = await db.PluginRepositories.Where(r => r.CredentialId == credentialId).ToListAsync(cancellationToken);
         foreach (var r in pluginRepos) r.SetCredential(null);

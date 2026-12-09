@@ -42,6 +42,9 @@ public sealed class DeviceService(
     ReeveReadDbContext? readDbContext = null,
     Microsoft.Extensions.Options.IOptions<Reeve.Infrastructure.Configuration.AutomationFreshnessOptions>? freshnessOptions = null) : IDeviceService, Reeve.PluginAbstractions.Devices.IDeviceService, IPrivilegedDeviceCommandDispatcher, ICommandAssignmentPreflight, ISourceTargetedCommandDispatcher
 {
+    private const string FailureOutcome = "failure";
+    private const string UnknownPluginType = "unknown";
+
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
 
     private readonly ReeveDbContext dbContext = dbContext;
@@ -234,21 +237,21 @@ public sealed class DeviceService(
             await inputPlugin.SendDeviceCommandAsync(source.ExternalId, commandName, payloadJson, cancellationToken);
             logEntry.Complete(CommandExecutionStatus.Accepted, systemClock.UtcNow, null);
             await dbContext.SaveChangesAsync(cancellationToken);
-            domainMetrics.RecordDeviceCommand(pluginTypeId ?? "unknown", "success");
+            domainMetrics.RecordDeviceCommand(pluginTypeId ?? UnknownPluginType, "success");
             response = CommandOutcome(logEntry);
         }
         catch (InvalidDeviceCommandException ex)
         {
             logEntry.Complete(CommandExecutionStatus.Failed, systemClock.UtcNow, ex.Message);
             await dbContext.SaveChangesAsync(cancellationToken);
-            domainMetrics.RecordDeviceCommand(pluginTypeId ?? "unknown", "failure");
+            domainMetrics.RecordDeviceCommand(pluginTypeId ?? UnknownPluginType, FailureOutcome);
             throw;
         }
         catch (Exception ex) when (IsAdapterTimeout(ex, cancellationToken))
         {
             logEntry.Complete(CommandExecutionStatus.TimedOut, systemClock.UtcNow, DeviceCommandTimeoutException.Describe(device.Id, pluginTypeId));
             await dbContext.SaveChangesAsync(cancellationToken);
-            domainMetrics.RecordDeviceCommand(pluginTypeId ?? "unknown", "timeout");
+            domainMetrics.RecordDeviceCommand(pluginTypeId ?? UnknownPluginType, "timeout");
             await NotifyCommandStatusAsync(device.Id, logEntry, cancellationToken);
             return CommandOutcome(logEntry, pluginTypeId, ex);
         }
@@ -256,7 +259,7 @@ public sealed class DeviceService(
         {
             logEntry.Complete(CommandExecutionStatus.Failed, systemClock.UtcNow, exception.Message);
             await dbContext.SaveChangesAsync(cancellationToken);
-            domainMetrics.RecordDeviceCommand(pluginTypeId ?? "unknown", "failure");
+            domainMetrics.RecordDeviceCommand(pluginTypeId ?? UnknownPluginType, FailureOutcome);
             response = CommandOutcome(logEntry);
         }
 
@@ -552,28 +555,28 @@ public sealed class DeviceService(
             await inputPlugin.SendDeviceCommandAsync(source.ExternalId, deviceCommand, cancellationToken);
             logEntry.Complete(CommandExecutionStatus.Accepted, systemClock.UtcNow, null);
             await dbContext.SaveChangesAsync(cancellationToken);
-            domainMetrics.RecordDeviceCommand(pluginTypeId ?? "unknown", "success");
+            domainMetrics.RecordDeviceCommand(pluginTypeId ?? UnknownPluginType, "success");
             response = CommandOutcome(logEntry);
         }
         catch (InvalidDeviceCommandException ex)
         {
             logEntry.Complete(CommandExecutionStatus.Failed, systemClock.UtcNow, ex.Message);
             await dbContext.SaveChangesAsync(cancellationToken);
-            domainMetrics.RecordDeviceCommand(pluginTypeId ?? "unknown", "failure");
+            domainMetrics.RecordDeviceCommand(pluginTypeId ?? UnknownPluginType, FailureOutcome);
             throw;
         }
         catch (TypedCommandsNotSupportedException ex)
         {
             logEntry.Complete(CommandExecutionStatus.Failed, systemClock.UtcNow, ex.Message);
             await dbContext.SaveChangesAsync(cancellationToken);
-            domainMetrics.RecordDeviceCommand(pluginTypeId ?? "unknown", "failure");
+            domainMetrics.RecordDeviceCommand(pluginTypeId ?? UnknownPluginType, FailureOutcome);
             throw;
         }
         catch (Exception ex) when (IsAdapterTimeout(ex, cancellationToken))
         {
             logEntry.Complete(CommandExecutionStatus.TimedOut, systemClock.UtcNow, DeviceCommandTimeoutException.Describe(deviceId, pluginTypeId));
             await dbContext.SaveChangesAsync(cancellationToken);
-            domainMetrics.RecordDeviceCommand(pluginTypeId ?? "unknown", "timeout");
+            domainMetrics.RecordDeviceCommand(pluginTypeId ?? UnknownPluginType, "timeout");
             await NotifyCommandStatusAsync(device.Id, logEntry, cancellationToken);
             return CommandOutcome(logEntry, pluginTypeId, ex);
         }
@@ -581,7 +584,7 @@ public sealed class DeviceService(
         {
             logEntry.Complete(CommandExecutionStatus.Failed, systemClock.UtcNow, exception.Message);
             await dbContext.SaveChangesAsync(cancellationToken);
-            domainMetrics.RecordDeviceCommand(pluginTypeId ?? "unknown", "failure");
+            domainMetrics.RecordDeviceCommand(pluginTypeId ?? UnknownPluginType, FailureOutcome);
             response = CommandOutcome(logEntry);
         }
 

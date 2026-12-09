@@ -2,7 +2,7 @@ using Reeve.PluginAbstractions.Discovery;
 
 namespace Reeve.Infrastructure.Discovery.Matchers;
 
-public sealed class DhcpMatcher
+public static class DhcpMatcher
 {
     private const string CriteriaVendorClassId = "vendorClassIdentifier";
     private const string CriteriaHostnamePattern = "hostnamePattern";

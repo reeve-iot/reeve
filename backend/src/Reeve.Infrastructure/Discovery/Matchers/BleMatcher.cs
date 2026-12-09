@@ -2,7 +2,7 @@ using Reeve.PluginAbstractions.Discovery;
 
 namespace Reeve.Infrastructure.Discovery.Matchers;
 
-public sealed class BleMatcher
+public static class BleMatcher
 {
     private const string CriteriaManufacturerDataPrefix = "manufacturerDataPrefix";
     private const string CriteriaServiceUuid = "serviceUuid";

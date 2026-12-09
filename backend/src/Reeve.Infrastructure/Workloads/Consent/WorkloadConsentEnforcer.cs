@@ -100,8 +100,8 @@ public sealed partial class WorkloadConsentEnforcer(
             return refusal;
         }
 
-        var (source, read, facts, grant) = judged.Covered!.Value;
-        var pins = await attachmentPins.PinsAsync(ConsentedOperatorNetworkNames(facts.After, grant!.ConsentedProfile!), cancellationToken)
+        var (source, _, facts, grant) = judged.Covered!.Value;
+        var pins = await attachmentPins.PinsAsync(ConsentedOperatorNetworkNames(facts.After, grant.ConsentedProfile!), cancellationToken)
             .ConfigureAwait(false);
         var result = await lifecycle.MaterializeAsync(
             new WorkloadGroupInstall

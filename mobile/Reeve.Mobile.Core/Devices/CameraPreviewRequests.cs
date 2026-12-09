@@ -2,7 +2,7 @@ namespace Reeve.Mobile.Core.Devices;
 
 public sealed class CameraPreviewRequests
 {
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private readonly HashSet<Guid> cameras = [];
 
     public bool Contains(Guid cameraDeviceId)

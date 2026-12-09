@@ -32,6 +32,54 @@ public sealed partial class DemoContentBuilder(
     IChangeLog changeLog,
     Reeve.Application.Configuration.IDeploymentCapabilities capabilities)
 {
+    private const string AwayModeScene = "Away Mode";
+    private const string ReadingValueField = "ReadingValue";
+    private const string GoodNightScene = "Good Night";
+    private const string EveningSceneField = "EveningScene";
+    private const string SingleClickEvent = "button.singleClick";
+    private const string SetpointField = "Setpoint";
+    private const string WelcomeHomeScene = "Welcome Home";
+    private const string GoodMorningScene = "Good Morning";
+    private const string PartyCounterHelper = "party_counter";
+    private const string OutdoorLightField = "OutdoorLight";
+    private const string CurtainsField = "Curtains";
+    private const string BlindsField = "Blinds";
+    private const string MorningSceneField = "MorningScene";
+    private const string OpeningField = "Opening";
+    private const string DelayMsField = "DelayMs";
+    private const string WaitNodeId = "t_wait";
+    private const string ValveField = "Valve";
+    private const string EscapeLightField = "EscapeLight";
+    private const string SirenIsOn = "siren.isOn";
+    private const string SirenField = "Siren";
+    private const string DeviceEventTrigger = "DeviceEvent";
+    private const string StateChangeTrigger = "StateChange";
+    private const string ThresholdField = "Threshold";
+    private const string NotifyNodeId = "t_notify";
+    private const string SetNodeId = "t_set";
+    private const string RadiatorField = "Radiator";
+    private const string NotifyBlock = "notify";
+    private const string StringType = "String";
+    private const string LevelField = "Level";
+    private const string MessageField = "Message";
+    private const string TitleField = "Title";
+    private const string DurationMsField = "DurationMs";
+    private const string LightField = "Light";
+    private const string NumberType = "Number";
+    private const string PositionField = "Position";
+    private const string CoverField = "Cover";
+    private const string ValueField = "Value";
+    private const string TargetField = "Target";
+    private const string SceneField = "Scene";
+    private const string CoverPosition = "cover.position";
+    private const string LightIsOn = "light.isOn";
+    private const string LockState = "lock.lockState";
+    private const string ClimatePreset = "climate.preset";
+    private const string MediaPlayerCommand = "mediaplayer.command";
+    private const string PartyModeScene = "Party Mode";
+    private const string MovieNightScene = "Movie Night";
+    private const string VacationModeHelper = "vacation_mode";
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     private static readonly string BooleanTarget = PropertyTargets.PropertyTerm(PropertyTargets.BooleanTerm);
@@ -42,11 +90,9 @@ public sealed partial class DemoContentBuilder(
     {
         public const string CeilingLight = "living-room-ceiling-light";
         public const string FloorLamp = "living-room-floor-lamp";
-        public const string TvPlug = "living-room-tv-plug";
         public const string Blinds = "living-room-blinds";
         public const string MotionSensor = "living-room-motion-sensor";
         public const string BedroomClimateSensor = "bedroom-climate-sensor";
-        public const string Ac = "living-room-ac";
         public const string Tv = "living-room-tv";
         public const string Vacuum = "living-room-vacuum";
         public const string KitchenSpots = "kitchen-ceiling-spots";
@@ -57,7 +103,6 @@ public sealed partial class DemoContentBuilder(
         public const string BedsideLamp = "bedroom-bedside-lamp";
         public const string Trv = "bedroom-trv";
         public const string Curtains = "bedroom-curtains";
-        public const string CeilingFan = "bedroom-ceiling-fan";
         public const string Humidifier = "bedroom-humidifier";
         public const string Dehumidifier = "bathroom-dehumidifier";
         public const string TowelRail = "bathroom-towel-rail";
@@ -68,8 +113,6 @@ public sealed partial class DemoContentBuilder(
         public const string DoorContact = "front-door-contact";
         public const string SceneController = "hallway-scene-controller";
         public const string AlarmPanel = "hallway-alarm-panel";
-        public const string OfficeSwitch = "office-wall-switch";
-        public const string OfficeBlind = "office-slat-blind";
         public const string GarageDoor = "garage-door";
         public const string OutdoorLight = "garden-outdoor-light";
         public const string WeatherStation = "garden-weather-station";
@@ -242,7 +285,7 @@ public sealed partial class DemoContentBuilder(
 
     private async Task<IReadOnlyDictionary<string, Guid>> CreateHelpersAsync(CancellationToken cancellationToken)
     {
-        var names = new[] { "vacation_mode", "guest_mode", "party_counter" };
+        var names = new[] { VacationModeHelper, "guest_mode", PartyCounterHelper };
         var existing = (await dbContext.Helpers.Where(h => names.Contains(h.Name)).ToListAsync(cancellationToken))
             .GroupBy(h => h.Name, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.Ordinal);
@@ -263,9 +306,9 @@ public sealed partial class DemoContentBuilder(
             dbContext.Helpers.Add(new Helper(id, type, name, displayName, valueJson, configJson, attachId, target.OwnerUserId, now));
         }
 
-        Helper(HelperType.Boolean, "vacation_mode", "Vacation mode", "false", "{}");
+        Helper(HelperType.Boolean, VacationModeHelper, "Vacation mode", "false", "{}");
         Helper(HelperType.Boolean, "guest_mode", "Guest mode", "false", "{}");
-        Helper(HelperType.Counter, "party_counter", "Party counter", "0", "{}", D.SceneController);
+        Helper(HelperType.Counter, PartyCounterHelper, "Party counter", "0", "{}", D.SceneController);
 
         await dbContext.SaveChangesAsync(cancellationToken);
         return ids;
@@ -275,8 +318,8 @@ public sealed partial class DemoContentBuilder(
     {
         var sceneNames = new[]
         {
-            "Movie Night", "Good Morning", "Good Night", "Away Mode",
-            "Party Mode", "Focus Time", "Romantic Dinner", "Welcome Home",
+            MovieNightScene, GoodMorningScene, GoodNightScene, AwayModeScene,
+            PartyModeScene, "Focus Time", "Romantic Dinner", WelcomeHomeScene,
         };
         var demoSceneIds = sceneNames.ToDictionary(name => name, DemoContentIds.Scene, StringComparer.Ordinal);
         var demoIds = demoSceneIds.Values.ToArray();
@@ -323,52 +366,52 @@ public sealed partial class DemoContentBuilder(
             }
         }
 
-        Scene("Movie Night", "Dim warm light, blinds down, movie on", "clapperboard", "#6366f1", a =>
+        Scene(MovieNightScene, "Dim warm light, blinds down, movie on", "clapperboard", "#6366f1", a =>
         {
             a.On(D.CeilingLight); a.Brightness(D.CeilingLight, 15); a.Color(D.CeilingLight, 255, 147, 41);
             a.Off(D.FloorLamp); a.SwitchOff(D.KitchenSpots);
             a.Position(D.Blinds, 0);
-            a.Number(D.Tv, "mediaplayer.volume", 35); a.Token(D.Tv, "mediaplayer.command", "play");
+            a.Number(D.Tv, "mediaplayer.volume", 35); a.Token(D.Tv, MediaPlayerCommand, "play");
         });
 
-        Scene("Good Morning", "Warm light, curtains open, comfort heat, radio on", "sunrise", "#f59e0b", a =>
+        Scene(GoodMorningScene, "Warm light, curtains open, comfort heat, radio on", "sunrise", "#f59e0b", a =>
         {
             a.On(D.BedsideLamp); a.ColorTemp(D.BedsideLamp, 2700); a.Brightness(D.BedsideLamp, 60);
             a.Position(D.Curtains, 100);
-            a.Token(D.Trv, "climate.preset", "comfort"); a.Number(D.Trv, "climate.targetTemperature", 22);
+            a.Token(D.Trv, ClimatePreset, "comfort"); a.Number(D.Trv, "climate.targetTemperature", 22);
             a.SwitchOn(D.KitchenSpots);
             a.OpenEnum(D.Tv, "mediaplayer.source", "Radio");
         });
 
-        Scene("Good Night", "Everything off, doors locked, alarm armed, 5% nightlight", "moon", "#312e81", a =>
+        Scene(GoodNightScene, "Everything off, doors locked, alarm armed, 5% nightlight", "moon", "#312e81", a =>
         {
             a.Off(D.CeilingLight); a.Off(D.FloorLamp); a.SwitchOff(D.KitchenSpots); a.SwitchOff(D.TowelRail);
             a.On(D.BedsideLamp); a.Brightness(D.BedsideLamp, 5); a.ColorTemp(D.BedsideLamp, 2200);
             a.Position(D.Blinds, 0); a.Position(D.Curtains, 0);
-            a.Token(D.Tv, "mediaplayer.command", "stop");
-            a.Token(D.Lock, "lock.lockState", "locked");
+            a.Token(D.Tv, MediaPlayerCommand, "stop");
+            a.Token(D.Lock, LockState, "locked");
             a.Token(D.AlarmPanel, "alarmcontrolpanel.state", "armed_night");
-            a.Token(D.Trv, "climate.preset", "eco");
+            a.Token(D.Trv, ClimatePreset, "eco");
         });
 
-        Scene("Away Mode", "Locks, arms, drops heating — and sends the vacuum to work", "shield", "#0ea5e9", a =>
+        Scene(AwayModeScene, "Locks, arms, drops heating — and sends the vacuum to work", "shield", "#0ea5e9", a =>
         {
             a.Off(D.CeilingLight); a.Off(D.FloorLamp); a.SwitchOff(D.KitchenSpots); a.Off(D.BedsideLamp); a.Off(D.OutdoorLight);
-            a.Token(D.Trv, "climate.preset", "away");
-            a.Token(D.Lock, "lock.lockState", "locked");
+            a.Token(D.Trv, ClimatePreset, "away");
+            a.Token(D.Lock, LockState, "locked");
             a.Token(D.AlarmPanel, "alarmcontrolpanel.state", "armed_away");
             a.Position(D.Blinds, 0);
-            a.Token(D.Tv, "mediaplayer.command", "stop");
+            a.Token(D.Tv, MediaPlayerCommand, "stop");
             a.WaterHeaterOff(D.WaterHeater);
             a.Token(D.Vacuum, "vacuum.command", "start");
         });
 
-        Scene("Party Mode", "Colour-cycling lights and music up", "party-popper", "#ec4899", a =>
+        Scene(PartyModeScene, "Colour-cycling lights and music up", "party-popper", "#ec4899", a =>
         {
             a.On(D.CeilingLight); a.Brightness(D.CeilingLight, 100); a.OpenEnum(D.CeilingLight, "light.effect", "colorloop");
             a.On(D.FloorLamp); a.Brightness(D.FloorLamp, 80);
             a.SwitchOn(D.KitchenSpots);
-            a.Number(D.Tv, "mediaplayer.volume", 70); a.OpenEnum(D.Tv, "mediaplayer.source", "Spotify"); a.Token(D.Tv, "mediaplayer.command", "play");
+            a.Number(D.Tv, "mediaplayer.volume", 70); a.OpenEnum(D.Tv, "mediaplayer.source", "Spotify"); a.Token(D.Tv, MediaPlayerCommand, "play");
         });
 
         Scene("Focus Time", "Cool, bright light and daylight in", "target", "#10b981", a =>
@@ -376,7 +419,7 @@ public sealed partial class DemoContentBuilder(
             a.On(D.CeilingLight); a.ColorTemp(D.CeilingLight, 5000); a.Brightness(D.CeilingLight, 100);
             a.On(D.FloorLamp); a.Brightness(D.FloorLamp, 100);
             a.Position(D.Blinds, 100);
-            a.Token(D.Tv, "mediaplayer.command", "pause");
+            a.Token(D.Tv, MediaPlayerCommand, "pause");
             a.Number(D.Trv, "climate.targetTemperature", 21);
         });
 
@@ -386,16 +429,16 @@ public sealed partial class DemoContentBuilder(
             a.On(D.FloorLamp); a.Brightness(D.FloorLamp, 15);
             a.SwitchOn(D.KitchenSpots);
             a.Position(D.Blinds, 40);
-            a.Number(D.Tv, "mediaplayer.volume", 20); a.Token(D.Tv, "mediaplayer.command", "play");
+            a.Number(D.Tv, "mediaplayer.volume", 20); a.Token(D.Tv, MediaPlayerCommand, "play");
         });
 
-        Scene("Welcome Home", "Lights up, door unlocked, alarm off", "door-open", "#f97316", a =>
+        Scene(WelcomeHomeScene, "Lights up, door unlocked, alarm off", "door-open", "#f97316", a =>
         {
             a.On(D.CeilingLight); a.Brightness(D.CeilingLight, 80);
             a.SwitchOn(D.KitchenSpots);
-            a.Token(D.Lock, "lock.lockState", "unlocked");
+            a.Token(D.Lock, LockState, "unlocked");
             a.Token(D.AlarmPanel, "alarmcontrolpanel.state", "disarmed");
-            a.Token(D.Trv, "climate.preset", "comfort");
+            a.Token(D.Trv, ClimatePreset, "comfort");
             a.On(D.OutdoorLight);
         });
 
@@ -421,15 +464,15 @@ public sealed partial class DemoContentBuilder(
             Count++;
         }
 
-        public void On(string s) => Add(s, "light.isOn", Toggle(true));
-        public void Off(string s) => Add(s, "light.isOn", Toggle(false));
+        public void On(string s) => Add(s, LightIsOn, Toggle(true));
+        public void Off(string s) => Add(s, LightIsOn, Toggle(false));
         public void Brightness(string s, int pct) => Add(s, "light.brightness", Num(pct));
         public void ColorTemp(string s, int kelvin) => Add(s, "light.colorTemperature", Num(kelvin));
         public void Color(string s, int r, int g, int b) => Add(s, "light.color", ColorJson(r, g, b));
         public void SwitchOn(string s) => Add(s, "switch.channels[0].isOn", Toggle(true));
         public void SwitchOff(string s) => Add(s, "switch.channels[0].isOn", Toggle(false));
         public void WaterHeaterOff(string s) => Add(s, "waterheater.isOn", Toggle(false));
-        public void Position(string s, int pct) => Add(s, "cover.position", Num(pct));
+        public void Position(string s, int pct) => Add(s, CoverPosition, Num(pct));
         public void Number(string s, string key, double v) => Add(s, key, Num(v));
         public void Token(string s, string key, string token) => Add(s, key, TokenJson(token));
         public void OpenEnum(string s, string key, string text) => Add(s, key, OpenEnumJson(text));
@@ -454,8 +497,8 @@ public sealed partial class DemoContentBuilder(
             "Activates the scene you pass in. The reusable atom every remote/button automation drives.",
             DemoWorkflowBuilders.Definition(
                 new[] { DemoWorkflowBuilders.ActivateSceneNode("n1", 360) },
-                new[] { DemoWorkflowBuilders.Edge(B, "n1", ("Scene", DemoWorkflowBuilders.FromInput("Scene"))) }),
-            DemoWorkflowBuilders.InputParams(("Scene", "Scene")));
+                new[] { DemoWorkflowBuilders.Edge(B, "n1", (SceneField, DemoWorkflowBuilders.FromInput(SceneField))) }),
+            DemoWorkflowBuilders.InputParams((SceneField, SceneField)));
 
         var wSetSwitch = CreateWorkflow(seed, "Set a switch",
             "Sets a switch/light on or off. Device + desired on-state flow in as inputs.",
@@ -464,8 +507,8 @@ public sealed partial class DemoContentBuilder(
                 new[]
                 {
                     DemoWorkflowBuilders.Edge(B, "n1",
-                        ("Target", DemoWorkflowBuilders.FromInput("Device")),
-                        ("Value", DemoWorkflowBuilders.FromInput("On"))),
+                        (TargetField, DemoWorkflowBuilders.FromInput("Device")),
+                        (ValueField, DemoWorkflowBuilders.FromInput("On"))),
                 }),
             DemoWorkflowBuilders.InputParams(("Device", BooleanTarget), ("On", "Boolean")));
 
@@ -476,34 +519,34 @@ public sealed partial class DemoContentBuilder(
                 new[]
                 {
                     DemoWorkflowBuilders.Edge(B, "n1",
-                        ("Target", DemoWorkflowBuilders.FromInput("Cover")),
-                        ("Value", DemoWorkflowBuilders.FromInput("Position"))),
+                        (TargetField, DemoWorkflowBuilders.FromInput(CoverField)),
+                        (ValueField, DemoWorkflowBuilders.FromInput(PositionField))),
                 }),
-            DemoWorkflowBuilders.InputParams(("Cover", NumberTarget), ("Position", "Number")));
+            DemoWorkflowBuilders.InputParams((CoverField, NumberTarget), (PositionField, NumberType)));
 
-        var wPulseLight = CreateWorkflow(seed, "Pulse a light",
+        CreateWorkflow(seed, "Pulse a light",
             "Turns a light on, waits, then off — a momentary pulse. Light + duration flow in as inputs.",
             DemoWorkflowBuilders.Definition(
                 new[]
                 {
                     DemoWorkflowBuilders.SetPropertyNode("on", PropertyTargets.BooleanTerm, 360),
-                    DemoWorkflowBuilders.WaitNode("wait", 0, passthrough: ["Light"], 720),
+                    DemoWorkflowBuilders.WaitNode("wait", 0, passthrough: [LightField], 720),
                     DemoWorkflowBuilders.SetPropertyNode("off", PropertyTargets.BooleanTerm, 1080),
                 },
                 new[]
                 {
                     DemoWorkflowBuilders.Edge(B, "on",
-                        ("Target", DemoWorkflowBuilders.FromInput("Light")),
-                        ("Value", DemoWorkflowBuilders.Literal(true))),
+                        (TargetField, DemoWorkflowBuilders.FromInput(LightField)),
+                        (ValueField, DemoWorkflowBuilders.Literal(true))),
                     DemoWorkflowBuilders.Edge(B, "wait",
-                        ("DurationMs", DemoWorkflowBuilders.FromInput("DurationMs")),
-                        ("Light", DemoWorkflowBuilders.FromInput("Light"))),
+                        (DurationMsField, DemoWorkflowBuilders.FromInput(DurationMsField)),
+                        (LightField, DemoWorkflowBuilders.FromInput(LightField))),
                     DemoWorkflowBuilders.Edge("on", "wait"),
                     DemoWorkflowBuilders.Edge("wait", "off",
-                        ("Target", DemoWorkflowBuilders.FromOutput("Light")),
-                        ("Value", DemoWorkflowBuilders.Literal(false))),
+                        (TargetField, DemoWorkflowBuilders.FromOutput(LightField)),
+                        (ValueField, DemoWorkflowBuilders.Literal(false))),
                 }),
-            DemoWorkflowBuilders.InputParams(("Light", BooleanTarget), ("DurationMs", "Int")));
+            DemoWorkflowBuilders.InputParams((LightField, BooleanTarget), (DurationMsField, "Int")));
 
         var wSendAlert = CreateWorkflow(seed, "Send an alert",
             "Sends a notification. Title, message and level flow in as inputs — the generic alert atom.",
@@ -512,42 +555,42 @@ public sealed partial class DemoContentBuilder(
                 new[]
                 {
                     DemoWorkflowBuilders.Edge(B, "n1",
-                        ("Title", DemoWorkflowBuilders.FromInput("Title")),
-                        ("Message", DemoWorkflowBuilders.FromInput("Message")),
-                        ("Level", DemoWorkflowBuilders.FromInput("Level"))),
+                        (TitleField, DemoWorkflowBuilders.FromInput(TitleField)),
+                        (MessageField, DemoWorkflowBuilders.FromInput(MessageField)),
+                        (LevelField, DemoWorkflowBuilders.FromInput(LevelField))),
                 }),
-            DemoWorkflowBuilders.InputParams(("Title", "String"), ("Message", "String"), ("Level", "String")));
+            DemoWorkflowBuilders.InputParams((TitleField, StringType), (MessageField, StringType), (LevelField, StringType)));
 
         var wDoorbell = CreateWorkflow(seed, "Doorbell",
             "Announces a door press: sends a notification, then pulses a light. Light + duration flow in.",
             DemoWorkflowBuilders.Definition(
                 new[]
                 {
-                    DemoWorkflowBuilders.NotifyNode("notify", "Doorbell", "Someone is at the front door.", "info", 360,
-                        passthrough: ["Light", "DurationMs"]),
+                    DemoWorkflowBuilders.NotifyNode(NotifyBlock, "Doorbell", "Someone is at the front door.", "info", 360,
+                        passthrough: [LightField, DurationMsField]),
                     DemoWorkflowBuilders.SetPropertyNode("on", PropertyTargets.BooleanTerm, 720,
-                        passthrough: ["Light", "DurationMs"]),
-                    DemoWorkflowBuilders.WaitNode("wait", 0, passthrough: ["Light"], 1080),
+                        passthrough: [LightField, DurationMsField]),
+                    DemoWorkflowBuilders.WaitNode("wait", 0, passthrough: [LightField], 1080),
                     DemoWorkflowBuilders.SetPropertyNode("off", PropertyTargets.BooleanTerm, 1440),
                 },
                 new[]
                 {
-                    DemoWorkflowBuilders.Edge(B, "notify",
-                        ("Light", DemoWorkflowBuilders.FromInput("Light")),
-                        ("DurationMs", DemoWorkflowBuilders.FromInput("DurationMs"))),
-                    DemoWorkflowBuilders.Edge("notify", "on",
-                        ("Target", DemoWorkflowBuilders.FromOutput("Light")),
-                        ("Value", DemoWorkflowBuilders.Literal(true)),
-                        ("Light", DemoWorkflowBuilders.FromOutput("Light")),
-                        ("DurationMs", DemoWorkflowBuilders.FromOutput("DurationMs"))),
+                    DemoWorkflowBuilders.Edge(B, NotifyBlock,
+                        (LightField, DemoWorkflowBuilders.FromInput(LightField)),
+                        (DurationMsField, DemoWorkflowBuilders.FromInput(DurationMsField))),
+                    DemoWorkflowBuilders.Edge(NotifyBlock, "on",
+                        (TargetField, DemoWorkflowBuilders.FromOutput(LightField)),
+                        (ValueField, DemoWorkflowBuilders.Literal(true)),
+                        (LightField, DemoWorkflowBuilders.FromOutput(LightField)),
+                        (DurationMsField, DemoWorkflowBuilders.FromOutput(DurationMsField))),
                     DemoWorkflowBuilders.Edge("on", "wait",
-                        ("DurationMs", DemoWorkflowBuilders.FromOutput("DurationMs")),
-                        ("Light", DemoWorkflowBuilders.FromOutput("Light"))),
+                        (DurationMsField, DemoWorkflowBuilders.FromOutput(DurationMsField)),
+                        (LightField, DemoWorkflowBuilders.FromOutput(LightField))),
                     DemoWorkflowBuilders.Edge("wait", "off",
-                        ("Target", DemoWorkflowBuilders.FromOutput("Light")),
-                        ("Value", DemoWorkflowBuilders.Literal(false))),
+                        (TargetField, DemoWorkflowBuilders.FromOutput(LightField)),
+                        (ValueField, DemoWorkflowBuilders.Literal(false))),
                 }),
-            DemoWorkflowBuilders.InputParams(("Light", BooleanTarget), ("DurationMs", "Int")));
+            DemoWorkflowBuilders.InputParams((LightField, BooleanTarget), (DurationMsField, "Int")));
 
         var wClimateGuard = CreateWorkflow(seed, "Climate guard (radiator)",
             "When a room sensor reads above a threshold, sets a radiator's target temperature and notifies. " +
@@ -558,36 +601,36 @@ public sealed partial class DemoContentBuilder(
                     DemoWorkflowBuilders.GetPropertyNode("read", PropertyTargets.NumberTerm, 360),
                     DemoWorkflowBuilders.IfElseNode("ifn",
                         "expr: ${previous.read.Value} > ${parameter.Threshold}",
-                        passthrough: ["Radiator", "Setpoint", "ReadingValue"],
+                        passthrough: [RadiatorField, SetpointField, ReadingValueField],
                         then: (
                             new List<object>
                             {
                                 DemoWorkflowBuilders.SubCanvasInputNode(),
-                                DemoWorkflowBuilders.SetPropertyNode("t_set", PropertyTargets.NumberTerm, 360),
-                                DemoWorkflowBuilders.NotifyNode("t_notify", "Bedroom warm",
+                                DemoWorkflowBuilders.SetPropertyNode(SetNodeId, PropertyTargets.NumberTerm, 360),
+                                DemoWorkflowBuilders.NotifyNode(NotifyNodeId, "Bedroom warm",
                                     "expr: \"Bedroom is \" + toString(round((${parameter.ReadingValue} ?? 0) * 10) / 10) + \"°C — easing the radiator.\"",
                                     "info", 720),
                             },
                             new List<object>
                             {
-                                DemoWorkflowBuilders.Edge(B, "t_set",
-                                    ("Target", DemoWorkflowBuilders.FromInput("Radiator")),
-                                    ("Value", DemoWorkflowBuilders.FromInput("Setpoint"))),
-                                DemoWorkflowBuilders.Edge("t_set", "t_notify"),
+                                DemoWorkflowBuilders.Edge(B, SetNodeId,
+                                    (TargetField, DemoWorkflowBuilders.FromInput(RadiatorField)),
+                                    (ValueField, DemoWorkflowBuilders.FromInput(SetpointField))),
+                                DemoWorkflowBuilders.Edge(SetNodeId, NotifyNodeId),
                             }),
                         els: null,
                         720),
                 },
                 new[]
                 {
-                    DemoWorkflowBuilders.Edge(B, "read", ("Target", DemoWorkflowBuilders.FromInput("Sensor"))),
+                    DemoWorkflowBuilders.Edge(B, "read", (TargetField, DemoWorkflowBuilders.FromInput("Sensor"))),
                     DemoWorkflowBuilders.Edge(B, "ifn",
-                        ("Radiator", DemoWorkflowBuilders.FromInput("Radiator")),
-                        ("Setpoint", DemoWorkflowBuilders.FromInput("Setpoint"))),
-                    DemoWorkflowBuilders.Edge("read", "ifn", ("ReadingValue", DemoWorkflowBuilders.FromOutput("Value"))),
+                        (RadiatorField, DemoWorkflowBuilders.FromInput(RadiatorField)),
+                        (SetpointField, DemoWorkflowBuilders.FromInput(SetpointField))),
+                    DemoWorkflowBuilders.Edge("read", "ifn", (ReadingValueField, DemoWorkflowBuilders.FromOutput(ValueField))),
                 }),
             DemoWorkflowBuilders.InputParams(
-                ("Sensor", NumberTarget), ("Threshold", "Number"), ("Radiator", NumberTarget), ("Setpoint", "Number")));
+                ("Sensor", NumberTarget), (ThresholdField, NumberType), (RadiatorField, NumberTarget), (SetpointField, NumberType)));
 
         var wEnergyGuard = CreateWorkflow(seed, "Energy guard (shed load)",
             "When a power meter reads above a threshold, switches a load off and notifies. " +
@@ -598,34 +641,34 @@ public sealed partial class DemoContentBuilder(
                     DemoWorkflowBuilders.GetPropertyNode("read", PropertyTargets.NumberTerm, 360),
                     DemoWorkflowBuilders.IfElseNode("ifn",
                         "expr: ${previous.read.Value} > ${parameter.Threshold}",
-                        passthrough: ["Load", "ReadingValue"],
+                        passthrough: ["Load", ReadingValueField],
                         then: (
                             new List<object>
                             {
                                 DemoWorkflowBuilders.SubCanvasInputNode(),
-                                DemoWorkflowBuilders.SetPropertyNode("t_set", PropertyTargets.BooleanTerm, 360),
-                                DemoWorkflowBuilders.NotifyNode("t_notify", "High power",
+                                DemoWorkflowBuilders.SetPropertyNode(SetNodeId, PropertyTargets.BooleanTerm, 360),
+                                DemoWorkflowBuilders.NotifyNode(NotifyNodeId, "High power",
                                     "expr: \"Power is \" + toString(round(${parameter.ReadingValue} ?? 0)) + \"W — shedding a load.\"",
                                     "warning", 720),
                             },
                             new List<object>
                             {
-                                DemoWorkflowBuilders.Edge(B, "t_set",
-                                    ("Target", DemoWorkflowBuilders.FromInput("Load")),
-                                    ("Value", DemoWorkflowBuilders.Literal(false))),
-                                DemoWorkflowBuilders.Edge("t_set", "t_notify"),
+                                DemoWorkflowBuilders.Edge(B, SetNodeId,
+                                    (TargetField, DemoWorkflowBuilders.FromInput("Load")),
+                                    (ValueField, DemoWorkflowBuilders.Literal(false))),
+                                DemoWorkflowBuilders.Edge(SetNodeId, NotifyNodeId),
                             }),
                         els: null,
                         720),
                 },
                 new[]
                 {
-                    DemoWorkflowBuilders.Edge(B, "read", ("Target", DemoWorkflowBuilders.FromInput("Meter"))),
+                    DemoWorkflowBuilders.Edge(B, "read", (TargetField, DemoWorkflowBuilders.FromInput("Meter"))),
                     DemoWorkflowBuilders.Edge(B, "ifn", ("Load", DemoWorkflowBuilders.FromInput("Load"))),
-                    DemoWorkflowBuilders.Edge("read", "ifn", ("ReadingValue", DemoWorkflowBuilders.FromOutput("Value"))),
+                    DemoWorkflowBuilders.Edge("read", "ifn", (ReadingValueField, DemoWorkflowBuilders.FromOutput(ValueField))),
                 }),
             DemoWorkflowBuilders.InputParams(
-                ("Meter", NumberTarget), ("Threshold", "Number"), ("Load", BooleanTarget)));
+                ("Meter", NumberTarget), (ThresholdField, NumberType), ("Load", BooleanTarget)));
 
         var wMotionLight = CreateWorkflow(seed, "Motion light (when dark)",
             "When a sensor's illuminance is below a threshold, switches a light on. " +
@@ -636,76 +679,76 @@ public sealed partial class DemoContentBuilder(
                     DemoWorkflowBuilders.GetPropertyNode("read", PropertyTargets.NumberTerm, 360),
                     DemoWorkflowBuilders.IfElseNode("ifn",
                         "expr: ${previous.read.Value} < ${parameter.DarkBelow}",
-                        passthrough: ["Light"],
+                        passthrough: [LightField],
                         then: (
                             new List<object>
                             {
                                 DemoWorkflowBuilders.SubCanvasInputNode(),
-                                DemoWorkflowBuilders.SetPropertyNode("t_set", PropertyTargets.BooleanTerm, 360),
+                                DemoWorkflowBuilders.SetPropertyNode(SetNodeId, PropertyTargets.BooleanTerm, 360),
                             },
                             new List<object>
                             {
-                                DemoWorkflowBuilders.Edge(B, "t_set",
-                                    ("Target", DemoWorkflowBuilders.FromInput("Light")),
-                                    ("Value", DemoWorkflowBuilders.Literal(true))),
+                                DemoWorkflowBuilders.Edge(B, SetNodeId,
+                                    (TargetField, DemoWorkflowBuilders.FromInput(LightField)),
+                                    (ValueField, DemoWorkflowBuilders.Literal(true))),
                             }),
                         els: null,
                         720),
                 },
                 new[]
                 {
-                    DemoWorkflowBuilders.Edge(B, "read", ("Target", DemoWorkflowBuilders.FromInput("MotionSensor"))),
-                    DemoWorkflowBuilders.Edge(B, "ifn", ("Light", DemoWorkflowBuilders.FromInput("Light"))),
+                    DemoWorkflowBuilders.Edge(B, "read", (TargetField, DemoWorkflowBuilders.FromInput("MotionSensor"))),
+                    DemoWorkflowBuilders.Edge(B, "ifn", (LightField, DemoWorkflowBuilders.FromInput(LightField))),
                     DemoWorkflowBuilders.Edge("read", "ifn"),
                 }),
             DemoWorkflowBuilders.InputParams(
-                ("MotionSensor", NumberTarget), ("DarkBelow", "Number"), ("Light", BooleanTarget)));
+                ("MotionSensor", NumberTarget), ("DarkBelow", NumberType), (LightField, BooleanTarget)));
 
-        var vacationHelper = helperIds.GetValueOrDefault("vacation_mode");
+        var vacationHelper = helperIds.GetValueOrDefault(VacationModeHelper);
 
         Bind(seed, "Vacation mode armed", "Pushes a heads-up notification when vacation mode turns on.",
             wSendAlert,
             Binding(
-                ("Title", "Vacation mode armed"),
-                ("Message", "Vacation mode is on. Enjoy your trip!"),
-                ("Level", "info")),
+                (TitleField, "Vacation mode armed"),
+                (MessageField, "Vacation mode is on. Enjoy your trip!"),
+                (LevelField, "info")),
             enabled: true,
-            new (string, string?)[] { ("StateChange", HelperStateChangeCfg(vacationHelper, "true")) });
+            new (string, string?)[] { (StateChangeTrigger, HelperStateChangeCfg(vacationHelper, "true")) });
 
         Bind(seed, "Doorbell", "Announces a doorbell press: notify, then flash the outdoor light.",
             wDoorbell,
             Binding(
-                ("Light", PropertyBinding(D.OutdoorLight, "light.isOn")),
-                ("DurationMs", 3000)),
+                (LightField, PropertyBinding(D.OutdoorLight, LightIsOn)),
+                (DurationMsField, 3000)),
             enabled: true,
             new (string, string?)[] { ("Webhook", Cfg(new { webhookId = "demo-doorbell" })) });
 
         Bind(seed, "Remote 1 → Welcome Home", "Scene controller button 1 runs the Welcome Home scene.",
             wRunScene,
-            Binding(("Scene", sceneIds["Welcome Home"].ToString())),
+            Binding((SceneField, sceneIds[WelcomeHomeScene].ToString())),
             enabled: true,
-            new[] { ("DeviceEvent", DeviceEventCfg(D.SceneController, "button.singleClick", 0)) });
+            new[] { (DeviceEventTrigger, DeviceEventCfg(D.SceneController, SingleClickEvent, 0)) });
 
         Bind(seed, "Remote 2 → Good Night", "Scene controller button 2 runs the Good Night scene.",
             wRunScene,
-            Binding(("Scene", sceneIds["Good Night"].ToString())),
+            Binding((SceneField, sceneIds[GoodNightScene].ToString())),
             enabled: true,
-            new[] { ("DeviceEvent", DeviceEventCfg(D.SceneController, "button.singleClick", 1)) });
+            new[] { (DeviceEventTrigger, DeviceEventCfg(D.SceneController, SingleClickEvent, 1)) });
 
         Bind(seed, "Remote 4 → Away Mode", "Scene controller button 4 runs the Away Mode scene.",
             wRunScene,
-            Binding(("Scene", sceneIds["Away Mode"].ToString())),
+            Binding((SceneField, sceneIds[AwayModeScene].ToString())),
             enabled: true,
-            new[] { ("DeviceEvent", DeviceEventCfg(D.SceneController, "button.singleClick", 3)) });
+            new[] { (DeviceEventTrigger, DeviceEventCfg(D.SceneController, SingleClickEvent, 3)) });
 
         Bind(seed, "Bedroom too warm → ease the radiator",
             "Every half hour, if the bedroom sensor reads above 20 °C, eases the radiator's setpoint to 18 °C.",
             wClimateGuard,
             Binding(
                 ("Sensor", PropertyBinding(D.BedroomClimateSensor, "sensor.temperature")),
-                ("Threshold", 20),
-                ("Radiator", PropertyBinding(D.Trv, "climate.targetTemperature")),
-                ("Setpoint", 18)),
+                (ThresholdField, 20),
+                (RadiatorField, PropertyBinding(D.Trv, "climate.targetTemperature")),
+                (SetpointField, 18)),
             enabled: true,
             new (string, string?)[] { ("Cron", Cfg(new { cronExpression = "*/30 * * * *" })) });
 
@@ -714,7 +757,7 @@ public sealed partial class DemoContentBuilder(
             wEnergyGuard,
             Binding(
                 ("Meter", PropertyBinding(D.EnergyMeter, "sensor.power")),
-                ("Threshold", 3000),
+                (ThresholdField, 3000),
                 ("Load", PropertyBinding(D.WaterHeater, "waterheater.isOn"))),
             enabled: true,
             new (string, string?)[] { ("Cron", Cfg(new { cronExpression = "*/15 * * * *" })) });
@@ -725,9 +768,9 @@ public sealed partial class DemoContentBuilder(
             Binding(
                 ("MotionSensor", PropertyBinding(D.MotionSensor, "sensor.illuminance")),
                 ("DarkBelow", 40),
-                ("Light", PropertyBinding(D.FloorLamp, "light.isOn"))),
+                (LightField, PropertyBinding(D.FloorLamp, LightIsOn))),
             enabled: true,
-            new[] { ("StateChange", StateChangeCfg(D.MotionSensor, "sensor.motionDetected", "true")) });
+            new[] { (StateChangeTrigger, StateChangeCfg(D.MotionSensor, "sensor.motionDetected", "true")) });
 
         var siren = DemoWorkflowBuilders.SetPropertyNode("n1", PropertyTargets.BooleanTerm, 360);
         var notify = DemoWorkflowBuilders.NotifyNode("n2", string.Empty, string.Empty, "error", 720);
@@ -738,38 +781,38 @@ public sealed partial class DemoContentBuilder(
                 new[]
                 {
                     DemoWorkflowBuilders.Edge(B, "n1",
-                        ("Target", DemoWorkflowBuilders.FromInput("Siren")),
-                        ("Value", DemoWorkflowBuilders.Literal(true))),
+                        (TargetField, DemoWorkflowBuilders.FromInput(SirenField)),
+                        (ValueField, DemoWorkflowBuilders.Literal(true))),
                     DemoWorkflowBuilders.Edge(B, "n2",
-                        ("Title", DemoWorkflowBuilders.FromInput("Title")),
-                        ("Message", DemoWorkflowBuilders.FromInput("Message"))),
+                        (TitleField, DemoWorkflowBuilders.FromInput(TitleField)),
+                        (MessageField, DemoWorkflowBuilders.FromInput(MessageField))),
                     DemoWorkflowBuilders.Edge("n1", "n2"),
                 }),
-            DemoWorkflowBuilders.InputParams(("Siren", BooleanTarget), ("Title", "String"), ("Message", "String")));
+            DemoWorkflowBuilders.InputParams((SirenField, BooleanTarget), (TitleField, StringType), (MessageField, StringType)));
 
         Bind(seed, "Gas leak response",
             "When a gas leak is detected, activates the siren and sends an error notification.",
             wThreatResponse,
             Binding(
-                ("Siren", PropertyBinding(D.Siren, "siren.isOn")),
-                ("Title", "Gas leak detected!"),
-                ("Message", "A gas leak was detected — the siren is sounding.")),
+                (SirenField, PropertyBinding(D.Siren, SirenIsOn)),
+                (TitleField, "Gas leak detected!"),
+                (MessageField, "A gas leak was detected — the siren is sounding.")),
             enabled: true,
-            new[] { ("StateChange", StateChangeCfg(D.GasDetector, "gasdetector.gasDetected", "true")) });
+            new[] { (StateChangeTrigger, StateChangeCfg(D.GasDetector, "gasdetector.gasDetected", "true")) });
 
         Bind(seed, "CO alarm response",
             "When CO is detected, activates the siren and sends an error notification.",
             wThreatResponse,
             Binding(
-                ("Siren", PropertyBinding(D.Siren, "siren.isOn")),
-                ("Title", "Carbon monoxide alarm!"),
-                ("Message", "CO detected — the siren is sounding.")),
+                (SirenField, PropertyBinding(D.Siren, SirenIsOn)),
+                (TitleField, "Carbon monoxide alarm!"),
+                (MessageField, "CO detected — the siren is sounding.")),
             enabled: true,
-            new[] { ("StateChange", StateChangeCfg(D.SmokeCo, "smokecodetector.coDetected", "true")) });
+            new[] { (StateChangeTrigger, StateChangeCfg(D.SmokeCo, "smokecodetector.coDetected", "true")) });
 
         var ifn = DemoWorkflowBuilders.IfElseNode("ifn",
             "expr: ${now.localHour} >= 22 || ${now.localHour} < 6",
-            passthrough: ["Scene", "Siren", "EscapeLight", "Cover", "Lock"],
+            passthrough: [SceneField, SirenField, EscapeLightField, CoverField, "Lock"],
             then: (
                 new List<object>
                 {
@@ -782,19 +825,19 @@ public sealed partial class DemoContentBuilder(
                 },
                 new List<object>
                 {
-                    DemoWorkflowBuilders.Edge(B, "n_scene", ("Scene", DemoWorkflowBuilders.FromInput("Scene"))),
+                    DemoWorkflowBuilders.Edge(B, "n_scene", (SceneField, DemoWorkflowBuilders.FromInput(SceneField))),
                     DemoWorkflowBuilders.Edge(B, "n_siren",
-                        ("Target", DemoWorkflowBuilders.FromInput("Siren")),
-                        ("Value", DemoWorkflowBuilders.Literal(true))),
+                        (TargetField, DemoWorkflowBuilders.FromInput(SirenField)),
+                        (ValueField, DemoWorkflowBuilders.Literal(true))),
                     DemoWorkflowBuilders.Edge(B, "n_light",
-                        ("Target", DemoWorkflowBuilders.FromInput("EscapeLight")),
-                        ("Value", DemoWorkflowBuilders.Literal(true))),
+                        (TargetField, DemoWorkflowBuilders.FromInput(EscapeLightField)),
+                        (ValueField, DemoWorkflowBuilders.Literal(true))),
                     DemoWorkflowBuilders.Edge(B, "n_cover",
-                        ("Target", DemoWorkflowBuilders.FromInput("Cover")),
-                        ("Value", DemoWorkflowBuilders.Literal(100))),
+                        (TargetField, DemoWorkflowBuilders.FromInput(CoverField)),
+                        (ValueField, DemoWorkflowBuilders.Literal(100))),
                     DemoWorkflowBuilders.Edge(B, "n_lock",
-                        ("Target", DemoWorkflowBuilders.FromInput("Lock")),
-                        ("Value", DemoWorkflowBuilders.Literal("unlocked"))),
+                        (TargetField, DemoWorkflowBuilders.FromInput("Lock")),
+                        (ValueField, DemoWorkflowBuilders.Literal("unlocked"))),
                 }),
             els: (
                 new List<object>
@@ -806,13 +849,13 @@ public sealed partial class DemoContentBuilder(
                 },
                 new List<object>
                 {
-                    DemoWorkflowBuilders.Edge(B, "d_scene", ("Scene", DemoWorkflowBuilders.FromInput("Scene"))),
+                    DemoWorkflowBuilders.Edge(B, "d_scene", (SceneField, DemoWorkflowBuilders.FromInput(SceneField))),
                     DemoWorkflowBuilders.Edge(B, "d_siren",
-                        ("Target", DemoWorkflowBuilders.FromInput("Siren")),
-                        ("Value", DemoWorkflowBuilders.Literal(true))),
+                        (TargetField, DemoWorkflowBuilders.FromInput(SirenField)),
+                        (ValueField, DemoWorkflowBuilders.Literal(true))),
                     DemoWorkflowBuilders.Edge(B, "d_lock",
-                        ("Target", DemoWorkflowBuilders.FromInput("Lock")),
-                        ("Value", DemoWorkflowBuilders.Literal("unlocked"))),
+                        (TargetField, DemoWorkflowBuilders.FromInput("Lock")),
+                        (ValueField, DemoWorkflowBuilders.Literal("unlocked"))),
                 }),
             360);
         var wEmergencyVisual = CreateWorkflow(seed, "Emergency response (visual)",
@@ -825,27 +868,27 @@ public sealed partial class DemoContentBuilder(
                 new[]
                 {
                     DemoWorkflowBuilders.Edge(B, "ifn",
-                        ("Scene", DemoWorkflowBuilders.FromInput("Scene")),
-                        ("Siren", DemoWorkflowBuilders.FromInput("Siren")),
-                        ("EscapeLight", DemoWorkflowBuilders.FromInput("EscapeLight")),
-                        ("Cover", DemoWorkflowBuilders.FromInput("Cover")),
+                        (SceneField, DemoWorkflowBuilders.FromInput(SceneField)),
+                        (SirenField, DemoWorkflowBuilders.FromInput(SirenField)),
+                        (EscapeLightField, DemoWorkflowBuilders.FromInput(EscapeLightField)),
+                        (CoverField, DemoWorkflowBuilders.FromInput(CoverField)),
                         ("Lock", DemoWorkflowBuilders.FromInput("Lock"))),
                 }),
             DemoWorkflowBuilders.InputParams(
-                ("Scene", "Scene"), ("Siren", BooleanTarget), ("EscapeLight", BooleanTarget), ("Cover", NumberTarget), ("Lock", StringTarget)));
+                (SceneField, SceneField), (SirenField, BooleanTarget), (EscapeLightField, BooleanTarget), (CoverField, NumberTarget), ("Lock", StringTarget)));
 
         Bind(seed, "Smoke emergency",
             "When smoke is detected, runs the visual emergency response: activates Away Mode, sounds the siren, " +
             "and (at night) lights the escape route, opens the cover and unlocks the door.",
             wEmergencyVisual,
             Binding(
-                ("Scene", sceneIds["Away Mode"].ToString()),
-                ("Siren", PropertyBinding(D.Siren, "siren.isOn")),
-                ("EscapeLight", PropertyBinding(D.CeilingLight, "light.isOn")),
-                ("Cover", PropertyBinding(D.Blinds, "cover.position")),
-                ("Lock", PropertyBinding(D.Lock, "lock.lockState"))),
+                (SceneField, sceneIds[AwayModeScene].ToString()),
+                (SirenField, PropertyBinding(D.Siren, SirenIsOn)),
+                (EscapeLightField, PropertyBinding(D.CeilingLight, LightIsOn)),
+                (CoverField, PropertyBinding(D.Blinds, CoverPosition)),
+                ("Lock", PropertyBinding(D.Lock, LockState))),
             enabled: true,
-            new[] { ("StateChange", StateChangeCfg(D.SmokeCo, "smokecodetector.smokeDetected", "true")) });
+            new[] { (StateChangeTrigger, StateChangeCfg(D.SmokeCo, "smokecodetector.smokeDetected", "true")) });
 
         if (capabilities.IsOn(CapabilitySwitches.CSharpScripting))
         {
@@ -853,8 +896,8 @@ public sealed partial class DemoContentBuilder(
                 "await Host.ActivateSceneAsync((System.Guid)Input[\"Scene\"], CancellationToken);\n" +
                 "Output[\"Summary\"] = \"Leak response: scene activated.\";";
             var emScript = DemoWorkflowBuilders.CSharpNode("n1", emergencyScriptCode,
-                inPorts: new object[] { new { name = "Scene", type = "Scene" } },
-                outPorts: new object[] { new { name = "Summary", type = "String" } },
+                inPorts: new object[] { new { name = SceneField, type = SceneField } },
+                outPorts: new object[] { new { name = "Summary", type = StringType } },
                 360);
             var emValve = DemoWorkflowBuilders.SetPropertyNode("n2", PropertyTargets.BooleanTerm, 720);
             var emSiren = DemoWorkflowBuilders.SetPropertyNode("n3", PropertyTargets.BooleanTerm, 1080);
@@ -867,60 +910,60 @@ public sealed partial class DemoContentBuilder(
                     new[] { emScript, emValve, emSiren, emNotify },
                     new[]
                     {
-                        DemoWorkflowBuilders.Edge(B, "n1", ("Scene", DemoWorkflowBuilders.FromInput("Scene"))),
+                        DemoWorkflowBuilders.Edge(B, "n1", (SceneField, DemoWorkflowBuilders.FromInput(SceneField))),
                         DemoWorkflowBuilders.Edge(B, "n2",
-                            ("Target", DemoWorkflowBuilders.FromInput("Valve")),
-                            ("Value", DemoWorkflowBuilders.Literal(false))),
+                            (TargetField, DemoWorkflowBuilders.FromInput(ValveField)),
+                            (ValueField, DemoWorkflowBuilders.Literal(false))),
                         DemoWorkflowBuilders.Edge(B, "n3",
-                            ("Target", DemoWorkflowBuilders.FromInput("Siren")),
-                            ("Value", DemoWorkflowBuilders.Literal(true))),
-                        DemoWorkflowBuilders.Edge("n1", "n4", ("Message", DemoWorkflowBuilders.FromOutput("Summary"))),
+                            (TargetField, DemoWorkflowBuilders.FromInput(SirenField)),
+                            (ValueField, DemoWorkflowBuilders.Literal(true))),
+                        DemoWorkflowBuilders.Edge("n1", "n4", (MessageField, DemoWorkflowBuilders.FromOutput("Summary"))),
                         DemoWorkflowBuilders.Edge("n1", "n2"),
                         DemoWorkflowBuilders.Edge("n2", "n3"),
                         DemoWorkflowBuilders.Edge("n3", "n4"),
                     }),
-                DemoWorkflowBuilders.InputParams(("Scene", "Scene"), ("Valve", BooleanTarget), ("Siren", BooleanTarget)));
+                DemoWorkflowBuilders.InputParams((SceneField, SceneField), (ValveField, BooleanTarget), (SirenField, BooleanTarget)));
 
             Bind(seed, "Water leak protection",
                 "When a leak is detected in the kitchen or bathroom, runs the script-driven emergency response: " +
                 "activates Away Mode, shuts the water-main valve, sounds the siren and notifies the household.",
                 wEmergencyScript,
                 Binding(
-                    ("Scene", sceneIds["Away Mode"].ToString()),
-                    ("Valve", PropertyBinding(D.WaterMainValve, "valve.isOpen")),
-                    ("Siren", PropertyBinding(D.Siren, "siren.isOn"))),
+                    (SceneField, sceneIds[AwayModeScene].ToString()),
+                    (ValveField, PropertyBinding(D.WaterMainValve, "valve.isOpen")),
+                    (SirenField, PropertyBinding(D.Siren, SirenIsOn))),
                 enabled: true,
                 new[]
                 {
-                    ("StateChange", StateChangeCfg(D.KitchenLeak, "sensor.leakDetected", "true")),
-                    ("StateChange", StateChangeCfg(D.BathroomLeak, "sensor.leakDetected", "true")),
+                    (StateChangeTrigger, StateChangeCfg(D.KitchenLeak, "sensor.leakDetected", "true")),
+                    (StateChangeTrigger, StateChangeCfg(D.BathroomLeak, "sensor.leakDetected", "true")),
                 });
         }
 
         var swRead = DemoWorkflowBuilders.GetPropertyNode("read", PropertyTargets.NumberTerm, 360);
         var swIfn = DemoWorkflowBuilders.IfElseNode("ifn",
             "expr: ${previous.read.Value} < ${parameter.MoistureBelow}",
-            passthrough: ["Valve", "DurationMs"],
+            passthrough: [ValveField, DurationMsField],
             then: (
                 new List<object>
                 {
                     DemoWorkflowBuilders.SubCanvasInputNode(),
                     DemoWorkflowBuilders.SetPropertyNode("t_open", PropertyTargets.BooleanTerm, 360),
-                    DemoWorkflowBuilders.WaitNode("t_wait", 0, passthrough: ["Valve"], 720),
+                    DemoWorkflowBuilders.WaitNode(WaitNodeId, 0, passthrough: [ValveField], 720),
                     DemoWorkflowBuilders.SetPropertyNode("t_close", PropertyTargets.BooleanTerm, 1080),
                 },
                 new List<object>
                 {
                     DemoWorkflowBuilders.Edge(B, "t_open",
-                        ("Target", DemoWorkflowBuilders.FromInput("Valve")),
-                        ("Value", DemoWorkflowBuilders.Literal(true))),
-                    DemoWorkflowBuilders.Edge(B, "t_wait",
-                        ("DurationMs", DemoWorkflowBuilders.FromInput("DurationMs")),
-                        ("Valve", DemoWorkflowBuilders.FromInput("Valve"))),
-                    DemoWorkflowBuilders.Edge("t_open", "t_wait"),
-                    DemoWorkflowBuilders.Edge("t_wait", "t_close",
-                        ("Target", DemoWorkflowBuilders.FromOutput("Valve")),
-                        ("Value", DemoWorkflowBuilders.Literal(false))),
+                        (TargetField, DemoWorkflowBuilders.FromInput(ValveField)),
+                        (ValueField, DemoWorkflowBuilders.Literal(true))),
+                    DemoWorkflowBuilders.Edge(B, WaitNodeId,
+                        (DurationMsField, DemoWorkflowBuilders.FromInput(DurationMsField)),
+                        (ValveField, DemoWorkflowBuilders.FromInput(ValveField))),
+                    DemoWorkflowBuilders.Edge("t_open", WaitNodeId),
+                    DemoWorkflowBuilders.Edge(WaitNodeId, "t_close",
+                        (TargetField, DemoWorkflowBuilders.FromOutput(ValveField)),
+                        (ValueField, DemoWorkflowBuilders.Literal(false))),
                 }),
             els: null,
             720);
@@ -931,14 +974,14 @@ public sealed partial class DemoContentBuilder(
                 new[] { swRead, swIfn },
                 new[]
                 {
-                    DemoWorkflowBuilders.Edge(B, "read", ("Target", DemoWorkflowBuilders.FromInput("SoilSensor"))),
+                    DemoWorkflowBuilders.Edge(B, "read", (TargetField, DemoWorkflowBuilders.FromInput("SoilSensor"))),
                     DemoWorkflowBuilders.Edge(B, "ifn",
-                        ("Valve", DemoWorkflowBuilders.FromInput("Valve")),
-                        ("DurationMs", DemoWorkflowBuilders.FromInput("DurationMs"))),
+                        (ValveField, DemoWorkflowBuilders.FromInput(ValveField)),
+                        (DurationMsField, DemoWorkflowBuilders.FromInput(DurationMsField))),
                     DemoWorkflowBuilders.Edge("read", "ifn"),
                 }),
             DemoWorkflowBuilders.InputParams(
-                ("SoilSensor", NumberTarget), ("MoistureBelow", "Number"), ("Valve", BooleanTarget), ("DurationMs", "Int")));
+                ("SoilSensor", NumberTarget), ("MoistureBelow", NumberType), (ValveField, BooleanTarget), (DurationMsField, "Int")));
 
         Bind(seed, "Smart garden watering",
             "Every morning at 06:00, if the garden soil reads below 35% moisture, opens the irrigation valve " +
@@ -947,8 +990,8 @@ public sealed partial class DemoContentBuilder(
             Binding(
                 ("SoilSensor", PropertyBinding(D.SoilProbe, "sensor.soilMoisture")),
                 ("MoistureBelow", 35),
-                ("Valve", PropertyBinding(D.IrrigationValve, "valve.isOpen")),
-                ("DurationMs", 600000)),
+                (ValveField, PropertyBinding(D.IrrigationValve, "valve.isOpen")),
+                (DurationMsField, 600000)),
             enabled: true,
             new (string, string?)[] { ("Cron", Cfg(new { cronExpression = "0 6 * * *" })) });
 
@@ -962,39 +1005,39 @@ public sealed partial class DemoContentBuilder(
                 new[]
                 {
                     DemoWorkflowBuilders.Edge(B, "w",
-                        ("DurationMs", DemoWorkflowBuilders.FromInput("DelayMs")),
+                        (DurationMsField, DemoWorkflowBuilders.FromInput(DelayMsField)),
                         ("Lock", DemoWorkflowBuilders.FromInput("Lock"))),
                     DemoWorkflowBuilders.Edge("w", "lk",
-                        ("Target", DemoWorkflowBuilders.FromOutput("Lock")),
-                        ("Value", DemoWorkflowBuilders.Literal("locked"))),
+                        (TargetField, DemoWorkflowBuilders.FromOutput("Lock")),
+                        (ValueField, DemoWorkflowBuilders.Literal("locked"))),
                 }),
-            DemoWorkflowBuilders.InputParams(("Lock", StringTarget), ("DelayMs", "Int")));
+            DemoWorkflowBuilders.InputParams(("Lock", StringTarget), (DelayMsField, "Int")));
 
         Bind(seed, "Auto-lock front door",
             "When the front door closes, waits two minutes, then locks it automatically.",
             wAutoLock,
             Binding(
-                ("Lock", PropertyBinding(D.Lock, "lock.lockState")),
-                ("DelayMs", 120000)),
+                ("Lock", PropertyBinding(D.Lock, LockState)),
+                (DelayMsField, 120000)),
             enabled: true,
-            new (string, string?)[] { ("StateChange", StateChangeCfg(D.DoorContact, "sensor.contactOpen", "false")) });
+            new (string, string?)[] { (StateChangeTrigger, StateChangeCfg(D.DoorContact, "sensor.contactOpen", "false")) });
 
-        var otlWait = DemoWorkflowBuilders.WaitNode("w", 0, passthrough: ["Opening"], 360);
+        var otlWait = DemoWorkflowBuilders.WaitNode("w", 0, passthrough: [OpeningField], 360);
         var otlReread = DemoWorkflowBuilders.GetPropertyNode("reread", PropertyTargets.NumberTerm, 720);
         var otlIfn = DemoWorkflowBuilders.IfElseNode("ifn",
             "expr: ${previous.reread.Value} > 0",
-            passthrough: ["Title", "Message"],
+            passthrough: [TitleField, MessageField],
             then: (
                 new List<object>
                 {
                     DemoWorkflowBuilders.SubCanvasInputNode(),
-                    DemoWorkflowBuilders.NotifyNode("t_notify", string.Empty, string.Empty, "warning", 360),
+                    DemoWorkflowBuilders.NotifyNode(NotifyNodeId, string.Empty, string.Empty, "warning", 360),
                 },
                 new List<object>
                 {
-                    DemoWorkflowBuilders.Edge(B, "t_notify",
-                        ("Title", DemoWorkflowBuilders.FromInput("Title")),
-                        ("Message", DemoWorkflowBuilders.FromInput("Message"))),
+                    DemoWorkflowBuilders.Edge(B, NotifyNodeId,
+                        (TitleField, DemoWorkflowBuilders.FromInput(TitleField)),
+                        (MessageField, DemoWorkflowBuilders.FromInput(MessageField))),
                 }),
             els: null,
             1080);
@@ -1006,31 +1049,31 @@ public sealed partial class DemoContentBuilder(
                 new[]
                 {
                     DemoWorkflowBuilders.Edge(B, "w",
-                        ("DurationMs", DemoWorkflowBuilders.FromInput("DelayMs")),
-                        ("Opening", DemoWorkflowBuilders.FromInput("Opening"))),
-                    DemoWorkflowBuilders.Edge("w", "reread", ("Target", DemoWorkflowBuilders.FromOutput("Opening"))),
+                        (DurationMsField, DemoWorkflowBuilders.FromInput(DelayMsField)),
+                        (OpeningField, DemoWorkflowBuilders.FromInput(OpeningField))),
+                    DemoWorkflowBuilders.Edge("w", "reread", (TargetField, DemoWorkflowBuilders.FromOutput(OpeningField))),
                     DemoWorkflowBuilders.Edge(B, "ifn",
-                        ("Title", DemoWorkflowBuilders.FromInput("Title")),
-                        ("Message", DemoWorkflowBuilders.FromInput("Message"))),
+                        (TitleField, DemoWorkflowBuilders.FromInput(TitleField)),
+                        (MessageField, DemoWorkflowBuilders.FromInput(MessageField))),
                     DemoWorkflowBuilders.Edge("reread", "ifn"),
                 }),
             DemoWorkflowBuilders.InputParams(
-                ("Opening", NumberTarget), ("DelayMs", "Int"), ("Title", "String"), ("Message", "String")));
+                (OpeningField, NumberTarget), (DelayMsField, "Int"), (TitleField, StringType), (MessageField, StringType)));
 
         Bind(seed, "Garage left open → alert",
             "When the garage door opens, waits ten minutes and — if it's still open — sends a warning notification.",
             wOpenTooLong,
             Binding(
-                ("Opening", PropertyBinding(D.GarageDoor, "cover.position")),
-                ("DelayMs", 600000),
-                ("Title", "Garage open"),
-                ("Message", "The garage has been open for a while.")),
+                (OpeningField, PropertyBinding(D.GarageDoor, CoverPosition)),
+                (DelayMsField, 600000),
+                (TitleField, "Garage open"),
+                (MessageField, "The garage has been open for a while.")),
             enabled: true,
-            new (string, string?)[] { ("StateChange", StateChangeCfg(D.GarageDoor, "cover.state", "open")) });
+            new (string, string?)[] { (StateChangeTrigger, StateChangeCfg(D.GarageDoor, "cover.state", "open")) });
 
         var welcomeIfn = DemoWorkflowBuilders.IfElseNode("ifn",
             "expr: ${now.localHour} < 12",
-            passthrough: ["MorningScene", "EveningScene"],
+            passthrough: [MorningSceneField, EveningSceneField],
             then: (
                 new List<object>
                 {
@@ -1039,7 +1082,7 @@ public sealed partial class DemoContentBuilder(
                 },
                 new List<object>
                 {
-                    DemoWorkflowBuilders.Edge(B, "m_scene", ("Scene", DemoWorkflowBuilders.FromInput("MorningScene"))),
+                    DemoWorkflowBuilders.Edge(B, "m_scene", (SceneField, DemoWorkflowBuilders.FromInput(MorningSceneField))),
                 }),
             els: (
                 new List<object>
@@ -1049,7 +1092,7 @@ public sealed partial class DemoContentBuilder(
                 },
                 new List<object>
                 {
-                    DemoWorkflowBuilders.Edge(B, "e_scene", ("Scene", DemoWorkflowBuilders.FromInput("EveningScene"))),
+                    DemoWorkflowBuilders.Edge(B, "e_scene", (SceneField, DemoWorkflowBuilders.FromInput(EveningSceneField))),
                 }),
             360);
         var wWelcome = CreateWorkflow(seed, "Welcome (time-aware)",
@@ -1060,10 +1103,10 @@ public sealed partial class DemoContentBuilder(
                 new[]
                 {
                     DemoWorkflowBuilders.Edge(B, "ifn",
-                        ("MorningScene", DemoWorkflowBuilders.FromInput("MorningScene")),
-                        ("EveningScene", DemoWorkflowBuilders.FromInput("EveningScene"))),
+                        (MorningSceneField, DemoWorkflowBuilders.FromInput(MorningSceneField)),
+                        (EveningSceneField, DemoWorkflowBuilders.FromInput(EveningSceneField))),
                 }),
-            DemoWorkflowBuilders.InputParams(("MorningScene", "Scene"), ("EveningScene", "Scene")));
+            DemoWorkflowBuilders.InputParams((MorningSceneField, SceneField), (EveningSceneField, SceneField)));
 
         var sub1 = DemoWorkflowBuilders.SubWorkflowNode("sub1", wSetCover, 360);
         var sub2 = DemoWorkflowBuilders.SubWorkflowNode("sub2", wSetCover, 720);
@@ -1078,29 +1121,29 @@ public sealed partial class DemoContentBuilder(
                 new[]
                 {
                     DemoWorkflowBuilders.Edge(B, "sub1",
-                        ("Cover", DemoWorkflowBuilders.FromInput("Blinds")),
-                        ("Position", DemoWorkflowBuilders.Literal(0))),
+                        (CoverField, DemoWorkflowBuilders.FromInput(BlindsField)),
+                        (PositionField, DemoWorkflowBuilders.Literal(0))),
                     DemoWorkflowBuilders.Edge(B, "sub2",
-                        ("Cover", DemoWorkflowBuilders.FromInput("Curtains")),
-                        ("Position", DemoWorkflowBuilders.Literal(0))),
+                        (CoverField, DemoWorkflowBuilders.FromInput(CurtainsField)),
+                        (PositionField, DemoWorkflowBuilders.Literal(0))),
                     DemoWorkflowBuilders.Edge(B, "sub3",
-                        ("Device", DemoWorkflowBuilders.FromInput("OutdoorLight")),
+                        ("Device", DemoWorkflowBuilders.FromInput(OutdoorLightField)),
                         ("On", DemoWorkflowBuilders.Literal(true))),
                     DemoWorkflowBuilders.Edge(B, "sub4",
-                        ("Title", DemoWorkflowBuilders.Literal("Evening routine")),
-                        ("Message", DemoWorkflowBuilders.Literal("Blinds and curtains closed, the outdoor light is on.")),
-                        ("Level", DemoWorkflowBuilders.Literal("info"))),
+                        (TitleField, DemoWorkflowBuilders.Literal("Evening routine")),
+                        (MessageField, DemoWorkflowBuilders.Literal("Blinds and curtains closed, the outdoor light is on.")),
+                        (LevelField, DemoWorkflowBuilders.Literal("info"))),
                     DemoWorkflowBuilders.Edge("sub1", "sub2"),
                     DemoWorkflowBuilders.Edge("sub2", "sub3"),
                     DemoWorkflowBuilders.Edge("sub3", "sub4"),
                 }),
             DemoWorkflowBuilders.InputParams(
-                ("Blinds", NumberTarget), ("Curtains", NumberTarget), ("OutdoorLight", BooleanTarget)));
+                (BlindsField, NumberTarget), (CurtainsField, NumberTarget), (OutdoorLightField, BooleanTarget)));
 
         var rscSub = DemoWorkflowBuilders.SubWorkflowNode("sub", wRunScene, 360);
         var rscInc = DemoWorkflowBuilders.NodeDict("inc", "IncrementHelper",
             configuration: new Dictionary<string, object?> { ["Delta"] = 1 }, x: 720);
-        var rscNotify = DemoWorkflowBuilders.NotifyNode("notify", "Party mode", "Party started!", "info", 1080);
+        var rscNotify = DemoWorkflowBuilders.NotifyNode(NotifyBlock, "Party mode", "Party started!", "info", 1080);
         var wRunSceneCount = CreateWorkflow(seed, "Run scene & count",
             "Runs a scene (via the Run a scene atom), increments a counter helper, then notifies. The scene and the " +
             "counter helper flow in as inputs — a SubWorkflow composition plus a helper bump.",
@@ -1108,12 +1151,12 @@ public sealed partial class DemoContentBuilder(
                 new[] { rscSub, rscInc, rscNotify },
                 new[]
                 {
-                    DemoWorkflowBuilders.Edge(B, "sub", ("Scene", DemoWorkflowBuilders.FromInput("Scene"))),
+                    DemoWorkflowBuilders.Edge(B, "sub", (SceneField, DemoWorkflowBuilders.FromInput(SceneField))),
                     DemoWorkflowBuilders.Edge(B, "inc", ("HelperId", DemoWorkflowBuilders.FromInput("CounterHelper"))),
                     DemoWorkflowBuilders.Edge("sub", "inc"),
-                    DemoWorkflowBuilders.Edge("inc", "notify"),
+                    DemoWorkflowBuilders.Edge("inc", NotifyBlock),
                 }),
-            DemoWorkflowBuilders.InputParams(("Scene", "Scene"), ("CounterHelper", "String")));
+            DemoWorkflowBuilders.InputParams((SceneField, SceneField), ("CounterHelper", StringType)));
 
         var mrN1 = DemoWorkflowBuilders.SetPropertyNode("n1", PropertyTargets.NumberTerm, 360);
         var mrN2 = DemoWorkflowBuilders.SetPropertyNode("n2", PropertyTargets.NumberTerm, 720);
@@ -1126,19 +1169,19 @@ public sealed partial class DemoContentBuilder(
                 new[]
                 {
                     DemoWorkflowBuilders.Edge(B, "n1",
-                        ("Target", DemoWorkflowBuilders.FromInput("Blinds")),
-                        ("Value", DemoWorkflowBuilders.Literal(100))),
+                        (TargetField, DemoWorkflowBuilders.FromInput(BlindsField)),
+                        (ValueField, DemoWorkflowBuilders.Literal(100))),
                     DemoWorkflowBuilders.Edge(B, "n2",
-                        ("Target", DemoWorkflowBuilders.FromInput("Curtains")),
-                        ("Value", DemoWorkflowBuilders.Literal(100))),
+                        (TargetField, DemoWorkflowBuilders.FromInput(CurtainsField)),
+                        (ValueField, DemoWorkflowBuilders.Literal(100))),
                     DemoWorkflowBuilders.Edge(B, "n3",
-                        ("Target", DemoWorkflowBuilders.FromInput("OutdoorLight")),
-                        ("Value", DemoWorkflowBuilders.Literal(false))),
+                        (TargetField, DemoWorkflowBuilders.FromInput(OutdoorLightField)),
+                        (ValueField, DemoWorkflowBuilders.Literal(false))),
                     DemoWorkflowBuilders.Edge("n1", "n2"),
                     DemoWorkflowBuilders.Edge("n2", "n3"),
                 }),
             DemoWorkflowBuilders.InputParams(
-                ("Blinds", NumberTarget), ("Curtains", NumberTarget), ("OutdoorLight", BooleanTarget)));
+                (BlindsField, NumberTarget), (CurtainsField, NumberTarget), (OutdoorLightField, BooleanTarget)));
 
         var wuN1 = DemoWorkflowBuilders.ActivateSceneNode("n1", 360);
         var wuN2 = DemoWorkflowBuilders.SetPropertyNode("n2", PropertyTargets.BooleanTerm, 720);
@@ -1151,29 +1194,29 @@ public sealed partial class DemoContentBuilder(
                 new[] { wuN1, wuN2, wuN3 },
                 new[]
                 {
-                    DemoWorkflowBuilders.Edge(B, "n1", ("Scene", DemoWorkflowBuilders.FromInput("Scene"))),
+                    DemoWorkflowBuilders.Edge(B, "n1", (SceneField, DemoWorkflowBuilders.FromInput(SceneField))),
                     DemoWorkflowBuilders.Edge(B, "n2",
-                        ("Target", DemoWorkflowBuilders.FromInput("CoffeeOutlet")),
-                        ("Value", DemoWorkflowBuilders.Literal(true))),
+                        (TargetField, DemoWorkflowBuilders.FromInput("CoffeeOutlet")),
+                        (ValueField, DemoWorkflowBuilders.Literal(true))),
                     DemoWorkflowBuilders.Edge("n1", "n2"),
                     DemoWorkflowBuilders.Edge("n2", "n3"),
                 }),
-            DemoWorkflowBuilders.InputParams(("Scene", "Scene"), ("CoffeeOutlet", BooleanTarget)));
+            DemoWorkflowBuilders.InputParams((SceneField, SceneField), ("CoffeeOutlet", BooleanTarget)));
 
         CreateWorkflow(seed, "IfElse returns value",
             "Demonstrates declared output ports: the IfElse checks whether a label is positive, returns " +
             "\"positive\" (Then) or \"not-positive\" (Else) through a declared Result port, and wires it " +
             "to the workflow output — so the execution-detail panel shows the returned value.",
             DemoWorkflowBuilders.IfElseReturnsValueDefinition(),
-            DemoWorkflowBuilders.InputParams(("Label", "Number")),
-            DemoWorkflowBuilders.OutputParams(("Result", "String")));
+            DemoWorkflowBuilders.InputParams(("Label", NumberType)),
+            DemoWorkflowBuilders.OutputParams(("Result", StringType)));
 
         Bind(seed, "Welcome home",
             "On arriving home, activates the right scene for the time of day (Good Morning before noon, otherwise Welcome Home).",
             wWelcome,
             Binding(
-                ("MorningScene", sceneIds["Good Morning"].ToString()),
-                ("EveningScene", sceneIds["Welcome Home"].ToString())),
+                (MorningSceneField, sceneIds[GoodMorningScene].ToString()),
+                (EveningSceneField, sceneIds[WelcomeHomeScene].ToString())),
             enabled: true,
             new (string, string?)[] { ("GeofenceEnter", "{}") });
 
@@ -1181,9 +1224,9 @@ public sealed partial class DemoContentBuilder(
             "Fifteen minutes before sunset, closes the blinds and curtains, turns the outdoor light on, and notifies.",
             wEveningRoutine,
             Binding(
-                ("Blinds", PropertyBinding(D.Blinds, "cover.position")),
-                ("Curtains", PropertyBinding(D.Curtains, "cover.position")),
-                ("OutdoorLight", PropertyBinding(D.OutdoorLight, "light.isOn"))),
+                (BlindsField, PropertyBinding(D.Blinds, CoverPosition)),
+                (CurtainsField, PropertyBinding(D.Curtains, CoverPosition)),
+                (OutdoorLightField, PropertyBinding(D.OutdoorLight, LightIsOn))),
             enabled: true,
             new (string, string?)[] { ("Sun", Cfg(new { @event = "Sunset", offsetMinutes = -15 })) });
 
@@ -1191,18 +1234,18 @@ public sealed partial class DemoContentBuilder(
             "Scene controller button 3 runs Party Mode and bumps the party counter.",
             wRunSceneCount,
             Binding(
-                ("Scene", sceneIds["Party Mode"].ToString()),
-                ("CounterHelper", helperIds.GetValueOrDefault("party_counter").ToString())),
+                (SceneField, sceneIds[PartyModeScene].ToString()),
+                ("CounterHelper", helperIds.GetValueOrDefault(PartyCounterHelper).ToString())),
             enabled: true,
-            new[] { ("DeviceEvent", DeviceEventCfg(D.SceneController, "button.singleClick", 2)) });
+            new[] { (DeviceEventTrigger, DeviceEventCfg(D.SceneController, SingleClickEvent, 2)) });
 
         Bind(seed, "Morning routine",
             "Thirty minutes after sunrise, opens the blinds and curtains and turns the outdoor light off.",
             wMorningRoutine,
             Binding(
-                ("Blinds", PropertyBinding(D.Blinds, "cover.position")),
-                ("Curtains", PropertyBinding(D.Curtains, "cover.position")),
-                ("OutdoorLight", PropertyBinding(D.OutdoorLight, "light.isOn"))),
+                (BlindsField, PropertyBinding(D.Blinds, CoverPosition)),
+                (CurtainsField, PropertyBinding(D.Curtains, CoverPosition)),
+                (OutdoorLightField, PropertyBinding(D.OutdoorLight, LightIsOn))),
             enabled: true,
             new (string, string?)[] { ("Sun", Cfg(new { @event = "Sunrise", offsetMinutes = 30 })) });
 
@@ -1210,7 +1253,7 @@ public sealed partial class DemoContentBuilder(
             "At 06:30 on weekdays, runs Good Morning and turns the coffee machine on.",
             wWeekdayWakeup,
             Binding(
-                ("Scene", sceneIds["Good Morning"].ToString()),
+                (SceneField, sceneIds[GoodMorningScene].ToString()),
                 ("CoffeeOutlet", PropertyBinding(D.CoffeeOutlet, "outlet.channels[0].isOn"))),
             enabled: true,
             new (string, string?)[] { ("Cron", Cfg(new { cronExpression = "30 6 * * 1-5" })) });
@@ -1219,16 +1262,16 @@ public sealed partial class DemoContentBuilder(
             "Sends a warning notification when any battery-powered device reports a low battery.",
             wSendAlert,
             Binding(
-                ("Title", "Low battery"),
-                ("Message", "A device reported a low battery."),
-                ("Level", "warning")),
+                (TitleField, "Low battery"),
+                (MessageField, "A device reported a low battery."),
+                (LevelField, "warning")),
             enabled: true,
             new (string, string?)[]
             {
-                ("StateChange", StateChangeCfg(D.Lock, "lock.batteryLow", "true")),
-                ("StateChange", StateChangeCfg(D.KitchenLeak, "sensor.batteryLow", "true")),
-                ("StateChange", StateChangeCfg(D.SmokeCo, "smokecodetector.batteryLow", "true")),
-                ("StateChange", StateChangeCfg(D.BedroomClimateSensor, "sensor.batteryLow", "true")),
+                (StateChangeTrigger, StateChangeCfg(D.Lock, "lock.batteryLow", "true")),
+                (StateChangeTrigger, StateChangeCfg(D.KitchenLeak, "sensor.batteryLow", "true")),
+                (StateChangeTrigger, StateChangeCfg(D.SmokeCo, "smokecodetector.batteryLow", "true")),
+                (StateChangeTrigger, StateChangeCfg(D.BedroomClimateSensor, "sensor.batteryLow", "true")),
             });
 
         await workflowDb.SaveChangesAsync(cancellationToken);
@@ -1313,13 +1356,10 @@ public sealed partial class DemoContentBuilder(
         }
 
         var resumed = await RemovedDeviceAutomations.ResumeAsync(dbContext, workflowDb, rebuilt, systemClock.UtcNow, cancellationToken);
-        if (resumed.Count > 0)
+        if (resumed.Count > 0 && logger.IsEnabled(LogLevel.Information))
         {
-            if (logger.IsEnabled(LogLevel.Information))
-            {
-                var resumedNames = string.Join(", ", resumed.Select(item => item.Name));
-                LogAutomationsResumed(logger, resumed.Count, resumedNames);
-            }
+            var resumedNames = string.Join(", ", resumed.Select(item => item.Name));
+            LogAutomationsResumed(logger, resumed.Count, resumedNames);
         }
     }
 
@@ -1415,13 +1455,12 @@ public sealed partial class DemoContentBuilder(
         {
             dbContext.SharedDashboards.Add(new SharedDashboard(
                 DemoContentIds.HomeOverviewDashboard, "Home Overview", BuildHomeOverview(rooms, helperIds, sceneIds), isDefault: !hasDefault, now));
-            hasDefault = true;
         }
 
         if (!existing.Contains("Climate & Energy"))
         {
             dbContext.SharedDashboards.Add(new SharedDashboard(
-                DemoContentIds.ClimateEnergyDashboard, "Climate & Energy", BuildClimateEnergy(helperIds), isDefault: false, now));
+                DemoContentIds.ClimateEnergyDashboard, "Climate & Energy", BuildClimateEnergy(), isDefault: false, now));
         }
 
         if (!existing.Contains("Security"))
@@ -1433,7 +1472,7 @@ public sealed partial class DemoContentBuilder(
         var builders = new Dictionary<Guid, Func<string>>
         {
             [DemoContentIds.HomeOverviewDashboard] = () => BuildHomeOverview(rooms, helperIds, sceneIds),
-            [DemoContentIds.ClimateEnergyDashboard] = () => BuildClimateEnergy(helperIds),
+            [DemoContentIds.ClimateEnergyDashboard] = () => BuildClimateEnergy(),
             [DemoContentIds.SecurityDashboard] = BuildSecurity,
         };
         var demoIds = builders.Keys.ToArray();
@@ -1453,12 +1492,12 @@ public sealed partial class DemoContentBuilder(
             rooms.Where(r => r.Key is "Living Room" or "Kitchen" or "Bedroom" or "Bathroom")
                  .Select(r => RoomWidget(r.Key, r.Value)).ToArray());
         var leftBottom = Leaf("scenes",
-            SceneWidget("Movie Night", sceneIds["Movie Night"]),
-            SceneWidget("Good Morning", sceneIds["Good Morning"]),
-            SceneWidget("Good Night", sceneIds["Good Night"]),
-            SceneWidget("Party Mode", sceneIds["Party Mode"]),
-            HelperBoolWidget("Vacation mode", helperIds.GetValueOrDefault("vacation_mode")),
-            HelperCounterWidget("Party counter", helperIds.GetValueOrDefault("party_counter")));
+            SceneWidget(MovieNightScene, sceneIds[MovieNightScene]),
+            SceneWidget(GoodMorningScene, sceneIds[GoodMorningScene]),
+            SceneWidget(GoodNightScene, sceneIds[GoodNightScene]),
+            SceneWidget(PartyModeScene, sceneIds[PartyModeScene]),
+            HelperBoolWidget("Vacation mode", helperIds.GetValueOrDefault(VacationModeHelper)),
+            HelperCounterWidget("Party counter", helperIds.GetValueOrDefault(PartyCounterHelper)));
         var rightTop = Leaf("ambient",
             WeatherWidget(), ClockWidget());
         var rightBottom = Leaf("security",
@@ -1469,7 +1508,7 @@ public sealed partial class DemoContentBuilder(
             Rows([40, 60], rightTop, rightBottom)));
     }
 
-    private string BuildClimateEnergy(IReadOnlyDictionary<string, Guid> helperIds)
+    private string BuildClimateEnergy()
     {
         var temps = Leaf("temps",
             TextWidget("Temperatures, humidity and power — live from your sensors."),

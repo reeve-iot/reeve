@@ -6,6 +6,8 @@ namespace Reeve.Infrastructure.Alerts.Delivery;
 
 public static class AlertDeliverySinks
 {
+    private const string SinkInstanceIdsProperty = "sinkInstanceIds";
+
     internal static async Task<IReadOnlyList<Guid>> LockExistingAsync(ReeveDbContext db, IReadOnlyCollection<Guid> ids,
         CancellationToken ct)
     {
@@ -29,7 +31,7 @@ public static class AlertDeliverySinks
             .ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
     }
 
-    private static readonly string[] SinkInstanceIdsPath = new[] { "sinkInstanceIds" };
+    private static readonly string[] SinkInstanceIdsPath = new[] { SinkInstanceIdsProperty };
 
     internal static Task<int> ForgetAsync(ReeveDbContext db, Guid instanceId, DateTimeOffset now, CancellationToken ct)
     {
@@ -37,11 +39,11 @@ public static class AlertDeliverySinks
         var id = instanceId.ToString("D");
         return db.RuntimeSettings
             .Where(row => row.Category == AlertDeliverySettings.Category && row.Key == AlertDeliverySettings.Key
-                && PostgresJsonFunctions.JsonbTypeof(PostgresJsonFunctions.JsonbObjectField(row.Value, "sinkInstanceIds")) == "array"
-                && PostgresJsonFunctions.JsonbContains(PostgresJsonFunctions.JsonbObjectField(row.Value, "sinkInstanceIds"), PostgresJsonFunctions.ToJsonb(id)!))
+                && PostgresJsonFunctions.JsonbTypeof(PostgresJsonFunctions.JsonbObjectField(row.Value, SinkInstanceIdsProperty)) == "array"
+                && PostgresJsonFunctions.JsonbContains(PostgresJsonFunctions.JsonbObjectField(row.Value, SinkInstanceIdsProperty), PostgresJsonFunctions.ToJsonb(id)))
             .ExecuteUpdateAsync(set => set
                 .SetProperty(row => row.Value, row => PostgresJsonFunctions.JsonbSet(row.Value, SinkInstanceIdsPath,
-                    PostgresJsonFunctions.JsonbDelete(PostgresJsonFunctions.JsonbObjectField(row.Value, "sinkInstanceIds"), id)!)!)
+                    PostgresJsonFunctions.JsonbDelete(PostgresJsonFunctions.JsonbObjectField(row.Value, SinkInstanceIdsProperty), id)!))
                 .SetProperty(row => row.UpdatedUtc, now), ct);
     }
 }

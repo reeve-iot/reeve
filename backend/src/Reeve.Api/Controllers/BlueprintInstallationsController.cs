@@ -15,6 +15,8 @@ namespace Reeve.Api.Controllers;
 [Route("api/blueprint-installations")]
 public sealed class BlueprintInstallationsController(IBlueprintRepositoryService blueprintService) : ReeveControllerBase
 {
+    private const string InstallationNotFoundMessage = "Installation not found";
+
     private static readonly Guid HomeId = SeedIds.HomeId;
 
     [HttpGet("{installationId:guid}")]
@@ -34,7 +36,7 @@ public sealed class BlueprintInstallationsController(IBlueprintRepositoryService
         }
         catch (BlueprintInstallationNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Installation not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, InstallationNotFoundMessage));
         }
     }
 
@@ -79,7 +81,7 @@ public sealed class BlueprintInstallationsController(IBlueprintRepositoryService
         }
         catch (BlueprintInstallationNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Installation not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, InstallationNotFoundMessage));
         }
         catch (BlueprintNotFoundException)
         {
@@ -126,7 +128,7 @@ public sealed class BlueprintInstallationsController(IBlueprintRepositoryService
         }
         catch (BlueprintInstallationNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Installation not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, InstallationNotFoundMessage));
         }
     }
 
@@ -155,7 +157,7 @@ public sealed class BlueprintInstallationsController(IBlueprintRepositoryService
         }
         catch (BlueprintInstallationNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Installation not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, InstallationNotFoundMessage));
         }
         catch (BlueprintNotFoundException)
         {

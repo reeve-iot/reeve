@@ -69,7 +69,7 @@ internal sealed class MeterReportBuilder
     public const int BoundaryBytes = 32;
     public const int CompletedIdBytes = 16;
 
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private readonly MeterTagValue[] scratch = new MeterTagValue[MetricsWireLimits.MaxTagsPerSet];
     private readonly Dictionary<Meter, MeterState> meters = [];
     private readonly List<InstrumentState> live = [];
@@ -279,7 +279,7 @@ internal sealed class MeterReportBuilder
         }
         else
         {
-            AddSeries(state, totals, lookup, value, tags);
+            AddSeries(totals, lookup, value, tags);
         }
     }
 
@@ -293,12 +293,11 @@ internal sealed class MeterReportBuilder
         }
         else
         {
-            AddSeries(state, totals, lookup, value, tags);
+            AddSeries(totals, lookup, value, tags);
         }
     }
 
     private void AddSeries(
-        InstrumentState state,
         Dictionary<MeterTagSet, double> totals,
         Dictionary<MeterTagSet, double>.AlternateLookup<MeterTagProbe> lookup,
         double value,

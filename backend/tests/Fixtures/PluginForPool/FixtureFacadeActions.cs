@@ -42,13 +42,7 @@ public sealed class FixtureBackground
 
         foreach (var task in tasks)
         {
-            try
-            {
-                await task;
-            }
-            catch (Exception)
-            {
-            }
+            await task.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
     }
 }

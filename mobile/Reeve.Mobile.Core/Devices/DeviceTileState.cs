@@ -59,6 +59,9 @@ public sealed partial record DeviceTileState(
 
     private const string ClauseSeparator = " · ";
 
+    private const string ClosedWord = "Closed";
+    private const string ClearWord = "Clear";
+
     private const string NoValue = "—";
 
     private static readonly Dictionary<DeviceCategory, string[]> StateTokenKeys = new()
@@ -73,14 +76,14 @@ public sealed partial record DeviceTileState(
     private static readonly Dictionary<string, (string True, string False)> DetectionWords =
         new(StringComparer.OrdinalIgnoreCase)
         {
-            ["contactOpen"] = ("Open", "Closed"),
-            ["motionDetected"] = ("Motion", "Clear"),
-            ["occupancyDetected"] = ("Occupied", "Clear"),
-            ["presenceDetected"] = ("Present", "Clear"),
+            ["contactOpen"] = ("Open", ClosedWord),
+            ["motionDetected"] = ("Motion", ClearWord),
+            ["occupancyDetected"] = ("Occupied", ClearWord),
+            ["presenceDetected"] = ("Present", ClearWord),
             ["leakDetected"] = ("Leak", "Dry"),
             ["vibrationDetected"] = ("Vibration", "Still"),
             ["tamperDetected"] = ("Tampered", "Intact"),
-            ["gasDetected"] = ("Gas detected", "Clear"),
+            ["gasDetected"] = ("Gas detected", ClearWord),
         };
 
     public static DeviceTileState From(TypedDeviceSummaryResponse s, DateTimeOffset nowUtc)
@@ -183,7 +186,7 @@ public sealed partial record DeviceTileState(
         var isValve = category == DeviceCategory.Valve;
         if (!on.IsOn)
         {
-            return new Content(null, isValve ? "Closed" : "Off");
+            return new Content(null, isValve ? ClosedWord : "Off");
         }
 
         if (on.Gangs >= 2)
@@ -301,11 +304,11 @@ public sealed partial record DeviceTileState(
         var motion = CoverMotion(state, moving);
         if (position is double p)
         {
-            var reported = BinaryCoverClasses.Contains(deviceClass ?? string.Empty) ? (p > 0 ? "Open" : "Closed")
+            var reported = BinaryCoverClasses.Contains(deviceClass ?? string.Empty) ? (p > 0 ? "Open" : ClosedWord)
                 : CanonicalValueFormatter.Number(p, "percent") + " open";
             return (motion, reported);
         }
-        var echoed = motion is not null ? null : state switch { "open" => "Open", "close" => "Closed", _ => null };
+        var echoed = motion is not null ? null : state switch { "open" => "Open", "close" => ClosedWord, _ => null };
         return (motion, echoed);
     }
 

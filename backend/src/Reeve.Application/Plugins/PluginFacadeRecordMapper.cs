@@ -194,14 +194,6 @@ public static class PluginFacadeRecordMapper
         EventSource = stateEvent.EventSource,
     };
 
-    public static DeviceHistoryQuery ToDto(DeviceHistoryFilter filter) => new()
-    {
-        MetricName = filter.MetricName,
-        FromUtc = filter.FromUtc,
-        ToUtc = filter.ToUtc,
-        Limit = filter.Limit,
-    };
-
     public static SceneSummary ToRecord(SceneSummaryResponse scene) => new()
     {
         Id = scene.Id,
@@ -281,50 +273,6 @@ public static class PluginFacadeRecordMapper
         BabyMonitorEnabled = home.BabyMonitorEnabled,
         HasLocation = home.HasLocation,
     };
-
-    public static CreateWorkflowRequest ToDto(NewWorkflow workflow) => new(
-        workflow.Name,
-        workflow.Description,
-        workflow.DefinitionJson,
-        workflow.InputParametersJson,
-        workflow.OutputParametersJson,
-        workflow.HostMetadata,
-        workflow.ExecutionTimeoutSeconds,
-        workflow.RetryPolicyJson,
-        workflow.Mode,
-        workflow.MaxConcurrentRuns,
-        workflow.MaxQueuedRuns,
-        workflow.OverflowBehavior)
-    {
-        CheckpointPolicyJson = workflow.CheckpointPolicyJson,
-    };
-
-    public static UpdateWorkflowRequest ToDto(WorkflowUpdate workflow) => new(
-        workflow.Name,
-        workflow.Description,
-        workflow.DefinitionJson,
-        workflow.InputParametersJson,
-        workflow.OutputParametersJson,
-        workflow.HostMetadata,
-        workflow.ExecutionTimeoutSeconds,
-        workflow.RetryPolicyJson,
-        workflow.ChangeMessage,
-        workflow.AutoPublish,
-        workflow.Mode,
-        workflow.MaxConcurrentRuns,
-        workflow.MaxQueuedRuns,
-        workflow.OverflowBehavior)
-    {
-        CheckpointPolicyJson = workflow.CheckpointPolicyJson,
-        ExpectedRevision = workflow.ExpectedRevision,
-    };
-
-    public static WorkflowImportRequest ToDto(WorkflowImport import) => new(
-        import.Definition,
-        import.OverrideName,
-        import.FolderId,
-        import.DeviceIdMapping,
-        import.RoomIdMapping);
 
     public static WorkflowCreateResult ToRecord(CreateWorkflowResponse response) => new()
     {
@@ -429,4 +377,56 @@ public static class PluginFacadeRecordMapper
         Children = node.Children?.Select(ToRecord).ToArray(),
         Description = node.Description,
     };
+
+    public static DeviceHistoryQuery ToDto(DeviceHistoryFilter filter) => new()
+    {
+        MetricName = filter.MetricName,
+        FromUtc = filter.FromUtc,
+        ToUtc = filter.ToUtc,
+        Limit = filter.Limit,
+    };
+
+    public static CreateWorkflowRequest ToDto(NewWorkflow workflow) => new(
+        workflow.Name,
+        workflow.Description,
+        workflow.DefinitionJson,
+        workflow.InputParametersJson,
+        workflow.OutputParametersJson,
+        workflow.HostMetadata,
+        workflow.ExecutionTimeoutSeconds,
+        workflow.RetryPolicyJson,
+        workflow.Mode,
+        workflow.MaxConcurrentRuns,
+        workflow.MaxQueuedRuns,
+        workflow.OverflowBehavior)
+    {
+        CheckpointPolicyJson = workflow.CheckpointPolicyJson,
+    };
+
+    public static UpdateWorkflowRequest ToDto(WorkflowUpdate workflow) => new(
+        workflow.Name,
+        workflow.Description,
+        workflow.DefinitionJson,
+        workflow.InputParametersJson,
+        workflow.OutputParametersJson,
+        workflow.HostMetadata,
+        workflow.ExecutionTimeoutSeconds,
+        workflow.RetryPolicyJson,
+        workflow.ChangeMessage,
+        workflow.AutoPublish,
+        workflow.Mode,
+        workflow.MaxConcurrentRuns,
+        workflow.MaxQueuedRuns,
+        workflow.OverflowBehavior)
+    {
+        CheckpointPolicyJson = workflow.CheckpointPolicyJson,
+        ExpectedRevision = workflow.ExpectedRevision,
+    };
+
+    public static WorkflowImportRequest ToDto(WorkflowImport import) => new(
+        import.Definition,
+        import.OverrideName,
+        import.FolderId,
+        import.DeviceIdMapping,
+        import.RoomIdMapping);
 }

@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Globalization;
 using System.Net.Mail;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -46,6 +47,9 @@ public sealed class AdministrationService(
     IUserPresenceDeviceRemoval presenceDevices,
     ILogger<AdministrationService>? logger = null) : IAdministrationService
 {
+    private const string TimeWindowFormat = "HH:mm";
+    private const string UsersAuditCategory = "users";
+
     private readonly ReeveDbContext dbContext = dbContext;
     private readonly ReeveWorkflow.EntityFrameworkCore.WorkflowDbContext workflowDb = workflowDb;
     private readonly ReeveWorkflow.Editor.IWorkflowEditorTransaction workflowTransaction = workflowTransaction;
@@ -133,7 +137,7 @@ public sealed class AdministrationService(
             user.AssignRole(roleId, systemClock.UtcNow);
         }
 
-        dbContext.AuditEntries.Add(CreateAudit(actorUserId, "admin.users.created", "users", $"User '{user.UserName}' created.", new { user.Id, user.UserName, RoleIds = roleIds }));
+        dbContext.AuditEntries.Add(CreateAudit(actorUserId, "admin.users.created", UsersAuditCategory, $"User '{user.UserName}' created.", new { user.Id, user.UserName, RoleIds = roleIds }));
         await dbContext.SaveChangesAsync(cancellationToken);
 
         return await LoadUserAsync(user.Id, cancellationToken);
@@ -206,7 +210,7 @@ public sealed class AdministrationService(
             passwordChanged = true;
         }
 
-        dbContext.AuditEntries.Add(CreateAudit(actorUserId, "admin.users.updated", "users", $"User '{user.UserName}' updated.", new { user.Id, user.DisplayName, Status = user.Status.ToString() }));
+        dbContext.AuditEntries.Add(CreateAudit(actorUserId, "admin.users.updated", UsersAuditCategory, $"User '{user.UserName}' updated.", new { user.Id, user.DisplayName, Status = user.Status.ToString() }));
         await dbContext.SaveChangesAsync(cancellationToken);
 
         if (wasActive && newStatus != UserStatus.Active)
@@ -379,7 +383,7 @@ public sealed class AdministrationService(
         dbContext.UserRoles.RemoveRange(user.UserRoles);
         dbContext.Users.Remove(user);
 
-        dbContext.AuditEntries.Add(CreateAudit(actorUserId, "admin.users.deleted", "users", $"User '{user.UserName}' deleted.", new { user.Id, user.UserName, DeletedAutomationFolderCount = deletedFolderCount }));
+        dbContext.AuditEntries.Add(CreateAudit(actorUserId, "admin.users.deleted", UsersAuditCategory, $"User '{user.UserName}' deleted.", new { user.Id, user.UserName, DeletedAutomationFolderCount = deletedFolderCount }));
 
         await dbContext.UserGeofenceSignals
             .Where(row => row.UserId == userId || geofenceIds.Contains(row.GeofenceId))
@@ -441,7 +445,7 @@ public sealed class AdministrationService(
         dbContext.AuditEntries.Add(CreateAudit(
             actorUserId,
             "auth.oidc.admin-linked",
-            "users",
+            UsersAuditCategory,
             $"External identity linked to user '{user.UserName}'.",
             new { targetUserId = userId, user.UserName, provider = provider.Name, provider.Issuer, subject }));
 
@@ -490,7 +494,7 @@ public sealed class AdministrationService(
         dbContext.AuditEntries.Add(CreateAudit(
             actorUserId,
             "auth.oidc.admin-unlinked",
-            "users",
+            UsersAuditCategory,
             $"External identity unlinked from user '{user.UserName}'.",
             new
             {
@@ -629,7 +633,7 @@ public sealed class AdministrationService(
             await EnsureActorCanGrantPermissionsAsync(actorUserId, grantedPermissionCodes, cancellationToken);
         }
 
-        dbContext.AuditEntries.Add(CreateAudit(actorUserId, "admin.user_roles.updated", "users", $"Roles for '{user.UserName}' updated.", new { user.Id, RoleIds = roleIds }));
+        dbContext.AuditEntries.Add(CreateAudit(actorUserId, "admin.user_roles.updated", UsersAuditCategory, $"Roles for '{user.UserName}' updated.", new { user.Id, RoleIds = roleIds }));
         await dbContext.SaveChangesAsync(cancellationToken);
 
         await sessionStore.DeleteAllUserSessionsAsync(userId, cancellationToken);
@@ -727,7 +731,7 @@ public sealed class AdministrationService(
             existing.SetMode(mode.Value, systemClock.UtcNow);
         }
 
-        dbContext.AuditEntries.Add(CreateAudit(actorUserId, "admin.device_access.updated", "users", $"Device access for user '{userId}' updated.", new { UserId = userId, LogicalDeviceId = deviceId, Mode = mode?.ToString() }));
+        dbContext.AuditEntries.Add(CreateAudit(actorUserId, "admin.device_access.updated", UsersAuditCategory, $"Device access for user '{userId}' updated.", new { UserId = userId, LogicalDeviceId = deviceId, Mode = mode?.ToString() }));
         await dbContext.SaveChangesAsync(cancellationToken);
         await acknowledgedWrites.AfterAcknowledgementAsync(() => EndCameraViewingAsync(userId, device.DeviceType));
 
@@ -803,12 +807,12 @@ public sealed class AdministrationService(
                 userId,
                 deviceId,
                 Enum.Parse<DayOfWeek>(req.DayOfWeek, true),
-                TimeOnly.Parse(req.StartTime),
-                TimeOnly.Parse(req.EndTime)))
+                TimeOnly.Parse(req.StartTime, CultureInfo.InvariantCulture),
+                TimeOnly.Parse(req.EndTime, CultureInfo.InvariantCulture)))
             .ToArray();
 
         dbContext.DeviceAccessTimeWindows.AddRange(newWindows);
-        dbContext.AuditEntries.Add(CreateAudit(actorUserId, "admin.device_access_time_windows.updated", "users", $"Time windows for user '{userId}' device '{deviceId}' updated.", new { UserId = userId, LogicalDeviceId = deviceId, Count = newWindows.Length }));
+        dbContext.AuditEntries.Add(CreateAudit(actorUserId, "admin.device_access_time_windows.updated", UsersAuditCategory, $"Time windows for user '{userId}' device '{deviceId}' updated.", new { UserId = userId, LogicalDeviceId = deviceId, Count = newWindows.Length }));
         await dbContext.SaveChangesAsync(cancellationToken);
         await acknowledgedWrites.AfterAcknowledgementAsync(() => EndCameraViewingAsync(userId, deviceType));
 
@@ -907,7 +911,7 @@ public sealed class AdministrationService(
             existing.SetMode(mode.Value, systemClock.UtcNow);
         }
 
-        dbContext.AuditEntries.Add(CreateAudit(actorUserId, "admin.scene_access.updated", "users", $"Scene access for user '{userId}' updated.", new { UserId = userId, SceneId = sceneId, Mode = mode?.ToString() }));
+        dbContext.AuditEntries.Add(CreateAudit(actorUserId, "admin.scene_access.updated", UsersAuditCategory, $"Scene access for user '{userId}' updated.", new { UserId = userId, SceneId = sceneId, Mode = mode?.ToString() }));
         await dbContext.SaveChangesAsync(cancellationToken);
 
         var permissionCodes = await authorizationService.GetPermissionCodesAsync(userId, cancellationToken);
@@ -978,12 +982,12 @@ public sealed class AdministrationService(
                 userId,
                 sceneId,
                 Enum.Parse<DayOfWeek>(req.DayOfWeek, true),
-                TimeOnly.Parse(req.StartTime),
-                TimeOnly.Parse(req.EndTime)))
+                TimeOnly.Parse(req.StartTime, CultureInfo.InvariantCulture),
+                TimeOnly.Parse(req.EndTime, CultureInfo.InvariantCulture)))
             .ToArray();
 
         dbContext.SceneAccessTimeWindows.AddRange(newWindows);
-        dbContext.AuditEntries.Add(CreateAudit(actorUserId, "admin.scene_access_time_windows.updated", "users", $"Time windows for user '{userId}' scene '{sceneId}' updated.", new { UserId = userId, SceneId = sceneId, Count = newWindows.Length }));
+        dbContext.AuditEntries.Add(CreateAudit(actorUserId, "admin.scene_access_time_windows.updated", UsersAuditCategory, $"Time windows for user '{userId}' scene '{sceneId}' updated.", new { UserId = userId, SceneId = sceneId, Count = newWindows.Length }));
         await dbContext.SaveChangesAsync(cancellationToken);
 
         return newWindows
@@ -1256,8 +1260,8 @@ public sealed class AdministrationService(
         return new DeviceAccessTimeWindowResponse(
             window.Id,
             window.DayOfWeek.ToString(),
-            window.StartTime.ToString("HH:mm"),
-            window.EndTime.ToString("HH:mm"));
+            window.StartTime.ToString(TimeWindowFormat),
+            window.EndTime.ToString(TimeWindowFormat));
     }
 
     private static SceneAccessTimeWindowResponse MapSceneTimeWindow(SceneAccessTimeWindow window)
@@ -1265,8 +1269,8 @@ public sealed class AdministrationService(
         return new SceneAccessTimeWindowResponse(
             window.Id,
             window.DayOfWeek.ToString(),
-            window.StartTime.ToString("HH:mm"),
-            window.EndTime.ToString("HH:mm"));
+            window.StartTime.ToString(TimeWindowFormat),
+            window.EndTime.ToString(TimeWindowFormat));
     }
 
     private HomeLocalMoment? LoadHomeLocalMoment() =>

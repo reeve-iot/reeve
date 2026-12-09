@@ -16,7 +16,7 @@ public static partial class BlueprintPlaceholderResolver
         using var doc = JsonDocument.Parse(workflowJson);
         using var ms = new System.IO.MemoryStream();
         using var utf8Writer = new Utf8JsonWriter(ms, new JsonWriterOptions { Indented = false });
-        WriteElement(utf8Writer, doc.RootElement, bindings, inputDefinitions);
+        WriteElement(utf8Writer, doc.RootElement, bindings);
         utf8Writer.Flush();
         return System.Text.Encoding.UTF8.GetString(ms.ToArray());
     }
@@ -24,8 +24,7 @@ public static partial class BlueprintPlaceholderResolver
     private static void WriteElement(
         Utf8JsonWriter writer,
         JsonElement element,
-        IReadOnlyDictionary<string, object?> bindings,
-        IReadOnlyList<BlueprintInputDefinition> inputDefinitions)
+        IReadOnlyDictionary<string, object?> bindings)
     {
         switch (element.ValueKind)
         {
@@ -34,7 +33,7 @@ public static partial class BlueprintPlaceholderResolver
                 foreach (var prop in element.EnumerateObject())
                 {
                     writer.WritePropertyName(prop.Name);
-                    WriteElement(writer, prop.Value, bindings, inputDefinitions);
+                    WriteElement(writer, prop.Value, bindings);
                 }
                 writer.WriteEndObject();
                 break;
@@ -42,13 +41,13 @@ public static partial class BlueprintPlaceholderResolver
             case JsonValueKind.Array:
                 writer.WriteStartArray();
                 foreach (var item in element.EnumerateArray())
-                    WriteElement(writer, item, bindings, inputDefinitions);
+                    WriteElement(writer, item, bindings);
                 writer.WriteEndArray();
                 break;
 
             case JsonValueKind.String:
                 var raw = element.GetString() ?? "";
-                var resolved = ResolveString(raw, bindings, inputDefinitions);
+                var resolved = ResolveString(raw, bindings);
 
                 var exactMatch = PlaceholderRegex.Match(raw);
                 if (exactMatch.Success && exactMatch.Value == raw)
@@ -56,7 +55,7 @@ public static partial class BlueprintPlaceholderResolver
                     var inputName = exactMatch.Groups[1].Value;
                     if (bindings.TryGetValue(inputName, out var bound))
                     {
-                        WriteBindingValue(writer, bound, inputName, inputDefinitions);
+                        WriteBindingValue(writer, bound);
                         return;
                     }
                 }
@@ -84,17 +83,13 @@ public static partial class BlueprintPlaceholderResolver
 
     private static void WriteBindingValue(
         Utf8JsonWriter writer,
-        object? bound,
-        string inputName,
-        IReadOnlyList<BlueprintInputDefinition> inputDefinitions)
+        object? bound)
     {
         if (bound == null)
         {
             writer.WriteNullValue();
             return;
         }
-
-        var def = inputDefinitions.FirstOrDefault(d => d.Name == inputName);
 
         switch (bound)
         {
@@ -134,8 +129,7 @@ public static partial class BlueprintPlaceholderResolver
 
     private static string ResolveString(
         string value,
-        IReadOnlyDictionary<string, object?> bindings,
-        IReadOnlyList<BlueprintInputDefinition> inputDefinitions)
+        IReadOnlyDictionary<string, object?> bindings)
     {
         return PlaceholderRegex.Replace(value, match =>
         {

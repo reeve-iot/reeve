@@ -34,6 +34,8 @@ public interface IPluginInstallPublisher
 
 public sealed partial class PluginInstallBroadcaster : IPluginInstallPublisher, IPluginInstallApplier, IPluginTypeApplier, IDisposable
 {
+    private const string CancelledBeforeActivationDetail = "cancelled before the activation ran";
+
     private readonly IReplicaIdentity _replicaIdentity;
     private readonly IClusterMutexProvider _lockProvider;
     private readonly IPluginInstallActivator _activator;
@@ -154,7 +156,7 @@ public sealed partial class PluginInstallBroadcaster : IPluginInstallPublisher, 
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || _runtimeRecords.IsStopping)
         {
-            return ActivationOutcome.Ran(target, [], "cancelled before the activation ran", _runtimeRecords.IsStopping);
+            return ActivationOutcome.Ran(target, [], CancelledBeforeActivationDetail, _runtimeRecords.IsStopping);
         }
 
         return await RunUnderInstallLockAsync(
@@ -172,7 +174,7 @@ public sealed partial class PluginInstallBroadcaster : IPluginInstallPublisher, 
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || _runtimeRecords.IsStopping)
         {
-            return ActivationOutcome.Ran(target, [], "cancelled before the activation ran", _runtimeRecords.IsStopping);
+            return ActivationOutcome.Ran(target, [], CancelledBeforeActivationDetail, _runtimeRecords.IsStopping);
         }
 
         return await RunUnderInstallLockCoreAsync(
@@ -190,7 +192,7 @@ public sealed partial class PluginInstallBroadcaster : IPluginInstallPublisher, 
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || _runtimeRecords.IsStopping)
         {
             return ActivationOutcome.Ran(
-                installEvent.Version, [], "cancelled before the activation ran", _runtimeRecords.IsStopping);
+                installEvent.Version, [], CancelledBeforeActivationDetail, _runtimeRecords.IsStopping);
         }
 
         using (exclusive)
@@ -233,7 +235,7 @@ public sealed partial class PluginInstallBroadcaster : IPluginInstallPublisher, 
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || _runtimeRecords.IsStopping)
         {
-            return ActivationOutcome.Ran(target, [], "cancelled before the activation ran", _runtimeRecords.IsStopping);
+            return ActivationOutcome.Ran(target, [], CancelledBeforeActivationDetail, _runtimeRecords.IsStopping);
         }
         catch (Exception ex) when (handle is null)
         {

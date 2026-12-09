@@ -65,7 +65,7 @@ internal sealed class ObservationReads(ObservationTransactions transactions, ILo
 
     private static ObservationStreamEntry Decode(StreamEntry entry)
     {
-        var id = StreamId.Parse(entry.Id.ToString()!);
+        var id = StreamId.Parse(entry.Id.ToString());
         var session = ObservationValues.ParseSession(Text(entry, "s"));
         var hasQ = ObservationValues.TryLong(Text(entry, "q"), out var q);
         var kind = Text(entry, "k") ?? string.Empty;

@@ -7,6 +7,8 @@ internal enum ObservationWriteVerdict { Applied, AppliedWithRefusedEntry, Refuse
 
 internal sealed class ObservationWrites(ObservationTransactions transactions, ObservationTrimmer trimmer, ILogger logger)
 {
+    private const string AppendOperation = "append";
+
     private static readonly string[] AppendFields = ["lastQ", "maxEntry", "hwQ", "hwAt", "lastId", "rev"];
     private static readonly string[] HeartbeatFields = ["hwQ", "hwAt", "paused", "rev"];
 
@@ -27,10 +29,10 @@ internal sealed class ObservationWrites(ObservationTransactions transactions, Ob
         if (Refusal(snap, s) is { } refused)
             return new ObservationAppendResult(refused, ObservationValues.ParseSession(snap.Get("s")), 0, false, null, []);
 
-        var lastId = ObservationTransactions.RecordedLastId(snap, instanceId, "append");
+        var lastId = ObservationTransactions.RecordedLastId(snap, instanceId, AppendOperation);
         var permission = ObservationTransactions.PermissionField(s, nonce);
         if (Missing(snap, [permission, .. AppendFields]) is { Count: > 0 } absent)
-            return StopWriting(instanceId, s, "append", absent, new ObservationAppendResult(ObservationWriteStatus.Closed,
+            return StopWriting(instanceId, s, AppendOperation, absent, new ObservationAppendResult(ObservationWriteStatus.Closed,
                 ObservationValues.ParseSession(snap.Get("s")), 0, false, null, []));
 
         var stream = ObservationKeys.Stream(instanceId);
@@ -68,11 +70,11 @@ internal sealed class ObservationWrites(ObservationTransactions transactions, Ob
         switch (Judge(applied, entryRefused))
         {
             case ObservationWriteVerdict.AppliedWithRefusedEntry:
-                throw new ObservationStoreCorruptionException(instanceId, "append",
+                throw new ObservationStoreCorruptionException(instanceId, AppendOperation,
                     "Redis refused a stream id chosen after the last id read, so the stream holds a later entry than was read",
                     committed: true, null);
             case ObservationWriteVerdict.Refused:
-                var late = await RefusedAsync(instanceId, s, "append", [permission, .. AppendFields], ct).ConfigureAwait(false);
+                var late = await RefusedAsync(instanceId, s, AppendOperation, [permission, .. AppendFields], ct).ConfigureAwait(false);
                 return new ObservationAppendResult(late.Status, late.Current, 0, false, null, []);
             default:
                 return new ObservationAppendResult(ObservationWriteStatus.Ok, ObservationValues.ParseSession(s), 0,

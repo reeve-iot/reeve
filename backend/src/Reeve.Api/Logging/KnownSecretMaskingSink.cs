@@ -97,8 +97,8 @@ public sealed class KnownSecretMaskingSink(Serilog.ILogger sinks, IKnownSecretRe
         var original = dictionary.Elements.ToArray();
         var elements = dictionary.Elements.Select(pair => new KeyValuePair<ScalarValue, LogEventPropertyValue>(
             (ScalarValue)MaskValue(pair.Key), MaskValue(pair.Value))).ToArray();
-        var changed = elements.Where((pair, index) =>
-            !ReferenceEquals(pair.Key, original[index].Key) || !ReferenceEquals(pair.Value, original[index].Value)).Any();
+        var changed = Enumerable.Range(0, elements.Length).Any(index =>
+            !ReferenceEquals(elements[index].Key, original[index].Key) || !ReferenceEquals(elements[index].Value, original[index].Value));
         return changed ? new DictionaryValue(elements) : dictionary;
     }
 

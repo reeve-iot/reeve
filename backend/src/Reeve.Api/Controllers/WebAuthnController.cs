@@ -20,6 +20,10 @@ public sealed class WebAuthnController(
     ISignInMethodReader signInMethodReader,
     ISessionStore sessionStore) : ReeveControllerBase
 {
+    private const string UnauthenticatedValue = "Unauthenticated";
+    private const string StepUpRequiredKey = "step_up_required";
+    private const string WebauthnNotConfiguredKey = "webauthn_not_configured";
+
     private readonly IWebAuthnService webAuthnService = webAuthnService;
     private readonly IStepUpService stepUpService = stepUpService;
     private readonly IAuthService authService = authService;
@@ -45,14 +49,14 @@ public sealed class WebAuthnController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Unauthenticated"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, UnauthenticatedValue));
         }
 
         if (string.IsNullOrWhiteSpace(request.StepUpToken)
             || !stepUpService.TryPeek(request.StepUpToken, userId, StepUpPurpose.AddFactor))
         {
             return StatusCode(StatusCodes.Status403Forbidden,
-                CreateProblem(StatusCodes.Status403Forbidden, "step_up_required"));
+                CreateProblem(StatusCodes.Status403Forbidden, StepUpRequiredKey));
         }
 
         if (string.IsNullOrWhiteSpace(request.FriendlyName))
@@ -67,7 +71,7 @@ public sealed class WebAuthnController(
         }
         catch (WebAuthnNotConfiguredException)
         {
-            return StatusCode(StatusCodes.Status503ServiceUnavailable, CreateProblem(StatusCodes.Status503ServiceUnavailable, "webauthn_not_configured"));
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, CreateProblem(StatusCodes.Status503ServiceUnavailable, WebauthnNotConfiguredKey));
         }
         catch (ArgumentException)
         {
@@ -93,14 +97,14 @@ public sealed class WebAuthnController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Unauthenticated"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, UnauthenticatedValue));
         }
 
         if (string.IsNullOrWhiteSpace(request.StepUpToken)
             || !stepUpService.TryPeek(request.StepUpToken, userId, StepUpPurpose.AddFactor))
         {
             return StatusCode(StatusCodes.Status403Forbidden,
-                CreateProblem(StatusCodes.Status403Forbidden, "step_up_required"));
+                CreateProblem(StatusCodes.Status403Forbidden, StepUpRequiredKey));
         }
 
         if (string.IsNullOrWhiteSpace(request.ChallengeToken))
@@ -132,12 +136,12 @@ public sealed class WebAuthnController(
         }
         catch (WebAuthnNotConfiguredException)
         {
-            return StatusCode(StatusCodes.Status503ServiceUnavailable, CreateProblem(StatusCodes.Status503ServiceUnavailable, "webauthn_not_configured"));
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, CreateProblem(StatusCodes.Status503ServiceUnavailable, WebauthnNotConfiguredKey));
         }
         catch (StepUpRequiredException)
         {
             return StatusCode(StatusCodes.Status403Forbidden,
-                CreateProblem(StatusCodes.Status403Forbidden, "step_up_required"));
+                CreateProblem(StatusCodes.Status403Forbidden, StepUpRequiredKey));
         }
         catch (WebAuthnVerificationException ex)
         {
@@ -154,7 +158,7 @@ public sealed class WebAuthnController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Unauthenticated"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, UnauthenticatedValue));
         }
 
         var credentials = await webAuthnService.GetUserCredentialsAsync(userId, cancellationToken);
@@ -181,7 +185,7 @@ public sealed class WebAuthnController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Unauthenticated"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, UnauthenticatedValue));
         }
 
         if (string.IsNullOrWhiteSpace(request.FriendlyName))
@@ -225,13 +229,13 @@ public sealed class WebAuthnController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Unauthenticated"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, UnauthenticatedValue));
         }
 
         if (string.IsNullOrWhiteSpace(request.StepUpToken)
             || !stepUpService.TryPeek(request.StepUpToken, userId, StepUpPurpose.RevokeCredential))
         {
-            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "step_up_required"));
+            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, StepUpRequiredKey));
         }
 
         var signInMethods = await signInMethodReader.ReadAsync(userId, cancellationToken);
@@ -260,7 +264,7 @@ public sealed class WebAuthnController(
         }
         catch (StepUpRequiredException)
         {
-            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "step_up_required"));
+            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, StepUpRequiredKey));
         }
     }
 
@@ -290,7 +294,7 @@ public sealed class WebAuthnController(
         }
         catch (WebAuthnNotConfiguredException)
         {
-            return StatusCode(StatusCodes.Status503ServiceUnavailable, CreateProblem(StatusCodes.Status503ServiceUnavailable, "webauthn_not_configured"));
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, CreateProblem(StatusCodes.Status503ServiceUnavailable, WebauthnNotConfiguredKey));
         }
         catch (WebAuthnVerificationException ex) when (ex.Reason == "rate_limited")
         {
@@ -354,7 +358,7 @@ public sealed class WebAuthnController(
         }
         catch (WebAuthnNotConfiguredException)
         {
-            return StatusCode(StatusCodes.Status503ServiceUnavailable, CreateProblem(StatusCodes.Status503ServiceUnavailable, "webauthn_not_configured"));
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, CreateProblem(StatusCodes.Status503ServiceUnavailable, WebauthnNotConfiguredKey));
         }
         catch (WebAuthnVerificationException ex) when (ex.Reason == "rate_limited")
         {

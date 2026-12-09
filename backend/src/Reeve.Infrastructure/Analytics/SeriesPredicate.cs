@@ -14,7 +14,7 @@ internal static class SeriesPredicate
         foreach (var pair in series)
         {
             var clause = clauseOf(pair);
-            var body = new ParameterRebinder(clause.Parameters[0], row).Visit(clause.Body)!;
+            var body = new ParameterRebinder(clause.Parameters[0], row).Visit(clause.Body);
             disjunction = disjunction is null ? body : Expression.OrElse(disjunction, body);
         }
 

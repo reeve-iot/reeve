@@ -64,7 +64,7 @@ public sealed class WaitTemplateBlockFactory : IWorkflowBlockFactory
 
     public IReadOnlyCollection<BlockPortDefinition> Inputs =>
     [
-        new BlockPortDefinition(ExpressionInput, "Expression", PortValueType.OfDeclaration("Expression<Boolean>"), true),
+        new BlockPortDefinition(ExpressionInput, ExpressionInput, PortValueType.OfDeclaration("Expression<Boolean>"), true),
         new BlockPortDefinition("TimeoutSeconds", "Timeout (s)", PortValueType.Int, true),
         new BlockPortDefinition("PollIntervalSecondsOverride", "Poll Interval Override (s)", PortValueType.Int, false)
     ];
@@ -77,7 +77,7 @@ public sealed class WaitTemplateBlockFactory : IWorkflowBlockFactory
 
     public IReadOnlyCollection<BlockConfigFieldDefinition> ConfigurationSchema =>
     [
-        new BlockConfigFieldDefinition("Expression", "Expression",
+        new BlockConfigFieldDefinition(ExpressionInput, ExpressionInput,
             ConfigFieldType.String, Required: false,
             Description: "A Boolean expression; the wait is satisfied when it is true. " +
                          "Evaluated on the engine's own pass, at WaitPollIntervalSeconds, whatever it references: " +

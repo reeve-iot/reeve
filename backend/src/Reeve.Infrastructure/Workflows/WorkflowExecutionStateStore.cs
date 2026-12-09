@@ -560,13 +560,12 @@ public sealed partial class WorkflowExecutionStateStore(
         Guid executionId, bool failed, string status, string? failureReason, CancellationToken cancellationToken) =>
         failed
             ? WriteAuditAsync(
-                null, executionId, "workflow.execution.failed",
+                executionId, "workflow.execution.failed",
                 new { ExecutionId = executionId, Status = status, FailureReason = failureReason },
                 cancellationToken)
             : Task.CompletedTask;
 
     private async Task WriteAuditAsync(
-        Guid? workflowId,
         Guid executionId,
         string action,
         object metadata,

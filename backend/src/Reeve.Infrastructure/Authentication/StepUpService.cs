@@ -15,6 +15,10 @@ public sealed class StepUpService(
     IPasswordVerifier passwordVerifier,
     IAuthService authService) : IStepUpService
 {
+    private const string SuccessAuditAction = "auth.step_up.success";
+    private const string FailureAuditAction = "auth.step_up.failure";
+    private const string ProviderMethod = "provider";
+    private const string WebAuthnMethod = "webauthn";
     private const string PurposePrefix = StepUpChallengeMarker.PrimaryMethodPrefix;
 
     private readonly ITotpChallengeStore challengeStore = challengeStore;
@@ -38,7 +42,7 @@ public sealed class StepUpService(
 
         var methods = new List<string>(3);
         if (available.TotpConfirmed) { methods.Add("totp"); }
-        if (available.WebAuthnActive) { methods.Add("webauthn"); }
+        if (available.WebAuthnActive) { methods.Add(WebAuthnMethod); }
         if (available.BackupAvailable) { methods.Add("backup_code"); }
 
         var ownsAFactor = await HasAnySecondFactorAsync(userId, cancellationToken);
@@ -50,7 +54,7 @@ public sealed class StepUpService(
         {
             if (await ProviderMayProveAsync(link.ProviderId, ownsAFactor, cancellationToken))
             {
-                methods.Add("provider");
+                methods.Add(ProviderMethod);
                 break;
             }
         }
@@ -76,7 +80,7 @@ public sealed class StepUpService(
         if (!await totpService.VerifyCodeAsync(userId, totp, cancellationToken))
         {
             await auditWriter.WriteAsync(
-                new AppAuditEntry(userId, "auth.step_up.failure", "User", userId,
+                new AppAuditEntry(userId, FailureAuditAction, "User", userId,
                     new { method = "totp" }), cancellationToken);
             return null;
         }
@@ -87,7 +91,7 @@ public sealed class StepUpService(
         }
 
         await auditWriter.WriteAsync(
-            new AppAuditEntry(userId, "auth.step_up.success", "User", userId,
+            new AppAuditEntry(userId, SuccessAuditAction, "User", userId,
                 new { method = "totp", purpose = purpose.ToString() }), cancellationToken);
 
         return tokenStore.Mint(userId, purpose.Value);
@@ -104,7 +108,7 @@ public sealed class StepUpService(
         if (!await backupCodeService.TryConsumeAsync(userId, backupCode, cancellationToken))
         {
             await auditWriter.WriteAsync(
-                new AppAuditEntry(userId, "auth.step_up.failure", "User", userId,
+                new AppAuditEntry(userId, FailureAuditAction, "User", userId,
                     new { method = "backup_code" }), cancellationToken);
             return null;
         }
@@ -115,7 +119,7 @@ public sealed class StepUpService(
         }
 
         await auditWriter.WriteAsync(
-            new AppAuditEntry(userId, "auth.step_up.success", "User", userId,
+            new AppAuditEntry(userId, SuccessAuditAction, "User", userId,
                 new { method = "backup_code", purpose = purpose.ToString() }), cancellationToken);
 
         return tokenStore.Mint(userId, purpose.Value);
@@ -143,7 +147,7 @@ public sealed class StepUpService(
         if (await HasAnySecondFactorAsync(userId, cancellationToken))
         {
             await auditWriter.WriteAsync(
-                new AppAuditEntry(userId, "auth.step_up.failure", "User", userId,
+                new AppAuditEntry(userId, FailureAuditAction, "User", userId,
                     new { method = "password", reason = "second_factor_available" }), cancellationToken);
             return null;
         }
@@ -151,7 +155,7 @@ public sealed class StepUpService(
         if (!await passwordVerifier.VerifyAsync(userId, password, cancellationToken))
         {
             await auditWriter.WriteAsync(
-                new AppAuditEntry(userId, "auth.step_up.failure", "User", userId,
+                new AppAuditEntry(userId, FailureAuditAction, "User", userId,
                     new { method = "password" }), cancellationToken);
             return null;
         }
@@ -162,7 +166,7 @@ public sealed class StepUpService(
         }
 
         await auditWriter.WriteAsync(
-            new AppAuditEntry(userId, "auth.step_up.success", "User", userId,
+            new AppAuditEntry(userId, SuccessAuditAction, "User", userId,
                 new { method = "password", purpose = purpose.ToString() }), cancellationToken);
 
         return tokenStore.Mint(userId, purpose.Value);
@@ -185,10 +189,10 @@ public sealed class StepUpService(
         if (!ChallengeBinding.Matches(bindingVerifier, bound.BindingChallenge))
         {
             await auditWriter.WriteAsync(
-                new AppAuditEntry(bound.UserId, "auth.step_up.failure", "User", bound.UserId,
+                new AppAuditEntry(bound.UserId, FailureAuditAction, "User", bound.UserId,
                     new
                     {
-                        method = "provider",
+                        method = ProviderMethod,
                         reason = string.IsNullOrEmpty(bindingVerifier) ? "binding_missing" : "binding_mismatch",
                     }),
                 cancellationToken);
@@ -218,8 +222,8 @@ public sealed class StepUpService(
         }
 
         await auditWriter.WriteAsync(
-            new AppAuditEntry(userId, "auth.step_up.failure", "User", userId,
-                new { method = "provider", reason = "no_forceable_provider" }), cancellationToken);
+            new AppAuditEntry(userId, FailureAuditAction, "User", userId,
+                new { method = ProviderMethod, reason = "no_forceable_provider" }), cancellationToken);
         return null;
     }
 
@@ -241,16 +245,16 @@ public sealed class StepUpService(
             && await HasAnySecondFactorAsync(userId, cancellationToken))
         {
             await auditWriter.WriteAsync(
-                new AppAuditEntry(userId, "auth.step_up.failure", "User", userId,
-                    new { method = "provider", reason = "second_factor_available" }), cancellationToken);
+                new AppAuditEntry(userId, FailureAuditAction, "User", userId,
+                    new { method = ProviderMethod, reason = "second_factor_available" }), cancellationToken);
             return null;
         }
 
         if (!string.Equals(purpose.Value.ToString(), sealedPurposeName, StringComparison.Ordinal))
         {
             await auditWriter.WriteAsync(
-                new AppAuditEntry(userId, "auth.step_up.failure", "User", userId,
-                    new { method = "provider", reason = "purpose_mismatch" }), cancellationToken);
+                new AppAuditEntry(userId, FailureAuditAction, "User", userId,
+                    new { method = ProviderMethod, reason = "purpose_mismatch" }), cancellationToken);
             return null;
         }
 
@@ -260,8 +264,8 @@ public sealed class StepUpService(
         }
 
         await auditWriter.WriteAsync(
-            new AppAuditEntry(userId, "auth.step_up.success", "User", userId,
-                new { method = "provider", purpose = purpose.ToString() }), cancellationToken);
+            new AppAuditEntry(userId, SuccessAuditAction, "User", userId,
+                new { method = ProviderMethod, purpose = purpose.ToString() }), cancellationToken);
 
         return tokenStore.Mint(userId, purpose.Value);
     }
@@ -303,29 +307,29 @@ public sealed class StepUpService(
             when (ex.Reason == WebAuthnVerificationException.UserVerificationRequiredReason)
         {
             await auditWriter.WriteAsync(
-                new AppAuditEntry(userId, "auth.step_up.failure", "User", userId,
-                    new { method = "webauthn", reason = ex.Reason }), cancellationToken);
+                new AppAuditEntry(userId, FailureAuditAction, "User", userId,
+                    new { method = WebAuthnMethod, reason = ex.Reason }), cancellationToken);
             throw;
         }
         catch (WebAuthnVerificationException)
         {
             await auditWriter.WriteAsync(
-                new AppAuditEntry(userId, "auth.step_up.failure", "User", userId,
-                    new { method = "webauthn" }), cancellationToken);
+                new AppAuditEntry(userId, FailureAuditAction, "User", userId,
+                    new { method = WebAuthnMethod }), cancellationToken);
             return null;
         }
 
         if (verified.UserId != userId)
         {
             await auditWriter.WriteAsync(
-                new AppAuditEntry(userId, "auth.step_up.failure", "User", userId,
-                    new { method = "webauthn", reason = "identity_mismatch" }), cancellationToken);
+                new AppAuditEntry(userId, FailureAuditAction, "User", userId,
+                    new { method = WebAuthnMethod, reason = "identity_mismatch" }), cancellationToken);
             return null;
         }
 
         await auditWriter.WriteAsync(
-            new AppAuditEntry(userId, "auth.step_up.success", "User", userId,
-                new { method = "webauthn", purpose = purpose.ToString() }), cancellationToken);
+            new AppAuditEntry(userId, SuccessAuditAction, "User", userId,
+                new { method = WebAuthnMethod, purpose = purpose.ToString() }), cancellationToken);
 
         return tokenStore.Mint(userId, purpose.Value);
     }
@@ -370,7 +374,7 @@ public sealed class StepUpService(
         if (!ChallengeBinding.Matches(bindingVerifier, bound.BindingChallenge))
         {
             await auditWriter.WriteAsync(
-                new AppAuditEntry(bound.UserId, "auth.step_up.failure", "User", bound.UserId,
+                new AppAuditEntry(bound.UserId, FailureAuditAction, "User", bound.UserId,
                     new { reason = string.IsNullOrEmpty(bindingVerifier) ? "binding_missing" : "binding_mismatch" }),
                 cancellationToken);
             return null;

@@ -97,13 +97,10 @@ internal sealed partial class PluginHostServicesFactory : IPluginHostServicesFac
 
     private static async Task ReportConfigHostsAsync(PluginHostServicesContext context, PluginConfigHostResolution resolution)
     {
-        if (resolution.Hosts.Count > 0)
+        if (resolution.Hosts.Count > 0 && context.Logger.IsEnabled(LogLevel.Information))
         {
-            if (context.Logger.IsEnabled(LogLevel.Information))
-            {
-                var configHosts = string.Join(", ", resolution.Hosts.Select(host => host.Display));
-                LogConfigHostsReachable(context.Logger, context.InstanceId, context.PluginTypeId, configHosts);
-            }
+            var configHosts = string.Join(", ", resolution.Hosts.Select(host => host.Display));
+            LogConfigHostsReachable(context.Logger, context.InstanceId, context.PluginTypeId, configHosts);
         }
 
         var registry = context.IssueRegistry;

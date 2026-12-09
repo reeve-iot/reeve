@@ -6,6 +6,8 @@ internal sealed class PluginLayerStaging : IDisposable
 
     private static readonly TimeSpan StaleAfter = TimeSpan.FromDays(1);
 
+    private static readonly char[] PathSeparators = [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar];
+
     private PluginLayerStaging(string directory) => Directory = directory;
 
     public string Directory { get; }
@@ -15,7 +17,7 @@ internal sealed class PluginLayerStaging : IDisposable
 
     public static bool IsStaging(string root, string path) =>
         Path.GetRelativePath(root, path)
-            .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            .Split(PathSeparators)
             .Any(segment => string.Equals(segment, DirectoryName, StringComparison.Ordinal));
 
     public static PluginLayerStaging Create(string stagingRoot)

@@ -34,7 +34,7 @@ public sealed class DeviceUpdatesClient : IDeviceUpdatesClient
 
     private readonly Dictionary<Guid, DateTimeOffset> appliedAvailabilityStamps = [];
 
-    private readonly object listRefreshGate = new();
+    private readonly Lock listRefreshGate = new();
     private ScheduledListRefresh? scheduledListRefresh;
 
     public DeviceUpdatesClient(

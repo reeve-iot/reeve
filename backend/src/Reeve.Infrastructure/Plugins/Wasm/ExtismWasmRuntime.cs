@@ -12,12 +12,11 @@ namespace Reeve.Infrastructure.Plugins.Wasm;
 public sealed class ExtismWasmRuntime : IWasmRuntime, IDisposable
 {
     private readonly ILoggerFactory _loggerFactory;
-    private readonly ILogger<ExtismWasmRuntime> _logger;
     private readonly IKnownSecretRegistry _knownSecrets;
     private readonly WasmSandboxLimits _limits;
 
     private readonly ConcurrentDictionary<string, ModuleHandle> _modules = new(StringComparer.Ordinal);
-    private readonly object _loadGate = new();
+    private readonly System.Threading.Lock _loadGate = new();
     private readonly Meter _meter;
     private volatile bool _disposed;
 
@@ -35,7 +34,6 @@ public sealed class ExtismWasmRuntime : IWasmRuntime, IDisposable
     {
         _loggerFactory = loggerFactory ?? throw new ArgumentNullException(nameof(loggerFactory));
         ArgumentNullException.ThrowIfNull(meterFactory);
-        _logger = loggerFactory.CreateLogger<ExtismWasmRuntime>();
         _knownSecrets = knownSecrets;
         _limits = limits ?? throw new ArgumentNullException(nameof(limits));
 
@@ -276,9 +274,9 @@ public sealed class ExtismWasmRuntime : IWasmRuntime, IDisposable
         private readonly WasmCapabilityHostFunctions _capabilities;
         private readonly SemaphoreSlim _slots;
         private readonly ConcurrentBag<Plugin> _idle = new();
-        private readonly object _disposeGate = new();
+        private readonly System.Threading.Lock _disposeGate = new();
         private volatile bool _disposed;
-        private readonly object _callGate = new();
+        private readonly System.Threading.Lock _callGate = new();
         private int _inFlight;
         private int _owners = 1;
         private bool _retired;

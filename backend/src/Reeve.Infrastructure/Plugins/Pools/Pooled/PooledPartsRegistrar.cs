@@ -164,7 +164,7 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
     }
 
     internal void Withdraw(PooledTypeRefusal refusal) =>
-        _ = WithdrawAsync(refusal.PluginTypeId, refusal.Version, refusal.AssemblyPath, PoolCallLimits.CutMessage(refusal.Problem)!);
+        _ = WithdrawAsync(refusal.PluginTypeId, refusal.Version, refusal.AssemblyPath, PoolCallLimits.CutMessage(refusal.Problem));
 
     public RegistryCommit CommitForgetting(string pluginTypeId, RegistryCommit commit)
     {
@@ -286,7 +286,7 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
             logger,
             refusal);
 
-    private static string Cut(string text) => PoolCallLimits.CutMessage(text)!;
+    private static string Cut(string text) => PoolCallLimits.CutMessage(text);
 
     private string? SelectionRefusal(PooledPartsOwner owner)
     {

@@ -10,6 +10,8 @@ namespace Reeve.Infrastructure.Helpers;
 
 public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProvider
 {
+    private const string NamespaceNodeKind = "namespace";
+
     private readonly ReeveDbContext db;
     private readonly IAuthorizationService authorizationService;
 
@@ -28,15 +30,15 @@ public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProv
         var readings = await ReadDevicesAsync(userId, cancellationToken);
         return
         [
-            new ExpressionContextSchemaNode("device", "namespace", BuildDeviceNodes(readings))
+            new ExpressionContextSchemaNode("device", NamespaceNodeKind, BuildDeviceNodes(readings))
             {
                 Description = "One canonical property of a device, addressed by its display name and capability key.",
             },
-            new ExpressionContextSchemaNode("deviceRaw", "namespace", BuildRawNodes(readings))
+            new ExpressionContextSchemaNode("deviceRaw", NamespaceNodeKind, BuildRawNodes(readings))
             {
                 Description = "A device's raw vendor payload, JSON read through jsonPath or jsonPathText.",
             },
-            new ExpressionContextSchemaNode("helper", "namespace", await BuildHelperNodesAsync(cancellationToken))
+            new ExpressionContextSchemaNode("helper", NamespaceNodeKind, await BuildHelperNodesAsync(cancellationToken))
             {
                 Description = "The current value of another helper. Circular references are refused on save.",
             },
@@ -77,7 +79,7 @@ public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProv
     private static IReadOnlyList<ExpressionContextSchemaNode> BuildDeviceNodes(IReadOnlyDictionary<string, HelperDeviceReading> readings) =>
         [.. readings.OrderBy(device => device.Key, StringComparer.Ordinal).Select(device => new ExpressionContextSchemaNode(
             device.Key,
-            "namespace",
+            NamespaceNodeKind,
             BuildPropertyNodes(device.Value)))];
 
     private static List<ExpressionContextSchemaNode>? BuildPropertyNodes(HelperDeviceReading reading)
@@ -90,7 +92,7 @@ public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProv
             .OrderBy(group => group.Key, StringComparer.Ordinal)
             .Select(group => new ExpressionContextSchemaNode(
                 group.Key,
-                "namespace",
+                NamespaceNodeKind,
                 [.. group.OrderBy(entry => entry.Key, StringComparer.Ordinal)
                     .Select(entry => new ExpressionContextSchemaNode(entry.Key[(entry.Key.IndexOf('.') + 1)..], entry.Term!, null))]))
             .ToList();

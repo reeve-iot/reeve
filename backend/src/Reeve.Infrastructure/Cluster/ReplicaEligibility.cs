@@ -2,7 +2,7 @@ namespace Reeve.Infrastructure.Cluster;
 
 public sealed class ReplicaEligibility
 {
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private volatile bool eligible = true;
     private long fences;
     private CancellationTokenSource period = new();

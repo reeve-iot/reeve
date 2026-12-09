@@ -20,6 +20,6 @@ public sealed class DiscoveryMatcherFactory : IPluginFactory
     public IReadOnlyList<PluginDiscoveryMatcher> DiscoveryMatchers =>
         [new PluginDiscoveryMatcher("mdns", new Dictionary<string, string> { ["service"] = "_fixture._tcp" })];
 
-    public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices hostServices)
+    public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host)
         => throw new NotSupportedException("Fixture only.");
 }

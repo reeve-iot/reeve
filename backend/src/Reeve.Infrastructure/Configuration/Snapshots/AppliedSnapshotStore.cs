@@ -172,7 +172,7 @@ internal sealed class AppliedSnapshotStore(ReeveDbContext db, IChangeLog changeL
                 .SetProperty(h => h.PendingSha, (string?)sha)
                 .SetProperty(h => h.PendingCode, (string?)code)
                 .SetProperty(h => h.PendingReason, (string?)reason)
-                .SetProperty(h => h.PendingSinceUtc, (DateTimeOffset?)since), cancellationToken).ConfigureAwait(false);
+                .SetProperty(h => h.PendingSinceUtc, since), cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         return ToHead(head, activeSha) with { PendingSha = sha, PendingCode = code, PendingReason = reason, PendingSince = since };
     }
@@ -189,7 +189,7 @@ internal sealed class AppliedSnapshotStore(ReeveDbContext db, IChangeLog changeL
             await db.AppliedSnapshotHeads.Where(h => h.Feature == feature)
                 .ExecuteUpdateAsync(set => set
                     .SetProperty(h => h.EffectsError, (string?)error)
-                    .SetProperty(h => h.EffectsFailingSinceUtc, (DateTimeOffset?)since), cancellationToken).ConfigureAwait(false);
+                    .SetProperty(h => h.EffectsFailingSinceUtc, since), cancellationToken).ConfigureAwait(false);
         }
 
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);

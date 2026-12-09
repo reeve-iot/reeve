@@ -23,9 +23,9 @@ public interface IPluginInstanceOutage
 
     Task LiftAsync(Guid instanceId, CancellationToken cancellationToken);
 
-    Task<IReadOnlyList<Guid>> RecordSessionAbsentAsync(Guid instanceId, DateTimeOffset readAtUtc, CancellationToken cancellationToken);
-
     Task LiftAsync(Guid instanceId, IReadOnlyCollection<Guid> sourceIds, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<Guid>> RecordSessionAbsentAsync(Guid instanceId, DateTimeOffset readAtUtc, CancellationToken cancellationToken);
 
     Task LiftSeenSinceAsync(Guid instanceId, DateTimeOffset connectedAtUtc, CancellationToken cancellationToken);
 }
@@ -48,13 +48,13 @@ public sealed partial class PluginInstanceOutage(
     public Task LiftAsync(Guid instanceId, CancellationToken cancellationToken) =>
         ApplyAsync(instanceId, Change.Up, requireDisabled: false, seenBefore: null, seenSince: null, only: null, cancellationToken);
 
-    public Task<IReadOnlyList<Guid>> RecordSessionAbsentAsync(Guid instanceId, DateTimeOffset readAtUtc, CancellationToken cancellationToken) =>
-        ApplyAsync(instanceId, Change.SessionAbsent, requireDisabled: false, seenBefore: readAtUtc, seenSince: null, only: null, cancellationToken);
-
     public Task LiftAsync(Guid instanceId, IReadOnlyCollection<Guid> sourceIds, CancellationToken cancellationToken) =>
         sourceIds.Count == 0
             ? Task.CompletedTask
             : ApplyAsync(instanceId, Change.Up, requireDisabled: false, seenBefore: null, seenSince: null, only: sourceIds, cancellationToken);
+
+    public Task<IReadOnlyList<Guid>> RecordSessionAbsentAsync(Guid instanceId, DateTimeOffset readAtUtc, CancellationToken cancellationToken) =>
+        ApplyAsync(instanceId, Change.SessionAbsent, requireDisabled: false, seenBefore: readAtUtc, seenSince: null, only: null, cancellationToken);
 
     public Task LiftSeenSinceAsync(Guid instanceId, DateTimeOffset connectedAtUtc, CancellationToken cancellationToken) =>
         ApplyAsync(instanceId, Change.Up, requireDisabled: false, seenBefore: null, seenSince: connectedAtUtc, only: null, cancellationToken);

@@ -2,7 +2,7 @@ namespace Reeve.Infrastructure.Workloads.PluginRoll;
 
 public sealed class PluginRollTurnsInFlight
 {
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private int _count;
     private TaskCompletionSource _empty = Completed();
 

@@ -36,7 +36,7 @@ internal sealed partial class ManagedRestartWatch(
     ManagedConfigurationReporter reporter,
     ILogger<ManagedRestartWatch> logger) : IDisposable
 {
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private readonly IReadOnlyList<ManagedSectionAtBoot> atBoot = sections.ToArray();
     private readonly HashSet<string> readLive = runtimes.Select(runtime => runtime.Feature).ToHashSet(StringComparer.Ordinal);
     private IDisposable? registration;
