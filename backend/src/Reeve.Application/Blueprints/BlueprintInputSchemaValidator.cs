@@ -257,7 +257,7 @@ public static partial class BlueprintInputSchemaValidator
     {
         if (input.Default == null) return;
 
-        var error = ValidateBindingValue(input, input.Default as JsonElement? ?? JsonSerializer.SerializeToElement(input.Default));
+        var error = ValidateBindingValue(input, input.Default as JsonElement? ?? BlueprintJsonValue.ToElement(input.Default));
         if (error != null)
             throw new InvalidBlueprintInputSchemaException(blueprintId, $"inputs[{input.Name}].default",
                 $"does not match the '{input.Selector.Type}' selector ({error})");

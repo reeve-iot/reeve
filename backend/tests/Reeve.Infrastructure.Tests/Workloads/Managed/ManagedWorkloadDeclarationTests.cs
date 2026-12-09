@@ -30,14 +30,14 @@ public sealed class ManagedWorkloadDeclarationTests
     private static AppliedSnapshotDeclared DeclareProviders(string section)
     {
         var configuration = Json($$"""{ "Managed": { "WorkloadProviders": {{section}} } }""");
-        var codec = new AppliedSnapshotCodec<DeclaredWorkloadProviders>(new WorkloadProvidersDescriptor(configuration));
+        var codec = new AppliedSnapshotCodec<DeclaredWorkloadProviders>(new WorkloadProvidersDescriptor(configuration), WorkloadProvidersDescriptor.Bind);
         return codec.Declare(configuration.GetSection("Managed:WorkloadProviders"), "Managed:WorkloadProviders");
     }
 
     private static AppliedSnapshotDeclared DeclareSelection(string section)
     {
         var configuration = Json($$"""{ "Managed": { "WorkloadOrchestrator": {{section}} } }""");
-        var codec = new AppliedSnapshotCodec<DeclaredWorkloadOrchestrator>(new WorkloadOrchestratorDescriptor());
+        var codec = new AppliedSnapshotCodec<DeclaredWorkloadOrchestrator>(new WorkloadOrchestratorDescriptor(), WorkloadOrchestratorDescriptor.Bind);
         return codec.Declare(configuration.GetSection("Managed:WorkloadOrchestrator"), "Managed:WorkloadOrchestrator");
     }
 
@@ -152,7 +152,7 @@ public sealed class ManagedWorkloadDeclarationTests
     {
         var configuration = Json($$"""{ "Managed": { "{{section}}": {{declared}} } }""");
         var declaration = new AppliedSnapshotDeclaration<TConfig>(
-            descriptor, new AppliedSnapshotCodec<TConfig>(descriptor), configuration, ManagedDirectoryState.None,
+            descriptor, new AppliedSnapshotCodec<TConfig>(descriptor, c => c.Get<TConfig>()), configuration, ManagedDirectoryState.None,
             new EphemeralDataProtectionProvider(), Substitute.For<ISecretResolver>(), Substitute.For<IKnownSecretRegistry>(),
             new AppliedSnapshotIssues(Substitute.For<IManagedConfigurationReporter>()), AppliedSnapshotPassBudget.Default, new FakeTimeProvider(),
             NullLogger.Instance);

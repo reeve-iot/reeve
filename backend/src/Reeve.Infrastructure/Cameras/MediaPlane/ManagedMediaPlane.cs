@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Configuration;
@@ -26,7 +27,8 @@ public static partial class ManagedMediaPlane
         ManagedMediaPlaneOptions.SectionName,
         Validate,
         Build,
-        Changed);
+        Changed,
+        (section, _) => section.Get<ManagedMediaPlaneOptions>() ?? new ManagedMediaPlaneOptions());
 
     public static IReadOnlyList<string> Validate(ManagedMediaPlaneOptions options)
     {

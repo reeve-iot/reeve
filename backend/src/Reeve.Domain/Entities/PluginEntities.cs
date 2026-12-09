@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Reeve.Domain.Serialization;
 
 namespace Reeve.Domain.Entities;
 
@@ -202,7 +203,7 @@ public sealed class PluginGrant
         if (string.IsNullOrEmpty(UpdateRestorePointJson)) return null;
         try
         {
-            var point = JsonSerializer.Deserialize<PluginGrantUpdateRestorePoint>(UpdateRestorePointJson);
+            var point = JsonSerializer.Deserialize(UpdateRestorePointJson, StoredJsonContext.Default.PluginGrantUpdateRestorePoint);
             return point is { ToVersion.Length: > 0, PriorCodes: not null, PriorDeviceTypes: not null, PriorHosts: not null,
                 StagedCodes: not null, StagedDeviceTypes: not null, StagedHosts: not null }
                 ? point
@@ -239,7 +240,7 @@ public sealed class PluginGrant
             StagedCodes = [.. GrantedCodes()],
             StagedDeviceTypes = [.. GrantedDeviceTypes()],
             StagedHosts = [.. GrantedHosts()],
-        });
+        }, StoredJsonContext.Default.PluginGrantUpdateRestorePoint);
         UpdatedAtUtc = updatedAtUtc;
         return before;
     }
@@ -277,7 +278,7 @@ public sealed class PluginGrant
         {
             PriorConsent = point.PriorConsent ?? priorConsent,
             StagedConsent = stagedConsent,
-        });
+        }, StoredJsonContext.Default.PluginGrantUpdateRestorePoint);
     }
 
     public void SetInstalledVersion(string? installedVersion, DateTimeOffset updatedAtUtc)

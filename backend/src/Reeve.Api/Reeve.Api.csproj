@@ -14,9 +14,22 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.SignalR.StackExchangeRedis" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    <PackageReference Include="CmdScale.EntityFrameworkCore.TimescaleDB.Design">
       <PrivateAssets>all</PrivateAssets>
+      <Publish>false</Publish>
+    </PackageReference>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces">
+      <PrivateAssets>all</PrivateAssets>
+      <Publish>false</Publish>
+    </PackageReference>
+    <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.MSBuild">
+      <ExcludeAssets>contentfiles</ExcludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+      <Publish>false</Publish>
+    </PackageReference>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <Publish>false</Publish>
     </PackageReference>
     <PackageReference Include="Npgsql.OpenTelemetry" />
     <PackageReference Include="Npgsql" />
@@ -39,6 +52,7 @@
   <PropertyGroup>
     <TargetFramework>$(ReeveTargetFramework)</TargetFramework>
     <Nullable>enable</Nullable>
+    <EnableConfigurationBindingGenerator>true</EnableConfigurationBindingGenerator>
     <ImplicitUsings>enable</ImplicitUsings>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);1591</NoWarn>

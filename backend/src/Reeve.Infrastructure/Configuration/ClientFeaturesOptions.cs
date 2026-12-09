@@ -4,5 +4,5 @@ public sealed class ClientFeaturesOptions
 {
     public const string SectionName = "Features";
 
-    public bool MatterBridge { get; init; }
+    public bool MatterBridge { get; set; }
 }

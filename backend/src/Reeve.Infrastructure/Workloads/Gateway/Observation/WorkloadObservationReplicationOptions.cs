@@ -18,106 +18,106 @@ public sealed class WorkloadObservationReplicationOptions
     public const long GiB = 1024 * MiB;
     public const long TiB = 1024 * GiB;
 
-    public bool? Enabled { get; init; }
+    public bool? Enabled { get; set; }
 
     [Range(KiB, 16 * GiB)]
-    public long PerStreamBudgetBytes { get; init; } = 8 * MiB;
+    public long PerStreamBudgetBytes { get; set; } = 8 * MiB;
 
     [Range(KiB, 16 * GiB)]
-    public long? TotalBudgetBytes { get; init; }
+    public long? TotalBudgetBytes { get; set; }
 
     [Range(1, 100)]
-    public int TotalBudgetPercentOfMaxmemory { get; init; } = 20;
+    public int TotalBudgetPercentOfMaxmemory { get; set; } = 20;
 
     [Range(KiB, 16 * GiB)]
-    public long MaxEntryBytes { get; init; } = 256 * KiB;
+    public long MaxEntryBytes { get; set; } = 256 * KiB;
 
     [Range(KiB, 16 * GiB)]
-    public long MaxSnapshotBytes { get; init; } = MiB;
+    public long MaxSnapshotBytes { get; set; } = MiB;
 
     [Range(KiB, 16 * GiB)]
-    public long MaxBatchBytes { get; init; } = MiB;
+    public long MaxBatchBytes { get; set; } = MiB;
 
     [Range(KiB, 16 * GiB)]
-    public long WriterQueueBytes { get; init; } = 16 * MiB;
+    public long WriterQueueBytes { get; set; } = 16 * MiB;
 
     [Range(KiB, 16 * GiB)]
-    public long WriterQueueProcessBytes { get; init; } = 64 * MiB;
+    public long WriterQueueProcessBytes { get; set; } = 64 * MiB;
 
     [Range(KiB, 16 * GiB)]
-    public long HandoverBufferBytes { get; init; } = 16 * MiB;
+    public long HandoverBufferBytes { get; set; } = 16 * MiB;
 
     [Range(KiB, 16 * GiB)]
-    public long HandoverBufferProcessBytes { get; init; } = 64 * MiB;
+    public long HandoverBufferProcessBytes { get; set; } = 64 * MiB;
 
     [Range(1, 300_000)]
-    public int HandoverGraceMilliseconds { get; init; } = 5000;
+    public int HandoverGraceMilliseconds { get; set; } = 5000;
 
     [Range(1, 600)]
-    public int? HandoverDrainTimeoutSeconds { get; init; }
+    public int? HandoverDrainTimeoutSeconds { get; set; }
 
     [Range(KiB, 16 * GiB)]
-    public long ReaderQueueBytes { get; init; } = 8 * MiB;
+    public long ReaderQueueBytes { get; set; } = 8 * MiB;
 
     [Range(KiB, 16 * GiB)]
-    public long ReaderQueueProcessBytes { get; init; } = 64 * MiB;
+    public long ReaderQueueProcessBytes { get; set; } = 64 * MiB;
 
     [Range(KiB, 16 * GiB)]
-    public long ReaderMaxReplyBytes { get; init; } = MiB;
+    public long ReaderMaxReplyBytes { get; set; } = MiB;
 
     [Range(50, 10_000)]
-    public int PollIntervalMilliseconds { get; init; } = 250;
+    public int PollIntervalMilliseconds { get; set; } = 250;
 
-    public ObservationReaderMode? ReaderMode { get; init; }
+    public ObservationReaderMode? ReaderMode { get; set; }
 
     public ObservationReaderMode EffectiveReaderMode => ReaderMode ?? (PollIntervalMilliseconds > IdlePollIntervalMilliseconds
         ? ObservationReaderMode.Polling
         : ObservationReaderMode.Adaptive);
 
     [Range(250, 30_000)]
-    public int IdlePollIntervalMilliseconds { get; init; } = 5000;
+    public int IdlePollIntervalMilliseconds { get; set; } = 5000;
 
     [Range(0, TiB)]
-    public long? RedisMaxmemoryBytes { get; init; }
+    public long? RedisMaxmemoryBytes { get; set; }
 
     [Range(KiB, 16 * GiB)]
-    public long MinShareBytes { get; init; } = MiB;
+    public long MinShareBytes { get; set; } = MiB;
 
     [Range(1, 24 * 365)]
-    public int DormantAfterHours { get; init; } = 24;
+    public int DormantAfterHours { get; set; } = 24;
 
     [Range(5, 3600)]
-    public int CheckpointIntervalSeconds { get; init; } = 60;
+    public int CheckpointIntervalSeconds { get; set; } = 60;
 
     [Range(1, 1000)]
-    public int BatchIntervalMilliseconds { get; init; } = 20;
+    public int BatchIntervalMilliseconds { get; set; } = 20;
 
     [Range(1, 10_000)]
-    public int MaxBatchEntries { get; init; } = 256;
+    public int MaxBatchEntries { get; set; } = 256;
 
     [Range(10, 60_000)]
-    public int HeartbeatIntervalMilliseconds { get; init; } = 1000;
+    public int HeartbeatIntervalMilliseconds { get; set; } = 1000;
 
     [Range(10, 60_000)]
-    public int OpenRetryMilliseconds { get; init; } = 200;
+    public int OpenRetryMilliseconds { get; set; } = 200;
 
     [Range(0, 60_000)]
-    public int CloseFlushMilliseconds { get; init; } = 1000;
+    public int CloseFlushMilliseconds { get; set; } = 1000;
 
     [Range(1, 3600)]
-    public int OomRetryMinSeconds { get; init; } = 5;
+    public int OomRetryMinSeconds { get; set; } = 5;
 
     [Range(1, 3600)]
-    public int OomRetryMaxSeconds { get; init; } = 60;
+    public int OomRetryMaxSeconds { get; set; } = 60;
 
     [Range(1, 3600)]
-    public int InstanceRegistrationSeconds { get; init; } = 60;
+    public int InstanceRegistrationSeconds { get; set; } = 60;
 
     [Range(1, 3600)]
-    public int InstanceCountCacheSeconds { get; init; } = 10;
+    public int InstanceCountCacheSeconds { get; set; } = 10;
 
     [Range(100, 30_000)]
-    public int InstanceCountRefreshTimeoutMilliseconds { get; init; } = 2000;
+    public int InstanceCountRefreshTimeoutMilliseconds { get; set; } = 2000;
 
     public TimeSpan HandoverGrace => TimeSpan.FromMilliseconds(HandoverGraceMilliseconds);
     public TimeSpan HandoverDrainTimeout => HandoverDrainTimeoutSeconds is { } seconds
@@ -158,3 +158,6 @@ public sealed class WorkloadObservationReplicationOptionsValidator : IValidateOp
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }
 }
+
+[OptionsValidator]
+public sealed partial class WorkloadObservationReplicationOptionsAnnotationsValidator : IValidateOptions<WorkloadObservationReplicationOptions>;

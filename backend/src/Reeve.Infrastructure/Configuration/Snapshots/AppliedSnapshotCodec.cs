@@ -33,7 +33,7 @@ internal sealed record AppliedSnapshotMaterial<TConfig>(TConfig? Config, IReadOn
     public IReadOnlyList<string> Unreachable { get; init; } = [];
 }
 
-internal sealed class AppliedSnapshotCodec<TConfig>(IAppliedSnapshotDescriptor<TConfig> feature)
+internal sealed class AppliedSnapshotCodec<TConfig>(IAppliedSnapshotDescriptor<TConfig> feature, Func<IConfiguration, TConfig?> bind)
     where TConfig : class
 {
     private const string ReferencePlaceholder = "(reference)";
@@ -55,12 +55,12 @@ internal sealed class AppliedSnapshotCodec<TConfig>(IAppliedSnapshotDescriptor<T
         var carried = Carry(section, problems);
         if (problems.Count > 0) return Failed(problems);
 
-        var (bound, failed) = AppliedSnapshotCodec<TConfig>.Bind(carried.Pairs);
+        var (bound, failed) = Bind(carried.Pairs);
         if (failed)
         {
-            problems.AddRange(AppliedSnapshotCodec<TConfig>.NameUnbindableSites(carried));
+            problems.AddRange(NameUnbindableSites(carried));
             if (problems.Count == 0)
-                problems.Add(AppliedSnapshotCodec<TConfig>.NameUnreadableSetting(carried.Pairs, carried.Pairs, 0) is { } setting
+                problems.Add(NameUnreadableSetting(carried.Pairs, carried.Pairs, 0) is { } setting
                     ? $"{sectionPath} could not be read: {setting} has a value or shape that does not fit its setting"
                     : $"{sectionPath} could not be read");
             return Failed(problems);
@@ -307,11 +307,11 @@ internal sealed class AppliedSnapshotCodec<TConfig>(IAppliedSnapshotDescriptor<T
         }
     }
 
-    private static (TConfig? Value, bool Failed) Bind(IEnumerable<KeyValuePair<string, string?>> pairs)
+    private (TConfig? Value, bool Failed) Bind(IEnumerable<KeyValuePair<string, string?>> pairs)
     {
         try
         {
-            return (new ConfigurationBuilder().AddInMemoryCollection(pairs).Build().Get<TConfig>(), false);
+            return (bind(new ConfigurationBuilder().AddInMemoryCollection(pairs).Build()), false);
         }
         catch (Exception exception) when (exception is InvalidOperationException or FormatException or ArgumentException or OverflowException
             && !DatabaseContention.IsDatabaseFault(exception))
@@ -320,29 +320,29 @@ internal sealed class AppliedSnapshotCodec<TConfig>(IAppliedSnapshotDescriptor<T
         }
     }
 
-    private static string? NameUnreadableSetting(
+    private string? NameUnreadableSetting(
         List<KeyValuePair<string, string?>> all, List<KeyValuePair<string, string?>> scope, int depth)
     {
         foreach (var group in scope.GroupBy(pair => pair.Key.Split(':')[Math.Min(depth, pair.Key.Split(':').Length - 1)], StringComparer.Ordinal))
         {
             var members = group.ToList();
-            if (!AppliedSnapshotCodec<TConfig>.Bind(all.Where(pair => !members.Contains(pair))).Failed)
+            if (!Bind(all.Where(pair => !members.Contains(pair))).Failed)
             {
                 var named = string.Join(':', members[0].Key.Split(':').Take(depth + 1));
-                return members.Any(pair => pair.Key.Split(':').Length > depth + 1) ? AppliedSnapshotCodec<TConfig>.NameUnreadableSetting(all, members, depth + 1) ?? named : named;
+                return members.Any(pair => pair.Key.Split(':').Length > depth + 1) ? NameUnreadableSetting(all, members, depth + 1) ?? named : named;
             }
         }
 
         return null;
     }
 
-    private static IEnumerable<string> NameUnbindableSites(CarriedSection carried)
+    private IEnumerable<string> NameUnbindableSites(CarriedSection carried)
     {
         var bare = carried.Pairs.Except(carried.SitePairs.Values).ToArray();
-        if (AppliedSnapshotCodec<TConfig>.Bind(bare).Failed) yield break;
+        if (Bind(bare).Failed) yield break;
         foreach (var (id, display) in carried.Expected)
         {
-            if (AppliedSnapshotCodec<TConfig>.Bind([.. bare, carried.SitePairs[id]]).Failed)
+            if (Bind([.. bare, carried.SitePairs[id]]).Failed)
                 yield return $"{display} is a secret setting whose value cannot be a secret reference or file";
         }
     }

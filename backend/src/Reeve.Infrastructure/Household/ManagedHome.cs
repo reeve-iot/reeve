@@ -47,7 +47,8 @@ public static partial class ManagedHome
         ManagedHomeOptions.SectionName,
         Validate,
         Build,
-        Changed);
+        Changed,
+        (section, _) => section.Get<ManagedHomeOptions>() ?? new ManagedHomeOptions());
 
     public static IServiceCollection AddHomeFeatureConfig(this IServiceCollection services, IConfiguration configuration)
     {

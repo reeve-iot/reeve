@@ -17,11 +17,11 @@ public sealed class WorkloadOrphanSweepOptions
 {
     public const string SectionName = "Workloads:OrphanSweep";
 
-    public bool Enabled { get; init; } = true;
+    public bool Enabled { get; set; } = true;
 
-    public TimeSpan Interval { get; init; } = TimeSpan.FromMinutes(5);
+    public TimeSpan Interval { get; set; } = TimeSpan.FromMinutes(5);
 
-    public int MaxOrphansPerPass { get; init; } = 5;
+    public int MaxOrphansPerPass { get; set; } = 5;
 }
 
 public sealed class WorkloadOrphanSweepState

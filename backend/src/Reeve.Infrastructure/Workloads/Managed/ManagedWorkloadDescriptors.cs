@@ -20,6 +20,8 @@ public sealed class WorkloadProvidersDescriptor(IConfiguration configuration) : 
 
     public string Section => SectionName;
 
+    internal static DeclaredWorkloadProviders? Bind(IConfiguration configuration) => configuration.Get<DeclaredWorkloadProviders>();
+
     public int SchemaVersion => 1;
 
     public IReadOnlyList<string> SecretFields { get; } = ["Docker:RegistryCredentials:*:Token", "Kubernetes:Kubeconfig"];
@@ -72,6 +74,8 @@ public sealed class WorkloadOrchestratorDescriptor : IAppliedSnapshotDescriptor<
     public string Feature => FeatureKeys.WorkloadOrchestrator;
 
     public string Section => SectionName;
+
+    internal static DeclaredWorkloadOrchestrator? Bind(IConfiguration configuration) => configuration.Get<DeclaredWorkloadOrchestrator>();
 
     public int SchemaVersion => 1;
 

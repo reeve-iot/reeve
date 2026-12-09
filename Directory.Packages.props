@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
-    <ReeveSdkVersion>1.5.0</ReeveSdkVersion>
+    <ReeveSdkVersion>1.5.1</ReeveSdkVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Appium.WebDriver" Version="9.1.0" />
@@ -36,31 +36,31 @@
     <PackageVersion Include="Reeve.PluginObservation" Version="$(ReeveSdkVersion)" />
     <PackageVersion Include="Reeve.PluginPackaging" Version="$(ReeveSdkVersion)" />
     <PackageVersion Include="Reeve.EntityFrameworkCore.AdvisoryLocks" Version="1.1.0" />
-    <PackageVersion Include="Reeve.Cluster" Version="1.1.0" />
-    <PackageVersion Include="Reeve.Cluster.AspNetCore" Version="1.1.0" />
-    <PackageVersion Include="Reeve.Cluster.EntityFrameworkCore" Version="1.1.0" />
-    <PackageVersion Include="Reeve.Cluster.Redis" Version="1.1.0" />
-    <PackageVersion Include="Reeve.Workloads.Abstractions" Version="1.5.0" />
-    <PackageVersion Include="Reeve.Workloads.Core" Version="1.5.0" />
-    <PackageVersion Include="Reeve.Workloads.Domain" Version="1.5.0" />
-    <PackageVersion Include="Reeve.Workloads.DeploymentFixtures" Version="1.5.0" />
-    <PackageVersion Include="Reeve.Workloads.EntityFrameworkCore" Version="1.5.0" />
-    <PackageVersion Include="Reeve.Workloads.EntityFrameworkCore.PostgreSql" Version="1.5.0" />
-    <PackageVersion Include="Reeve.Workloads.Manifest" Version="1.5.0" />
-    <PackageVersion Include="Reeve.Workloads.Providers.Docker" Version="1.5.0" />
-    <PackageVersion Include="Reeve.Workloads.Providers.Kubernetes" Version="1.5.0" />
-    <PackageVersion Include="Reeve.Workloads.Providers.Manual" Version="1.5.0" />
-    <PackageVersion Include="Reeve.Workloads.Testing" Version="1.5.0" />
-    <PackageVersion Include="ReeveWorkflow.Abstractions" Version="1.2.0" />
-    <PackageVersion Include="ReeveWorkflow.Blocks" Version="1.2.0" />
-    <PackageVersion Include="ReeveWorkflow.AspNetCore" Version="1.2.0" />
-    <PackageVersion Include="ReeveWorkflow.Core" Version="1.2.0" />
-    <PackageVersion Include="ReeveWorkflow.Debug" Version="1.2.0" />
-    <PackageVersion Include="ReeveWorkflow.Editor" Version="1.2.0" />
-    <PackageVersion Include="ReeveWorkflow.EntityFrameworkCore" Version="1.2.0" />
-    <PackageVersion Include="ReeveWorkflow.EntityFrameworkCore.PostgreSql" Version="1.2.0" />
-    <PackageVersion Include="ReeveWorkflow.History" Version="1.2.0" />
-    <PackageVersion Include="ReeveWorkflow.Redis" Version="1.2.0" />
+    <PackageVersion Include="Reeve.Cluster" Version="1.2.0" />
+    <PackageVersion Include="Reeve.Cluster.AspNetCore" Version="1.2.0" />
+    <PackageVersion Include="Reeve.Cluster.EntityFrameworkCore" Version="1.2.0" />
+    <PackageVersion Include="Reeve.Cluster.Redis" Version="1.2.0" />
+    <PackageVersion Include="Reeve.Workloads.Abstractions" Version="1.6.0" />
+    <PackageVersion Include="Reeve.Workloads.Core" Version="1.6.0" />
+    <PackageVersion Include="Reeve.Workloads.Domain" Version="1.6.0" />
+    <PackageVersion Include="Reeve.Workloads.DeploymentFixtures" Version="1.6.0" />
+    <PackageVersion Include="Reeve.Workloads.EntityFrameworkCore" Version="1.6.0" />
+    <PackageVersion Include="Reeve.Workloads.EntityFrameworkCore.PostgreSql" Version="1.6.0" />
+    <PackageVersion Include="Reeve.Workloads.Manifest" Version="1.6.0" />
+    <PackageVersion Include="Reeve.Workloads.Providers.Docker" Version="1.6.0" />
+    <PackageVersion Include="Reeve.Workloads.Providers.Kubernetes" Version="1.6.0" />
+    <PackageVersion Include="Reeve.Workloads.Providers.Manual" Version="1.6.0" />
+    <PackageVersion Include="Reeve.Workloads.Testing" Version="1.6.0" />
+    <PackageVersion Include="ReeveWorkflow.Abstractions" Version="1.3.0" />
+    <PackageVersion Include="ReeveWorkflow.Blocks" Version="1.3.0" />
+    <PackageVersion Include="ReeveWorkflow.AspNetCore" Version="1.3.0" />
+    <PackageVersion Include="ReeveWorkflow.Core" Version="1.3.0" />
+    <PackageVersion Include="ReeveWorkflow.Debug" Version="1.3.0" />
+    <PackageVersion Include="ReeveWorkflow.Editor" Version="1.3.0" />
+    <PackageVersion Include="ReeveWorkflow.EntityFrameworkCore" Version="1.3.0" />
+    <PackageVersion Include="ReeveWorkflow.EntityFrameworkCore.PostgreSql" Version="1.3.0" />
+    <PackageVersion Include="ReeveWorkflow.History" Version="1.3.0" />
+    <PackageVersion Include="ReeveWorkflow.Redis" Version="1.3.0" />
     <PackageVersion Include="Makaretu.Dns" Version="2.0.1" />
     <PackageVersion Include="Makaretu.Dns.Multicast" Version="0.27.0" />
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.0" />
@@ -74,10 +74,10 @@
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.12.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" Version="5.12.0" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="11.0.0" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.0" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.InMemory" Version="11.0.0" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="11.0.0" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.InMemory" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Console" Version="10.0.15" />
     <PackageVersion Include="Microsoft.Extensions.Options.DataAnnotations" Version="10.0.15" />
     <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.11.1" />
@@ -101,7 +101,6 @@
     <PackageVersion Include="OpenTelemetry.Instrumentation.StackExchangeRedis" Version="1.18.0-beta.3" />
     <PackageVersion Include="Otp.NET" Version="1.4.1" />
     <PackageVersion Include="Plugin.Fingerprint" Version="3.0.0-beta.1" />
-    <PackageVersion Include="Polly" Version="8.9.1" />
     <PackageVersion Include="Sentry.AspNetCore" Version="7.1.0" />
     <PackageVersion Include="Sentry.Serilog" Version="7.1.0" />
     <PackageVersion Include="Serilog.AspNetCore" Version="11.0.1" />

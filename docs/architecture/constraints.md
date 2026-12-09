@@ -256,11 +256,20 @@ inspects and connects only.
 
 Every SDK package a plugin or workload ships with (plugin SDK, contracts, discovery, BLE decoding and the
 adapter-protocol packages) is `IsAotCompatible` and adds `$(ReeveAotAnalyzerErrors)` to `WarningsAsErrors`, so
-NativeAOT adapters work.
+NativeAOT adapters work. In this repository `Reeve.Api.Contracts`, `Reeve.Domain`, `Reeve.Application` and
+`Reeve.Egress` are `IsAotCompatible` with the same errors, so the layers a NativeAOT host is built from carry no
+reflection-based JSON.
 
 - A contract bounds a string with `[StringLength]` and a collection with `[MaxItems]`, never `[MaxLength]` or
   `[MinLength]`.
 - Every record on the wire is listed in the package's source-generated JSON context.
+- A value these four projects store, relay or hash is serialized through a source-generated
+  `JsonSerializerContext` in the project's `Serialization/` folder, never through `JsonSerializerOptions.Default`, a
+  `JsonSerializerOptions` built at runtime, an anonymous type or the non-generic `JsonStringEnumConverter`. A context
+  carries the options its stored form was written with: stored JSON, the relayed payloads and the digests built on
+  them stay byte for byte what older releases wrote and read, because builds of adjacent releases share one database.
+  A value of runtime type `object` is written only for the types its context lists and refused with
+  `NotSupportedException` for any other.
 - A generic seam that binds by reflection carries `[RequiresUnreferencedCode]` and `[RequiresDynamicCode]` next
   to a `JsonTypeInfo<T>` overload.
 

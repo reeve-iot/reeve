@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Text.Json.Serialization;
 using Reeve.Contracts;
+using Reeve.Domain.Serialization;
 
 namespace Reeve.Domain.Entities;
 
@@ -119,7 +120,7 @@ public sealed class DeviceSource : IFailoverCandidate
     public IReadOnlyDictionary<string, string> ChannelLabels =>
         string.IsNullOrEmpty(ChannelLabelsJson)
             ? new Dictionary<string, string>()
-            : System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(ChannelLabelsJson) ?? [];
+            : System.Text.Json.JsonSerializer.Deserialize(ChannelLabelsJson, StoredJsonContext.Default.DictionaryStringString) ?? [];
 
     public DeviceCurrentState? CurrentState { get; private set; }
 
@@ -169,7 +170,7 @@ public sealed class DeviceSource : IFailoverCandidate
         var labels = new SortedDictionary<string, string>(ChannelLabels.ToDictionary(pair => pair.Key, pair => pair.Value), StringComparer.Ordinal);
         if (string.IsNullOrWhiteSpace(name)) labels.Remove(key);
         else labels[key] = name.Trim();
-        ChannelLabelsJson = labels.Count == 0 ? null : System.Text.Json.JsonSerializer.Serialize(labels);
+        ChannelLabelsJson = labels.Count == 0 ? null : System.Text.Json.JsonSerializer.Serialize(labels, StoredJsonContext.Default.SortedDictionaryStringString);
     }
 
     internal void RecordReportedName(string? reportedName)
@@ -386,7 +387,7 @@ public sealed class LogicalDevice
             .ToArray();
         CriticalCapabilityKeysJson = normalized.Length == 0
             ? null
-            : System.Text.Json.JsonSerializer.Serialize(normalized);
+            : System.Text.Json.JsonSerializer.Serialize(normalized, StoredJsonContext.Default.StringArray);
     }
 
     public void AssignRoom(Guid? roomId, DateTimeOffset updatedAtUtc)

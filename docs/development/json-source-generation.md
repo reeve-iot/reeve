@@ -80,7 +80,20 @@ packages under `PublishAot`. So can it use `Reeve.Contracts`: its dependency `Re
 `IsAotCompatible` in its own repository.
 
 In this repository, a project that sets `IsAotCompatible` adds `$(ReeveAotAnalyzerErrors)` from the root
-`Directory.Build.props` to its `WarningsAsErrors`.
+`Directory.Build.props` to its `WarningsAsErrors`. `Reeve.Api.Contracts`, `Reeve.Domain`, `Reeve.Application` and
+`Reeve.Egress` do, so a reflection-based `System.Text.Json` call in them fails the build.
+
+Those projects serialize through source-generated contexts in a `Serialization/` folder. Each context carries the
+options its JSON was written with before: `Reeve.Application` keeps one context for the canonical wire options
+(camelCase names, case-insensitive reads, numbers accepted from strings), one that writes the exposure annotation's
+enum in camel case, one that writes the config-flow end envelope's enum by name and one with default options for
+the rest. A new stored shape gets a named `internal` record in the context's project, with `[JsonPropertyName]` on
+every member whose name differs from its C# name. A test beside it pins the JSON as a literal, so a change of options
+shows up as a failing test before it reaches a database or a replica running the previous release.
+
+An enum that needs a naming policy takes a `JsonStringEnumConverter<TEnum>` subclass listed in the context's
+`Converters`, and a value typed `object` is written through the context's `object` metadata, which knows the scalar
+types and `TimeRangeValue` and refuses any other runtime type.
 
 ## Validation attributes on contracts
 

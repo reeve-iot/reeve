@@ -1,5 +1,5 @@
 using System.Text.Json;
-using Reeve.Contracts.Serialization;
+using Reeve.Application.Serialization;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using CanonicalContracts = Reeve.Contracts.Devices.Canonical;
@@ -8,9 +8,6 @@ namespace Reeve.Application.Devices.Canonical;
 
 public static class CanonicalDeviceStateReader
 {
-    private static readonly JsonSerializerOptions StateSerializerOptions =
-        JsonSerializerOptionsDefaults.CanonicalWire;
-
     public static CanonicalDeviceState? Read(LogicalDevice device)
     {
         ArgumentNullException.ThrowIfNull(device);
@@ -73,30 +70,30 @@ public static class CanonicalDeviceStateReader
     {
         try
         {
-            var probe = typedStateJson.Deserialize<DiscriminatorProbe>(StateSerializerOptions);
+            var probe = typedStateJson.Deserialize(CanonicalWireJsonContext.Default.CanonicalDeviceDiscriminator);
 
             return probe.Type switch
             {
-                CanonicalContracts.DeviceType.Switch => typedStateJson.Deserialize<CanonicalContracts.SwitchDevice>(StateSerializerOptions),
-                CanonicalContracts.DeviceType.Light => typedStateJson.Deserialize<CanonicalContracts.LightDevice>(StateSerializerOptions),
-                CanonicalContracts.DeviceType.Outlet => typedStateJson.Deserialize<CanonicalContracts.OutletDevice>(StateSerializerOptions),
-                CanonicalContracts.DeviceType.Sensor => typedStateJson.Deserialize<CanonicalContracts.SensorDevice>(StateSerializerOptions),
-                CanonicalContracts.DeviceType.Climate => typedStateJson.Deserialize<CanonicalContracts.ClimateDevice>(StateSerializerOptions),
-                CanonicalContracts.DeviceType.Cover => typedStateJson.Deserialize<CanonicalContracts.CoverDevice>(StateSerializerOptions),
-                CanonicalContracts.DeviceType.Lock => typedStateJson.Deserialize<CanonicalContracts.LockDevice>(StateSerializerOptions),
-                CanonicalContracts.DeviceType.Fan => typedStateJson.Deserialize<CanonicalContracts.FanDevice>(StateSerializerOptions),
-                CanonicalContracts.DeviceType.SmokeCoDetector => typedStateJson.Deserialize<CanonicalContracts.SmokeCoDetectorDevice>(StateSerializerOptions),
-                CanonicalContracts.DeviceType.GasDetector => typedStateJson.Deserialize<CanonicalContracts.GasDetectorDevice>(StateSerializerOptions),
-                CanonicalContracts.DeviceType.Valve => typedStateJson.Deserialize<CanonicalContracts.ValveDevice>(StateSerializerOptions),
-                CanonicalContracts.DeviceType.Coordinator => typedStateJson.Deserialize<CanonicalContracts.CoordinatorDevice>(StateSerializerOptions),
-                CanonicalContracts.DeviceType.Siren => typedStateJson.Deserialize<CanonicalContracts.SirenDevice>(StateSerializerOptions),
-                CanonicalContracts.DeviceType.Humidifier => typedStateJson.Deserialize<CanonicalContracts.HumidifierDevice>(StateSerializerOptions),
-                CanonicalContracts.DeviceType.WaterHeater => typedStateJson.Deserialize<CanonicalContracts.WaterHeaterDevice>(StateSerializerOptions),
-                CanonicalContracts.DeviceType.Vacuum => typedStateJson.Deserialize<CanonicalContracts.VacuumDevice>(StateSerializerOptions),
-                CanonicalContracts.DeviceType.MediaPlayer => typedStateJson.Deserialize<CanonicalContracts.MediaPlayerDevice>(StateSerializerOptions),
-                CanonicalContracts.DeviceType.AlarmControlPanel => typedStateJson.Deserialize<CanonicalContracts.AlarmControlPanelDevice>(StateSerializerOptions),
-                CanonicalContracts.DeviceType.Camera => typedStateJson.Deserialize<CanonicalContracts.CameraDevice>(StateSerializerOptions),
-                CanonicalContracts.DeviceType.SceneController => typedStateJson.Deserialize<CanonicalContracts.SceneControllerDevice>(StateSerializerOptions),
+                CanonicalContracts.DeviceType.Switch => typedStateJson.Deserialize(CanonicalWireJsonContext.Default.SwitchDevice),
+                CanonicalContracts.DeviceType.Light => typedStateJson.Deserialize(CanonicalWireJsonContext.Default.LightDevice),
+                CanonicalContracts.DeviceType.Outlet => typedStateJson.Deserialize(CanonicalWireJsonContext.Default.OutletDevice),
+                CanonicalContracts.DeviceType.Sensor => typedStateJson.Deserialize(CanonicalWireJsonContext.Default.SensorDevice),
+                CanonicalContracts.DeviceType.Climate => typedStateJson.Deserialize(CanonicalWireJsonContext.Default.ClimateDevice),
+                CanonicalContracts.DeviceType.Cover => typedStateJson.Deserialize(CanonicalWireJsonContext.Default.CoverDevice),
+                CanonicalContracts.DeviceType.Lock => typedStateJson.Deserialize(CanonicalWireJsonContext.Default.LockDevice),
+                CanonicalContracts.DeviceType.Fan => typedStateJson.Deserialize(CanonicalWireJsonContext.Default.FanDevice),
+                CanonicalContracts.DeviceType.SmokeCoDetector => typedStateJson.Deserialize(CanonicalWireJsonContext.Default.SmokeCoDetectorDevice),
+                CanonicalContracts.DeviceType.GasDetector => typedStateJson.Deserialize(CanonicalWireJsonContext.Default.GasDetectorDevice),
+                CanonicalContracts.DeviceType.Valve => typedStateJson.Deserialize(CanonicalWireJsonContext.Default.ValveDevice),
+                CanonicalContracts.DeviceType.Coordinator => typedStateJson.Deserialize(CanonicalWireJsonContext.Default.CoordinatorDevice),
+                CanonicalContracts.DeviceType.Siren => typedStateJson.Deserialize(CanonicalWireJsonContext.Default.SirenDevice),
+                CanonicalContracts.DeviceType.Humidifier => typedStateJson.Deserialize(CanonicalWireJsonContext.Default.HumidifierDevice),
+                CanonicalContracts.DeviceType.WaterHeater => typedStateJson.Deserialize(CanonicalWireJsonContext.Default.WaterHeaterDevice),
+                CanonicalContracts.DeviceType.Vacuum => typedStateJson.Deserialize(CanonicalWireJsonContext.Default.VacuumDevice),
+                CanonicalContracts.DeviceType.MediaPlayer => typedStateJson.Deserialize(CanonicalWireJsonContext.Default.MediaPlayerDevice),
+                CanonicalContracts.DeviceType.AlarmControlPanel => typedStateJson.Deserialize(CanonicalWireJsonContext.Default.AlarmControlPanelDevice),
+                CanonicalContracts.DeviceType.Camera => typedStateJson.Deserialize(CanonicalWireJsonContext.Default.CameraDevice),
+                CanonicalContracts.DeviceType.SceneController => typedStateJson.Deserialize(CanonicalWireJsonContext.Default.SceneControllerDevice),
                 _ => null,
             };
         }
@@ -109,5 +106,4 @@ public static class CanonicalDeviceStateReader
     private static CapabilityAvailabilityDescriptor? DeserializeDescriptor(JsonDocument? descriptorJson) =>
         CapabilityAvailabilityDescriptorDeserializer.DeserializeLenient(descriptorJson);
 
-    private readonly record struct DiscriminatorProbe(CanonicalContracts.DeviceType Type);
 }
