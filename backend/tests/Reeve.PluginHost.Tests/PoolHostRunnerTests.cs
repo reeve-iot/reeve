@@ -68,7 +68,7 @@ public sealed class PoolHostRunnerTests
         await rig.AcceptAsync(PoolBuild.Current, _ => null);
         await using var host = rig.StartHostSession(CancellationToken.None);
 
-        var response = await host.CallAsync(PoolTargets.Shutdown, new PoolShutdown(), PoolProtocolJson.Default.PoolShutdown, PoolProtocolJson.Default.PoolEmpty);
+        var response = await host.CallAsync(PoolTargets.Shutdown, new PoolShutdown(null), PoolProtocolJson.Default.PoolShutdown, PoolProtocolJson.Default.PoolEmpty);
         await rig.CloseHostAsync();
 
         response.Should().NotBeNull();
@@ -165,7 +165,7 @@ public sealed class PoolHostRunnerTests
         await using var host = rig.StartHostSession(CancellationToken.None);
         await StartFixtureInstanceAsync(host, probe);
 
-        await host.CallAsync(PoolTargets.Shutdown, new PoolShutdown(), PoolProtocolJson.Default.PoolShutdown, PoolProtocolJson.Default.PoolEmpty);
+        await host.CallAsync(PoolTargets.Shutdown, new PoolShutdown(null), PoolProtocolJson.Default.PoolShutdown, PoolProtocolJson.Default.PoolEmpty);
         await rig.CloseHostAsync();
 
         (await run.WaitAsync(TimeSpan.FromSeconds(60))).Should().Be(PoolHostExitCodes.Ok);
@@ -256,7 +256,7 @@ public sealed class PoolHostRunnerTests
         var run = rig.Start(CancellationToken.None);
         await rig.AcceptAsync(PoolBuild.Current, _ => null);
         await using var host = rig.StartHostSession(CancellationToken.None);
-        await host.CallAsync(PoolTargets.Shutdown, new PoolShutdown(), PoolProtocolJson.Default.PoolShutdown, PoolProtocolJson.Default.PoolEmpty);
+        await host.CallAsync(PoolTargets.Shutdown, new PoolShutdown(null), PoolProtocolJson.Default.PoolShutdown, PoolProtocolJson.Default.PoolEmpty);
         await rig.CloseHostAsync();
         await run.WaitAsync(HangGuard);
 
@@ -543,7 +543,7 @@ public sealed class PoolHostRunnerTests
         await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, PoolBuild.Current, HeartbeatSeconds, _ => null, new FakeTimeProvider(), CancellationToken.None).WaitAsync(HangGuard);
         await using var host = new PoolSession(streams.BInput, streams.BOutput, new PoolSessionOptions(), new FakeTimeProvider(), NullLogger.Instance);
         _ = host.RunAsync(CancellationToken.None);
-        await host.CallAsync(PoolTargets.Shutdown, new PoolShutdown(), PoolProtocolJson.Default.PoolShutdown, PoolProtocolJson.Default.PoolEmpty).WaitAsync(HangGuard);
+        await host.CallAsync(PoolTargets.Shutdown, new PoolShutdown(null), PoolProtocolJson.Default.PoolShutdown, PoolProtocolJson.Default.PoolEmpty).WaitAsync(HangGuard);
         await streams.BOutput.DisposeAsync();
 
         (await run.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.Ok);

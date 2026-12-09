@@ -33,7 +33,7 @@ public sealed class ConnectedPoolProcessTests
         using var stop = new CancellationTokenSource();
         var run = session.RunAsync(stop.Token);
         var response = await session.CallAsync(PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse);
-        await session.CallAsync(PoolTargets.Shutdown, new PoolShutdown(), PoolProtocolJson.Default.PoolShutdown, PoolProtocolJson.Default.PoolEmpty);
+        await session.CallAsync(PoolTargets.Shutdown, new PoolShutdown(null), PoolProtocolJson.Default.PoolShutdown, PoolProtocolJson.Default.PoolEmpty);
         await stop.CancelAsync();
         await run.WaitAsync(HangGuard);
         await stream.DisposeAsync();

@@ -300,7 +300,7 @@ internal sealed partial class DefaultPoolSupervisor(
         {
             await caller.CallAsync(
                 PoolTargets.Shutdown,
-                new PoolShutdown(),
+                new PoolShutdown(null),
                 PoolProtocolJson.Default.PoolShutdown,
                 PoolProtocolJson.Default.PoolEmpty,
                 new PoolCallOptions(pool.ShutdownTimeout, Class: PoolCallClass.Reserved),

@@ -203,7 +203,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
     public PoolLossRecovery NewLossRecovery(IPluginInstanceManager manager, IPoolPublications? publications = null)
     {
         var recovery = new PoolLossRecovery(
-            publications ?? PoolDirectory, Bindings, manager, Substitute.For<IExternalPoolSessions>(), provider.GetRequiredService<ILogger<PoolLossRecovery>>());
+            publications ?? PoolDirectory, Bindings, manager, ExternalSessions, provider.GetRequiredService<ILogger<PoolLossRecovery>>());
         recoveries.Add(recovery);
         return recovery;
     }

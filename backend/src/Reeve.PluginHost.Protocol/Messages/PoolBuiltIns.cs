@@ -12,4 +12,4 @@ public sealed record PoolPingResponse([property: JsonRequired] int ProcessId, [p
 
 public sealed record PoolEmpty();
 
-public sealed record PoolShutdown(string? Reason = null);
+public sealed record PoolShutdown(string? Reason);

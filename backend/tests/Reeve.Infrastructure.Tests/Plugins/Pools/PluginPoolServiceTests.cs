@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Collections.Frozen;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -568,6 +569,22 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_rotation_tells_the_pool_its_token_was_rotated()
+    {
+        await Sut().RotateTokenAsync(actor, "edge").WaitAsync(HangGuard);
+
+        sessions.Closes.Should().ContainSingle().Which.Reason.Should().Be("its token was rotated");
+    }
+
+    [Fact]
+    public async Task A_deletion_tells_the_pool_it_was_deleted()
+    {
+        await Sut().DeleteAsync(actor, "edge").WaitAsync(HangGuard);
+
+        sessions.Closes.Should().ContainSingle().Which.Reason.Should().Be("the pool was deleted");
+    }
+
+    [Fact]
     public async Task The_old_token_resolves_no_pool_after_a_rotation()
     {
         var created = await Sut().CreateAsync(actor, "garage", "Garage").WaitAsync(HangGuard);
@@ -873,7 +890,7 @@ public sealed class PluginPoolServiceTests : IDisposable
             return true;
         }
 
-        public bool TryTakeCloseReason(PoolReplicaId replicaId, out string? reason)
+        public bool TryTakeCloseReason(PoolReplicaId replicaId, [NotNullWhen(true)] out string? reason)
         {
             reason = null;
             return false;

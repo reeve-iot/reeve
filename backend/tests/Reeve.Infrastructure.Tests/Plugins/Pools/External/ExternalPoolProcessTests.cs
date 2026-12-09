@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -350,19 +351,26 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
     [Fact]
     public async Task A_rotated_token_ends_the_pool_process_with_exit_code_0_and_a_line_that_names_the_rotation_and_no_Error()
     {
+        await container.NewLossRecovery(Substitute.For<IPluginInstanceManager>()).StartAsync(CancellationToken.None);
         var process = await container.StartExternalPoolAsync(External);
         var external = await container.ExternalReplicaAsync(External);
 
         var closed = await container.ExternalSessions.CloseAsync(External, "its token was rotated").WaitAsync(HangGuard);
         var exitCode = await process.ExitCodeAsync();
 
+        container.HoldsNoExternalToken(process.ErrorText).Should().BeTrue("the pool writes no token");
+        await graceClock.GraceStarted.WaitAsync(HangGuard);
+        graceClock.PassGrace();
+        await container.Logs.WhenLoggedAsync((_, message) => message.StartsWith($"Pool {External} was ", StringComparison.Ordinal)).WaitAsync(HangGuard);
         closed.Should().BeTrue();
         exitCode.Should().Be(0);
         process.ErrorText.Should().Contain($"The backend asked the pool {External} to shut down: its token was rotated. The pool ends with exit code 0.");
         process.ErrorText.Should().NotContain("fail:").And.NotContain("crit:").And.NotContain("The session ended with");
-        container.HoldsNoExternalToken(process.ErrorText).Should().BeTrue("the pool writes no token");
-        container.ExternalSessions.TryTakeCloseReason(external.ReplicaId, out var kept).Should().BeTrue();
-        kept.Should().Be("its token was rotated");
+        var walk = container.Logs.Categorized.Single(entry => entry.Category == typeof(PoolLossRecovery).FullName && entry.Message.StartsWith($"Pool {External} was ", StringComparison.Ordinal));
+        walk.Level.Should().Be(LogLevel.Information);
+        walk.Message.Should().Be($"Pool {External} was closed (its token was rotated); restarting its 0 plugin instances.");
+        container.Logs.Categorized.Should().NotContain(entry => entry.Category == typeof(PoolLossRecovery).FullName && entry.Level >= LogLevel.Warning);
+        container.ExternalSessions.TryTakeCloseReason(external.ReplicaId, out _).Should().BeFalse("the walk took the reason");
     }
 
     private string InstallLazyFixture() =>

@@ -236,7 +236,7 @@ public sealed class ConnectedPoolHostTests
         var connection = await rig.Gateway.NextAsync();
         var accepted = await rig.AcceptAsync(connection, _ => null);
         await using var host = rig.StartServerSession(accepted.Stream);
-        await host.Session.CallAsync(PoolTargets.Shutdown, new PoolShutdown(), PoolProtocolJson.Default.PoolShutdown, PoolProtocolJson.Default.PoolEmpty).WaitAsync(HangGuard);
+        await host.Session.CallAsync(PoolTargets.Shutdown, new PoolShutdown(null), PoolProtocolJson.Default.PoolShutdown, PoolProtocolJson.Default.PoolEmpty).WaitAsync(HangGuard);
         await host.EndAsync();
 
         var exitCode = await rig.Run!.WaitAsync(HangGuard);
@@ -262,6 +262,7 @@ public sealed class ConnectedPoolHostTests
 
         var exitCode = await rig.Run!.WaitAsync(HangGuard);
 
+        rig.Logs.Entries.Any(entry => (entry.Message + entry.Exception).Contains(rig.Token, StringComparison.Ordinal)).Should().BeFalse("no log line holds a secret");
         exitCode.Should().Be(PoolHostExitCodes.Ok);
         var line = rig.Logs.Entries.Single(entry => entry.Category.EndsWith(nameof(ConnectedPoolHost), StringComparison.Ordinal) && entry.Message.Contains("asked the pool", StringComparison.Ordinal));
         line.Level.Should().Be(LogLevel.Information);
@@ -283,6 +284,7 @@ public sealed class ConnectedPoolHostTests
 
         await rig.Run!.WaitAsync(HangGuard);
 
+        rig.Logs.Entries.Any(entry => (entry.Message + entry.Exception).Contains(rig.Token, StringComparison.Ordinal)).Should().BeFalse("no log line holds a secret");
         var line = rig.Logs.Entries.Single(entry => entry.Category.EndsWith(nameof(ConnectedPoolHost), StringComparison.Ordinal) && entry.Message.Contains("asked the pool", StringComparison.Ordinal));
         line.Message.Should().StartWith("The backend asked the pool garage to shut down: ").And.EndWith(". The pool ends with exit code 0.");
         var logged = line.Message["The backend asked the pool garage to shut down: ".Length..^". The pool ends with exit code 0.".Length];
