@@ -8,8 +8,19 @@ using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Cluster.ReplicaStatus;
 using Reeve.Infrastructure.Cluster.Units;
+using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Secrets;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
+using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginPackaging.Declarations;
+using Reeve.Tests.Shared;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Reeve.Infrastructure.Tests.Cluster.ReplicaStatus;
 
@@ -25,24 +36,29 @@ public sealed class ReeveStatusSectionTests
     private readonly HeldUnitKinds held = new();
     private readonly Reeve.Infrastructure.Configuration.Managed.ManagedConfigurationReporter configurationErrors = new(TimeProvider.System);
     private readonly ReplicaProcessIdentity process;
+    private readonly IPoolPresence poolPresence = Substitute.For<IPoolPresence>();
+    private readonly IPoolReplicas replicas = Substitute.For<IPoolReplicas>();
+    private readonly FixedPoolAssignments assignments = new();
+    private readonly Dictionary<string, IPluginFactory> factories = new(StringComparer.Ordinal);
 
     public ReeveStatusSectionTests()
     {
         var replica = Substitute.For<IReplicaIdentity>();
         replica.ReplicaId.Returns("reeve-0");
         process = new ReplicaProcessIdentity(replica);
-        plugins.Faulted().Returns([]);
+        plugins.StandingFaults().Returns([]);
         plugins.WaitingForSecret().Returns([]);
         plugins.HealthAsync(Arg.Any<CancellationToken>()).Returns(Array.Empty<PluginInstanceHealthStatus>());
     }
 
-    private ReeveStatusSection Section() => new(process, safeMode, plugins, startup, registry, providers, diagnostics, held, configurationErrors, new Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotDeclarations([]));
+    private ReeveStatusSection Section() => new(process, safeMode, plugins, startup, registry, providers, diagnostics, held, configurationErrors, new Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotDeclarations([]),
+        new PoolAbsenceRule(new PluginRegistry(factories, new DiscoveryMatcherIndex([])), assignments, poolPresence, TimeProvider.System));
 
     [Fact]
     public void The_section_carries_what_the_replica_holds_back()
     {
         var instance = Guid.NewGuid();
-        plugins.Faulted().Returns([new FaultedPluginStatus(instance, "matter", "no module")]);
+        plugins.StandingFaults().Returns([new StandingPluginFault(instance, "matter", "no module", null)]);
         providers.Set("vault", "degraded", "timed out", Start.AddSeconds(-20));
         providers.Set("file", "healthy", null, Start.AddSeconds(-20));
         diagnostics.RecordScan(2, Start.AddMinutes(-1));
@@ -64,7 +80,7 @@ public sealed class ReeveStatusSectionTests
     public async Task What_the_library_collects_reads_back_as_the_same_report_with_the_members_identity_and_age()
     {
         var instance = Guid.NewGuid();
-        plugins.Faulted().Returns([new FaultedPluginStatus(instance, "matter", "no module")]);
+        plugins.StandingFaults().Returns([new StandingPluginFault(instance, "matter", "no module", null)]);
         providers.Set("vault", "degraded", "timed out", Start);
         held.Add("helper-time-tick");
         diagnostics.RecordScan(0, Start);
@@ -181,7 +197,7 @@ public sealed class ReeveStatusSectionTests
     {
         safeMode.IsActive.Returns(true);
         safeMode.Reason.Returns("boot\0failed");
-        plugins.Faulted().Returns([new FaultedPluginStatus(Guid.NewGuid(), "matter", "no\0module")]);
+        plugins.StandingFaults().Returns([new StandingPluginFault(Guid.NewGuid(), "matter", "no\0module", null)]);
 
         var values = Section().Collect();
 
@@ -194,7 +210,7 @@ public sealed class ReeveStatusSectionTests
     {
         safeMode.IsActive.Returns(true);
         safeMode.Reason.Returns(new string('r', 5000));
-        plugins.Faulted().Returns([new FaultedPluginStatus(Guid.NewGuid(), "matter", new string('m', 5000))]);
+        plugins.StandingFaults().Returns([new StandingPluginFault(Guid.NewGuid(), "matter", new string('m', 5000), null)]);
 
         var values = Section().Collect();
 
@@ -246,5 +262,141 @@ public sealed class ReeveStatusSectionTests
 
         report.ManagedConfigurationErrors!.Single().Reason.Should().EndWith(Guidance);
         report.SafeModeReason.Should().EndWith(Guidance);
+    }
+
+    [Fact]
+    public void Three_faulted_instances_of_a_pool_that_is_away_are_one_pool_entry_and_no_faulted_plugin()
+    {
+        PooledType("garage-type", "garage");
+        PoolAbsent("garage", Start.AddMinutes(-5), everPublished: true);
+        plugins.StandingFaults().Returns([Away("garage-type", "garage"), Away("garage-type", "garage"), Away("garage-type", "garage")]);
+
+        var values = Section().Collect();
+
+        values.FaultedPlugins.Should().BeEmpty();
+        values.PoolsNotConnected.Should().Equal(new PoolNotConnectedStatus("garage", Start.AddMinutes(-5), 3));
+    }
+
+    [Fact]
+    public void An_instance_with_a_fault_in_a_connected_pool_stays_a_faulted_plugin()
+    {
+        PooledType("garage-type", "garage");
+        PoolConnected("garage");
+        var fault = new StandingPluginFault(Guid.NewGuid(), "garage-type", "Assembly load failed.", null);
+        plugins.StandingFaults().Returns([fault]);
+
+        var values = Section().Collect();
+
+        values.FaultedPlugins.Should().ContainSingle().Which.InstanceId.Should().Be(fault.InstanceId);
+        values.PoolsNotConnected.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void The_default_pool_that_is_not_running_keeps_its_instances_as_faulted_plugins()
+    {
+        PooledType("default-type", PoolIds.Default);
+        PoolAbsent(PoolIds.Default, Start.AddMinutes(-1), everPublished: true);
+        var fault = new StandingPluginFault(Guid.NewGuid(), "default-type", "The pool process is not running.", null);
+        plugins.StandingFaults().Returns([fault]);
+
+        var values = Section().Collect();
+
+        values.FaultedPlugins.Should().ContainSingle().Which.InstanceId.Should().Be(fault.InstanceId);
+        values.PoolsNotConnected.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_pool_that_is_away_with_no_waiting_instance_is_not_listed()
+    {
+        PooledType("garage-type", "garage");
+        PoolAbsent("garage", Start.AddMinutes(-5), everPublished: true);
+
+        var values = Section().Collect();
+
+        values.PoolsNotConnected.Should().BeEmpty();
+        values.FaultedPlugins.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task The_report_carries_the_pools_that_are_not_connected()
+    {
+        PooledType("garage-type", "garage");
+        PoolAbsent("garage", Start, everPublished: false);
+        plugins.StandingFaults().Returns([Away("garage-type", "garage")]);
+
+        var report = await Report();
+
+        report.PoolsNotConnected.Should().Equal(new PoolNotConnectedStatus("garage", null, 1));
+        report.FaultedPlugins.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void The_values_parse_without_the_pool_member()
+    {
+        var wire = JsonSerializer.SerializeToElement(Section().Collect().ToSectionValues()
+            .Where(pair => pair.Key != "poolsNotConnected").ToDictionary(pair => pair.Key, pair => pair.Value));
+
+        var report = ReeveStatusValues.Parse(wire)!.ToReport("reeve-0", "1.4.0", Start);
+
+        report.PoolsNotConnected.Should().BeNull();
+    }
+
+    [Fact]
+    public void An_instance_refused_for_its_own_release_in_a_pool_that_is_away_stays_a_faulted_plugin()
+    {
+        PooledType("garage-type", "garage");
+        PoolAbsent("garage", Start.AddMinutes(-5), everPublished: true);
+        var fault = new StandingPluginFault(Guid.NewGuid(), "garage-type", "sdk_too_old: update the plugin.", null);
+        plugins.StandingFaults().Returns([fault]);
+
+        var values = Section().Collect();
+
+        values.FaultedPlugins.Should().ContainSingle().Which.InstanceId.Should().Be(fault.InstanceId);
+        values.PoolsNotConnected.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void An_instance_whose_fault_names_a_pool_that_is_connected_again_is_in_neither_list()
+    {
+        PooledType("garage-type", "garage");
+        PoolConnected("garage");
+        plugins.StandingFaults().Returns([Away("garage-type", "garage")]);
+
+        var values = Section().Collect();
+
+        values.FaultedPlugins.Should().BeEmpty();
+        values.PoolsNotConnected.Should().BeEmpty();
+    }
+
+    private static StandingPluginFault Away(string pluginTypeId, string poolId) =>
+        new(Guid.NewGuid(), pluginTypeId, $"The plugin type '{pluginTypeId}' cannot start while the pool '{poolId}' is not connected (pool_not_running).", poolId);
+
+    private void PoolAbsent(string poolId, DateTimeOffset since, bool everPublished) =>
+        poolPresence.Of(poolId).Returns(new PoolPresence(null, since, everPublished));
+
+    private void PoolConnected(string poolId) =>
+        poolPresence.Of(poolId).Returns(new PoolPresence(
+            new PoolReplica(poolId, PoolReplicaId.New(), Environment.ProcessId, Substitute.For<IPoolCaller>(), CancellationToken.None), Start, true));
+
+    private void PooledType(string pluginTypeId, string poolId)
+    {
+        assignments.Assign(pluginTypeId, poolId);
+        factories[pluginTypeId] = PooledFactories.Of(
+            new PluginTypeDescriptor(
+                pluginTypeId,
+                new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [], [], [], false),
+                new PluginPartsDescriptor([], [], [])),
+            PoolFixtureAssemblies.PathOf("PluginForPool"),
+            replicas,
+            new PoolCalls(() => replicas),
+            new PooledBindings(),
+            TimeProvider.System,
+            PooledEgressParts.WithoutGates,
+            NullLoggerFactory.Instance,
+            TimeSpan.FromSeconds(3),
+            PooledTestBudgets.Defaults,
+            new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance),
+            10_000,
+            assignments: assignments);
     }
 }

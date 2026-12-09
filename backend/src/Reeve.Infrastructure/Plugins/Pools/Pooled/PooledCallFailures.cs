@@ -33,7 +33,10 @@ internal static class PooledCallFailures
     public static PooledPluginCallException PoolNotConnectedForStart(string pluginTypeId, string poolId) =>
         new(
             PluginCallCodes.PoolNotRunning,
-            $"The plugin type '{pluginTypeId}' cannot start while the pool '{poolId}' is not connected ({PluginCallCodes.PoolNotRunning}).");
+            $"The plugin type '{pluginTypeId}' cannot start while the pool '{poolId}' is not connected ({PluginCallCodes.PoolNotRunning}).")
+        {
+            AwayPoolId = poolId,
+        };
 
     public static PooledPluginCallException PoolNotRunningForStart(string pluginTypeId, string poolId, TimeSpan waited) =>
         new(
@@ -49,9 +52,10 @@ internal static class PooledCallFailures
         new(PluginCallCodes.PoolNotRunning, PoolNotRunningText(poolId));
 
     public static PooledPluginCallException PoolNotRunningForVerification(string pluginTypeId, string poolId, string reason) =>
-        Verification(
+        PooledPluginCallException.OfVerification(
             PluginCallCodes.PoolNotRunning,
-            $"The plugin type '{pluginTypeId}' cannot be verified while the pool '{poolId}' is {Absent(poolId)}: {reason}.");
+            $"The plugin type '{pluginTypeId}' cannot be verified while the pool '{poolId}' is {Absent(poolId)}: {reason}.",
+            PoolIds.ConnectsFromOutside(poolId) ? poolId : null);
 
     public static string PoolNotRunningHealth(string poolId, PoolPresence presence)
     {

@@ -94,6 +94,10 @@ internal sealed partial class PoolLossRecovery(
             {
                 LogRestarted(logger, instanceId, result.GetType().Name);
             }
+            else if (result is CallResult.Failed { AwayPoolId: not null })
+            {
+                LogRestartWaitsForPool(logger, instanceId, Describe(result));
+            }
             else
             {
                 LogRestartNotOk(logger, instanceId, Describe(result));
@@ -118,6 +122,9 @@ internal sealed partial class PoolLossRecovery(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Restarting plugin instance {InstanceId} after the pool was lost did not succeed: {Result}.")]
     private static partial void LogRestartNotOk(ILogger logger, Guid instanceId, string result);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Restarting plugin instance {InstanceId} after the pool was lost met no pool: {Result}.")]
+    private static partial void LogRestartWaitsForPool(ILogger logger, Guid instanceId, string result);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Pool {PoolId} was lost; restarting its {Count} plugin instances.")]
     private static partial void LogLost(ILogger logger, string poolId, int count);

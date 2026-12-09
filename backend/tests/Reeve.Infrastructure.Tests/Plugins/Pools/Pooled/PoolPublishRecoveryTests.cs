@@ -249,7 +249,8 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         await observed.WhenCalledAsync(1).WaitAsync(HangGuard);
         await manager!.SettledAsync(_instanceId).WaitAsync(HangGuard);
 
-        observed.Answers.Should().Equal(1);
+        observed.Answers.Should().Equal(0);
+        log.Everything().Should().BeEmpty("a publication whose replica is lost when the boot finishes starts nothing and writes no line");
         manager.IsInstanceRunning(_instanceId).Should().BeFalse();
         manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PluginCallCodes.PoolNotRunning).And.Contain("is not connected");
         manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().Equal([_instanceId], "the start that failed at once as not connected records no back-off");

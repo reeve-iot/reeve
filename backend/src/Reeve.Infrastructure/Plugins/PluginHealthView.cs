@@ -21,8 +21,6 @@ public enum PluginHealthCause
     Pool,
 }
 
-public sealed record PoolAbsence(string PoolId, PoolPresence Presence);
-
 public sealed record ComposedPluginHealth(
     PluginHealthStatus Status,
     string? Message,
@@ -44,9 +42,7 @@ public sealed partial class PluginHealthView(
     IAdapterSessionPresence sessions,
     IWorkloadPresenceStore presence,
     TimeProvider time,
-    IPoolPresence poolPresence,
-    IPoolAssignments assignments,
-    PluginRegistry pluginRegistry,
+    PoolAbsenceRule poolAbsence,
     ILogger<PluginHealthView> logger) : IPluginHealthView
 {
     public const string DisabledMessage = "The instance is disabled.";
@@ -67,6 +63,7 @@ public sealed partial class PluginHealthView(
         var live = publishedReports is null;
         var published = publishedReports ?? await ReadLiveReportAsync(enabled, cancellationToken).ConfigureAwait(false);
         var rowsByInstance = await ReadRowsAsync(enabled, cancellationToken).ConfigureAwait(false);
+        var standingFaults = live ? plugins.StandingFaults().ToDictionary(fault => fault.InstanceId) : null;
         foreach (var instance in enabled)
         {
             var reports = ReportsOf(published, instance.Id);
@@ -81,23 +78,10 @@ public sealed partial class PluginHealthView(
                 rows.Select(row => new WorkloadHealthFact(row.WorkloadId, row.State, row.StateMessage)).ToArray(),
                 new SessionFact(session.Reading, session.SessionRows.Select(row => row.State).ToArray()),
                 awaitingFirstReport: picked.ReplicaId is null && time.GetUtcNow() - instance.UpdatedAtUtc < FirstReportGrace,
-                poolNotRunning: live ? PoolNotRunning(instance) : null);
+                poolNotRunning: standingFaults is null ? null : poolAbsence.Of(instance.PluginTypeId, standingFaults.GetValueOrDefault(instance.Id)));
         }
 
         return result;
-    }
-
-    private PoolAbsence? PoolNotRunning(PluginInstance instance)
-    {
-        if (pluginRegistry.Find(instance.PluginTypeId) is not PooledPluginFactory)
-            return null;
-        var poolId = assignments.PoolOf(instance.PluginTypeId);
-        var present = poolPresence.Of(poolId);
-        if (present.Replica is not null)
-            return null;
-        if (!present.EverPublished && PooledPlugin.StartWaitsFor(poolId) && time.GetUtcNow() - present.Since < PooledPlugin.PoolComesUp)
-            return null;
-        return new PoolAbsence(poolId, present);
     }
 
     private async Task<IReadOnlyDictionary<string, IReadOnlyList<PluginInstanceHealthStatus>>> ReadLiveReportAsync(

@@ -60,7 +60,8 @@ internal sealed partial class PoolPublishRecovery(
         try
         {
             var requested = await starts.RecoverInstancesAsync(
-                type => string.Equals(assignments.PoolOf(type), replica.PoolId, StringComparison.Ordinal),
+                type => !replica.Lost.IsCancellationRequested
+                    && string.Equals(assignments.PoolOf(type), replica.PoolId, StringComparison.Ordinal),
                 stoppingToken).ConfigureAwait(false);
             if (requested > 0)
             {

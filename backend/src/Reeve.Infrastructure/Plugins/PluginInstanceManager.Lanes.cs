@@ -400,7 +400,7 @@ public sealed partial class PluginInstanceManager
                 var pluginTypeId = detached?.PluginTypeId ?? GetPluginTypeId(id)
                     ?? (faultedPlugins.TryGetValue(id, out var standingFault) ? standingFault.PluginTypeId : null)
                     ?? runtimeRecords.Get(id)?.PluginTypeId ?? string.Empty;
-                faultedPlugins[id] = (pluginTypeId, ex.Message);
+                faultedPlugins[id] = new StandingFault(pluginTypeId, ex.Message);
                 if (pluginTypeId.Length > 0)
                 {
                     try { exit = Faulted(id, pluginTypeId, null, null, ex.Message) with { Failure = ExceptionDispatchInfo.Capture(ex) }; }

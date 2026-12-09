@@ -1,4 +1,6 @@
+using System.Diagnostics.Metrics;
 using System.Runtime.Loader;
+using Microsoft.Extensions.DependencyInjection;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -406,6 +408,170 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         await StartMeetingNoPoolAsync(3);
 
         Count(logger, LogLevel.Error, "Failed to start plugin instance").Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_start_that_waits_for_a_pool_that_connects_from_outside_logs_one_Information_line_and_no_Error()
+    {
+        var logger = new RecordingLogger<PluginInstanceManager>();
+        InstallPoolFixture();
+        SetConfig();
+        rig.Assignments.Assign(FixtureTypeId, "ghost");
+        manager = NewManager(logger: logger, pooledTypes: ManagerTypesAssigned());
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+
+        result.Should().BeOfType<CallResult.Failed>().Which.AwayPoolId.Should().Be("ghost");
+        Count(logger, LogLevel.Information, $"Plugin instance {_instanceId} ({FixtureTypeId}) waits for the pool ghost, which is not connected.").Should().Be(1);
+        logger.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task A_second_start_of_the_same_stretch_logs_nothing_above_Debug()
+    {
+        var logger = new RecordingLogger<PluginInstanceManager>();
+        InstallPoolFixture();
+        SetConfig();
+        rig.Assignments.Assign(FixtureTypeId, "ghost");
+        manager = NewManager(logger: logger, pooledTypes: ManagerTypesAssigned());
+        await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+        var afterFirst = logger.Entries.Count(entry => entry.Level > LogLevel.Debug);
+
+        await RecoverAsync();
+        await RecoverAsync();
+
+        afterFirst.Should().Be(1);
+        logger.Entries.Count(entry => entry.Level > LogLevel.Debug).Should().Be(afterFirst);
+        Count(logger, LogLevel.Debug, "Failed to start plugin instance").Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_start_whose_replica_was_lost_before_the_describe_carries_the_pool_and_logs_no_Error()
+    {
+        var logger = new RecordingLogger<PluginInstanceManager>();
+        InstallPoolFixture();
+        SetConfig();
+        rig.Assignments.Assign(FixtureTypeId, "second");
+        using var lost = new CancellationTokenSource();
+        await lost.CancelAsync();
+        var replicas = Substitute.For<IPoolReplicas>();
+        replicas.TryGetLocal("second").Returns(new PoolReplica("second", PoolReplicaId.New(), Environment.ProcessId, Substitute.For<IPoolCaller>(), lost.Token));
+        var audit = new ServiceCollection().AddSingleton(Substitute.For<Reeve.Application.Auditing.IAuditWriter>()).BuildServiceProvider();
+        var verification = new PooledTypeVerification(
+            TimeProvider.System, new PoolCalls(() => replicas), InertFileOffers.Instance, () => TestPluginRuntimeRecords.Create(),
+            audit.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(), NullLogger<PooledTypeVerification>.Instance);
+        var types = PooledFactories.TypesOver(
+            replicas, new PoolCalls(() => replicas), rig.Bindings, rig.Time,
+            options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: verification);
+        manager = NewManager(logger: logger, pooledTypes: types);
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+
+        result.Should().BeOfType<CallResult.Failed>().Which.AwayPoolId.Should().Be("second");
+        logger.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
+        Count(logger, LogLevel.Information, "waits for the pool second, which is not connected.").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_start_that_met_no_pool_is_counted_once_per_stretch()
+    {
+        using var meters = new ScopedMeterFactory();
+        using var errors = new PluginErrorCounter(meters);
+        InstallPoolFixture();
+        SetConfig();
+        rig.Assignments.Assign(FixtureTypeId, "ghost");
+        manager = NewManager(metrics: new Reeve.Application.Telemetry.DomainMetrics(meters), pooledTypes: ManagerTypesAssigned());
+
+        await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+        await RecoverAsync();
+        await RecoverAsync();
+
+        errors.Count.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_failure_that_is_no_missing_pool_is_counted_at_every_start()
+    {
+        using var meters = new ScopedMeterFactory();
+        using var errors = new PluginErrorCounter(meters);
+        InstallPoolFixture();
+        SetConfig();
+        manager = NewManager(metrics: new Reeve.Application.Telemetry.DomainMetrics(meters), pooledTypes: TypesWhoseStartFails(new InvalidOperationException("the plugin refused")));
+
+        await RecoverAsync();
+        await RecoverAsync();
+
+        errors.Count.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_fault_keeps_its_pool_while_the_next_attempt_runs()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        rig.Assignments.Assign(FixtureTypeId, "ghost");
+        var waiting = PooledFactories.TypesOver(
+            new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas()), rig.Bindings, rig.Time,
+            options: new PluginsOptions { PluginsDirectory = _root });
+        var types = new SwitchableTypes(ManagerTypesAssigned());
+        manager = NewManager(pooledTypes: types);
+        await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+        var snapshot = (IPluginFaultSnapshot)manager;
+        snapshot.StandingFaults().Should().ContainSingle().Which.AwayPoolId.Should().Be("ghost");
+        types.Current = waiting;
+
+        manager.TryRequestStart(_instanceId, out var attempt).Should().BeTrue();
+        await rig.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp, 1);
+        var during = snapshot.StandingFaults();
+
+        during.Should().ContainSingle().Which.Should().Match<StandingPluginFault>(
+            fault => fault.InstanceId == _instanceId && fault.AwayPoolId == "ghost" && fault.Message.Contains("the pool 'ghost' is not connected", StringComparison.Ordinal));
+        rig.Time.Advance(PooledPlugin.PoolComesUp);
+        await attempt.WaitAsync(HangGuard);
+        snapshot.StandingFaults().Should().ContainSingle().Which.AwayPoolId.Should().BeNull("the default pool's own failure carries no pool");
+    }
+
+    private sealed class ScopedMeterFactory : IMeterFactory
+    {
+        private readonly List<Meter> meters = [];
+
+        public Meter Create(MeterOptions options)
+        {
+            var meter = new Meter(options.Name, options.Version, options.Tags, this);
+            lock (meters)
+                meters.Add(meter);
+            return meter;
+        }
+
+        public void Dispose()
+        {
+            lock (meters)
+            {
+                foreach (var meter in meters)
+                    meter.Dispose();
+            }
+        }
+    }
+
+    private sealed class PluginErrorCounter : IDisposable
+    {
+        private readonly MeterListener listener = new();
+        private long count;
+
+        public PluginErrorCounter(IMeterFactory factory)
+        {
+            listener.InstrumentPublished = (instrument, subscribed) =>
+            {
+                if (ReferenceEquals(instrument.Meter.Scope, factory) && instrument.Name == "reeve_plugin_errors_total")
+                    subscribed.EnableMeasurementEvents(instrument);
+            };
+            listener.SetMeasurementEventCallback<long>((_, measurement, _, _) => Interlocked.Add(ref count, measurement));
+            listener.Start();
+        }
+
+        public long Count => Interlocked.Read(ref count);
+
+        public void Dispose() => listener.Dispose();
     }
 
     private (IPooledPluginTypes NoPool, SwitchableTypes Types) SwitchableNoPoolTypes()

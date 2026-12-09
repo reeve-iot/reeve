@@ -116,6 +116,15 @@ Upgrading:
 - A start for a pool that connects from outside does not wait for the pool: with no live replica it fails at once with
   `pool_not_running` and the text "The plugin type '…' cannot start while the pool '…' is not connected
   (pool_not_running).". The start of the default pool still waits up to 20 seconds and keeps its text.
+- A pool that connects from outside and is not connected raises one alert, `plugin.pool_not_connected`, that names the
+  pool, the time its last session ended and the number of plugin instances that wait for it. Those instances raise no
+  `plugin.load_fault` of their own; an instance with another fault keeps its own alert. The alert clears at the first
+  pass after the pool connects.
+- A start that met no pool of that kind logs one Information line per stretch, "Plugin instance … waits for the pool …,
+  which is not connected.", where it logged an Error; the start pass after a boot and the walk after a lost pool log it
+  at Debug. `reeve_plugin_errors_total` counts a start that met no pool once per stretch, for the default pool too, so
+  a pool that is away no longer raises `PluginUnhealthy` through its retries. A publication whose replica is lost when
+  the boot finishes starts nothing and logs nothing.
 - The lines of the egress proxy that name a listener now name its end point: "The egress proxy on <end point> is
   refusing connections: …" (both lines), "The egress proxy on <end point> stopped accepting connections", "The SOCKS5
   server on <end point> failed to accept a connection and tries again." and "A SOCKS5 client presented credentials that

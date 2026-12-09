@@ -700,9 +700,9 @@ public sealed class PluginInstanceLaneTests : PluginInstanceManagerExitTestBase
         _rows = new ScriptedRowStore { Cooperative = false };
         var manager = Manager(); var id = Guid.NewGuid();
         _records.SetFinal(id, TypeId, null, InstanceStatus.Faulted);
-        var faults = (ConcurrentDictionary<Guid, (string PluginTypeId, string ErrorMessage)>)typeof(PluginInstanceManager)
+        var faults = (ConcurrentDictionary<Guid, StandingFault>)typeof(PluginInstanceManager)
             .GetField("faultedPlugins", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(manager)!;
-        faults[id] = (TypeId, "earlier failure");
+        faults[id] = new StandingFault(TypeId, "earlier failure");
         using var cts = new CancellationTokenSource();
         var start = manager.StartInstanceWithResultAsync(id, cts.Token);
         var read = await _rows.NextReadAsync();
@@ -716,9 +716,9 @@ public sealed class PluginInstanceLaneTests : PluginInstanceManagerExitTestBase
     public async Task A_stale_check_of_an_instance_this_replica_does_not_run_answers_not_applicable()
     {
         var manager = Manager(); var id = Guid.NewGuid();
-        var faults = (ConcurrentDictionary<Guid, (string PluginTypeId, string ErrorMessage)>)typeof(PluginInstanceManager)
+        var faults = (ConcurrentDictionary<Guid, StandingFault>)typeof(PluginInstanceManager)
             .GetField("faultedPlugins", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(manager)!;
-        faults[id] = (TypeId, "earlier failure");
+        faults[id] = new StandingFault(TypeId, "earlier failure");
         IRunningPluginInstances running = manager;
         running.TryRequestStopIfStale(id, running.NextReadSequence(), out var completion).Should().BeFalse();
         (await completion.WaitAsync(ScriptedRowStore.Guard)).Result.Should().BeOfType<CallResult.NotApplicable>();
