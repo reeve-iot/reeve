@@ -145,7 +145,7 @@ public sealed class PluginInstanceManagerTests
         InitField(manager, "secretWaits", new SecretReferenceWaitTracker());
         InitField(manager, "recoveryBackoff", new PluginRecoveryBackoff());
         InitField(manager, "faultsStandingDuringAttempt", new ConcurrentDictionary<Guid, (string, string)>());
-        InitField(manager, "standingFaultsGate", new object());
+        InitField(manager, "standingFaultsGate", new Lock());
         InitField(manager, "_timeProvider", TimeProvider.System);
         InitField(manager, "lastStartedAtUtc", new ConcurrentDictionary<Guid, DateTimeOffset>());
         InitField(manager, "restartCounts", new ConcurrentDictionary<Guid, int>());

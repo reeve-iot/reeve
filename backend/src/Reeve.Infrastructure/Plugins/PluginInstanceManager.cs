@@ -97,7 +97,7 @@ public sealed partial class PluginInstanceManager(
     private readonly PluginRecoveryBackoff recoveryBackoff = new();
 
     private readonly ConcurrentDictionary<Guid, (string PluginTypeId, string ErrorMessage)> faultsStandingDuringAttempt = new();
-    private readonly object standingFaultsGate = new();
+    private readonly Lock standingFaultsGate = new();
 
     private readonly ConcurrentDictionary<Guid, IReadOnlyCollection<string>> instanceGrantedCodes = new();
 
