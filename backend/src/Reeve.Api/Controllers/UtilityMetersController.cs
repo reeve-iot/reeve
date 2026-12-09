@@ -11,6 +11,8 @@ namespace Reeve.Api.Controllers;
 [Authorize(Policy = AuthorizationPolicies.AccessToken)]
 public sealed class UtilityMetersController(IUtilityMeterService utilityMeterService) : ReeveControllerBase
 {
+    private const string InvalidAccessTokenMessage = "Invalid access token";
+
     private readonly IUtilityMeterService utilityMeterService = utilityMeterService;
 
     [HttpGet]
@@ -20,7 +22,7 @@ public sealed class UtilityMetersController(IUtilityMeterService utilityMeterSer
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         return Ok(await utilityMeterService.GetMetersAsync(userId, cancellationToken));
@@ -34,7 +36,7 @@ public sealed class UtilityMetersController(IUtilityMeterService utilityMeterSer
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -56,7 +58,7 @@ public sealed class UtilityMetersController(IUtilityMeterService utilityMeterSer
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -86,7 +88,7 @@ public sealed class UtilityMetersController(IUtilityMeterService utilityMeterSer
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -117,7 +119,7 @@ public sealed class UtilityMetersController(IUtilityMeterService utilityMeterSer
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -138,7 +140,7 @@ public sealed class UtilityMetersController(IUtilityMeterService utilityMeterSer
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         return Ok(await utilityMeterService.GetMainMeterDevicesAsync(userId, cancellationToken));
@@ -151,7 +153,7 @@ public sealed class UtilityMetersController(IUtilityMeterService utilityMeterSer
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         return Ok(await utilityMeterService.GetAvailablePropertiesAsync(userId, cancellationToken));

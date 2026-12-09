@@ -66,7 +66,9 @@ if (rollFromIndex >= 0 && (rollFromIndex + 1 >= args.Length || args[rollFromInde
 }
 
 var rollFromForTesting = rollFromIndex >= 0 ? args[rollFromIndex + 1] : null;
-var joinsCluster = !args.Contains("--migrate-only") && !args.Contains(CompilationSweepCommand.Flag);
+const string migrateOnlyFlag = "--migrate-only";
+const string degradedTag = "degraded";
+var joinsCluster = !args.Contains(migrateOnlyFlag) && !args.Contains(CompilationSweepCommand.Flag);
 var sweepReport = args.Contains(CompilationSweepCommand.Flag) ? CompilationSweepCommand.ClaimStandardOutput() : null;
 var clusterCommandOutput = ClusterSkipCommand.IsRequested(args) || ClusterFloorCommand.IsRequested(args)
     ? CompilationSweepCommand.ClaimStandardOutput()
@@ -389,7 +391,7 @@ builder.Services.AddSingleton<ILogicalDeviceRealtimeNotifier, SignalRLogicalDevi
 builder.Services.AddSingleton<Reeve.Application.Alerts.IAlertChangeNotifier, Reeve.Api.Realtime.SignalRAlertChangeNotifier>();
 builder.Services.AddSingleton<Reeve.Workloads.Abstractions.IWorkloadStatusRealtimeNotifier, Reeve.Api.Realtime.SignalRWorkloadStatusRealtimeNotifier>();
 ManagedBootRefusal.Guard(
-    () => builder.Services.AddInfrastructure(builder.Configuration, builder.Environment, args.Contains("--migrate-only")),
+    () => builder.Services.AddInfrastructure(builder.Configuration, builder.Environment, args.Contains(migrateOnlyFlag)),
     Console.Error,
     ManagedBootRefusal.ExitsProcess(bootstrapOptions.WatchdogEnabled),
     Environment.Exit);
@@ -403,7 +405,7 @@ if (rollFromForTesting is not null)
         sp.GetRequiredService<Reeve.Application.Versioning.IAppVersionProvider>().InformationalVersion, rollFromForTesting, joinsCluster));
 }
 
-builder.Services.AddReeveClusterHost(builder.Configuration, startupWatchdog, args.Contains("--migrate-only"), joinsCluster);
+builder.Services.AddReeveClusterHost(builder.Configuration, startupWatchdog, args.Contains(migrateOnlyFlag), joinsCluster);
 builder.Services.AddHubCredentialTracking();
 builder.Services.AddScoped<Reeve.Api.Controllers.ISystemStatusWorkloadVolumeStatusReader,
     Reeve.Api.Controllers.SystemStatusWorkloadVolumeStatusReader>();
@@ -472,13 +474,13 @@ builder.Services
         return inRecovery
             ? HealthCheckResult.Healthy("Read-replica connection established (standby).")
             : HealthCheckResult.Degraded("Configured read-replica endpoint is NOT a standby (pg_is_in_recovery=false).");
-    }, tags: ["degraded"])
+    }, tags: [degradedTag])
     .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live"])
-    .AddCheck<ResilientRedisHealthCheck>("redis", tags: ["degraded"])
-    .AddCheck<DiscoveryHealthCheck>("discovery", tags: ["degraded"])
-    .AddCheck<ObservationReplicationHealthCheck>("observation-replication", tags: ["degraded"])
-    .AddCheck<Reeve.Infrastructure.HealthChecks.CoordinationHealthCheck>("coordination", tags: ["degraded"])
-    .AddCheck<Reeve.Infrastructure.Workloads.PluginRoll.PluginRollFleetConfiguration>("plugin-roll-fleet", tags: ["degraded"])
+    .AddCheck<ResilientRedisHealthCheck>("redis", tags: [degradedTag])
+    .AddCheck<DiscoveryHealthCheck>("discovery", tags: [degradedTag])
+    .AddCheck<ObservationReplicationHealthCheck>("observation-replication", tags: [degradedTag])
+    .AddCheck<Reeve.Infrastructure.HealthChecks.CoordinationHealthCheck>("coordination", tags: [degradedTag])
+    .AddCheck<Reeve.Infrastructure.Workloads.PluginRoll.PluginRollFleetConfiguration>("plugin-roll-fleet", tags: [degradedTag])
     .AddSafeModeReadiness()
     .AddReeveClusterReadiness(ReadinessResponse.ClusterCheck, ["ready"]);
 
@@ -499,7 +501,7 @@ static async Task InitializeDatabasesAsync(WebApplication host)
         });
 }
 
-if (args.Contains("--migrate-only"))
+if (args.Contains(migrateOnlyFlag))
 {
     try
     {
@@ -553,7 +555,7 @@ if (sweepReport is not null)
     }
 }
 
-async Task FailBootAsync(Exception ex, IConfiguration config, BootstrapOptions options)
+static async Task FailBootAsync(Exception ex, IConfiguration config, BootstrapOptions options)
 {
     if (ManagedBootRefusal.Find(ex) is { } managedRefusal)
     {
@@ -581,7 +583,7 @@ async Task FailBootAsync(Exception ex, IConfiguration config, BootstrapOptions o
 
 BootstrapOptions ReadBootstrapOptions() => app.Configuration.GetSection(BootstrapOptions.SectionName).Get<BootstrapOptions>() ?? bootstrapOptions;
 
-async Task RefuseBootAsync(HostWindowRefusedException refusal, IConfiguration config, BootstrapOptions options, bool record)
+static async Task RefuseBootAsync(HostWindowRefusedException refusal, IConfiguration config, BootstrapOptions options, bool record)
 {
     Console.Error.WriteLine($"[window] Refusing to start: {refusal.Message}");
     if (record)
@@ -854,7 +856,6 @@ var capturedConfig = app.Configuration;
 var capturedBootstrapOptions =
     app.Configuration.GetSection(BootstrapOptions.SectionName).Get<BootstrapOptions>()
     ?? bootstrapOptions;
-var capturedSafeModeActive = safeModeState.IsActive;
 
 if (capturedBootstrapOptions.WatchdogEnabled)
 {

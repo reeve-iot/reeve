@@ -11,6 +11,9 @@ namespace Reeve.Api.Controllers;
 [Route("api/scenes")]
 public sealed class ScenesController(ISceneService sceneService) : ReeveControllerBase
 {
+    private const string InvalidAccessTokenMessage = "Invalid access token";
+    private const string SceneNotFoundMessage = "Scene not found";
+
     private readonly ISceneService sceneService = sceneService;
 
     [HttpGet]
@@ -20,7 +23,7 @@ public sealed class ScenesController(ISceneService sceneService) : ReeveControll
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         var scenes = await sceneService.GetScenesAsync(userId, cancellationToken);
@@ -35,7 +38,7 @@ public sealed class ScenesController(ISceneService sceneService) : ReeveControll
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -45,7 +48,7 @@ public sealed class ScenesController(ISceneService sceneService) : ReeveControll
         }
         catch (SceneNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Scene not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, SceneNotFoundMessage));
         }
     }
 
@@ -58,7 +61,7 @@ public sealed class ScenesController(ISceneService sceneService) : ReeveControll
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -85,7 +88,7 @@ public sealed class ScenesController(ISceneService sceneService) : ReeveControll
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -95,7 +98,7 @@ public sealed class ScenesController(ISceneService sceneService) : ReeveControll
         }
         catch (SceneNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Scene not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, SceneNotFoundMessage));
         }
         catch (ArgumentException exception)
         {
@@ -111,7 +114,7 @@ public sealed class ScenesController(ISceneService sceneService) : ReeveControll
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -121,7 +124,7 @@ public sealed class ScenesController(ISceneService sceneService) : ReeveControll
         }
         catch (SceneNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Scene not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, SceneNotFoundMessage));
         }
     }
 
@@ -134,7 +137,7 @@ public sealed class ScenesController(ISceneService sceneService) : ReeveControll
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -148,7 +151,7 @@ public sealed class ScenesController(ISceneService sceneService) : ReeveControll
         }
         catch (SceneNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Scene not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, SceneNotFoundMessage));
         }
     }
 
@@ -160,7 +163,7 @@ public sealed class ScenesController(ISceneService sceneService) : ReeveControll
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -170,7 +173,7 @@ public sealed class ScenesController(ISceneService sceneService) : ReeveControll
         }
         catch (SceneNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Scene not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, SceneNotFoundMessage));
         }
     }
 
@@ -182,7 +185,7 @@ public sealed class ScenesController(ISceneService sceneService) : ReeveControll
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try

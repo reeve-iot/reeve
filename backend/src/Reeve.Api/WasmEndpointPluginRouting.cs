@@ -88,7 +88,7 @@ public static class WasmEndpointPluginRouting
         }
 
         var query = httpContext.Request.QueryString.HasValue
-            ? httpContext.Request.QueryString.Value!.TrimStart('?')
+            ? httpContext.Request.QueryString.Value.TrimStart('?')
             : null;
 
         var request = new HttpEndpointRequest(

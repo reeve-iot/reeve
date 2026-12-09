@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Http;
 using Reeve.Application.Abstractions;
 
@@ -20,7 +21,7 @@ public sealed class E2ETestClock : ISystemClock
         {
             var context = _httpContextAccessor.HttpContext;
             if (context?.Request.Headers.TryGetValue("X-Test-Now", out var headerValue) == true &&
-                DateTimeOffset.TryParse(headerValue, out var parsedDate))
+                DateTimeOffset.TryParse(headerValue.ToString(), CultureInfo.InvariantCulture, out var parsedDate))
             {
                 return parsedDate;
             }

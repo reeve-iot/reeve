@@ -2,7 +2,7 @@ namespace Reeve.Api.ClusterHost;
 
 internal sealed class StartupWatchdog(TimeProvider time) : IDisposable
 {
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private ITimer? timer;
     private TimeSpan remaining;
     private long runningSince;

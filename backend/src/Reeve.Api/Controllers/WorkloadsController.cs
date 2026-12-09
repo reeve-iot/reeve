@@ -49,6 +49,8 @@ public sealed class WorkloadsController(
     Reeve.Infrastructure.Workloads.Consent.IPinnedNetworkDriftReader driftReader,
     IDeploymentCapabilities deploymentCapabilities) : ReeveControllerBase
 {
+    private const string WorkloadInstanceNotFoundMessage = "Workload instance not found.";
+
     private const int DefaultLogTailLines = 200;
 
     private const int MaxLogTailLines = 5000;
@@ -69,8 +71,6 @@ public sealed class WorkloadsController(
     private readonly IWorkloadVolumeResizeService volumeResizeService = volumeResizeService;
     private readonly IWorkloadResourceLimitsService resourceLimitsService = resourceLimitsService;
     private readonly IAspNetAuthorizationService authorizationService = authorizationService;
-
-    private const string SensitiveMaskSentinel = "***";
 
     private const string HostRefusedFallback = "The host refused this workload's bootstrap.";
 
@@ -143,7 +143,7 @@ public sealed class WorkloadsController(
         var instance = await repository.GetByIdAsync(id, cancellationToken);
         if (instance is null)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Workload instance not found."));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, WorkloadInstanceNotFoundMessage));
         }
 
         var providerStatus = await TryGetProviderStatusRawAsync(instance, cancellationToken);
@@ -170,7 +170,7 @@ public sealed class WorkloadsController(
         Guid id, CancellationToken cancellationToken)
     {
         if (await repository.GetByIdAsync(id, cancellationToken).ConfigureAwait(false) is null)
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Workload instance not found."));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, WorkloadInstanceNotFoundMessage));
 
         var pending = await referenceRolloutService.GetPendingAsync(id, cancellationToken).ConfigureAwait(false);
         return Ok(new WorkloadReferenceRolloutPendingResponse
@@ -201,7 +201,7 @@ public sealed class WorkloadsController(
         var instance = await repository.GetByIdAsync(id, cancellationToken);
         if (instance is null)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Workload instance not found."));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, WorkloadInstanceNotFoundMessage));
         }
 
         var tail = Math.Clamp(tailLines ?? DefaultLogTailLines, 1, MaxLogTailLines);
@@ -245,7 +245,7 @@ public sealed class WorkloadsController(
         var result = await volumeStatusReader.ReadVolumeStatusAsync(id, cancellationToken);
         if (result is null)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Workload instance not found."));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, WorkloadInstanceNotFoundMessage));
         }
 
         return Ok(new WorkloadVolumeStatusResponse
@@ -298,7 +298,7 @@ public sealed class WorkloadsController(
             }),
 
             WorkloadVolumeResizeOutcome.NotFound =>
-                NotFound(CreateProblem(StatusCodes.Status404NotFound, "Workload instance not found.")),
+                NotFound(CreateProblem(StatusCodes.Status404NotFound, WorkloadInstanceNotFoundMessage)),
 
             WorkloadVolumeResizeOutcome.VolumeNotFound =>
                 NotFound(CreateProblem(StatusCodes.Status404NotFound, result.Error ?? "The declared volume was not found.")),
@@ -336,7 +336,7 @@ public sealed class WorkloadsController(
     {
         var result = await resourceLimitsService.GetAsync(id, cancellationToken);
         return result is null
-            ? NotFound(CreateProblem(StatusCodes.Status404NotFound, "Workload instance not found."))
+            ? NotFound(CreateProblem(StatusCodes.Status404NotFound, WorkloadInstanceNotFoundMessage))
             : Ok(result);
     }
 
@@ -369,7 +369,7 @@ public sealed class WorkloadsController(
                 await GetResources(id, cancellationToken),
 
             WorkloadResourceLimitsOutcome.NotFound =>
-                NotFound(CreateProblem(StatusCodes.Status404NotFound, "Workload instance not found.")),
+                NotFound(CreateProblem(StatusCodes.Status404NotFound, WorkloadInstanceNotFoundMessage)),
 
             WorkloadResourceLimitsOutcome.Conflict => Conflict(new WorkloadCommandConflictResponse
             {
@@ -498,7 +498,7 @@ public sealed class WorkloadsController(
             Reeve.Infrastructure.Workloads.Consent.WorkloadParameterEditGateOutcome.Success => Ok(),
 
             Reeve.Infrastructure.Workloads.Consent.WorkloadParameterEditGateOutcome.NotFound =>
-                NotFound(CreateProblem(StatusCodes.Status404NotFound, "Workload instance not found.")),
+                NotFound(CreateProblem(StatusCodes.Status404NotFound, WorkloadInstanceNotFoundMessage)),
 
             Reeve.Infrastructure.Workloads.Consent.WorkloadParameterEditGateOutcome.Conflict => Conflict(new WorkloadCommandConflictResponse
             {
@@ -547,7 +547,7 @@ public sealed class WorkloadsController(
     {
         deploymentCapabilities.Ensure(CapabilitySwitches.WorkloadOperations, CapabilityCaller.Actor, "Approving workload secret references is refused.");
         if (await repository.GetByIdAsync(id, cancellationToken).ConfigureAwait(false) is null)
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Workload instance not found."));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, WorkloadInstanceNotFoundMessage));
         try
         {
             await referenceRolloutService.ApproveCurrentAsync(id, cancellationToken).ConfigureAwait(false);
@@ -588,7 +588,7 @@ public sealed class WorkloadsController(
         var instance = await repository.GetByIdAsync(id, cancellationToken);
         if (instance is null)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Workload instance not found."));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, WorkloadInstanceNotFoundMessage));
         }
 
         var activeIntentId = await intentProvider.GetActiveIntentIdAsync(instance.GroupInstanceId, cancellationToken);
@@ -640,7 +640,7 @@ public sealed class WorkloadsController(
             }),
 
             WorkloadProviderSwitchOutcome.NotFound =>
-                NotFound(CreateProblem(StatusCodes.Status404NotFound, "Workload instance not found.")),
+                NotFound(CreateProblem(StatusCodes.Status404NotFound, WorkloadInstanceNotFoundMessage)),
 
             WorkloadProviderSwitchOutcome.Conflict => Conflict(new WorkloadCommandConflictResponse
             {
@@ -729,7 +729,7 @@ public sealed class WorkloadsController(
                 break;
 
             case WorkloadArtifactRenderOutcome.NotFound:
-                return NotFound(CreateProblem(StatusCodes.Status404NotFound, result.Error ?? "Workload instance not found."));
+                return NotFound(CreateProblem(StatusCodes.Status404NotFound, result.Error ?? WorkloadInstanceNotFoundMessage));
 
             case WorkloadArtifactRenderOutcome.NoHandAppliedProvider:
                 return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, ArtifactGatewayUrl.NoHandAppliedProvider));
@@ -767,7 +767,7 @@ public sealed class WorkloadsController(
         var instance = await repository.GetByIdAsync(id, cancellationToken);
         if (instance is null)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Workload instance not found."));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, WorkloadInstanceNotFoundMessage));
         }
 
         var diagnostics = await sessionDiagnosticsReader.GetAsync(id, cancellationToken);
@@ -843,7 +843,7 @@ public sealed class WorkloadsController(
         }),
 
         WorkloadOperationOutcome.NotFound =>
-            NotFound(CreateProblem(StatusCodes.Status404NotFound, "Workload instance not found.")),
+            NotFound(CreateProblem(StatusCodes.Status404NotFound, WorkloadInstanceNotFoundMessage)),
 
         WorkloadOperationOutcome.Conflict => Conflict(new WorkloadCommandConflictResponse
         {

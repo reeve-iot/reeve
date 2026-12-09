@@ -16,6 +16,8 @@ public sealed class OnboardingController(
     IOnboardingService onboardingService,
     IAuthorizationService authorizationService) : ReeveControllerBase
 {
+    private const string InteractiveAuthenticationRequiredMessage = "interactive authentication required";
+
     [HttpGet]
     [ProducesResponseType<OnboardingStatusResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
@@ -24,7 +26,7 @@ public sealed class OnboardingController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "interactive authentication required"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InteractiveAuthenticationRequiredMessage));
         }
 
         var acceptLanguage = Request.Headers.AcceptLanguage.FirstOrDefault();
@@ -52,7 +54,7 @@ public sealed class OnboardingController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "interactive authentication required"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InteractiveAuthenticationRequiredMessage));
         }
 
         if (string.IsNullOrWhiteSpace(request.Timezone))
@@ -125,7 +127,7 @@ public sealed class OnboardingController(
     {
         if (!TryGetCurrentUserId(out _))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "interactive authentication required"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InteractiveAuthenticationRequiredMessage));
         }
 
         try
@@ -146,7 +148,7 @@ public sealed class OnboardingController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "interactive authentication required"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InteractiveAuthenticationRequiredMessage));
         }
 
         if (!await HoldsAsync(PermissionCodes.HomeManage))

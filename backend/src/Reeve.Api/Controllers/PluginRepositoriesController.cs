@@ -16,6 +16,8 @@ public sealed class PluginRepositoriesController(
     IPluginRepositoryService pluginRepositoryService,
     IHostApplicationLifetime hostLifetime) : ReeveControllerBase
 {
+    private const string InvalidAccessTokenMessage = "Invalid access token";
+
     private static readonly TimeSpan ManualSyncTimeout = TimeSpan.FromMinutes(10);
 
     [HttpGet]
@@ -25,7 +27,7 @@ public sealed class PluginRepositoriesController(
     public async Task<ActionResult<IReadOnlyCollection<PluginRepositoryDto>>> List(CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
 
         try
         {
@@ -44,7 +46,7 @@ public sealed class PluginRepositoriesController(
     public async Task<ActionResult<PluginRepositoryDto>> Add([FromBody] AddPluginRepositoryRequest request, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
 
         try
         {
@@ -68,7 +70,7 @@ public sealed class PluginRepositoriesController(
     public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
 
         try
         {
@@ -95,7 +97,7 @@ public sealed class PluginRepositoriesController(
     public async Task<IActionResult> Sync(Guid id)
     {
         if (!TryGetCurrentUserId(out var userId))
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
 
         using var sync = CancellationTokenSource.CreateLinkedTokenSource(hostLifetime.ApplicationStopping);
         sync.CancelAfter(ManualSyncTimeout);
@@ -128,7 +130,7 @@ public sealed class PluginRepositoriesController(
     public async Task<ActionResult<IReadOnlyCollection<PluginRepositoryReleaseDto>>> Releases(Guid id, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
 
         try
         {
@@ -154,7 +156,7 @@ public sealed class PluginRepositoriesController(
         CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
 
         try
         {
@@ -224,7 +226,7 @@ public sealed class PluginRepositoriesController(
         CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
 
         try
         {

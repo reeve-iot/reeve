@@ -11,6 +11,10 @@ namespace Reeve.Api.Controllers;
 [Authorize(Policy = AuthorizationPolicies.AccessToken)]
 public sealed class UtilityTariffsController(ITariffService tariffService) : ReeveControllerBase
 {
+    private const string InvalidAccessTokenMessage = "Invalid access token";
+    private const string TariffPlanNotFoundMessage = "Tariff plan not found";
+    private const string TariffVariableNotFoundMessage = "Tariff variable not found";
+
     private readonly ITariffService tariffService = tariffService;
 
     #region Plans
@@ -22,7 +26,7 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         return Ok(await tariffService.GetPlansAsync(userId, cancellationToken));
@@ -36,7 +40,7 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -45,7 +49,7 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
         }
         catch (TariffPlanNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Tariff plan not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, TariffPlanNotFoundMessage));
         }
     }
 
@@ -57,7 +61,7 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -80,7 +84,7 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -89,7 +93,7 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
         }
         catch (TariffPlanNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Tariff plan not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, TariffPlanNotFoundMessage));
         }
         catch (ArgumentException exception)
         {
@@ -105,7 +109,7 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -115,7 +119,7 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
         }
         catch (TariffPlanNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Tariff plan not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, TariffPlanNotFoundMessage));
         }
     }
 
@@ -127,7 +131,7 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -137,7 +141,7 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
         }
         catch (TariffPlanNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Tariff plan not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, TariffPlanNotFoundMessage));
         }
     }
 
@@ -153,7 +157,7 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -162,7 +166,7 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
         }
         catch (TariffPlanNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Tariff plan not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, TariffPlanNotFoundMessage));
         }
     }
 
@@ -175,7 +179,7 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -184,7 +188,7 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
         }
         catch (TariffPlanNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Tariff plan not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, TariffPlanNotFoundMessage));
         }
         catch (ArgumentException exception)
         {
@@ -200,7 +204,7 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -210,11 +214,11 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
         }
         catch (TariffPlanNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Tariff plan not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, TariffPlanNotFoundMessage));
         }
         catch (TariffVariableNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Tariff variable not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, TariffVariableNotFoundMessage));
         }
     }
 
@@ -230,7 +234,7 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -239,7 +243,7 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
         }
         catch (TariffPlanNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Tariff plan not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, TariffPlanNotFoundMessage));
         }
         catch (TariffFormulaNotFoundException)
         {
@@ -256,7 +260,7 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -265,7 +269,7 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
         }
         catch (TariffPlanNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Tariff plan not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, TariffPlanNotFoundMessage));
         }
         catch (ArgumentException exception)
         {
@@ -293,7 +297,7 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -303,7 +307,7 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
         }
         catch (TariffPlanNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Tariff plan not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, TariffPlanNotFoundMessage));
         }
     }
 
@@ -316,7 +320,7 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -325,7 +329,7 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
         }
         catch (TariffPlanNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Tariff plan not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, TariffPlanNotFoundMessage));
         }
         catch (ArgumentException exception)
         {
@@ -342,7 +346,7 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -351,7 +355,7 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
         }
         catch (TariffPlanNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Tariff plan not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, TariffPlanNotFoundMessage));
         }
         catch (TariffComponentNotFoundException)
         {
@@ -371,7 +375,7 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -381,7 +385,7 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
         }
         catch (TariffPlanNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Tariff plan not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, TariffPlanNotFoundMessage));
         }
         catch (TariffComponentNotFoundException)
         {
@@ -402,7 +406,7 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -411,11 +415,11 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
         }
         catch (TariffPlanNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Tariff plan not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, TariffPlanNotFoundMessage));
         }
         catch (TariffVariableNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Tariff variable not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, TariffVariableNotFoundMessage));
         }
         catch (ArgumentException exception)
         {
@@ -432,7 +436,7 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -441,11 +445,11 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
         }
         catch (TariffPlanNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Tariff plan not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, TariffPlanNotFoundMessage));
         }
         catch (TariffVariableNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Tariff variable not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, TariffVariableNotFoundMessage));
         }
         catch (ScheduledCoefficientRuleNotFoundException)
         {
@@ -465,7 +469,7 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -475,11 +479,11 @@ public sealed class UtilityTariffsController(ITariffService tariffService) : Ree
         }
         catch (TariffPlanNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Tariff plan not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, TariffPlanNotFoundMessage));
         }
         catch (TariffVariableNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Tariff variable not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, TariffVariableNotFoundMessage));
         }
         catch (ScheduledCoefficientRuleNotFoundException)
         {

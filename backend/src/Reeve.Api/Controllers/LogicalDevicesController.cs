@@ -15,6 +15,8 @@ namespace Reeve.Api.Controllers;
 [Authorize(Policy = AuthorizationPolicies.AccessToken)]
 public sealed class LogicalDevicesController(ILogicalDeviceService logicalDeviceService) : ReeveControllerBase
 {
+    private const string LogicalDeviceNotFoundMessage = "Logical device not found";
+
     private readonly ILogicalDeviceService logicalDeviceService = logicalDeviceService;
 
     /// <summary>Lists logical devices with filtering and pagination.</summary>
@@ -46,7 +48,7 @@ public sealed class LogicalDevicesController(ILogicalDeviceService logicalDevice
         }
         catch (LogicalDeviceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Logical device not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, LogicalDeviceNotFoundMessage));
         }
         catch (LogicalDeviceForbiddenException)
         {
@@ -66,7 +68,7 @@ public sealed class LogicalDevicesController(ILogicalDeviceService logicalDevice
         }
         catch (LogicalDeviceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Logical device not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, LogicalDeviceNotFoundMessage));
         }
     }
 
@@ -86,7 +88,7 @@ public sealed class LogicalDevicesController(ILogicalDeviceService logicalDevice
         }
         catch (LogicalDeviceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Logical device not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, LogicalDeviceNotFoundMessage));
         }
         catch (LogicalDeviceRemoveRejectedException exception)
         {
@@ -110,7 +112,7 @@ public sealed class LogicalDevicesController(ILogicalDeviceService logicalDevice
         }
         catch (LogicalDeviceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Logical device not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, LogicalDeviceNotFoundMessage));
         }
         catch (LogicalDeviceMergeRejectedException exception)
         {
@@ -134,7 +136,7 @@ public sealed class LogicalDevicesController(ILogicalDeviceService logicalDevice
         }
         catch (LogicalDeviceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Logical device not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, LogicalDeviceNotFoundMessage));
         }
         catch (DeviceSourceNotFoundException)
         {
@@ -162,7 +164,7 @@ public sealed class LogicalDevicesController(ILogicalDeviceService logicalDevice
         }
         catch (LogicalDeviceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Logical device not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, LogicalDeviceNotFoundMessage));
         }
         catch (DeviceSourceNotFoundException)
         {
@@ -186,7 +188,7 @@ public sealed class LogicalDevicesController(ILogicalDeviceService logicalDevice
         }
         catch (LogicalDeviceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Logical device not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, LogicalDeviceNotFoundMessage));
         }
         catch (LogicalDeviceForbiddenException)
         {
@@ -208,7 +210,7 @@ public sealed class LogicalDevicesController(ILogicalDeviceService logicalDevice
         }
         catch (LogicalDeviceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Logical device not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, LogicalDeviceNotFoundMessage));
         }
         catch (LogicalDeviceForbiddenException)
         {
@@ -238,7 +240,7 @@ public sealed class LogicalDevicesController(ILogicalDeviceService logicalDevice
         }
         catch (LogicalDeviceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Logical device not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, LogicalDeviceNotFoundMessage));
         }
         catch (LogicalDeviceForbiddenException)
         {
@@ -259,7 +261,7 @@ public sealed class LogicalDevicesController(ILogicalDeviceService logicalDevice
         }
         catch (LogicalDeviceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Logical device not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, LogicalDeviceNotFoundMessage));
         }
         catch (LogicalDeviceForbiddenException)
         {
@@ -284,7 +286,7 @@ public sealed class LogicalDevicesController(ILogicalDeviceService logicalDevice
         }
         catch (LogicalDeviceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Logical device not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, LogicalDeviceNotFoundMessage));
         }
         catch (LogicalDeviceForbiddenException)
         {
@@ -309,7 +311,7 @@ public sealed class LogicalDevicesController(ILogicalDeviceService logicalDevice
         }
         catch (LogicalDeviceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Logical device not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, LogicalDeviceNotFoundMessage));
         }
         catch (LogicalDeviceForbiddenException)
         {
@@ -332,7 +334,7 @@ public sealed class LogicalDevicesController(ILogicalDeviceService logicalDevice
         }
         catch (LogicalDeviceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Logical device not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, LogicalDeviceNotFoundMessage));
         }
         catch (LogicalDeviceForbiddenException)
         {
