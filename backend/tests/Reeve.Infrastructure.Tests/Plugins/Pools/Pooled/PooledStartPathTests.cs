@@ -173,10 +173,70 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         failed.Version.Should().BeNull("an overrun is not the version's own failure");
         failed.RepeatsOnBoot.Should().BeFalse();
         failed.Reason.Should().Contain(FixtureTypeId).And.NotContain("not running");
+        failed.UnsettledPoolId.Should().BeNull("a restart of the backend does bring the default pool back");
+        failed.AwayPoolId.Should().BeNull();
         manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(FixtureTypeId).And.NotContain("not running");
         manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().Equal([_instanceId], "the first retry of a failed start is due at once");
         await RecoverAsync();
         manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().BeEmpty("the second failure was recorded and its back-off is not due");
+    }
+
+    [Fact]
+    public async Task A_start_whose_describe_overran_in_a_pool_that_connects_from_outside_carries_the_pool_and_is_not_one_that_met_no_pool()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(PooledCallFailures.DescribeOverran(FixtureTypeId, "second", PooledTypeVerification.DescribeBudget)));
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+
+        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
+        failed.UnsettledPoolId.Should().Be("second");
+        failed.AwayPoolId.Should().BeNull();
+        failed.Version.Should().BeNull();
+        failed.RepeatsOnBoot.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_start_whose_describe_ended_with_a_session_of_a_pool_that_connects_from_outside_carries_the_pool()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(PooledCallFailures.PoolEndedDuringVerification(FixtureTypeId, "second")));
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+
+        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
+        failed.UnsettledPoolId.Should().Be("second");
+        failed.AwayPoolId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_start_whose_session_ended_in_create_in_a_pool_that_connects_from_outside_carries_the_pool()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        var failure = PooledCallFailures.Map(new PoolCallException(PoolCallCodes.SessionEnded, "ended"), "second");
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(failure));
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+
+        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
+        failed.UnsettledPoolId.Should().Be("second");
+        failed.AwayPoolId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_start_whose_session_ended_in_the_default_pool_carries_no_pool()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        var failure = PooledCallFailures.Map(new PoolCallException(PoolCallCodes.SessionEnded, "ended"), PoolIds.Default);
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(failure));
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+
+        result.Should().BeOfType<CallResult.Failed>().Which.UnsettledPoolId.Should().BeNull();
     }
 
     [Fact]

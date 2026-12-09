@@ -796,6 +796,7 @@ public sealed partial class PluginInstanceManager(
             var refusal = StartRefusalOf(ex, compatibilityWarning);
             var failure = refusal.Failure;
             var awayPoolId = (ex as Pools.Pooled.PooledPluginCallException)?.AwayPoolId;
+            var unsettledPoolId = (ex as Pools.Pooled.PooledPluginCallException)?.UnsettledPoolId;
             var firstOfStretch = !Pools.Pooled.PooledCallFailures.MetNoPool(ex) || recoveryBackoff.ReportNoPool(instanceId);
             var startFailureLevel = !firstOfStretch
                 ? LogLevel.Debug
@@ -823,7 +824,7 @@ public sealed partial class PluginInstanceManager(
             var faulted = Faulted(
                 instanceId, pluginTypeId, loadedVersion, occurrenceVersion, failure, refusal.Occurrence,
                 repeatsOnBoot: (ex as Pools.Pooled.PooledPluginCallException)?.IsVerificationVerdict == true,
-                upgradeHostCures: refusal.HostUpgradeCures, awayPoolId: awayPoolId);
+                upgradeHostCures: refusal.HostUpgradeCures, awayPoolId: awayPoolId, unsettledPoolId: unsettledPoolId);
             return faulted with { Failure = ExceptionDispatchInfo.Capture(ex) };
         }
     }
@@ -898,13 +899,14 @@ public sealed partial class PluginInstanceManager(
 
     private CallExit Faulted(Guid instanceId, string pluginTypeId, string? recordVersion, string? occurrenceVersion,
         string reason, string? occurrenceReason = null, bool repeatsOnBoot = false, bool upgradeHostCures = false,
-        string? awayPoolId = null)
+        string? awayPoolId = null, string? unsettledPoolId = null)
     {
         RecordFault(instanceId, pluginTypeId, recordVersion, occurrenceVersion, occurrenceReason ?? reason);
         return new CallExit(
             new CallResult.Failed(reason, occurrenceVersion)
             {
                 RepeatsOnBoot = repeatsOnBoot, UpgradeHostCures = upgradeHostCures, AwayPoolId = awayPoolId,
+                UnsettledPoolId = unsettledPoolId,
             }, null);
     }
 

@@ -687,6 +687,28 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     }
 
     [Fact]
+    public async Task An_update_whose_instance_waits_for_a_pool_that_connects_from_outside_marks_no_badge()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager
+        {
+            RunningIds = { instanceId },
+            ReloadResult = new Rt.CallResult.Failed("The plugin type 'com.example.native' could not be verified: the pool 'second' did not describe it within 30 s.", null)
+            {
+                UnsettledPoolId = "second",
+            },
+        };
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
+
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.None);
+        manager.MarkedRequiresRestartIds.Should().BeEmpty();
+        manager.MarkedArtifactRejectedIds.Should().BeEmpty();
+        manager.MarkedHostUpgradeIds.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task An_update_whose_new_copy_faults_in_its_own_code_asks_for_nothing_and_leaves_the_fault_to_the_instances_health()
     {
         var instanceId = Guid.NewGuid();

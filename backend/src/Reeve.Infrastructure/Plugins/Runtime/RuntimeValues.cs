@@ -69,6 +69,8 @@ public abstract record CallResult
 
         public string? AwayPoolId { get; init; }
 
+        public string? UnsettledPoolId { get; init; }
+
         public static Failed Refusal(string reason, string? version, bool repeatsOnBoot, bool upgradeHostCures = false) =>
             new(reason, repeatsOnBoot ? version : null) { RepeatsOnBoot = repeatsOnBoot, UpgradeHostCures = upgradeHostCures, IsRefusal = true };
     }
