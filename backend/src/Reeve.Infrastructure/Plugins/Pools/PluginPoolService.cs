@@ -175,11 +175,8 @@ public sealed class PluginPoolService(
         Dictionary<string, string> assignments, CancellationToken cancellationToken)
     {
         var state = pluginTypeStateView.TryGet();
-        var pooled = pluginRegistry.GetAll()
+        var pooled = PluginTypeState.OfferedFactories(pluginRegistry, state)
             .OfType<PooledPluginFactory>()
-            .Where(factory => PluginTypeState.Offers(
-                state?.Types.GetValueOrDefault(PluginTypeState.Fold(factory.PluginTypeId)),
-                pluginRegistry.FindRegistered(factory.PluginTypeId)))
             .ToDictionary(factory => PluginTypeState.Fold(factory.PluginTypeId), StringComparer.Ordinal);
 
         var typeIds = pooled.Values.Select(factory => factory.PluginTypeId).ToList();

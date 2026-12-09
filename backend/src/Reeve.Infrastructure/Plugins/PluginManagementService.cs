@@ -102,11 +102,7 @@ public sealed partial class PluginManagementService(
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, ct);
 
         var pluginTypeState = pluginTypeStateView?.TryGet();
-        var factories = pluginRegistry.GetAll()
-            .Where(factory => PluginTypeState.Offers(
-                pluginTypeState?.Types.GetValueOrDefault(PluginTypeState.Fold(factory.PluginTypeId)),
-                pluginRegistry.FindRegistered(factory.PluginTypeId)))
-            .ToArray();
+        var factories = PluginTypeState.OfferedFactories(pluginRegistry, pluginTypeState).ToArray();
 
         var instanceSummaries = await dbContext.PluginInstances
             .GroupBy(pi => pi.PluginTypeId)

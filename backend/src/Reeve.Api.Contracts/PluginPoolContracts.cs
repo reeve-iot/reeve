@@ -6,7 +6,8 @@ namespace Reeve.Contracts;
 /// <c>ReplicaId</c> is the id of the pool process attached and <c>Build</c> is the backend's build, which a connected
 /// pool shares by the exact match of the handshake; both are absent while no replica is attached. <c>Since</c> is the
 /// time the pool connected, or the time its last session ended, and is absent only for a pool that has not connected
-/// since the backend started. <c>Types</c> lists the plugin types the pool runs, each with its instances.</summary>
+/// since the backend started. <c>Types</c> lists the plugin types assigned to the pool (every pooled type without an
+/// assignment for <c>default</c>), each with its instances.</summary>
 public sealed record PluginPoolResponse(
     string Id,
     string Name,

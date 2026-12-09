@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using Reeve.Domain.Entities;
+using Reeve.PluginAbstractions;
 using Reeve.Infrastructure.Plugins;
 
 namespace Reeve.Infrastructure.Plugins.Cluster;
@@ -20,6 +21,11 @@ public sealed class PluginTypeState(FrozenDictionary<string, PluginTypeEntry> ty
 
     public static bool Offers(PluginTypeEntry? entry, RegisteredFactory? registered) =>
         entry is null || (entry.IsInstalled && RegisteredAt(registered, entry.InstalledVersion));
+
+    public static IEnumerable<IPluginFactory> OfferedFactories(PluginRegistry registry, PluginTypeState? state) =>
+        registry.GetAll().Where(factory => Offers(
+            state?.Types.GetValueOrDefault(Fold(factory.PluginTypeId)),
+            registry.FindRegistered(factory.PluginTypeId)));
 
     public static bool RegisteredAt(RegisteredFactory? registered, string? installedVersion) =>
         registered is { } r && (r.Version is null || string.Equals(r.Version, installedVersion, StringComparison.Ordinal));

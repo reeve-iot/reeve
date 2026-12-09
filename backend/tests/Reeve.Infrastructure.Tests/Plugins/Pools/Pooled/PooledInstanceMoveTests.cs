@@ -340,6 +340,22 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
         Running.Misplaced().Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task The_running_pools_answer_the_pool_each_running_instance_was_started_in_and_nothing_for_a_stopped_one()
+    {
+        var second = await rig.AddPoolAsync(SecondPool);
+        await StartRunningAsync();
+        Running.RunningPools().Should().Equal(new Dictionary<Guid, string> { [_instanceId] = PoolIds.Default });
+
+        rig.Assignments.Assign(FixtureTypeId, SecondPool);
+        await Convergence().RunAsync(CancellationToken.None).WaitAsync(HangGuard);
+        Running.RunningPools().Should().Equal(new Dictionary<Guid, string> { [_instanceId] = SecondPool });
+
+        await manager!.StopInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+        manager.IsInstanceRunning(_instanceId).Should().BeFalse();
+        Running.RunningPools().Should().BeEmpty();
+    }
+
     private PooledPartsRegistrar RegistrarOf(PluginPartsDescriptor parts)
     {
         var owner = partsRig.Owner(
