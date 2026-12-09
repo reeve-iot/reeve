@@ -792,7 +792,7 @@ public sealed class PoolEgressProxyTests
     }
 
     [Fact]
-    public async Task A_network_bind_that_fails_stops_the_start_naming_the_keys_and_stops_the_loopback_listener()
+    public async Task A_network_bind_that_fails_stops_the_start_naming_the_keys_and_leaves_no_listener_bound()
     {
         using var holder = new TcpListener(IPAddress.Loopback, 0);
         holder.Start();
@@ -850,6 +850,7 @@ public sealed class PoolEgressProxyTests
 
         await proxy.StartAsync(TestContext.Current.CancellationToken);
 
+        proxy.LoopbackStopped.Should().BeFalse();
         proxy.AdvertisedEndPoint.Should().BeNull();
         await using var client = await SocksClient.ConnectAsync(proxy.EndPoint);
         await client.SendAsync([5, 1, 2]);

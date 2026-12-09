@@ -29,7 +29,7 @@ internal sealed class EgressProxyRig : IAsyncDisposable
     private readonly ILoggerFactory loggers;
     private int resolveCalls;
 
-    private EgressProxyRig(LoopbackTarget target, bool allowLoopback, TimeSpan connectTimeout, PoolEgressProxyOptions? section, bool safeMode)
+    private EgressProxyRig(LoopbackTarget target, bool allowLoopback, TimeSpan connectTimeout, PoolEgressProxyOptions? section)
     {
         Target = target;
         Time = new ObservedTimeProvider();
@@ -56,7 +56,7 @@ internal sealed class EgressProxyRig : IAsyncDisposable
         Grants = new PoolEgressGrants(loggers.CreateLogger<PoolEgressGrants>());
         Proxy = new PoolEgressProxy(
             Grants, Guard, options, Options.Create(new PluginPoolsOptions { EgressProxy = section }),
-            new SafeModeState(safeMode, safeMode ? "test" : null), Time, loggers.CreateLogger<PoolEgressProxy>());
+            new SafeModeState(false, null), Time, loggers.CreateLogger<PoolEgressProxy>());
     }
 
     public ObservedTimeProvider Time { get; }
@@ -83,14 +83,13 @@ internal sealed class EgressProxyRig : IAsyncDisposable
         Func<Socket, Task>? targetHandler = null,
         bool allowLoopback = true,
         TimeSpan? connectTimeout = null,
-        bool network = false,
-        bool safeMode = false)
+        bool network = false)
     {
         var target = new LoopbackTarget(targetHandler);
         var section = network
             ? new PoolEgressProxyOptions { ListenAddress = "127.0.0.1", Port = 0, AdvertisedHost = AdvertisedHost }
             : null;
-        var rig = new EgressProxyRig(target, allowLoopback, connectTimeout ?? ConnectTimeout, section, safeMode);
+        var rig = new EgressProxyRig(target, allowLoopback, connectTimeout ?? ConnectTimeout, section);
         try
         {
             await rig.Proxy.StartAsync(TestContext.Current.CancellationToken);
