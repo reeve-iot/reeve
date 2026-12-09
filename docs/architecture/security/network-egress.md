@@ -296,24 +296,24 @@ The blocked-egress rows and the `egress.denied` alerts of a pooled plugin come f
 `host.egress.admit` answer, the proxy's grant check and the guard. An alert is cleared by the next successful connect
 to that host and port through the proxy, once the success reply has been written.
 
-The plugin process reports the rest. The binding's log holds a line per request, and every such line ends with
-"(reported by the plugin process)": the backend does not check them, and a plugin process that lies can write any of
-them. Nothing of the proxy's accounting depends on them. A request that completed is written as
-`Plugin HTTP {Method} {Host}{Path} -> {Status} in {DurationMs}ms (reported by the plugin process)` at Information, with
-the redacted path, and one that failed as
-`Plugin HTTP {Method} {Host}{Path} failed ({Error}) after {DurationMs}ms (reported by the plugin process)` at Warning,
-where the error is the exception's type name. Two more Warning lines of the pool host name the proxy by host and port,
-and never carry a credential: `Plugin HTTP {Method} {Host}{Path} failed (the egress proxy {Proxy} cannot be reached:
-{Error}) after {DurationMs}ms (reported by the plugin process)` when the request failed because the pool could not
-connect to the proxy or resolve its name, in either kind of pool; and, in a pool that connects from outside only,
-`Plugin HTTP {Method} {Host}{Path} failed (timed out: the egress proxy {Proxy} or the target did not answer) after
-{DurationMs}ms (reported by the plugin process)` for a timeout that is not the caller's own cancellation. The timeout
-line covers a silent TCP connect and a silent TLS handshake, not a proxy that accepts the connection and then holds
-its SOCKS reply, which keeps the line of a failed request. A proxy whose port drops packets therefore shows as the
-timeout line in the pool and as the plugin's own timeout, and the line cannot say which side did not answer. The
-line is written only when the connect timeout (`SsrfGuard:ConnectTimeout`, 10 s by default) ends the request: a plugin
-whose own request timeout, such as `HttpClient.Timeout`, is not longer than the connect timeout leaves no timeout line,
-only its own timeout, and so does a request the plugin cancels itself. The default pool writes no timeout line.
+The plugin process reports the rest. The binding's log holds a line per request that completed or failed, none for one
+that the plugin's own timeout or cancellation ended, and every such line ends with "(reported by the plugin process)":
+the backend does not check them, and a plugin process that lies can write any of them. Nothing of the proxy's accounting
+depends on them. A request that completed is written as `Plugin HTTP {Method} {Host}{Path} -> {Status} in {DurationMs}ms
+(reported by the plugin process)` at Information, with the redacted path, and one that failed as `Plugin HTTP {Method}
+{Host}{Path} failed ({Error}) after {DurationMs}ms (reported by the plugin process)` at Warning, where the error is the
+exception's type name. Two more Warning lines of the pool host name the proxy by host and port, and never carry a
+credential: `Plugin HTTP {Method} {Host}{Path} failed (the egress proxy {Proxy} cannot be reached: {Error}) after
+{DurationMs}ms (reported by the plugin process)` when the request failed because the pool could not connect to the proxy
+or resolve its name, in either kind of pool; and, in a pool that connects from outside only, `Plugin HTTP {Method}
+{Host}{Path} failed (timed out: the egress proxy {Proxy} or the target did not answer) after {DurationMs}ms (reported by
+the plugin process)` for a timeout that is not the caller's own cancellation. The timeout line covers a silent TCP
+connect and a silent TLS handshake, not a proxy that accepts the connection and then holds its SOCKS reply, which keeps
+the line of a failed request. A proxy whose port drops packets therefore shows as the timeout line in the pool and as
+the plugin's own timeout, and the line cannot say which side did not answer. The line is written only when the connect
+timeout (`SsrfGuard:ConnectTimeout`, 10 s by default) ends the request: a plugin whose own request timeout, such as
+`HttpClient.Timeout`, is not longer than the connect timeout leaves no line in the binding's log at all, only its own
+timeout, and a request the plugin cancels itself leaves none either. The default pool writes no timeout line.
 
 ### Admission before a dial
 
