@@ -743,18 +743,13 @@ public sealed class PooledScopesTests
         await using var rig = await ScopeRig.StartAsync();
         var second = rig.AddPool(SecondPool);
         await second.PublishAsync();
-        var armed = new TaskCompletionSource<FixedPoolAssignments.ReadHold>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var hold = rig.Assignments.HoldNextRead(ScopeRig.TypeId, () => rig.Scopes.OpenAsync(rig.RequestFor(), CancellationToken.None));
         rig.OnOpen = (_, _) =>
         {
-            if (rig.Opened.Count == 1)
-            {
-                armed.SetResult(rig.Assignments.HoldNextRead(ScopeRig.TypeId));
-            }
-
+            hold.Arm();
             return Task.CompletedTask;
         };
-        var opening = rig.Scopes.OpenAsync(rig.RequestFor(), CancellationToken.None);
-        var hold = await armed.Task.WaitAsync(HangGuard);
+        var opening = hold.Start();
         await hold.Reached;
         rig.Assignments.Assign(ScopeRig.TypeId, SecondPool);
 

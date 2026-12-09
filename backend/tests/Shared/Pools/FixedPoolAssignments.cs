@@ -30,23 +30,28 @@ internal sealed class FixedPoolAssignments : IPoolAssignments
 
     public void Assign(string pluginTypeId, string poolId) => assigned[Fold(pluginTypeId)] = poolId;
 
-    public ReadHold HoldNextRead(string pluginTypeId)
+    public ReadHold<T> HoldNextRead<T>(string pluginTypeId, Func<Task<T>> party)
     {
-        var hold = new ReadHold();
-        lock (gate)
+        var folded = Fold(pluginTypeId);
+        return new ReadHold<T>(party, hold =>
         {
-            held = (Fold(pluginTypeId), hold);
-        }
-
-        return hold;
+            lock (gate)
+            {
+                held = (folded, hold);
+            }
+        });
     }
 
     private static string Fold(string pluginTypeId) => pluginTypeId.Trim().ToLowerInvariant();
 
-    internal sealed class ReadHold
+    internal class ReadHold
     {
         private readonly TaskCompletionSource reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly ManualResetEventSlim release = new(false);
+
+        private protected ReadHold()
+        {
+        }
 
         public Task Reached => reached.Task.WaitAsync(HangGuard);
 
@@ -60,5 +65,21 @@ internal sealed class FixedPoolAssignments : IPoolAssignments
                 throw new TimeoutException($"The held read of the assignment was not released within {HangGuard.TotalSeconds:0} s.");
             }
         }
+    }
+
+    internal sealed class ReadHold<T> : ReadHold
+    {
+        private readonly Func<Task<T>> party;
+        private readonly Action<ReadHold> register;
+
+        internal ReadHold(Func<Task<T>> party, Action<ReadHold> register)
+        {
+            this.party = party;
+            this.register = register;
+        }
+
+        public Task<T> Start() => Task.Run(party);
+
+        public void Arm() => register(this);
     }
 }

@@ -468,9 +468,10 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
         SetConfig();
         manager = NewManager(pooledTypes: Types());
         var startHold = rig.Calls.HoldCalls(LifecycleTargets.Start);
-        var start = manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
+        var checkHold = rig.Assignments.HoldNextRead(FixtureTypeId, () => manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
+        var start = checkHold.Start();
         await rig.Calls.WaitForCallAsync(LifecycleTargets.Start);
-        var checkHold = rig.Assignments.HoldNextRead(FixtureTypeId);
+        checkHold.Arm();
         startHold.Release();
         await checkHold.Reached;
         rig.Assignments.Assign(FixtureTypeId, SecondPool);

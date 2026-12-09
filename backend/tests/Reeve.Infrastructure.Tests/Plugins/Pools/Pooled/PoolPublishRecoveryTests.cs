@@ -335,9 +335,13 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         await observed.WhenCalledAsync(2).WaitAsync(HangGuard);
         await lossSees.WhenSeenAsync(2).WaitAsync(HangGuard);
         var second = await rig.PreparePoolAsync(SecondPool);
-        var read = rig.Assignments.HoldNextRead(FixtureTypeId);
-
-        await first.LoseAsync();
+        var read = rig.Assignments.HoldNextRead(FixtureTypeId, async () =>
+        {
+            await first.LoseAsync();
+            return true;
+        });
+        read.Arm();
+        var losing = read.Start();
         await read.Reached.WaitAsync(HangGuard);
         await restartRequested.Task.WaitAsync(HangGuard);
         rig.Publish(second);
@@ -347,6 +351,7 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         manager.IsInstanceRunning(_instanceId).Should().BeFalse("the restart's start has not reached its pool");
         second.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
         read.Release();
+        await losing.WaitAsync(HangGuard);
         await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);
 
         manager.IsInstanceRunning(_instanceId).Should().BeTrue("one running copy");
@@ -364,8 +369,9 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         await RecoveryAsync(observed);
         await observed.WhenCalledAsync(1).WaitAsync(HangGuard);
         var second = await rig.PreparePoolAsync(SecondPool);
-        var read = rig.Assignments.HoldNextRead(FixtureTypeId);
-        (await manager.RecoverEnabledInstancesAsync(CancellationToken.None).WaitAsync(HangGuard)).Should().Be(1);
+        var read = rig.Assignments.HoldNextRead(FixtureTypeId, () => manager.RecoverEnabledInstancesAsync(CancellationToken.None));
+        read.Arm();
+        var sweeping = read.Start();
         await read.Reached.WaitAsync(HangGuard);
 
         rig.Publish(second);
@@ -375,6 +381,7 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         manager.IsInstanceRunning(_instanceId).Should().BeFalse("the sweep's start has not reached its pool");
         second.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
         read.Release();
+        (await sweeping.WaitAsync(HangGuard)).Should().Be(1);
         await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);
 
         manager.IsInstanceRunning(_instanceId).Should().BeTrue();
@@ -394,8 +401,9 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         await RecoveryAsync(observed);
         await observed.WhenCalledAsync(1).WaitAsync(HangGuard);
         var second = await rig.PreparePoolAsync(SecondPool);
-        var held = look.HoldNext(SecondPool);
-        (await manager.RecoverEnabledInstancesAsync(CancellationToken.None).WaitAsync(HangGuard)).Should().Be(1);
+        var held = look.HoldNext(SecondPool, () => manager.RecoverEnabledInstancesAsync(CancellationToken.None));
+        held.Arm();
+        var sweeping = held.Start();
         await held.Reached.WaitAsync(HangGuard);
 
         rig.Publish(second);
@@ -404,6 +412,7 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         observed.Answers[1].Should().Be(0, "the sweep's start is in flight and the publish joins it");
         second.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
         held.Release();
+        (await sweeping.WaitAsync(HangGuard)).Should().Be(1);
         await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);
 
         manager.IsInstanceRunning(_instanceId).Should().BeFalse("the start looked before the publication and failed");
@@ -532,16 +541,14 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         private readonly Lock gate = new();
         private (string PoolId, FixedPoolAssignments.ReadHold Hold)? held;
 
-        public FixedPoolAssignments.ReadHold HoldNext(string poolId)
-        {
-            var hold = new FixedPoolAssignments.ReadHold();
-            lock (gate)
+        public FixedPoolAssignments.ReadHold<T> HoldNext<T>(string poolId, Func<Task<T>> party) =>
+            new(party, hold =>
             {
-                held = (poolId, hold);
-            }
-
-            return hold;
-        }
+                lock (gate)
+                {
+                    held = (poolId, hold);
+                }
+            });
 
         public PoolReplica? TryGetLocal(string poolId)
         {
