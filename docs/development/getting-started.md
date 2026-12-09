@@ -159,7 +159,9 @@ change carries `BREAKING CHANGE:` in the footer.
 Open a pull request against `main` when the branch is ready to merge: the implementation is finished, and the
 tests pass. Rebase onto the newest `main` first. CI (`.github/workflows/ci.yml`) builds
 the solution and runs the unit, integration, end-to-end, frontend, Matter bridge and chart checks, each job only when
-the pull request changes a path it depends on. Update the documentation the
+the pull request changes a path it depends on. The
+[NativeAOT readiness report](backend-projects.md#nativeaot-readiness-report) runs beside them and never fails the
+run. Update the documentation the
 change affects: new behaviour in [requirements](../reference/requirements.md), a hard rule in
 [constraints](../architecture/constraints.md), component detail on the matching [reference](../reference/README.md)
 page, an operator procedure under [operations](../operations/README.md).

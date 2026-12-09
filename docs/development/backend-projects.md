@@ -122,6 +122,34 @@ Analyzer severities come from the root `.editorconfig`, which does not set `Trea
   and `tools/`. Production code keeps every rule. A new test project outside those folders is added
   to the section's glob.
 
+## NativeAOT readiness report
+
+`Reeve.Api` is being prepared for NativeAOT; `Reeve.PluginHost` stays on the JIT. The `aot-readiness` job in
+`.github/workflows/ci.yml` measures how far that work has come on every change to the backend. It is a report, not a
+gate: the job has `continue-on-error`, so its result never fails the workflow.
+
+The job runs `tools/aot-readiness/aot-readiness.py` in two steps:
+
+- `publish` publishes `Reeve.Api` for `linux-x64` with `PublishAot=true` and `TrimmerSingleWarn=false`, with
+  `WarningsAsErrors` cleared so that the trim and AOT warnings stay warnings. It counts the distinct IL warnings and
+  groups them by origin: a host project from the source path of the warning, a package or framework assembly from
+  its source path or from the namespace of the warned member, matched against the assemblies the AOT compiler read.
+- `start` runs the native binary against the job's TimescaleDB and Redis service containers with generated
+  throwaway secrets, waits up to three minutes for `/health/live` to answer or the process to exit, and reports
+  the outcome and the first exception it printed.
+
+Both tables appear in the job summary. The artifact `aot-readiness` holds the summaries, `il-warnings.txt` (one
+distinct warning per line, prefixed with its origin), the raw warning log and the startup log.
+
+The same script runs locally. The AOT compiler needs a C toolchain (clang, or gcc), and the publish takes several
+minutes. `start` reads the database and Redis from `--database` and `--redis` (or `REEVE_AOT_DATABASE` and
+`REEVE_AOT_REDIS`), which default to `reeve`/`reeve` on `127.0.0.1:5432` and Redis on `127.0.0.1:6379`:
+
+```bash
+python3 tools/aot-readiness/aot-readiness.py publish --report artifacts/aot-readiness
+python3 tools/aot-readiness/aot-readiness.py start --report artifacts/aot-readiness
+```
+
 ## Database migrations
 
 EF Core migrations for the host live in `backend/src/Reeve.Infrastructure/Migrations/`, together with the model

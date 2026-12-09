@@ -298,6 +298,57 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  aot-readiness:
+    name: NativeAOT readiness report (Reeve.Api)
+    needs: changes
+    if: needs.changes.outputs.aot == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    continue-on-error: true
+    services:
+      timescaledb:
+        image: timescale/timescaledb:2.32.2-pg18
+        env:
+          POSTGRES_USER: reeve
+          POSTGRES_PASSWORD: reeve
+          POSTGRES_DB: reeve
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U reeve"
+          --health-interval 2s --health-timeout 5s --health-retries 60
+      redis:
+        image: redis:8.12.1-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s --health-timeout 5s --health-retries 60
+    env:
+      REPORT: ${{ github.workspace }}/aot-readiness
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Report self-test
+        run: python3 tools/aot-readiness/aot-readiness.py --self-test
+      - name: Publish with NativeAOT
+        run: python3 tools/aot-readiness/aot-readiness.py publish --report "$REPORT"
+      - name: Start the native binary
+        run: python3 tools/aot-readiness/aot-readiness.py start --report "$REPORT"
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: aot-readiness
+          path: |
+            ${{ github.workspace }}/aot-readiness/*.md
+            ${{ github.workspace }}/aot-readiness/*.txt
+            ${{ github.workspace }}/aot-readiness/*.log
+          if-no-files-found: ignore
+          retention-days: 14
+
   e2e:
     name: E2E
     needs: changes
@@ -381,6 +432,7 @@ jobs:
       e2e: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.e2e == 'true' }}
       contracts: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.contracts == 'true' }}
       helm: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.helm == 'true' }}
+      aot: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.aot == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.ALL != 'true'
@@ -488,6 +540,14 @@ jobs:
               - *workflows
               - 'deploy/helm/**'
               - 'frontend/public/.well-known/assetlinks.json'
+            aot:
+              - *workflows
+              - *dotnet
+              - 'backend/**'
+              - 'services/adapter-protocol/**'
+              - 'schemas/**'
+              - 'tools/Directory.Build.targets'
+              - 'tools/aot-readiness/**'
 
   sonar:
     name: SonarQube Cloud analysis
