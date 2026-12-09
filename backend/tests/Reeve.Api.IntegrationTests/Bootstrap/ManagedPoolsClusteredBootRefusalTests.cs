@@ -23,7 +23,7 @@ public sealed class ManagedPoolsClusteredBootRefusalTests(ReeveApiFactory factor
     public async ValueTask DisposeAsync() => await factory.ResetDatabaseAsync();
 
     [Fact]
-    public async Task A_clustered_host_with_one_declared_pool_does_not_start_and_the_text_names_Managed_Pools()
+    public async Task A_clustered_host_with_one_declared_pool_does_not_start_and_writes_no_pool_row()
     {
         var token = PoolTokens.Generate().Raw;
         var settings = Substitute.For<IWorkloadOrchestratorSettingsService>();
@@ -55,6 +55,6 @@ public sealed class ManagedPoolsClusteredBootRefusalTests(ReeveApiFactory factor
         refusal.Should().Contain("Managed:Pools is invalid").And.Contain("Coordination:Clustered");
         using var scope = factory.Services.CreateScope();
         (await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().PluginPools.AsNoTracking().CountAsync(pool => pool.Id == PoolId))
-            .Should().Be(0, "the section is refused before the migrations and any write");
+            .Should().Be(0, "no pool row is written");
     }
 }

@@ -262,6 +262,20 @@ public sealed class ManagedPoolsTests
     }
 
     [Fact]
+    public void A_malformed_clustered_flag_refuses_the_validation_as_the_binding_of_the_options_does()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Coordination:Clustered"] = "yes",
+        }).Build();
+        var binding = ManagedPools.CreateBinding(configuration);
+
+        var act = () => binding.Validate(new ManagedPoolsOptions { Pools = [Pool()] });
+
+        act.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
     public void Every_problem_of_a_declaration_with_several_faults_names_its_entry_and_never_a_token()
     {
         var first = TokenOf('g');

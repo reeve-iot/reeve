@@ -14,6 +14,8 @@ public static class PoolRequestRefusals
     public const string PoolHasTypesCode = "pool_has_types";
 
     public const int NameMaxLength = 100;
+
+    public static readonly string PoolNameRuleText = $"A pool name is 1 to {NameMaxLength} characters, not blank, and holds no control or invisible formatting characters.";
     public const int NamedTypesMax = 10;
 
     public const string PoolsClusteredText = "Extra pools are not available on a clustered host.";
@@ -27,7 +29,7 @@ public static class PoolRequestRefusals
         new(PoolReservedCode, $"The pool id '{PoolIds.Default}' is reserved for the default pool.");
 
     public static PluginPoolRefusedException PoolNameInvalid() =>
-        new(PoolNameInvalidCode, $"A pool name is 1 to {NameMaxLength} characters, not blank, and holds no control or invisible formatting characters.");
+        new(PoolNameInvalidCode, PoolNameRuleText);
 
     public static PluginPoolRefusedException PoolExists(string poolId) =>
         new(PoolExistsCode, $"The pool '{poolId}' already exists.");

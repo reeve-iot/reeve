@@ -27,10 +27,12 @@ public sealed class ManagedPoolRowsTests(ClusterCaptureWorld world) : IClassFixt
     public async ValueTask InitializeAsync()
     {
         clock.UtcNow.Returns(Moment);
-        await using var scope = world.Scope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        await db.PluginPoolAssignments.ExecuteDeleteAsync();
-        await db.PluginPools.ExecuteDeleteAsync();
+        await world.CapturedAsync(async db =>
+        {
+            db.PluginPoolAssignments.RemoveRange(await db.PluginPoolAssignments.ToListAsync());
+            db.PluginPools.RemoveRange(await db.PluginPools.ToListAsync());
+            await db.SaveChangesAsync();
+        });
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
@@ -43,12 +45,20 @@ public sealed class ManagedPoolRowsTests(ClusterCaptureWorld world) : IClassFixt
     private Task<IReadOnlyList<(string Type, string? Key)>> ApplyAsync(PoolsConfig config) =>
         world.CapturedAsync(db => new ManagedPoolsApplier(db, clock, lines).ApplyAsync(config));
 
-    private async Task<List<(string Id, string Name, string Hash)>> PoolsAsync()
+    private async Task<List<(string Id, string Name)>> PoolsAsync()
     {
         await using var scope = world.Scope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         return (await db.PluginPools.AsNoTracking().OrderBy(pool => pool.Id).ToListAsync())
-            .Select(pool => (pool.Id, pool.Name, pool.TokenHash)).ToList();
+            .Select(pool => (pool.Id, pool.Name)).ToList();
+    }
+
+    private async Task<bool> HashEqualsAsync(string poolId, string token)
+    {
+        await using var scope = world.Scope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var hash = await db.PluginPools.AsNoTracking().Where(pool => pool.Id == poolId).Select(pool => pool.TokenHash).SingleAsync();
+        return hash == PoolTokens.Hash(token);
     }
 
     private async Task<List<(string Type, string Pool)>> AssignmentsAsync()
@@ -77,10 +87,16 @@ public sealed class ManagedPoolRowsTests(ClusterCaptureWorld world) : IClassFixt
             Pool("attic", "Attic", TokenB)));
 
         var pools = await PoolsAsync();
-        pools.Select(pool => (pool.Id, pool.Name)).Should().Equal(("attic", "Attic"), ("garage", "Garage"));
-        (pools.Single(pool => pool.Id == "garage").Hash == PoolTokens.Hash(TokenA)).Should().BeTrue();
-        (pools.Single(pool => pool.Id == "attic").Hash == PoolTokens.Hash(TokenB)).Should().BeTrue();
+        pools.Should().Equal(("attic", "Attic"), ("garage", "Garage"));
+        (await HashEqualsAsync("garage", TokenA)).Should().BeTrue("the pool garage holds the hash of its declared token");
+        (await HashEqualsAsync("attic", TokenB)).Should().BeTrue("the pool attic holds the hash of its declared token");
         (await AssignmentsAsync()).Should().Equal(("acme-camera", "garage"), ("acme-lock", "garage"));
+        await using var scope = world.Scope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        (await db.PluginPools.AsNoTracking().AllAsync(pool => pool.CreatedAtUtc == Moment)).Should().BeTrue("a declared pool carries the moment of the apply");
+        var audit = await db.AuditEntries.AsNoTracking().Where(entry => entry.EventType.StartsWith("plugin.pool")).ToListAsync();
+        audit.Should().HaveCount(4);
+        audit.All(entry => entry.UserId == null).Should().BeTrue("the declaration has no actor");
     }
 
     [Fact]
@@ -101,9 +117,9 @@ public sealed class ManagedPoolRowsTests(ClusterCaptureWorld world) : IClassFixt
 
         await ApplyAsync(Declare(Pool("garage", "Garage", TokenB, "acme-lock")));
 
-        var pool = (await PoolsAsync()).Should().ContainSingle().Subject;
-        (pool.Hash == PoolTokens.Hash(TokenB)).Should().BeTrue();
-        (pool.Hash == PoolTokens.Hash(TokenA)).Should().BeFalse();
+        (await PoolsAsync()).Should().ContainSingle();
+        (await HashEqualsAsync("garage", TokenB)).Should().BeTrue("the pool garage holds the hash of the new token");
+        (await HashEqualsAsync("garage", TokenA)).Should().BeFalse("the pool garage no longer holds the hash of the old token");
         (await AssignmentsAsync()).Should().Equal(("acme-lock", "garage"));
     }
 
@@ -125,6 +141,24 @@ public sealed class ManagedPoolRowsTests(ClusterCaptureWorld world) : IClassFixt
         await ApplyAsync(Declare(Pool("garage", "Garage", TokenA), Pool("attic", "Attic", TokenB, "acme-lock")));
 
         (await AssignmentsAsync()).Should().Equal(("acme-lock", "attic"));
+        await using var scope = world.Scope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var assigned = await db.AuditEntries.AsNoTracking()
+            .Where(entry => entry.EventType == PluginPoolService.AssignedAuditEvent)
+            .Select(entry => entry.MetadataJson ?? string.Empty).ToListAsync();
+        assigned.Any(text => text.Contains("garage", StringComparison.Ordinal) && text.Contains("attic", StringComparison.Ordinal))
+            .Should().BeTrue("the move is audited from the old pool to the new one");
+    }
+
+    [Fact]
+    public async Task One_save_moves_a_type_from_a_pool_it_removes_into_a_pool_it_creates()
+    {
+        await ApplyAsync(Declare(Pool("garage", "Garage", TokenA, "acme-lock")));
+
+        await ApplyAsync(Declare(Pool("shed", "Shed", TokenB, "acme-lock")));
+
+        (await PoolsAsync()).Should().Equal(("shed", "Shed"));
+        (await AssignmentsAsync()).Should().Equal(("acme-lock", "shed"));
     }
 
     [Fact]
@@ -164,7 +198,7 @@ public sealed class ManagedPoolRowsTests(ClusterCaptureWorld world) : IClassFixt
         Added(PluginPoolService.AssignedAuditEvent).Should().Be(3);
         entries.Where(entry => entry.Type == "plugin_pool_assignment").Select(entry => entry.Key)
             .Should().BeEquivalentTo("acme-camera", "acme-sensor", "acme-meter");
-        lines.Texts.Should().HaveCount(8);
+        lines.Texts.Should().HaveCount(7);
         await AssertNoTokenInAuditAsync(TokenA, TokenB, TokenC, TokenD);
         lines.Texts.Any(text => new[] { TokenA, TokenB, TokenC, TokenD }.Any(token => text.Contains(token, StringComparison.Ordinal)))
             .Should().BeFalse();
@@ -175,10 +209,11 @@ public sealed class ManagedPoolRowsTests(ClusterCaptureWorld world) : IClassFixt
     {
         var declaration = Declare(Pool("garage", "Garage", TokenA, "acme-lock"));
         await ApplyAsync(declaration);
-        await using (var scope = world.Scope())
+        await world.CapturedAsync(async db =>
         {
-            await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().PluginPoolAssignments.ExecuteDeleteAsync();
-        }
+            db.PluginPoolAssignments.RemoveRange(await db.PluginPoolAssignments.ToListAsync());
+            await db.SaveChangesAsync();
+        });
 
         var entries = await ApplyAsync(declaration);
 

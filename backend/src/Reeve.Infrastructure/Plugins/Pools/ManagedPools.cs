@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Configuration;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration.Features;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Plugins.Cluster;
@@ -100,9 +101,7 @@ public static class ManagedPools
             ValidateId(pool, at, position, ids, problems);
             if (pool.Name is not null && !PoolNames.TryNormalise(pool.Name, out _))
             {
-                problems.Add(
-                    $"{at}:Name must be 1 to {PoolRequestRefusals.NameMaxLength} characters, not blank, "
-                    + "with no control or invisible formatting characters");
+                problems.Add($"{at}:Name: {PoolRequestRefusals.PoolNameRuleText}");
             }
 
             ValidateToken(pool, at, position, tokens, problems);
@@ -115,7 +114,7 @@ public static class ManagedPools
     public static PoolsConfig Build(ManagedPoolsOptions options) =>
         new(options.Pools.Select(pool => new PoolConfig(
             pool.Id!,
-            pool.Name is null ? pool.Id! : pool.Name.Trim(),
+            PoolNames.TryNormalise(pool.Name, out var name) ? name : pool.Id!,
             new DeclaredPoolToken(pool.Token!),
             (pool.Types ?? []).Select(type => PluginTypeState.Fold(type!)).ToList())).ToList());
 
@@ -135,7 +134,7 @@ public static class ManagedPools
     }
 
     private static bool IsClustered(IConfiguration configuration) =>
-        bool.TryParse(configuration["Coordination:Clustered"], out var clustered) && clustered;
+        configuration.GetSection(CoordinationOptions.SectionName).Get<CoordinationOptions>()?.Clustered ?? false;
 
     private static void ValidateId(ManagedPoolOptions pool, string at, int position, Dictionary<string, int> ids, List<string> problems)
     {
