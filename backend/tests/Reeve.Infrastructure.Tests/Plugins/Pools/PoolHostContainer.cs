@@ -120,7 +120,13 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             pools.Default.HostPath = Path.Combine(AppContext.BaseDirectory, DefaultPoolOptions.HostFileName);
             pools.Default.RestartDelay = RestartDelay;
             pools.Default.HeartbeatSeconds = options.HeartbeatSeconds;
+            pools.EgressProxy = options.EgressProxy;
         });
+        if (options.EgressProxy is not null)
+        {
+            services.RemoveAll<IValidateOptions<PluginPoolsOptions>>();
+        }
+
         if (options.MutexOptions is { } mutex)
         {
             services.RemoveAll<IOptions<ClusterMutexOptions>>();
@@ -334,6 +340,8 @@ internal sealed record PoolHostContainerOptions
     public int HeartbeatSeconds { get; init; } = 5;
 
     public ClusterMutexOptions? MutexOptions { get; init; }
+
+    public PoolEgressProxyOptions? EgressProxy { get; init; }
 
     public bool CaptureCreates { get; init; }
 
