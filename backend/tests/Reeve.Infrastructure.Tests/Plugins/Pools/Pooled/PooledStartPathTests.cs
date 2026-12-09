@@ -254,6 +254,69 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_sweep_start_for_a_pool_that_connects_from_outside_fails_at_once_and_frees_the_lane()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        rig.Assignments.Assign(FixtureTypeId, "ghost");
+        manager = NewManager(pooledTypes: ManagerTypesAssigned());
+        _records.MarkBootFinished();
+        var waits = rig.Time.CreatedCount(PooledPlugin.PoolComesUp);
+        var begun = rig.Time.GetUtcNow();
+
+        (await manager.RecoverEnabledInstancesAsync(CancellationToken.None).WaitAsync(HangGuard)).Should().Be(1);
+        await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);
+
+        manager.IsInstanceRunning(_instanceId).Should().BeFalse();
+        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PluginCallCodes.PoolNotRunning).And.Contain("the pool 'ghost' is not connected");
+        var again = await manager.RestartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+        again.Should().BeOfType<CallResult.Failed>().Which.Reason.Should().Contain(PluginCallCodes.PoolNotRunning);
+        rig.Time.GetUtcNow().Should().Be(begun, "no time passed on the rig's clock");
+        rig.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(waits, "neither start waited for the pool");
+    }
+
+    [Fact]
+    public async Task A_lost_pool_that_connects_from_outside_has_its_instances_stopped_and_reported_without_a_wait()
+    {
+        var second = await rig.AddPoolAsync("second");
+        rig.Assignments.Assign(FixtureTypeId, "second");
+        InstallPoolFixture();
+        SetConfig();
+        manager = NewManager(pooledTypes: ManagerTypesAssigned());
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
+        var waits = rig.Time.CreatedCount(PooledPlugin.PoolComesUp);
+        var begun = rig.Time.GetUtcNow();
+        var restarting = Substitute.For<IPluginInstanceManager>();
+        var restarted = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        restarting.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            var result = await manager.RestartInstanceWithResultAsync(call.Arg<Guid>(), call.Arg<CancellationToken>());
+            restarted.TrySetResult(result);
+            return result;
+        });
+        var seen = new PoolPublishRecoveryTests.CountingPublications(rig.Publications);
+        var loss = new PoolLossRecovery(seen, rig.Bindings, restarting, NullLogger<PoolLossRecovery>.Instance);
+        await loss.StartAsync(CancellationToken.None);
+        await seen.WhenSeenAsync(2).WaitAsync(HangGuard);
+
+        try
+        {
+            await second.LoseAsync();
+            var result = await restarted.Task.WaitAsync(HangGuard);
+
+            result.Should().BeOfType<CallResult.Failed>().Which.Reason.Should().Contain("the pool 'second' is not connected");
+            manager.IsInstanceRunning(_instanceId).Should().BeFalse("the instance was stopped");
+            manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PluginCallCodes.PoolNotRunning);
+            rig.Time.GetUtcNow().Should().Be(begun, "no time passed on the rig's clock");
+            rig.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(waits, "the restart did not wait for the pool");
+        }
+        finally
+        {
+            await loss.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
     public async Task A_failure_of_another_kind_ends_the_stretch_and_the_next_start_without_a_pool_is_reported_in_full_again()
     {
         var logger = new RecordingLogger<PluginInstanceManager>();
@@ -1056,6 +1119,11 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
 
     private PooledPluginTypes ManagerTypes() =>
         PooledFactories.TypesOver(rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time, options: new PluginsOptions { PluginsDirectory = _root });
+
+    private PooledPluginTypes ManagerTypesAssigned() =>
+        PooledFactories.TypesOver(
+            rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
+            options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: rig.Verifications);
 
     private static async Task AdvanceUntilCompletedAsync(TimerCountingTimeProvider clock, Task<CallResult> start)
     {

@@ -225,17 +225,18 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         await observed.WhenCalledAsync(2).WaitAsync(HangGuard);
         await lossSees.WhenSeenAsync(2).WaitAsync(HangGuard);
         var second = await rig.PreparePoolAsync(SecondPool);
-        var create = second.Calls.HoldCalls(LifecycleTargets.Create);
+        var read = rig.Assignments.HoldNextRead(FixtureTypeId);
 
         await first.LoseAsync();
+        await read.Reached.WaitAsync(HangGuard);
         await restartRequested.Task.WaitAsync(HangGuard);
         rig.Publish(second);
-        await second.Calls.WaitForCallAsync(LifecycleTargets.Create).WaitAsync(HangGuard);
         await observed.WhenCalledAsync(3).WaitAsync(HangGuard);
 
         observed.Answers[2].Should().Be(0, "the restart's start is in flight and the publish joins it");
-        manager.IsInstanceRunning(_instanceId).Should().BeFalse("the restart's create has not returned");
-        create.Release();
+        manager.IsInstanceRunning(_instanceId).Should().BeFalse("the restart's start has not reached its pool");
+        second.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
+        read.Release();
         await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);
 
         manager.IsInstanceRunning(_instanceId).Should().BeTrue("one running copy");
@@ -253,16 +254,17 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         await RecoveryAsync(observed);
         await observed.WhenCalledAsync(1).WaitAsync(HangGuard);
         var second = await rig.PreparePoolAsync(SecondPool);
-        var create = second.Calls.HoldCalls(LifecycleTargets.Create);
+        var read = rig.Assignments.HoldNextRead(FixtureTypeId);
         (await manager.RecoverEnabledInstancesAsync(CancellationToken.None).WaitAsync(HangGuard)).Should().Be(1);
+        await read.Reached.WaitAsync(HangGuard);
 
         rig.Publish(second);
-        await second.Calls.WaitForCallAsync(LifecycleTargets.Create).WaitAsync(HangGuard);
         await observed.WhenCalledAsync(2).WaitAsync(HangGuard);
 
         observed.Answers[1].Should().Be(0, "the sweep's start is in flight and the publish joins it");
-        manager.IsInstanceRunning(_instanceId).Should().BeFalse("the sweep's create has not returned");
-        create.Release();
+        manager.IsInstanceRunning(_instanceId).Should().BeFalse("the sweep's start has not reached its pool");
+        second.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
+        read.Release();
         await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);
 
         manager.IsInstanceRunning(_instanceId).Should().BeTrue();
@@ -338,9 +340,8 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         manager = NewManager(pooledTypes: Types());
         var waits = rig.Time.CreatedCount(PooledPlugin.PoolComesUp);
         var start = manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
-        await rig.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp, waits + 1).WaitAsync(HangGuard);
-        rig.Time.Advance(PooledPlugin.PoolComesUp);
         (await start.WaitAsync(HangGuard)).Should().NotBeOfType<CallResult.Ok>();
+        rig.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(waits, "a start for a pool that connects from outside does not wait");
         manager.IsInstanceRunning(_instanceId).Should().BeFalse();
     }
 
@@ -375,7 +376,7 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         }
     }
 
-    private sealed class CountingPublications(IPoolPublications inner) : IPoolPublications
+    internal sealed class CountingPublications(IPoolPublications inner) : IPoolPublications
     {
         private readonly Lock gate = new();
         private readonly List<(int Count, TaskCompletionSource Signal)> waiting = [];

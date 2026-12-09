@@ -97,7 +97,7 @@ public sealed class PooledCallFailuresTests
         var failure = PooledCallFailures.PoolNotRunningForStart(TypeId, Garage, TimeSpan.FromSeconds(20));
 
         failure.Code.Should().Be(PluginCallCodes.PoolNotRunning);
-        failure.Message.Should().Contain("while the pool 'garage' is not connected").And.NotContain("not running ");
+        failure.Message.Should().Contain("while the pool 'garage' is not connected").And.NotContain("not running ").And.NotContain("within").And.NotContain("20");
     }
 
     [Fact]

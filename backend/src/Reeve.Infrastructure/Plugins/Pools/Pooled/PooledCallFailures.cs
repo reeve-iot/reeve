@@ -31,9 +31,13 @@ internal static class PooledCallFailures
     public static PooledPluginCallException Malformed(string message) => new(PoolCallCodes.MalformedResponse, message);
 
     public static PooledPluginCallException PoolNotRunningForStart(string pluginTypeId, string poolId, TimeSpan waited) =>
-        new(
-            PluginCallCodes.PoolNotRunning,
-            $"The plugin type '{pluginTypeId}' cannot start while the pool '{poolId}' is {Absent(poolId)} ({PluginCallCodes.PoolNotRunning}): the pool did not come up within {waited.TotalSeconds:0} s.");
+        PoolIds.ConnectsFromOutside(poolId)
+            ? new(
+                PluginCallCodes.PoolNotRunning,
+                $"The plugin type '{pluginTypeId}' cannot start while the pool '{poolId}' is not connected ({PluginCallCodes.PoolNotRunning}).")
+            : new(
+                PluginCallCodes.PoolNotRunning,
+                $"The plugin type '{pluginTypeId}' cannot start while the pool '{poolId}' is not running ({PluginCallCodes.PoolNotRunning}): the pool did not come up within {waited.TotalSeconds:0} s.");
 
     public static PooledPluginCallException ProxyAddressMissing(string pluginTypeId, string poolId) =>
         new(

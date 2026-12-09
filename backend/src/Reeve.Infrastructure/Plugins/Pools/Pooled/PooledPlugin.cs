@@ -231,23 +231,28 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         PluginDeclaration declared,
         CancellationToken cancellationToken)
     {
-        PoolReplica running;
-        using (var budget = new CancellationTokenSource(PoolComesUp, timeProvider))
-        using (var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token))
-        {
-            try
-            {
-                running = await replicas.WaitForLocalAsync(poolId, waiting.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-            {
-                throw PooledCallFailures.PoolNotRunningForStart(pluginTypeId, poolId, PoolComesUp);
-            }
-        }
+        var running = PoolIds.ConnectsFromOutside(poolId)
+            ? replicas.TryGetLocal(poolId) ?? throw PooledCallFailures.PoolNotRunningForStart(pluginTypeId, poolId, PoolComesUp)
+            : await WaitForDefaultPoolAsync(replicas, timeProvider, pluginTypeId, poolId, cancellationToken).ConfigureAwait(false);
 
         var assemblySha256 = await VerifyTypeInAsync(
             running, verification, hashes, pluginTypeId, version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
         return (running, assemblySha256);
+    }
+
+    private static async Task<PoolReplica> WaitForDefaultPoolAsync(
+        IPoolReplicas replicas, TimeProvider timeProvider, string pluginTypeId, string poolId, CancellationToken cancellationToken)
+    {
+        using var budget = new CancellationTokenSource(PoolComesUp, timeProvider);
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
+        try
+        {
+            return await replicas.WaitForLocalAsync(poolId, waiting.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw PooledCallFailures.PoolNotRunningForStart(pluginTypeId, poolId, PoolComesUp);
+        }
     }
 
     internal static async Task<string> VerifyTypeInAsync(

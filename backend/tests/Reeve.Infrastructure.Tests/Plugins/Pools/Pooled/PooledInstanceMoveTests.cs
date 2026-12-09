@@ -201,12 +201,9 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
         rig.Assignments.Assign(FixtureTypeId, "ghost");
         var waits = rig.Time.CreatedCount(PooledPlugin.PoolComesUp);
 
-        var run = Convergence().RunAsync(CancellationToken.None);
-        await rig.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp, waits + 1).WaitAsync(HangGuard);
-        rig.Time.Advance(PooledPlugin.PoolComesUp);
-        await rig.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp, waits + 2).WaitAsync(HangGuard);
-        rig.Time.Advance(PooledPlugin.PoolComesUp);
-        await run.WaitAsync(HangGuard);
+        await Convergence().RunAsync(CancellationToken.None).WaitAsync(HangGuard);
+
+        rig.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(waits, "neither the judgement nor the start waited for the pool");
 
         manager!.IsInstanceRunning(_instanceId).Should().BeFalse("the old copy was stopped and the start met no pool");
         manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PluginCallCodes.PoolNotRunning).And.Contain("the pool 'ghost'");
