@@ -43,7 +43,9 @@ when it is unset. Four limits follow
 - A plugin writes nothing in the directory of its build, in any pool. A pool that connects from outside refuses the
   next load of a build whose copy holds a file that is not listed. The check runs when the pool loads the build: a
   start and a scope open that has to load it fail with a text that names the file and says to use a release that does
-  not write there, while a scope open that finds the build's context already loaded is not checked. A restart of the
+  not write there. A scope open that finds the build's context already loaded is not checked, and a file that the
+  runtime reads after the build was loaded, a dependency or a native library it loads lazily, is not checked again;
+  neither is detected, and the rule holds all the same. A restart of the
   pool does not end it, since the next start fetches a clean copy and the plugin writes the file again. The pool
   neither removes the file nor tolerates it, because an unlisted file beside the assembly could be loaded.
 
@@ -51,8 +53,9 @@ The default pool runs a build from the backend's own files and checks no copy. T
 lists a signed build's directory again at its next start, and a file written beside the assembly fails it: the
 installation's signature status is rewritten and badged with `Plugins:RequireSignature` off, and the type is refused
 with it on. A file written in an outside pool's copy never reaches that check, because the backend does not see the
-copy. The backend does not detect the file for a build whose signature it does not verify, a build that is not signed
-or whose signer no configured key accepts; the rule holds all the same.
+copy. The backend does not detect the file for a build whose signature it does not verify: a build that is not signed,
+a build whose signer no configured key accepts, or any build on a platform that cannot verify signatures; the rule
+holds all the same.
 
 ### A native plugin's manifest is not signed
 
@@ -175,15 +178,16 @@ for every scope it opens ([a type scope](../plugins.md#a-type-scope-is-the-pools
 The path holds the version, so an update to another version loads its own context. The same version installed again in
 place with other bytes is a supported operation. For a `builds` list the install reports it as the anomaly
 `code_changed_same_version` ([update anomalies](../../reference/plugin-distribution.md#update)), which an auto-update
-waits on for approval; for a flat manifest the anomaly compares the entry's hash, so an unsigned flat layer whose entry
-is unchanged reports only `unsigned_install`, which asks for confirmation as well. When the entry assembly keeps its
-bytes, the path and the hash are the same, so the scopes the default pool opens afterwards use the context loaded before
-the install, with the dependencies it had already loaded (one it loads later is read from the directory, so from the new
-files), while the instances created after it come from the new files. The old context stays until an open of another
-build of the type replaces it, an uninstall releases the type, or the default pool's process is replaced, which a
-restart of the backend does. A pool that connects from outside is not affected, because it finds a context by the
-build's digest. Mitigation for the operator: restart the backend after approving such an install, once no run that
-started before it is still going. Mitigation for the publisher: publish the changed build under a new version.
+waits on for approval; for a flat manifest the anomaly compares the entry's hash, so an unsigned installed version that
+is installed again unverified reports `unsigned_install`, which asks for confirmation as well, and a signed installed
+version whose new copy is not verified reports `signature_dropped`. When the entry assembly keeps its bytes, the path
+and the hash are the same, so the scopes the default pool opens afterwards use the context loaded before the install,
+with the dependencies it had already loaded (one it loads later is read from the directory, so from the new files),
+while the instances created after it come from the new files. The old context stays until an open of another build of
+the type replaces it, an uninstall releases the type, or the default pool's process is replaced, which a restart of the
+backend does. A pool that connects from outside is not affected, because it finds a context by the build's digest.
+Mitigation for the operator: restart the backend after approving such an install, once no run that started before it is
+still going. Mitigation for the publisher: publish the changed build under a new version.
 
 ### A plugin's own `ProcessExit` handler is not covered by the exit bound
 

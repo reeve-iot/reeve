@@ -236,12 +236,13 @@ Matter bridge symptoms are in [the Matter bridge guide](matter-bridge.md#trouble
 The backend reads a native plugin's factory, workflow blocks, trigger types and alert subscribers from the `declared`
 section of its `reeve-plugin.json` and loads no assembly to do so; the pool describes the assembly at the first use of
 the type on each pool process and the backend compares the answer with the section. A type that is refused stays
-installed with its grant, consent, files and workloads, and only its code does not run. The stored refusal has one
-code and one text. Every instance of the type reads `Faulted` with that text, which for a pool that connects from
-outside ends with a sentence saying the verdict is kept until the type is installed again or the backend restarts, and
-that a restart of a pool's process, the default pool's included, clears no refusal. The recovery retries it as it
-retries any start, the boot and the first-use refusals are audited as `plugin.load.rejected` with the code as `reason`,
-and an install or update refused at the gate answers 422 with the code. What to do for each:
+installed with its grant, consent, files and workloads, and only its code does not run. The stored refusal has one code
+and one text. Every instance of the type reads `Faulted` with that text. Only the text of a pool that connects from
+outside ends with a sentence saying the verdict is kept until the type is installed again or the backend restarts and
+that a restart of the pool does not clear it; the default pool's text has no such sentence, and a restart of a pool's
+process, the default pool's included, clears no refusal. The recovery retries it as it retries any start, the boot and
+the first-use refusals are audited as `plugin.load.rejected` with the code as `reason`, and an install or update refused
+at the gate answers 422 with the code. What to do for each:
 
 - `declaration_missing`: the plugin was packed before the declaration existed (the text says "was packed without its
   declaration" and names Reeve.PluginDev 1.3.0). Update the plugin to a release that carries one. An installed plugin

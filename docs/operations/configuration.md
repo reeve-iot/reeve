@@ -721,7 +721,7 @@ plugin](../architecture/security/network-egress.md#egress-of-a-pooled-plugin).
 | `Plugins:Pools:Default:RestartDelayMax` | `00:00:30` | The ceiling the restart wait doubles up to after each consecutive failed start or early end. At most 5 min |
 | `Plugins:Pools:Default:StableAfter` | `00:01:00` | How long a pool must have been running before its end resets the restart wait to `RestartDelay`. At least `RestartDelayMax` |
 | `Plugins:Pools:Default:ShutdownTimeout` | `00:00:15` | At shutdown, both the deadline of the shutdown request and how long the backend then waits for the process to exit before it kills it. The pool ends its own work within 5 s of its session ending, and the session then drains for up to 5 s: a value of 10 s or less leaves no margin and can kill the pool in the middle of that teardown. 1 s to 60 s |
-| `Plugins:Pools:Default:HeartbeatSeconds` | `5` | The heartbeat interval of the session. The session ends after three silent intervals. 1 to 30 |
+| `Plugins:Pools:Default:HeartbeatSeconds` | `5` | The heartbeat interval of the session. The session ends when no whole frame arrives for three intervals. 1 to 30 |
 | `Plugins:Pools:EgressProxy:ListenAddress` | unset | The address of the network listener: an IP address literal such as `0.0.0.0` or `::`, with no brackets and no port. An IPv4 address is four decimal numbers without leading zeros. Use an address of this host that only the pools' network can reach |
 | `Plugins:Pools:EgressProxy:Port` | unset | The port of the network listener, 1 to 65535, and the port the pools are told to dial. It must be free on `ListenAddress` and must not be the backend's own port, and a Compose port mapping or a Kubernetes Service has to map it to the same number |
 | `Plugins:Pools:EgressProxy:AdvertisedHost` | unset | The host the pools are told to dial: a host name or an IP address literal of at most 253 characters, a bracketed IPv6 literal such as `[::1]` included. Each pool resolves a host name itself, so it has to resolve in the pool's network |
@@ -733,13 +733,15 @@ When the listener cannot be bound (the address is not one of this host, or the p
 fails with one message that names `Plugins:Pools:EgressProxy:ListenAddress`, `Plugins:Pools:EgressProxy:Port`, the
 address and the socket error, and counts as a failed boot toward safe mode. The options are read once, so a change needs
 a restart. Without the section, a pool that connects from outside gets no proxy: a plugin of such a pool that holds
-`http.outbound` fails its start with `egress_proxy_not_configured` and a text that names the section; assigning such a
-type to the pool is refused with the same code before anything changes, and this holds for a pool placed in the
-backend's own network namespace too, which needs the section with a loopback `ListenAddress` and `AdvertisedHost`. In
-safe mode the network listener is not started and the default pool's listener is. A clustered host
-(`Coordination:Clustered`) refuses the section at start, because it runs no pool that connects from outside. A password
-is valid on the listener of its own pool only. The network listener has no authentication of its own beyond the
-per-binding password, so the port must be reachable from the pools' network only; see [known
+`http.outbound` fails its start with `egress_proxy_not_configured` and a text that names the section; the request that
+assigns such a type to the pool is refused with the same code before anything changes (a type declared under
+`Managed:Pools` is written without that request, and its starts fail with the code until the section is set and the
+backend restarts), and this holds for a pool placed in the backend's own network namespace too, which needs the section
+with a loopback `ListenAddress` and `AdvertisedHost`. In safe mode the network listener is not started and the default
+pool's listener is. A clustered host (`Coordination:Clustered`) refuses the section at start, because it runs no pool
+that connects from outside. A password is valid on the listener of its own pool only. The network listener has no
+authentication of its own beyond the per-binding password, so the port must be reachable from the pools' network only;
+see [known
 limitations](../architecture/security/known-limitations.md#a-plugin-reaches-the-network-through-the-proxy-only-by-its-vended-client).
 
 **What a pooled plugin carries.** Every native plugin type runs in the pool. A pooled plugin has the baseline host
