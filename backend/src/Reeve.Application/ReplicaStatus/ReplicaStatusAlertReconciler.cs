@@ -1,9 +1,11 @@
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
 using Reeve.Application.Bootstrap;
 using Reeve.Application.Configuration;
+using Reeve.Application.Serialization;
 using Reeve.Domain.Alerts;
 
 namespace Reeve.Application.ReplicaStatus;
@@ -132,13 +134,13 @@ public sealed partial class ReplicaStatusAlertReconciler(
         var reports = evidence.Reports;
         var desired = new Dictionary<string, Desired>(StringComparer.Ordinal);
 
-        void Add(string kindCode, Dictionary<string, string?> parameters, Func<AlertKindDefinition, string> message, object metadata, string? docsUrl = null)
+        void Add<T>(string kindCode, Dictionary<string, string?> parameters, Func<AlertKindDefinition, string> message, T metadata, JsonTypeInfo<T> metadataType, string? docsUrl = null)
         {
             var kind = AlertKindCatalog.All[kindCode];
             var fingerprint = AlertFingerprint.Create(kind, parameters);
             var text = message(kind);
             desired[fingerprint.Hash] = new Desired(kind, fingerprint, text.Length > MessageLength ? text[..MessageLength] : text,
-                JsonSerializer.Serialize(metadata), docsUrl);
+                JsonSerializer.Serialize(metadata, metadataType), docsUrl);
         }
 
         var faults = reports.SelectMany(report => report.FaultedPlugins.Select(fault => (report.ReplicaId, Fault: fault)))
@@ -158,7 +160,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
                     ["replicas"] = string.Join(", ", replicas),
                     ["reason"] = reason,
                 }),
-                new { replicas, pluginTypeId = group.First().Fault.PluginTypeId });
+                new PluginFaultAlertMetadata(replicas, group.First().Fault.PluginTypeId), ApplicationJsonContext.Default.PluginFaultAlertMetadata);
         }
 
         foreach (var group in reports.SelectMany(report => report.SecretProviders.Where(p => p.IsUnhealthy).Select(p => (report.ReplicaId, Provider: p)))
@@ -173,7 +175,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
                     ["replicas"] = string.Join(", ", replicas),
                     ["reason"] = reason,
                 }),
-                new { replicas });
+                new ReplicasAlertMetadata(replicas), ApplicationJsonContext.Default.ReplicasAlertMetadata);
         }
 
         if (evidence.LatestReferenceScan is { UnresolvedSecretReferences: > 0 } scan)
@@ -185,7 +187,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
                 {
                     ["n"] = scan.UnresolvedSecretReferences!.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 }),
-                new { replicas = new[] { scan.ReplicaId }, raisedAtUtc = raisedAt });
+                new RaisedAlertMetadata([scan.ReplicaId], raisedAt), ApplicationJsonContext.Default.RaisedAlertMetadata);
         }
 
         foreach (var report in reports.Where(report => report.SafeMode))
@@ -196,7 +198,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
                     ["replica"] = report.ReplicaId,
                     ["reason"] = Reasons([report.SafeModeReason ?? "no reason recorded"], SingleReasonLength),
                 }),
-                new { replicas = new[] { report.ReplicaId } });
+                new ReplicasAlertMetadata([report.ReplicaId]), ApplicationJsonContext.Default.ReplicasAlertMetadata);
         }
 
         foreach (var report in reports)
@@ -211,7 +213,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
                         ["reason"] = Reasons([error.Reason], SingleReasonLength),
                     })
                         + (ManagedConfigurationError.KeepsLastValid(error.Feature) ? " " + ManagedConfigurationError.LastValidStaysInForce : string.Empty),
-                    new { replicas = new[] { report.ReplicaId } });
+                    new ReplicasAlertMetadata([report.ReplicaId]), ApplicationJsonContext.Default.ReplicasAlertMetadata);
             }
         }
 
@@ -225,7 +227,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
                         ["feature"] = waiting.Feature,
                         ["reason"] = $"on replica {report.ReplicaId}, {Reasons([waiting.Reason], SingleReasonLength)}",
                     }),
-                    new { replicas = new[] { report.ReplicaId } }, ManagedConfigurationDocs);
+                    new ReplicasAlertMetadata([report.ReplicaId]), ApplicationJsonContext.Default.ReplicasAlertMetadata, ManagedConfigurationDocs);
             }
         }
 
@@ -237,7 +239,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
                     ["replica"] = refusal.ReplicaId,
                     ["reason"] = Reasons([refusal.Reason], SingleReasonLength),
                 }),
-                new { replicas = new[] { refusal.ReplicaId }, refusedAtUtc = refusal.AtUtc });
+                new RefusedAlertMetadata([refusal.ReplicaId], refusal.AtUtc), ApplicationJsonContext.Default.RefusedAlertMetadata);
         }
 
         return desired;

@@ -22,7 +22,7 @@ Upgrading:
   frontend image of this release or later; an older image behind it is unreachable.
 - **The plugin SDK is its own repository, and this release is a full stop.** Reeve takes the SDK
   (`Reeve.PluginAbstractions`, `Reeve.PluginAuthoring`, `Reeve.Contracts`, the adapter protocol, packaging, deployment
-  and observation libraries) as the 1.4.0 packages from [reeve-iot/reeve-sdk](https://github.com/reeve-iot/reeve-sdk),
+  and observation libraries) as the 1.5.1 packages from [reeve-iot/reeve-sdk](https://github.com/reeve-iot/reeve-sdk),
   and provides that SDK version to plugins. `ReeveRollFrom` equals this release's own core, so no older build serves
   beside it: stop the fleet and start it on this release. Plugin manifests this release stores carry `minSdkVersion`,
   which an older build reads as an unknown field.

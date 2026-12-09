@@ -1,6 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Reeve.Contracts.Serialization;
+using Reeve.Domain.Serialization;
 
 namespace Reeve.Domain.Entities;
 
@@ -10,8 +10,6 @@ public sealed record BackupCodeEntry(
 
 public sealed class UserBackupCodeSet
 {
-    private static readonly JsonSerializerOptions JsonOptions = JsonSerializerOptionsDefaults.CanonicalWire;
-
     private UserBackupCodeSet()
     {
     }
@@ -41,7 +39,7 @@ public sealed class UserBackupCodeSet
         DateTimeOffset generatedAtUtc)
     {
         ArgumentNullException.ThrowIfNull(codes);
-        return new UserBackupCodeSet(id, userId, JsonSerializer.Serialize(codes, JsonOptions), generatedAtUtc);
+        return new UserBackupCodeSet(id, userId, JsonSerializer.Serialize(codes, BackupCodeJsonContext.Default.IReadOnlyListBackupCodeEntry), generatedAtUtc);
     }
 
     public bool Consume(string hashToRemove)
@@ -53,13 +51,13 @@ public sealed class UserBackupCodeSet
             return false;
         }
 
-        CodesJson = JsonSerializer.Serialize(updated, JsonOptions);
+        CodesJson = JsonSerializer.Serialize(updated, BackupCodeJsonContext.Default.ListBackupCodeEntry);
         return true;
     }
 
     public IReadOnlyList<BackupCodeEntry> GetCodes()
     {
-        return JsonSerializer.Deserialize<List<BackupCodeEntry>>(CodesJson, JsonOptions) ?? [];
+        return JsonSerializer.Deserialize(CodesJson, BackupCodeJsonContext.Default.ListBackupCodeEntry) ?? [];
     }
 
     public int RemainingCount => GetCodes().Count;

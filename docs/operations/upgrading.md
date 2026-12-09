@@ -84,7 +84,7 @@ This release verifies plugin signatures with ML-DSA-65 only. It is a full stop: 
 
 The plugin SDK (`Reeve.PluginAbstractions`, `Reeve.PluginAuthoring`, `Reeve.Contracts` and the adapter protocol,
 packaging, deployment and observation libraries) is released from [its own
-repository](https://github.com/reeve-iot/reeve-sdk), and this release takes it as the 1.4.0 packages. Reeve provides one
+repository](https://github.com/reeve-iot/reeve-sdk), and this release takes it as the 1.5.1 packages. Reeve provides one
 SDK version, which the system status shows beside the application version. Adopting it changes what an installation
 accepts and what it stores:
 
