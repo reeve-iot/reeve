@@ -363,7 +363,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
             : [];
 
     private static IReadOnlyDictionary<string, string> BuildFilesOf(string installed) =>
-        PluginBuildFiles.Of(installed).ToDictionary(file => file.RelativePath, file => Sha256Of(file.FullPath));
+        PluginBuildDigest.Files(installed).ToDictionary(file => file.RelativePath, file => Sha256Of(file.FullPath));
 
     private static IReadOnlyDictionary<string, string> Fingerprint(string directory) =>
         Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).ToDictionary(

@@ -790,7 +790,7 @@ a failed start.
 
 The build is the informational version, a `+`, and the source identity of the protocol assembly, stamped into it as a
 constant at compile time. The identity is a 16-character hash over the source files of the protocol project, then `.sdk`
-and the version of the plugin SDK packages the host takes (for example `.sdk1.4.0`). The protocol project references
+and the version of the plugin SDK packages the host takes (for example `.sdk1.5.0`). The protocol project references
 packages only, so the hash covers its own sources and no other project's; the plugin SDK, the plugin packaging, the
 contracts and the adapter protocol enter the identity through the SDK version alone. No other package and no other
 project of the host, the pool host process's own code included, is part of the identity. When the informational version
@@ -3631,12 +3631,12 @@ neither side counts as a verdict on the build.
 
 `IPluginFileLists` lists the build of a pooled type: the build directory is the directory of the entry assembly, so an
 entry under a framework directory lists that directory only. The list holds every regular file of the build below that
-directory, as `PluginBuildFiles` enumerates them (the two files the host writes itself left out, a link or an
-ambiguous path refused), with each file's path within the build, its length and its SHA-256, and the entry's path. The
-digest of the list is the digest of the build's files that a signature covers together with the manifest
-(`PluginBuildFiles.DigestOf`), and it is the value `PluginBuildDigest.Compute` of the `Reeve.PluginPackaging` package
-answers for the same directory: the host lists the files by the package's rule, and a test holds the two together. A
-flat build (no target-framework directory) that is its entry alone is signed over the entry's hash, not over a list,
+directory, as `PluginBuildDigest.Files` of the `Reeve.PluginPackaging` package enumerates them (the two files the host
+writes itself left out, a link or an ambiguous path refused), with each file's path within the build, its length and
+its SHA-256, and the entry's path. The digest of the list is the digest of the build's files that a signature covers
+together with the manifest (`PluginBuildDigest.DigestOf` of the same package), and it is the value
+`PluginBuildDigest.Compute` answers for the same directory: the package holds the rule, and the host holds none of it.
+A flat build (no target-framework directory) that is its entry alone is signed over the entry's hash, not over a list,
 and its list is that one file. A file's hash is kept per full path while its length and last write time are unchanged,
 in this process only; the list and the hash of the entry assembly that keys a type's verification read the same kept
 hash.

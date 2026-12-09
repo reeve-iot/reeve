@@ -130,7 +130,7 @@ public sealed class PluginFileListsTests : IDisposable
         var cache = new PluginFileHashCache((path, _) =>
         {
             Interlocked.Increment(ref computed);
-            return Task.FromResult("computed-" + Path.GetFileName(path));
+            return Task.FromResult(Sha256(Path.GetFileName(path)));
         });
         var lists = new PluginFileLists(logger, cache);
         var assemblies = new PluginAssemblyHashes(NullLogger<PluginAssemblyHashes>.Instance, cache);
@@ -139,7 +139,7 @@ public sealed class PluginFileListsTests : IDisposable
         var assembly = await assemblies.OfAsync(entry, CancellationToken.None);
 
         computed.Should().Be(2);
-        assembly.Should().Be("computed-Acme.dll");
+        assembly.Should().Be(Sha256("Acme.dll"));
         listed.Files.Single(file => file.Path == "Acme.dll").Sha256.Should().Be(assembly);
     }
 
@@ -229,6 +229,37 @@ public sealed class PluginFileListsTests : IDisposable
 
         var thrown = (await act.Should().ThrowAsync<PluginFilesUnreadableException>()).Which;
         thrown.Message.Should().Contain("Alias.dll");
+        thrown.Message.Should().NotContain(directory);
+        logger.Warnings.Should().ContainSingle().Which.Should().Contain(directory);
+    }
+
+    [Fact]
+    public async Task A_build_that_holds_its_entry_alone_is_listed_as_that_one_file_with_the_digest_the_package_computes()
+    {
+        var entry = Write("Acme.dll", "entry");
+        Write("reeve-plugin.json", "manifest");
+        Write(".artifact-sha256", "marker");
+
+        var list = await Lists().OfAsync(entry, CancellationToken.None);
+
+        var package = PluginBuildDigest.Compute(directory, "Acme.dll");
+        package.EntryOnly.Should().BeTrue();
+        list.Files.Select(file => file.Path).Should().Equal("Acme.dll");
+        list.Files.Should().HaveCount(package.FileCount);
+        list.Digest.Should().Be(package.Digest);
+    }
+
+    [Theory]
+    [InlineData("back\\slash.dll")]
+    [InlineData("line\nfeed.dll")]
+    public async Task A_path_the_package_cannot_list_unambiguously_is_refused_as_a_build_that_cannot_be_listed(string name)
+    {
+        var entry = Write("Acme.dll", "entry");
+        File.WriteAllText(Path.Combine(directory, name), "x");
+
+        var act = async () => await Lists().OfAsync(entry, CancellationToken.None);
+
+        var thrown = (await act.Should().ThrowAsync<PluginFilesUnreadableException>()).Which;
         thrown.Message.Should().NotContain(directory);
         logger.Warnings.Should().ContainSingle().Which.Should().Contain(directory);
     }
