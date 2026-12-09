@@ -202,7 +202,7 @@ internal sealed partial class DefaultPoolSupervisor(
                 process.FromPool,
                 process.ToPool,
                 TimeSpan.FromSeconds(pool.HeartbeatSeconds),
-                end =>
+                (end, _) =>
                 {
                     replicaEnd.SessionEnd = end;
                     return WaitForExitAsync(process, replicaEnd);

@@ -845,10 +845,10 @@ is the raw command (as `plugin.input.command`), `host.holder.typed-command` the 
 
 ### A lost session ends the process, and the backend restarts it
 
-Both sides send a heartbeat every `HeartbeatSeconds` and end the session when nothing arrives for three intervals, when
-a pipe closes or when a write to the pipe fails (a heartbeat, a request, a response or a cancel). The pool process exits
-after its teardown, within the bound below, so it never keeps running detached from a backend, and it ends through
-`Environment.Exit`, so a thread of a plugin that never ends does not keep it alive. A budget of 5 s
+Both sides send a heartbeat every `HeartbeatSeconds` and end the session when no whole frame arrives for three
+intervals, when a pipe closes or when a write to the pipe fails (a heartbeat, a request, a response or a cancel). The
+pool process exits after its teardown, within the bound below, so it never keeps running detached from a backend, and it
+ends through `Environment.Exit`, so a thread of a plugin that never ends does not keep it alive. A budget of 5 s
 (`PoolDeadlines.SessionEndTeardown`) covers the close of the scopes and the stop and dispose of the instances, and ends
 the wait for plugin code, never the code. The remaining disposals (the meter forwarder, the session and what `Program`
 disposes) have no budget of their own and are covered only by the bound. One hard bound,
@@ -3846,7 +3846,14 @@ outside waits for none), and a describe has the budget of 30 s, so the first use
 overrun. A describe that overran is `pool_not_answering` for the request that assigns a type and a
 failed start for an instance, as it is for the default pool; the fetch is not cancelled by it and goes on until it ends
 or the session does, so the next attempt finds the directory and the use succeeds. The first start of a large build in a
-pool that connects from outside can therefore fail once and succeed at the next attempt of the recovery back-off. An
+pool that connects from outside can therefore fail once and succeed at the next attempt of the recovery back-off. That
+holds only while the link carries the largest frame in transit within the 15 s of the liveness rule: a chunk of a file
+or of plugin storage is about 342 KiB on the wire (about 23 KiB/s), the list of a very large build up to 768 KiB (about
+51 KiB/s), and fetches at once share the link. Bytes of an unfinished frame do not reset the clock. Below that floor the
+pool loses its session at a large frame, exits and fetches again. The pool's line for a lost session and the backend's
+Warning for it then end with "a frame was still arriving; the link between the pool and the backend is too slow for a
+pool", and the instances running in that pool read `Unhealthy` meanwhile, as a refresh that misses its deadline stores
+it (see `GetHealth()` above). The operator gives the pool a faster link. An
 update whose judgement in the pool overran stops the old copy before the new one can start, because the reload goes on
 after a failure that is no verdict, so the instance is down until that attempt. The backend lists a build before the
 budget of the describe starts, so hashing a large build is not read as a pool that did not describe.

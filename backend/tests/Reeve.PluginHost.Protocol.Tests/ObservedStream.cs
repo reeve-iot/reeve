@@ -17,6 +17,17 @@ public sealed class ObservedStream(Stream inner) : Stream
         set => throw new NotSupportedException();
     }
 
+    public long BytesRead
+    {
+        get
+        {
+            lock (gate)
+            {
+                return bytesRead;
+            }
+        }
+    }
+
     public Task WhenReadStartedAfter(long bytes)
     {
         lock (gate)

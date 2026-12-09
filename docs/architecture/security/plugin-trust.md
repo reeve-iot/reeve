@@ -53,7 +53,7 @@ that was admitted:
 | The meters a pool declares | At most 256 meters net of the emptied ones and at most 1024 instruments net of the completed ones, names, units, descriptions, tags, series and buckets within the limits of `MetricsWireLimits`; a mirror lives until its session ends | `MirroredMeters`, `PooledPluginMeters` |
 | The size of a frame | At most 1 MiB, else the session ends with `frame_too_large` | `PoolFrameCodec` |
 | The host calls it makes at once | At most 64 are handled, the next is answered `busy` | `PoolSession`, `PoolSessionOptions` |
-| That it is alive | A frame of any kind within three heartbeat intervals, else the session ends | `PoolSession` |
+| That it is alive | A whole frame of any kind within three heartbeat intervals, else the session ends | `PoolSession` |
 | The shape of a payload | A record that does not match its type is answered `malformed_request` and no handler runs | `PoolSession`, the serializer contexts of the protocol library |
 
 Three things the backend takes on trust without a bound:

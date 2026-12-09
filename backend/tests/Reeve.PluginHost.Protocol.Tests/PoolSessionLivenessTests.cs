@@ -27,6 +27,35 @@ public sealed class PoolSessionLivenessTests
     }
 
     [Fact]
+    public async Task A_frame_still_arriving_when_liveness_is_lost_is_reported()
+    {
+        await using var rig = new Rig();
+        var run = rig.RunA();
+        await rig.Streams.BOutput.WriteAsync(new byte[] { 0, 0, 0, 9 });
+        await rig.Streams.BOutput.FlushAsync();
+        await rig.AInput.WhenReadStartedAfter(4);
+
+        rig.TimeA.Advance(TimeSpan.FromSeconds(15));
+
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolSessionEnd.LivenessLost);
+        rig.A.LivenessLostWhileFrameArriving.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Silence_between_frames_is_reported_without_a_frame_arriving()
+    {
+        await using var rig = new Rig();
+        var run = rig.RunA();
+        await rig.WriteToA(new PoolFrame(PoolFrameKind.Heartbeat, ReadOnlyMemory<byte>.Empty));
+        await rig.AInput.WhenReadStartedAfter(5);
+
+        rig.TimeA.Advance(TimeSpan.FromSeconds(15));
+
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolSessionEnd.LivenessLost);
+        rig.A.LivenessLostWhileFrameArriving.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Heartbeats_keep_two_idle_sessions_alive()
     {
         await using var rig = new Rig();

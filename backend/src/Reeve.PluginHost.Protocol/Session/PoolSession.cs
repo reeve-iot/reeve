@@ -35,6 +35,7 @@ public sealed partial class PoolSession : IAsyncDisposable
     private int endReason = NotEnded;
     private int heartbeatQueued;
     private int endedSignalled;
+    private int frameArrivingAtLoss;
     private int inboundCount;
     private long lastRequestId;
 
@@ -68,6 +69,9 @@ public sealed partial class PoolSession : IAsyncDisposable
     }
 
     public CancellationToken Ended => endedCancellation.Token;
+
+    public bool LivenessLostWhileFrameArriving =>
+        Volatile.Read(ref endReason) == (int)PoolSessionEnd.LivenessLost && Volatile.Read(ref frameArrivingAtLoss) == 1;
 
     public void Handle(string target, PoolRequestHandler handler)
     {
@@ -116,10 +120,19 @@ public sealed partial class PoolSession : IAsyncDisposable
 
         await using var registration = cancellationToken.Register(() => End(PoolSessionEnd.Closed));
         await using var heartbeat = timeProvider.CreateTimer(_ => SendHeartbeat(), null, options.HeartbeatInterval, options.HeartbeatInterval);
-        await using var liveness = timeProvider.CreateTimer(_ => End(PoolSessionEnd.LivenessLost), null, options.LivenessTimeout, Timeout.InfiniteTimeSpan);
+        var counting = new FrameCountingStream(input);
+        await using var liveness = timeProvider.CreateTimer(
+            _ =>
+            {
+                Volatile.Write(ref frameArrivingAtLoss, counting.BytesOfUnfinishedFrame > 0 ? 1 : 0);
+                End(PoolSessionEnd.LivenessLost);
+            },
+            null,
+            options.LivenessTimeout,
+            Timeout.InfiniteTimeSpan);
         try
         {
-            End(await ReadFramesAsync(liveness).ConfigureAwait(false));
+            End(await ReadFramesAsync(liveness, counting).ConfigureAwait(false));
         }
         finally
         {
@@ -129,13 +142,14 @@ public sealed partial class PoolSession : IAsyncDisposable
         return (PoolSessionEnd)Volatile.Read(ref endReason);
     }
 
-    private async Task<PoolSessionEnd> ReadFramesAsync(ITimer liveness)
+    private async Task<PoolSessionEnd> ReadFramesAsync(ITimer liveness, FrameCountingStream counting)
     {
         try
         {
             while (true)
             {
-                var frame = await PoolFrameCodec.ReadAsync(input, sessionCancellation.Token).ConfigureAwait(false);
+                var frame = await PoolFrameCodec.ReadAsync(counting, sessionCancellation.Token).ConfigureAwait(false);
+                counting.FrameFinished();
                 if (frame is null)
                 {
                     return PoolSessionEnd.PeerClosed;

@@ -203,7 +203,7 @@ public sealed class PoolSessionHostTests
                     streams.AInput,
                     streams.AOutput,
                     TimeSpan.FromSeconds(5),
-                    async end =>
+                    async (end, _) =>
                     {
                         CopiesGoneEnd = end;
                         EventLog.Enqueue($"copies gone: {end}");
