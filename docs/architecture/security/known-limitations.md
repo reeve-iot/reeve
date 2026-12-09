@@ -155,20 +155,17 @@ a hand-built pool host with stale host code runs against a backend of the same v
 released image has its own version, and hashing the host's sources into a project the host references would change the
 build order. Mitigation: run a pool from the image of the release, never from a hand-built host.
 
-### An update that keeps a pool's entry assembly runs the old dependencies in its scopes
+### The same version installed again in place keeps the default pool's context
 
-A pool keeps one load context for each plugin type and entry assembly SHA-256 and reuses it for every scope it opens
-([a type scope](../plugins.md#a-type-scope-is-the-pools-home-of-code-that-is-not-an-instance)). An update that leaves
-the entry assembly's bytes unchanged and changes another file of the build, a dependency, gives the build a new digest
-and no new entry hash, and the backend sends no release for an update. A scope opened before the update, and one
-opened after it, therefore uses the context loaded before it, with the dependency files it was loaded from, while the
-instances created after the update come from the new build. It lasts until another entry hash replaces the context,
-the type is released or the pool's session ends: a restart of the pool process, the stop of the backend or, for a pool
-that connects from outside, a rotation of its token. A run that started before the update and opens a scope after the
-pool was lost loads the context from the files of the old build when it is the first to open one. It is accepted because
-a release that changes a dependency and not the entry is rare and the instances run the new build. Mitigation: change
-the entry assembly with every release, or restart the pool, which for the default pool is a restart of the backend,
-once no run that started before the update is still going. With several replicas, restart every one.
+The default pool keeps one load context for each plugin type, entry assembly SHA-256 and assembly path, and reuses it
+for every scope it opens ([a type scope](../plugins.md#a-type-scope-is-the-pools-home-of-code-that-is-not-an-instance)).
+The path holds the version, so an update to another version loads its own context. The same version installed again in
+place, with other files and an entry assembly of unchanged bytes, keeps the path and the hash, so the scopes opened
+afterwards use the context loaded before it, with the dependency files it was loaded from, while the instances created
+after it come from the new files. It lasts until the default pool's process is replaced: a restart of the backend or
+the loss of the process. It is accepted because such an install needs an artifact published twice under one version,
+which is a release error. Mitigation: publish the changed build under a new version. A pool that connects
+from outside is not affected, because it finds a context by the build's digest.
 
 ### A plugin's own `ProcessExit` handler is not covered by the exit bound
 

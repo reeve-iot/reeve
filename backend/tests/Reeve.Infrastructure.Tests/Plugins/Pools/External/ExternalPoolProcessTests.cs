@@ -16,6 +16,9 @@ using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Cluster;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain.Entities;
+using Reeve.PluginHost.Protocol;
+using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
@@ -189,6 +192,28 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         Fingerprint(newBuild).Should().NotEqual(oldFingerprint);
         Fingerprint(oldBuild).Should().Equal(oldFingerprint).And.Equal(BuildFilesOf(installedBefore));
         (await AssertHealthyAsync(id)).Message.Should().StartWith("updated read ");
+    }
+
+    [Fact]
+    public async Task An_update_that_keeps_the_entry_bytes_serves_a_scope_opened_after_it_from_the_new_build()
+    {
+        assignments.Assign(LazyTypeId, External);
+        var process = await container.StartExternalPoolAsync(External);
+        await container.ExternalReplicaAsync(External);
+        var before = InstallLazyFixture();
+        var after = InstallLazyFixture(UpdatedLazyVersion, PoolFixtureAssemblies.PathOf(LazyFixture), DateTimeOffset.UtcNow.AddMinutes(5));
+        File.Delete(Path.Combine(after, "Newtonsoft.Json.dll"));
+        var scopeBefore = await OpenLazyScopeAsync(Path.Combine(before, LazyFixture + ".dll"));
+        await ActivateLazySubscriberAsync(scopeBefore);
+        var scopeAfter = await OpenLazyScopeAsync(Path.Combine(after, LazyFixture + ".dll"));
+
+        var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => ActivateLazySubscriberAsync(scopeAfter));
+
+        failure.Code.Should().Be(PluginCallCodes.FactoryFailed);
+        failure.Message.Should().Contain("LazyDependencyAlertSubscriber").And.Contain("Newtonsoft.Json");
+        BuildsIn(process.FilesDirectory).Should().HaveCount(2, "the pool fetched the updated build beside the first");
+        scopeBefore.Ended.IsCancellationRequested.Should().BeFalse();
+        scopeAfter.Ended.IsCancellationRequested.Should().BeFalse();
     }
 
     [Fact]
@@ -506,6 +531,25 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         var probe = new ProbeFile();
         probes.Add(probe);
         return probe;
+    }
+
+    private Task ActivateLazySubscriberAsync(PooledScope scope) =>
+        scope.CallAsync(
+            AlertTargets.Activate,
+            new AlertActivateRequest("PluginWithLazyDependency.LazyDependencyAlertSubscriber"),
+            PoolPluginJson.Default.AlertActivateRequest,
+            PoolProtocolJson.Default.PoolEmpty,
+            PoolDeadlines.Call,
+            CancellationToken.None).WaitAsync(HangGuard);
+
+    private async Task<PooledScope> OpenLazyScopeAsync(string assemblyPath)
+    {
+        var declared = PluginDeclarations.Of(new PluginTypeDescriber().Describe(PoolFixtureAssemblies.PathOf(LazyFixture), LazyTypeId));
+        var scope = await container.Services.GetRequiredService<IPooledScopes>().OpenAsync(
+            PooledFactories.ScopeRequest(LazyTypeId, assemblyPath, Guid.NewGuid(), PoolHostFakes.Create().Host, declaration: declared),
+            CancellationToken.None).WaitAsync(HangGuard);
+        opened.Add(scope);
+        return scope;
     }
 
     private async Task<PooledScope> OpenScopeAsync()
