@@ -172,7 +172,7 @@ public sealed class WidgetsController(
             }
 
             bundleFiles = runtime.BundleFiles;
-            loadFile = (name, ct) => widgetService.GetInstalledFileAsync(installationId, name, ct);
+            loadFile = (name, ct) => widgetService.GetInstalledFileAsync(installationId, name, ct)!;
         }
 
         var scriptHashes = new List<string>();

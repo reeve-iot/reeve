@@ -192,7 +192,7 @@ public sealed class PluginInstanceManagerTests
         field?.SetValue(target, value);
     }
 
-    private static void InitField(object target, string fieldName, object value)
+    private static void InitField<T>(object target, string fieldName, T value)
     {
         var field = typeof(PluginInstanceManager)
             .GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)
