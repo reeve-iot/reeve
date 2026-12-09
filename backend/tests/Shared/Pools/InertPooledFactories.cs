@@ -17,6 +17,7 @@ internal static class InertPooledFactories
         return new PooledPluginFactories(
             InertTypeVerification.Instance,
             new PluginAssemblyHashes(NullLogger<PluginAssemblyHashes>.Instance),
+            InertFileOffers.Instance,
             replicas,
             new FixedPoolAssignments(),
             new PoolCalls(() => replicas),

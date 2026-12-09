@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Repairs;
 using Reeve.PluginHost.Facade;
+using Reeve.PluginHost.Files;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginPackaging.Loading;
 using Reeve.PluginHost.Protocol;
@@ -15,18 +16,32 @@ using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.PluginHost.Instances;
 
-public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider timeProvider, ILoggerFactory loggerFactory) : IAsyncDisposable
+public sealed partial class PoolInstanceHost : IAsyncDisposable
 {
     public static readonly TimeSpan ShutdownBudget = PoolDeadlines.SessionEndTeardown;
 
     public static readonly TimeSpan LateStopBudget = TimeSpan.FromSeconds(30);
 
     private readonly ConcurrentDictionary<Guid, PoolInstanceSlot> slots = new();
-    private readonly PluginTypeDescriber describer = new(loggerFactory.CreateLogger<PluginTypeDescriber>());
-    private readonly ILogger logger = loggerFactory.CreateLogger<PoolInstanceHost>();
+    private readonly IPoolCaller host;
+    private readonly PoolPluginFiles files;
+    private readonly TimeProvider timeProvider;
+    private readonly ILoggerFactory loggerFactory;
+    private readonly PluginTypeDescriber describer;
+    private readonly ILogger logger;
 
     private bool stopping;
     private TeardownClock? shutdownClock;
+
+    internal PoolInstanceHost(IPoolCaller host, PoolPluginFiles files, TimeProvider timeProvider, ILoggerFactory loggerFactory)
+    {
+        this.host = host;
+        this.files = files;
+        this.timeProvider = timeProvider;
+        this.loggerFactory = loggerFactory;
+        describer = new PluginTypeDescriber(loggerFactory.CreateLogger<PluginTypeDescriber>());
+        logger = loggerFactory.CreateLogger<PoolInstanceHost>();
+    }
 
     internal Action<PluginLoadContext>? ContextCreated { get; init; }
 
@@ -40,7 +55,7 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
             LifecycleTargets.Describe,
             PoolPluginJson.Default.DescribeTypeRequest,
             PoolPluginJson.Default.PluginTypeDescriptor,
-            (request, _, token) => PluginCalls.RunAsync(_ => Task.FromResult(PoolLoadFailures.Translate(() => describer.Describe(request.AssemblyPath, request.PluginTypeId))), token));
+            (request, _, token) => DescribeAsync(request, token));
         session.Handle(LifecycleTargets.Create, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse, (request, _, token) => CreateAsync(request, token));
         session.Handle(LifecycleTargets.Start, instance, PoolPluginJson.Default.StartInstanceResponse, (request, _, token) => Find(request.InstanceId).StartAsync(timeProvider, token));
         session.Handle(LifecycleTargets.Menu, instance, PoolPluginJson.Default.InstanceMenu, (request, _, token) => Find(request.InstanceId).MenuAsync(token));
@@ -89,6 +104,27 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
             PoolPluginJson.Default.NotifyRequest,
             PoolPluginJson.Default.TestNotifyResponse,
             (request, _, token) => Find(request.InstanceId).TestNotifyAsync(request, token));
+    }
+
+    private async Task<PluginTypeDescriptor> DescribeAsync(DescribeTypeRequest request, CancellationToken cancellationToken)
+    {
+        var build = request.FilesDigest is { } digest
+            ? await files.EnsureAsync(request.PluginTypeId, digest, cancellationToken).ConfigureAwait(false)
+            : null;
+        return await PluginCalls.RunAsync(
+            _ => Task.FromResult(PoolLoadFailures.Translate(() => describer.Describe(PathToLoad(build, request.AssemblyPath), request.PluginTypeId))),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private static string PathToLoad(FetchedBuild? build, string assemblyPath)
+    {
+        if (build is null)
+        {
+            return assemblyPath;
+        }
+
+        build.Check();
+        return build.PathOf(assemblyPath);
     }
 
     internal async Task StopAllAsync(TeardownClock clock)
@@ -286,10 +322,10 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
     private async Task<CreateInstanceResponse> CreateAsync(CreateInstanceRequest request, CancellationToken cancellationToken)
     {
         var slot = Reserve(request.InstanceId);
-        return await PluginCalls.RunAsync(_ => CreateInSlotAsync(request, slot), cancellationToken).ConfigureAwait(false);
+        return await PluginCalls.RunAsync(token => CreateInSlotAsync(request, slot, token), cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<CreateInstanceResponse> CreateInSlotAsync(CreateInstanceRequest request, PoolInstanceSlot slot)
+    private async Task<CreateInstanceResponse> CreateInSlotAsync(CreateInstanceRequest request, PoolInstanceSlot slot, CancellationToken cancellationToken)
     {
         try
         {
@@ -297,6 +333,10 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
             {
                 throw new PoolCallException(PluginCallCodes.PluginFailed, "The pool is shutting down and creates no instances.");
             }
+
+            var build = request.Grant.FilesDigest is { } digest
+                ? await files.EnsureAsync(request.Grant.PluginTypeId, digest, cancellationToken).ConfigureAwait(false)
+                : null;
 
             var services = new PoolHostServices(
                 new HostCallIdentity(request.InstanceId, request.BindingId, PoolOwners.Instance(request.InstanceId), true),
@@ -308,7 +348,7 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
             PoolInstance instance;
             try
             {
-                instance = Load(request, services, slot);
+                instance = Load(request, services, slot, build);
             }
             catch
             {
@@ -327,14 +367,15 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private PoolInstance Load(CreateInstanceRequest request, PoolHostServices services, PoolInstanceSlot slot)
+    private PoolInstance Load(CreateInstanceRequest request, PoolHostServices services, PoolInstanceSlot slot, FetchedBuild? build)
     {
         PluginLoadContext? context = null;
         try
         {
-            context = NewContext(request);
+            var assemblyPath = PathToLoad(build, request.Grant.AssemblyPath);
+            context = NewContext(request, assemblyPath);
             ContextCreated?.Invoke(context);
-            var assembly = PoolFactoryScan.LoadAssembly(context, request.Grant.AssemblyPath);
+            var assembly = PoolFactoryScan.LoadAssembly(context, assemblyPath);
             PoolFactoryScan.ReportPartialLoad(assembly, logger);
             var factory = PoolFactoryScan.Find(assembly, request.Grant.PluginTypeId);
             var (plugin, capabilities) = Create(factory, request, services);
@@ -352,8 +393,8 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
         }
     }
 
-    private static PluginLoadContext NewContext(CreateInstanceRequest request) =>
-        PoolFactoryScan.Open(request.Grant.AssemblyPath, $"Plugin.{request.Grant.PluginTypeId}.{request.InstanceId:N}");
+    private static PluginLoadContext NewContext(CreateInstanceRequest request, string assemblyPath) =>
+        PoolFactoryScan.Open(assemblyPath, $"Plugin.{request.Grant.PluginTypeId}.{request.InstanceId:N}");
 
     private static (IReevePlugin Plugin, InstanceCapabilities Capabilities) Create(IPluginFactory factory, CreateInstanceRequest request, PoolHostServices services)
     {

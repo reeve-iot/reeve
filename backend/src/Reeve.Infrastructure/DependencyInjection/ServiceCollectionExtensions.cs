@@ -955,6 +955,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints, Reeve.Infrastructure.Plugins.Pools.Pooled.WorkloadHostEndpoints>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints, Reeve.Infrastructure.Plugins.Pools.Pooled.PeerHostEndpoints>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints, Reeve.Infrastructure.Plugins.Pools.Pooled.Metrics.PooledPluginMeters>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Files.PoolFileOffers>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Files.IPoolFileOffers>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Files.PoolFileOffers>());
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints, Reeve.Infrastructure.Plugins.Pools.Files.PluginFilesHostEndpoints>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledBindingCleanup, Reeve.Infrastructure.Plugins.Pools.Pooled.OAuthRefreshContextCleanup>();
         Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressRegistration.AddPoolEgress(services);
         Reeve.Infrastructure.Plugins.Pools.Pooled.PoolStreamsRegistration.AddPoolStreams(services);
@@ -2398,12 +2401,16 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<Reeve.Application.Versioning.IHostRuntimeVersion>(),
             sp.GetRequiredService<IOptions<PluginsOptions>>().Value).ForgetStartVerdictsOnKeyChange(
                 sp.GetRequiredService<ITrustedKeysRevalidationSignal>()));
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Files.PluginFileHashCache>();
         services.AddSingleton(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(
-            sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>>()));
+            sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Files.PluginFileHashCache>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPluginAssemblyHashes>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>());
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Files.IPluginFileLists, Reeve.Infrastructure.Plugins.Pools.Files.PluginFileLists>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeVerification>(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeVerification(
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolCalls>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Files.IPoolFileOffers>(),
             () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Runtime.PluginRuntimeRecords>(),
             sp.GetRequiredService<IServiceScopeFactory>(),
             sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeVerification>>()));

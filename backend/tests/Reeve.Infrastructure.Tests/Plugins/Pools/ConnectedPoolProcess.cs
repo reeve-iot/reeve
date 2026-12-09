@@ -1,24 +1,46 @@
 using System.Collections;
 using System.Diagnostics;
 using System.Text;
-using Reeve.PluginHost;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
 internal sealed class ConnectedPoolProcess : IAsyncDisposable
 {
+    public const string PoolIdVariable = "REEVE_POOL_ID";
+    public const string UrlVariable = "REEVE_POOL_URL";
+    public const string TokenVariable = "REEVE_POOL_TOKEN";
+    public const string FilesDirectoryVariable = "REEVE_POOL_FILES_DIR";
+
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     private readonly Process process;
+    private readonly string poolId;
+    private readonly string filesRoot;
     private int disposed;
     private readonly object gate = new();
     private readonly StringBuilder error = new();
     private readonly List<(string Fragment, int Count, TaskCompletionSource Seen)> waiters = [];
     private readonly TaskCompletionSource exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private ConnectedPoolProcess(Process process)
+    private ConnectedPoolProcess(Process process, string poolId, string? filesBase, string filesRoot)
     {
         this.process = process;
+        this.poolId = poolId;
+        this.filesRoot = filesRoot;
+        FilesBase = filesBase;
+    }
+
+    public string? FilesBase { get; }
+
+    public string FilesDirectory
+    {
+        get
+        {
+            var folders = Directory.GetDirectories(filesRoot);
+            return folders.Length == 1
+                ? Path.Combine(folders[0], poolId)
+                : throw new InvalidOperationException($"The pool has not prepared its files directory under '{filesRoot}' ({folders.Length} folders).");
+        }
     }
 
     public int ProcessId => process.Id;
@@ -87,8 +109,15 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
             startInfo.Environment[variable.Key] = variable.Value;
         }
 
+        string? filesBase = null;
+        if (!variables.ContainsKey(FilesDirectoryVariable))
+        {
+            filesBase = Path.Combine(Path.GetTempPath(), "pool-files-" + Guid.NewGuid().ToString("N"));
+            startInfo.Environment[FilesDirectoryVariable] = filesBase;
+        }
+
         var started = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
-        var result = new ConnectedPoolProcess(started);
+        var result = new ConnectedPoolProcess(started, variables.GetValueOrDefault(PoolIdVariable, ""), filesBase, Path.GetFullPath(startInfo.Environment[FilesDirectoryVariable]!));
         started.ErrorDataReceived += (_, args) =>
         {
             if (args.Data is not null)
@@ -134,6 +163,10 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
         }
 
         process.Dispose();
+        if (FilesBase is not null && Directory.Exists(FilesBase))
+        {
+            Directory.Delete(FilesBase, recursive: true);
+        }
     }
 
     private static int Occurrences(string text, string fragment)

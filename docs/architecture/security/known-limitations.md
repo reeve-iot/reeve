@@ -21,6 +21,24 @@ declared permissions say. The permission prompt is consent and an audit trail, n
 native plugins only from publishers you would let run any program on the server, prefer the sandboxed WASM lane for
 community code, and pin or trust signing keys. See [plugin trust](plugin-trust.md#the-two-lanes).
 
+A pool that connects from outside runs a plugin from its own copy of the build, which it fetches into
+`reeve-pool-files/{pool id}` below the directory `REEVE_POOL_FILES_DIR` names, the temporary directory of its process
+when it is unset. Three limits follow
+([the pool's directory](../plugins.md#the-pools-directory-for-plugin-files-and-its-fetch)):
+
+- The pool holds a copy of every build it has run until its process starts again, and it empties the directory only
+  then. An uninstall, an update and a release leave what was fetched, so the files of an uninstalled type, and of
+  every earlier version, stay on the pool's disk until the pool or the backend restarts, and the directory grows by
+  one build per version the pool has run. Restart the pool to free the space and to remove the files of a type that must
+  be gone.
+- One pool process uses one directory, and nothing locks it. A second process started on the same directory empties
+  it, and the first refuses its next load with a text that says to restart the pool. Containers do not share the
+  default directory; the case is two pool processes started by hand on one machine with one pool id, or one volume
+  mounted into two containers of one pool.
+- The operating system maps a native library as executable, so a library of such a plugin fails to load from a file
+  system mounted `noexec`, which a temporary directory often is; the plugin's call that needs it fails. Point
+  `REEVE_POOL_FILES_DIR` at a directory that allows it.
+
 ### A native plugin's manifest is not signed
 
 A native plugin's `reeve-plugin.json` carries the `declared` section that the backend builds the plugin's type, its
@@ -122,6 +140,21 @@ source identity described in [both sides are one build](../plugins.md#both-sides
 a hand-built pool host with stale host code runs against a backend of the same version string. It is accepted because a
 released image has its own version, and hashing the host's sources into a project the host references would change the
 build order. Mitigation: run a pool from the image of the release, never from a hand-built host.
+
+### An update that keeps a pool's entry assembly runs the old dependencies in its scopes
+
+A pool keeps one load context for each plugin type and entry assembly SHA-256 and reuses it for every scope it opens
+([a type scope](../plugins.md#a-type-scope-is-the-pools-home-of-code-that-is-not-an-instance)). An update that leaves
+the entry assembly's bytes unchanged and changes another file of the build, a dependency, gives the build a new digest
+and no new entry hash, and the backend sends no release for an update. A scope opened before the update, and one
+opened after it, therefore uses the context loaded before it, with the dependency files it was loaded from, while the
+instances created after the update come from the new build. It lasts until another entry hash replaces the context,
+the type is released or the pool's session ends: a restart of the pool process, the stop of the backend or, for a pool
+that connects from outside, a rotation of its token. A run that started before the update and opens a scope after the
+pool was lost loads the context from the files of the old build when it is the first to open one. It is accepted because
+a release that changes a dependency and not the entry is rare and the instances run the new build. Mitigation: change
+the entry assembly with every release, or restart the pool, which for the default pool is a restart of the backend,
+once no run that started before the update is still going. With several replicas, restart every one.
 
 ### A plugin's own `ProcessExit` handler is not covered by the exit bound
 

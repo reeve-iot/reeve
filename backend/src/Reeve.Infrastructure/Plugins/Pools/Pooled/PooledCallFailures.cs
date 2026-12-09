@@ -70,7 +70,7 @@ internal static class PooledCallFailures
     public static PooledPluginCallException PoolEndedDuringVerification(string pluginTypeId, string poolId) =>
         Verification(
             PoolCallCodes.SessionEnded,
-            $"The plugin type '{pluginTypeId}' could not be verified: the {PoolNoun(poolId)} '{poolId}' ended while the type was described.");
+            $"The plugin type '{pluginTypeId}' could not be verified: the {PoolNoun(poolId)} '{poolId}' ended while the type was described or, before that, while its build was listed.");
 
     public static PooledPluginCallException Verification(string code, string problem) =>
         PooledPluginCallException.OfVerification(code, problem);

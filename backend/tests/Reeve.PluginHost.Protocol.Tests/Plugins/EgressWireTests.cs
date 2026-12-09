@@ -19,7 +19,7 @@ public sealed class EgressWireTests
     internal static PoolEgressSettings Settings() => new("127.0.0.1", 1080, "instance", Secret, 5000, 1048576);
 
     internal static ScopeGrant Grant(string[] permissions, bool allDeviceTypes, string[] deviceTypes, string[] facades, PoolEgressSettings? egress) =>
-        new("reeve.demo", "/plugins/demo.dll", "ab12", "replica", permissions, allDeviceTypes, deviceTypes, 2, facades, egress, 10_000);
+        new("reeve.demo", "/plugins/demo.dll", "ab12", "replica", permissions, allDeviceTypes, deviceTypes, 2, facades, egress, 10_000, null);
 
     internal static Dictionary<string, (object Value, JsonTypeInfo Info)> Entries()
     {

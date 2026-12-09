@@ -1,0 +1,46 @@
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+
+namespace Reeve.PluginHost.Files;
+
+internal static class PoolFileFailures
+{
+    private const string RestartAdvice = "Restart the pool to fetch its files again.";
+
+    public static PoolCallException NoDirectory() =>
+        Unavailable("This pool has no directory for plugin files, so it cannot be sent a plugin build by its file list.");
+
+    public static PoolCallException FetchFailed(string pluginTypeId, Exception cause) =>
+        Unavailable($"The files of the plugin '{pluginTypeId}' could not be fetched from the backend: {Reason(cause)}", cause);
+
+    public static PoolCallException FetchedFileDiffers(string pluginTypeId, string pathInBuild) =>
+        Unavailable($"The file '{pathInBuild}' of the plugin '{pluginTypeId}' does not match its listed size or hash as fetched from the backend.");
+
+    public static PoolCallException ListRefused(string pluginTypeId, string problem) =>
+        Unavailable($"The file list of the plugin '{pluginTypeId}' is refused: {problem}");
+
+    public static PoolCallException PathNotAccepted(string pluginTypeId, int entryNumber) =>
+        ListRefused(pluginTypeId, $"entry {entryNumber} names a path this pool does not accept.");
+
+    public static PoolCallException CopyDiffers(string pluginTypeId, string pathInBuild) =>
+        Unavailable($"The file '{pathInBuild}' in this pool's copy of the plugin '{pluginTypeId}' is missing or no longer matches its listed size and hash. {RestartAdvice}");
+
+    public static PoolCallException CopyUnreadable(string pluginTypeId) =>
+        Unavailable($"This pool's copy of the plugin '{pluginTypeId}' cannot be read in full. {RestartAdvice}");
+
+    public static PoolCallException CopyHoldsUnlistedFile(string pluginTypeId, string pathInBuild) =>
+        Unavailable($"The file '{pathInBuild}' in this pool's copy of the plugin '{pluginTypeId}' is not in the list of its files. {RestartAdvice}");
+
+    public static PoolCallException EntryNotListed(string pluginTypeId) =>
+        Unavailable($"The entry assembly of the plugin '{pluginTypeId}' is not among the files fetched for it.");
+
+    public static string Reason(Exception exception) => exception switch
+    {
+        PoolCallException call => $"{call.Code}: {PoolCallLimits.CutMessage(call.Message)}",
+        OperationCanceledException => "the session ended",
+        _ => $"the fetch failed ({exception.GetType().Name})",
+    };
+
+    private static PoolCallException Unavailable(string message, Exception? cause = null) =>
+        new(PluginCallCodes.FilesUnavailable, message, innerException: cause);
+}

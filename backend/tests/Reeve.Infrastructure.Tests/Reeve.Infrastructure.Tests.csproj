@@ -60,6 +60,7 @@
     <ProjectReference Include="..\Fixtures\PluginWithControlFlowBlock\PluginWithControlFlowBlock.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithTrigger\PluginWithTrigger.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithLazyDependency\PluginWithLazyDependency.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\Fixtures\PluginWithLazyDependencyUpdated\PluginWithLazyDependencyUpdated.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithThrowingFactory\PluginWithThrowingFactory.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithConfigSchema\PluginWithConfigSchema.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithDiscoveryMatcher\PluginWithDiscoveryMatcher.csproj" ReferenceOutputAssembly="false" />
@@ -78,6 +79,7 @@
     <Compile Include="..\Shared\Pools\PoolFixtureAssemblies.cs" Link="Shared\Pools\PoolFixtureAssemblies.cs" />
     <Compile Include="..\Shared\Pools\DeclaredManifests.cs" Link="Shared\Pools\DeclaredManifests.cs" />
     <Compile Include="..\Shared\Pools\InertTypeVerification.cs" Link="Shared\Pools\InertTypeVerification.cs" />
+    <Compile Include="..\Shared\Pools\InertFileOffers.cs" Link="Shared\Pools\InertFileOffers.cs" />
     <Compile Include="..\Shared\Pools\InMemoryObjectStorage.cs" Link="Shared\Pools\InMemoryObjectStorage.cs" />
     <Compile Include="..\Shared\ClusterCaptureComposition.cs" Link="Shared\ClusterCaptureComposition.cs" />
     <Compile Include="..\Shared\AppliedSnapshotTestFeature.cs" Link="Shared\AppliedSnapshotTestFeature.cs" />

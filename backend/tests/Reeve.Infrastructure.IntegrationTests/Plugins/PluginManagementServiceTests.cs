@@ -1140,6 +1140,25 @@ public sealed class PluginManagementServiceTests
     }
 
     [Fact]
+    public async Task Removing_the_last_instance_of_a_type_that_is_not_installed_removes_its_assignment()
+    {
+        var (service, dbContext) = CreateService(nameof(Removing_the_last_instance_of_a_type_that_is_not_installed_removes_its_assignment));
+
+        var instanceId = Guid.NewGuid();
+        dbContext.PluginPools.Add(new PluginPool("edge", "Edge", "hash", systemClock.UtcNow));
+        dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.assigned", "Instance", true, systemClock.UtcNow));
+        dbContext.PluginPoolAssignments.Add(new PluginPoolAssignment("plugin.assigned", "edge", systemClock.UtcNow));
+        await dbContext.SaveAllAsync();
+
+        await service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
+
+        dbContext.ChangeTracker.Clear();
+        (await dbContext.PluginPoolAssignments.AsNoTracking().CountAsync(a => a.PluginTypeId == "plugin.assigned"))
+            .Should().Be(0);
+        (await dbContext.PluginPools.AsNoTracking().CountAsync(pool => pool.Id == "edge")).Should().Be(1);
+    }
+
+    [Fact]
     public async Task DeleteInstanceAsync_keeps_the_recorded_consent_while_another_instance_remains()
     {
         var (service, dbContext) = CreateService(nameof(DeleteInstanceAsync_keeps_the_recorded_consent_while_another_instance_remains));

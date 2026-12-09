@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
+using Reeve.Infrastructure.Plugins.Pools.Files;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -15,6 +16,7 @@ internal sealed class PooledPluginFactory(
     PluginDeclaration declared,
     IPooledTypeVerification verification,
     PluginAssemblyHashes hashes,
+    IPoolFileOffers offers,
     IPoolReplicas replicas,
     IPoolAssignments assignments,
     PoolCalls calls,
@@ -62,7 +64,7 @@ internal sealed class PooledPluginFactory(
         new(pluginTypeId, assemblyPath, subjectId, hostServices, declared, version);
 
     public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host) =>
-        new PooledPlugin(instanceId, pluginTypeId, assemblyPath, version, declared, verification, hashes, config, host, replicas, assignments, calls, bindings, timeProvider, egress, loggerFactory, contractBound, budgets, handles, cacheMaxEntries);
+        new PooledPlugin(instanceId, pluginTypeId, assemblyPath, version, declared, verification, hashes, offers, config, host, replicas, assignments, calls, bindings, timeProvider, egress, loggerFactory, contractBound, budgets, handles, cacheMaxEntries);
 
     internal async Task VerifyAsync(CancellationToken cancellationToken) =>
         await PooledPlugin.VerifyTypeAsync(

@@ -19,7 +19,7 @@ Upgrading:
   frontend image of this release or later; an older image behind it is unreachable.
 - **The plugin SDK is its own repository, and this release is a full stop.** Reeve takes the SDK
   (`Reeve.PluginAbstractions`, `Reeve.PluginAuthoring`, `Reeve.Contracts`, the adapter protocol, packaging, deployment
-  and observation libraries) as the 1.4.0 packages from [reeve-iot/reeve-sdk](https://github.com/reeve-iot/reeve-sdk),
+  and observation libraries) as the 1.5.0 packages from [reeve-iot/reeve-sdk](https://github.com/reeve-iot/reeve-sdk),
   and provides that SDK version to plugins. `ReeveRollFrom` equals this release's own core, so no older build serves
   beside it: stop the fleet and start it on this release. Plugin manifests this release stores carry `minSdkVersion`,
   which an older build reads as an unknown field.
@@ -43,6 +43,9 @@ Upgrading:
   platform whose crypto provider has no ML-DSA (never the published images) refuses to start with
   `Plugins:RequireSignature` or `Plugins:RequireSignatureWasm` on, and records `ml_dsa_unsupported` otherwise.
   [Upgrading](docs/operations/upgrading.md#plugin-signatures-move-to-ml-dsa-65) has the details.
+- **A build holding two paths with the same UTF-8 bytes is refused.** File names with invalid UTF-8 that decode to the
+  same text were listed twice before; the build's file list now refuses them, and verification and the file list of a
+  pool that connects from outside fail with the build named. Rename the files so that every path is valid Unicode.
 - **Stored user scripts may stop compiling.** The scripts of workflows and automations get the SDK records
   (`Reeve.Contracts.Devices`, `.Scenes`, `.Household` and `.Automations`, which scripts import) in place of the REST
   types of the device, scene, room, home and workflow services. A script that names `TypedDeviceSummaryResponse`,

@@ -322,14 +322,21 @@ A request reaches a running instance of the type whose grant includes `http.endp
 
 Fetch a gated capability from the bag and degrade when it is absent. Never catch an exception to discover a denial. The baseline capabilities are always present and need no declaration: logger, audit sink, own-device event sink, private memory cache, issue registry, instance-scoped data protector, replica id and connection-ownership lease.
 
-`IOutputPluginLocator` is present in every facade and returns only the running output instances of your own plugin type: the instance's type, or the type your manifest declares for a type-level part such as an alert subscriber. A second plugin type exported from the same assembly is another type and is not returned, and the parts of an assembly installed without a manifest belong to its file name, so their locator returns nothing. To reach another plugin type, use `IPeerPluginInvoke`, which the `plugins.invoke` grant gates.
+`IOutputPluginLocator` is present in every facade and returns only the running output instances of your own plugin type:
+the instance's type, or the type your manifest declares for a type-level part such as an alert subscriber, that run in
+your own pool process. A second plugin type exported from the same assembly is another type and is not returned, and the
+parts of an assembly installed without a manifest belong to its file name, so their locator returns nothing. To reach
+another plugin type, use `IPeerPluginInvoke`, which the `plugins.invoke` grant gates.
 
 The locator returns the running instances themselves, which live in the same pool process as your
 subscriber but in another load context: use them inside the delivery that located them and do not keep them, and
 cross to them only through SDK interfaces such as `INotificationSink`, never by casting to a type of your own assembly.
 An instance pinned to another version of the type is returned too; to pick instances by class, compare
 `GetType().FullName`. The locator does not check whether the replica is eligible, so on
-a fenced replica it still returns the instances that run in its pool.
+a fenced replica it still returns the instances that run in its pool. An operator can move a plugin type to another pool
+while it runs, and each instance moves on its own lane, so until every instance has moved the locator of an instance in
+one pool does not return the instances of the type that are still in the other; a plugin that needs every output of its
+type reads the locator again at its next delivery.
 
 `IHostTlsTrust` is also baseline. A plugin that opens its own TLS connection passes its `ValidationCallback` (or `IsTrusted`, for a client that takes a predicate), so the connection trusts the system roots and then the operator's `Tls__TrustedCaCertificates` list. A wrong host name is never rescued by the list. The `http.outbound` client already applies it.
 
@@ -488,7 +495,8 @@ Motion on a camera is an event, not a state, and the host decides when a stretch
 
 ## Write as if the plugin ran in its own process
 
-A native plugin runs in a pool process, a child of the backend, and the code does not share a process with the host.
+A native plugin runs in a pool process: the default pool, a child of the backend in its container, or a pool the
+operator runs in a container of its own. The code does not share a process with the host.
 The unit is one package. Every instance of the package and its type-level parts (trigger and workflow-block
 registrations, alert subscribers, config, repair and action flows) share it, and nothing else is guaranteed to share
 it, neither the host nor another package. Do not rely on static state either way: an instance runs in a load context of
@@ -501,14 +509,16 @@ What a plugin notices in a pool:
   plugins of the pool; a static field of your own assembly is per load context.
 - **Working directory.** The working directory is the pool host's, so a relative path resolves there and not where the
   backend runs. Use a path the host services or your configuration give you.
-- **Environment.** The pool process sees only the environment variables of
+- **Environment.** The default pool process sees only the environment variables of
   [the allowlist](../operations/configuration.md#the-default-pool-process) (`PATH`, `HOME`, `USER`, `TMPDIR`, `TMP`,
   `TEMP`, `LANG`, `LC_ALL`, `TZ`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `XDG_CACHE_HOME`, `SystemRoot`) and every `DOTNET_`
   variable, so any other variable set for the container, `LD_LIBRARY_PATH` included, does not reach it. Take
-  configuration from the plugin's own settings, not from the environment.
-- **Machine name.** `Environment.MachineName` is the backend's, the pool being its child process in the same container.
-- **Memory.** The pool shares the container's memory limit with the host, so a leak in a pooled plugin can end the
-  replica.
+  configuration from the plugin's own settings, not from the environment. A plugin in a pool that connects from outside
+  sees the environment of the pool's container, including the variable that may hold the pool's credential.
+- **Machine name.** `Environment.MachineName` is the backend's in the default pool, being its child process in the same
+  container; in a pool that connects from outside it is that pool's container.
+- **Memory.** The default pool shares the backend container's memory limit with the host, so a leak in a pooled plugin
+  can end the replica; a pool that connects from outside has the limit of its own container.
 - **Metrics.** A `Meter` you create is collected from the pool ([how the pool collects your
   meter](#how-the-pool-collects-your-meter)).
 - **Traces.** The pool exports no span: a call through the vended client is a log line, and an `Activity` your code

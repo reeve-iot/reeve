@@ -49,6 +49,7 @@ that was admitted:
 | The columns of an audit entry a plugin writes | Cut at 100 characters | `PluginAuditSink` |
 | An issue a plugin raises | Metadata up to 32 KiB, a subject of at most 256 characters, a code of at most 128, texts of at most 2000 | `PluginIssueRegistry` |
 | A text the pool answers the backend with (a health report, a view, a menu, a discovery item, an onboarding answer, a block's failure) | Cut at 2048 characters | `PoolCallLimits.CutMessage` |
+| The type id, digest, path and offset of a plugin file call | A type id of at most 512 characters, a digest of 64 lowercase hexadecimal characters, a path of at most 512 characters that is one of the offered list's, an offset within the listed size; a read returns at most 256 KiB; the build must have been offered to this replica in this session, else `plugin_files_not_offered`; neither call names or answers a directory of the host | `PluginFilesHostEndpoints`, `PoolFileOffers`, `PluginFilesLimits` |
 | The meters a pool declares | At most 256 meters net of the emptied ones and at most 1024 instruments net of the completed ones, names, units, descriptions, tags, series and buckets within the limits of `MetricsWireLimits`; a mirror lives until its session ends | `MirroredMeters`, `PooledPluginMeters` |
 | The size of a frame | At most 1 MiB, else the session ends with `frame_too_large` | `PoolFrameCodec` |
 | The host calls it makes at once | At most 64 are handled, the next is answered `busy` | `PoolSession`, `PoolSessionOptions` |
@@ -68,10 +69,15 @@ Three things the backend takes on trust without a bound:
   its own, so nothing ends such a session: the backend's calls through it end at their own deadlines, and the operator
   ends it by rotating the token or deleting the pool.
 
-The trust runs the other way for one item: a request that names an assembly carries the backend's absolute path, which a
-pool opens as given (`ScopeGrant`, `DescribeTypeRequest`). A pool that connects from outside has no access to the
-backend's file system, and the backend serves it no plugin files. The architecture of a pool that connects from outside
-is in [plugins](../plugins.md#a-pool-that-connects-from-outside).
+The trust runs the other way for one item: a request that names an assembly (`ScopeGrant`, `DescribeTypeRequest`)
+carries the backend's absolute path, which a pool opens as given, except for a pool that connects from outside. A pool
+that connects from outside has no access to the backend's file system: its requests carry a files digest and the path of
+the entry within the build, the backend serves it the files of a build only through the two calls in the table above,
+and the pool loads its own fetched copy. The pool checks each fetched file against the size and the SHA-256 of the list
+the same backend sent, and checks the copy again before a load, which detects a damaged transfer or a copy that changed
+on the pool's disk, not a backend that names another build. The architecture of a pool that connects from outside is in
+[plugins](../plugins.md#a-pool-that-connects-from-outside), and the copies a pool keeps are in
+[known limitations](known-limitations.md#a-native-plugin-is-not-contained).
 
 ## Signing
 

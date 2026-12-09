@@ -1169,7 +1169,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.ToTable("plugin_pool_assignments", "integration");
             builder.HasKey(entity => entity.PluginTypeId);
             builder.Property(entity => entity.PluginTypeId).HasColumnName("plugin_type_id").HasColumnType("text");
-            builder.Property(entity => entity.PoolId).HasColumnName("pool_id").HasColumnType("text").IsRequired();
+            builder.Property(entity => entity.PoolId).HasColumnName("pool_id").HasColumnType("text").IsRequired().IsConcurrencyToken();
             builder.Property(entity => entity.AssignedAtUtc).HasColumnName("assigned_at_utc").HasColumnType("timestamp with time zone");
             builder.HasOne<PluginPool>()
                 .WithMany()

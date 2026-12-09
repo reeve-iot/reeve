@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Reeve.PluginHost.Files;
 
 namespace Reeve.PluginHost;
 
@@ -8,15 +9,17 @@ internal sealed class PoolConnectSettings
     public const string UrlVariable = "REEVE_POOL_URL";
     public const string TokenVariable = "REEVE_POOL_TOKEN";
     public const string TokenFileVariable = "REEVE_POOL_TOKEN_FILE";
+    public const string FilesDirectoryVariable = "REEVE_POOL_FILES_DIR";
 
     private const char FirstVisibleAscii = '!';
     private const char LastVisibleAscii = '~';
 
-    private PoolConnectSettings(string poolId, Uri url, string token)
+    private PoolConnectSettings(string poolId, Uri url, string token, PoolFileDirectory filesDirectory)
     {
         PoolId = poolId;
         Url = url;
         Token = token;
+        FilesDirectory = filesDirectory;
     }
 
     public string PoolId { get; }
@@ -24,6 +27,8 @@ internal sealed class PoolConnectSettings
     public Uri Url { get; }
 
     public string Token { get; }
+
+    public PoolFileDirectory FilesDirectory { get; }
 
     public static bool TryRead(Func<string, string?> lookup, Func<string, string?> readFile, [NotNullWhen(true)] out PoolConnectSettings? settings, [NotNullWhen(false)] out string? error)
     {
@@ -46,7 +51,14 @@ internal sealed class PoolConnectSettings
             return false;
         }
 
-        settings = new PoolConnectSettings(poolId, url, token);
+        var filesBase = lookup(FilesDirectoryVariable);
+        if (filesBase is not null && !Path.IsPathFullyQualified(filesBase))
+        {
+            error = $"{FilesDirectoryVariable} must be an absolute path.";
+            return false;
+        }
+
+        settings = new PoolConnectSettings(poolId, url, token, PoolFileDirectory.Resolve(poolId, filesBase));
         return true;
     }
 

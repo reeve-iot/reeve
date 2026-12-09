@@ -1,4 +1,6 @@
 using System.Buffers.Text;
+using System.Net;
+using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
 using AwesomeAssertions;
@@ -6,12 +8,15 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.Adapters.Protocol.Session.Client;
+using Reeve.PluginHost.Files;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Frames;
 using Reeve.PluginHost.Protocol.Handshake;
 using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Protocol.Tests;
+using Reeve.PluginHost.Tests.Files;
 using Xunit;
 
 namespace Reeve.PluginHost.Tests;
@@ -240,6 +245,7 @@ public sealed class ConnectedPoolHostTests
         lines.Any(line => (line.Message + line.Exception).Contains(rig.Token, StringComparison.Ordinal)).Should().BeFalse("no log line holds a secret");
         exitCode.Should().Be(PoolHostExitCodes.Ok);
         lines.Count(line => line.Level == LogLevel.Information && line.Message.Contains("asked the pool garage to shut down", StringComparison.Ordinal)).Should().Be(1);
+        rig.Logs.Entries.Should().NotContain(entry => entry.Message.Contains("stop signal", StringComparison.Ordinal));
         rig.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
     }
 
@@ -258,6 +264,123 @@ public sealed class ConnectedPoolHostTests
 
         exitCode.Should().Be(PoolHostExitCodes.Ok);
         rig.Logs.Entries.Should().NotContain(entry => entry.Message.Contains("to shut down", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_accepted_session_is_logged_with_the_replica_and_the_backends_build_while_the_session_runs()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Start();
+        var handshake = await rig.AcceptAsync(await rig.Gateway.NextAsync(), _ => null);
+        await using var host = rig.StartServerSession(handshake.Stream);
+        await host.Session.CallAsync(PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse).WaitAsync(HangGuard);
+
+        Func<RecordingLoggerFactory.Entry, bool> acceptedLine = entry => entry.Level == LogLevel.Information && entry.Category.EndsWith(nameof(ConnectedPoolHost), StringComparison.Ordinal) && entry.Message.Contains("accepted", StringComparison.Ordinal);
+        await rig.Logs.WaitForAsync(acceptedLine).WaitAsync(HangGuard);
+        var line = rig.Logs.Entries.Single(acceptedLine).Message;
+
+        rig.Run!.IsCompleted.Should().BeFalse("the session still runs");
+        line.Should().Contain("garage").And.Contain(rig.Host!.ReplicaId.ToString()).And.Contain(PoolBuild.Current);
+        line.Should().NotContain(rig.Token);
+        await host.EndAsync();
+        await rig.Run.WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task An_accepted_backend_build_with_hidden_characters_is_logged_in_its_printable_form()
+    {
+        var backendBuild = "backend\r\n[forged]\u202E\u2028" + new string('x', 400);
+        await using var rig = await Rig.StartAsync();
+        rig.Start();
+        await using var stream = await (await rig.Gateway.NextAsync()).AcceptAsync();
+        await PoolFrameCodec.ReadAsync(stream, CancellationToken.None).AsTask().WaitAsync(HangGuard);
+        var ack = new PoolHelloAck(true, backendBuild, null, 5);
+        await PoolFrameCodec.WriteAsync(stream, PoolProtocolJson.ToFrame(PoolFrameKind.HelloAck, ack, PoolProtocolJson.Default.PoolHelloAck), CancellationToken.None);
+        await using var host = rig.StartServerSession(stream);
+        await host.Session.CallAsync(PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse).WaitAsync(HangGuard);
+
+        Func<RecordingLoggerFactory.Entry, bool> acceptedLine = entry => entry.Level == LogLevel.Information && entry.Category.EndsWith(nameof(ConnectedPoolHost), StringComparison.Ordinal) && entry.Message.Contains("accepted", StringComparison.Ordinal);
+        await rig.Logs.WaitForAsync(acceptedLine).WaitAsync(HangGuard);
+        var line = rig.Logs.Entries.Single(acceptedLine).Message;
+
+        line.Should().Contain(PoolBuild.Printable(backendBuild)).And.NotContain(backendBuild);
+        line.Any(character => char.IsControl(character) || character is '\u202E' or '\u2028').Should().BeFalse();
+        await host.EndAsync();
+        await rig.Run!.WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task A_stop_signal_is_logged_once_before_the_process_ends()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Start();
+        var accepted = await rig.AcceptAsync(await rig.Gateway.NextAsync(), _ => null);
+        await using var host = rig.StartServerSession(accepted.Stream);
+        await host.Session.CallAsync(PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse).WaitAsync(HangGuard);
+
+        await rig.StopAsync();
+        var exitCode = await rig.Run!.WaitAsync(HangGuard);
+
+        var stops = rig.Logs.Entries.Where(entry => entry.Level == LogLevel.Information && entry.Message.Contains("stop signal", StringComparison.Ordinal)).ToList();
+        exitCode.Should().Be(PoolHostExitCodes.Ok);
+        stops.Should().ContainSingle().Which.Message.Should().Contain("garage").And.NotContain("to shut down").And.NotContain(rig.Token);
+    }
+
+    [Fact]
+    public async Task A_build_mismatch_names_both_builds_in_its_one_warning()
+    {
+        const string BackendBuild = "backend-build-9";
+        await using var rig = await Rig.StartAsync();
+        rig.Start();
+        var connection = await rig.Gateway.NextAsync();
+        await using var stream = await connection.AcceptAsync();
+        var result = await PoolHandshake.AcceptAsync(stream, stream, BackendBuild, 5, _ => null, rig.ServerTime, CancellationToken.None).WaitAsync(HangGuard);
+        await rig.Time.WhenTimerCreated(Rig.FirstDelay).WaitAsync(HangGuard);
+
+        await rig.StopAsync();
+        await rig.Run!.WaitAsync(HangGuard);
+
+        result.Refusal.Should().Be(PoolRefusals.BuildMismatch);
+        var warning = rig.Logs.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Warning).Which.Message;
+        warning.Should().Contain(PoolRefusals.BuildMismatch).And.Contain(PoolBuild.Current).And.Contain(BackendBuild);
+        warning.Should().NotContain(rig.Token);
+    }
+
+    [Fact]
+    public async Task A_backend_build_with_hidden_characters_and_a_long_tail_is_logged_printable_and_cut()
+    {
+        var backendBuild = "backend\r\n[forged]\u202E\u2028" + new string('x', 400);
+        await using var rig = await Rig.StartAsync();
+        rig.Start();
+        var connection = await rig.Gateway.NextAsync();
+        await using var stream = await connection.AcceptAsync();
+        await PoolHandshake.AcceptAsync(stream, stream, backendBuild, 5, _ => null, rig.ServerTime, CancellationToken.None).WaitAsync(HangGuard);
+        await rig.Time.WhenTimerCreated(Rig.FirstDelay).WaitAsync(HangGuard);
+
+        await rig.StopAsync();
+        await rig.Run!.WaitAsync(HangGuard);
+
+        var warning = rig.Logs.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Warning).Which.Message;
+        var printable = ("backend[forged]" + new string('x', 400))[..PoolBuild.MaxPrintableLength];
+        warning.Should().Contain(printable).And.NotContain(printable + "x");
+        warning.Any(character => char.IsControl(character) || character is '\u202E' or '\u2028').Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(SocketError.HostNotFound, null)]
+    [InlineData(SocketError.TryAgain, null)]
+    [InlineData(SocketError.NoData, null)]
+    [InlineData(null, HttpRequestError.NameResolutionError)]
+    public void A_host_name_that_does_not_resolve_is_named_as_such(SocketError? socketError, HttpRequestError? requestError)
+    {
+        using var socket = new ClientWebSocket();
+        Exception failure = socketError is { } code
+            ? new HttpRequestException(HttpRequestError.ConnectionError, "dial", new SocketException((int)code))
+            : new HttpRequestException(requestError!.Value, "dial");
+
+        var reason = ConnectedPoolHost.DescribeDialFailure(socket, new WebSocketException("dial", failure));
+
+        reason.Should().Contain("host name").And.Contain("REEVE_POOL_URL").And.Contain("could not be resolved");
     }
 
     [Fact]
@@ -289,17 +412,53 @@ public sealed class ConnectedPoolHostTests
         var refused = await rig.AcceptAsync(await rig.Gateway.NextAsync(), _ => "pool_already_connected");
         await rig.Time.WhenTimerCreated(Rig.SecondDelay).WaitAsync(HangGuard);
         rig.Time.Advance(Rig.SecondDelay);
+        var mismatchConnection = await rig.Gateway.NextAsync();
+        await using var mismatchStream = await mismatchConnection.AcceptAsync();
+        var mismatched = await PoolHandshake.AcceptAsync(mismatchStream, mismatchStream, "another-backend-build", 5, _ => null, rig.ServerTime, CancellationToken.None).WaitAsync(HangGuard);
+        await rig.Time.WhenTimerCreated(Rig.ThirdDelay).WaitAsync(HangGuard);
+        rig.Time.Advance(Rig.ThirdDelay);
         var accepted = await rig.AcceptAsync(await rig.Gateway.NextAsync(), _ => null);
         await using var host = rig.StartServerSession(accepted.Stream);
         await host.Session.CallAsync(PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse).WaitAsync(HangGuard);
+        await rig.StopAsync();
         await host.EndAsync();
         await rig.Run!.WaitAsync(HangGuard);
 
         var lines = rig.Logs.Entries.Select(entry => entry.Message + entry.Exception).ToList();
 
         refused.Result.Accepted.Should().BeFalse();
+        mismatched.Refusal.Should().Be(PoolRefusals.BuildMismatch);
+        lines.Should().Contain(line => line.Contains("another-backend-build", StringComparison.Ordinal));
+        lines.Should().Contain(line => line.Contains("stop signal", StringComparison.Ordinal));
         lines.Should().NotBeEmpty();
         lines.Any(line => line.Contains(rig.Token, StringComparison.Ordinal)).Should().BeFalse("no log line holds a secret");
+    }
+
+    [Fact]
+    public async Task No_log_line_of_a_fetched_build_and_of_a_failed_fetch_holds_the_token()
+    {
+        const string Digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        await using var rig = await Rig.StartAsync();
+        var backend = new ScriptedPluginFiles();
+        backend.OfferFixtureBuild("pool-fixture", Digest);
+        backend.OfferFixtureBuild("pool-fixture-bare", Digest);
+        rig.Start();
+        var accepted = await rig.AcceptAsync(await rig.Gateway.NextAsync(), _ => null);
+        await using var host = rig.StartServerSession(accepted.Stream, backend.Register);
+        var fetched = await host.Session.CallAsync(LifecycleTargets.Describe, new DescribeTypeRequest(PoolRig.BuildEntry, "pool-fixture", Digest), PoolPluginJson.Default.DescribeTypeRequest, PoolPluginJson.Default.PluginTypeDescriptor).WaitAsync(HangGuard);
+        backend.ReadFailure = new PoolCallException("backend_refused", "the backend refused the read");
+        var refused = await Assert.ThrowsAsync<PoolCallException>(() => host.Session.CallAsync(LifecycleTargets.Describe, new DescribeTypeRequest(PoolRig.BuildEntry, "pool-fixture-bare", Digest), PoolPluginJson.Default.DescribeTypeRequest, PoolPluginJson.Default.PluginTypeDescriptor).WaitAsync(HangGuard));
+        await host.EndAsync();
+        await rig.Run!.WaitAsync(HangGuard);
+
+        var lines = rig.Logs.Entries.Where(entry => entry.Category == typeof(PoolPluginFiles).FullName).ToList();
+
+        fetched.Factory!.DisplayName.Should().Be("Pool fixture");
+        refused.Code.Should().Be(PluginCallCodes.FilesUnavailable);
+        lines.Should().Contain(line => line.Level == LogLevel.Information);
+        lines.Should().Contain(line => line.Level == LogLevel.Warning);
+        rig.Logs.Entries.Any(entry => (entry.Message + entry.Exception).Contains(rig.Token, StringComparison.Ordinal)).Should().BeFalse("no log line holds a secret");
+        refused.Message.Should().NotContain(rig.Token);
     }
 
     [Fact]
@@ -375,9 +534,11 @@ public sealed class ConnectedPoolHostTests
     {
         public static readonly TimeSpan FirstDelay = TimeSpan.FromMilliseconds(250);
         public static readonly TimeSpan SecondDelay = TimeSpan.FromMilliseconds(500);
+        public static readonly TimeSpan ThirdDelay = TimeSpan.FromMilliseconds(1000);
 
         private readonly CancellationTokenSource stop = new();
         private readonly PoolConnectSettings settings;
+        private readonly FilesTestDirectory filesRoot = new();
 
         private Rig(LoopbackPoolGateway gateway, PoolConnectSettings settings, string token)
         {
@@ -417,7 +578,9 @@ public sealed class ConnectedPoolHostTests
         public void Start()
         {
             var bound = new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null);
-            var runner = new PoolHostRunner(Time, Logs, bound);
+            var directory = PoolFileDirectory.Resolve("garage", filesRoot.Root);
+            directory.Prepare();
+            var runner = new PoolHostRunner(Time, Logs, bound, filesDirectory: directory);
             Host = new ConnectedPoolHost(settings, Time, Logs, runner, new ReconnectBackoff(nextUnitSample: () => 0.5));
             Run = Host.RunAsync(stop.Token);
         }
@@ -436,7 +599,7 @@ public sealed class ConnectedPoolHostTests
             return (stream, result);
         }
 
-        public ServerSession StartServerSession(Stream stream) => new(stream, ServerTime);
+        public ServerSession StartServerSession(Stream stream, Action<PoolSession>? register = null) => new(stream, ServerTime, register);
 
         public async ValueTask DisposeAsync()
         {
@@ -448,6 +611,7 @@ public sealed class ConnectedPoolHostTests
 
             await Gateway.DisposeAsync();
             stop.Dispose();
+            filesRoot.Dispose();
         }
     }
 
@@ -457,10 +621,11 @@ public sealed class ConnectedPoolHostTests
         private readonly Stream stream;
         private readonly Task<PoolSessionEnd> run;
 
-        public ServerSession(Stream stream, TimeProvider time)
+        public ServerSession(Stream stream, TimeProvider time, Action<PoolSession>? register = null)
         {
             this.stream = stream;
             Session = new PoolSession(stream, stream, new PoolSessionOptions(), time, NullLogger.Instance);
+            register?.Invoke(Session);
             run = Session.RunAsync(end.Token);
         }
 

@@ -127,7 +127,7 @@ public sealed class PooledCallFailuresTests
         var failure = PooledCallFailures.PoolEndedDuringVerification(TypeId, Garage);
 
         failure.Code.Should().Be(PoolCallCodes.SessionEnded);
-        failure.Message.Should().Contain("the pool 'garage' ended while the type was described");
+        failure.Message.Should().Contain("the pool 'garage' ended while the type was described or, before that, while its build was listed");
     }
 
     [Fact]
@@ -136,6 +136,6 @@ public sealed class PooledCallFailuresTests
         var failure = PooledCallFailures.PoolEndedDuringVerification(TypeId, PoolIds.Default);
 
         failure.Code.Should().Be(PoolCallCodes.SessionEnded);
-        failure.Message.Should().Contain("the pool process 'default' ended while the type was described");
+        failure.Message.Should().Contain("the pool process 'default' ended while the type was described or, before that, while its build was listed");
     }
 }

@@ -5,11 +5,11 @@ what the operator is actually deciding when they do.
 
 ## What the operator is trusting
 
-Installing a native plugin means running someone else's code in a pool process, a child of the backend, with full trust.
-There is no sandbox, and the permission grants are **consent and audit, not containment** — see
-[nothing sandboxes a native plugin](plugins.md#nothing-sandboxes-a-native-plugin). Everything on this
-page therefore answers one question: *is this artifact the one the publisher I already decided to
-trust actually shipped?* It answers nothing about what the code does.
+Installing a native plugin means running someone else's code in a pool process, as that process's operating-system user,
+with full trust. There is no sandbox, and the permission grants are **consent and audit, not containment** — see
+[nothing sandboxes a native plugin](plugins.md#nothing-sandboxes-a-native-plugin). Everything on this page therefore
+answers one question: *is this artifact the one the publisher I already decided to trust actually shipped?* It answers
+nothing about what the code does.
 
 | Mechanism | What it proves |
 |---|---|
@@ -112,7 +112,8 @@ A manifest may carry a base64 ML-DSA-65 `signature` (FIPS 204, pure mode, empty 
   regular file below the build directory (`netN.0/` in a list, the layer's top for a flat release), in the format
   `sha256sum` prints (`<hex>  <relative path>`, `/`-separated, each line ending in `\n`), ordered by the path's bytes.
   `reeve-plugin.json` and `.artifact-sha256` at the top are left out, because the host writes them. A build holding
-  a symbolic link, or a path with a backslash or a line break, cannot be listed and fails verification.
+  a symbolic link, a path with a backslash or a line break, or two paths with the same UTF-8 bytes cannot be listed
+  and fails verification.
   Debug symbols are not part of a build: the host does not extract a `.pdb` file, so it hashes a layer that carries
   one without it, and a signature that covers the `.pdb` reads `VerificationFailed`. `reeve-plugindev pack` deletes
   the `.pdb` files a publish writes before it signs and writes the layer.

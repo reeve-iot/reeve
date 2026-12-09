@@ -119,7 +119,14 @@ internal sealed partial class ExternalPoolSessions(
             Free(slot);
             if (result.Refusal is { } refusal)
             {
-                LogRefused(logger, poolId, refusal);
+                if (refusal == PoolRefusals.BuildMismatch && result.Hello is { } refused)
+                {
+                    LogBuildMismatch(logger, poolId, refusal, PoolBuild.Printable(refused.Build), PoolBuild.Current);
+                }
+                else
+                {
+                    LogRefused(logger, poolId, refusal);
+                }
             }
 
             return;
@@ -395,6 +402,9 @@ internal sealed partial class ExternalPoolSessions(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Pool {PoolId} refused a session: {Refusal}.")]
     private static partial void LogRefused(ILogger logger, string poolId, string refusal);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Pool {PoolId} refused a session: {Refusal}. The pool is build {PoolBuild}, this backend is build {BackendBuild}.")]
+    private static partial void LogBuildMismatch(ILogger logger, string poolId, string refusal, string poolBuild, string backendBuild);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Pool {PoolId} session failed.")]
     private static partial void LogSessionFailed(ILogger logger, Exception exception, string poolId);

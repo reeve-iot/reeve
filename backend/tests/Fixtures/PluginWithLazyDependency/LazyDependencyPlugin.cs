@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Cronos;
 using Microsoft.AspNetCore.Routing;
 using Newtonsoft.Json;
 using Reeve.PluginAbstractions;
@@ -13,6 +14,12 @@ public static class PrivateDependency
 {
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static string Touch() => JsonConvert.SerializeObject(new { loaded = true });
+}
+
+public static class HealthDependency
+{
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static string Touch() => CronExpression.Parse("* * * * *").ToString();
 }
 
 public sealed class LazyDependencyRegistration : IPluginRegistration
@@ -37,9 +44,25 @@ public sealed class LazyDependencyFactory : IPluginFactory
 
 public sealed class LazyDependencyPluginInstance : IReevePlugin
 {
+    private int healthReads;
+
     public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-    public PluginHealthReport GetHealth() => throw new NotSupportedException("Fixture only.");
+    public PluginHealthReport GetHealth()
+    {
+        var read = Interlocked.Increment(ref healthReads);
+        if (read > 1)
+        {
+            HealthDependency.Touch();
+        }
+
+#if LAZY_DEPENDENCY_UPDATED
+        return new PluginHealthReport(PluginHealthStatus.Healthy, $"updated read {read}", DateTimeOffset.UtcNow);
+#else
+        return new PluginHealthReport(PluginHealthStatus.Healthy, $"read {read}", DateTimeOffset.UtcNow);
+#endif
+    }
+
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
 

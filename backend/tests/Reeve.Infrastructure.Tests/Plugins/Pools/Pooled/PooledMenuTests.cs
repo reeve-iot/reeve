@@ -318,6 +318,7 @@ public sealed class PooledMenuTests
                 PooledFactories.MinimalDeclaration,
                 InertTypeVerification.Instance,
                 PooledFactories.Hashes,
+                InertFileOffers.Instance,
                 new Dictionary<string, string>(),
                 PoolHostFakes.Create().Host,
                 replicas,

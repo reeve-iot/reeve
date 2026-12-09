@@ -212,7 +212,7 @@ public sealed class PoolHostServicesTests
 
     private static PoolHostServices NewServices(IReadOnlyList<string> facades, ILoggerFactory? logs = null, PoolEgressSettings? egress = null, int cacheMaxEntries = 10_000)
     {
-        var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, string>(), new ScopeGrant("type", "path", "sha", "replica", [], true, [], 0, facades, egress, cacheMaxEntries));
+        var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, string>(), new ScopeGrant("type", "path", "sha", "replica", [], true, [], 0, facades, egress, cacheMaxEntries, null));
         return TestIdentity.Services(request, new UnusedCaller(), TimeProvider.System, logs ?? new RecordingLoggerFactory());
     }
 

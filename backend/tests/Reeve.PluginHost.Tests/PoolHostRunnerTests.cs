@@ -301,7 +301,7 @@ public sealed class PoolHostRunnerTests
         }
 
         var id = Guid.NewGuid();
-        var request = new CreateInstanceRequest(id, Guid.NewGuid(), config, new ScopeGrant("pool-fixture", PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", "replica-1", [], true, [], 0, [], null, 10_000));
+        var request = new CreateInstanceRequest(id, Guid.NewGuid(), config, new ScopeGrant("pool-fixture", PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", "replica-1", [], true, [], 0, [], null, 10_000, null));
         await host.CallAsync(LifecycleTargets.Create, request, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse);
         await host.CallAsync(LifecycleTargets.Start, new InstanceRef(id), PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.StartInstanceResponse);
     }
@@ -412,7 +412,7 @@ public sealed class PoolHostRunnerTests
         var run = rig.Start(CancellationToken.None, typeEndpointSets: [new TypeProbeEndpoints()]);
         await rig.AcceptAsync(PoolBuild.Current, _ => null);
         await using var host = rig.StartHostSession(CancellationToken.None);
-        var grant = new ScopeGrant("pool-fixture", PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", "replica-1", [], true, [], 0, [], null, 10_000);
+        var grant = new ScopeGrant("pool-fixture", PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", "replica-1", [], true, [], 0, [], null, 10_000, null);
         var instanceId = Guid.NewGuid();
         var bindingId = Guid.NewGuid();
         var meta = new Dictionary<string, string> { [PoolRequestMeta.Binding] = bindingId.ToString("N") };
@@ -512,6 +512,23 @@ public sealed class PoolHostRunnerTests
         await streams.BOutput.DisposeAsync();
 
         (await run.WaitAsync(HangGuard)).Should().Be(new PoolHostRun(PoolHostExitCodes.SessionLost, true, null));
+    }
+
+    [Fact]
+    public async Task The_pipe_mode_logs_nothing_when_its_handshake_is_accepted()
+    {
+        await using var streams = new DuplexStreams();
+        var logs = new RecordingLoggerFactory();
+        var runner = new PoolHostRunner(new FakeTimeProvider(), logs, new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null));
+        var run = runner.RunAsync(streams.AInput, streams.AOutput, Arguments, CancellationToken.None);
+        await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, PoolBuild.Current, HeartbeatSeconds, _ => null, new FakeTimeProvider(), CancellationToken.None).WaitAsync(HangGuard);
+        await using var host = new PoolSession(streams.BInput, streams.BOutput, new PoolSessionOptions(), new FakeTimeProvider(), NullLogger.Instance);
+        _ = host.RunAsync(CancellationToken.None);
+        await host.CallAsync(PoolTargets.Shutdown, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty).WaitAsync(HangGuard);
+        await streams.BOutput.DisposeAsync();
+
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.Ok);
+        logs.Entries.Where(entry => entry.Category == typeof(PoolHostRunner).FullName).Should().BeEmpty();
     }
 
     private sealed class Rig : IAsyncDisposable

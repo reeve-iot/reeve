@@ -7,9 +7,11 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Auditing;
+using Reeve.Application.Plugins;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Files;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
@@ -32,6 +34,7 @@ public sealed class PooledTypeVerificationTests
     private readonly List<PooledTypeRefusal> raised = [];
     private readonly ScriptedPool pool = new();
     private readonly RecordingLog<PooledTypeVerification> log = new();
+    private readonly FakeFileLists lists = new();
     private readonly PooledTypeVerification verification;
 
     public PooledTypeVerificationTests()
@@ -40,11 +43,14 @@ public sealed class PooledTypeVerificationTests
         pool.Answer(Described(PooledFactories.MinimalDeclaration));
     }
 
-    private PooledTypeVerification BuildVerification(TimeProvider clock)
+    private PooledTypeVerification BuildVerification(TimeProvider clock) =>
+        BuildVerification(clock, new PoolFileOffers(lists, NullLogger<PoolFileOffers>.Instance));
+
+    private PooledTypeVerification BuildVerification(TimeProvider clock, IPoolFileOffers offers)
     {
         var provider = new ServiceCollection().AddSingleton(audit).BuildServiceProvider();
         var built = new PooledTypeVerification(
-            clock, new PoolCalls(() => pool.Replicas), () => records, provider.GetRequiredService<IServiceScopeFactory>(), log);
+            clock, new PoolCalls(() => pool.Replicas), offers, () => records, provider.GetRequiredService<IServiceScopeFactory>(), log);
         built.Refused += raised.Add;
         return built;
     }
@@ -71,7 +77,7 @@ public sealed class PooledTypeVerificationTests
         await verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None).GuardedAsync("the first verification");
         await verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None).GuardedAsync("the second verification");
 
-        pool.Requests.Should().ContainSingle().Which.Should().Be(new DescribeTypeRequest("/plugins/verified/Verified.dll", TypeId));
+        pool.Requests.Should().ContainSingle().Which.Should().Be(new DescribeTypeRequest("/plugins/verified/Verified.dll", TypeId, null));
         raised.Should().BeEmpty();
     }
 
@@ -91,6 +97,113 @@ public sealed class PooledTypeVerificationTests
         answer.SetResult(Described(PooledFactories.MinimalDeclaration));
         await Task.WhenAll(uses).GuardedAsync("the sixteen first uses");
         pool.Requests.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_describe_for_a_pool_that_connects_from_outside_carries_the_digest_and_the_entry_within_the_build()
+    {
+        await verification.EnsureAsync(pool.Publish(poolId: OtherPool), Source(PooledFactories.MinimalDeclaration), CancellationToken.None).GuardedAsync("the verification");
+
+        pool.Requests.Should().ContainSingle().Which.Should().Be(new DescribeTypeRequest(FakeFileLists.EntryInBuild, TypeId, FakeFileLists.Digest));
+    }
+
+    [Fact]
+    public async Task A_describe_for_the_default_pool_carries_the_path_and_no_digest()
+    {
+        await verification.EnsureAsync(pool.Publish(), Source(PooledFactories.MinimalDeclaration), CancellationToken.None).GuardedAsync("the verification");
+
+        pool.Requests.Should().ContainSingle().Which.Should().Be(new DescribeTypeRequest("/plugins/verified/Verified.dll", TypeId, null));
+        lists.Calls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Files_that_cannot_be_listed_fail_the_describe_without_a_kept_refusal_an_audit_entry_or_a_withdrawn_part()
+    {
+        lists.Fail(new PluginFilesUnreadableException("The file 'bin/Verified.dll' of the plugin build cannot be read."));
+        var replica = pool.Publish(poolId: OtherPool);
+
+        var failure = await Assert.ThrowsAsync<PluginFilesUnreadableException>(() => verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the failed listing");
+
+        failure.Message.Should().Contain("bin/Verified.dll");
+        pool.Requests.Should().BeEmpty();
+        raised.Should().BeEmpty("no part is withdrawn");
+        await audit.DidNotReceiveWithAnyArgs().WriteAsync(default!, default);
+        lists.Recover();
+        await verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None).GuardedAsync("the verification after the files can be listed");
+        pool.Requests.Should().ContainSingle("nothing was kept from the failed listing");
+    }
+
+    [Fact]
+    public async Task A_replica_lost_while_the_build_is_listed_ends_the_verification_as_a_session_end_and_keeps_nothing()
+    {
+        using var lost = new CancellationTokenSource();
+        var replica = pool.Publish(lost.Token, OtherPool);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lists.HoldUntil(release.Task);
+
+        var use = Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None));
+        await lists.Entered.WaitAsync(TimeSpan.FromSeconds(60));
+        await lost.CancelAsync();
+        var failure = await use.GuardedAsync("the verification after the loss");
+
+        failure.Code.Should().Be(PoolCallCodes.SessionEnded);
+        pool.Requests.Should().BeEmpty();
+        raised.Should().BeEmpty("a session end is not a judgement of the build");
+        await audit.DidNotReceiveWithAnyArgs().WriteAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task Listing_a_build_spends_none_of_the_describes_budget()
+    {
+        var clock = new FakeTimeProvider();
+        var slow = BuildVerification(clock);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lists.HoldUntil(release.Task);
+
+        var use = slow.EnsureAsync(pool.Publish(poolId: OtherPool), Source(PooledFactories.MinimalDeclaration), CancellationToken.None);
+        await lists.Entered.WaitAsync(TimeSpan.FromSeconds(60));
+        clock.Advance(PooledTypeVerification.DescribeBudget * 2);
+        pool.Requests.Should().BeEmpty("the listing has not ended");
+        release.SetResult();
+        await use.GuardedAsync("the verification after the listing");
+
+        pool.Requests.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_pool_that_answers_files_unavailable_is_not_a_verdict_and_nothing_is_withdrawn()
+    {
+        var replica = pool.Publish(poolId: OtherPool);
+        pool.Fail(new PoolCallException(PluginCallCodes.FilesUnavailable, "The pool could not fetch 'bin/Verified.dll'."));
+
+        var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the failed describe");
+
+        failure.Code.Should().Be(PluginCallCodes.FilesUnavailable);
+        failure.VerificationProblem.Should().BeNull();
+        raised.Should().BeEmpty("no part is withdrawn");
+        await audit.DidNotReceiveWithAnyArgs().WriteAsync(default!, default);
+        pool.Answer(Described(PooledFactories.MinimalDeclaration));
+        await verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None).GuardedAsync("the verification after the fetch works");
+        pool.Requests.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Sixteen_concurrent_first_uses_in_a_pool_that_connects_from_outside_describe_once_and_offer_one_digest()
+    {
+        var replica = pool.Publish(poolId: OtherPool);
+        var answer = new TaskCompletionSource<PluginTypeDescriptor>(TaskCreationOptions.RunContinuationsAsynchronously);
+        pool.AnswerWhen(answer.Task);
+
+        var uses = Enumerable.Range(0, 16)
+            .Select(_ => verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None))
+            .ToList();
+        await pool.WaitForRequestAsync();
+
+        uses.Should().OnlyContain(use => !use.IsCompleted);
+        answer.SetResult(Described(PooledFactories.MinimalDeclaration));
+        await Task.WhenAll(uses).GuardedAsync("the sixteen first uses");
+        pool.Requests.Should().ContainSingle().Which.FilesDigest.Should().Be(FakeFileLists.Digest);
+        lists.Calls.Should().Be(1);
     }
 
     [Fact]
@@ -522,6 +635,20 @@ public sealed class PooledTypeVerificationTests
     }
 
     [Fact]
+    public async Task A_describe_the_pool_could_not_fetch_the_files_for_fails_a_block_without_retry_and_with_the_code_first()
+    {
+        pool.Fail(new PoolCallException(PluginCallCodes.FilesUnavailable, "The files of the plugin could not be fetched from the backend."));
+
+        var unavailable = await Assert.ThrowsAsync<PooledPluginCallException>(
+            () => verification.EnsureAsync(pool.Publish(), Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the failure");
+
+        var failure = PooledBlockFailures.Map(unavailable, EchoId);
+        failure.Should().BeOfType<PooledBlockException>().Which.Message.Should().StartWith($"{PluginCallCodes.FilesUnavailable}:").And.Contain("could not be fetched");
+        PooledCallFailures.MetNoPool(unavailable).Should().BeFalse();
+        records.Occurrences.ForType(TypeId).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_success_for_another_file_leaves_the_kept_refusal_of_the_registered_one()
     {
         var replica = pool.Publish();
@@ -545,7 +672,7 @@ public sealed class PooledTypeVerificationTests
         failing.WriteAsync(Arg.Any<AuditEntry>(), Arg.Any<CancellationToken>()).Returns(Task.FromException(new InvalidOperationException("the store is down")));
         var provider = new ServiceCollection().AddSingleton(failing).BuildServiceProvider();
         var auditing = new PooledTypeVerification(
-            TimeProvider.System, new PoolCalls(() => pool.Replicas), () => records, provider.GetRequiredService<IServiceScopeFactory>(), loggers.CreateLogger<PooledTypeVerification>());
+            TimeProvider.System, new PoolCalls(() => pool.Replicas), InertFileOffers.Instance, () => records, provider.GetRequiredService<IServiceScopeFactory>(), loggers.CreateLogger<PooledTypeVerification>());
         pool.Answer(Described(WithBlock(Block() with { DisplayName = "Changed" })));
 
         await Assert.ThrowsAsync<PooledPluginCallException>(() => auditing.EnsureAsync(pool.Publish(), Source(WithBlock(Block())), CancellationToken.None)).GuardedAsync("the refusal");
@@ -695,7 +822,7 @@ public sealed class PooledTypeVerificationTests
         recording.WriteAsync(Arg.Do<AuditEntry>(written.Add), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
         var provider = new ServiceCollection().AddSingleton(recording).BuildServiceProvider();
         var naming = new PooledTypeVerification(
-            TimeProvider.System, new PoolCalls(() => pool.Replicas), () => records, provider.GetRequiredService<IServiceScopeFactory>(), loggers.CreateLogger<PooledTypeVerification>());
+            TimeProvider.System, new PoolCalls(() => pool.Replicas), InertFileOffers.Instance, () => records, provider.GetRequiredService<IServiceScopeFactory>(), loggers.CreateLogger<PooledTypeVerification>());
         var refusals = new List<PooledTypeRefusal>();
         naming.Refused += refusals.Add;
         pool.Answer(Described(Changed));

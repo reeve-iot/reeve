@@ -160,6 +160,42 @@ public sealed class PluginPoolsApiTests : IDisposable
         (second == first).Should().BeFalse("a rotation answers a new token");
     }
 
+    [Fact]
+    public async Task An_assignment_needs_the_permission()
+    {
+        await ArrangeAdministratorAsync();
+        TestAuthHandler.ExcludedPermissions.Add("integrations.manage");
+
+        using var response = await client.PutAsync($"/api/plugins/pools/{NewPoolId()}/types/acme.lamp", null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task An_assignment_of_an_unknown_type_answers_404()
+    {
+        await ArrangeAdministratorAsync();
+
+        using var response = await client.PutAsync("/api/plugins/pools/default/types/no.such.type", null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        problem.GetProperty("detail").GetString().Should().Be("Plugin type not found");
+        problem.TryGetProperty("errorCode", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task An_assignment_of_a_type_that_is_not_pooled_answers_409_with_its_code()
+    {
+        await ArrangeAdministratorAsync();
+
+        using var response = await client.PutAsync($"/api/plugins/pools/{NewPoolId()}/types/stub-flat-plugin", null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        problem.GetProperty("errorCode").GetString().Should().Be("type_not_pooled");
+    }
+
     private async Task ArrangeAdministratorAsync()
     {
         TestAuthHandler.UserId = await factory.CreateUserAsync($"admin-{Guid.NewGuid():N}", SeedIds.AdministratorRoleId);

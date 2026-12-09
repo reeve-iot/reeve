@@ -274,10 +274,37 @@ public sealed class PluginPoolServiceTests : IDisposable
 
         var act = () => AssignAsync("edge");
 
-        var failure = (await act.Should().ThrowAsync<PooledPluginCallException>()).Which;
-        failure.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
+        var failure = (await act.Should().ThrowAsync<PluginFilesUnreadableException>()).Which;
         failure.Message.Should().Contain(Path.GetFileName(assemblyPath));
         await verification.DidNotReceiveWithAnyArgs().EnsureAsync(default!, default!, default);
+        await AssertNothingWrittenAsync();
+    }
+
+    [Fact]
+    public async Task A_pool_that_could_not_fetch_the_files_answers_pool_not_answering_with_its_text()
+    {
+        var edge = PublishPool("edge");
+        verification.EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new PooledPluginCallException(PluginCallCodes.FilesUnavailable, "The pool could not fetch the file 'bin/Acme.dll' of the plugin build.")));
+
+        var act = () => AssignAsync("edge");
+
+        var refused = (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
+        refused.Code.Should().Be(PoolAssignmentRefusals.PoolNotAnsweringCode);
+        refused.Message.Should().Contain("bin/Acme.dll");
+        await AssertNothingWrittenAsync();
+    }
+
+    [Fact]
+    public async Task A_build_this_host_cannot_list_propagates_as_the_error_that_names_the_file_and_writes_nothing()
+    {
+        var edge = PublishPool("edge");
+        verification.EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new PluginFilesUnreadableException("The file 'bin/Acme.dll' of the plugin build cannot be read.")));
+
+        var act = () => AssignAsync("edge");
+
+        (await act.Should().ThrowAsync<PluginFilesUnreadableException>()).Which.Message.Should().Contain("bin/Acme.dll");
         await AssertNothingWrittenAsync();
     }
 
@@ -394,6 +421,25 @@ public sealed class PluginPoolServiceTests : IDisposable
         refused.Code.Should().Be(PoolRequestRefusals.PoolsClusteredCode);
         refused.Message.Should().Be("Extra pools are not available on a clustered host.");
         await AssertNoPoolRowAsync("garage");
+    }
+
+    [Theory]
+    [InlineData("edge")]
+    [InlineData(PoolIds.Default)]
+    public async Task An_assignment_on_a_clustered_host_is_refused_before_anything_is_read(string poolId)
+    {
+        PublishPool("edge");
+        coordination.IsClustered.Returns(true);
+        var unusable = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
+            .UseInMemoryDatabase($"pool-assign-{Guid.NewGuid():N}").Options);
+        await unusable.DisposeAsync();
+        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination);
+
+        var act = () => AssignAsync(poolId, service);
+
+        var refused = (await act.Should().ThrowAsync<PluginPoolRefusedException>()).Which;
+        refused.Code.Should().Be(PoolRequestRefusals.PoolsClusteredCode);
+        await verification.DidNotReceiveWithAnyArgs().EnsureAsync(default!, default!, default);
     }
 
     [Fact]

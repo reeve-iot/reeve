@@ -3,7 +3,9 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using Reeve.Application.Plugins;
 using Reeve.Application.Versioning;
+using Reeve.Infrastructure.Plugins.Pools.Files;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -65,6 +67,29 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         manager.GetInputPlugin(_instanceId).Should().NotBeNull();
         rig.Bindings.InstancesBoundTo(rig.ReplicaId).Should().Equal(_instanceId);
         rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_start_whose_build_cannot_be_listed_fails_with_the_text_that_names_the_file()
+    {
+        var second = await rig.AddPoolAsync("second");
+        rig.Assignments.Assign(FixtureTypeId, "second");
+        var lists = new FakeFileLists();
+        lists.Fail(PluginFileFailures.FileCannotBeRead("bin/Pool.dll"));
+        InstallPoolFixture();
+        SetConfig();
+        var types = PooledFactories.TypesOver(
+            rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
+            options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments,
+            offers: new PoolFileOffers(lists, NullLogger<PoolFileOffers>.Instance));
+        manager = NewManager(pooledTypes: types);
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+
+        result.Should().BeOfType<CallResult.Failed>().Which.Reason.Should().Contain("bin/Pool.dll").And.NotContain(_root);
+        manager.IsInstanceRunning(_instanceId).Should().BeFalse();
+        second.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
+        rig.Bindings.InstancesBoundTo(second.ReplicaId).Should().BeEmpty();
     }
 
     [Fact]

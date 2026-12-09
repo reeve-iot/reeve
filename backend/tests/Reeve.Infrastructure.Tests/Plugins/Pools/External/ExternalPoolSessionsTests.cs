@@ -179,6 +179,23 @@ public sealed class ExternalPoolSessionsTests
         (await rig.ConnectAsync("garage")).Ack.Accepted.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData("another-build", "another-build")]
+    [InlineData("build\r\n[2026-01-01] forged\u001b[31m\t!", "build[2026-01-01] forged[31m!")]
+    public async Task A_build_mismatch_is_logged_with_both_builds_and_a_long_or_control_laden_build_is_cut(string sent, string stripped)
+    {
+        await using var rig = new Rig();
+        var cut = (stripped + new string('x', 400))[..128];
+
+        var refused = await rig.ConnectAsync("garage", build: sent + new string('x', 400));
+        await refused.Accept.WaitAsync(HangGuard);
+
+        var warning = rig.Logs.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Warning).Which.Message;
+        warning.Should().Contain(PoolRefusals.BuildMismatch).And.Contain(PoolBuild.Current).And.Contain(cut);
+        warning.Should().NotContain(cut + "x");
+        warning.Any(char.IsControl).Should().BeFalse();
+    }
+
     [Fact]
     public async Task After_the_session_ended_the_pool_is_unpublished_at_once_and_lost_only_after_the_grace()
     {
