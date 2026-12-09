@@ -131,7 +131,8 @@ internal sealed class PluginPoolsOptionsValidator : IValidateOptions<PluginPools
 
     private static bool IsAddressLiteral(string value) =>
         IPAddress.TryParse(value, out var address)
-        && (address.AddressFamily == AddressFamily.InterNetworkV6 ? value.Contains(':') : value.Count(c => c == '.') == 3);
+        && !value.Contains('[')
+        && (address.AddressFamily == AddressFamily.InterNetworkV6 || address.ToString() == value);
 
     private static bool IsAdvertisableHost(string value) =>
         value.Length is > 0 and <= MaxHostLength

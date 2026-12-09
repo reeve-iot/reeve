@@ -159,10 +159,17 @@ public sealed class PluginPoolsOptionsTests : IDisposable
         var result = new PluginPoolsOptionsValidator().Validate(null, options);
 
         result.Failed.Should().BeTrue();
-        result.FailureMessage.Should().Contain($"Plugins:Pools:EgressProxy:{missing}");
-        if (alsoMissing is not null)
+        var expectedMissing = alsoMissing is null ? new[] { missing } : new[] { missing, alsoMissing };
+        foreach (var key in new[] { "ListenAddress", "Port", "AdvertisedHost" })
         {
-            result.FailureMessage.Should().Contain($"Plugins:Pools:EgressProxy:{alsoMissing}");
+            if (expectedMissing.Contains(key))
+            {
+                result.FailureMessage.Should().Contain($"Plugins:Pools:EgressProxy:{key}");
+            }
+            else
+            {
+                result.FailureMessage.Should().NotContain($"Plugins:Pools:EgressProxy:{key}");
+            }
         }
     }
 
@@ -173,6 +180,10 @@ public sealed class PluginPoolsOptionsTests : IDisposable
     [InlineData("   ")]
     [InlineData("1.2.3")]
     [InlineData("10.0.0.256")]
+    [InlineData("010.0.0.1")]
+    [InlineData("0x7f.0.0.1")]
+    [InlineData("[::]:9000")]
+    [InlineData("[::1]")]
     public void A_listen_address_that_is_not_an_address_is_refused_naming_its_key(string listenAddress)
     {
         var options = WithSection(listenAddress, 9000, "backend");
@@ -185,7 +196,10 @@ public sealed class PluginPoolsOptionsTests : IDisposable
 
     [Theory]
     [InlineData("::1")]
+    [InlineData("::")]
     [InlineData("fe80::1")]
+    [InlineData("0:0:0:0:0:0:0:1")]
+    [InlineData("2001:0db8:0000:0000:0000:0000:0000:0001")]
     public void An_ipv6_listen_address_is_valid(string listenAddress)
     {
         var options = WithSection(listenAddress, 9000, "backend");
@@ -223,17 +237,36 @@ public sealed class PluginPoolsOptionsTests : IDisposable
         result.FailureMessage.Should().Contain("Plugins:Pools:EgressProxy:AdvertisedHost");
     }
 
-    [Fact]
-    public void An_advertised_host_longer_than_253_characters_is_refused_naming_its_key()
+    [Theory]
+    [InlineData(253, true)]
+    [InlineData(254, false)]
+    public void An_advertised_host_is_valid_up_to_253_characters(int length, bool valid)
     {
-        var tooLong = string.Join('.', Enumerable.Repeat(new string('a', 50), 5)) + ".org";
-        tooLong.Length.Should().BeGreaterThan(253);
-        var options = WithSection("0.0.0.0", 9000, tooLong);
+        var host = HostOfLength(length);
+        host.Length.Should().Be(length);
+        var options = WithSection("0.0.0.0", 9000, host);
 
         var result = new PluginPoolsOptionsValidator().Validate(null, options);
 
-        result.Failed.Should().BeTrue();
-        result.FailureMessage.Should().Contain("Plugins:Pools:EgressProxy:AdvertisedHost");
+        result.Succeeded.Should().Be(valid);
+        if (!valid)
+        {
+            result.FailureMessage.Should().Contain("Plugins:Pools:EgressProxy:AdvertisedHost");
+        }
+    }
+
+    private static string HostOfLength(int length)
+    {
+        var labels = new List<string>();
+        var remaining = length;
+        while (remaining > 61)
+        {
+            labels.Add(new string('a', 60));
+            remaining -= 61;
+        }
+
+        labels.Add(new string('a', remaining));
+        return string.Join('.', labels);
     }
 
     [Theory]
