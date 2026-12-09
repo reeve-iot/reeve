@@ -160,15 +160,17 @@ build order. Mitigation: run a pool from the image of the release, never from a 
 The default pool keeps one load context for each plugin type, entry assembly SHA-256 and assembly path, and reuses it
 for every scope it opens ([a type scope](../plugins.md#a-type-scope-is-the-pools-home-of-code-that-is-not-an-instance)).
 The path holds the version, so an update to another version loads its own context. The same version installed again in
-place with other bytes is a supported operation, which the install reports as the anomaly `code_changed_same_version`
-([update anomalies](../../reference/plugin-distribution.md)) and on which an auto-update waits for approval. When the
-entry assembly keeps its bytes, the path and the hash are the same, so the scopes the default pool opens afterwards use
-the context loaded before the install, with the dependency files it was loaded from, while the instances created after
-it come from the new files. The old context stays until an open of another build of the type replaces it, an uninstall
-releases the type, or the default pool's process is replaced, which a restart of the backend does. A pool that connects
-from outside is not affected, because it finds a context by the build's digest. Mitigation for the operator: restart
-the backend after approving such an install, once no run that started before it is still going. Mitigation for the
-publisher: publish the changed build under a new version.
+place with other bytes is a supported operation. For a `builds` list the install reports it as the anomaly
+`code_changed_same_version` ([update anomalies](../../reference/plugin-distribution.md#update)), which an auto-update
+waits on for approval; for a flat manifest the anomaly compares the entry's hash, so an unsigned flat layer whose entry
+is unchanged reports only `unsigned_install`, which asks for confirmation as well. When the entry assembly keeps its
+bytes, the path and the hash are the same, so the scopes the default pool opens afterwards use the context loaded before
+the install, with the dependencies it had already loaded (one it loads later is read from the directory, so from the new
+files), while the instances created after it come from the new files. The old context stays until an open of another
+build of the type replaces it, an uninstall releases the type, or the default pool's process is replaced, which a
+restart of the backend does. A pool that connects from outside is not affected, because it finds a context by the
+build's digest. Mitigation for the operator: restart the backend after approving such an install, once no run that
+started before it is still going. Mitigation for the publisher: publish the changed build under a new version.
 
 ### A plugin's own `ProcessExit` handler is not covered by the exit bound
 

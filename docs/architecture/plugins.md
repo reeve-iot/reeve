@@ -1156,10 +1156,11 @@ that was opened after it, as long as the backend does not reuse a binding id. A 
 itself raises inside such a call keeps its code, so a registration that cannot be created answers `factory_failed`;
 a plugin built only against the SDK cannot raise one.
 
-A scope belongs to a load context that every scope of the same plugin type and the same assembly SHA-256 shares: the
-type id is compared ignoring case and the pool does not hash the assembly, it keys on the SHA-256 the backend sent. The
-first open of such a pair loads the grant's assembly path into a new collectible load context (`PluginLoadContext`) when
-the grant has no files digest. When it has one, the first open checks every file of the build against the file list it
+A scope belongs to a load context that every scope of the same plugin type and the same build shares: the type id is
+compared ignoring case and the pool does not hash the assembly, it keys on the SHA-256 the backend sent together with
+the grant's files digest, or with the full assembly path where the grant has no digest. The first open of such a build
+loads the grant's assembly path into a new collectible load context (`PluginLoadContext`) when the grant has no files
+digest. When it has one, the first open checks every file of the build against the file list it
 was fetched with, by size and SHA-256, and loads the entry of the pool's own fetched copy instead ([the
 fetch](#the-pools-directory-for-plugin-files-and-its-fetch)). A load failure is answered as it is for an instance,
 `assembly_not_loadable`, and leaves no context behind. An assembly in which only some types cannot be loaded is not a
@@ -1261,7 +1262,7 @@ and a construction through `IPoolTypeClaims.TryClaim`; both release it through t
 context with claims is retired where its last claim ends, and a claim on a context that is no longer live, because a
 newer build, a release or the session end retired it, is refused: a construction asked for in such a context starts no
 constructor and answers `instance_unknown`, as a call on a closed scope does. Closing the last scope of a context never
-retires it otherwise, so a scope opened later for the same assembly finds the statics and the registrations it left. An
+retires it otherwise, so a scope opened later for the same build finds the statics and the registrations it left. An
 open whose call is cancelled after it loaded a context and before it was admitted retires the context it loaded, so a
 cancelled open leaves no context behind. An open of a pair makes that pair's context the current one of its type: every
 other context of the type is marked superseded and retired at once when it holds no claim, so the current context is the
@@ -1272,21 +1273,22 @@ of the new digest loads the new build as a context of its own, and a scope opene
 compiled before the update does after the pool was lost, loads the old build. The default pool finds a context by the
 entry's SHA-256 and the full path the grant names, which holds the version, so the contexts of two files are two and the
 spellings of one path are one. The same version installed again in place with other files and an unchanged entry keeps
-its context in the default pool, because neither the path nor the hash tells it apart, until that pool's process is
-replaced. While two builds of a type have open scopes, two contexts of the type are loaded, each with its own statics. A
-context stays until another context of the type replaces it, a release takes it or the pool's session ends. A restart of
-the pool process ends the session, and for the default pool so does the replacement of its process after the backend
-restarts or the process is lost. The session of a pool that connects from outside also ends when the backend stops and
-when the pool's token is rotated. With several replicas the session of every one has to end, because each replica holds
-its own contexts. `plugin.type.release` takes the contexts of the type out of the table, so that no later open reaches
-them, and retires those that hold no claim. When the session ends the pool closes every scope, waits for them at most
-`PoolInstanceHost.ShutdownBudget` (5 s) on the one clock that the stop of the instances then shares, so a close that
-uses the budget cuts the wait for the instances, then retires every context whatever still runs, because the process
-ends with its session, and opens no further scope, all before it stops the instances. No stop or dispose of a scope runs
-on the thread that closes the scopes, so a stop that blocks its thread cannot keep the budget from starting or the
-instances from being stopped. While scopes of two builds of one type are open, each open flips the current context and
-the context left behind is retired when its last claim ends, so a block or a trigger of the newer version loses its
-statics at each flip with a run of the older version, until that run ends.
+its context in the default pool, because neither the path nor the hash tells it apart, until another build, a release or
+the replacement of that pool's process ends it. A context stays until another context of the type replaces it, a release
+takes it or the pool's session ends. A restart of the pool process ends the session, and for the default pool so does
+the replacement of its process after the backend restarts or the process is lost. The session of a pool that connects
+from outside also ends when the backend stops and when the pool's token is rotated. With several replicas the session of
+every one has to end, because each replica holds its own contexts. `plugin.type.release` takes the contexts of the type
+out of the table, so that no later open reaches them, and retires those that hold no claim. When the session ends the
+pool closes every scope, waits for them at most `PoolInstanceHost.ShutdownBudget` (5 s) on the one clock that the stop
+of the instances then shares, so a close that uses the budget cuts the wait for the instances, then retires every
+context whatever still runs, because the process ends with its session, and opens no further scope, all before it stops
+the instances. No stop or dispose of a scope runs on the thread that closes the scopes, so a stop that blocks its thread
+cannot keep the budget from starting or the instances from being stopped. While scopes of two builds of one type are
+open, two contexts of the type are loaded, each with its own statics, and each
+open flips the current context and the
+context left behind is retired when its last claim ends, so a block or a trigger of the newer version loses its statics
+at each flip with a run of the older version, until that run ends.
 
 The type host has one lock, which guards the table of scopes, the table of contexts and each context's claim count and
 flags. The load of an assembly, the check of a fetched copy before it and the `ContextCreated` callback of the test seam
@@ -2929,17 +2931,17 @@ Without a digest the assembly path is the backend's absolute path and the pool l
 is the path of the entry assembly within the build, and the pool loads the entry from its own fetched copy of the build
 ([the pool's directory for plugin files](#the-pools-directory-for-plugin-files-and-its-fetch)). The pool loads an
 instance from the grant's assembly path and does not use the SHA-256 for an instance; for a type scope it keys the
-shared load context on it. The backend names the gated facades the host services of the binding hold in
-`ScopeGrant.Facades` when it creates the instance or opens the scope. `TryGet<T>()` in the pool answers the stub
-registered for `T` when its facade name is among them and `null` when it is not, so a facade the grant does not hold
-reads the same in the pool as in the backend. The pool creates a stub at the first call, answers the same object
-afterwards and disposes it with the host services. The interface `IOutputPluginLocator` needs no grant and is answered
-by the pool itself for an instance and for a type scope: it reads the pool's instance table at each call and returns the
-plugin objects of the running instances of the caller's own plugin type, an instance pinned to another version of the
-type included. Unlike the backend's locator it asks neither whether the replica is eligible nor whether an instance is
-admitted to dispatch, so on a fenced replica it still returns the instances that run in its pool. `IHostTlsTrust`
-(facade `tls.trust`) is carried whatever the grant, for every binding whose host services hold it (those of an instance
-always do), and `IHttpEgress` when the grant holds `http.outbound`, as [a pooled plugin's HTTP
+shared load context on it together with the files digest or the full path. The backend names the gated facades the host
+services of the binding hold in `ScopeGrant.Facades` when it creates the instance or opens the scope. `TryGet<T>()` in
+the pool answers the stub registered for `T` when its facade name is among them and `null` when it is not, so a facade
+the grant does not hold reads the same in the pool as in the backend. The pool creates a stub at the first call, answers
+the same object afterwards and disposes it with the host services. The interface `IOutputPluginLocator` needs no grant
+and is answered by the pool itself for an instance and for a type scope: it reads the pool's instance table at each call
+and returns the plugin objects of the running instances of the caller's own plugin type, an instance pinned to another
+version of the type included. Unlike the backend's locator it asks neither whether the replica is eligible nor whether
+an instance is admitted to dispatch, so on a fenced replica it still returns the instances that run in its pool.
+`IHostTlsTrust` (facade `tls.trust`) is carried whatever the grant, for every binding whose host services hold it (those
+of an instance always do), and `IHttpEgress` when the grant holds `http.outbound`, as [a pooled plugin's HTTP
 egress](#a-pooled-plugins-http-egress) describes; their four `host.*` targets are not in the table below.
 `IObjectStorageAccess` is carried when the grant holds `storage`, as [handles and object
 storage](#a-pooled-instances-handles-and-object-storage), and the device state feeds of `IDeviceReadAccess` are carried,
@@ -3804,16 +3806,16 @@ A request that names an assembly carries the digest of the build for a pool that
 assembly path then names the entry within the build. The three loads of the pool host read the fetched copy when a
 digest is sent and read the assembly path as given when it is not:
 
-- A describe awaits the fetch with the call's token, then checks the copy and describes the entry of the copy in a
-  load context of its own, as it does without a digest.
+- A describe awaits the fetch with the call's token, then checks the copy and describes the entry of the copy in a load
+  context of its own, as it does without a digest.
 - An instance create awaits the fetch before it builds the instance's host services, checks the copy right before the
   load context is opened on the entry of the copy, and leaves no slot when the fetch or the check fails.
 - A scope open awaits the fetch before it creates the scope's services and before it takes the type host's lock, so a
   failed fetch leaves no scope and no context, and an open that waits for a fetch holds up no other open. Under the
-  lock, an open that finds the load context of its type and entry SHA-256 loads nothing and checks nothing, whatever
-  build its grant names; an open that has to load a context checks the copy under the lock, as the load itself runs
-  under it, so the check of a large build delays the opens of other types for the time of one hash. A file that the
-  runtime reads later from the directory, a dependency or a native library loaded lazily, is not checked again.
+  lock, an open that finds the load context of its build loads nothing and checks nothing; an open whose build has no
+  context, because its grant names another build, loads that build and checks the copy under the lock, as the load
+  itself runs under it, so the check of a large build delays the opens of other types for the time of one hash. A file
+  that the runtime reads later from the directory, a dependency or a native library loaded lazily, is not checked again.
 
 A failed fetch, a path that is not listed and a failed check each fail the call with `plugin_files_unavailable`. The
 type host's lock is never held while a fetch is awaited.
