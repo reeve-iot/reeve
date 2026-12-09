@@ -12,10 +12,10 @@ internal sealed class EgressRig : IAsyncDisposable
     public const string Username = "instance-user";
     public const string Password = "instance-password";
 
-    public EgressRig(Func<SocksConnection, SocksAnswer> decide, long maxResponseContentBufferBytes = 1_048_576, int connectTimeoutMs = 5000)
+    public EgressRig(Func<SocksConnection, SocksAnswer> decide, long maxResponseContentBufferBytes = 1_048_576, int connectTimeoutMs = 5000, System.Net.IPEndPoint? proxyAddress = null)
     {
         Socks = new RecordingSocksServer(decide);
-        Settings = new PoolEgressSettings("127.0.0.1", Socks.Port, Username, Password, connectTimeoutMs, maxResponseContentBufferBytes);
+        Settings = new PoolEgressSettings(proxyAddress?.Address.ToString() ?? "127.0.0.1", proxyAddress?.Port ?? Socks.Port, Username, Password, connectTimeoutMs, maxResponseContentBufferBytes);
         Calls = new HostCalls(TestIdentity.Of(InstanceId, Guid.NewGuid()), Backend);
         Logger = Logs.CreateLogger("plugin");
         Trust = new PoolTlsTrust(InstanceId, Calls, Logger);

@@ -3,7 +3,7 @@ using Reeve.Egress;
 
 namespace Reeve.PluginHost.Egress;
 
-internal sealed partial class PoolHttpCallLogHandler(ILogger logger, TimeProvider timeProvider) : DelegatingHandler
+internal sealed partial class PoolHttpCallLogHandler(ILogger logger, TimeProvider timeProvider, string proxyHost, int proxyPort) : DelegatingHandler
 {
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -29,7 +29,15 @@ internal sealed partial class PoolHttpCallLogHandler(ILogger logger, TimeProvide
             {
                 var error = exception.GetType().Name;
                 var durationMs = DurationMs(started);
-                LogFailed(logger, method, host, path, error, durationMs);
+                if (exception is HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError })
+                {
+                    var proxy = proxyHost.Contains(':', StringComparison.Ordinal) ? $"[{proxyHost}]:{proxyPort}" : $"{proxyHost}:{proxyPort}";
+                    LogProxyUnreachable(logger, method, host, path, proxy, error, durationMs);
+                }
+                else
+                {
+                    LogFailed(logger, method, host, path, error, durationMs);
+                }
             }
 
             throw;
@@ -43,4 +51,7 @@ internal sealed partial class PoolHttpCallLogHandler(ILogger logger, TimeProvide
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Plugin HTTP {Method} {Host}{Path} failed ({Error}) after {DurationMs}ms (reported by the plugin process)")]
     private static partial void LogFailed(ILogger logger, string method, string host, string path, string error, long durationMs);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Plugin HTTP {Method} {Host}{Path} failed (the egress proxy {Proxy} cannot be reached: {Error}) after {DurationMs}ms (reported by the plugin process)")]
+    private static partial void LogProxyUnreachable(ILogger logger, string method, string host, string path, string proxy, string error, long durationMs);
 }

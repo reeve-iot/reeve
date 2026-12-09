@@ -101,7 +101,7 @@ internal sealed class PoolHttpEgress : IHttpEgress, IAsyncDisposable
         };
         var versionCap = new TcpHttpVersionHandler { InnerHandler = sockets };
         var admission = new PoolEgressAdmissionHandler(instanceId, calls, admitted) { InnerHandler = versionCap };
-        var logging = new PoolHttpCallLogHandler(logger, timeProvider) { InnerHandler = admission };
+        var logging = new PoolHttpCallLogHandler(logger, timeProvider, settings.ProxyHost, settings.ProxyPort) { InnerHandler = admission };
         return new SafeRedirectHandler { InnerHandler = logging };
     }
 

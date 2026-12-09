@@ -212,6 +212,63 @@ public sealed partial class PoolHttpEgressTests
     }
 
     [Fact]
+    public async Task A_request_while_nothing_listens_at_the_proxy_address_logs_the_proxy_and_fails_as_before()
+    {
+        using var held = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        held.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        var proxy = (IPEndPoint)held.LocalEndPoint!;
+        await using var rig = new EgressRig(_ => SocksAnswer.Refuse(RecordingSocksServer.NotAllowed), proxyAddress: proxy);
+        using var client = rig.Egress.CreateHttpClient();
+
+        var failure = await Assert.ThrowsAsync<HttpRequestException>(
+            () => Guarded.For(client.GetAsync("http://granted.test:8080/secret-segment", TestContext.Current.CancellationToken), "the failure"));
+
+        failure.HttpRequestError.Should().Be(HttpRequestError.ConnectionError);
+        var line = rig.Logs.Entries.Where(entry => entry.Category == "plugin").Should().ContainSingle().Subject;
+        line.Level.Should().Be(LogLevel.Warning);
+        line.Message.Should().Be(
+            $"Plugin HTTP GET granted.test/<redacted:{RedactedSegment(line.Message)}> failed (the egress proxy 127.0.0.1:{proxy.Port} cannot be reached: HttpRequestException) after 0ms (reported by the plugin process)");
+        line.Message.Contains(EgressRig.Password).Should().BeFalse("the line carries no credential");
+        line.Message.Contains(EgressRig.Username).Should().BeFalse("the line carries no credential");
+        line.Exception.Should().BeNull();
+        rig.Socks.Connections.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_request_the_proxy_refuses_keeps_its_present_line()
+    {
+        await using var rig = new EgressRig(_ => SocksAnswer.Refuse(RecordingSocksServer.HostUnreachable));
+        using var client = rig.Egress.CreateHttpClient();
+
+        var failure = await Assert.ThrowsAsync<HttpRequestException>(
+            () => Guarded.For(client.GetAsync("http://granted.test:8080/secret-segment", TestContext.Current.CancellationToken), "the failure"));
+
+        failure.HttpRequestError.Should().Be(HttpRequestError.ProxyTunnelError);
+        var line = rig.Logs.Entries.Where(entry => entry.Category == "plugin").Should().ContainSingle().Subject;
+        line.Level.Should().Be(LogLevel.Warning);
+        line.Message.Should().MatchRegex(RedactedWarning("HttpRequestException"));
+        line.Message.Should().NotContain("egress proxy");
+    }
+
+    [Fact]
+    public async Task A_cancelled_request_logs_nothing_as_before()
+    {
+        using var held = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        held.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        await using var rig = new EgressRig(_ => SocksAnswer.Refuse(RecordingSocksServer.NotAllowed), proxyAddress: (IPEndPoint)held.LocalEndPoint!);
+        using var client = rig.Egress.CreateHttpClient();
+        using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        await cancelled.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => Guarded.For(client.GetAsync("http://granted.test:8080/", cancelled.Token), "the cancellation"));
+
+        rig.Logs.Entries.Where(entry => entry.Category == "plugin").Should().BeEmpty();
+    }
+
+    private static string RedactedSegment(string message) => Regex.Match(message, "<redacted:([0-9a-f]{8})>").Groups[1].Value;
+
+    [Fact]
     public async Task A_cancelled_call_logs_nothing()
     {
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
