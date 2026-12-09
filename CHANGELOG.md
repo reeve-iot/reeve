@@ -411,9 +411,8 @@ Upgrading from 1.2.0:
 - An install or update of a native plugin can read *Rejected* with the refusal's text when the build is refused (it
   differs from its declaration, the assembly does not load, the manifest names no build). A native start or reload
   that fails can read no install outcome and stay the instance's health, as a WASM start does; before, it read
-  *Requires restart*. A start or reload that finds the default pool lost, or whose verification describe overran its
-  budget in the default pool, can read *Requires restart*; one that failed only because of a pool that connects from
-  outside reads no outcome. A reload the judgement refuses before the stop leaves the old copy running; when the
+  *Requires restart*. A start or reload that finds the pool lost, or whose verification describe overran its budget,
+  can read *Requires restart*. A reload the judgement refuses before the stop leaves the old copy running; when the
   judgement could not reach a pool, the old copy is stopped and the new copy's start verifies the build again, so a
   refusal then leaves no copy running. See [an install reports one blocked
   outcome](docs/architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).

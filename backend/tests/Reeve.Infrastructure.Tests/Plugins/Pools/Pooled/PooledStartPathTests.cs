@@ -240,6 +240,21 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_start_whose_deadline_passed_in_create_in_a_pool_that_connects_from_outside_carries_no_pool()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        var failure = PooledCallFailures.Map(new PoolCallException(PoolCallCodes.DeadlineExceeded, "late"), "second");
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(failure));
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+
+        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
+        failed.UnsettledPoolId.Should().BeNull();
+        failed.AwayPoolId.Should().BeNull();
+    }
+
+    [Fact]
     public async Task A_start_whose_describe_ended_with_the_pool_backs_off_and_the_next_sweep_skips_it()
     {
         InstallPoolFixture();
