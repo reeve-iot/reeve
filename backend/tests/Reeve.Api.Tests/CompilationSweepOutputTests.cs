@@ -24,12 +24,10 @@ public sealed class CompilationSweepOutputTests
             var report = CompilationSweepCommand.ClaimStandardOutput();
             var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Serilog:Using:0"] = "Serilog.Sinks.Console",
-                ["Serilog:WriteTo:0:Name"] = "Console",
-                ["Serilog:WriteTo:0:Args:outputTemplate"] = "[{Timestamp:HH:mm:ss} {Level:u3}] {Message:lj}{NewLine}"
+                ["Serilog:Console:OutputTemplate"] = "[{Timestamp:HH:mm:ss} {Level:u3}] {Message:lj}{NewLine}"
             }).Build();
             using (var logger = new LoggerConfiguration()
-                .ReadFrom.Configuration(SerilogConfigurationSplit.ForConfiguredSinks(configuration))
+                .WriteToConfiguredSinks(SerilogSettings.Read(configuration))
                 .CreateLogger())
             {
                 logger.Information("Applying migration {Migration}", "Reeve600WorkflowV8");

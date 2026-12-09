@@ -73,7 +73,6 @@
 
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <PackageReference Include="Serilog.AspNetCore" />
-    <PackageReference Include="Serilog.Settings.Configuration" />
     <PackageReference Include="Makaretu.Dns" />
     <PackageReference Include="Makaretu.Dns.Multicast" />
   </ItemGroup>

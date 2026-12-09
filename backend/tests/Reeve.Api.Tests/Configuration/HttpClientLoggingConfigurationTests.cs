@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Configuration;
+using Reeve.Api.Logging;
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;
@@ -38,7 +39,7 @@ public sealed class HttpClientLoggingConfigurationTests
     }
 
     private static Logger CreateLogger(IConfiguration configuration) => new LoggerConfiguration()
-        .ReadFrom.Configuration(configuration)
+        .ApplyRootSettings(SerilogSettings.Read(configuration))
         .CreateLogger();
 
     private static IConfiguration BuildConfiguration(string root, bool includeDevelopment,

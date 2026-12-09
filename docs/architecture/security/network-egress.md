@@ -413,7 +413,7 @@ It does not cover:
 
 - Npgsql and Redis, which keep the trust settings of their connection strings, and the Kubernetes and
   Docker clients, which trust the cluster CA or a socket.
-- The Serilog Grafana Loki sink, built from configuration outside the host's dependency injection.
+- The Serilog Grafana Loki sink (`Serilog:Loki:Uri`), built at start-up outside the host's dependency injection.
 - An OTLP exporter configured with its own mTLS options (`OTEL_EXPORTER_OTLP_CERTIFICATE`, client
   certificate): it validates against that CA and bypasses the list.
 - A pinned plugin host, an MQTT `CaFilePath`, and any client that sets its own validation: each is an

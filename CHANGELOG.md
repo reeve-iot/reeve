@@ -10,6 +10,13 @@ checked against. The WebAssembly plugin ABI carries its own version, see
 
 Upgrading:
 
+- **Logging reads typed `Serilog` keys.** The backend builds its log sinks in code instead of through
+  Serilog.Settings.Configuration. `Serilog:MinimumLevel:Default`, `Serilog:MinimumLevel:Override:<source>` and
+  `Serilog:Properties:<name>` keep working; the console sink is `Serilog:Console:*`, the Grafana Loki sink
+  `Serilog:Loki:*` and the destructuring limits `Serilog:Destructuring:*`. `Serilog:Using`, `Serilog:WriteTo`,
+  `Serilog:AuditTo`, `Serilog:Enrich`, `Serilog:Destructure`, `Serilog:Filter` and `Serilog:LevelSwitches` refuse
+  start-up with an error that lists the keys; move them as the upgrade guide describes. The shipped configuration needs
+  no change.
 - The frontend container runs as the unprivileged `nginx` user (uid 101) and listens on port 8080 instead of 80. The
   chart and `deploy/docker-compose.yml` follow; the chart's frontend Service port is unchanged. Move anything that
   reaches the container's port 80 directly to 8080: a Compose override that publishes or probes it, a proxy that

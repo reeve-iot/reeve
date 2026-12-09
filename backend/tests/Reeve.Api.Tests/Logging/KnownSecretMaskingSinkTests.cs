@@ -72,12 +72,10 @@ public sealed class KnownSecretMaskingSinkTests
         {
             var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Serilog:Using:0"] = "Serilog.Sinks.Console",
-                ["Serilog:WriteTo:0:Name"] = "Console",
-                ["Serilog:WriteTo:0:Args:outputTemplate"] = "{Message:lj}|{Properties:j}|{Exception}{NewLine}"
+                ["Serilog:Console:OutputTemplate"] = "{Message:lj}|{Properties:j}|{Exception}{NewLine}"
             }).Build();
             using var configuredSink = new LoggerConfiguration()
-                .ReadFrom.Configuration(SerilogConfigurationSplit.ForConfiguredSinks(configuration))
+                .WriteToConfiguredSinks(SerilogSettings.Read(configuration))
                 .CreateLogger();
             using var logger = new LoggerConfiguration()
                 .MinimumLevel.Verbose()

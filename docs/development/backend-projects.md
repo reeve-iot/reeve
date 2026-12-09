@@ -70,6 +70,11 @@ are Android workload projects and are not part of `Reeve.slnx`; see [mobile.md](
 - Api's `Controllers/` is grouped by feature, not versioned by folder. Device routes live under `api/devices/*`.
   A shared `ReeveControllerBase` carries the common pieces, and unmatched or bodiless error responses are
   normalised to `application/problem+json` with a trace id.
+- Api builds its Serilog pipeline in code from typed options (`Logging/SerilogOptions.cs`), never through
+  `ReadFrom.Configuration`, which finds sinks by reflection and cannot work under NativeAOT. `Serilog.AspNetCore`
+  depends on `Serilog.Settings.Configuration`, so Api references that package with `ExcludeAssets="all"` to keep the
+  assembly out of the host. A new log sink gets a typed key in that options class and in
+  [logging](../operations/configuration.md#logging).
 - The test-support controller under `api/test` lives in `Reeve.Api.E2E`, which only the E2E image carries. See
   [e2e-testing.md](e2e-testing.md#running-the-end-to-end-suite).
 

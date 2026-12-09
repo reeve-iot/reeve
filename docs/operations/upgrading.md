@@ -129,6 +129,29 @@ accepts and what it stores:
   The members `BasicTilePreferences` (devices), `Icon` and `Color` (scenes), and `Icon` and `SortOrder` (rooms) do not
   exist on the records. Anything else in a record keeps its name.
 
+### Logging reads typed `Serilog` keys
+
+The backend builds its log sinks in code and reads only the `Serilog` keys listed in
+[logging](configuration.md#logging). The shipped configuration needs no change, and neither do
+`Serilog:MinimumLevel:Default`, `Serilog:MinimumLevel:Override:<source>` and `Serilog:Properties:<name>`, which keep
+their meaning. Any other key under `Serilog` refuses start-up and the error lists the keys it does not read. Look for
+them in environment variables (`Serilog__…`), in `appsettings.override.json` and in any mounted `appsettings` file, and
+move them in the change that deploys this release:
+
+| Old key | New key |
+|---|---|
+| `Serilog:Using:<index>` | none, remove it |
+| `Serilog:WriteTo:<index>` with `Name` `Console` and `Args:outputTemplate` | `Serilog:Console:OutputTemplate`; the console sink is on unless `Serilog:Console:Enabled` is `false` |
+| `Serilog:WriteTo:<index>` with `Name` `GrafanaLoki` and `Args:uri`, `labels`, `propertiesAsLabels`, `credentials`, `tenant`, `restrictedToMinimumLevel` | `Serilog:Loki:Uri`, `Serilog:Loki:Labels:<name>`, `Serilog:Loki:PropertiesAsLabels:<index>`, `Serilog:Loki:Credentials:Login` and `Password`, `Serilog:Loki:Tenant`, `Serilog:Loki:MinimumLevel` |
+| `Serilog:Destructure:<index>` (`ToMaximumDepth`, `ToMaximumStringLength`, `ToMaximumCollectionCount`) | `Serilog:Destructuring:MaximumDepth`, `MaximumStringLength`, `MaximumCollectionCount` |
+| `Serilog:Enrich:<index>` | none: every event carries its log context; add fixed values with `Serilog:Properties:<name>` |
+| `Serilog:MinimumLevel` as a single value | `Serilog:MinimumLevel:Default` |
+
+Any other sink, `Serilog:AuditTo`, `Serilog:Filter`, `Serilog:LevelSwitches` and `Serilog:MinimumLevel:ControlledBy`
+have no replacement; remove them. The release rolls beside the previous one: an older build ignores the new keys and
+this build refuses the old ones, so change the keys in the same pod template or Compose service as the image. Each
+replica then starts with the keys its own build reads.
+
 ### Migrations that refuse
 
 A migration that meets data it cannot resolve stops rather than guess, and applies nothing. The changelog names a release whose migration can do that, with the query that finds the offending rows beforehand.

@@ -151,9 +151,10 @@ var errorReporting = builder.AddReeveErrorReporting();
 
 builder.Host.UseSerilog((context, services, configuration) =>
 {
+    var serilogOptions = SerilogSettings.Read(context.Configuration);
     var sinksConfiguration = new LoggerConfiguration()
         .MinimumLevel.Verbose()
-        .ReadFrom.Configuration(SerilogConfigurationSplit.ForConfiguredSinks(context.Configuration))
+        .WriteToConfiguredSinks(serilogOptions)
         .ReadFrom.Services(services)
         .WriteTo.Sink(new StartupLogBufferSink(startupLogBuffer, knownSecrets));
     if (diagnosticsBufferEnabled)
@@ -167,7 +168,7 @@ builder.Host.UseSerilog((context, services, configuration) =>
     var configuredSinks = sinksConfiguration.CreateLogger();
 
     configuration
-        .ReadFrom.Configuration(SerilogConfigurationSplit.ForRoot(context.Configuration))
+        .ApplyRootSettings(serilogOptions)
         .Filter.ByExcluding(ExpectedLogNoiseFilter.IsExpected)
         .Enrich.FromLogContext()
         .WriteTo.Sink(new KnownSecretMaskingSink(configuredSinks, knownSecrets));

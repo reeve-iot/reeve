@@ -486,8 +486,10 @@ Anything added to a span is checked against that list.
 
 ## Logs
 
-Logs go to standard output for the platform to collect. HttpClient request logs default to Warning; set
-`Serilog__MinimumLevel__Override__System.Net.Http.HttpClient=Information` to see each request.
+Logs go to standard output for the platform to collect, and to Grafana Loki when `Serilog:Loki:Uri` is set. Levels,
+the console template and the Loki sink are the `Serilog` settings in [logging](configuration.md#logging). HttpClient
+request logs default to Warning; set `Serilog__MinimumLevel__Override__System.Net.Http.HttpClient=Information` to see
+each request.
 
 Two application-level logs are read through the interface rather than through log aggregation:
 

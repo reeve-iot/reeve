@@ -1006,7 +1006,7 @@ What each signal means and how to collect it is in [observability](observability
 | `Observability:KnownSecrets:MaximumMemoryBytes` | 32 MiB | Memory the scrubber may use |
 | `Observability:KnownSecrets:MaximumObservedValueBytes` | 16 KiB | Longest value it tracks |
 | `Diagnostics:LogBuffer:MaxLines`, `Diagnostics:LogBuffer:MaxBytes` | `5000`, 5 MiB | In-memory log buffer behind the live log view. It is attached only outside Production, and its endpoint answers 403 in Production |
-| `Serilog:*` | console sink | Standard Serilog configuration; `Serilog:AuditTo` adds sinks for the audit stream |
+| `Serilog:*` | console sink | Log levels and sinks, see [logging](#logging) |
 
 Browser error reporting loads its SDK only when these settings switch it on, sends the page URL and the stack but not
 who the user is or what requests carried, and disables session pings. Maps use OpenStreetMap tiles and the Nominatim
@@ -1014,6 +1014,39 @@ geocoder for address search: an air-gapped installation shows blank tiles and an
 The application
 supports plain-HTTP LAN installations, where the browser clipboard is unavailable, so copy actions report whether
 they worked.
+
+### Logging
+
+The backend builds its log pipeline in code from the `Serilog` section. It reads these keys and no others:
+
+| Setting | Default | Effect |
+|---|---|---|
+| `Serilog:MinimumLevel:Default` | `Information` | Lowest level written. `Verbose`, `Debug`, `Information`, `Warning`, `Error` or `Fatal` |
+| `Serilog:MinimumLevel:Override:<source>` | `Warning` for `Microsoft`, `Microsoft.AspNetCore`, `System.Net.Http.HttpClient` and `Microsoft.EntityFrameworkCore.Database.Command` | Level for every logger whose source context starts with `<source>`. The longest matching prefix wins |
+| `Serilog:Console:Enabled` | `true` | Writes to standard output |
+| `Serilog:Console:OutputTemplate` | `[{Timestamp:HH:mm:ss} {Level:u3}] {Message:lj} {Properties:j}{NewLine}{Exception}` | Serilog output template of the console lines |
+| `Serilog:Loki:Uri` | empty | Base address of a Grafana Loki server, such as `http://loki:3100`. Empty turns the Loki sink off |
+| `Serilog:Loki:Labels:<name>` | none | A stream label with a fixed value on every line |
+| `Serilog:Loki:PropertiesAsLabels:<index>` | none | Event properties promoted to stream labels. Keep them few: each distinct value is a new stream |
+| `Serilog:Loki:Credentials:Login`, `Serilog:Loki:Credentials:Password` | empty | Basic authentication for Loki. Both or neither |
+| `Serilog:Loki:Tenant` | empty | `X-Scope-OrgID` header for a multi-tenant Loki |
+| `Serilog:Loki:MinimumLevel` | `Verbose` | Lowest level sent to Loki, on top of the levels above |
+| `Serilog:Destructuring:MaximumDepth` | `4` | Deepest nesting kept when an object is logged as structure |
+| `Serilog:Destructuring:MaximumStringLength` | `100` | Longest string property kept; longer ones are cut |
+| `Serilog:Destructuring:MaximumCollectionCount` | `10` | Most collection elements kept |
+| `Serilog:Properties:<name>` | `Application` = `Reeve.Api` | A property with a fixed value on every event |
+
+Every event also carries the properties of its log context, and the host masks registered secrets before any sink
+receives it ([secret masking](observability.md#secret-masking)). As environment variables the keys use `__`, for
+example `Serilog__MinimumLevel__Override__System.Net.Http.HttpClient=Information` or
+`Serilog__Loki__Uri=http://loki:3100`. Levels are read at start-up; a change needs a restart.
+
+Any other key under `Serilog` refuses start-up with an error that lists the unknown keys and the supported ones. That
+includes the generic Serilog configuration forms, which the backend does not read: `Serilog:Using`, `Serilog:WriteTo`
+(any sink, the console and Loki ones included), `Serilog:AuditTo`, `Serilog:Enrich`, `Serilog:Destructure`,
+`Serilog:Filter`, `Serilog:LevelSwitches`, `Serilog:MinimumLevel` given as a single value and
+`Serilog:MinimumLevel:ControlledBy`. A value that does not parse, a Loki address that is not absolute `http` or
+`https`, Loki settings without `Serilog:Loki:Uri` and half a pair of credentials refuse start-up too.
 
 ## Feature flags
 
