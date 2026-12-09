@@ -252,6 +252,7 @@ public sealed class PluginFileListsTests : IDisposable
     [Theory]
     [InlineData("back\\slash.dll")]
     [InlineData("line\nfeed.dll")]
+    [InlineData("carriage\rreturn.dll")]
     public async Task A_path_the_package_cannot_list_unambiguously_is_refused_as_a_build_that_cannot_be_listed(string name)
     {
         var entry = Write("Acme.dll", "entry");
@@ -260,6 +261,7 @@ public sealed class PluginFileListsTests : IDisposable
         var act = async () => await Lists().OfAsync(entry, CancellationToken.None);
 
         var thrown = (await act.Should().ThrowAsync<PluginFilesUnreadableException>()).Which;
+        thrown.Message.Should().Contain("cannot be listed unambiguously");
         thrown.Message.Should().NotContain(directory);
         logger.Warnings.Should().ContainSingle().Which.Should().Contain(directory);
     }

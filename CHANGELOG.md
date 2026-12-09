@@ -43,6 +43,9 @@ Upgrading:
   platform whose crypto provider has no ML-DSA (never the published images) refuses to start with
   `Plugins:RequireSignature` or `Plugins:RequireSignatureWasm` on, and records `ml_dsa_unsupported` otherwise.
   [Upgrading](docs/operations/upgrading.md#plugin-signatures-move-to-ml-dsa-65) has the details.
+- **A build holding two paths with the same UTF-8 bytes is refused.** File names with invalid UTF-8 that decode to the
+  same text were listed twice before; the build's file list now refuses them, and verification and the file list of a
+  pool that connects from outside fail with the build named. Rename the files so that every path is valid Unicode.
 - **Stored user scripts may stop compiling.** The scripts of workflows and automations get the SDK records
   (`Reeve.Contracts.Devices`, `.Scenes`, `.Household` and `.Automations`, which scripts import) in place of the REST
   types of the device, scene, room, home and workflow services. A script that names `TypedDeviceSummaryResponse`,

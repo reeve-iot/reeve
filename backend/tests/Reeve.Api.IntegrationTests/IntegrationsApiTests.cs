@@ -1,11 +1,11 @@
-using Reeve.Api.IntegrationTests.ClusterAcceptance;
 using System.Net;
 using System.Net.Http.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Reeve.Api.IntegrationTests.ClusterAcceptance;
 using Reeve.Contracts;
-using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Persistence.SeedData;
+using Reeve.Infrastructure.Plugins;
 
 namespace Reeve.Api.IntegrationTests;
 
