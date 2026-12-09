@@ -23,7 +23,7 @@ internal sealed class SystemAlertBus(
 
     private sealed class SubscriberSlot(PluginAlertSubscriberType entry)
     {
-        private readonly object deliveryLock = new();
+        private readonly System.Threading.Lock deliveryLock = new();
         private int deliveries;
         private TaskCompletionSource? drained;
         private volatile PluginAlertSubscriberType _entry = entry;
@@ -33,7 +33,17 @@ internal sealed class SystemAlertBus(
 
         public BuiltSubscriber? BeginDelivery()
         {
-            lock (deliveryLock) { var current = Current; if (current?.Subscriber is null) return null; if (deliveries++ == 0) drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); return current; }
+            lock (deliveryLock)
+            {
+                var current = Current;
+                if (current?.Subscriber is null) return null;
+                if (deliveries++ == 0)
+                {
+                    drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                }
+
+                return current;
+            }
         }
         public void EndDelivery()
         {

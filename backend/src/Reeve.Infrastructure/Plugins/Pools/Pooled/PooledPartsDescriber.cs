@@ -98,7 +98,7 @@ public sealed class PooledPartsDescriber(IWorkflowTypeRegistry typeRegistry, ILo
         return new PooledParts(factories, triggers, alertSubscribers, null) { RefusedBlocks = refused, RefusedParts = refusedParts };
     }
 
-    private static string Cut(string text) => PoolCallLimits.CutMessage(text)!;
+    private static string Cut(string text) => PoolCallLimits.CutMessage(text);
 
     private IReadOnlyList<TriggerTypeDescriptor> DescribedTriggers(PooledPartsOwner owner, IReadOnlyList<TriggerTypeDescriptor> descriptors, List<string> refusedParts)
     {

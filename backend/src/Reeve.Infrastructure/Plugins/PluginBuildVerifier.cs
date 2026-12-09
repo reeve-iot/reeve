@@ -13,13 +13,15 @@ internal sealed record VerifiedBuilds(IReadOnlyList<VerifiedBuild> Builds, Signa
 
 internal static class PluginBuildVerifier
 {
+    private const string InvalidBuildCode = "invalid_build";
+
     public static VerifiedBuilds Verify(
         string manifestJson, string layerDirectory, string dllAssetName, string? signedBy,
         IReadOnlyList<SigningKeyCandidate> candidates)
     {
         var reading = PluginBuildsReader.Read(manifestJson);
         if (reading.InvalidDetail is { } invalid)
-            throw new PluginInstallFailedException("invalid_build", invalid);
+            throw new PluginInstallFailedException(InvalidBuildCode, invalid);
         if (reading.Builds.Count == 0)
             throw new PluginInstallFailedException("invalid_manifest", "The plugin manifest names no build.");
 
@@ -35,7 +37,7 @@ internal static class PluginBuildVerifier
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                throw new PluginInstallFailedException("invalid_build",
+                throw new PluginInstallFailedException(InvalidBuildCode,
                     $"Build {declared.TargetFramework ?? "flat"}: the layer could not be read ({ex.Message}).", ex);
             }
         }
@@ -55,7 +57,7 @@ internal static class PluginBuildVerifier
     {
         var reading = PluginBuildsReader.Read(manifestJson);
         if (reading.InvalidDetail is { } invalid)
-            throw new PluginInstallFailedException("invalid_build", invalid);
+            throw new PluginInstallFailedException(InvalidBuildCode, invalid);
         if (reading.Builds.Count == 0)
             throw new PluginInstallFailedException("invalid_manifest", "The plugin manifest names no build.");
 
@@ -135,12 +137,12 @@ internal static class PluginBuildVerifier
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            throw new PluginInstallFailedException("invalid_build", $"The layer could not be read ({ex.Message}).", ex);
+            throw new PluginInstallFailedException(InvalidBuildCode, $"The layer could not be read ({ex.Message}).", ex);
         }
     }
 
     private static string Describe(SignatureVerificationResult result) =>
         result.VerifyingPublicKeyMlDsa65 is { } key ? $"{result.Status} by key {key[..Math.Min(8, key.Length)]}" : result.Status.ToString();
 
-    private static PluginInstallFailedException Invalid(string detail) => new("invalid_build", detail);
+    private static PluginInstallFailedException Invalid(string detail) => new(InvalidBuildCode, detail);
 }

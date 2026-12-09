@@ -158,6 +158,6 @@ public sealed class GitLabPluginProvider(
         public string Name { get; set; } = "";
         public string? Url { get; set; }
         public string? DirectAssetUrl { get; set; }
-        public string BestUrl => !string.IsNullOrWhiteSpace(DirectAssetUrl) ? DirectAssetUrl! : Url ?? "";
+        public string BestUrl => !string.IsNullOrWhiteSpace(DirectAssetUrl) ? DirectAssetUrl : Url ?? "";
     }
 }

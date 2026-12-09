@@ -9,7 +9,7 @@ public sealed class PluginDeviceOwnershipIndex : IPluginDeviceOwnershipIndex
     private sealed record View(OwnershipBase Base, ImmutableDictionary<SourceKey, OverlayEntry> Overlay);
 
     private View view = new(OwnershipBase.Empty, ImmutableDictionary<SourceKey, OverlayEntry>.Empty);
-    private readonly object gate = new();
+    private readonly System.Threading.Lock gate = new();
     private long stamp;
 
     internal long Stamp => Interlocked.Read(ref stamp);

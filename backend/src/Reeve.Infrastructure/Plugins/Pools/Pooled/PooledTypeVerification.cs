@@ -126,7 +126,7 @@ internal sealed class PooledTypeVerification(
         catch (PooledPluginCallException exception) when (JudgingCodes.Contains(exception.Code))
         {
             refusal = new PooledTypeRefusal(
-                source.PluginTypeId, source.Version, source.AssemblyPath, exception.Code, PoolCallLimits.CutMessage(exception.Message)!);
+                source.PluginTypeId, source.Version, source.AssemblyPath, exception.Code, PoolCallLimits.CutMessage(exception.Message));
         }
         catch (Exception exception)
         {

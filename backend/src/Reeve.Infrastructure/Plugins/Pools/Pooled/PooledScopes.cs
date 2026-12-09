@@ -41,7 +41,7 @@ internal sealed partial class PooledScopes(
 
     public async Task<PooledScope> OpenAsync(PooledScopeRequest request, CancellationToken cancellationToken)
     {
-        var replica = await ReplicaFor(request.PluginTypeId, cancellationToken).ConfigureAwait(false);
+        var replica = await ReplicaFor(cancellationToken).ConfigureAwait(false);
         var hash = await hashes.OfAsync(request.AssemblyPath, cancellationToken).ConfigureAwait(false);
         await verification.EnsureAsync(
             replica, new PooledTypeSource(request.PluginTypeId, request.Version, request.AssemblyPath, hash, request.Declared), cancellationToken).ConfigureAwait(false);
@@ -131,7 +131,7 @@ internal sealed partial class PooledScopes(
         }
     }
 
-    private async Task<PoolReplica> ReplicaFor(string pluginTypeId, CancellationToken cancellationToken) =>
+    private async Task<PoolReplica> ReplicaFor(CancellationToken cancellationToken) =>
         await replicas.WaitForLocalAsync(PoolIds.Default, cancellationToken).ConfigureAwait(false);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The pool did not release the plugin type {PluginTypeId}: {Code}: {Message}")]

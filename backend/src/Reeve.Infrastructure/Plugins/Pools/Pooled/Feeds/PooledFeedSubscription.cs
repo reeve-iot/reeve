@@ -27,7 +27,7 @@ internal sealed partial class PooledFeedSubscription : IAsyncDisposable, IPooled
     private readonly string owner;
     private readonly Func<DeviceStateSnapshot, CancellationToken, Task>? stateRelay;
     private readonly Func<TypedDeviceSnapshot, CancellationToken, Task>? typedRelay;
-    private readonly object warningGate = new();
+    private readonly System.Threading.Lock warningGate = new();
     private long? lastWarning;
     private int disposed;
 

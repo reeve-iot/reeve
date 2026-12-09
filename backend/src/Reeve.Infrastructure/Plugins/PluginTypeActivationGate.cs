@@ -2,7 +2,7 @@ namespace Reeve.Infrastructure.Plugins;
 
 public sealed class PluginTypeActivationGate
 {
-    private readonly object statesLock = new();
+    private readonly System.Threading.Lock statesLock = new();
     private readonly Dictionary<string, GateState> states = new(StringComparer.Ordinal);
 
     internal int TrackedTypeCount
@@ -43,7 +43,10 @@ public sealed class PluginTypeActivationGate
         lock (statesLock)
         {
             if (!states.TryGetValue(key, out var state))
-                states.Add(key, state = new GateState());
+            {
+                state = new GateState();
+                states.Add(key, state);
+            }
             state.References++;
             return state;
         }

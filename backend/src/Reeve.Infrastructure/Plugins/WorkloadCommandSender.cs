@@ -32,7 +32,6 @@ internal sealed class WorkloadCommandSender(
 
         var delivered = 0;
         var failed = 0;
-        var noSession = 0;
 
         foreach (var target in targets)
         {
@@ -45,13 +44,10 @@ internal sealed class WorkloadCommandSender(
                 case InfraDispatch.SendFailed:
                     failed++;
                     break;
-                default:
-                    noSession++;
-                    break;
             }
         }
 
-        var summary = Summarize(delivered, failed, noSession);
+        var summary = Summarize(delivered, failed);
         return new SdkDispatch(summary, targets.Count, delivered, failed);
     }
 
@@ -127,7 +123,7 @@ internal sealed class WorkloadCommandSender(
         return sawUnknown ? WorkloadSessionOwnership.Unknown : WorkloadSessionOwnership.NoSession;
     }
 
-    private static WorkloadCommandDispatchOutcome Summarize(int delivered, int failed, int noSession)
+    private static WorkloadCommandDispatchOutcome Summarize(int delivered, int failed)
     {
         if (delivered > 0)
         {

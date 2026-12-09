@@ -24,7 +24,7 @@ internal sealed class PooledPeerCallHandler(PooledPlugin owner) : IPeerCallHandl
         }
         catch (PooledPluginCallException exception) when (exception.Code == HostFaultCodes.PeerFailed)
         {
-            throw new PeerInvokeException(PoolCallLimits.CutMessage(exception.Message)!);
+            throw new PeerInvokeException(PoolCallLimits.CutMessage(exception.Message));
         }
     }
 }
