@@ -731,9 +731,9 @@ public sealed class PluginPoolServiceTests : IDisposable
         await db.SaveChangesAsync();
         placements.Running[stranded] = PoolIds.Default;
         placements.Running[settled] = "edge";
-        placements.Refusals[stranded] = "the pool refused the type";
-        placements.Refusals[settled] = "an old reason";
-        placements.Refusals[idle] = "never shown";
+        placements.Refusals[(stranded, "edge")] = "the pool refused the type";
+        placements.Refusals[(settled, "edge")] = "an old reason";
+        placements.Refusals[(idle, "edge")] = "never shown";
 
         var list = await Sut().ListAsync(actor).WaitAsync(HangGuard);
 
@@ -752,7 +752,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         db.PluginInstances.Add(new PluginInstance(stranded, TypeId, "Stranded", true, Now));
         await db.SaveChangesAsync();
         placements.Running[stranded] = PoolIds.Default;
-        placements.Refusals[stranded] = "the pool refused the type";
+        placements.Refusals[(stranded, "edge")] = "the pool refused the type";
 
         var list = await Sut().ListAsync(actor).WaitAsync(HangGuard);
 
@@ -771,8 +771,8 @@ public sealed class PluginPoolServiceTests : IDisposable
         await db.SaveChangesAsync();
         placements.Running[kept] = PoolIds.Default;
         placements.Running[gone] = PoolIds.Default;
-        placements.Refusals[kept] = "the pool refused the type";
-        placements.Refusals[gone] = "the pool refused the type";
+        placements.Refusals[(kept, "edge")] = "the pool refused the type";
+        placements.Refusals[(gone, "edge")] = "the pool refused the type";
 
         var list = await Sut().ListAsync(actor).WaitAsync(HangGuard);
 
@@ -810,11 +810,11 @@ public sealed class PluginPoolServiceTests : IDisposable
     {
         internal Dictionary<Guid, string> Running { get; } = [];
 
-        internal Dictionary<Guid, string> Refusals { get; } = [];
+        internal Dictionary<(Guid InstanceId, string AssignedPoolId), string> Refusals { get; } = [];
 
         public IReadOnlyDictionary<Guid, string> RunningPools() => Running;
 
-        public string? MoveRefusalOf(Guid instanceId, string assignedPoolId) => Refusals.GetValueOrDefault(instanceId);
+        public string? MoveRefusalOf(Guid instanceId, string assignedPoolId) => Refusals.GetValueOrDefault((instanceId, assignedPoolId));
     }
 
     [Fact]

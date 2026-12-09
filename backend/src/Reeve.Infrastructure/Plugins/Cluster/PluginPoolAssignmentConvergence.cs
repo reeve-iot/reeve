@@ -126,9 +126,7 @@ internal sealed partial class PluginPoolAssignmentConvergence(
                     LogInstanceMoveCancelled(logger, instance.InstanceId, instance.PluginTypeId, instance.PoolId, instance.AssignedPoolId);
                     break;
                 default:
-                    Keep(instance, answer.Result is CallResult.Failed { IsRefusal: true } refused
-                        ? refused.Reason
-                        : "the move failed");
+                    Keep(instance, ReasonOf(answer.Result));
                     LogInstanceMoveEndedUnexpectedly(logger, instance.InstanceId, instance.PluginTypeId, instance.PoolId, instance.AssignedPoolId, Describe(answer.Result));
                     break;
             }
@@ -142,6 +140,24 @@ internal sealed partial class PluginPoolAssignmentConvergence(
 
     private void Keep(MisplacedInstance instance, string reason) =>
         refusals[instance.InstanceId] = new MoveRefusal(instance.AssignedPoolId, reason);
+
+    private static string ReasonOf(CallResult result) => result switch
+    {
+        CallResult.Failed { IsRefusal: true } refused => refused.Reason,
+        CallResult.Failed => "the move failed",
+        _ => $"the move ended with {ReadableName(result)}",
+    };
+
+    private static string ReadableName(CallResult result) => result switch
+    {
+        CallResult.Refused { Kind: RefusalKind.LeaseLost } => "a refusal, the lease was lost",
+        CallResult.Refused { Kind: RefusalKind.BudgetSpent } => "a refusal, the budget was spent",
+        CallResult.Refused => "a refusal",
+        CallResult.FailedToStop => "a failure to stop the instance",
+        CallResult.Stopped => "the instance stopped",
+        CallResult.SkippedSafeMode => "a skip, safe mode is active",
+        _ => "an unexpected result",
+    };
 
     private sealed record MoveRefusal(string AssignedPoolId, string Reason);
 

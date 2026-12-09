@@ -1932,9 +1932,11 @@ reload, whether of the entry, of the type's selection or of the assigned pool's 
 its reason differs from the one the latest occurrence of the same instance and version already holds, so the walk,
 which repeats the request at its retry interval for as long as the refusal stands, leaves one
 occurrence and its first time. A reload that no move requested records every refusal. The walk keeps, in memory, the
-reason of the last move of each instance it could not make, together with the pool the move was for. A reason is kept
-only when the reload answered with a refusal; any other failure, an exception's text included, is kept as "the move
-failed". The list of pools answers the reason as the move refusal of an instance that runs in another pool than its
+reason of the last move of each instance it could not make, together with the pool the move was for. A reload that
+refused its target (its entry, its type or the pool's verdict) keeps the refusal's reason. A reload that ended with
+another kind of result keeps "the move ended with" and a readable name of that result, for a refused reload the lease
+lost or the budget spent. Any other failure and an exception are kept as "the move failed", never with their text.
+The list of pools answers the reason as the move refusal of an instance that runs in another pool than its
 type's, while the type is still assigned to the pool the reason was kept for; the walk drops it when the instance is
 moved or no longer runs in another pool than its type's.
 

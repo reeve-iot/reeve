@@ -333,6 +333,25 @@ public sealed class PluginPoolAssignmentConvergenceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_move_refused_for_a_lost_lease_keeps_a_readable_name_of_that_result()
+    {
+        _records.MarkBootFinished();
+        var instance = Guid.NewGuid();
+        _running.Misplaced.Add(Misplaced(instance));
+        _running.Held[instance] = new TaskCompletionSource<PluginInstanceManager.LaneAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _running.Held[instance].SetResult(Answer(new CallResult.Refused(RefusalKind.LeaseLost)));
+        var convergence = Convergence();
+        using var superseded = new CancellationTokenSource();
+
+        var run = convergence.RunAsync(superseded.Token);
+        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
+        await superseded.CancelAsync();
+        await run.WaitAsync(Bound);
+
+        convergence.RefusalOf(instance, "second").Should().Be("the move ended with a refusal, the lease was lost");
+    }
+
+    [Fact]
     public async Task A_reason_is_answered_only_for_the_pool_the_move_was_refused_for()
     {
         _records.MarkBootFinished();
