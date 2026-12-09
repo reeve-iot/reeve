@@ -173,6 +173,43 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_type_installed_at_the_registered_version_is_assigned()
+    {
+        var edge = PublishPool("edge");
+        var versioned = new PluginRegistry(
+            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase)
+            {
+                [TypeId] = registry.GetAll().OfType<PooledPluginFactory>().Single(),
+            },
+            new DiscoveryMatcherIndex([]),
+            versions: new Dictionary<string, string?> { [TypeId] = "1.0.0" });
+        stateView.TryGet().Returns(new PluginTypeState(new Dictionary<string, PluginTypeEntry>
+        {
+            [TypeId] = new(TypeId, null, "1.0.0", null, null),
+        }.ToFrozenDictionary()));
+
+        await AssignAsync("edge", Sut(registryOverride: versioned));
+
+        await verification.Received(1).EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>());
+        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).PoolId.Should().Be("edge");
+    }
+
+    [Fact]
+    public async Task A_type_registered_without_a_version_is_assigned_at_any_installed_version()
+    {
+        var edge = PublishPool("edge");
+        stateView.TryGet().Returns(new PluginTypeState(new Dictionary<string, PluginTypeEntry>
+        {
+            [TypeId] = new(TypeId, null, "2.0.0", null, null),
+        }.ToFrozenDictionary()));
+
+        await AssignAsync("edge");
+
+        await verification.Received(1).EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>());
+        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).PoolId.Should().Be("edge");
+    }
+
+    [Fact]
     public async Task A_type_the_registry_does_not_hold_is_not_found()
     {
         PublishPool("edge");
