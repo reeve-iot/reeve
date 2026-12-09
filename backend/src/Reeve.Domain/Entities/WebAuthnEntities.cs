@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Reeve.Domain.Serialization;
 
 namespace Reeve.Domain.Entities;
 
@@ -81,7 +82,7 @@ public sealed class UserWebAuthnCredential
     {
         try
         {
-            return JsonSerializer.Deserialize<List<string>>(transportsJson) ?? [];
+            return JsonSerializer.Deserialize(transportsJson, StoredJsonContext.Default.ListString) ?? [];
         }
         catch (JsonException)
         {
@@ -91,7 +92,7 @@ public sealed class UserWebAuthnCredential
 
     private void SetTransports(IReadOnlyList<string> transports)
     {
-        transportsJson = JsonSerializer.Serialize(transports ?? (IReadOnlyList<string>)[]);
+        transportsJson = JsonSerializer.Serialize(transports ?? [], StoredJsonContext.Default.IReadOnlyListString);
     }
 
     public static UserWebAuthnCredential Create(

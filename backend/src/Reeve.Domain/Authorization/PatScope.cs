@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Reeve.Domain.Serialization;
 
 namespace Reeve.Domain.Authorization;
 
@@ -66,17 +67,10 @@ public sealed class PatDeviceFilter
 
 public static class PatScopeJson
 {
-    public static readonly JsonSerializerOptions Options = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        WriteIndented = false,
-    };
-
     public static string Serialize(PatScope scope)
     {
         var dto = ToDto(scope);
-        return JsonSerializer.Serialize(dto, Options);
+        return JsonSerializer.Serialize(dto, PatScopeJsonContext.Default.PatScopeDto);
     }
 
     public static PatScope? TryParse(string? json)
@@ -86,7 +80,7 @@ public static class PatScopeJson
             return null;
         }
 
-        var dto = JsonSerializer.Deserialize<PatScopeDto>(json, Options)
+        var dto = JsonSerializer.Deserialize(json, PatScopeJsonContext.Default.PatScopeDto)
             ?? throw new JsonException("PatScope payload deserialised to null.");
 
         return FromDto(dto);
