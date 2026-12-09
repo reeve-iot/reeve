@@ -1553,7 +1553,7 @@ public sealed partial class PluginInstanceManager(
             case Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Selected { Factory: Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory pooled }:
                 try
                 {
-                    if (await WouldRefuseForMissingProxyAddressAsync(pooled, cancellationToken).ConfigureAwait(false))
+                    if (await pooled.WouldRefuseForMissingProxyAddressAsync(pooled.AssignedPool, cancellationToken).ConfigureAwait(false))
                     {
                         var missing = Reeve.Infrastructure.Plugins.Pools.Pooled.PooledCallFailures
                             .ProxyAddressMissing(pluginTypeId, pooled.AssignedPool).Message;
@@ -1561,7 +1561,14 @@ public sealed partial class PluginInstanceManager(
                             instanceId, pluginTypeId, judgeAt, missing, missing, hostUpgradeCures: false,
                             repeatsOnBoot: false, forMove, carriesVersion: true);
                     }
+                }
+                catch (Exception ex) when (!IsCallerCancellation(ex, cancellationToken))
+                {
+                    LogReloadEgressAddressUnchecked(logger, ex, instanceId, pluginTypeId);
+                }
 
+                try
+                {
                     await pooled.VerifyAsync(cancellationToken).ConfigureAwait(false);
                 }
                 catch (Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginCallException verdict) when (verdict.IsVerificationVerdict)
@@ -1579,16 +1586,6 @@ public sealed partial class PluginInstanceManager(
         }
 
         return null;
-    }
-
-    private async Task<bool> WouldRefuseForMissingProxyAddressAsync(
-        Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory pooled, CancellationToken cancellationToken)
-    {
-        if (!Reeve.Infrastructure.Plugins.Pools.PoolIds.ConnectsFromOutside(pooled.AssignedPool))
-            return false;
-        using var scope = serviceScopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        return await pooled.WouldRefuseForMissingProxyAddressAsync(pooled.AssignedPool, db, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<ReloadSwap> StopForReloadAsync(
@@ -2221,6 +2218,9 @@ public sealed partial class PluginInstanceManager(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} reloaded successfully.")]
     private static partial void LogPluginInstanceReloadedSuccessfully(ILogger logger, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Reload of plugin instance {InstanceId} ({PluginTypeId}) could not check the egress proxy address of its target before the stop; the start checks it again.")]
+    private static partial void LogReloadEgressAddressUnchecked(ILogger logger, Exception exception, Guid instanceId, string pluginTypeId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Reload of plugin instance {InstanceId} ({PluginTypeId}) could not verify its target before the stop; the start verifies it again.")]
     private static partial void LogReloadTargetUnverified(ILogger logger, Exception exception, Guid instanceId, string pluginTypeId);

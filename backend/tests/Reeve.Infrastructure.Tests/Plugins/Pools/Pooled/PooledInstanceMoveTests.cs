@@ -201,7 +201,8 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
     [Fact]
     public async Task A_reload_of_a_type_with_egress_in_an_outside_pool_without_the_section_keeps_the_old_copy_running()
     {
-        await using var parts = await PooledEgressParts.StartAsync(grantStore: new FixedGrantStore([PluginPermissions.HttpOutbound]));
+        await using var parts = await PooledEgressParts.StartAsync(
+            grantStore: new FixedGrantStore([PluginPermissions.HttpOutbound]), scopes: InstallRecordScopes());
         var second = await rig.AddPoolAsync(SecondPool);
         InstallPoolFixture([PluginPermissions.HttpOutbound]);
         SetConfig();
@@ -229,7 +230,7 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
     {
         await using var parts = await PooledEgressParts.StartAsync(
             new PoolEgressProxyOptions { ListenAddress = "127.0.0.1", Port = 0, AdvertisedHost = "egress.pools.test" },
-            new FixedGrantStore([PluginPermissions.HttpOutbound]));
+            new FixedGrantStore([PluginPermissions.HttpOutbound]), InstallRecordScopes());
         var second = await rig.AddPoolAsync(SecondPool);
         InstallPoolFixture([PluginPermissions.HttpOutbound]);
         SetConfig();
@@ -241,6 +242,27 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
         var outcome = await completion.WaitAsync(HangGuard);
 
         outcome.Result.Should().BeOfType<CallResult.Ok>();
+        PoolOfRunning().Should().Be(SecondPool);
+    }
+
+    [Fact]
+    public async Task A_reload_whose_grant_cannot_be_read_still_verifies_its_target_before_the_stop()
+    {
+        await using var parts = await PooledEgressParts.StartAsync(grantStore: new FailingGrantStore(), scopes: InstallRecordScopes());
+        var second = await rig.AddPoolAsync(SecondPool);
+        InstallPoolFixture([PluginPermissions.HttpOutbound]);
+        SetConfig();
+        manager = NewManager(pooledTypes: Types(egress: parts.Access));
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
+        rig.Assignments.Assign(FixtureTypeId, SecondPool);
+        var judging = rig.Verifications.HoldNextVerificationIn(SecondPool);
+
+        var (_, completion) = manager.RequestReloadForPool(_instanceId, SecondPool);
+        await judging.Reached;
+
+        rig.Calls.CountOf(LifecycleTargets.Stop).Should().Be(0, "the verification is judged before anything stops");
+        judging.Release();
+        (await completion.WaitAsync(HangGuard)).Result.Should().BeOfType<CallResult.Ok>();
         PoolOfRunning().Should().Be(SecondPool);
     }
 

@@ -289,7 +289,7 @@ public sealed class PluginPoolService(
             return;
         }
 
-        if (await factory.WouldRefuseForMissingProxyAddressAsync(poolId, db, cancellationToken))
+        if (await factory.WouldRefuseForMissingProxyAddressAsync(poolId, cancellationToken))
         {
             throw PoolAssignmentRefusals.EgressProxyNotConfigured(typeId, poolId);
         }

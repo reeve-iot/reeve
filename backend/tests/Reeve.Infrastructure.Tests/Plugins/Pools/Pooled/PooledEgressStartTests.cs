@@ -262,7 +262,7 @@ public sealed class PooledEgressStartTests
     {
         await using var parts = await PooledEgressParts.StartAsync();
         var timeout = days < 0 ? TimeSpan.FromMilliseconds(-5) : TimeSpan.FromDays(days);
-        var access = new PoolEgressAccess(parts.Grants, parts.Proxy, Options.Create(new SsrfGuardOptions { ConnectTimeout = timeout }), Substitute.For<IPluginGrantStore>());
+        var access = new PoolEgressAccess(parts.Grants, parts.Proxy, Options.Create(new SsrfGuardOptions { ConnectTimeout = timeout }), Substitute.For<IPluginGrantStore>(), PooledEgressParts.EmptyScopes());
         var instanceId = Guid.NewGuid();
         var host = Substitute.For<IPluginHostServices>();
         host.TryGet<PluginEgressGate>().Returns(NewGate(instanceId));

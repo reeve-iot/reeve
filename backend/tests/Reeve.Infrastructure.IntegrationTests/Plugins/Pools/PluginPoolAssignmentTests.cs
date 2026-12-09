@@ -137,6 +137,8 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
         return id;
     }
 
+    private IServiceScopeFactory Scopes => world.Services.GetRequiredService<IServiceScopeFactory>();
+
     private void PublishPool(string poolId)
     {
         var replica = new PoolReplica(poolId, PoolReplicaId.New(), Environment.ProcessId, Substitute.For<IPoolCaller>(), CancellationToken.None);
@@ -165,7 +167,8 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
                     new PoolCalls(() => owner.directory),
                     new PooledBindings(),
                     TimeProvider.System,
-                    PooledStartIntegrationTests.NewEgressAccess(),
+                    PooledStartIntegrationTests.NewStartedEgressAccess(
+                        owner.Scopes),
                     NullLoggerFactory.Instance,
                     Options.Create(new PluginsOptions()),
                     new PooledCallBudgets(Options.Create(new DeviceOnboardingServiceOptions()), Options.Create(new WorkloadObservationReplicationOptions())),

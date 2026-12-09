@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -8,22 +9,24 @@ using Reeve.PluginHost.Protocol.Plugins;
 namespace Reeve.Infrastructure.Plugins.Pools.Egress;
 
 internal sealed class PoolEgressAccess(
-    PoolEgressGrants grants, PoolEgressProxy proxy, IOptions<SsrfGuardOptions> guardOptions, IPluginGrantStore grantStore)
+    PoolEgressGrants grants, PoolEgressProxy proxy, IOptions<SsrfGuardOptions> guardOptions, IPluginGrantStore grantStore,
+    IServiceScopeFactory scopeFactory)
 {
-    public async Task<bool> WouldRefuseStartAsync(
-        IPluginFactory factory, string poolId, ReeveDbContext db, CancellationToken cancellationToken)
+    public async Task<bool> WouldRefuseStartAsync(IPluginFactory factory, string poolId, CancellationToken cancellationToken)
     {
-        if (!PoolIds.ConnectsFromOutside(poolId))
+        if (!PoolIds.ConnectsFromOutside(poolId) || proxy.AdvertisedEndPoint is not null)
         {
             return false;
         }
 
+        using var scope = scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var (repositoryId, requested) = await PluginRequestedPermissionsResolver
             .ResolveAsync(db, factory.PluginTypeId, PluginRequestedPermissionsResolver.FromFactory(factory), cancellationToken)
             .ConfigureAwait(false);
         var stored = await grantStore.LoadAsync(repositoryId, factory.PluginTypeId, cancellationToken).ConfigureAwait(false);
         var effective = PluginEffectiveGrant.Resolve(repositoryId, requested, stored);
-        return effective.Codes.Contains(PluginPermissions.HttpOutbound) && proxy.AdvertisedEndPoint is null;
+        return effective.Codes.Contains(PluginPermissions.HttpOutbound);
     }
 
     public PoolEgressSettings? Open(PooledBinding binding, string poolId)

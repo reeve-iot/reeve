@@ -297,6 +297,19 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task An_assignment_on_a_host_with_the_section_reads_no_grant()
+    {
+        var grants = Substitute.For<IPluginGrantStore>();
+        await using var parts = await PooledEgressParts.StartAsync(Section, grants);
+        PublishPool("edge");
+
+        await AssignAsync("edge", EgressService(parts), EgressTypeId);
+
+        await grants.DidNotReceiveWithAnyArgs().LoadAsync(default, default!, default);
+        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).PoolId.Should().Be("edge");
+    }
+
+    [Fact]
     public async Task A_type_without_network_egress_is_assigned_without_the_section()
     {
         await using var parts = await PooledEgressParts.StartAsync();

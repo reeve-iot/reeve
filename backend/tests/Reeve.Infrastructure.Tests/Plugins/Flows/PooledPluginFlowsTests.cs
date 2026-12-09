@@ -461,6 +461,45 @@ public sealed class PooledPluginFlowsTests
     }
 
     [Fact]
+    public async Task A_repair_submit_that_meets_the_missing_proxy_section_answers_its_text_and_is_not_a_crash()
+    {
+        await using var rig = await FlowRig.StartAsync();
+        await rig.Scope.AddPool(SecondPool).PublishAsync();
+        rig.Scope.Assignments.Assign(TypeId, SecondPool);
+        var instanceId = Guid.NewGuid();
+        var fakes = PoolHostFakes.Create();
+        fakes.Host.TryGet<PluginEgressGate>().Returns(NewGate(instanceId));
+
+        var answer = await rig.Flows.RepairSubmitAsync(
+            rig.Type, "step", Answers, RepairContext(instanceId, fakes.Host), TimeSpan.FromSeconds(30), CancellationToken.None);
+
+        answer.Lookup.Should().Be(FlowLookup.Found);
+        answer.Value.Should().BeOfType<ConfigFlowResult.Retry>().Which.Message
+            .Should().Be(PooledCallFailures.ProxyAddressMissing(TypeId, SecondPool).Message);
+        rig.Scope.Opened.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_action_submit_that_meets_the_missing_proxy_section_answers_its_text_and_is_not_a_crash()
+    {
+        await using var rig = await FlowRig.StartAsync();
+        await rig.Scope.AddPool(SecondPool).PublishAsync();
+        rig.Scope.Assignments.Assign(TypeId, SecondPool);
+        var instanceId = Guid.NewGuid();
+        rig.Serve(instanceId);
+        var fakes = PoolHostFakes.Create();
+        fakes.Host.TryGet<PluginEgressGate>().Returns(NewGate(instanceId));
+
+        var answer = await rig.Flows.ActionSubmitAsync(
+            TypeId, "step", Answers, ActionContext(instanceId, fakes.Host), TimeSpan.FromSeconds(30), CancellationToken.None);
+
+        answer.Lookup.Should().Be(FlowLookup.Found);
+        answer.Value.Should().BeOfType<ConfigFlowResult.Retry>().Which.Message
+            .Should().Be(PooledCallFailures.ProxyAddressMissing(TypeId, SecondPool).Message);
+        rig.Scope.Opened.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_submit_whose_verification_met_no_pool_fails_with_the_verification_failure_for_the_default_pool()
     {
         await using var rig = await FlowRig.StartAsync();

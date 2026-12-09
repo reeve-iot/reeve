@@ -395,7 +395,7 @@ row that matches is the answer.
 |---|---|---|---|
 | A call failed with a reason that begins `sdk_too_old` (the backend provides an older SDK than the build's floor), carries a major mismatch that a newer Reeve cures, or begins `target_framework_unsupported` (the build targets a .NET major the backend does not support) | *Backend too old* | That reason | The response (`hostUpgradeReason`), the badge and the replica's log |
 | A registration, start or reload was refused and the refusal repeats on boot | *Rejected* | The refusal's text | The response (`artifactRejectedReason`), the badge and the replica's log |
-| The activation failed with no host failure, and every call that did not succeed is a start or reload that failed at the target version or that waits for a pool that connects from outside, such as a failure in the plugin's own code, a saved secret that cannot be decrypted, a required field that a WASM configuration lacks, a type id that differs from the manifest's, the pool's refusal of the instance id (`previous_copy_running`, `instance_exists`), a native assembly that is missing, a start or reload refused for a missing egress proxy address (`egress_proxy_not_configured`) or, for a pool that connects from outside, a start or reload that met no connected pool, whose pool's session ended during the call, or whose describe overran its budget (a restart of the backend ends every pool's session and does not bring such a pool back) | No outcome | None; the badge is cleared | The instance's health and the replica's log |
+| The activation failed with no host failure, and every call that did not succeed is a start or reload that failed at the target version or that waits for a pool that connects from outside, such as a failure in the plugin's own code, a saved secret that cannot be decrypted, a required field that a WASM configuration lacks, a type id that differs from the manifest's, the pool's refusal of the instance id (`previous_copy_running`, `instance_exists`), a native assembly that is missing, a start or reload refused for a missing egress proxy address (`egress_proxy_not_configured`) or, for a pool that connects from outside, a start or reload that met no connected pool, whose pool's session ended during the call, or whose describe overran its budget (a restart of the backend ends every pool's session and does not bring such a pool back) | No outcome | None; the badge is cleared | The instance's health and the replica's log; for a reload refused for the address, whose running copy keeps its status and is not marked faulted, the instance's occurrence at the target version and, for a move, the Warning of the failed move |
 | It succeeded, and a part answered after restart (alert subscribers; a native type only) | *Requires restart* | `Version <v> is registered, but some of its parts load only after a restart. (<parts>)` | The badge and the replica's log |
 | It succeeded otherwise | None | None; the badge is cleared | Nothing to name |
 | Anything else: a call failed for another reason (a lost default pool, `pool_not_running` or `session_ended`; a verification describe that overran its budget in the default pool, `deadline_exceeded`; a refusal that does not repeat on boot, such as `manifest_missing`; a WASM host step), a call left an instance at another version, or the activation was cancelled or interrupted | *Requires restart* | Native: "Native plugin updated but could not be loaded without a service restart." when the instance's own start or reload fell short, otherwise "Native plugin updated, but its type could not be registered without a service restart." WASM: the activation's reason, which is the text of its first failure, or the registration's decline reason | The replica's log, and a WASM instance's badge; the response carries only `requiresRestart` |
@@ -537,13 +537,20 @@ operator's action.
 
 ### A reload judges its target before it stops the running instance
 
-A reload resolves its target build, then judges it by the members a start uses, in the order a start uses them: the
-version floor at the target version, the manifest's selection of the build and, for a build that runs in a pool, the
-pool's verification of the build against the manifest's declaration. Only a target that passes stops the running
-instance. A refused target ends the reload at the target version with the refusal's reason; the running instance keeps
-its status, is not marked faulted and keeps answering, and the refusal is recorded for the instance at the target
-version. Under `Warn` a floor above the host does not refuse the reload, as it does not refuse a start; under `Enforce`
-the reason is `sdk_too_old`, which a host upgrade cures, so the activation answers that the host needs an upgrade.
+A reload resolves its target build, then judges it by the members a start uses: the version floor at the target version,
+the manifest's selection of the build and, for a build that runs in a pool, the egress proxy address when the pool
+connects from outside, then the pool's verification of the build against the manifest's declaration. Only a target that
+passes stops the running instance. A refused target ends the reload at the target version with the refusal's reason; the
+running instance keeps its status, is not marked faulted and keeps answering, and the refusal is recorded for the
+instance at the target version. Under `Warn` a floor above the host does not refuse the reload, as it does not refuse a
+start; under `Enforce` the reason is `sdk_too_old`, which a host upgrade cures, so the activation answers that the host
+needs an upgrade.
+
+The address check asks the egress proxy for its advertised address first and reads nothing more when the host has one.
+Without one, it reads the type's effective grant, and a grant that holds `http.outbound` refuses the reload with the
+text of the start's refusal, `egress_proxy_not_configured`, which does not repeat on boot. A grant that cannot be read
+is not a verdict: the check is logged as not made and the reload goes on to the verification, and the start's own
+refusal stays the last word.
 
 The verification asks the pool that the type is assigned to, to describe the build, and creates nothing in it. It
 refuses a declaration that differs from the build and the builds the pool judges unloadable, and it records each refusal
@@ -1948,17 +1955,17 @@ starts it, as the recovery sweep does if the publication went unobserved. The re
 type, as every reload does, so a version that was installed and not yet reloaded becomes the running one with the move.
 A request for a move does not reset the instance's recovery back-off, while an operator's request resets it at once; a
 move's reload resets it when the old copy stops, so a move refused before the stop keeps it. A refusal of a move's
-reload, whether of the entry, of the type's selection or of the assigned pool's verdict, records an occurrence only when
-its reason differs from the one the latest occurrence of the same instance and version already holds, so the walk,
-which repeats the request at its retry interval for as long as the refusal stands, leaves one
-occurrence and its first time. A reload that no move requested records every refusal. The walk keeps, in memory, the
+reload, whether of the entry, of the type's selection, of the egress proxy address or of the assigned pool's verdict,
+records an occurrence only when its reason differs from the one the latest occurrence of the same instance and version
+already holds, so the walk, which repeats the request at its retry interval for as long as the refusal stands, leaves
+one occurrence and its first time. A reload that no move requested records every refusal. The walk keeps, in memory, the
 reason of the last move of each instance it could not make, together with the pool the move was for. A reload that
-refused its target (its entry, its type or the pool's verdict) keeps the refusal's reason. A reload that ended with
-another kind of result keeps "the move ended with" and a readable name of that result, for a refused reload the lease
-lost or the budget spent. Any other failure and an exception are kept as "the move failed", never with their text.
-The list of pools answers the reason as the move refusal of an instance that runs in another pool than its
-type's, while the type is still assigned to the pool the reason was kept for; the walk drops it when the instance is
-moved or no longer runs in another pool than its type's.
+refused its target (its entry, its type, its egress proxy address or the pool's verdict) keeps the refusal's reason. A
+reload that ended with another kind of result keeps "the move ended with" and a readable name of that result, for a
+refused reload the lease lost or the budget spent. Any other failure and an exception are kept as "the move failed",
+never with their text. The list of pools answers the reason as the move refusal of an instance that runs in another pool
+than its type's, while the type is still assigned to the pool the reason was kept for; the walk drops it when the
+instance is moved or no longer runs in another pool than its type's.
 
 A start can finish after the assignment moved and after the walk. After its publish, which holds neither the lane's gate
 nor the generation's activation, the start asks its plugin whether the type is assigned elsewhere and requests the move
