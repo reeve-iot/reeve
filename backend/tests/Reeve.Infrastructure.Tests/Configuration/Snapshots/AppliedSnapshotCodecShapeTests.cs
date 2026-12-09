@@ -52,7 +52,7 @@ public sealed class AppliedSnapshotCodecShapeTests
             .Build()
             .GetSection(SectionPath);
 
-    private static AppliedSnapshotCodec<AppliedSnapshotTestConfig> TestCodec() => new(new AppliedSnapshotTestFeature());
+    private static AppliedSnapshotCodec<AppliedSnapshotTestConfig> TestCodec() => new(new AppliedSnapshotTestFeature(), c => c.Get<AppliedSnapshotTestConfig>());
 
     [Fact]
     public void A_secret_suffix_on_a_nested_setting_that_is_not_a_secret_is_refused()
@@ -81,7 +81,7 @@ public sealed class AppliedSnapshotCodecShapeTests
         var feature = new AppliedSnapshotShapeDescriptor<AppliedSnapshotTestConfig>(
             ["Token"], config => string.IsNullOrEmpty(config.Token) ? ["Token is required"] : []);
 
-        var declared = new AppliedSnapshotCodec<AppliedSnapshotTestConfig>(feature).Declare(Section(("Name", "a"), (key, value)), SectionPath);
+        var declared = new AppliedSnapshotCodec<AppliedSnapshotTestConfig>(feature, c => c.Get<AppliedSnapshotTestConfig>()).Declare(Section(("Name", "a"), (key, value)), SectionPath);
 
         declared.Problems.Should().BeEmpty();
         declared.Sha.Should().NotBeNull();
@@ -93,7 +93,7 @@ public sealed class AppliedSnapshotCodecShapeTests
         var feature = new AppliedSnapshotShapeDescriptor<AppliedSnapshotTestConfig>(
             ["Token"], config => string.IsNullOrEmpty(config.Token) ? ["Token is required"] : []);
 
-        var declared = new AppliedSnapshotCodec<AppliedSnapshotTestConfig>(feature).Declare(Section(("Name", "a")), SectionPath);
+        var declared = new AppliedSnapshotCodec<AppliedSnapshotTestConfig>(feature, c => c.Get<AppliedSnapshotTestConfig>()).Declare(Section(("Name", "a")), SectionPath);
 
         declared.Problems.Should().Contain("Token is required");
     }
@@ -103,7 +103,7 @@ public sealed class AppliedSnapshotCodecShapeTests
     {
         var feature = new AppliedSnapshotShapeDescriptor<AppliedSnapshotDefaultedConfig>(["Secret"]);
 
-        var declared = new AppliedSnapshotCodec<AppliedSnapshotDefaultedConfig>(feature)
+        var declared = new AppliedSnapshotCodec<AppliedSnapshotDefaultedConfig>(feature, c => c.Get<AppliedSnapshotDefaultedConfig>())
             .Declare(Section(("Name", "a"), ("Secret_FILE", "/run/secrets/secret")), SectionPath);
 
         declared.Problems.Should().BeEmpty();
@@ -115,7 +115,7 @@ public sealed class AppliedSnapshotCodecShapeTests
     public void A_fault_that_is_not_a_malformed_value_is_not_reported_as_one()
     {
         var feature = new AppliedSnapshotShapeDescriptor<AppliedSnapshotFaultingConfig>([]);
-        var codec = new AppliedSnapshotCodec<AppliedSnapshotFaultingConfig>(feature);
+        var codec = new AppliedSnapshotCodec<AppliedSnapshotFaultingConfig>(feature, c => c.Get<AppliedSnapshotFaultingConfig>());
 
         var declare = () => codec.Declare(Section(("Boom", "x")), SectionPath);
 
@@ -140,7 +140,7 @@ public sealed class AppliedSnapshotCodecShapeTests
         var resolver = Substitute.For<ISecretResolver>();
         var tree = new JsonObject { ["Name"] = "a", ["Endpoints"] = new JsonArray(new JsonObject { ["Url"] = "u", ["Password"] = "inline-secret-value" }) };
 
-        var material = await new AppliedSnapshotCodec<AppliedSnapshotTestConfig>(new AppliedSnapshotTestFeature())
+        var material = await new AppliedSnapshotCodec<AppliedSnapshotTestConfig>(new AppliedSnapshotTestFeature(), c => c.Get<AppliedSnapshotTestConfig>())
             .MaterialiseAsync(tree, resolver, registry, "active", CancellationToken.None, CancellationToken.None);
 
         material.Config!.Endpoints!.Single().Password.Should().Be("inline-secret-value");
@@ -179,7 +179,7 @@ public sealed class AppliedSnapshotCodecShapeTests
     {
         var tree = new JsonObject { ["Name"] = "a", ["Token_FILE"] = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "token") };
 
-        var material = await new AppliedSnapshotCodec<AppliedSnapshotTestConfig>(new AppliedSnapshotTestFeature())
+        var material = await new AppliedSnapshotCodec<AppliedSnapshotTestConfig>(new AppliedSnapshotTestFeature(), c => c.Get<AppliedSnapshotTestConfig>())
             .MaterialiseAsync(tree, Substitute.For<ISecretResolver>(), Substitute.For<IKnownSecretRegistry>(), "active", CancellationToken.None, CancellationToken.None, tolerateUnresolved: true);
 
         material.Unresolved.Should().ContainSingle();
@@ -187,7 +187,7 @@ public sealed class AppliedSnapshotCodecShapeTests
     }
 
     private static Task<AppliedSnapshotMaterial<AppliedSnapshotTestConfig>> MaterialiseTokenReferenceAsync(ISecretResolver resolver) =>
-        new AppliedSnapshotCodec<AppliedSnapshotTestConfig>(new AppliedSnapshotTestFeature())
+        new AppliedSnapshotCodec<AppliedSnapshotTestConfig>(new AppliedSnapshotTestFeature(), c => c.Get<AppliedSnapshotTestConfig>())
             .MaterialiseAsync(new JsonObject { ["Name"] = "a", ["Token_REF"] = "ref:vault:kv/app#token" }, resolver, Substitute.For<IKnownSecretRegistry>(), "active",
                 CancellationToken.None, CancellationToken.None, tolerateUnresolved: true);
 }

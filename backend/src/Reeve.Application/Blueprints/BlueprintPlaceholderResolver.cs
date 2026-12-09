@@ -126,7 +126,7 @@ public static partial class BlueprintPlaceholderResolver
                 writer.WriteEndObject();
                 break;
             default:
-                var json = JsonSerializer.Serialize(bound);
+                var json = BlueprintJsonValue.ToJson(bound);
                 writer.WriteRawValue(json);
                 break;
         }

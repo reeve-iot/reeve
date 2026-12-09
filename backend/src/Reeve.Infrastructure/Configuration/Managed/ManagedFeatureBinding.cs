@@ -7,7 +7,7 @@ public sealed class ManagedFeatureBinding<TSection, TConfig>(
     Func<TSection, IReadOnlyList<string>> validate,
     Func<TSection, TConfig> build,
     Func<IServiceProvider, Action<TConfig>> changed,
-    Func<IConfigurationSection, ManagedSecretBindings, TSection>? bind = null,
+    Func<IConfigurationSection, ManagedSecretBindings, TSection> bind,
     Func<IServiceProvider, Action>? applied = null,
     bool readAtStartOnly = false)
     where TSection : class, new()
@@ -25,5 +25,5 @@ public sealed class ManagedFeatureBinding<TSection, TConfig>(
 
     public Func<IServiceProvider, Action>? Applied { get; } = applied;
 
-    public Func<IConfigurationSection, ManagedSecretBindings, TSection> Bind { get; } = bind ?? ((section, _) => section.Get<TSection>() ?? new TSection());
+    public Func<IConfigurationSection, ManagedSecretBindings, TSection> Bind { get; } = bind;
 }

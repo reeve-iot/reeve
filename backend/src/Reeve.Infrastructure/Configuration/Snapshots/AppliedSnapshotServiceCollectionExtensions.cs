@@ -47,24 +47,27 @@ public static class AppliedSnapshotServiceCollectionExtensions
         this IServiceCollection services,
         IConfiguration configuration,
         IAppliedSnapshotDescriptor<TConfig> feature,
+        Func<IConfiguration, TConfig?> bind,
         Func<IServiceProvider, Func<TConfig?>> versionZero,
         AppliedSnapshotSeeder<TConfig>? seeder = null)
         where TConfig : class =>
-        services.AddAppliedSnapshotFeature(configuration, feature, versionZero, seeder is null ? null : _ => seeder);
+        services.AddAppliedSnapshotFeature(configuration, feature, bind, versionZero, seeder is null ? null : _ => seeder);
 
     public static IServiceCollection AddAppliedSnapshotFeature<TConfig>(
         this IServiceCollection services,
         IConfiguration configuration,
         IAppliedSnapshotDescriptor<TConfig> feature,
+        Func<IConfiguration, TConfig?> bind,
         Func<IServiceProvider, Func<TConfig?>> versionZero,
         Func<IServiceProvider, AppliedSnapshotSeeder<TConfig>>? seeder)
         where TConfig : class
     {
         ArgumentNullException.ThrowIfNull(feature);
+        ArgumentNullException.ThrowIfNull(bind);
         ArgumentNullException.ThrowIfNull(versionZero);
         services.AddAppliedSnapshotKernel();
         var managed = services.AddManagedSection(configuration, feature.Feature, feature.Section);
-        var codec = new AppliedSnapshotCodec<TConfig>(feature);
+        var codec = new AppliedSnapshotCodec<TConfig>(feature, bind);
         services.AddSingleton(codec);
         services.AddKeyedSingleton<IAppliedSnapshotLoader>(feature.Feature, (sp, _) => NewLoader(sp));
         services.AddSingleton<IAppliedSnapshotLoader>(sp => sp.GetRequiredKeyedService<IAppliedSnapshotLoader>(feature.Feature));

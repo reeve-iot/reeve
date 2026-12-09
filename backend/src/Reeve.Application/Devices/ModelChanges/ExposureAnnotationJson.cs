@@ -1,22 +1,17 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
+using Reeve.Application.Serialization;
 
 namespace Reeve.Application.Devices.ModelChanges;
 
 public static class ExposureAnnotationJson
 {
-    private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
-    {
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
-    };
-
     public static string? Serialize(ExposureAnnotation annotation) =>
-        annotation.Entries.Count == 0 ? null : JsonSerializer.Serialize(annotation, Options);
+        annotation.Entries.Count == 0 ? null : JsonSerializer.Serialize(annotation, ExposureAnnotationJsonContext.Default.ExposureAnnotation);
 
     public static ExposureAnnotation Deserialize(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return ExposureAnnotation.Empty;
-        try { return JsonSerializer.Deserialize<ExposureAnnotation>(json, Options) ?? ExposureAnnotation.Empty; }
+        try { return JsonSerializer.Deserialize(json, ExposureAnnotationJsonContext.Default.ExposureAnnotation) ?? ExposureAnnotation.Empty; }
         catch (JsonException) { return ExposureAnnotation.Empty; }
     }
 }

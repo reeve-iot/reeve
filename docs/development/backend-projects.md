@@ -22,14 +22,14 @@ builds.
 | Project | Owns | May reference | Notable contents |
 | --- | --- | --- | --- |
 | `Reeve.Api.Contracts` | The remaining DTOs on the wire between the backend and the SPA or the mobile app: REST request and response shapes, realtime event payloads, the workload and plugin-repository DTOs, serializer options. Same namespaces as the SDK's `Reeve.Contracts`. Not published. | the SDK `Reeve.Contracts` package (packages `ReeveWorkflow.Abstractions`, `Reeve.Workloads.Abstractions`) | `Devices/`, `Cameras/`, `Automations/`, `Workloads/`, `Serialization/`, `Validation/` |
-| `Reeve.Domain` | Entities, aggregate invariants, the permission catalog, the authorization policy evaluator. | the SDK `Reeve.Contracts` package, Api.Contracts | `Entities/`, `Authorization/`, `Permissions/`, `Alerts/`, `Workloads/` |
-| `Reeve.Application` | Use cases: service interfaces, command and query objects, validation, per-feature exceptions, the audit-writer abstraction. | Domain, the SDK packages, Api.Contracts | one folder per feature area, for example `Devices/`, `Automations/`, `Plugins/`, `Workloads/`, `Security/` |
+| `Reeve.Domain` | Entities, aggregate invariants, the permission catalog, the authorization policy evaluator. | the SDK `Reeve.Contracts` package, Api.Contracts | `Entities/`, `Authorization/`, `Permissions/`, `Alerts/`, `Workloads/`, `Serialization/` |
+| `Reeve.Application` | Use cases: service interfaces, command and query objects, validation, per-feature exceptions, the audit-writer abstraction. | Domain, the SDK packages, Api.Contracts | one folder per feature area, for example `Devices/`, `Automations/`, `Plugins/`, `Workloads/`, `Security/`, and `Serialization/` for the generated JSON contexts |
 | `Reeve.Infrastructure` | Every implementation: EF Core persistence and migrations, identity, the plugin host (including the launcher that starts pool processes over two anonymous pipes with an allowlisted environment, the endpoints that answer a pool's host calls, the SOCKS5 proxy that carries a pooled plugin's HTTP egress, and the proxies that stand in for plugins running in a pool), the workflow engine integration, object storage, cluster locks, health checks, telemetry writes. | Application, Domain, Api.Contracts, PluginHost.Protocol, Egress, the SDK packages | `Persistence/`, `Migrations/`, `Plugins/`, `Automations/`, `Cluster/`, `Locks/`, `ObjectStorage/`, `HealthChecks/` |
 | `Reeve.Api` | The HTTP and realtime entry point: controllers, hubs, authentication handlers, rate limiting, exception-to-ProblemDetails mapping, the cluster pipeline (`UseReeveCluster` runs first, after request logging, security headers and CORS) and its error writer in `ClusterHost/`, and the composition root. | Application, Infrastructure, Api.Contracts, the SDK packages | `Controllers/`, `Hubs/`, `Realtime/`, `RateLimiting/`, `ExceptionHandling/`, `Swagger/` |
 | `Reeve.Api.E2E` | The end-to-end test surface: the anonymous `api/test` controller, the settable clock, the plugin release-asset fixture, and the module that registers them. Only the E2E image contains it; the host loads it under the `E2E` environment. | Api | none |
 | `ContractsCodegen` (`backend/contracts-codegen`) | The generator that writes the frontend's Zod mirrors of the contract types into `frontend/src/contracts/generated/`. CI fails when the committed files differ from its output. | the SDK `Reeve.Contracts` package, Api.Contracts | `Areas/`, `Zod/` |
 | `Reeve.MatterBridge.Protocol` | The wire protocol between the host and the Matter bridge sidecar. Not published. | the SDK `Reeve.Adapters.Protocol` and `Reeve.Contracts` packages | `services/adapter-protocol/` |
-| `Reeve.Egress` | The outbound-HTTP code both the backend and the pool process load: the redirect handler (including the rule that keeps a GitLab request inside its project), recorded-path redaction, certificate pinning, the listed-root certificate check, the record of a rejected certificate, the cap of a request's HTTP version at HTTP/2 and TLS options without session resumption. | the SDK `Reeve.PluginAbstractions` package | none |
+| `Reeve.Egress` | The outbound-HTTP code both the backend and the pool process load: the redirect handler (including the rule that keeps a GitLab request inside its project), recorded-path redaction, certificate pinning, the listed-root certificate check, the record of a rejected certificate, the cap of a request's HTTP version at HTTP/2 and TLS options without session resumption. | the SDK `Reeve.PluginAbstractions` package | `Serialization/` |
 | `Reeve.PluginHost.Protocol` | The private wire protocol between the backend and a pool process: the frame codec, the messages, the handshake, the symmetric request session, and the records of the `plugin.*` and `host.*` targets, which carry plugin SDK types where those are plain data. | the SDK `Reeve.PluginAbstractions` and `Reeve.PluginPackaging` packages | `Frames/`, `Messages/`, `Handshake/`, `Session/`, `Plugins/` |
 | `Reeve.PluginHost` | The pool process, an executable assembly: it says hello over two inherited pipes (started by the backend with four arguments) or over a WebSocket it dials (started with no argument and the variables `REEVE_POOL_ID`, `REEVE_POOL_URL` and one of `REEVE_POOL_TOKEN` and `REEVE_POOL_TOKEN_FILE`, and optionally `REEVE_POOL_FILES_DIR`; the connect mode), runs a session, answers `pool.ping` and `pool.shutdown`, and runs plugin instances and type scopes: it answers the `plugin.*` targets and gives each plugin a host-services facade whose members call the backend through the `host.*` targets, the ordered baseline calls (log, audit, device events, issues) on a lane per binding and every other call with `PoolOwners.Instance` or `PoolOwners.Type` as its owner and no lane (`Instances/`, `Types/`, `Facade/`), including the vended HTTP client that sends a pooled plugin's requests to the backend's proxy (`Egress/`), after loading the plugin assembly into a load context of its own (`Loading/`), and, in connect mode, fetching an offered plugin build into the pool's files directory (`Files/`; see [plugins](../architecture/plugins.md)). Exit codes: 0 after a shutdown request or a signal, 1 after an unexpected failure, 2 for bad arguments, handles that are not open pipes, invalid connect settings or a files directory that cannot be prepared, 3 when the host refuses the handshake (pipe mode only), 4 when the handshake or the session is lost. | Reeve.PluginHost.Protocol, Egress, the SDK `Reeve.PluginAbstractions` and `Reeve.PluginPackaging` packages | `Instances/`, `Types/`, `Facade/`, `Egress/`, `Loading/`, `Files/` |
 
@@ -72,6 +72,31 @@ are Android workload projects and are not part of `Reeve.slnx`; see [mobile.md](
   normalised to `application/problem+json` with a trace id.
 - The test-support controller under `api/test` lives in `Reeve.Api.E2E`, which only the E2E image carries. See
   [e2e-testing.md](e2e-testing.md#running-the-end-to-end-suite).
+
+## Configuration binding
+
+`Reeve.Infrastructure` and `Reeve.Api` set `EnableConfigurationBindingGenerator`, so every call that binds
+configuration (`Bind`, `Get<T>`, `GetValue<T>`, `Configure<T>`) is compiled into generated code rather than resolved by
+reflection. The host is prepared for NativeAOT this way, and a configuration value reaches an options type the same
+way on both runtimes. Rules that keep it that way:
+
+- An options type has settable properties (`{ get; set; }`). The generator skips an `init`-only property without a
+  diagnostic, which leaves it at its default whatever the configuration says. A property whose accessor validates the
+  value declares that in `set`.
+- A call the generator cannot see, such as `Get<T>()` on a type parameter, reports SYSLIB1104. A generic helper takes the
+  concrete binder from its caller (`ManagedFeatureBinding` takes `bind`, `AddAppliedSnapshotFeature` takes `bind`).
+- Annotation rules are checked by a generated validator, never by `ValidateDataAnnotations()`: declare
+  `[OptionsValidator] public sealed partial class XAnnotationsValidator : IValidateOptions<X>;` beside the options type
+  and register it with `ValidateAnnotations<X, XAnnotationsValidator>(X.SectionName)`. A nested options object needs
+  `[ValidateObjectMembers(typeof(...))]`, which SYSLIB1212 asks for. The generated attributes ignore a custom
+  `ErrorMessage` on `[Range]`, so a rule with its own wording is an `.Validate(predicate, message)` instead.
+- A failure reads `Section:Member: The field Member must be between 1 and 365.`. The generated validator uses the
+  framework's own wording for each rule, and `ValidateAnnotations` takes the section so an operator finds the setting by
+  its key.
+
+[ConfigurationBindingTests](../../backend/tests/Reeve.Infrastructure.Tests/Configuration/ConfigurationBindingTests.cs)
+binds a value from a JSON section and from an environment variable into each options type through the real
+registration. A new options type gets a row there.
 
 ## Test projects
 
@@ -128,6 +153,14 @@ EF Core migrations for the host live in `backend/src/Reeve.Infrastructure/Migrat
 snapshot. Scaffold them with the pinned tool (`dotnet tool restore`, then `dotnet ef`), never a global `dotnet-ef`
 of another major version. The snapshot names the last migration (`LastMigrationId`), so two branches that each add
 one conflict on that line: drop yours and its Designer, take the other branch's snapshot and scaffold yours again.
+
+`dotnet ef` takes `Reeve.Api` as the startup project, so the design-time packages are referenced there and nowhere
+else: `Microsoft.EntityFrameworkCore.Design`, `CmdScale.EntityFrameworkCore.TimescaleDB.Design` (which teaches the
+tool about hypertables and aggregates) and the two Roslyn workspace packages that keep the Design package's Roslyn
+dependencies on the version the script block uses. They are marked `PrivateAssets=all` and `Publish=false`, so they
+sit in the build output the tool loads and stay out of the published image. A new design-time package follows the same
+rule; the published output must not contain `Microsoft.EntityFrameworkCore.Design.dll`, `Mono.TextTemplating.dll`,
+`Microsoft.CodeAnalysis.Workspaces*.dll` or the `BuildHost-*` folders.
 
 The workflow, workload and cluster libraries own their own migration histories. The boot order is the cluster
 runner, the workflow library's migrator, the host's chain, then workloads.

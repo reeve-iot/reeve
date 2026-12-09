@@ -508,6 +508,41 @@ public sealed class ReplicaStatusAlertReconcilerTests
         Alert("cluster.safe_mode", ("replica", "reeve-1"))!.State.Should().Be(AlertState.Resolved);
     }
 
+    [Fact]
+    public async Task An_alert_stores_the_replicas_it_concerns_and_what_else_its_kind_records_as_one_json_object()
+    {
+        reports.Set(Report(Own, faulted: [Fault(Matter)], safeMode: true, safeReason: "bad disk",
+            providers: [new SecretProviderStatus("vault", "degraded", "timed out", T0)],
+            awaitingRestart: [new ManagedConfigurationError("egress", "restart to apply", T0)], unresolved: 2));
+        reports.Set(Report("reeve-1", providers: [new SecretProviderStatus("vault", "degraded", "refused", T0)]));
+        reports.Record("reeve-2", alerts.Now - TimeSpan.FromMinutes(1), BootRefusal.ReasonPrefix + Refusal);
+
+        await Pass();
+
+        Alert("plugin.load_fault", ("pluginInstanceId", Matter.ToString("D")))!.Payload.MetadataJson
+            .Should().Be("""{"replicas":["reeve-0"],"pluginTypeId":"matter"}""");
+        Alert("secrets.provider_unhealthy", ("providerId", "vault"))!.Payload.MetadataJson
+            .Should().Be("""{"replicas":["reeve-0","reeve-1"]}""");
+        Alert("secrets.references_unresolved")!.Payload.MetadataJson
+            .Should().Be("""{"replicas":["reeve-0"],"raisedAtUtc":"2026-10-09T08:00:00+00:00"}""");
+        Alert("cluster.safe_mode", ("replica", Own))!.Payload.MetadataJson
+            .Should().Be("""{"replicas":["reeve-0"]}""");
+        Alert("configuration.pending", ("feature", "egress"), ("replica", Own))!.Payload.MetadataJson
+            .Should().Be("""{"replicas":["reeve-0"]}""");
+        Alert("cluster.start_refused", ("replica", "reeve-2"))!.Payload.MetadataJson
+            .Should().Be("""{"replicas":["reeve-2"],"refusedAtUtc":"2026-10-09T07:59:00+00:00"}""");
+    }
+
+    [Fact]
+    public async Task A_configuration_alert_stores_its_replica()
+    {
+        reports.Set(Report(Own, configuration: [Refused("egress", "bad")]));
+
+        await Pass();
+
+        ConfigurationAlert("egress", Own)!.Payload.MetadataJson.Should().Be("""{"replicas":["reeve-0"]}""");
+    }
+
     private const string Refusal = "Replica 'reeve-0' runs 1.0.0 (active) and holds a lease; this build, 2.0.0, runs beside itself only.";
 
     private AlertRecord? Refused(string replica) => Alert("cluster.start_refused", ("replica", replica));

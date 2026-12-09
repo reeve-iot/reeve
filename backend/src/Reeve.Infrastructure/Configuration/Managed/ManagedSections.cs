@@ -90,7 +90,14 @@ public static class ManagedSections
     private static void Descend(Type type, IConfigurationSection child, int pathOffset, List<string> unknown)
     {
         type = Nullable.GetUnderlyingType(type) ?? type;
-        if (type == typeof(string) || type.IsPrimitive || type.IsEnum || !child.GetChildren().Any()) return;
+        if (type == typeof(string) || type.IsPrimitive || type.IsEnum)
+        {
+            foreach (var nested in child.GetChildren())
+                unknown.Add(nested.Path[pathOffset..]);
+            return;
+        }
+
+        if (!child.GetChildren().Any()) return;
         if (type.GetInterfaces().Append(type).Any(i => i.IsGenericType
             && (i.GetGenericTypeDefinition() == typeof(IDictionary<,>) || i.GetGenericTypeDefinition() == typeof(IReadOnlyDictionary<,>))))
             return;

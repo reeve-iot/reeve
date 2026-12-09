@@ -69,7 +69,8 @@ internal sealed class ManagedHarness : IDisposable
         "Widget",
         section => section.Limit is > 0 ? [] : ["Limit must be positive"],
         section => new WidgetConfig(section.Limit!.Value),
-        _ => _ => { });
+        _ => _ => { },
+        (section, _) => section.Get<WidgetSection>() ?? new WidgetSection());
 
     public void Write(string name, string json) => File.WriteAllText(Path.Combine(directory, name), json);
 

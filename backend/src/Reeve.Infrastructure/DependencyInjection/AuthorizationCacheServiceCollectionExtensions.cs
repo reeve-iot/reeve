@@ -14,7 +14,7 @@ public static class AuthorizationCacheServiceCollectionExtensions
     {
         services.AddOptions<AuthorizationCacheOptions>()
             .Bind(configuration.GetSection(AuthorizationCacheOptions.SectionName))
-            .ValidateDataAnnotations()
+            .ValidateAnnotations<AuthorizationCacheOptions, AuthorizationCacheOptionsAnnotationsValidator>(AuthorizationCacheOptions.SectionName)
             .ValidateOnStart();
         services.AddSingleton(new AuthorizationCacheClock(TimeProvider.System));
         services.AddSingleton<DeviceViewerSnapshotProvider>();

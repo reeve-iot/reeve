@@ -4,5 +4,5 @@ public sealed class MatterBridgeWorkloadTokenOptions
 {
     public const string SectionName = "MatterBridge";
 
-    public string? WorkloadToken { get; init; }
+    public string? WorkloadToken { get; set; }
 }

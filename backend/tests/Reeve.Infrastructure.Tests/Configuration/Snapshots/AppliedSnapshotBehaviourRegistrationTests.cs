@@ -41,14 +41,14 @@ public sealed class AppliedSnapshotBehaviourRegistrationTests
     private sealed class WithEffects(AppliedSnapshotTestFeature feature) : IAppliedSnapshotDescriptorLike
     {
         public void Register(IServiceCollection services, IConfiguration configuration) =>
-            services.AddAppliedSnapshotFeature(configuration, feature, _ => () => AppliedSnapshotTestFeature.VersionZero);
+            services.AddAppliedSnapshotFeature(configuration, feature, c => c.Get<AppliedSnapshotTestConfig>(), _ => () => AppliedSnapshotTestFeature.VersionZero);
     }
 
     private sealed class WithoutBehaviour : IAppliedSnapshotDescriptorLike
     {
         public void Register(IServiceCollection services, IConfiguration configuration) =>
             services.AddAppliedSnapshotFeature(
-                configuration, new AppliedSnapshotShapeDescriptor<AppliedSnapshotTestConfig>(["Token"]), _ => () => AppliedSnapshotTestFeature.VersionZero);
+                configuration, new AppliedSnapshotShapeDescriptor<AppliedSnapshotTestConfig>(["Token"]), c => c.Get<AppliedSnapshotTestConfig>(), _ => () => AppliedSnapshotTestFeature.VersionZero);
     }
 
     private static AppliedSnapshotVersionRecord Version() =>

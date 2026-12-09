@@ -1,12 +1,16 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Reeve.Contracts.Devices.Canonical;
 
 namespace Reeve.Application.Devices.ModelChanges;
 
 public static class CanonicalDescriptor
 {
+    private static readonly JsonTypeInfo<CapabilityAvailabilityDescriptor> DescriptorTypeInfo =
+        CapabilityDescriptorSerialization.Options.GetTypeInfo<CapabilityAvailabilityDescriptor>();
+
     public static bool Equals(CapabilityAvailabilityDescriptor? left, CapabilityAvailabilityDescriptor? right)
     {
         if (left is null || right is null) return left is null && right is null;
@@ -27,7 +31,7 @@ public static class CanonicalDescriptor
     {
         if (descriptor is null) return "null";
         var normalized = Normalize(descriptor)!;
-        var json = JsonSerializer.Serialize(normalized, CapabilityDescriptorSerialization.Options);
+        var json = JsonSerializer.Serialize(normalized, DescriptorTypeInfo);
         using var document = JsonDocument.Parse(json);
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream)) WriteSorted(document.RootElement, writer);

@@ -4,5 +4,5 @@ public sealed class DatabaseStartupOptions
 {
     public const string SectionName = "Database:Startup";
 
-    public bool RunMigrationsOnStartup { get; init; } = true;
+    public bool RunMigrationsOnStartup { get; set; } = true;
 }

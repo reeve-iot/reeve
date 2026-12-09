@@ -3,6 +3,7 @@ using System.Net.Security;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
+using Reeve.Egress.Serialization;
 
 namespace Reeve.Egress;
 
@@ -53,16 +54,9 @@ public sealed record TlsRejection(
         }
     }
 
-    public string MetadataJson() => JsonSerializer.Serialize(new
-    {
-        policyErrors = PolicyErrors.ToString(),
-        chainStatus = ChainStatus,
-        subject = Subject,
-        issuer = Issuer,
-        notBefore = NotBefore,
-        notAfter = NotAfter,
-        thumbprintSha256 = ThumbprintSha256,
-    });
+    public string MetadataJson() => JsonSerializer.Serialize(
+        new TlsRejectionMetadata(PolicyErrors.ToString(), ChainStatus, Subject, Issuer, NotBefore, NotAfter, ThumbprintSha256),
+        EgressJsonContext.Default.TlsRejectionMetadata);
 
     private static string Utc(DateTimeOffset time) => time.ToString("yyyy-MM-dd HH:mm:ss'Z'", CultureInfo.InvariantCulture);
 
