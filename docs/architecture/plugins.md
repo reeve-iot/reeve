@@ -420,11 +420,10 @@ the type again: the answer depends on that verification, and it is *Rejected* wi
 the verdict. A failure that carries no version, such as a lost default pool, is not a failure at the target version.
 A failure that carries a pool that connects from outside, because the start or reload met no connected pool, the
 pool's session ended during the call or the describe overran, is taken as succeeded and the verdict asked again, so it
-alone asks for no restart and the instance's health names the pool and the cause. A WASM call its caller cancels is a cancellation,
-decided from the call's token, because the runtime reports a cancel with the text its own timeout uses.
-The classifier reads the call results, not the activation verdict: once the replica is stopping
-the verdict turns every non-ok result into an interruption, so a floor or a repeating refusal would read as a restart
-that could help.
+alone asks for no restart and the instance's health names the pool and the cause. A WASM call its caller cancels is a
+cancellation, decided from the call's token, because the runtime reports a cancel with the text its own timeout uses.
+The classifier reads the call results, not the activation verdict: once the replica is stopping the verdict turns every
+non-ok result into an interruption, so a floor or a repeating refusal would read as a restart that could help.
 
 The pool describes the workflow blocks, workflow triggers and alert subscribers of a native type and the backend
 registers them from the declaration, so of the parts only the alert subscribers' replacement can answer after restart.
