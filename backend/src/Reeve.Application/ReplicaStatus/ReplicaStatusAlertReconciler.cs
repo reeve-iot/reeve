@@ -179,7 +179,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
                         : "it has not connected since the backend started",
                     ["waiting"] = group.Max(item => item.Pool.WaitingInstances).ToString(System.Globalization.CultureInfo.InvariantCulture),
                 }),
-                new { replicas, poolId = group.Key });
+                new PoolAlertMetadata(replicas, group.Key), ApplicationJsonContext.Default.PoolAlertMetadata);
         }
 
         foreach (var group in reports.SelectMany(report => report.SecretProviders.Where(p => p.IsUnhealthy).Select(p => (report.ReplicaId, Provider: p)))
