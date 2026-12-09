@@ -360,6 +360,37 @@ public sealed class PoolTypeHostTests
     }
 
     [Fact]
+    public async Task A_scope_opened_after_an_update_that_keeps_the_entry_bytes_uses_the_context_loaded_before_it()
+    {
+        var contexts = new List<PluginLoadContext>();
+        await using var rig = await PoolRig.StartAsync(typeContextCreated: contexts.Add);
+        var root = Path.GetDirectoryName(PoolFixtureAssemblies.PathOf("PluginForPool"))!;
+        var files = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+            .Select(file => (Path: Path.GetRelativePath(root, file).Replace(Path.DirectorySeparatorChar, '/'), Content: File.ReadAllBytes(file)))
+            .ToArray();
+        var dependency = files.Single(file => file.Path == "Geralt.dll");
+        rig.Files.Offer("pool-fixture", BuildDigest, files);
+        rig.Files.Offer("pool-fixture", OtherDigest, files.Select(file => file.Path == dependency.Path ? (file.Path, [.. file.Content, 0]) : file).ToArray());
+        var before = Guid.NewGuid();
+        var after = Guid.NewGuid();
+        await Guarded.For(OpenBuildAsync(rig, before, "sha-1"), "the open before the update to answer");
+
+        await Guarded.For(OpenBuildAsync(rig, after, "sha-1", digest: OtherDigest), "the open after the update to answer");
+
+        var copies = Directory.EnumerateDirectories(rig.PoolFilesPath).ToList();
+        copies.Should().HaveCount(2, "the pool fetched the updated build beside the first");
+        var loadedFrom = copies.Single(copy => new FileInfo(Path.Combine(copy, dependency.Path)).Length == dependency.Content.Length);
+        contexts.Should().ContainSingle().Which.Assemblies
+            .Select(assembly => assembly.Location)
+            .Should().OnlyContain(location => !location.StartsWith(rig.PoolFilesPath, StringComparison.Ordinal) || location.StartsWith(loadedFrom, StringComparison.Ordinal));
+        rig.Types.ContextCount.Should().Be(1);
+        var first = await Guarded.For(rig.ProbeAsync(before), "the probe before the update to answer");
+        var second = await Guarded.For(rig.ProbeAsync(after), "the probe after the update to answer");
+        second.ObjectId.Should().Be(first.ObjectId);
+        second.Count.Should().Be(first.Count + 1);
+    }
+
+    [Fact]
     public async Task An_open_whose_fetch_fails_opens_no_scope_and_leaves_no_context()
     {
         var contexts = 0;
