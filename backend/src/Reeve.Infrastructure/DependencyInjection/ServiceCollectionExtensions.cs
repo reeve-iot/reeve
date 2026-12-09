@@ -219,7 +219,7 @@ public static class ServiceCollectionExtensions
         services
             .AddOptions<RedisOptions>()
             .Bind(configuration.GetSection(RedisOptions.SectionName))
-            .ValidateDataAnnotations()
+            .ValidateAnnotations<RedisOptions, RedisOptionsAnnotationsValidator>()
             .ValidateOnStart();
         services.AddSingleton<IValidateOptions<RedisOptions>, RedisOptionsValidator>();
         services.AddSingleton<IValidateOptions<RedisOptions>, RedisStartupWaitValidator>();
@@ -250,7 +250,7 @@ public static class ServiceCollectionExtensions
         services
             .AddOptions<RateLimitingStorageOptions>()
             .Bind(configuration.GetSection(RateLimitingStorageOptions.SectionName))
-            .ValidateDataAnnotations()
+            .ValidateAnnotations<RateLimitingStorageOptions, RateLimitingStorageOptionsAnnotationsValidator>()
             .ValidateOnStart();
         services.AddDistributedRateLimitStorage();
 
@@ -307,7 +307,7 @@ public static class ServiceCollectionExtensions
         services
             .AddOptions<TriggerRunOptions>()
             .Bind(configuration.GetSection(TriggerRunOptions.SectionName))
-            .ValidateDataAnnotations()
+            .ValidateAnnotations<TriggerRunOptions, TriggerRunOptionsAnnotationsValidator>()
             .ValidateOnStart();
         services.AddSingleton<Reeve.Infrastructure.Automations.TriggerRunDispatcher>();
         services.AddHostedService(sp => sp.GetRequiredService<Reeve.Infrastructure.Automations.TriggerRunDispatcher>());
@@ -317,13 +317,13 @@ public static class ServiceCollectionExtensions
         services
             .AddOptions<PostgresOptions>()
             .Bind(configuration.GetSection(PostgresOptions.SectionName))
-            .ValidateDataAnnotations()
+            .ValidateAnnotations<PostgresOptions, PostgresOptionsAnnotationsValidator>()
             .ValidateOnStart();
 
         services
             .AddOptions<JwtOptions>()
             .Bind(configuration.GetSection(JwtOptions.SectionName))
-            .ValidateDataAnnotations()
+            .ValidateAnnotations<JwtOptions, JwtOptionsAnnotationsValidator>()
             .ValidateOnStart();
 
         services.AddOidcOptions(configuration);
@@ -331,7 +331,7 @@ public static class ServiceCollectionExtensions
         services
             .AddOptions<BootstrapAdminOptions>()
             .Bind(configuration.GetSection(BootstrapAdminOptions.SectionName))
-            .ValidateDataAnnotations()
+            .ValidateAnnotations<BootstrapAdminOptions, BootstrapAdminOptionsAnnotationsValidator>()
             .ValidateOnStart();
 
         services
@@ -345,13 +345,13 @@ public static class ServiceCollectionExtensions
         services
             .AddOptions<AuditOptions>()
             .Bind(configuration.GetSection(AuditOptions.SectionName))
-            .ValidateDataAnnotations()
+            .ValidateAnnotations<AuditOptions, AuditOptionsAnnotationsValidator>()
             .ValidateOnStart();
 
         services
             .AddOptions<EgressLogOptions>()
             .Bind(configuration.GetSection(EgressLogOptions.SectionName))
-            .ValidateDataAnnotations()
+            .ValidateAnnotations<EgressLogOptions, EgressLogOptionsAnnotationsValidator>()
             .Validate(
                 o => o.FlushWindow > TimeSpan.Zero && o.FlushWindow <= TimeSpan.FromMinutes(5),
                 "EgressLog:FlushWindow must be greater than zero and at most 5 minutes.")
@@ -360,7 +360,7 @@ public static class ServiceCollectionExtensions
         services
             .AddOptions<AnalyticsOptions>()
             .Bind(configuration.GetSection(AnalyticsOptions.SectionName))
-            .ValidateDataAnnotations()
+            .ValidateAnnotations<AnalyticsOptions, AnalyticsOptionsAnnotationsValidator>()
             .ValidateOnStart();
 
         services
@@ -394,7 +394,7 @@ public static class ServiceCollectionExtensions
         services
             .AddOptions<LoginLockoutOptions>()
             .Bind(configuration.GetSection(LoginLockoutOptions.SectionName))
-            .ValidateDataAnnotations()
+            .ValidateAnnotations<LoginLockoutOptions, LoginLockoutOptionsAnnotationsValidator>()
             .ValidateOnStart();
 
         services
@@ -415,7 +415,7 @@ public static class ServiceCollectionExtensions
         services
             .AddOptions<BootstrapOptions>()
             .Bind(configuration.GetSection(BootstrapOptions.SectionName))
-            .ValidateDataAnnotations();
+            .ValidateAnnotations<BootstrapOptions, BootstrapOptionsAnnotationsValidator>();
         services.AddSingleton<IBootStateStore, DbBootStateStore>();
 
         services.AddSingleton<IReplicaBootStateStore, ReplicaBootStateStore>();
@@ -715,7 +715,8 @@ public static class ServiceCollectionExtensions
         services
             .AddOptions<WorkflowOptions>()
             .Bind(configuration.GetSection(WorkflowOptions.SectionName))
-            .ValidateDataAnnotations()
+            .ValidateAnnotations<WorkflowOptions, WorkflowOptionsAnnotationsValidator>()
+            .Validate(options => options.MaxPayloadValueBytes > 0, "MaxPayloadValueBytes must be greater than 0")
             .ValidateOnStart();
 
         services
@@ -789,7 +790,7 @@ public static class ServiceCollectionExtensions
         services
             .AddOptions<CameraMotionOptions>()
             .Bind(configuration.GetSection(CameraMotionOptions.SectionName))
-            .ValidateDataAnnotations()
+            .ValidateAnnotations<CameraMotionOptions, CameraMotionOptionsAnnotationsValidator>()
             .ValidateOnStart();
         services.AddSingleton<Reeve.Infrastructure.Cameras.Motion.IMotionStretchStore>(sp =>
             new Reeve.Infrastructure.Cameras.Motion.RedisMotionStretchStore(sp.GetRequiredService<StackExchange.Redis.IConnectionMultiplexer>()));
@@ -1182,7 +1183,7 @@ public static class ServiceCollectionExtensions
         services
             .AddOptions<Reeve.Infrastructure.Workloads.Gateway.WorkloadGatewayOptions>()
             .BindConfiguration(Reeve.Infrastructure.Workloads.Gateway.WorkloadGatewayOptions.SectionName)
-            .ValidateDataAnnotations()
+            .ValidateAnnotations<Reeve.Infrastructure.Workloads.Gateway.WorkloadGatewayOptions, Reeve.Infrastructure.Workloads.Gateway.WorkloadGatewayOptionsAnnotationsValidator>()
             .ValidateOnStart();
         Reeve.Infrastructure.Workloads.HostBootstrap.GatewayEndpointOptionsRegistration.AddGatewayEndpointOptions(services, configuration);
         services.AddSingleton<Reeve.Infrastructure.Workloads.HostBootstrap.IGatewayUpgradeProbe,
@@ -1193,7 +1194,7 @@ public static class ServiceCollectionExtensions
         services
             .AddOptions<Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptions>()
             .BindConfiguration(Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptions.SectionName)
-            .ValidateDataAnnotations()
+            .ValidateAnnotations<Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptions, Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptionsAnnotationsValidator>()
             .ValidateOnStart();
         Reeve.Infrastructure.Workloads.PluginRoll.PluginRollOptionsRegistration.AddPluginRollOptions(services);
         services.AddSingleton<Reeve.Infrastructure.Workloads.PluginRoll.PluginRollFleetConfiguration>();
@@ -1837,7 +1838,7 @@ public static class ServiceCollectionExtensions
         services
             .AddOptions<DebugOptions>()
             .Bind(configuration.GetSection(DebugOptions.SectionName))
-            .ValidateDataAnnotations()
+            .ValidateAnnotations<DebugOptions, DebugOptionsAnnotationsValidator>()
             .ValidateOnStart();
         services.AddOptions<ReeveWorkflow.Debug.WorkflowDebugOptions>().Configure<IOptions<DebugOptions>>(
             (target, source) =>
@@ -1941,7 +1942,7 @@ public static class ServiceCollectionExtensions
         services
             .AddOptions<WidgetGalleryOptions>()
             .Bind(configuration.GetSection(WidgetGalleryOptions.SectionName))
-            .ValidateDataAnnotations();
+            .ValidateAnnotations<WidgetGalleryOptions, WidgetGalleryOptionsAnnotationsValidator>();
         services.AddHttpClient("widgets")
             .ConfigurePrimaryHttpMessageHandler(sp =>
             {
@@ -2318,7 +2319,7 @@ public static class ServiceCollectionExtensions
         services
             .AddOptions<OidcOptions>()
             .Bind(configuration.GetSection(OidcOptions.SectionName))
-            .ValidateDataAnnotations()
+            .ValidateAnnotations<OidcOptions, OidcOptionsAnnotationsValidator>()
             .ValidateOnStart();
         return services;
     }

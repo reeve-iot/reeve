@@ -32,7 +32,7 @@ public sealed class AppliedSnapshotShaPinTests
     [Fact]
     public void A_declaration_with_every_secret_form_in_a_list_keeps_the_sha_and_document_it_had_before_the_codec_was_reworked()
     {
-        var declared = new AppliedSnapshotCodec<AppliedSnapshotTestConfig>(new AppliedSnapshotTestFeature()).Declare(
+        var declared = new AppliedSnapshotCodec<AppliedSnapshotTestConfig>(new AppliedSnapshotTestFeature(), c => c.Get<AppliedSnapshotTestConfig>()).Declare(
             Section(
                 ("Name", "pinned"),
                 ("Limit", "3"),
@@ -54,7 +54,7 @@ public sealed class AppliedSnapshotShaPinTests
     [Fact]
     public void A_declaration_with_secrets_in_a_map_keeps_the_sha_and_document_it_had_before_the_codec_was_reworked()
     {
-        var declared = new AppliedSnapshotCodec<MapConfig>(new MapDescriptor()).Declare(
+        var declared = new AppliedSnapshotCodec<MapConfig>(new MapDescriptor(), c => c.Get<MapConfig>()).Declare(
             Section(
                 ("Providers:docker:Url", "unix:///var/run/docker.sock"),
                 ("Providers:docker:Password_REF", "vault:kv/docker#token"),

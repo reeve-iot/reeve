@@ -37,7 +37,7 @@ public sealed class AppliedSnapshotFieldNamingTests
     private static AppliedSnapshotDeclared Declare(params (string Key, string Value)[] pairs)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(pairs.Select(pair => new KeyValuePair<string, string?>($"Map:{pair.Key}", pair.Value))).Build();
-        return new AppliedSnapshotCodec<MapConfig>(new MapDescriptor()).Declare(configuration.GetSection("Map"), "Map");
+        return new AppliedSnapshotCodec<MapConfig>(new MapDescriptor(), c => c.Get<MapConfig>()).Declare(configuration.GetSection("Map"), "Map");
     }
 
     [Fact]

@@ -8,17 +8,17 @@ public sealed class PluginRollOptions
 {
     public const string SectionName = "Workloads:PluginRoll";
 
-    public int TurnBudgetSeconds { get; init; } = 300;
+    public int TurnBudgetSeconds { get; set; } = 300;
 
-    public int NudgeRetrySeconds { get; init; } = 30;
+    public int NudgeRetrySeconds { get; set; } = 30;
 
-    public int TurnLeaseSeconds { get; init; } = 30;
+    public int TurnLeaseSeconds { get; set; } = 30;
 
-    public int ReplicaLivenessSeconds { get; init; } = 30;
+    public int ReplicaLivenessSeconds { get; set; } = 30;
 
-    public int TurnDrainSeconds { get; init; } = 10;
+    public int TurnDrainSeconds { get; set; } = 10;
 
-    public int? FleetSize { get; init; }
+    public int? FleetSize { get; set; }
 
     public TimeSpan TurnBudget => TimeSpan.FromSeconds(TurnBudgetSeconds);
 

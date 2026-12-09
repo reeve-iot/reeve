@@ -2,33 +2,33 @@ namespace Reeve.Infrastructure.Workloads.Managed;
 
 public sealed record DeclaredWorkloadProviders
 {
-    public DeclaredDockerProvider? Docker { get; init; }
+    public DeclaredDockerProvider? Docker { get; set; }
 
-    public DeclaredKubernetesProvider? Kubernetes { get; init; }
+    public DeclaredKubernetesProvider? Kubernetes { get; set; }
 
-    public DeclaredManualProvider? Manual { get; init; }
+    public DeclaredManualProvider? Manual { get; set; }
 }
 
 public sealed record DeclaredDockerProvider
 {
-    public string? SocketUri { get; init; }
+    public string? SocketUri { get; set; }
 
-    public string? NetworkName { get; init; }
+    public string? NetworkName { get; set; }
 
-    public string? GatewayUrl { get; init; }
+    public string? GatewayUrl { get; set; }
 
-    public List<DeclaredRegistryCredential>? RegistryCredentials { get; init; }
+    public List<DeclaredRegistryCredential>? RegistryCredentials { get; set; }
 }
 
 public sealed record DeclaredRegistryCredential
 {
-    public string? HostPattern { get; init; }
+    public string? HostPattern { get; set; }
 
-    public string? Username { get; init; }
+    public string? Username { get; set; }
 
-    public string? Token { get; init; }
+    public string? Token { get; set; }
 
-    public DeclaredRegistryAuthType? AuthType { get; init; }
+    public DeclaredRegistryAuthType? AuthType { get; set; }
 }
 
 public enum DeclaredRegistryAuthType
@@ -39,21 +39,21 @@ public enum DeclaredRegistryAuthType
 
 public sealed record DeclaredKubernetesProvider
 {
-    public string? Namespace { get; init; }
+    public string? Namespace { get; set; }
 
-    public DeclaredKubernetesConnectionMode? ConnectionMode { get; init; }
+    public DeclaredKubernetesConnectionMode? ConnectionMode { get; set; }
 
-    public string? Kubeconfig { get; init; }
+    public string? Kubeconfig { get; set; }
 
-    public string? KubeconfigContext { get; init; }
+    public string? KubeconfigContext { get; set; }
 
-    public string? DefaultStorageClassName { get; init; }
+    public string? DefaultStorageClassName { get; set; }
 
-    public string? ImagePullSecretName { get; init; }
+    public string? ImagePullSecretName { get; set; }
 
-    public bool? AllowUnsupportedOverrides { get; init; }
+    public bool? AllowUnsupportedOverrides { get; set; }
 
-    public string? GatewayUrl { get; init; }
+    public string? GatewayUrl { get; set; }
 }
 
 public enum DeclaredKubernetesConnectionMode
@@ -64,21 +64,21 @@ public enum DeclaredKubernetesConnectionMode
 
 public sealed record DeclaredManualProvider
 {
-    public string? ExternalGatewayUrl { get; init; }
+    public string? ExternalGatewayUrl { get; set; }
 }
 
 public sealed record DeclaredWorkloadOrchestrator
 {
-    public string? Provider { get; init; }
+    public string? Provider { get; set; }
 
-    public bool? AllowUnpinnedImages { get; init; }
+    public bool? AllowUnpinnedImages { get; set; }
 
-    public List<DeclaredRegistryMirror>? Mirrors { get; init; }
+    public List<DeclaredRegistryMirror>? Mirrors { get; set; }
 }
 
 public sealed record DeclaredRegistryMirror
 {
-    public string? MatchRegistry { get; init; }
+    public string? MatchRegistry { get; set; }
 
-    public string? MirrorRegistry { get; init; }
+    public string? MirrorRegistry { get; set; }
 }

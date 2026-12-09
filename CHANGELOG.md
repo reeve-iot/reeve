@@ -80,6 +80,13 @@ Upgrading:
 
 ### Changed
 
+- A setting that fails its range or required check is reported as `Member: The field Member must be between 1 and 365.`
+  where it read `DataAnnotation validation failed for 'RedisOptions' members: 'SessionLifetimeDays' with the error:
+  '...'.`; the rules and their wording are unchanged. `Workflow:ExecutionHistory:*` now enforces the ranges
+  [the configuration reference](docs/operations/configuration.md) lists for it: a value outside them (for example
+  `RetentionDays: 0`) refuses the start where it was silently accepted.
+- The host binds configuration through the configuration-binding source generator instead of reflection, a step toward
+  a NativeAOT host. Keys, defaults and values are unchanged.
 - The install and load reason `incompatible_host_version` is gone. A refusal by the floor carries one of the `sdk_*`
   codes of the Added section; an API client that matched the old reason matches these.
 - The frontend image no longer runs as root. nginx keeps its PID file in `/tmp`, so the chart drops the `/var/run`

@@ -44,7 +44,7 @@ public sealed class AppliedSnapshotNestedSequenceTests
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(pairs.Select(pair => new KeyValuePair<string, string?>($"Nested:{pair.Key}", pair.Value)))
             .Build();
-        var declared = new AppliedSnapshotCodec<TConfig>(new AppliedSnapshotShapeDescriptor<TConfig>(SecretFields)).Declare(configuration.GetSection("Nested"), "Nested");
+        var declared = new AppliedSnapshotCodec<TConfig>(new AppliedSnapshotShapeDescriptor<TConfig>(SecretFields), c => c.Get<TConfig>()).Declare(configuration.GetSection("Nested"), "Nested");
         declared.Problems.Should().BeEmpty();
         return declared.Forms.Select(form => form.Display).ToArray();
     }

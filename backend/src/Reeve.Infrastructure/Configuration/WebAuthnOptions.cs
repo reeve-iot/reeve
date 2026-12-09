@@ -7,31 +7,31 @@ public sealed class WebAuthnOptions
     public const string SectionName = "Authentication:WebAuthn";
 
     [Required(AllowEmptyStrings = false)]
-    public string RpId { get; init; } = string.Empty;
+    public string RpId { get; set; } = string.Empty;
 
     [Required(AllowEmptyStrings = false)]
-    public string RpName { get; init; } = "Reeve System";
+    public string RpName { get; set; } = "Reeve System";
 
     [MinLength(1)]
-    public string[] AllowedOrigins { get; init; } = [];
+    public string[] AllowedOrigins { get; set; } = [];
 
-    public bool TrustOfficialAndroidApp { get; init; } = true;
+    public bool TrustOfficialAndroidApp { get; set; } = true;
 
-    public WebAuthnAttestationPolicy AttestationPolicy { get; init; } = WebAuthnAttestationPolicy.None;
+    public WebAuthnAttestationPolicy AttestationPolicy { get; set; } = WebAuthnAttestationPolicy.None;
 
-    public WebAuthnUserVerificationRequirement UserVerificationRequirement { get; init; }
+    public WebAuthnUserVerificationRequirement UserVerificationRequirement { get; set; }
         = WebAuthnUserVerificationRequirement.Preferred;
 
-    public WebAuthnAuthenticatorAttachment AuthenticatorAttachment { get; init; }
+    public WebAuthnAuthenticatorAttachment AuthenticatorAttachment { get; set; }
         = WebAuthnAuthenticatorAttachment.Any;
 
-    public WebAuthnSignCountStrictness SignCountStrictness { get; init; } = WebAuthnSignCountStrictness.Strict;
+    public WebAuthnSignCountStrictness SignCountStrictness { get; set; } = WebAuthnSignCountStrictness.Strict;
 
-    public WebAuthnResidentKeyRequirement ResidentKeyRequirement { get; init; }
+    public WebAuthnResidentKeyRequirement ResidentKeyRequirement { get; set; }
         = WebAuthnResidentKeyRequirement.Preferred;
 
     [Range(30, 3600)]
-    public int ChallengeTtlSeconds { get; init; } = 300;
+    public int ChallengeTtlSeconds { get; set; } = 300;
 }
 
 public enum WebAuthnAttestationPolicy

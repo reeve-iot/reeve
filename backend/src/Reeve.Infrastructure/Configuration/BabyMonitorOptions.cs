@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Microsoft.Extensions.Options;
 
 namespace Reeve.Infrastructure.Configuration;
 
@@ -17,3 +18,6 @@ public sealed class BabyMonitorOptions
     [Range(1, 3600)] public int TestAlertCooldownSeconds { get; set; } = 30;
     [Range(1, 64)] public int MaxSessionsPerProfile { get; set; } = 16;
 }
+
+[OptionsValidator]
+public sealed partial class BabyMonitorOptionsAnnotationsValidator : IValidateOptions<BabyMonitorOptions>;

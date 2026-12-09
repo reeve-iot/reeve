@@ -1,6 +1,8 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Reeve.Infrastructure.DependencyInjection;
 
 namespace Reeve.Infrastructure.Workloads.HostBootstrap;
 
@@ -29,8 +31,11 @@ public static class GatewayEndpointOptionsRegistration
     {
         services.AddOptions<GatewayEndpointOptions>()
             .Bind(configuration.GetSection(GatewayEndpointOptions.SectionName))
-            .ValidateDataAnnotations();
+            .ValidateAnnotations<GatewayEndpointOptions, GatewayEndpointOptionsAnnotationsValidator>();
         services.AddSingleton<GatewayBaseUrlBuilder>();
         return services;
     }
 }
+
+[OptionsValidator]
+public sealed partial class GatewayEndpointOptionsAnnotationsValidator : IValidateOptions<GatewayEndpointOptions>;

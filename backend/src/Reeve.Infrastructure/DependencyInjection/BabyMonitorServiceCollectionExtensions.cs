@@ -15,7 +15,7 @@ public static class BabyMonitorServiceCollectionExtensions
     public static IServiceCollection AddBabyMonitor(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddOptions<BabyMonitorOptions>().Bind(configuration.GetSection(BabyMonitorOptions.SectionName))
-            .ValidateDataAnnotations().Validate(options => options.HeartbeatIntervalSeconds * 2 < options.SessionTtlSeconds,
+            .ValidateAnnotations<BabyMonitorOptions, BabyMonitorOptionsAnnotationsValidator>().Validate(options => options.HeartbeatIntervalSeconds * 2 < options.SessionTtlSeconds,
                 "BabyMonitor:HeartbeatIntervalSeconds must be less than half of SessionTtlSeconds.").ValidateOnStart();
         services.AddSingleton<BabyMonitorRedisTime>();
         services.AddSingleton<IBabyMonitorClock>(provider => provider.GetRequiredService<BabyMonitorRedisTime>());

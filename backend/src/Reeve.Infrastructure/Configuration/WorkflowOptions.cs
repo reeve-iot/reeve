@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Microsoft.Extensions.Options;
 using Reeve.Domain.Entities;
 using ReeveWorkflow.Core.Model;
 
@@ -8,30 +9,30 @@ public sealed class WorkflowOptions
 {
     public const string SectionName = "Workflow";
 
-    public WorkflowTraceMode TraceMode { get; init; } = WorkflowTraceMode.Errors;
+    public WorkflowTraceMode TraceMode { get; set; } = WorkflowTraceMode.Errors;
 
     public const int DefaultMaxPayloadValueBytes = 1024;
 
-    [Range(1, int.MaxValue, ErrorMessage = "MaxPayloadValueBytes must be greater than 0")]
-    public int MaxPayloadValueBytes { get; init; } = DefaultMaxPayloadValueBytes;
+    public int MaxPayloadValueBytes { get; set; } = DefaultMaxPayloadValueBytes;
 
-    public WorkflowVersionRetentionOptions Retention { get; init; } = new();
+    public WorkflowVersionRetentionOptions Retention { get; set; } = new();
 
-    public WorkflowExecutionHistoryRetentionOptions ExecutionHistory { get; init; } = new();
+    [ValidateObjectMembers(typeof(WorkflowExecutionHistoryRetentionOptionsAnnotationsValidator))]
+    public WorkflowExecutionHistoryRetentionOptions ExecutionHistory { get; set; } = new();
 
-    public WorkflowEngineOptions Engine { get; init; } = new();
+    public WorkflowEngineOptions Engine { get; set; } = new();
 
     [Range(5, 3600)]
-    public int WaitPollIntervalSeconds { get; init; } = 5;
+    public int WaitPollIntervalSeconds { get; set; } = 5;
 
     [Range(1, 86400)]
-    public int JournalReconcileIntervalSeconds { get; init; } = 900;
+    public int JournalReconcileIntervalSeconds { get; set; } = 900;
 
     [Range(1, 1440)]
-    public int JournalReconcileGraceMinutes { get; init; } = 15;
+    public int JournalReconcileGraceMinutes { get; set; } = 15;
 
     [Range(1, 5000)]
-    public int JournalReconcileMaxBatch { get; init; } = 200;
+    public int JournalReconcileMaxBatch { get; set; } = 200;
 }
 
 public sealed class WorkflowEngineOptions
@@ -39,29 +40,29 @@ public sealed class WorkflowEngineOptions
     public int ResumeIntervalSeconds
     {
         get;
-        init => field = value is >= 1 and <= 3600
+        set => field = value is >= 1 and <= 3600
             ? value
             : throw new ArgumentOutOfRangeException(
                 nameof(value), value, "Workflow:Engine:ResumeIntervalSeconds must be between 1 and 3600.");
     } = 30;
 
-    public string? ReplicaId { get; init; }
+    public string? ReplicaId { get; set; }
 
     public int ResumeMaxBatch
     {
         get;
-        init => field = value is >= 1 and <= 1000
+        set => field = value is >= 1 and <= 1000
             ? value
             : throw new ArgumentOutOfRangeException(
                 nameof(value), value, "Workflow:Engine:ResumeMaxBatch must be between 1 and 1000.");
     } = 50;
 
-    public bool AuditTransitions { get; init; } = false;
+    public bool AuditTransitions { get; set; } = false;
 
     public int CancellationPollSeconds
     {
         get;
-        init => field = value is >= 1 and <= 3600
+        set => field = value is >= 1 and <= 3600
             ? value
             : throw new ArgumentOutOfRangeException(
                 nameof(value), value, "Workflow:Engine:CancellationPollSeconds must be between 1 and 3600.");
@@ -70,18 +71,18 @@ public sealed class WorkflowEngineOptions
     public int FireDedupWindowSeconds
     {
         get;
-        init => field = value is >= 1 and <= 300
+        set => field = value is >= 1 and <= 300
             ? value
             : throw new ArgumentOutOfRangeException(
                 nameof(value), value, "Workflow:Engine:FireDedupWindowSeconds must be between 1 and 300.");
     } = 5;
 
-    public bool RetryOnlyIdempotentBlocks { get; init; } = true;
+    public bool RetryOnlyIdempotentBlocks { get; set; } = true;
 
     public int? ContainerTimeoutSeconds
     {
         get;
-        init => field = value is null or (>= 1 and <= 86_400)
+        set => field = value is null or (>= 1 and <= 86_400)
             ? value
             : throw new ArgumentOutOfRangeException(
                 nameof(value), value,
@@ -91,7 +92,7 @@ public sealed class WorkflowEngineOptions
     public int? DurableSleepParkWhenAtLeastSeconds
     {
         get;
-        init => field = value is null or (>= 1 and <= 86_400)
+        set => field = value is null or (>= 1 and <= 86_400)
             ? value
             : throw new ArgumentOutOfRangeException(
                 nameof(value), value,
@@ -102,7 +103,7 @@ public sealed class WorkflowEngineOptions
     public int RefusedReplayGiveUpAfterSeconds
     {
         get;
-        init => field = value is >= 60 and <= 86_400
+        set => field = value is >= 60 and <= 86_400
             ? value
             : throw new ArgumentOutOfRangeException(
                 nameof(value), value, "Workflow:Engine:RefusedReplayGiveUpAfterSeconds must be between 60 and 86400.");
@@ -111,31 +112,37 @@ public sealed class WorkflowEngineOptions
 
 public sealed class WorkflowVersionRetentionOptions
 {
-    public int MaxVersionsPerWorkflow { get; init; } = 50;
-    public int RetentionDays { get; init; } = 365;
+    public int MaxVersionsPerWorkflow { get; set; } = 50;
+    public int RetentionDays { get; set; } = 365;
 }
 
 public sealed class WorkflowExecutionHistoryRetentionOptions
 {
     [Range(1, 3650)]
-    public int RetentionDays { get; init; } = 90;
+    public int RetentionDays { get; set; } = 90;
 
     [Range(50, 50_000)]
-    public int DeleteBatchSize { get; init; } = 1_000;
+    public int DeleteBatchSize { get; set; } = 1_000;
 
     [Range(50, 5_000_000)]
-    public int MaxDeletesPerSweep { get; init; } = 50_000;
+    public int MaxDeletesPerSweep { get; set; } = 50_000;
 
     [Range(1, 168)]
-    public int SweepIntervalHours { get; init; } = 6;
+    public int SweepIntervalHours { get; set; } = 6;
 
     public int MaxSweepSeconds
     {
         get;
-        init => field = value is >= 1 and <= 3600
+        set => field = value is >= 1 and <= 3600
             ? value
             : throw new ArgumentOutOfRangeException(
                 nameof(value), value,
                 "Workflow:ExecutionHistory:MaxSweepSeconds must be between 1 and 3600.");
     } = 60;
 }
+
+[OptionsValidator]
+public sealed partial class WorkflowOptionsAnnotationsValidator : IValidateOptions<WorkflowOptions>;
+
+[OptionsValidator]
+public sealed partial class WorkflowExecutionHistoryRetentionOptionsAnnotationsValidator : IValidateOptions<WorkflowExecutionHistoryRetentionOptions>;
