@@ -1268,12 +1268,14 @@ current context is the one opened last, not the one of the newest version. A sup
 again is current again. The key is the entry assembly's SHA-256, not the build's digest: after an update that leaves
 the entry's bytes unchanged and changes another file of the build, a scope opened before or after the update uses the
 context loaded for that entry, with the files it was loaded from, and instances created after the update come from the
-new build. That lasts until another entry hash replaces the context, a release takes it or the pool's session ends,
-which a restart of the pool does and, for the default pool, the replacement of its process after the backend restarts
-or the process is lost. `plugin.type.release` takes the contexts of the type out of the table, so that no later open
-reaches them, and retires those that hold no claim. When the session ends the pool closes every scope, waits for them at
-most `PoolInstanceHost.ShutdownBudget` (5 s) on the one clock that the stop of the instances then shares, so a close
-that uses the budget cuts the wait for the instances, then retires every context whatever still runs, because the
+new build. That lasts until another entry hash replaces the context, a release takes it or the pool's session ends. A
+restart of the pool process ends the session, and for the default pool so does the replacement of its process after the
+backend restarts or the process is lost. The session of a pool that connects from outside also ends when the backend
+stops and when the pool's token is rotated. With several replicas the session of every one has to end, because each
+replica holds its own contexts. `plugin.type.release` takes the contexts of the type out of the table, so that no later
+open reaches them, and retires those that hold no claim. When the session ends the pool closes every scope, waits for
+them at most `PoolInstanceHost.ShutdownBudget` (5 s) on the one clock that the stop of the instances then shares, so a
+close that uses the budget cuts the wait for the instances, then retires every context whatever still runs, because the
 process ends with its session, and opens no further scope, all before it stops the instances. No stop or dispose of a
 scope runs on the thread that closes the scopes, so a stop that blocks its thread cannot keep the budget from starting
 or the instances from being stopped. While scopes of two hashes of one type are open, each open flips the current
@@ -2401,10 +2403,11 @@ owner in place, and an uninstall drops the owner.
 
 An update registers the new declaration through the swap above. A pooled owner's update goes through it whether or not
 the new manifest still declares a block: one that declares none removes the old blocks live, without a pool call. The
-backend sends no release for an update, so the pool retires the old context, when its last scope closes, only if the
-new entry has another SHA-256; an update that keeps the entry's bytes leaves the context in use until the pool's
-session ends. An uninstall retires the
-blocks through the retirement of native blocks ([an uninstall retires a native plugin's
+backend sends no release for an update, so the pool retires the old context only if the new entry has another SHA-256:
+the first open of the new entry hash supersedes the old context, which retires when its last scope has closed. An update
+that keeps the entry's bytes leaves the context in use under [the rule of the type
+scope](#a-type-scope-is-the-pools-home-of-code-that-is-not-an-instance). An uninstall retires the blocks through the
+retirement of native blocks ([an uninstall retires a native plugin's
 blocks](#an-uninstall-retires-a-native-plugins-blocks-once-no-live-run-uses-them)), which starts only for a type with
 registered blocks, and releases the type's context in the pool for every pooled type, whether or not it has blocks:
 `IPooledTypeRelease` forgets the type's owner, starts `plugin.type.release` and does not wait for it, and a release that
@@ -2444,7 +2447,12 @@ be retried. Every attempt opens the run's scope for the plugin type, or reuses i
 - The open is made from the assembly the backend chose for the plugin type. The proxy does not choose a path. A block
   carries the path it was registered with, so a run compiled before an update runs its blocks on the old assembly. If
   that run loses its pool after the update and reopens its scope, the open uses the old path, which is left as built:
-  only a run that spans an update and a pool loss reaches it, and the old context retires when that run's scope closes.
+  only a run that spans an update and a pool loss reaches it. When the update changes the entry assembly's bytes, the
+  first open of the new entry hash supersedes the old context, which retires when its last scope closes. When the update
+  keeps the entry's bytes, the old and the new path share one context, which nothing retires until another entry hash
+  replaces it, a release takes it or the pool's session ends; if the reopen is the first open after the pool was lost,
+  that context is loaded from the files of the old path, or for a pool that connects from outside from the old build's
+  digest, and every later scope of the type reuses it.
 - The call is `plugin.block.execute` under the owner `type:<id>/blocks`, with the engine's token and no deadline.
 - The end of the run scope starts the close of its pool scopes and does not wait for them, because the backend never
   blocks on a pool call and a close can take 30 s when a block ignores its cancelled token; the close is observed, and
@@ -3723,10 +3731,9 @@ digest is sent and read the assembly path as given when it is not:
 - A scope open awaits the fetch before it creates the scope's services and before it takes the type host's lock, so a
   failed fetch leaves no scope and no context, and an open that waits for a fetch holds up no other open. Under the
   lock, an open that finds the load context of its type and entry SHA-256 loads nothing and checks nothing, whatever
-  build its grant names; an open
-  that has to load a context checks the copy under the lock, as the load itself runs under it, so the check of a large
-  build delays the opens of other types for the time of one hash. A file that the runtime reads later from the
-  directory, a dependency or a native library loaded lazily, is not checked again.
+  build its grant names; an open that has to load a context checks the copy under the lock, as the load itself runs
+  under it, so the check of a large build delays the opens of other types for the time of one hash. A file that the
+  runtime reads later from the directory, a dependency or a native library loaded lazily, is not checked again.
 
 A failed fetch, a path that is not listed and a failed check each fail the call with `plugin_files_unavailable`. The
 type host's lock is never held while a fetch is awaited.

@@ -149,9 +149,12 @@ the entry assembly's bytes unchanged and changes another file of the build, a de
 and no new entry hash, and the backend sends no release for an update. A scope opened before the update, and one
 opened after it, therefore uses the context loaded before it, with the dependency files it was loaded from, while the
 instances created after the update come from the new build. It lasts until another entry hash replaces the context,
-the type is released or the pool's session ends. It is accepted because a release that changes a dependency and not
-the entry is rare and the instances run the new build. Mitigation: change the entry assembly with every release, or
-restart the pool, which for the default pool is a restart of the backend.
+the type is released or the pool's session ends: a restart of the pool process, the stop of the backend or, for a pool
+that connects from outside, a rotation of its token. A run that started before the update and opens a scope after the
+pool was lost loads the context from the files of the old build when it is the first to open one. It is accepted because
+a release that changes a dependency and not the entry is rare and the instances run the new build. Mitigation: change
+the entry assembly with every release, or restart the pool, which for the default pool is a restart of the backend,
+once no run that started before the update is still going. With several replicas, restart every one.
 
 ### A plugin's own `ProcessExit` handler is not covered by the exit bound
 
