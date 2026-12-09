@@ -473,7 +473,27 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_start_that_met_no_pool_is_counted_once_per_stretch()
+    public async Task A_start_that_met_no_default_pool_is_counted_once_per_stretch()
+    {
+        using var meters = new ScopedMeterFactory();
+        using var errors = new PluginErrorCounter(meters);
+        InstallPoolFixture();
+        SetConfig();
+        manager = NewManager(
+            metrics: new Reeve.Application.Telemetry.DomainMetrics(meters),
+            pooledTypes: PooledFactories.TypesOver(
+                new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas()), rig.Bindings, rig.Time,
+                options: new PluginsOptions { PluginsDirectory = _root }));
+
+        await StartMeetingNoPoolAsync(1);
+        await StartMeetingNoPoolAsync(2);
+        await StartMeetingNoPoolAsync(3);
+
+        errors.Count.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_start_that_waits_for_a_pool_that_connects_from_outside_is_not_counted()
     {
         using var meters = new ScopedMeterFactory();
         using var errors = new PluginErrorCounter(meters);
@@ -486,7 +506,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         await RecoverAsync();
         await RecoverAsync();
 
-        errors.Count.Should().Be(1);
+        errors.Count.Should().Be(0);
     }
 
     [Fact]

@@ -797,21 +797,20 @@ public sealed partial class PluginInstanceManager(
             var failure = refusal.Failure;
             var awayPoolId = (ex as Pools.Pooled.PooledPluginCallException)?.AwayPoolId;
             var firstOfStretch = !Pools.Pooled.PooledCallFailures.MetNoPool(ex) || recoveryBackoff.ReportNoPool(instanceId);
-            if (awayPoolId is not null && firstOfStretch)
-                LogStartWaitsForPool(logger, instanceId, pluginTypeId, awayPoolId);
-            else
+            var startFailureLevel = !firstOfStretch
+                ? LogLevel.Debug
+                : awayPoolId is null ? LogLevel.Error : LogLevel.Information;
+            if (startFailureLevel == LogLevel.Information)
+                LogStartWaitsForPool(logger, instanceId, pluginTypeId, awayPoolId!);
+            else if (logger.IsEnabled(startFailureLevel))
             {
-                var startFailureLevel = firstOfStretch ? LogLevel.Error : LogLevel.Debug;
-                if (logger.IsEnabled(startFailureLevel))
-                {
-                    if (compatibilityWarning is null)
-                        logger.Log(startFailureLevel, ex, "Failed to start plugin instance {InstanceId} ({PluginTypeId}).", instanceId, pluginTypeId);
-                    else
-                        logger.Log(startFailureLevel, ex, "Failed to start plugin instance {InstanceId} ({PluginTypeId}): {Failure}", instanceId, pluginTypeId, failure);
-                }
+                if (compatibilityWarning is null)
+                    logger.Log(startFailureLevel, ex, "Failed to start plugin instance {InstanceId} ({PluginTypeId}).", instanceId, pluginTypeId);
+                else
+                    logger.Log(startFailureLevel, ex, "Failed to start plugin instance {InstanceId} ({PluginTypeId}): {Failure}", instanceId, pluginTypeId, failure);
             }
 
-            if (!string.IsNullOrEmpty(pluginTypeId) && firstOfStretch)
+            if (!string.IsNullOrEmpty(pluginTypeId) && startFailureLevel == LogLevel.Error)
                 domainMetrics.RecordPluginError(pluginTypeId, ex.GetType().Name);
             faultedPlugins[instanceId] = new StandingFault(pluginTypeId, failure, awayPoolId);
             if (refusal.HostUpgradeCures)
