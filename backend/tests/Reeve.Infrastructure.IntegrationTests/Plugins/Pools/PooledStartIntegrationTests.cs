@@ -186,7 +186,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
 
     private static readonly PoolEgressAccess NoGates = NewEgressAccess();
 
-    private static PoolEgressAccess NewEgressAccess()
+    internal static PoolEgressAccess NewEgressAccess()
     {
         var options = Options.Create(new SsrfGuardOptions());
         var grants = new PoolEgressGrants(NullLogger<PoolEgressGrants>.Instance);
@@ -194,7 +194,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
         var proxy = new PoolEgressProxy(
             grants, guard, options, Options.Create(new PluginPoolsOptions()),
             new Reeve.Application.Bootstrap.SafeModeState(false, null), TimeProvider.System, NullLogger<PoolEgressProxy>.Instance);
-        return new PoolEgressAccess(grants, proxy, options);
+        return new PoolEgressAccess(grants, proxy, options, Substitute.For<IPluginGrantStore>());
     }
 
     private async Task ReplaceConfigAsync(Guid instanceId, ProbeFile probe)

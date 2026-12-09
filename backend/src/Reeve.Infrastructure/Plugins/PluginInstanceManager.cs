@@ -1519,7 +1519,7 @@ public sealed partial class PluginInstanceManager(
 
     private CallExit RefuseReload(
         Guid instanceId, string pluginTypeId, string? version, string reason, string occurrenceReason, bool hostUpgradeCures,
-        bool repeatsOnBoot, bool forMove)
+        bool repeatsOnBoot, bool forMove, bool carriesVersion = false)
     {
         if (forMove)
             runtimeRecords.RecordOccurrenceUnlessRepeated(pluginTypeId, new FaultSubject.Instance(instanceId), version, occurrenceReason);
@@ -1527,8 +1527,9 @@ public sealed partial class PluginInstanceManager(
             runtimeRecords.RecordOccurrence(pluginTypeId, new FaultSubject.Instance(instanceId), version, occurrenceReason);
         if (hostUpgradeCures)
             MarkHostUpgradeRequired(instanceId, reason);
+        var refusal = CallResult.Failed.Refusal(reason, version, repeatsOnBoot, hostUpgradeCures);
         return new CallExit(
-            CallResult.Failed.Refusal(reason, version, repeatsOnBoot, hostUpgradeCures),
+            carriesVersion ? refusal with { Version = version } : refusal,
             ExceptionDispatchInfo.Capture(new InvalidOperationException(reason)));
     }
 
@@ -1552,6 +1553,15 @@ public sealed partial class PluginInstanceManager(
             case Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Selected { Factory: Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory pooled }:
                 try
                 {
+                    if (await WouldRefuseForMissingProxyAddressAsync(pooled, cancellationToken).ConfigureAwait(false))
+                    {
+                        var missing = Reeve.Infrastructure.Plugins.Pools.Pooled.PooledCallFailures
+                            .ProxyAddressMissing(pluginTypeId, pooled.AssignedPool).Message;
+                        return RefuseReload(
+                            instanceId, pluginTypeId, judgeAt, missing, missing, hostUpgradeCures: false,
+                            repeatsOnBoot: false, forMove, carriesVersion: true);
+                    }
+
                     await pooled.VerifyAsync(cancellationToken).ConfigureAwait(false);
                 }
                 catch (Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginCallException verdict) when (verdict.IsVerificationVerdict)
@@ -1569,6 +1579,16 @@ public sealed partial class PluginInstanceManager(
         }
 
         return null;
+    }
+
+    private async Task<bool> WouldRefuseForMissingProxyAddressAsync(
+        Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory pooled, CancellationToken cancellationToken)
+    {
+        if (!Reeve.Infrastructure.Plugins.Pools.PoolIds.ConnectsFromOutside(pooled.AssignedPool))
+            return false;
+        using var scope = serviceScopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        return await pooled.WouldRefuseForMissingProxyAddressAsync(pooled.AssignedPool, db, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<ReloadSwap> StopForReloadAsync(

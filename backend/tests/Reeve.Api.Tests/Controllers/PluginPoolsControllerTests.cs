@@ -207,6 +207,7 @@ public sealed class PluginPoolsControllerTests
         { PoolAssignmentRefusals.PoolNotAnsweringCode, 409 },
         { PoolAssignmentRefusals.VerificationRefusedCode, 409 },
         { PoolAssignmentRefusals.AssignmentChangedCode, 409 },
+        { PoolAssignmentRefusals.EgressProxyNotConfiguredCode, 409 },
     };
 
     [Theory]

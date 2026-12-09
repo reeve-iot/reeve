@@ -8,6 +8,9 @@ using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Egress;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
+using Reeve.PluginAbstractions;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -193,6 +196,52 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
         Running.Misplaced().Should().ContainSingle();
         await superseded.CancelAsync();
         await run.WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task A_reload_of_a_type_with_egress_in_an_outside_pool_without_the_section_keeps_the_old_copy_running()
+    {
+        await using var parts = await PooledEgressParts.StartAsync(grantStore: new FixedGrantStore([PluginPermissions.HttpOutbound]));
+        var second = await rig.AddPoolAsync(SecondPool);
+        InstallPoolFixture([PluginPermissions.HttpOutbound]);
+        SetConfig();
+        manager = NewManager(pooledTypes: Types(egress: parts.Access));
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
+        rig.Assignments.Assign(FixtureTypeId, SecondPool);
+
+        var (_, completion) = manager.RequestReloadForPool(_instanceId, SecondPool);
+        var outcome = await completion.WaitAsync(HangGuard);
+
+        var refused = outcome.Result.Should().BeOfType<CallResult.Failed>().Subject;
+        refused.IsRefusal.Should().BeTrue();
+        refused.Reason.Should().Be(PooledCallFailures.ProxyAddressMissing(FixtureTypeId, SecondPool).Message);
+        refused.RepeatsOnBoot.Should().BeFalse();
+        refused.Version.Should().Be(InstalledVersion, "the refusal is the version's own, as the start's refusal is");
+        manager.IsInstanceRunning(_instanceId).Should().BeTrue();
+        PoolOfRunning().Should().Be(PoolIds.Default);
+        rig.Calls.CountOf(LifecycleTargets.Stop).Should().Be(0);
+        second.Calls.CountOf(LifecycleTargets.Describe).Should().Be(0);
+        second.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_reload_of_a_type_with_egress_in_an_outside_pool_with_the_section_moves_the_instance()
+    {
+        await using var parts = await PooledEgressParts.StartAsync(
+            new PoolEgressProxyOptions { ListenAddress = "127.0.0.1", Port = 0, AdvertisedHost = "egress.pools.test" },
+            new FixedGrantStore([PluginPermissions.HttpOutbound]));
+        var second = await rig.AddPoolAsync(SecondPool);
+        InstallPoolFixture([PluginPermissions.HttpOutbound]);
+        SetConfig();
+        manager = NewManager(pooledTypes: Types(egress: parts.Access));
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
+        rig.Assignments.Assign(FixtureTypeId, SecondPool);
+
+        var (_, completion) = manager.RequestReloadForPool(_instanceId, SecondPool);
+        var outcome = await completion.WaitAsync(HangGuard);
+
+        outcome.Result.Should().BeOfType<CallResult.Ok>();
+        PoolOfRunning().Should().Be(SecondPool);
     }
 
     [Fact]
@@ -506,10 +555,11 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
         PoolOfRunning().Should().Be(PoolIds.Default);
     }
 
-    private PooledPluginTypes Types(IPooledTypeVerification? verification = null) =>
+    private PooledPluginTypes Types(IPooledTypeVerification? verification = null, PoolEgressAccess? egress = null) =>
         PooledFactories.TypesOver(
             rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
-            options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: verification ?? rig.Verifications, offers: rig.Offers);
+            options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: verification ?? rig.Verifications, offers: rig.Offers,
+            egress: egress);
 
     private PooledTypeVerification RealVerification() =>
         new(

@@ -305,7 +305,7 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
                 new PoolCalls(() => directory),
                 new PooledBindings(),
                 TimeProvider.System,
-                null!,
+                PooledStartIntegrationTests.NewEgressAccess(),
                 NullLoggerFactory.Instance,
                 Options.Create(new PluginsOptions()),
                 new PooledCallBudgets(Options.Create(new DeviceOnboardingServiceOptions()), Options.Create(new WorkloadObservationReplicationOptions())),

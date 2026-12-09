@@ -22,8 +22,10 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol;
@@ -39,6 +41,8 @@ public sealed class PluginPoolServiceTests : IDisposable
 {
     private const string TypeId = "acme-pooled";
     private const string NativeTypeId = "acme-native";
+    private const string EgressTypeId = "acme-egress";
+    private const string PlainTypeId = "acme-plain";
     private const string KeptSentence = "This verdict is kept until the type is installed again or the backend restarts; a restart of the pool does not clear it.";
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
     private static readonly DateTimeOffset Now = new(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
@@ -262,6 +266,71 @@ public sealed class PluginPoolServiceTests : IDisposable
         refused.Message.Should().Contain(TypeId).And.Contain("edge");
         await verification.DidNotReceiveWithAnyArgs().EnsureAsync(default!, default!, default);
         await AssertNothingWrittenAsync();
+    }
+
+    [Fact]
+    public async Task An_assignment_of_a_type_with_egress_to_an_outside_pool_without_the_section_is_refused_and_changes_nothing()
+    {
+        await using var parts = await PooledEgressParts.StartAsync();
+        PublishPool("edge");
+
+        var act = () => AssignAsync("edge", EgressService(parts), EgressTypeId);
+
+        var refused = (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
+        refused.Code.Should().Be(PoolAssignmentRefusals.EgressProxyNotConfiguredCode);
+        refused.Message.Should().Be(
+            $"The plugin type '{EgressTypeId}' cannot be assigned to the pool 'edge': it uses network egress, the pool connects from outside, and no egress proxy address is configured for such pools (Plugins:Pools:EgressProxy). Nothing was changed; set the section, restart the backend and try again.");
+        await verification.DidNotReceiveWithAnyArgs().EnsureAsync(default!, default!, default);
+        await AssertNothingWrittenAsync();
+    }
+
+    [Fact]
+    public async Task The_same_assignment_with_the_section_is_accepted()
+    {
+        await using var parts = await PooledEgressParts.StartAsync(Section);
+        var edge = PublishPool("edge");
+
+        await AssignAsync("edge", EgressService(parts), EgressTypeId);
+
+        await verification.Received(1).EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>());
+        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).PoolId.Should().Be("edge");
+    }
+
+    [Fact]
+    public async Task A_type_without_network_egress_is_assigned_without_the_section()
+    {
+        await using var parts = await PooledEgressParts.StartAsync();
+        PublishPool("edge");
+
+        await AssignAsync("edge", EgressService(parts), PlainTypeId);
+
+        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).Should()
+            .Match<PluginPoolAssignment>(row => row.PluginTypeId == PlainTypeId && row.PoolId == "edge");
+    }
+
+    [Fact]
+    public async Task A_type_whose_stored_grant_withholds_network_egress_is_assigned_without_the_section()
+    {
+        await using var parts = await PooledEgressParts.StartAsync(grantStore: new FixedGrantStore([]));
+        PublishPool("edge");
+
+        await AssignAsync("edge", EgressService(parts), EgressTypeId);
+
+        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).PoolId.Should().Be("edge");
+    }
+
+    [Fact]
+    public async Task An_assignment_to_the_default_pool_is_never_refused_for_the_section()
+    {
+        await using var parts = await PooledEgressParts.StartAsync();
+        var home = PublishPool(PoolIds.Default);
+        db.PluginPoolAssignments.Add(new PluginPoolAssignment(EgressTypeId, "edge", Now.AddDays(-1)));
+        await db.SaveChangesAsync();
+
+        await AssignAsync(PoolIds.Default, EgressService(parts), EgressTypeId);
+
+        await verification.Received(1).EnsureAsync(home, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>());
+        (await db.PluginPoolAssignments.CountAsync()).Should().Be(0);
     }
 
     [Fact]
@@ -1072,6 +1141,26 @@ public sealed class PluginPoolServiceTests : IDisposable
         pool.Id.Should().Be("edge");
         (pool.TokenHash == hashBefore).Should().BeTrue("a refused request changes no hash");
         sessions.Closes.Should().BeEmpty();
+    }
+
+    private static readonly PoolEgressProxyOptions Section =
+        new() { ListenAddress = "127.0.0.1", Port = 0, AdvertisedHost = "egress.pools.test" };
+
+    private static readonly PluginDeclaration EgressDeclaration = new(
+        PluginDeclarationSchema.Current,
+        new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [PluginPermissions.HttpOutbound], [], [], true),
+        new PluginPartsDescriptor([], [], []));
+
+    private PluginPoolService EgressService(PooledEgressParts parts)
+    {
+        var factories = PooledFactories.FactoriesOver(
+            directory, new PoolCalls(() => directory), new PooledBindings(), TimeProvider.System, verification: verification, egress: parts.Access);
+        var types = new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase)
+        {
+            [EgressTypeId] = factories.Create(EgressTypeId, "1.0.0", assemblyPath, EgressDeclaration),
+            [PlainTypeId] = factories.Create(PlainTypeId, "1.0.0", assemblyPath, PooledFactories.MinimalDeclaration),
+        };
+        return Sut(registryOverride: new PluginRegistry(types, new DiscoveryMatcherIndex([])));
     }
 
     private PluginPoolService Sut(IDeploymentCapabilities? capabilities = null, PluginRegistry? registryOverride = null) =>

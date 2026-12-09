@@ -289,6 +289,11 @@ public sealed class PluginPoolService(
             return;
         }
 
+        if (await factory.WouldRefuseForMissingProxyAddressAsync(poolId, db, cancellationToken))
+        {
+            throw PoolAssignmentRefusals.EgressProxyNotConfigured(typeId, poolId);
+        }
+
         if (replicas.TryGetLocal(poolId) is not { } replica)
         {
             throw PoolAssignmentRefusals.PoolNotConnected(typeId, poolId);

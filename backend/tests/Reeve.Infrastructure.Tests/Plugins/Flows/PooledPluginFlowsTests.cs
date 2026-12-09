@@ -7,7 +7,9 @@ using NSubstitute;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Flows;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
@@ -441,6 +443,24 @@ public sealed class PooledPluginFlowsTests
     }
 
     [Fact]
+    public async Task A_flow_that_meets_the_missing_proxy_section_answers_its_text_and_is_not_a_crash()
+    {
+        await using var rig = await FlowRig.StartAsync();
+        await rig.Scope.AddPool(SecondPool).PublishAsync();
+        rig.Scope.Assignments.Assign(TypeId, SecondPool);
+        var subject = Guid.NewGuid();
+        var fakes = PoolHostFakes.Create();
+        fakes.Host.TryGet<PluginEgressGate>().Returns(NewGate(subject));
+
+        var answer = await rig.ConfigSubmitAsync(ConfigContext(fakes.Host), subject);
+
+        answer.Lookup.Should().Be(FlowLookup.Found);
+        answer.Value.Should().BeOfType<ConfigFlowResult.Retry>().Which.Message
+            .Should().Be(PooledCallFailures.ProxyAddressMissing(TypeId, SecondPool).Message);
+        rig.Scope.Opened.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_submit_whose_verification_met_no_pool_fails_with_the_verification_failure_for_the_default_pool()
     {
         await using var rig = await FlowRig.StartAsync();
@@ -850,6 +870,11 @@ public sealed class PooledPluginFlowsTests
         task.IsFaulted.Should().BeTrue("the call has to fail at its deadline");
         task.Exception!.InnerException.Should().BeOfType<TimeoutException>();
     }
+
+    private static PluginEgressGate NewGate(Guid subjectId) =>
+        new(
+            new PluginConnectPolicy(PluginEgressScope.FromGrant(PluginHostScope.FromTokens(["*.example.test"])), LanOnlyThroughOwnerAddresses: false),
+            TypeId, subjectId, null, NullLogger.Instance, new OpenEgressAlerts(), null, 4096);
 
     private static ConfigFlowContext ConfigContext(IPluginHostServices? host = null) => new()
     {

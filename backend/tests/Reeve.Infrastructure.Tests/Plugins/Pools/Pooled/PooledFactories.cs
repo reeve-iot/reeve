@@ -57,7 +57,8 @@ internal static class PooledFactories
 
     public static PooledPluginFactories FactoriesOver(
         IPoolReplicas replicas, PoolCalls calls, PooledBindings bindings, TimeProvider timeProvider, PluginsOptions? options = null,
-        IPoolAssignments? assignments = null, IPooledTypeVerification? verification = null, IPoolFileOffers? offers = null) =>
+        IPoolAssignments? assignments = null, IPooledTypeVerification? verification = null, IPoolFileOffers? offers = null,
+        PoolEgressAccess? egress = null) =>
         new(
             verification ?? InertTypeVerification.Instance,
             Hashes,
@@ -67,7 +68,7 @@ internal static class PooledFactories
             calls,
             bindings,
             timeProvider,
-            PooledEgressParts.WithoutGates,
+            egress ?? PooledEgressParts.WithoutGates,
             NullLoggerFactory.Instance,
             Options.Create(options ?? new PluginsOptions()),
             PooledTestBudgets.Defaults,
@@ -83,11 +84,12 @@ internal static class PooledFactories
         Microsoft.Extensions.DependencyInjection.IServiceScopeFactory? installRecords = null,
         IPoolAssignments? assignments = null,
         IPooledTypeVerification? verification = null,
-        IPoolFileOffers? offers = null) =>
+        IPoolFileOffers? offers = null,
+        PoolEgressAccess? egress = null) =>
         new(
             registry ?? EmptyRegistry(timeProvider),
             NativeCatalogues.Over(options ?? new PluginsOptions(), installRecords ?? Reeve.Infrastructure.Tests.Plugins.EmptyInstallRecords.Scopes()),
-            FactoriesOver(replicas, calls, bindings, timeProvider, options, assignments, verification, offers));
+            FactoriesOver(replicas, calls, bindings, timeProvider, options, assignments, verification, offers, egress));
 
     public static PluginDeclaration MinimalDeclaration { get; } = new(
         PluginDeclarationSchema.Current,

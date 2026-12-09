@@ -1,12 +1,31 @@
 using Microsoft.Extensions.Options;
+using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Security;
+using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Egress;
 
-internal sealed class PoolEgressAccess(PoolEgressGrants grants, PoolEgressProxy proxy, IOptions<SsrfGuardOptions> guardOptions)
+internal sealed class PoolEgressAccess(
+    PoolEgressGrants grants, PoolEgressProxy proxy, IOptions<SsrfGuardOptions> guardOptions, IPluginGrantStore grantStore)
 {
+    public async Task<bool> WouldRefuseStartAsync(
+        IPluginFactory factory, string poolId, ReeveDbContext db, CancellationToken cancellationToken)
+    {
+        if (!PoolIds.ConnectsFromOutside(poolId))
+        {
+            return false;
+        }
+
+        var (repositoryId, requested) = await PluginRequestedPermissionsResolver
+            .ResolveAsync(db, factory.PluginTypeId, PluginRequestedPermissionsResolver.FromFactory(factory), cancellationToken)
+            .ConfigureAwait(false);
+        var stored = await grantStore.LoadAsync(repositoryId, factory.PluginTypeId, cancellationToken).ConfigureAwait(false);
+        var effective = PluginEffectiveGrant.Resolve(repositoryId, requested, stored);
+        return effective.Codes.Contains(PluginPermissions.HttpOutbound) && proxy.AdvertisedEndPoint is null;
+    }
+
     public PoolEgressSettings? Open(PooledBinding binding, string poolId)
     {
         var outside = PoolIds.ConnectsFromOutside(poolId);
