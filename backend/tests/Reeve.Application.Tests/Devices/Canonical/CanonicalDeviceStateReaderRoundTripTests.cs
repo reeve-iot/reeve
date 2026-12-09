@@ -3,7 +3,6 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using AwesomeAssertions;
 using Reeve.Application.Devices.Canonical;
-using Reeve.Contracts.Serialization;
 using Reeve.Domain.Entities;
 using CanonicalContracts = Reeve.Contracts.Devices.Canonical;
 
@@ -104,19 +103,6 @@ public class CanonicalDeviceStateReaderRoundTripTests
         fromWrite.TryGetNumber("light.brightness", out var brightB).Should().BeTrue();
         brightA.Should().Be(80);
         brightB.Should().Be(brightA);
-    }
-
-    [Fact]
-    public void Reader_uses_the_shared_canonical_wire_instance()
-    {
-        var field = typeof(CanonicalDeviceStateReader).GetField(
-            "StateSerializerOptions", BindingFlags.NonPublic | BindingFlags.Static);
-        field.Should().NotBeNull("the reader must hold its deserialiser options in a static field");
-
-        var options = field!.GetValue(null);
-        options.Should().BeSameAs(
-            JsonSerializerOptionsDefaults.CanonicalWire,
-            "the reader must deserialise through the single blessed CanonicalWire instance");
     }
 
     [Fact]

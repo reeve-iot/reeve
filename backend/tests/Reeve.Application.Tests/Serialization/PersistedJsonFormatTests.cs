@@ -224,6 +224,17 @@ public sealed class PersistedJsonFormatTests
         }
     }
 
+    [Fact]
+    public void A_bound_value_that_is_not_one_json_scalar_or_a_time_range_is_refused()
+    {
+        var definitions = new[] { Input("x", null, new DeviceSelector()) };
+
+        var act = () => BlueprintPlaceholderResolver.Resolve(
+            """{"a":"{{input.x}}"}""", new Dictionary<string, object?> { ["x"] = new List<int> { 1 } }, definitions);
+
+        act.Should().Throw<NotSupportedException>();
+    }
+
     private static BlueprintInputDefinition Input(string name, object? @default, SelectorBase selector) =>
         new() { Name = name, Label = name, Required = true, Default = @default, Selector = selector };
 

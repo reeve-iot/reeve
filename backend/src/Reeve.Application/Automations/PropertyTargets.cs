@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Contracts.Devices.Canonical.Generated;
+using Reeve.Application.Serialization;
 using ReeveWorkflow.Abstractions;
 
 namespace Reeve.Application.Automations;
@@ -59,7 +60,7 @@ public static class PropertyTargets
     public static IReadOnlyList<string> AllowedArguments { get; } = [BooleanTerm, NumberTerm, StringTerm, TokenSetTerm];
 
     public static JsonTypeInfo<PropertyRef> JsonTypeInfo { get; } =
-        JsonSerializerOptions.Default.GetTypeInfo<PropertyRef>();
+        ApplicationJsonContext.Default.PropertyRef;
 
     private static readonly Dictionary<string, (DeviceType Type, CapabilityKind Kind)> Catalogue =
         CanonicalCapabilityCatalog.All

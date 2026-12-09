@@ -21,7 +21,7 @@ public static class BlueprintDefaultBindings
         {
             if (input.Default == null) continue;
             if (merged.TryGetValue(input.Name, out var bound) && !IsNull(bound)) continue;
-            merged[input.Name] = input.Default as JsonElement? ?? JsonSerializer.SerializeToElement(input.Default);
+            merged[input.Name] = input.Default as JsonElement? ?? BlueprintJsonValue.ToElement(input.Default);
         }
 
         return merged;
