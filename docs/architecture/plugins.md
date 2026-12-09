@@ -2002,28 +2002,30 @@ WASM type, or a factory a host registered itself) is left to the sweep. The publ
 instance's lane, so a start already pending is joined and not doubled; a publication of a pool that connects from
 outside that arrives before the boot has finished waits for it and starts its instances when the boot finishes, while
 the default pool's publication inside the boot starts nothing and its instances whose boot-pass start failed wait for
-the first sweep, and in safe mode nothing is requested; it logs one Information line when it requested at least one
-start. A failure of the request is logged at Error and ends nothing. The sweep stays the net under a publication nobody
-observed. A publication that arrives while a start of the same instance is between its look for the pool's replica and
-its failure joins that start and counts nothing, so an instance whose start was running at the moment its pool
-connected can read faulted with `pool_not_running` until the next recovery sweep: `Plugins:InstanceSweepInterval`, 60 s
-by default and between 1 s and 1 h, the first sweep 30 s after the host starts. The instance stays faulted with the
-pool-not-running text meanwhile. A start whose own `plugin.create` or `plugin.start` call was running when the pool
-ended (`session_ended`), and a start whose verification describe was running when the pool ended (`session_ended` as
-well), counts against the instance like any other failure and backs off, so a plugin that ends the pool in its own
-start or in its describe does not end it again at every sweep. A describe that ran past its budget
-(`deadline_exceeded`, with a text that says the type could not be verified because the pool '{id}' did not describe it
-within 30 s) is a failure of the instance too and backs off: the pool is still up, and the describe holds a pool thread
-until the plugin's code returns, so the backoff bounds how often it is repeated. `PooledCallFailures.MetNoPool` is the
-predicate for a start that met no pool; `PooledCallFailures.CarriesNoVersion` covers `pool_not_running`,
-`session_ended` and the overrun, the failures that no version is held to. The first failed start of a stretch of "met
-no pool" failures of an instance is logged at Error, and the sweep's "re-attempting start" line, the repeated failure
-and the sweep's outcome line are Debug while the stretch lasts. The stretch ends when a start of the instance succeeds
-or fails for another reason, when the instance is stopped or started explicitly, or when a plugin grant convergence
-resets the recovery backoffs of every instance; the next "met no pool" is logged at Error again. The report has its own
-state in `PluginRecoveryBackoff` and does not disturb the one-time compatibility warning of the instance. The rest of
-the start is the identity check, the sensitive fields and configuration, the host services, and the lifecycle-bounded
-start, in which `plugin.create` and `plugin.start` run in the pool. The backend holds no load context for the instance.
+the first sweep after the boot has finished, and in safe mode nothing is requested; it logs one Information line when it
+requested at least one start. A failure of the request is logged at Error and ends nothing. The sweep stays the net
+under a publication nobody observed. A publication that arrives while a start of the same instance is between its look
+for the pool's replica and its failure joins that start and counts nothing, so an instance whose start was running at
+the moment its pool connected can read faulted with `pool_not_running` until the next recovery sweep:
+`Plugins:InstanceSweepInterval`, 60 s by default and between 1 s and 1 h. The sweep first runs 30 s after the host
+starts, or after one interval when the interval is shorter, and starts nothing before the boot has finished. The
+instance stays faulted with the pool-not-running text meanwhile. A start whose own `plugin.create` or `plugin.start`
+call was running when the pool ended (`session_ended`), and a start whose verification describe was running when the
+pool ended (`session_ended` as well), counts against the instance like any other failure and backs off, so a plugin that
+ends the pool in its own start or in its describe does not end it again at every sweep. A describe that ran past its
+budget (`deadline_exceeded`, with a text that says the type could not be verified because the pool '{id}' did not
+describe it within 30 s) is a failure of the instance too and backs off: the pool is still up, and the describe holds a
+pool thread until the plugin's code returns, so the backoff bounds how often it is repeated.
+`PooledCallFailures.MetNoPool` is the predicate for a start that met no pool; `PooledCallFailures.CarriesNoVersion`
+covers `pool_not_running`, `session_ended` and the overrun, the failures that no version is held to. The first failed
+start of a stretch of "met no pool" failures of an instance is logged at Error, and the sweep's "re-attempting start"
+line, the repeated failure and the sweep's outcome line are Debug while the stretch lasts. The stretch ends when a start
+of the instance succeeds or fails for another reason, when the instance is stopped or started explicitly, or when a
+plugin grant convergence resets the recovery backoffs of every instance; the next "met no pool" is logged at Error
+again. The report has its own state in `PluginRecoveryBackoff` and does not disturb the one-time compatibility warning
+of the instance. The rest of the start is the identity check, the sensitive fields and configuration, the host services,
+and the lifecycle-bounded start, in which `plugin.create` and `plugin.start` run in the pool. The backend holds no load
+context for the instance.
 
 A stop, restart, configuration change or reload stops and disposes the pooled plugin, which sends `plugin.dispose`,
 before the replacement starts, so the pool never meets a second create for an id that still has a slot. A pooled
@@ -3379,11 +3381,11 @@ replica of the pool, so the instances come back when the supervisor has relaunch
 it, the restart fails with `pool_not_running`, and the instance is started again when the pool is published, or by the
 manager's recovery sweep at every sweep without backing off, until the pool is back. A restart of an instance of a pool
 that connects from outside waits for nothing: the pool is away until its container has been started again and has
-dialled, so the restart fails at once with `pool_not_running` and the instance is started when the pool is published or
-by the sweep. The service stops before the instances do and requests no restart once the host is stopping. Pool loss
-recovery starts before any instance binds: hosted services start in order, and the boot of instances waits for a
-serving replica. A replica that was published and lost before the service started is not recovered. Tests start the
-recovery before they bind instances.
+dialled, so the restart fails at once with `pool_not_running` while the pool has not reconnected, and the instance is
+started when the pool is published or by the sweep. The service stops before the instances do and requests no restart
+once the host is stopping. Pool loss recovery starts before any instance binds: hosted services start in order, and the
+boot of instances waits for a serving replica. A replica that was published and lost before the service started is not
+recovered. Tests start the recovery before they bind instances.
 
 While the pool a pooled instance is assigned to has no published replica, the health this replica composes for the
 instance is `Faulted` with the cause `Pool` and the text "The pool '{id}' that runs this plugin is not running.",
@@ -3392,16 +3394,15 @@ pool '{id}' that runs this plugin is not connected." followed by " Its last sess
 published since the process started and by " It has not connected since the backend started." otherwise (the time
 comes from `IPoolPresence`, which the replica directory implements: the time of the last publish while a replica is
 published, the time the last session ended after it, the time the directory was created for a pool never published).
-A default pool that has not been published since the process started is not reported until
+The default pool, when it has not been published since the process started, is not reported until
 `PooledPlugin.PoolComesUp` (20 s) has passed since then, so the window between the start of the API and the first
 publish reads what the plugin's own report says (`Unknown` while it has none); those 20 s cover the wait of a start
-for that pool. A pool that connects from outside and never connected is reported at once, as is a pool that was
-published and lost, because a start for it waits for nothing. A fault the
-replica reports for the instance is listed
-in the system status's plugins box as an unhealthy instance with that cause, not as a fault. The cause is composed only
-from the live report of the replica that answers: the report a replica publishes to its peers carries a status and a
-text and no cause, so on a clustered host a peer composes the instance from that report as for any other plugin. The
-other causes are `Plugin`, `Workload` and `Session`.
+for that pool. A pool that connects from outside and never connected is reported at once, because a start for it waits
+for nothing, as is a pool that was published and lost. A fault the replica reports for the instance is listed in the
+system status's plugins box as an unhealthy instance with that cause, not as a fault. The cause is composed only from
+the live report of the replica that answers: the report a replica publishes to its peers carries a status and a text and
+no cause, so on a clustered host a peer composes the instance from that report as for any other plugin. The other causes
+are `Plugin`, `Workload` and `Session`.
 
 ### The pool process reports why it ended in its exit code
 
@@ -3663,7 +3664,11 @@ assigning a type answer `pools_clustered`. The gateway answers 409 before the li
 already holds a pool row fails its boot: `ExtraPoolsBootCheck`, called directly after `DockerSingleInstanceBootCheck`,
 throws, so the failure is recorded as a boot failure, counts toward safe mode, and ends the process with exit code 75
 when the watchdog is on, and is thrown from the host's start otherwise. The text names the ids; the operator deletes
-the pools on a host that is not clustered or unsets `Coordination:Clustered`. The check reads the stored pools only.
+the pools on a host that is not clustered or unsets `Coordination:Clustered`. The check refuses a set
+`Plugins:Pools:EgressProxy` section first, before it reads the stored pools, with the text "This host is clustered and
+Plugins:Pools:EgressProxy is set. A clustered host runs no pools that connect from outside, so nothing would use the
+egress proxy address: remove the Plugins:Pools:EgressProxy section, or unset Coordination:Clustered." and fails the
+boot the same way.
 Creating a pool carries no version check and no window check: the table is additive, and no older build reads it.
 
 ### Plugin files in a pool that connects from outside
@@ -3806,7 +3811,8 @@ backend cannot list is not this code: it is the `PluginFilesUnreadableException`
 
 - There is no panel, no managed configuration of pools and no deployment support: the chart has no route for
   `/ws/pools`, there is no Compose example, the image starts no init process for the container and nothing sets a
-  restart policy for every exit code. A clustered host's boot check reads the stored pools only.
+  restart policy for every exit code. A clustered host's boot check reads the stored pools and the egress proxy section
+  only.
 
 ## Flows
 

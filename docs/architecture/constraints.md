@@ -201,7 +201,7 @@ The egress guard covers the vended HTTP facade alone. A raw socket or a self-con
   path or query, because webhook APIs put credentials there. Records name the host and either the template the
   plugin set or a keyed fingerprint.
 - Every refusal of the vended HTTP client is written to the blocked-egress log.
-- A plugin in the default pool reaches the network through the same checks: its vended client sends every request to the
+- A plugin in any pool reaches the network through the same checks: its vended client sends every request to the
   backend's proxy, which applies the grant and the address rule at connect.
   The client keeps an explicit proxy with no bypass list and `BypassProxyOnLocal` off, so a loopback or local target
   goes through the proxy and the guard as well.
@@ -464,11 +464,11 @@ The pool egress proxy offers username and password authentication and no other m
 memory, and refused once the binding is unbound: its instance is disposed, its start fails or is cancelled, its scope is
 closed or its open fails or is cancelled, its binding is replaced or the replica's `Lost` is signalled, which on a lost
 session or an abandoned replica is after the pool process has exited or the 5 s exit wait has passed, and the
-connections opened with them end at that moment. Credentials isolate a binding only from other local processes in the
-default pool, and from nothing else: another binding of the same pool can read them, and in a pool that connects from
-outside they cross the pools' network in clear. A connection is judged against the grant of the binding its credentials
-name, never against anything the client sends. The proxy has two listeners. The loopback one is always there, on
-`127.0.0.1` and a port the system chooses, and serves the default pool. A network one exists only when
+connections opened with them end at that moment. In the default pool, credentials isolate a binding only from other
+local processes, and another binding of the same pool can read them; in a pool that connects from outside they cross the
+pools' network in clear and protect one binding and its allowlist. A connection is judged against the grant of the
+binding its credentials name, never against anything the client sends. The proxy has two listeners. The loopback one is
+always there, on `127.0.0.1` and a port the system chooses, and serves the default pool. A network one exists only when
 `Plugins:Pools:EgressProxy` is set and serves the pools that connect from outside; it is not started in safe mode. A
 credential is valid on the listener of its binding's pool only, and the other listener answers it as wrong credentials.
 The pool a binding runs in decides which address it is told, and a binding with an egress gate in a pool that connects
