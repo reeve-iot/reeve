@@ -67,7 +67,7 @@ public static class IndexManifestParser
 
             DateTimeOffset? generated = null;
             if (root.TryGetProperty("generatedAtUtc", out var g) && g.ValueKind == JsonValueKind.String
-                && DateTimeOffset.TryParse(g.GetString(), out var parsed))
+                && DateTimeOffset.TryParse(g.GetString(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var parsed))
                 generated = parsed;
 
             if (!root.TryGetProperty("entries", out var entriesEl) || entriesEl.ValueKind != JsonValueKind.Array)

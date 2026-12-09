@@ -10,6 +10,12 @@ namespace PluginForPool;
 
 public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
 {
+    private const string ThrowSetting = "throw";
+    private const string WaitPrefix = "wait:";
+    private const string BlockPrefix = "block:";
+    private const string StartSetting = "start";
+    private const string DisposeSetting = "dispose";
+    private const string FixtureIssueCode = "fixture-issue";
     private const string SourceId = "fixture-1";
     private const string NotificationsSourceId = "notifications";
     private const int HugeStateLength = 2 * 1024 * 1024;
@@ -31,9 +37,9 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
         _instanceNumber = Interlocked.Increment(ref _loadedInstances);
         StartMeter();
         Probe("creating");
-        if (Setting("create", "").StartsWith("wait:", StringComparison.Ordinal))
+        if (Setting("create", "").StartsWith(WaitPrefix, StringComparison.Ordinal))
         {
-            WaitForFile(Setting("create", "")["wait:".Length..]);
+            WaitForFile(Setting("create", "")[WaitPrefix.Length..]);
         }
 
         if (Setting("ctor-event", "") == "1")
@@ -53,10 +59,10 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
         get
         {
             var capability = Setting("capability", "");
-            if (capability.StartsWith("wait:", StringComparison.Ordinal))
+            if (capability.StartsWith(WaitPrefix, StringComparison.Ordinal))
             {
                 Probe("capability");
-                WaitForFile(capability["wait:".Length..]);
+                WaitForFile(capability[WaitPrefix.Length..]);
             }
 
             return capability == "throw" ? throw new InvalidOperationException("capability refused") : true;
@@ -73,20 +79,20 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
             new Thread(() => NeverSet.Wait(FixtureGates.Bound, CancellationToken.None)) { IsBackground = false }.Start();
         }
 
-        if (Setting("start", "").StartsWith("block:", StringComparison.Ordinal))
+        if (Setting(StartSetting, "").StartsWith(BlockPrefix, StringComparison.Ordinal))
         {
-            WaitForFile(Setting("start", "")["block:".Length..]);
+            WaitForFile(Setting(StartSetting, "")[BlockPrefix.Length..]);
         }
 
-        if (Setting("start", "").StartsWith("blockthrow:", StringComparison.Ordinal))
+        if (Setting(StartSetting, "").StartsWith("blockthrow:", StringComparison.Ordinal))
         {
-            WaitForFile(Setting("start", "")["blockthrow:".Length..]);
+            WaitForFile(Setting(StartSetting, "")["blockthrow:".Length..]);
             throw new InvalidOperationException("start refused after blocking");
         }
 
-        switch (Setting("start", "ok"))
+        switch (Setting(StartSetting, "ok"))
         {
-            case "throw":
+            case ThrowSetting:
                 throw new InvalidOperationException("start refused");
             case "logthrow":
                 _host.Logger.LogInformation("fixture start failing");
@@ -131,9 +137,9 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
             await new TaskCompletionSource().Task;
         }
 
-        if (Setting("stop", "").StartsWith("block:", StringComparison.Ordinal))
+        if (Setting("stop", "").StartsWith(BlockPrefix, StringComparison.Ordinal))
         {
-            WaitForFile(Setting("stop", "")["block:".Length..]);
+            WaitForFile(Setting("stop", "")[BlockPrefix.Length..]);
         }
 
         Probe("stopped");
@@ -144,7 +150,7 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
         Probe("health");
         switch (_healthMode)
         {
-            case "throw":
+            case ThrowSetting:
                 throw new InvalidOperationException("health refused");
             case "timeout":
                 throw new TimeoutException("health getter timed out itself");
@@ -177,9 +183,9 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
             case "hang":
                 await Task.Delay(Timeout.Infinite, cancellationToken);
                 break;
-            case var blocking when blocking.StartsWith("block:", StringComparison.Ordinal):
+            case var blocking when blocking.StartsWith(BlockPrefix, StringComparison.Ordinal):
                 Probe("blocking");
-                WaitForFile(blocking["block:".Length..]);
+                WaitForFile(blocking[BlockPrefix.Length..]);
                 break;
             case "echo":
                 await _host.DeviceEvents.DeviceStateChangedAsync(deviceSourceId, payloadJson, cancellationToken);
@@ -230,25 +236,25 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
     {
         StopMeter();
         await _background.StopAsync();
-        if (Setting("dispose", "").StartsWith("wait:", StringComparison.Ordinal))
+        if (Setting(DisposeSetting, "").StartsWith(WaitPrefix, StringComparison.Ordinal))
         {
-            var path = Setting("dispose", "")["wait:".Length..];
+            var path = Setting(DisposeSetting, "")[WaitPrefix.Length..];
             Probe("disposing");
             await Task.Run(() => WaitForFile(path), CancellationToken.None);
         }
 
-        if (Setting("dispose", "").StartsWith("waitthrow:", StringComparison.Ordinal))
+        if (Setting(DisposeSetting, "").StartsWith("waitthrow:", StringComparison.Ordinal))
         {
-            var path = Setting("dispose", "")["waitthrow:".Length..];
+            var path = Setting(DisposeSetting, "")["waitthrow:".Length..];
             Probe("disposing");
             await Task.Run(() => WaitForFile(path), CancellationToken.None);
             Probe("dispose-failing");
             throw new InvalidOperationException("dispose refused after waiting");
         }
 
-        switch (Setting("dispose", ""))
+        switch (Setting(DisposeSetting, ""))
         {
-            case "throw":
+            case ThrowSetting:
                 throw new InvalidOperationException("dispose refused");
             case "unsupported":
                 throw new NotSupportedException("dispose refused");
@@ -320,10 +326,10 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
                 await _host.AuditSink.WriteAsync("fixture.audit", "fixture", null, null, null, cancellationToken);
                 break;
             case "issue":
-                await _host.IssueRegistry.RaiseIssueAsync("fixture-issue", IssueSeverity.Warning, "fixture issue", cancellationToken: cancellationToken);
+                await _host.IssueRegistry.RaiseIssueAsync(FixtureIssueCode, IssueSeverity.Warning, "fixture issue", cancellationToken: cancellationToken);
                 break;
             case "clear-issue":
-                await _host.IssueRegistry.ClearIssueAsync("fixture-issue", cancellationToken);
+                await _host.IssueRegistry.ClearIssueAsync(FixtureIssueCode, cancellationToken);
                 break;
             case "audit-object":
                 await _host.AuditSink.WriteAsync("fixture.audit", "fixture", null, null, new { reason = "x", count = 2 }, cancellationToken);
@@ -334,7 +340,7 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
                     cancellationToken);
                 break;
             case "clear-issue-subject":
-                await _host.IssueRegistry.ClearIssueAsync("fixture-issue", "device-1", cancellationToken);
+                await _host.IssueRegistry.ClearIssueAsync(FixtureIssueCode, "device-1", cancellationToken);
                 break;
             case "scopes":
                 if (_host.Logger.IsEnabled(LogLevel.Information))

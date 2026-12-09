@@ -172,6 +172,8 @@ public static class PropertyTargets
         return channel is not null;
     }
 
+    private static readonly PortTerm BooleanArgument = PortTerm.Parse(BooleanTerm, PortTermGrammar.Document);
+
     public static bool TryReadArgument(PortTerm term, [NotNullWhen(true)] out PortTerm? argument)
     {
         if (term is { Kind: PortTermKind.Constructor, Arguments: [var inner] }
@@ -181,8 +183,6 @@ public static class PropertyTargets
             argument = TryReadChannelAtom(term, out _) ? BooleanArgument : null;
         return argument is not null;
     }
-
-    private static readonly PortTerm BooleanArgument = PortTerm.Parse(BooleanTerm, PortTermGrammar.Document);
 
     public static bool TryReadArgument(string term, [NotNullWhen(true)] out string? argument)
     {

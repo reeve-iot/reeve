@@ -28,6 +28,8 @@ public sealed partial class ReplicaStatusAlertReconciler(
     private const string ConfigurationInvalid = "configuration.invalid";
     private const string ConfigurationPending = "configuration.pending";
     private const string ReplicaParameter = "replica";
+    private const string ReasonParameter = "reason";
+    private const string FeatureParameter = "feature";
     private const string ManagedConfigurationDocs = "docs/operations/managed-configuration.md";
     private const int ReasonLength = 300;
     private const int SingleReasonLength = 1000;
@@ -158,7 +160,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
                 {
                     ["instance"] = existing[group.Key],
                     ["replicas"] = string.Join(", ", replicas),
-                    ["reason"] = reason,
+                    [ReasonParameter] = reason,
                 }),
                 new PluginFaultAlertMetadata(replicas, group.First().Fault.PluginTypeId), ApplicationJsonContext.Default.PluginFaultAlertMetadata);
         }
@@ -173,7 +175,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
                 {
                     ["id"] = group.Key,
                     ["replicas"] = string.Join(", ", replicas),
-                    ["reason"] = reason,
+                    [ReasonParameter] = reason,
                 }),
                 new ReplicasAlertMetadata(replicas), ApplicationJsonContext.Default.ReplicasAlertMetadata);
         }
@@ -185,18 +187,18 @@ public sealed partial class ReplicaStatusAlertReconciler(
             Add(ReferencesUnresolved, [],
                 kind => AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
                 {
-                    ["n"] = scan.UnresolvedSecretReferences!.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["n"] = scan.UnresolvedSecretReferences.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 }),
                 new RaisedAlertMetadata([scan.ReplicaId], raisedAt), ApplicationJsonContext.Default.RaisedAlertMetadata);
         }
 
         foreach (var report in reports.Where(report => report.SafeMode))
         {
-            Add(SafeMode, new() { ["replica"] = report.ReplicaId },
+            Add(SafeMode, new() { [ReplicaParameter] = report.ReplicaId },
                 kind => AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
                 {
-                    ["replica"] = report.ReplicaId,
-                    ["reason"] = Reasons([report.SafeModeReason ?? "no reason recorded"], SingleReasonLength),
+                    [ReplicaParameter] = report.ReplicaId,
+                    [ReasonParameter] = Reasons([report.SafeModeReason ?? "no reason recorded"], SingleReasonLength),
                 }),
                 new ReplicasAlertMetadata([report.ReplicaId]), ApplicationJsonContext.Default.ReplicasAlertMetadata);
         }
@@ -205,12 +207,12 @@ public sealed partial class ReplicaStatusAlertReconciler(
         {
             foreach (var error in report.ManagedConfigurationErrors ?? [])
             {
-                Add(ConfigurationInvalid, new() { ["feature"] = error.Feature, ["replica"] = report.ReplicaId },
+                Add(ConfigurationInvalid, new() { [FeatureParameter] = error.Feature, [ReplicaParameter] = report.ReplicaId },
                     kind => AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
                     {
-                        ["feature"] = error.Feature,
-                        ["replica"] = report.ReplicaId,
-                        ["reason"] = Reasons([error.Reason], SingleReasonLength),
+                        [FeatureParameter] = error.Feature,
+                        [ReplicaParameter] = report.ReplicaId,
+                        [ReasonParameter] = Reasons([error.Reason], SingleReasonLength),
                     })
                         + (ManagedConfigurationError.KeepsLastValid(error.Feature) ? " " + ManagedConfigurationError.LastValidStaysInForce : string.Empty),
                     new ReplicasAlertMetadata([report.ReplicaId]), ApplicationJsonContext.Default.ReplicasAlertMetadata);
@@ -221,11 +223,11 @@ public sealed partial class ReplicaStatusAlertReconciler(
         {
             foreach (var waiting in report.ManagedConfigurationAwaitingRestart ?? [])
             {
-                Add(ConfigurationPending, new() { ["feature"] = waiting.Feature, [ReplicaParameter] = report.ReplicaId },
+                Add(ConfigurationPending, new() { [FeatureParameter] = waiting.Feature, [ReplicaParameter] = report.ReplicaId },
                     kind => AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
                     {
-                        ["feature"] = waiting.Feature,
-                        ["reason"] = $"on replica {report.ReplicaId}, {Reasons([waiting.Reason], SingleReasonLength)}",
+                        [FeatureParameter] = waiting.Feature,
+                        [ReasonParameter] = $"on replica {report.ReplicaId}, {Reasons([waiting.Reason], SingleReasonLength)}",
                     }),
                     new ReplicasAlertMetadata([report.ReplicaId]), ApplicationJsonContext.Default.ReplicasAlertMetadata, ManagedConfigurationDocs);
             }
@@ -233,11 +235,11 @@ public sealed partial class ReplicaStatusAlertReconciler(
 
         foreach (var refusal in evidence.Refusals.Where(refusal => refusal.Recent))
         {
-            Add(StartRefused, new() { ["replica"] = refusal.ReplicaId },
+            Add(StartRefused, new() { [ReplicaParameter] = refusal.ReplicaId },
                 kind => AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
                 {
-                    ["replica"] = refusal.ReplicaId,
-                    ["reason"] = Reasons([refusal.Reason], SingleReasonLength),
+                    [ReplicaParameter] = refusal.ReplicaId,
+                    [ReasonParameter] = Reasons([refusal.Reason], SingleReasonLength),
                 }),
                 new RefusedAlertMetadata([refusal.ReplicaId], refusal.AtUtc), ApplicationJsonContext.Default.RefusedAlertMetadata);
         }

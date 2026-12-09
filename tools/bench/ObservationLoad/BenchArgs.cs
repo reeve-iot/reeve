@@ -72,12 +72,14 @@ internal sealed class BenchArgs
     public static BenchArgs Parse(string[] argv)
     {
         var flags = new Dictionary<string, string>(StringComparer.Ordinal);
-        for (var i = 0; i < argv.Length; i++)
+        var i = 0;
+        while (i < argv.Length)
         {
             if (!argv[i].StartsWith("--", StringComparison.Ordinal))
                 throw new ArgumentException($"Expected a --flag, got '{argv[i]}'.");
             if (i + 1 >= argv.Length) throw new ArgumentException($"Flag '{argv[i]}' has no value.");
-            flags[argv[i][2..]] = argv[++i];
+            flags[argv[i][2..]] = argv[i + 1];
+            i += 2;
         }
 
         return new BenchArgs(flags);

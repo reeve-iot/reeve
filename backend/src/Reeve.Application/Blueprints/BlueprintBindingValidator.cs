@@ -111,13 +111,11 @@ public sealed class BlueprintBindingValidator(IBlueprintEntityResolver entityRes
                         }
                     }
 
-                    if (!string.IsNullOrWhiteSpace(devSel.DeviceType))
+                    if (!string.IsNullOrWhiteSpace(devSel.DeviceType)
+                        && !string.Equals(device.DeviceType, devSel.DeviceType, StringComparison.OrdinalIgnoreCase))
                     {
-                        if (!string.Equals(device.DeviceType, devSel.DeviceType, StringComparison.OrdinalIgnoreCase))
-                        {
-                            errors.Add(new BindingValidationError(input.Name, "device.type.mismatch",
-                                $"device '{strVal}' is type '{device.DeviceType}', expected '{devSel.DeviceType}'"));
-                        }
+                        errors.Add(new BindingValidationError(input.Name, "device.type.mismatch",
+                            $"device '{strVal}' is type '{device.DeviceType}', expected '{devSel.DeviceType}'"));
                     }
 
                     break;

@@ -679,10 +679,6 @@ public sealed partial class SecurityViewModel : ObservableObject
                     return;
 
                 case PasskeyEnrollmentStatus.Unavailable:
-                    CanAddPasskey = false;
-                    ErrorMessage = result.Message ?? PasskeyEnrollmentCopy.Failed;
-                    return;
-
                 case PasskeyEnrollmentStatus.NotConfigured:
                     CanAddPasskey = false;
                     ErrorMessage = result.Message ?? PasskeyEnrollmentCopy.Failed;

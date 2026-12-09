@@ -4,7 +4,7 @@ public sealed class SubscriptionLogic
 {
     private Func<Task>? _work;
     private bool _isRequested;
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
     private readonly Func<Func<Task>, Task> _start;
 
     public SubscriptionLogic(Func<Func<Task>, Task>? start = null) => _start = start ?? (work => Task.Run(work));

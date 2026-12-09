@@ -75,14 +75,8 @@ public sealed class ObservationMetrics : IDisposable
     private readonly Histogram<double> checkpointAge;
     private readonly Histogram<long> checkpointBytes;
     private readonly UpDownCounter<long> writerPaused;
-    private readonly ObservableGauge<long> bytes;
-    private readonly ObservableGauge<long> shareBytes;
-    private readonly ObservableGauge<int> incomplete;
-    private readonly ObservableGauge<int> shareBelowMin;
-    private readonly ObservableGauge<long> budgetNeeded;
     private readonly Counter<long> readerRounds;
     private readonly Counter<long> hintsPublished;
-    private readonly ObservableGauge<int> readerMode;
 
     private readonly ConcurrentDictionary<Guid, Trimmed> measured = new();
     private readonly ConcurrentDictionary<(string Side, Guid Instance, Guid Holder), Holed> holed = new();
@@ -133,18 +127,18 @@ public sealed class ObservationMetrics : IDisposable
         writerPaused = meter.CreateUpDownCounter<long>(WriterPausedGauge,
             description: "Observation writers on this replica whose Redis refused their writes. Labels: reason (oom).");
 
-        bytes = meter.CreateObservableGauge(BytesGauge, ObserveBytes, unit: "By",
+        meter.CreateObservableGauge(BytesGauge, ObserveBytes, unit: "By",
             description: "Bytes an instance's observation stream and checkpoint hold. Labels: workload.");
-        shareBytes = meter.CreateObservableGauge(ShareBytesGauge, ObserveShare, unit: "By",
+        meter.CreateObservableGauge(ShareBytesGauge, ObserveShare, unit: "By",
             description: "The byte share one observation stream is trimmed to. Labels: workload.");
-        incomplete = meter.CreateObservableGauge(IncompleteGauge, ObserveIncomplete,
+        meter.CreateObservableGauge(IncompleteGauge, ObserveIncomplete,
             description: "Workload instances whose observation view is known to be holed. Labels: workload, side.");
-        shareBelowMin = meter.CreateObservableGauge(ShareBelowMinGauge,
+        meter.CreateObservableGauge(ShareBelowMinGauge,
             () => Volatile.Read(ref belowMin),
             description: "One while the observation share is under MinShareBytes, zero otherwise.");
-        budgetNeeded = meter.CreateObservableGauge(BudgetNeededBytesGauge, ObserveBudgetNeeded, unit: "By",
+        meter.CreateObservableGauge(BudgetNeededBytesGauge, ObserveBudgetNeeded, unit: "By",
             description: "What the knob limiting the observation share must be raised to for MinShareBytes. Labels: knob.");
-        readerMode = meter.CreateObservableGauge(ReaderModeGauge, ObserveReaderMode,
+        meter.CreateObservableGauge(ReaderModeGauge, ObserveReaderMode,
             description: "One for the mode and adaptive state this replica's observation reader runs in. Labels: mode, state.");
     }
 

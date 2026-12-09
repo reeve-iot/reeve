@@ -71,7 +71,7 @@ public sealed class PluginRepository
     public void SetOwnerIndex(Guid? ownerIndexId, bool adopted = false)
     {
         OwnerIndexId = ownerIndexId;
-        OwnerIndexAdopted = ownerIndexId is null ? false : adopted;
+        OwnerIndexAdopted = ownerIndexId is not null && adopted;
     }
 
     public DateTimeOffset? LastSyncedAtUtc { get; private set; }

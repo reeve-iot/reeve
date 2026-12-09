@@ -533,8 +533,8 @@ public sealed partial class BabyMonitorViewModel : ObservableObject
         try
         {
             var facts = await readiness.ReadAsync(CancellationToken.None).ConfigureAwait(true);
-            var settings = await SettingsOrDefaultAsync().ConfigureAwait(true);
-            var light = AlarmReadinessEvaluator.Summary(AlarmReadinessEvaluator.Evaluate(facts, mine, settings));
+            var phoneSettings = await SettingsOrDefaultAsync().ConfigureAwait(true);
+            var light = AlarmReadinessEvaluator.Summary(AlarmReadinessEvaluator.Evaluate(facts, mine, phoneSettings));
             ReadinessLight = light;
             ReadinessText = light switch
             {

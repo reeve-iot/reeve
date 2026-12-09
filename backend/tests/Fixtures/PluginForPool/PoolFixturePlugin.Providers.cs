@@ -14,7 +14,7 @@ public sealed partial class PoolFixturePlugin
     {
         switch (Setting("discovery", ""))
         {
-            case "throw":
+            case ThrowSetting:
                 throw new InvalidOperationException("discovery refused");
             case "wait":
                 Probe("discover-waiting");
@@ -75,7 +75,7 @@ public sealed partial class PoolFixturePlugin
     {
         switch (Setting("commission", ""))
         {
-            case "throw":
+            case ThrowSetting:
                 throw new InvalidOperationException("commission refused");
             case "wait":
                 Probe("commission-waiting");
@@ -104,7 +104,7 @@ public sealed partial class PoolFixturePlugin
     {
         switch (Setting("http", ""))
         {
-            case "throw":
+            case ThrowSetting:
                 throw new InvalidOperationException("http refused");
             case "wait":
                 Probe("http-waiting");

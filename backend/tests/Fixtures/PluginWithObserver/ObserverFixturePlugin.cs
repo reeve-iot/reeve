@@ -40,6 +40,10 @@ internal sealed class ObserverFixturePlugin(IPluginHostServices host)
     , IAdapterObservationCheckpointSource
 #endif
 {
+    private const string AppliedField = "applied";
+    private const string ExternalIdField = "externalId";
+    private const string ValueField = "value";
+
     /// <summary>The private DATA kind this plugin claims; the gateway routes nothing else to it.</summary>
     public const string SensorKind = "sensorReading";
 
@@ -147,7 +151,7 @@ internal sealed class ObserverFixturePlugin(IPluginHostServices host)
         {
             var sensors = new JsonObject();
             foreach (var (sensor, value) in _sensors) sensors[sensor] = JsonValue.Create(value);
-            var state = new JsonObject { ["applied"] = JsonValue.Create(_applied), ["sensors"] = sensors };
+            var state = new JsonObject { [AppliedField] = JsonValue.Create(_applied), ["sensors"] = sensors };
             return ValueTask.FromResult<AdapterObservationCheckpoint?>(
                 new AdapterObservationCheckpoint(state.ToJsonString(), Complete: true));
         }
@@ -160,7 +164,7 @@ internal sealed class ObserverFixturePlugin(IPluginHostServices host)
         lock (_lock)
         {
             _sensors.Clear();
-            _applied = state?["applied"]?.GetValue<long>() ?? 0;
+            _applied = state?[AppliedField]?.GetValue<long>() ?? 0;
             if (state?["sensors"] is JsonObject sensors)
                 foreach (var (sensor, value) in sensors)
                     _sensors[sensor] = value?.GetValue<long>() ?? 0;
@@ -241,7 +245,7 @@ internal sealed class ObserverFixturePlugin(IPluginHostServices host)
         if (!string.Equals(path, "translate", StringComparison.Ordinal)) return Json(404, new JsonObject { ["error"] = "no such route" });
 
         var body = Parse(request.Body);
-        var externalId = body?["externalId"]?.GetValue<string>();
+        var externalId = body?[ExternalIdField]?.GetValue<string>();
         if (externalId is null) return Json(400, new JsonObject { ["error"] = "externalId is required" });
         if (Guid.TryParse(body?["instanceId"]?.GetValue<string>(), out var named)) Remember(named);
         if (_instanceId == Guid.Empty) return Json(409, new JsonObject { ["error"] = "no workload instance is known yet" });
@@ -278,14 +282,14 @@ internal sealed class ObserverFixturePlugin(IPluginHostServices host)
             ["instanceId"] = _instanceId.ToString(),
             ["valueBefore"] = before,
             ["appliedBefore"] = appliedBefore,
-            ["applied"] = applied,
+            [AppliedField] = applied,
             ["availability"] = freshness.Availability.ToString(),
             ["complete"] = freshness.Complete,
             ["ownerPaused"] = freshness.OwnerPaused,
             ["behindOwnerMs"] = freshness.BehindOwner is { } behind ? (long)behind.TotalMilliseconds : null,
             ["trusted"] = trusted,
-            ["externalId"] = externalId,
-            ["value"] = value,
+            [ExternalIdField] = externalId,
+            [ValueField] = value,
         };
 
         if (!trusted || value is null)
@@ -301,7 +305,7 @@ internal sealed class ObserverFixturePlugin(IPluginHostServices host)
             return Json(200, answer);
         }
 
-        var payload = new JsonObject { ["externalId"] = externalId, ["value"] = value }.ToJsonString();
+        var payload = new JsonObject { [ExternalIdField] = externalId, [ValueField] = value }.ToJsonString();
         var result = await sender.SendAdapterCommandAndAwaitAsync(
             ObserverFixtureFactory.WorkloadId,
             new AdapterCommand("setValue", Guid.NewGuid(), payload),
@@ -327,7 +331,7 @@ internal sealed class ObserverFixturePlugin(IPluginHostServices host)
                 // so the run tells the three apart by the port it asked, never by this.
                 ["pluginHostReplicaId"] = host.ReplicaId,
                 ["instanceId"] = _instanceId.ToString(),
-                ["applied"] = JsonValue.Create(_applied),
+                [AppliedField] = JsonValue.Create(_applied),
                 ["sensors"] = sensors,
             };
         }
@@ -352,10 +356,10 @@ internal sealed class ObserverFixturePlugin(IPluginHostServices host)
             using var document = JsonDocument.Parse(payloadJson);
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return (null, 0);
-            var externalId = root.TryGetProperty("externalId", out var e) ? e.GetString() : null;
+            var externalId = root.TryGetProperty(ExternalIdField, out var e) ? e.GetString() : null;
             var value = root.TryGetProperty("telemetry", out var telemetry)
                 && telemetry.ValueKind == JsonValueKind.Object
-                && telemetry.TryGetProperty("value", out var v)
+                && telemetry.TryGetProperty(ValueField, out var v)
                 && v.TryGetInt64(out var parsed) ? parsed : 0;
             return (externalId, value);
         }
@@ -367,7 +371,7 @@ internal sealed class ObserverFixturePlugin(IPluginHostServices host)
 
     private static long ValueOf(IDictionary<string, object>? telemetry)
     {
-        if (telemetry is null || !telemetry.TryGetValue("value", out var raw) || raw is null) return 0;
+        if (telemetry is null || !telemetry.TryGetValue(ValueField, out var raw) || raw is null) return 0;
         return raw switch
         {
             long l => l,
@@ -386,7 +390,7 @@ internal sealed class ObserverFixturePlugin(IPluginHostServices host)
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return (null, 0);
             var sensor = root.TryGetProperty("sensor", out var s) ? s.GetString() : null;
-            var value = root.TryGetProperty("value", out var v) && v.TryGetInt64(out var parsed) ? parsed : 0;
+            var value = root.TryGetProperty(ValueField, out var v) && v.TryGetInt64(out var parsed) ? parsed : 0;
             return (sensor, value);
         }
         catch (JsonException)
