@@ -129,6 +129,14 @@ snapshot. Scaffold them with the pinned tool (`dotnet tool restore`, then `dotne
 of another major version. The snapshot names the last migration (`LastMigrationId`), so two branches that each add
 one conflict on that line: drop yours and its Designer, take the other branch's snapshot and scaffold yours again.
 
+`dotnet ef` takes `Reeve.Api` as the startup project, so the design-time packages are referenced there and nowhere
+else: `Microsoft.EntityFrameworkCore.Design`, `CmdScale.EntityFrameworkCore.TimescaleDB.Design` (which teaches the
+tool about hypertables and aggregates) and the two Roslyn workspace packages that keep the Design package's Roslyn
+dependencies on the version the script block uses. They are marked `PrivateAssets=all` and `Publish=false`, so they
+sit in the build output the tool loads and stay out of the published image. A new design-time package follows the same
+rule; the published output must not contain `Microsoft.EntityFrameworkCore.Design.dll`, `Mono.TextTemplating.dll`,
+`Microsoft.CodeAnalysis.Workspaces*.dll` or the `BuildHost-*` folders.
+
 The workflow, workload and cluster libraries own their own migration histories. The boot order is the cluster
 runner, the workflow library's migrator, the host's chain, then workloads.
 
