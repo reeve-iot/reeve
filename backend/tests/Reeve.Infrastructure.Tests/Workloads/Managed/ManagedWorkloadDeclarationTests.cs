@@ -30,14 +30,14 @@ public sealed class ManagedWorkloadDeclarationTests
     private static AppliedSnapshotDeclared DeclareProviders(string section)
     {
         var configuration = Json($$"""{ "Managed": { "WorkloadProviders": {{section}} } }""");
-        var codec = new AppliedSnapshotCodec<DeclaredWorkloadProviders>(new WorkloadProvidersDescriptor(configuration), c => c.Get<DeclaredWorkloadProviders>());
+        var codec = new AppliedSnapshotCodec<DeclaredWorkloadProviders>(new WorkloadProvidersDescriptor(configuration), WorkloadProvidersDescriptor.Bind);
         return codec.Declare(configuration.GetSection("Managed:WorkloadProviders"), "Managed:WorkloadProviders");
     }
 
     private static AppliedSnapshotDeclared DeclareSelection(string section)
     {
         var configuration = Json($$"""{ "Managed": { "WorkloadOrchestrator": {{section}} } }""");
-        var codec = new AppliedSnapshotCodec<DeclaredWorkloadOrchestrator>(new WorkloadOrchestratorDescriptor(), c => c.Get<DeclaredWorkloadOrchestrator>());
+        var codec = new AppliedSnapshotCodec<DeclaredWorkloadOrchestrator>(new WorkloadOrchestratorDescriptor(), WorkloadOrchestratorDescriptor.Bind);
         return codec.Declare(configuration.GetSection("Managed:WorkloadOrchestrator"), "Managed:WorkloadOrchestrator");
     }
 

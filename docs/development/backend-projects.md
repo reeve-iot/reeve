@@ -87,11 +87,12 @@ way on both runtimes. Rules that keep it that way:
   concrete binder from its caller (`ManagedFeatureBinding` takes `bind`, `AddAppliedSnapshotFeature` takes `bind`).
 - Annotation rules are checked by a generated validator, never by `ValidateDataAnnotations()`: declare
   `[OptionsValidator] public sealed partial class XAnnotationsValidator : IValidateOptions<X>;` beside the options type
-  and register it with `ValidateAnnotations<X, XAnnotationsValidator>()`. A nested options object needs
+  and register it with `ValidateAnnotations<X, XAnnotationsValidator>(X.SectionName)`. A nested options object needs
   `[ValidateObjectMembers(typeof(...))]`, which SYSLIB1212 asks for. The generated attributes ignore a custom
   `ErrorMessage` on `[Range]`, so a rule with its own wording is an `.Validate(predicate, message)` instead.
-- A failure reads `Member: The field Member must be between 1 and 365.`. The generated validator uses the framework's
-  own wording for each rule and names the member, so an operator finds the setting by name.
+- A failure reads `Section:Member: The field Member must be between 1 and 365.`. The generated validator uses the
+  framework's own wording for each rule, and `ValidateAnnotations` takes the section so an operator finds the setting by
+  its key.
 
 [ConfigurationBindingTests](../../backend/tests/Reeve.Infrastructure.Tests/Configuration/ConfigurationBindingTests.cs)
 binds a value from a JSON section and from an environment variable into each options type through the real

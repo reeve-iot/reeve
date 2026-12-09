@@ -83,6 +83,10 @@ public sealed class ConfigurationBindingTests
         Setting<WidgetGalleryOptions>("Widgets:GalleryPageSize", "12", o => o.GalleryPageSize, 12),
         Setting<HelpersOptions>("Helpers:MaxHelpers", "77", o => o.MaxHelpers, 77),
         Setting<Reeve.Infrastructure.Workloads.PluginRoll.PluginRollOptions>("Workloads:PluginRoll:TurnBudgetSeconds", "400", o => o.TurnBudget, TimeSpan.FromSeconds(400)),
+        Setting<AuthorizationCacheOptions>("Authorization:Cache:AccessContextTtl", "00:00:30", o => o.AccessContextTtl, TimeSpan.FromSeconds(30)),
+        Setting<BabyMonitorOptions>("BabyMonitor:SessionTtlSeconds", "120", o => o.SessionTtlSeconds, 120),
+        Setting<WebAuthnOptions>("Authentication:WebAuthn:RpName", "Reeve Test", o => o.RpName, "Reeve Test"),
+        Setting<Reeve.Infrastructure.Workloads.HostBootstrap.GatewayEndpointOptions>("Workloads:GatewayEndpoint:BackendPort", "9090", o => o.BackendPort, 9090),
         Setting<SecretReferenceOptions>("SecretReferences:RefreshIntervalSeconds", "123", o => o.RefreshIntervalSeconds, 123),
         new(
             new Dictionary<string, string>
@@ -143,6 +147,28 @@ public sealed class ConfigurationBindingTests
             foreach (var variable in names)
                 Environment.SetEnvironmentVariable(variable, null);
         }
+    }
+
+    [Theory]
+    [InlineData("Audit:RetentionDays")]
+    [InlineData("EgressLog:RetentionDays")]
+    public async Task A_refused_value_names_its_section(string key)
+    {
+        using var provider = Provider(new Dictionary<string, string> { [key] = "0" }, Source.Json);
+
+        var start = () => StartupOptionsValidation.ValidateAsync(provider);
+
+        var failure = (await start.Should().ThrowAsync<Exception>()).Which;
+        failure.ToString().Should().Contain($"{key}: The field RetentionDays must be between");
+    }
+
+    [Fact]
+    public void A_workflow_engine_value_out_of_range_is_refused_naming_the_section()
+    {
+        var compose = () => Provider(new Dictionary<string, string> { ["Workflow:Engine:ResumeIntervalSeconds"] = "0" }, Source.Json);
+
+        compose.Should().Throw<InvalidOperationException>()
+            .WithMessage("The 'Workflow' configuration section cannot be used: Workflow:Engine:ResumeIntervalSeconds must be between 1 and 3600.*");
     }
 
     [Theory]

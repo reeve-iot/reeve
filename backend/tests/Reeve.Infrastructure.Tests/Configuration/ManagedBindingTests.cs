@@ -87,4 +87,25 @@ public sealed class ManagedBindingTests
         declared.AllowUnpinnedImages.Should().BeTrue();
         declared.Mirrors.Should().ContainSingle().Which.MirrorRegistry.Should().Be("mirror.example.test");
     }
+
+    [Theory]
+    [InlineData("""{"Provider":{"Name":"docker"}}""", "Provider:Name")]
+    [InlineData("""{"AllowUnpinnedImages":{"Value":true}}""", "AllowUnpinnedImages:Value")]
+    public void A_value_nested_under_a_single_setting_is_named_as_unknown(string json, string expected)
+    {
+        var nested = ManagedSections.UnknownKeys(
+            typeof(DeclaredWorkloadOrchestrator), Json("{\"Orchestrator\":" + json + "}").GetSection("Orchestrator"));
+
+        nested.Should().Equal(expected);
+    }
+
+    [Fact]
+    public void A_list_element_that_does_not_fit_its_setting_is_refused_instead_of_dropped()
+    {
+        var configuration = Json("""{"Docker":{"RegistryCredentials":[{"HostPattern":"ghcr.io","AuthType":"nope"}]}}""");
+
+        var bind = () => WorkloadProvidersDescriptor.Bind(configuration);
+
+        bind.Should().Throw<InvalidOperationException>();
+    }
 }

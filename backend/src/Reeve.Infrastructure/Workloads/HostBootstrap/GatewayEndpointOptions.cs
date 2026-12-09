@@ -31,7 +31,7 @@ public static class GatewayEndpointOptionsRegistration
     {
         services.AddOptions<GatewayEndpointOptions>()
             .Bind(configuration.GetSection(GatewayEndpointOptions.SectionName))
-            .ValidateAnnotations<GatewayEndpointOptions, GatewayEndpointOptionsAnnotationsValidator>();
+            .ValidateAnnotations<GatewayEndpointOptions, GatewayEndpointOptionsAnnotationsValidator>(GatewayEndpointOptions.SectionName);
         services.AddSingleton<GatewayBaseUrlBuilder>();
         return services;
     }

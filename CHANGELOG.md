@@ -10,6 +10,9 @@ checked against. The WebAssembly plugin ABI carries its own version, see
 
 Upgrading:
 
+- `Workflow:ExecutionHistory:*` enforces the ranges [the configuration reference](docs/operations/configuration.md) lists
+  for it: a value outside them (for example `RetentionDays: 0`) refuses the start where it was accepted unchecked. Fix
+  such a value before upgrading.
 - The frontend container runs as the unprivileged `nginx` user (uid 101) and listens on port 8080 instead of 80. The
   chart and `deploy/docker-compose.yml` follow; the chart's frontend Service port is unchanged. Move anything that
   reaches the container's port 80 directly to 8080: a Compose override that publishes or probes it, a proxy that
@@ -80,13 +83,14 @@ Upgrading:
 
 ### Changed
 
-- A setting that fails its range or required check is reported as `Member: The field Member must be between 1 and 365.`
-  where it read `DataAnnotation validation failed for 'RedisOptions' members: 'SessionLifetimeDays' with the error:
-  '...'.`; the rules and their wording are unchanged. `Workflow:ExecutionHistory:*` now enforces the ranges
-  [the configuration reference](docs/operations/configuration.md) lists for it: a value outside them (for example
-  `RetentionDays: 0`) refuses the start where it was silently accepted.
+- A setting that fails its range or required check is reported as `Redis:SessionLifetimeDays: The field
+  SessionLifetimeDays must be between 1 and 365.` where it read `DataAnnotation validation failed for 'RedisOptions'
+  members: 'SessionLifetimeDays' with the error: '...'.`; the rules and the wording of each rule are unchanged, and the
+  message starts with the section so a setting is found by its key.
 - The host binds configuration through the configuration-binding source generator instead of reflection, a step toward
-  a NativeAOT host. Keys, defaults and values are unchanged.
+  a NativeAOT host. Keys and defaults are unchanged. A managed declaration (`Managed:*`
+  sections, workload providers and orchestrator) with a list element whose value does not fit its setting (for example
+  an unknown `AuthType` of a registry credential) is refused where the element was silently dropped.
 - The install and load reason `incompatible_host_version` is gone. A refusal by the floor carries one of the `sdk_*`
   codes of the Added section; an API client that matched the old reason matches these.
 - The frontend image no longer runs as root. nginx keeps its PID file in `/tmp`, so the chart drops the `/var/run`

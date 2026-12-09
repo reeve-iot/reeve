@@ -59,7 +59,7 @@ public sealed class ManagedWorkloadUnmanageTests
     {
         var configuration = Json($$"""{ "Managed": { "WorkloadProviders": {{section}} } }""");
         var descriptor = new WorkloadProvidersDescriptor(configuration);
-        var codec = new AppliedSnapshotCodec<DeclaredWorkloadProviders>(descriptor, c => c.Get<DeclaredWorkloadProviders>());
+        var codec = new AppliedSnapshotCodec<DeclaredWorkloadProviders>(descriptor, WorkloadProvidersDescriptor.Bind);
         var declared = codec.Declare(configuration.GetSection("Managed:WorkloadProviders"), "Managed:WorkloadProviders");
         declared.Problems.Should().BeEmpty();
         var document = codec.StoredDocument(declared, protection.CreateProtector(descriptor.DataProtectionPurpose));
@@ -166,7 +166,7 @@ public sealed class ManagedWorkloadUnmanageTests
         stored = new WorkloadOrchestratorSettings().WithProvider(KubernetesProvider.Id, new { defaultStorageClassName = "fast" });
         var configuration = Json("""{ "Managed": { "WorkloadOrchestrator": { "Provider": "manual", "AllowUnpinnedImages": true } } }""");
         var descriptor = new WorkloadOrchestratorDescriptor();
-        var codec = new AppliedSnapshotCodec<DeclaredWorkloadOrchestrator>(descriptor, c => c.Get<DeclaredWorkloadOrchestrator>());
+        var codec = new AppliedSnapshotCodec<DeclaredWorkloadOrchestrator>(descriptor, WorkloadOrchestratorDescriptor.Bind);
         var declared = codec.Declare(configuration.GetSection("Managed:WorkloadOrchestrator"), "Managed:WorkloadOrchestrator");
         var target = new AppliedSnapshotUnmanageTarget<DeclaredWorkloadOrchestrator>(
             descriptor, codec, protection, resolver, new KnownSecretRegistry(8, null, 20_000, time), new AppliedSnapshotBudget(TimeSpan.FromSeconds(5)), time,
