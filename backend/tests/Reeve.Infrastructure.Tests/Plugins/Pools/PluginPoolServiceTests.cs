@@ -1,11 +1,14 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Collections.Frozen;
+using System.Text.Json.Serialization.Metadata;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
 using Reeve.Application.Configuration;
 using Reeve.Application.Generations;
@@ -26,9 +29,8 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
-using Reeve.Tests.Shared;
 using Reeve.PluginPackaging.Declarations;
-using Microsoft.Extensions.DependencyInjection;
+using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
@@ -37,6 +39,7 @@ public sealed class PluginPoolServiceTests : IDisposable
 {
     private const string TypeId = "acme-pooled";
     private const string NativeTypeId = "acme-native";
+    private const string KeptSentence = "This verdict is kept until the type is installed again or the backend restarts; a restart of the pool does not clear it.";
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
     private static readonly DateTimeOffset Now = new(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
 
@@ -50,6 +53,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     private readonly IOwnershipCoordinationMode coordination = Substitute.For<IOwnershipCoordinationMode>();
     private readonly RecordingSessions sessions;
     private readonly List<IDisposable> publications = [];
+    private readonly ServiceProvider auditServices = new ServiceCollection().AddSingleton(Substitute.For<IAuditWriter>()).BuildServiceProvider();
     private readonly string assemblyPath = Path.GetTempFileName();
     private readonly Guid actor = Guid.NewGuid();
     private readonly PluginRegistry registry;
@@ -86,6 +90,7 @@ public sealed class PluginPoolServiceTests : IDisposable
             publication.Dispose();
         }
 
+        auditServices.Dispose();
         db.Dispose();
         File.Delete(assemblyPath);
     }
@@ -283,34 +288,34 @@ public sealed class PluginPoolServiceTests : IDisposable
     [Fact]
     public async Task A_kept_refusal_of_a_pool_that_connects_from_outside_says_what_ends_it_in_the_assignments_refusal()
     {
-        var caller = Substitute.For<IPoolCaller>();
-        var edge = new PoolReplica("edge", PoolReplicaId.New(), Environment.ProcessId, caller, CancellationToken.None);
-        publications.Add(directory.Publish(edge, _ => { }, CancellationToken.None));
-        caller.CallAsync(
-                LifecycleTargets.Describe,
-                Arg.Any<DescribeTypeRequest>(),
-                Arg.Any<System.Text.Json.Serialization.Metadata.JsonTypeInfo<DescribeTypeRequest>>(),
-                Arg.Any<System.Text.Json.Serialization.Metadata.JsonTypeInfo<PluginTypeDescriptor>>(),
-                Arg.Any<PoolCallOptions>(),
-                Arg.Any<CancellationToken>())
-            .Returns(Task.FromException<PluginTypeDescriptor>(new PoolCallException(PluginCallCodes.TypeNotFound, "The assembly exports no such type.")));
-        var provider = new ServiceCollection()
-            .AddSingleton(Substitute.For<Reeve.Application.Auditing.IAuditWriter>()).BuildServiceProvider();
-        var real = new PooledTypeVerification(
-            time, new PoolCalls(() => directory), InertFileOffers.Instance, () => TestPluginRuntimeRecords.Create(),
-            provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<PooledTypeVerification>.Instance);
-        var pooled = PooledFactories
-            .FactoriesOver(directory, new PoolCalls(() => directory), new PooledBindings(), TimeProvider.System, verification: real)
-            .Create(TypeId, "1.0.0", assemblyPath, PooledFactories.MinimalDeclaration);
-        var realRegistry = new PluginRegistry(
-            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [TypeId] = pooled },
-            new DiscoveryMatcherIndex([]));
+        var (service, _) = ServiceOverARefusingEdgePool();
 
-        var act = () => AssignAsync("edge", Sut(registryOverride: realRegistry));
+        var act = () => AssignAsync("edge", service);
 
         var refused = (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
         refused.Code.Should().Be(PoolAssignmentRefusals.VerificationRefusedCode);
-        refused.Message.Should().EndWith("This verdict is kept until the type is installed again or the backend restarts; a restart of the pool does not clear it.");
+        refused.Message.Should().EndWith(KeptSentence);
+        await AssertNothingWrittenAsync();
+    }
+
+    [Fact]
+    public async Task An_assignment_answered_from_a_refusal_already_kept_carries_the_sentence_without_a_second_describe()
+    {
+        var (service, caller) = ServiceOverARefusingEdgePool();
+        await FluentActions.Awaiting(() => AssignAsync("edge", service)).Should().ThrowAsync<PoolAssignmentRefusedException>();
+
+        var act = () => AssignAsync("edge", service);
+
+        var refused = (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
+        refused.Code.Should().Be(PoolAssignmentRefusals.VerificationRefusedCode);
+        refused.Message.Should().EndWith(KeptSentence);
+        await caller.Received(1).CallAsync(
+            LifecycleTargets.Describe,
+            Arg.Any<DescribeTypeRequest>(),
+            Arg.Any<JsonTypeInfo<DescribeTypeRequest>>(),
+            Arg.Any<JsonTypeInfo<PluginTypeDescriptor>>(),
+            Arg.Any<PoolCallOptions>(),
+            Arg.Any<CancellationToken>());
         await AssertNothingWrittenAsync();
     }
 
@@ -1071,6 +1076,31 @@ public sealed class PluginPoolServiceTests : IDisposable
 
     private PluginPoolService Sut(IDeploymentCapabilities? capabilities = null, PluginRegistry? registryOverride = null) =>
         new(db, authz, clock, registryOverride ?? registry, directory, stateView, capabilities ?? DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig);
+
+    private (PluginPoolService Service, IPoolCaller Caller) ServiceOverARefusingEdgePool()
+    {
+        var caller = Substitute.For<IPoolCaller>();
+        var edge = new PoolReplica("edge", PoolReplicaId.New(), Environment.ProcessId, caller, CancellationToken.None);
+        publications.Add(directory.Publish(edge, _ => { }, CancellationToken.None));
+        caller.CallAsync(
+                LifecycleTargets.Describe,
+                Arg.Any<DescribeTypeRequest>(),
+                Arg.Any<JsonTypeInfo<DescribeTypeRequest>>(),
+                Arg.Any<JsonTypeInfo<PluginTypeDescriptor>>(),
+                Arg.Any<PoolCallOptions>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<PluginTypeDescriptor>(new PoolCallException(PluginCallCodes.TypeNotFound, "The assembly exports no such type.")));
+        var real = new PooledTypeVerification(
+            time, new PoolCalls(() => directory), InertFileOffers.Instance, () => TestPluginRuntimeRecords.Create(),
+            auditServices.GetRequiredService<IServiceScopeFactory>(), NullLogger<PooledTypeVerification>.Instance);
+        var pooled = PooledFactories
+            .FactoriesOver(directory, new PoolCalls(() => directory), new PooledBindings(), TimeProvider.System, verification: real)
+            .Create(TypeId, "1.0.0", assemblyPath, PooledFactories.MinimalDeclaration);
+        var realRegistry = new PluginRegistry(
+            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [TypeId] = pooled },
+            new DiscoveryMatcherIndex([]));
+        return (Sut(registryOverride: realRegistry), caller);
+    }
 
     private Task AssignAsync(string poolId, PluginPoolService? service = null, string pluginTypeId = TypeId) =>
         (service ?? Sut()).AssignAsync(actor, pluginTypeId, poolId).WaitAsync(HangGuard);

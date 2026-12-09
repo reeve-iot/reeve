@@ -557,7 +557,8 @@ These are not security boundaries, but an operator reading the figures they affe
   direction and delay the other instances' commands until the deadlines pass.
 - **A refusal kept for a pool that connects from outside outlives that pool's restart.** A native type that the pool
   refused at its first use stays refused after the pool's process restarts, though the operator may have repaired
-  the pool's image or files directory. A refusal withdraws the type's blocks, triggers and alert subscribers, and only
-  a registration or the backend's boot adds them again, so dropping it with the pool's replica would bring the
-  instances back without their parts; the refusal's text says so. Install the type again, the same version
-  included, or restart the backend.
+  the pool's image or files directory. A refusal of the pool the type is assigned to withdraws the type's blocks,
+  triggers and alert subscribers, and only a registration or the backend's boot adds them again, so dropping it with
+  the pool's replica would bring the instances back without their parts. The refusal's text says what ends it: the
+  type installed again or the backend's restart. The default pool's refusal outlives its restart as well. Install the
+  type again, the same version included, or restart the backend.

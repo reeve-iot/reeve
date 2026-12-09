@@ -868,6 +868,24 @@ public sealed class PooledTypeVerificationTests
     }
 
     [Fact]
+    public async Task A_second_replica_of_a_pool_that_connects_from_outside_refusing_the_same_key_is_answered_from_the_kept_refusal()
+    {
+        var answer = new TaskCompletionSource<PluginTypeDescriptor>(TaskCreationOptions.RunContinuationsAsynchronously);
+        pool.AnswerWhen(answer.Task);
+        var first = verification.EnsureAsync(pool.Publish(poolId: "edge"), Source(PooledFactories.MinimalDeclaration), CancellationToken.None);
+        var second = verification.EnsureAsync(pool.Publish(poolId: "edge"), Source(PooledFactories.MinimalDeclaration), CancellationToken.None);
+        await pool.WaitForRequestsAsync(2);
+
+        answer.SetException(new PoolCallException(PluginCallCodes.TypeNotFound, "The assembly Verified exports no plugin type 'verified-type'."));
+        var refusedFirst = await Assert.ThrowsAsync<PooledPluginCallException>(() => first).GuardedAsync("the first replica's refusal");
+        var refusedSecond = await Assert.ThrowsAsync<PooledPluginCallException>(() => second).GuardedAsync("the second replica's refusal");
+
+        refusedFirst.Message.Should().EndWith(KeptSentence);
+        refusedSecond.Message.Should().EndWith(KeptSentence);
+        raised.Should().ContainSingle("the refusal is reported once, by the replica whose describe was kept");
+    }
+
+    [Fact]
     public async Task A_refusal_names_the_pool_in_what_it_raises_and_records()
     {
         var logs = new RecordingLoggerProvider();
@@ -924,6 +942,7 @@ public sealed class PooledTypeVerificationTests
     {
         private readonly Lock gate = new();
         private readonly List<DescribeTypeRequest> requests = [];
+        private readonly SemaphoreSlim arrived = new(0);
         private readonly TaskCompletionSource requested = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private CancellationTokenSource heldCall = new();
         private Func<Task<PluginTypeDescriptor>> next = () => throw new InvalidOperationException("The scripted pool has no answer.");
@@ -945,6 +964,14 @@ public sealed class PooledTypeVerificationTests
             Replicas.Add(new(poolId, PoolReplicaId.New(), Environment.ProcessId, this, lost));
 
         public Task WaitForRequestAsync() => requested.Task.WaitAsync(TimeSpan.FromSeconds(60));
+
+        public async Task WaitForRequestsAsync(int count)
+        {
+            for (var seen = 0; seen < count; seen++)
+            {
+                await arrived.WaitAsync(TimeSpan.FromSeconds(60));
+            }
+        }
 
         public void Answer(PluginTypeDescriptor descriptor) => next = () => Task.FromResult(descriptor);
 
@@ -975,6 +1002,7 @@ public sealed class PooledTypeVerificationTests
             }
 
             requested.TrySetResult();
+            arrived.Release();
 
             heldCall = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             return (TResponse)(object)await next().ConfigureAwait(false);

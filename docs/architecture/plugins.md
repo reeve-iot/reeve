@@ -501,7 +501,7 @@ reports per running instance. The third block lists what is cut while a type mov
 | The request | The assignment already names the pool, or the type has no row and the pool is `default` | The request is answered, 204 | Nothing is written, nothing is verified and nothing stops |
 | The request | The pool has no published replica | `pool_not_connected`, 409 | Nothing is written and nothing stops |
 | The request | The type's assembly cannot be read on this replica, or its build cannot be listed or offered to a pool that connects from outside | Not a refusal of the pool: the request fails with `PluginFilesUnreadableException` (`plugin_files_unreadable`, 500), whose text says what is wrong with the build's files; a text that names a file names it by its path within the build, never a directory of the host | Nothing is written and nothing stops |
-| The request | The pool's verification of the type refuses the build (a verdict) | `verification_refused`, 409, with the verification's problem text, which ends with the pool's name and, for a pool that connects from outside, with the sentence that says what ends the kept refusal | Nothing is written and nothing stops. The refusal is recorded as every refusal of a verification is, each naming the pool: the Error log, the occurrence on the type's registration and the audit `plugin.load.rejected`. It is kept for that pool. The type's blocks, triggers and alert subscribers are not withdrawn, because the type serves in its own pool. The occurrence is keyed by replica, incarnation, subject and version, without the pool, so refusals of one version by two pools show as one occurrence with the summed count and the reason of the pool that refused last; nothing clears the occurrence until the backend's process restarts, and the kept refusal ends when the type is registered again, when it is released, when a later verification of the same file and declaration passes in the same pool, or at the backend's restart; a restart of a pool that connects from outside clears no refusal |
+| The request | The pool's verification of the type refuses the build (a verdict) | `verification_refused`, 409, with the verification's problem text, which ends with the pool's name and, for a pool that connects from outside, with the sentence that says what ends the kept refusal | Nothing is written and nothing stops. The refusal is recorded as every refusal of a verification is, each naming the pool: the Error log, the occurrence on the type's registration and the audit `plugin.load.rejected`. It is kept for that pool. The type's blocks, triggers and alert subscribers are not withdrawn, because the type serves in its own pool. The occurrence is keyed by replica, incarnation, subject and version, without the pool, so refusals of one version by two pools show as one occurrence with the summed count and the reason of the pool that refused last; nothing clears the occurrence until the backend's process restarts, and the kept refusal ends when the type is registered again, when it is released, when a later verification of the same file and declaration passes in the same pool, or at the backend's restart; a restart of a pool's process, the default pool's included, clears no refusal |
 | The request | The verification call to the pool failed: the pool was not running (`pool_not_running`), its session ended (`session_ended`), the describe overran its deadline, or the pool answered the call with a failure that is no verdict (such as `busy`, or `plugin_files_unavailable` when it could not fetch or check the build's files) | `pool_not_answering`, 409, with the failure's text | Nothing is written and nothing stops |
 | The request | Another request wrote the type's assignment between this request's read and its save: the same type was assigned for the first time, or the row was moved or removed | `assignment_changed`, 409 | Nothing is changed by this request and it writes no audit entry; no lock is taken and nothing is retried, the operator reads the assignment and tries again |
 | The request | The pool was deleted between this request's read and its save | `pool_unknown`, 404 | Nothing is written and no audit entry is made |
@@ -1782,28 +1782,28 @@ restarts: every later use of that declaration in that pool fails with it without
 same file and declaration in the same pool clears it, never a match for another file, another declaration of the type or
 another pool. A type that is refused in one pool is described again in another pool and can pass there, and the pass
 leaves the refusal of the first pool as it was. The refusal has one stored text, the problem, which ends with the pool
-that refused: the instance faults with it, and the registration occurrence and a block's failure read `code: problem`.
-The failure an operator reads in a pool that connects from outside, at a start, at the open of a scope and in the
-assignment's answer, adds one sentence where the kept refusal's failure is built: "This verdict is kept until the type
-is installed again or the backend restarts; a restart of the pool does not clear it." The first answer of a describe
-whose refusal was not kept, because its replica was lost meanwhile, does not carry it. A restart of such a pool clears
-no refusal and a move of the type to another pool is no way out: it brings the instances back without the type's blocks,
-triggers and alert subscribers, which only a registration or the backend's boot adds again. The way out is to install
-the type again, the same version included, or to restart the backend. A block failure keeps that text instead of the
-texts of an execution that ran out of room or lost its pool. When it is first kept, it is recorded as the type's
-registration occurrence as `code: problem`, logged as an error that names the pool, audited as `plugin.load.rejected`
-with the type, the pool and the code, and, when the refusing pool is the pool the type is assigned to, the pooled parts
-registrar withdraws the type's workflow blocks, trigger types and alert subscribers with the problem as the reason. A
-refusal in a pool the type is not assigned to withdraws nothing: the type serves in its own pool. The withdrawal waits
-for the type's activation gate in the background, so the refused call, which can be a block execution or the open of a
-scope, never waits for a hot install that holds the gate, and it withdraws only while the owner that was refused,
-identified by its assembly path and version, is still the current owner of the type: a reinstall that registered another
-owner meanwhile keeps its parts. The registry keeps the type's factory, so the listing keeps showing the type with
-`isLoaded: true` and `loadError: null`; it does not show the refusal. The refusal is shown by the faulted instances'
-health and by the replica's registration occurrence. The occurrence is a record of what happened and stays until the
-backend's process restarts: ending the refusal, by a match, a reinstall or a release, does not remove it, and a match in
-another pool does not touch it. The instances of the type fault with the refusal's text and the recovery retries them as
-it retries any start.
+that refused, and the registration occurrence reads `code: problem`. The failure built from a kept refusal, which the
+instance faults with and a block's failure and the assignment's answer read, is that text; for a pool that connects from
+outside it adds one sentence where the kept refusal's failure is built: "This verdict is kept until the type is
+installed again or the backend restarts; a restart of the pool does not clear it." The first answer of a describe whose
+refusal was not kept, because its replica was lost meanwhile, does not carry it. A restart of a pool's process, the
+default pool's included, clears no refusal, and a move of the type to another pool is no way out: it brings the
+instances back without the type's blocks, triggers and alert subscribers, which only a registration or the backend's
+boot adds again. The way out is to install the type again, the same version included, or to restart the backend. A block
+failure keeps the failure's text instead of the texts of an execution that ran out of room or lost its pool. When it is
+first kept, it is recorded as the type's registration occurrence as `code: problem`, logged as an error that names the
+pool, audited as `plugin.load.rejected` with the type, the pool and the code, and, when the refusing pool is the pool
+the type is assigned to, the pooled parts registrar withdraws the type's workflow blocks, trigger types and alert
+subscribers with the problem as the reason. A refusal in a pool the type is not assigned to withdraws nothing: the type
+serves in its own pool. The withdrawal waits for the type's activation gate in the background, so the refused call,
+which can be a block execution or the open of a scope, never waits for a hot install that holds the gate, and it
+withdraws only while the owner that was refused, identified by its assembly path and version, is still the current owner
+of the type: a reinstall that registered another owner meanwhile keeps its parts. The registry keeps the type's factory,
+so the listing keeps showing the type with `isLoaded: true` and `loadError: null`; it does not show the refusal. The
+refusal is shown by the faulted instances' health and by the replica's registration occurrence. The occurrence is a
+record of what happened and stays until the backend's process restarts: ending the refusal, by a match, a reinstall or a
+release, does not remove it, and a match in another pool does not touch it. The instances of the type fault with the
+failure built from the refusal, as above, and the recovery retries them as it retries any start.
 
 A failure that does not judge the artifact keeps nothing: a `PluginFilesUnreadableException` (this host cannot list the
 build, so no describe is sent and the use fails with the text that names the file), `plugin_files_unavailable` (the pool
