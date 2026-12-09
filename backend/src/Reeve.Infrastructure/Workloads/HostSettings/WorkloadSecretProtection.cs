@@ -16,10 +16,10 @@ public sealed class WorkloadSecretProtection(IDataProtectionProvider dataProtect
     private readonly IDataProtector protector = dataProtection.CreateProtector(Purpose);
 
     public WorkloadOrchestratorSettings Protect(WorkloadOrchestratorSettings plaintext) =>
-        Rewrite(plaintext, field => Prefix + protector.Protect(field.Value), unreadable: null);
+        Rewrite(plaintext, field => Prefix + protector.Protect(field.Value));
 
     public WorkloadOrchestratorSettings Unprotect(WorkloadOrchestratorSettings stored, ICollection<WorkloadSecretField>? unreadable = null) =>
-        Rewrite(stored, field => Reveal(field, unreadable), unreadable);
+        Rewrite(stored, field => Reveal(field, unreadable));
 
     internal static WorkloadOrchestratorSettings Replace(
         WorkloadOrchestratorSettings document, IEnumerable<(WorkloadSecretField Field, string Value)> replacements)
@@ -40,7 +40,7 @@ public sealed class WorkloadSecretProtection(IDataProtectionProvider dataProtect
     }
 
     private WorkloadOrchestratorSettings Rewrite(
-        WorkloadOrchestratorSettings document, Func<WorkloadSecretField, string> transform, ICollection<WorkloadSecretField>? unreadable) =>
+        WorkloadOrchestratorSettings document, Func<WorkloadSecretField, string> transform) =>
         Replace(document, rules.Secrets(document).Select(field => (field, transform(field))).ToList());
 
     private string Reveal(WorkloadSecretField field, ICollection<WorkloadSecretField>? unreadable)

@@ -168,13 +168,9 @@ public sealed class HelperCoalescer : IAsyncDisposable
         _disposed = true;
         await _cts.CancelAsync();
 
-        try
-        {
-            var pending = _activeFlushes.Keys.ToArray();
-            if (pending.Length > 0)
-                await Task.WhenAll(pending).ConfigureAwait(false);
-        }
-        catch { }
+        var pending = _activeFlushes.Keys.ToArray();
+        if (pending.Length > 0)
+            await Task.WhenAll(pending).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 
         try { await FlushAllAsync(CancellationToken.None); }
         catch { }
@@ -198,7 +194,7 @@ public sealed class HelperCoalescer : IAsyncDisposable
         public readonly SemaphoreSlim FlushGate = new(1, 1);
 
         private TaskCompletionSource _flushCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly object _signalLock = new();
+        private readonly Lock _signalLock = new();
 
         public TaskCompletionSource NextFlushSignal()
         {

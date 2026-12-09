@@ -12,7 +12,7 @@ public sealed class BareFactory : IPluginFactory
     public PluginCategory Category => PluginCategory.Output;
     public IReadOnlyCollection<PluginConfigField> ConfigurationSchema => [];
 
-    public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices hostServices)
+    public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host)
         => throw new NotSupportedException("Fixture only.");
 }
 
@@ -26,6 +26,6 @@ public sealed class NotActivatableFactory(string id) : IPluginFactory
     public PluginCategory Category => PluginCategory.Output;
     public IReadOnlyCollection<PluginConfigField> ConfigurationSchema => [];
 
-    public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices hostServices)
+    public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host)
         => throw new NotSupportedException("Fixture only.");
 }

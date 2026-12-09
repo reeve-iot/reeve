@@ -11,6 +11,8 @@ public sealed partial class SunTriggerPlugin(
     HomeConfigProvider homeConfig,
     ILogger<SunTriggerPlugin> logger) : ITriggerPlugin
 {
+    private const string SunriseEvent = "Sunrise";
+
     private TriggerContext? _context;
     private SkipReason? _skipped;
     private CancellationTokenSource? _cts;
@@ -58,12 +60,12 @@ public sealed partial class SunTriggerPlugin(
 
             var (latitude, longitude) = coordinates.Value;
 
-            var eventType = config.GetValueOrDefault("event") ?? "Sunrise";
-            if (!eventType.Equals("Sunrise", StringComparison.OrdinalIgnoreCase) &&
+            var eventType = config.GetValueOrDefault("event") ?? SunriseEvent;
+            if (!eventType.Equals(SunriseEvent, StringComparison.OrdinalIgnoreCase) &&
                 !eventType.Equals("Sunset", StringComparison.OrdinalIgnoreCase))
             {
                 logger.LogWarning("Invalid sun event type '{EventType}'. Expected 'Sunrise' or 'Sunset'. Falling back to 'Sunrise'.", eventType);
-                eventType = "Sunrise";
+                eventType = SunriseEvent;
             }
             var offsetMinutes = OffsetMinutesOf(config);
 
@@ -159,7 +161,7 @@ public sealed partial class SunTriggerPlugin(
 
     internal static DateTimeOffset CalculateNextFiring(DateTimeOffset now, double latitude, double longitude, string eventType, int offsetMinutes)
     {
-        bool isSunrise = eventType.Equals("Sunrise", StringComparison.OrdinalIgnoreCase);
+        bool isSunrise = eventType.Equals(SunriseEvent, StringComparison.OrdinalIgnoreCase);
         bool isSunset = eventType.Equals("Sunset", StringComparison.OrdinalIgnoreCase);
 
         if (!isSunrise && !isSunset)

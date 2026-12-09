@@ -30,6 +30,8 @@ public sealed class AlertsController(
     IPluginInstanceManager plugins,
     IAuditWriter auditWriter) : ReeveControllerBase
 {
+    private const string InvalidAccessTokenMessage = "Invalid access token.";
+
     private const int MaxLimit = 500;
 
     [HttpGet("delivery")]
@@ -81,7 +83,7 @@ public sealed class AlertsController(
         denied = null;
         if (!TryGetCurrentUserId(out userId))
         {
-            denied = Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token."));
+            denied = Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
             return false;
         }
         var permissions = User.FindAll(AuthenticationConstants.PermissionsClaim).Select(claim => claim.Value)
@@ -105,7 +107,7 @@ public sealed class AlertsController(
             .ToArray();
         var lastFailure = await db.AlertDeliveryOutbox.AsNoTracking()
             .Where(row => row.State == "Failed" && row.CompletedAtUtc != null)
-            .MaxAsync(row => (DateTimeOffset?)row.CompletedAtUtc, ct);
+            .MaxAsync(row => row.CompletedAtUtc, ct);
         return new AlertDeliveryResponse(new AlertDeliverySettingsDto(settings.MinSeverity.ToString(), settings.SinkInstanceIds), sinks, lastFailure);
     }
 
@@ -118,7 +120,7 @@ public sealed class AlertsController(
         [FromQuery] Guid? pluginInstanceId, CancellationToken cancellationToken, [FromQuery] int limit = 100, [FromQuery] int offset = 0,
         [FromQuery] IssueSeverity? maxSeverity = null, [FromQuery] AlertSuppressionMode? suppression = null, [FromQuery] string? boxId = null)
     {
-        if (!TryViewer(out var viewer)) return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token."));
+        if (!TryViewer(out var viewer)) return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         if (limit is < 1 or > MaxLimit) return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, $"limit must be between 1 and {MaxLimit}."));
         if (offset < 0) return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "offset must not be negative."));
         if (subjectId is not null && subjectType is null) return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "subjectId needs subjectType."));
@@ -137,7 +139,7 @@ public sealed class AlertsController(
     [ProducesResponseType<AlertListResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<AlertListResponse>> Bubble(CancellationToken cancellationToken)
     {
-        if (!TryViewer(out var viewer)) return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token."));
+        if (!TryViewer(out var viewer)) return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         var page = await query.BubbleAsync(viewer, cancellationToken);
         return Ok(new AlertListResponse(page.Items.Select(item => AlertMapper.ToDto(item, viewer)).ToArray(), page.Total, page.AttentionCount, page.CriticalCount));
     }
@@ -147,7 +149,7 @@ public sealed class AlertsController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DismissFromBubble(Guid id, CancellationToken cancellationToken)
     {
-        if (!TryViewer(out var viewer)) return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token."));
+        if (!TryViewer(out var viewer)) return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         return await query.DismissFromBubbleAsync(viewer, id, cancellationToken)
             ? NoContent()
             : NotFound(CreateProblem(StatusCodes.Status404NotFound, "Alert not found."));
@@ -204,7 +206,7 @@ public sealed class AlertsController(
 
     private async Task<IActionResult> ActAsync(Guid id, Func<AlertViewer, CancellationToken, Task<AlertActionStatus>> act, CancellationToken cancellationToken)
     {
-        if (!TryViewer(out var viewer)) return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token."));
+        if (!TryViewer(out var viewer)) return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         switch (await act(viewer, cancellationToken))
         {
             case AlertActionStatus.NotFound:

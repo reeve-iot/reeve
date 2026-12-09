@@ -13,7 +13,7 @@ internal sealed class PoolTypeContext(string pluginTypeId, string assemblySha256
     private static readonly object FactoryKey = new();
     private static readonly object TypesKey = new();
 
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private readonly Dictionary<object, Task> constructions = [];
 
     public string PluginTypeId => pluginTypeId;

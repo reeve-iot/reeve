@@ -9,7 +9,7 @@ internal sealed class AdmittedEndpoints
 {
     public const int Capacity = 1024;
 
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private readonly HashSet<Endpoint> admitted = [];
     private readonly HashSet<Endpoint> secureEndpoints = [];
 

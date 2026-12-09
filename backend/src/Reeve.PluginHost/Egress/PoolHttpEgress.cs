@@ -21,7 +21,7 @@ internal sealed class PoolHttpEgress : IHttpEgress, IAsyncDisposable
     private readonly PoolTlsReports reports;
     private readonly TimeProvider timeProvider;
     private readonly AdmittedEndpoints admitted = new();
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private HttpMessageHandler? shared;
     private bool disposed;
 

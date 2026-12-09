@@ -29,6 +29,8 @@ public sealed class FixtureFlowLog
 
 internal static class FixtureFlowSteps
 {
+    private const string ShownStepId = "shown";
+    private const string ShownTitle = "Shown";
     public static async Task<ConfigFlowResult?> RunAsync(
         string stepId,
         IReadOnlyDictionary<string, object?> answers,
@@ -73,8 +75,8 @@ internal static class FixtureFlowSteps
                 return new ConfigFlowResult.Retry(await FacadeAsync(answers, host, cancellationToken));
             case "show-form":
                 return new ConfigFlowResult.NextStep(ConfigFlowStep.Form(
-                    "shown",
-                    "Shown",
+                    ShownStepId,
+                    ShownTitle,
                     [
                         new PluginConfigField("host", "Host", PluginConfigFieldType.Text, true, false, "localhost", "The host"),
                         new PluginConfigField("mode", "Mode", PluginConfigFieldType.Select, false, false, "a", null) { Options = [new("a", "Alpha"), new("b", "Beta")] },
@@ -83,17 +85,17 @@ internal static class FixtureFlowSteps
                     "Described",
                     true));
             case "show-info":
-                return new ConfigFlowResult.NextStep(ConfigFlowStep.InfoMessage("shown", "Shown", "Described", true));
+                return new ConfigFlowResult.NextStep(ConfigFlowStep.InfoMessage(ShownStepId, ShownTitle, "Described", true));
             case "show-polling":
-                return new ConfigFlowResult.NextStep(ConfigFlowStep.Polling("shown", "Shown", 1500));
+                return new ConfigFlowResult.NextStep(ConfigFlowStep.Polling(ShownStepId, ShownTitle, 1500));
             case "show-validate":
-                return new ConfigFlowResult.NextStep(ConfigFlowStep.Validate("shown", "Shown"));
+                return new ConfigFlowResult.NextStep(ConfigFlowStep.Validate(ShownStepId, ShownTitle));
             case "show-client-value":
-                return new ConfigFlowResult.NextStep(ConfigFlowStep.ClientValue("shown", "Shown", "qr", new Dictionary<string, string> { ["hint"] = "front" }));
+                return new ConfigFlowResult.NextStep(ConfigFlowStep.ClientValue(ShownStepId, ShownTitle, "qr", new Dictionary<string, string> { ["hint"] = "front" }));
             case "show-oauth2":
                 return new ConfigFlowResult.NextStep(ConfigFlowStep.OAuth2(
-                    "shown",
-                    "Shown",
+                    ShownStepId,
+                    ShownTitle,
                     new OAuth2StepDefinition(
                         new Uri("https://login.example/authorize"),
                         new Uri("https://login.example/token"),
@@ -104,8 +106,8 @@ internal static class FixtureFlowSteps
                         new Dictionary<string, string> { ["prompt"] = "consent" })));
             case "show-relative":
                 return new ConfigFlowResult.NextStep(ConfigFlowStep.OAuth2(
-                    "shown",
-                    "Shown",
+                    ShownStepId,
+                    ShownTitle,
                     new OAuth2StepDefinition(new Uri("https://login.example/authorize"), new Uri("/token", UriKind.Relative), "client-1", "client-secret-1", [])));
             default:
                 return await FixtureFlowExtras.RunAsync(stepId, answers, host, log, cancellationToken);

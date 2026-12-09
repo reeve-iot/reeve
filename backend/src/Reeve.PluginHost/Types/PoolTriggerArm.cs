@@ -5,7 +5,7 @@ namespace Reeve.PluginHost.Types;
 
 internal sealed partial class PoolTriggerArm(ITriggerPlugin trigger, CancellationTokenSource lifetime, ILogger logger) : IAsyncDisposable
 {
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private Task? stopping;
     private Task? cancelling;
     private bool disposed;

@@ -16,14 +16,14 @@ internal static class PoolOutputReport
         }
 
         var limit = PoolCallLimits.MaxErrorMessageLength;
-        var tooLong = lines.Count(line => LogValue.Safe(line)!.Length > limit);
+        var tooLong = lines.Count(line => LogValue.Safe(line).Length > limit);
         var note = tooLong == 0 ? null : TooLongNote(tooLong);
         var budget = note is null ? limit : limit - Separator.Length - note.Length;
         var kept = new List<string>();
         var length = 0;
         for (var index = lines.Count - 1; index >= 0; index--)
         {
-            var line = LogValue.Safe(lines[index])!;
+            var line = LogValue.Safe(lines[index]);
             if (line.Length > limit)
             {
                 continue;

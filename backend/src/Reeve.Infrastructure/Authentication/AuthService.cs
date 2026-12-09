@@ -46,6 +46,8 @@ public sealed class AuthService(
     Reeve.Application.Configuration.IManagedFeatures managedFeatures,
     Reeve.Application.Configuration.IDeploymentCapabilities deploymentCapabilities) : IAuthService
 {
+    private const string LoginFailureOutcome = "failure";
+
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
 
     private static readonly string DummyPasswordHash = PasswordHashTimingFiller.DummyPasswordHash;
@@ -73,7 +75,7 @@ public sealed class AuthService(
         var settings = await oidcSettings.ReadAsync(cancellationToken);
         if (settings.DisableLocalLogin && !safeModeState.IsActive)
         {
-            domainMetrics.RecordAuthLogin("failure");
+            domainMetrics.RecordAuthLogin(LoginFailureOutcome);
             throw new LocalLoginDisabledException();
         }
 
@@ -88,7 +90,7 @@ public sealed class AuthService(
             {
                 dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), user?.Id, "auth.login.safe_mode_refused", "auth", "Local login refused in safe mode: only an administrator may sign in with a password.", null, now));
                 await dbContext.SaveChangesAsync(cancellationToken);
-                domainMetrics.RecordAuthLogin("failure");
+                domainMetrics.RecordAuthLogin(LoginFailureOutcome);
                 throw new LocalLoginDisabledException();
             }
         }
@@ -175,7 +177,7 @@ public sealed class AuthService(
                 return new LoginResponse(true, bootstrapToken.Token, null, null);
             }
 
-            var session = await CreateSessionAsync(user, orderedRoles, permissions, cancellationToken);
+            var session = await CreateSessionAsync(user, orderedRoles, permissions);
             dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), user.Id, "auth.login.succeeded", "auth", "User logged in.", null, now));
             await dbContext.SaveChangesAsync(cancellationToken);
 
@@ -184,12 +186,12 @@ public sealed class AuthService(
         }
         catch (InvalidCredentialsException)
         {
-            domainMetrics.RecordAuthLogin("failure");
+            domainMetrics.RecordAuthLogin(LoginFailureOutcome);
             throw;
         }
         catch (DbUpdateConcurrencyException race) when (DatabaseContention.IsLostOptimisticRace(race))
         {
-            domainMetrics.RecordAuthLogin("failure");
+            domainMetrics.RecordAuthLogin(LoginFailureOutcome);
             throw new InvalidCredentialsException();
         }
     }
@@ -232,7 +234,7 @@ public sealed class AuthService(
             throw new BootstrapPasswordChangeNotRequiredException();
         }
 
-        ValidateUserCanAuthenticate(user, credential, currentPassword);
+        ValidateUserCanAuthenticate(credential, currentPassword);
 
         if (string.Equals(currentPassword, newPassword, StringComparison.Ordinal))
         {
@@ -247,7 +249,7 @@ public sealed class AuthService(
         var roles = user.UserRoles.Select(entity => entity.Role).ToArray();
         var permissions = AuthorizationPolicyEvaluator.ResolvePermissions(roles);
         var orderedRoles = roles.Select(entity => entity.Name).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
-        var session = await CreateSessionAsync(user, orderedRoles, permissions, cancellationToken);
+        var session = await CreateSessionAsync(user, orderedRoles, permissions);
 
         dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), user.Id, "auth.bootstrap_password.changed", "auth", "Bootstrap password changed.", null, now));
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -1062,7 +1064,7 @@ public sealed class AuthService(
         return user ?? throw new InvalidCredentialsException();
     }
 
-    private void ValidateUserCanAuthenticate(User user, LocalCredential credential, string password)
+    private void ValidateUserCanAuthenticate(LocalCredential credential, string password)
     {
         if (!passwordHasher.VerifyPassword(password, credential.PasswordHash))
         {
@@ -1070,7 +1072,7 @@ public sealed class AuthService(
         }
     }
 
-    private async Task<AuthSessionResponse> CreateSessionAsync(User user, IReadOnlyCollection<string> roles, IReadOnlyCollection<string> permissions, CancellationToken cancellationToken)
+    private async Task<AuthSessionResponse> CreateSessionAsync(User user, IReadOnlyCollection<string> roles, IReadOnlyCollection<string> permissions)
     {
         var now = systemClock.UtcNow;
         var accessToken = tokenService.IssueAccessToken(user, roles, permissions, now);
@@ -1203,11 +1205,6 @@ public sealed class AuthService(
         var baseUrl = callbackBaseUrl.TrimEnd('/');
         var path = callbackPath.StartsWith('/') ? callbackPath : $"/{callbackPath}";
         return $"{baseUrl}{path}";
-    }
-
-    private static string? NormalizeOptional(string? value)
-    {
-        return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 
     private static string CreateCodeChallenge(string codeVerifier)

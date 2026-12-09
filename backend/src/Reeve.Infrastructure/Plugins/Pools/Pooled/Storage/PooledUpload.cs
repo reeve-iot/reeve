@@ -131,13 +131,7 @@ internal sealed class PooledUpload : IAsyncDisposable, IPooledHandleAbort
         finally
         {
             await pipe.Writer.CompleteAsync(new OperationCanceledException("The upload was closed before it was committed.")).ConfigureAwait(false);
-            try
-            {
-                await Put.ConfigureAwait(false);
-            }
-            catch
-            {
-            }
+            await Put.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
     }
 

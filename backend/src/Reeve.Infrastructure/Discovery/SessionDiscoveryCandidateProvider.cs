@@ -12,7 +12,7 @@ public sealed partial class SessionDiscoveryCandidateProvider : IWorkloadDiscove
 
     private readonly DiscoveryCandidateEnvelopeValidator _validator;
     private readonly ILogger<SessionDiscoveryCandidateProvider> _logger;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private Dictionary<(string Type, string Identifier), DiscoveryCandidateEnvelope> _latest = new();
     private long _droppedCount;
 

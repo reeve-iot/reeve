@@ -41,9 +41,9 @@ public sealed record BasicTilePreferences
             throw new ArgumentException("Quick action must be auto, none, or a capability key.", nameof(quickAction));
         if (!Enum.IsDefined(visibility)) throw new ArgumentException("Visibility is invalid.", nameof(visibility));
         if (!Enum.IsDefined(presentsAs)) throw new ArgumentException("Presents-as is invalid.", nameof(presentsAs));
-        var keys = stateLine?.Select(key => string.IsNullOrWhiteSpace(key)
-            ? throw new ArgumentException("State line keys are required.", nameof(stateLine))
-            : key.Trim()).ToArray();
+        var keys = stateLine?.Select(key => key?.Trim() ?? string.Empty).ToArray();
+        if (keys is not null && keys.Any(key => key.Length == 0))
+            throw new ArgumentException("State line keys are required.", nameof(stateLine));
         if (keys is { Length: > 2 }) throw new ArgumentException("State line supports at most two capability keys.", nameof(stateLine));
         if (keys is { Length: 0 }) throw new ArgumentException("State line requires one or two capability keys.", nameof(stateLine));
         if (keys is not null && keys.Distinct(StringComparer.Ordinal).Count() != keys.Length)
@@ -422,7 +422,7 @@ public sealed class LogicalDevice
     public DeviceSource DetachSource(Guid sourceId, DateTimeOffset updatedAtUtc)
     {
         EnsureForwardInTime(updatedAtUtc);
-        var source = sources.FirstOrDefault(s => s.Id == sourceId) ?? throw new SourceNotFoundDomainException("Source not found.");
+        var source = sources.FirstOrDefault(s => s.Id == sourceId) ?? throw new SourceNotFoundDomainException();
         if (sources.Count <= 1) throw new OnlySourceCannotBeDetachedDomainException("Cannot detach the only source from a logical device.");
         sources.Remove(source);
 
@@ -437,7 +437,7 @@ public sealed class LogicalDevice
     public void PromotePrimary(Guid sourceId, DateTimeOffset updatedAtUtc)
     {
         EnsureForwardInTime(updatedAtUtc);
-        var source = sources.FirstOrDefault(s => s.Id == sourceId) ?? throw new SourceNotFoundDomainException("Source not found.");
+        var source = sources.FirstOrDefault(s => s.Id == sourceId) ?? throw new SourceNotFoundDomainException();
 
         foreach (var s in sources)
         {
@@ -469,7 +469,7 @@ public sealed class LogicalDevice
     public void RecordSourceHealth(Guid sourceId, SourceHealth health, DateTimeOffset updatedAtUtc)
     {
         EnsureForwardInTime(updatedAtUtc);
-        var source = sources.FirstOrDefault(s => s.Id == sourceId) ?? throw new SourceNotFoundDomainException("Source not found.");
+        var source = sources.FirstOrDefault(s => s.Id == sourceId) ?? throw new SourceNotFoundDomainException();
         source.UpdateHealth(health, updatedAtUtc);
         UpdatedAtUtc = updatedAtUtc;
     }
@@ -477,7 +477,7 @@ public sealed class LogicalDevice
     public void RecordSourceCapabilities(Guid sourceId, IEnumerable<DeviceCapabilityDto> capabilities, DateTimeOffset updatedAtUtc)
     {
         EnsureForwardInTime(updatedAtUtc);
-        var source = sources.FirstOrDefault(s => s.Id == sourceId) ?? throw new SourceNotFoundDomainException("Source not found.");
+        var source = sources.FirstOrDefault(s => s.Id == sourceId) ?? throw new SourceNotFoundDomainException();
         source.RecordCapabilities(capabilities, updatedAtUtc);
         UpdatedAtUtc = updatedAtUtc;
     }
@@ -485,7 +485,7 @@ public sealed class LogicalDevice
     public void RenameSource(Guid sourceId, string? friendlyName, DateTimeOffset updatedAtUtc)
     {
         EnsureForwardInTime(updatedAtUtc);
-        var source = sources.FirstOrDefault(s => s.Id == sourceId) ?? throw new SourceNotFoundDomainException("Source not found.");
+        var source = sources.FirstOrDefault(s => s.Id == sourceId) ?? throw new SourceNotFoundDomainException();
         source.Rename(friendlyName);
         UpdatedAtUtc = updatedAtUtc;
     }
@@ -493,14 +493,14 @@ public sealed class LogicalDevice
     public void RenameSourceChannel(Guid sourceId, string channelKey, string? name, DateTimeOffset updatedAtUtc)
     {
         EnsureForwardInTime(updatedAtUtc);
-        var source = sources.FirstOrDefault(s => s.Id == sourceId) ?? throw new SourceNotFoundDomainException("Source not found.");
+        var source = sources.FirstOrDefault(s => s.Id == sourceId) ?? throw new SourceNotFoundDomainException();
         source.SetChannelLabel(channelKey, name);
         UpdatedAtUtc = updatedAtUtc;
     }
 
     public void RecordSourceReportedName(Guid sourceId, string? reportedName, DateTimeOffset updatedAtUtc)
     {
-        var source = sources.FirstOrDefault(s => s.Id == sourceId) ?? throw new SourceNotFoundDomainException("Source not found.");
+        var source = sources.FirstOrDefault(s => s.Id == sourceId) ?? throw new SourceNotFoundDomainException();
         var normalized = string.IsNullOrWhiteSpace(reportedName) ? null : reportedName.Trim();
         var reportedNameChanged = !string.Equals(source.ReportedName, normalized, StringComparison.Ordinal);
 
@@ -527,7 +527,7 @@ public sealed class LogicalDevice
 
     public void ReclassifySingleSource(Guid sourceId, string deviceType, DateTimeOffset updatedAtUtc)
     {
-        var source = sources.FirstOrDefault(s => s.Id == sourceId) ?? throw new SourceNotFoundDomainException("Source not found.");
+        var source = sources.FirstOrDefault(s => s.Id == sourceId) ?? throw new SourceNotFoundDomainException();
         var normalized = NormalizeRequired(deviceType, nameof(deviceType));
         if (!string.Equals(DeviceType, UnclassifiedDeviceType, StringComparison.OrdinalIgnoreCase)) return;
         EnsureForwardInTime(updatedAtUtc);
@@ -549,7 +549,7 @@ public sealed class LogicalDevice
         var normalized = NormalizeRequired(newType, nameof(newType));
         from.EnsureForwardInTime(now);
         var source = from.sources.FirstOrDefault(candidate => candidate.Id == sourceId)
-            ?? throw new SourceNotFoundDomainException("Source not found.");
+            ?? throw new SourceNotFoundDomainException();
         if (returnTarget is not null)
         {
             if (!returnTarget.IsRetired || !string.Equals(returnTarget.DeviceType, normalized, StringComparison.OrdinalIgnoreCase))
@@ -586,7 +586,7 @@ public sealed class LogicalDevice
     {
         EnsureForwardInTime(now);
         var source = sources.FirstOrDefault(candidate => candidate.Id == sourceId)
-            ?? throw new SourceNotFoundDomainException("Source not found.");
+            ?? throw new SourceNotFoundDomainException();
         sources.Remove(source);
         ReorderContiguously();
         if (LastActiveSourceId == sourceId) LastActiveSourceId = null;

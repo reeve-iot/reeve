@@ -77,13 +77,7 @@ public sealed class ExternalSignInWatchdog : IOidcAuthenticator, IExternalSignIn
 
     private async Task ArmAsync(Attempt attempt)
     {
-        try
-        {
-            await delayAsync(callbackGrace, CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-        }
+        await delayAsync(callbackGrace, CancellationToken.None).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 
         lock (gate)
         {

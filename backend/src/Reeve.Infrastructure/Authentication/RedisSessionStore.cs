@@ -191,8 +191,6 @@ public sealed class RedisSessionStore(IConnectionMultiplexer redis, IOptions<Red
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
             catch (JsonException) { unreadable.Add(id); }
-            catch (RedisException) { throw; }
-            catch (TimeoutException) { throw; }
         }
         return new SessionReadResult(result, unreadable);
     }

@@ -252,7 +252,8 @@ public sealed partial class PoolTypeHost(IPoolCaller host, PoolInstanceHost inst
             var context = new PoolTypeContext(grant.PluginTypeId, grant.AssemblySha256, assembly, loadContext, this);
             if (known is null)
             {
-                contexts.Add(grant.PluginTypeId, known = []);
+                known = [];
+                contexts.Add(grant.PluginTypeId, known);
             }
 
             known.Add(context);

@@ -44,6 +44,8 @@ public sealed class SetHelperValueBlock : IWorkflowBlockPlugin
 
 public sealed class SetHelperValueBlockFactory : IWorkflowBlockFactory
 {
+    private const string ValueField = "Value";
+
     public string BlockTypeId => "SetHelperValue";
     public string DisplayName => "Set Helper Value";
     public string Description => "Writes a value to a helper.";
@@ -58,7 +60,7 @@ public sealed class SetHelperValueBlockFactory : IWorkflowBlockFactory
 
     public IReadOnlyCollection<BlockPortDefinition> Inputs => new[]
     {
-        new BlockPortDefinition("Value", "Value", PortValueType.OfDeclaration("$T"), true),
+        new BlockPortDefinition(ValueField, ValueField, PortValueType.OfDeclaration("$T"), true),
     };
 
     public IReadOnlyCollection<BlockPortDefinition> Outputs => new[]
@@ -71,7 +73,7 @@ public sealed class SetHelperValueBlockFactory : IWorkflowBlockFactory
     {
         new BlockConfigFieldDefinition(HelperIdField, "Helper", ConfigFieldType.String, Required: true,
             Description: "Helper to write to."),
-        new BlockConfigFieldDefinition("Value", "Value", ConfigFieldType.String, Required: false,
+        new BlockConfigFieldDefinition(ValueField, ValueField, ConfigFieldType.String, Required: false,
             Description: "The value to write — a literal, or an expression."),
     };
 

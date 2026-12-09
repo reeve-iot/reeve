@@ -196,13 +196,11 @@ public sealed partial class SessionCookieAuthenticationHandler(
         }
 
         var refreshed = session.User with { Roles = grants.Roles, Permissions = grants.Permissions };
-        if (!await sessionStore.ReplaceSessionUserAsync(sessionId, refreshed, Context.RequestAborted))
+        if (!await sessionStore.ReplaceSessionUserAsync(sessionId, refreshed, Context.RequestAborted)
+            && Logger.IsEnabled(LogLevel.Debug))
         {
-            if (Logger.IsEnabled(LogLevel.Debug))
-            {
-                var sessionFingerprint = SessionIdFingerprint.Of(sessionId);
-                LogSessionChangedDuringRefresh(Logger, sessionFingerprint);
-            }
+            var sessionFingerprint = SessionIdFingerprint.Of(sessionId);
+            LogSessionChangedDuringRefresh(Logger, sessionFingerprint);
         }
 
         return session with { User = refreshed };

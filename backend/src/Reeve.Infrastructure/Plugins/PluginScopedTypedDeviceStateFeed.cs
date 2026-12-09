@@ -15,7 +15,7 @@ internal sealed class PluginScopedTypedDeviceStateFeed(
     private readonly ConcurrentDictionary<Func<TypedDeviceSnapshot, CancellationToken, Task>, Subscription> relays = new();
     private readonly TimeProvider queueTimeProvider = timeProvider ?? TimeProvider.System;
     private int disposed;
-    private readonly object subscriptionLock = new();
+    private readonly System.Threading.Lock subscriptionLock = new();
     internal int PendingSubscriptions => relays.Count;
 
     public void Subscribe(Func<TypedDeviceSnapshot, CancellationToken, Task> handler)

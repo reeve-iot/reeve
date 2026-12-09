@@ -9,7 +9,7 @@ public interface IPluginInstallGate
 
 internal sealed class PluginInstallInFlight : IPluginInstallGate
 {
-    private readonly object statesLock = new();
+    private readonly System.Threading.Lock statesLock = new();
     private readonly Dictionary<string, GateState> states = new(StringComparer.OrdinalIgnoreCase);
 
     internal int TrackedTypeCount
@@ -69,7 +69,10 @@ internal sealed class PluginInstallInFlight : IPluginInstallGate
         lock (statesLock)
         {
             if (!states.TryGetValue(key, out var state))
-                states.Add(key, state = new GateState());
+            {
+                state = new GateState();
+                states.Add(key, state);
+            }
             state.References++;
             return (key, state);
         }

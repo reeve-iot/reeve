@@ -1451,7 +1451,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             redisContainerName,
             "-p",
             $"{redisPort}:6379",
-            "redis:8.12.1-alpine",
+            "redis:8.12.2-alpine",
             "redis-server",
             "--bind",
             "0.0.0.0",

@@ -111,6 +111,8 @@ public sealed record ClimateSheetView(ClimateSurface Surface, ClimateReport Repo
 
 public static class ClimateSheetProjection
 {
+    private const string PercentUnit = "percent";
+
     private static readonly string[] ExtraKeys = [ClimateKeys.Fan, ClimateKeys.Swing, ClimateKeys.SwingHorizontal, ClimateKeys.Preset];
     private static readonly string[] NumberKeys = [ClimateKeys.HeatingSetpoint, ClimateKeys.CoolingSetpoint, ClimateKeys.TargetHumidity];
 
@@ -235,7 +237,7 @@ public static class ClimateSheetProjection
     {
         var step = row.Step is > 0
             ? row.Step.Value
-            : row.Unit == "percent" ? 1d : DialGeometry.DefaultStep;
+            : row.Unit == PercentUnit ? 1d : DialGeometry.DefaultStep;
         return new ClimateSetpointSpec(row.Key, row.Minimum, row.Maximum, step, row.Unit, row.IsControllable, critical, title);
     }
 
@@ -252,14 +254,14 @@ public static class ClimateSheetProjection
         if (capabilities.FirstOrDefault(c => IsKey(c.Key, ClimateKeys.CurrentHumidity)) is { } humidity
             && ReadNumber(state, ClimateKeys.CurrentHumidity) is double humidityNow)
         {
-            parts.Add("Humidity " + CanonicalValueFormatter.Number(humidityNow, humidity.Unit ?? "percent"));
+            parts.Add("Humidity " + CanonicalValueFormatter.Number(humidityNow, humidity.Unit ?? PercentUnit));
         }
 
         var low = capabilities.Any(c => IsKey(c.Key, ClimateKeys.BatteryLow)) && ReadFlag(state, ClimateKeys.BatteryLow) == true;
         if (capabilities.FirstOrDefault(c => IsKey(c.Key, ClimateKeys.BatteryLevel)) is { } battery
             && ReadNumber(state, ClimateKeys.BatteryLevel) is double level)
         {
-            parts.Add("Battery " + CanonicalValueFormatter.Number(level, battery.Unit ?? "percent") + (low ? " (low)" : string.Empty));
+            parts.Add("Battery " + CanonicalValueFormatter.Number(level, battery.Unit ?? PercentUnit) + (low ? " (low)" : string.Empty));
         }
         else if (low)
         {
@@ -270,7 +272,7 @@ public static class ClimateSheetProjection
             && capabilities.FirstOrDefault(c => IsKey(c.Key, ClimateKeys.Position)) is { } position
             && ReadNumber(state, ClimateKeys.Position) is double opening)
         {
-            parts.Add("Valve " + CanonicalValueFormatter.Number(opening, position.Unit ?? "percent"));
+            parts.Add("Valve " + CanonicalValueFormatter.Number(opening, position.Unit ?? PercentUnit));
         }
 
         return parts.Count == 0 ? null : string.Join(" · ", parts);

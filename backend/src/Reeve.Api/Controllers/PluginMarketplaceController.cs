@@ -15,6 +15,8 @@ namespace Reeve.Api.Controllers;
 public sealed class PluginMarketplaceController(
     IPluginMarketplaceService marketplaceService) : ReeveControllerBase
 {
+    private const string InvalidAccessTokenMessage = "Invalid access token";
+
     /// <summary>Searches the catalogue. Marked <c>no-store</c> so paginated results never collide in shared
     /// caches.</summary>
     [HttpGet("search")]
@@ -31,7 +33,7 @@ public sealed class PluginMarketplaceController(
         CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
 
         try
         {
@@ -61,7 +63,7 @@ public sealed class PluginMarketplaceController(
     public async Task<ActionResult<PluginMarketplaceDetailDto>> Detail(Guid repositoryId, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
 
         try
         {
@@ -85,6 +87,8 @@ public sealed class PluginMarketplaceController(
 public sealed class PluginAutoUpdateController(
     IPluginMarketplaceService marketplaceService) : ReeveControllerBase
 {
+    private const string InvalidAccessTokenMessage = "Invalid access token";
+
     [HttpGet("types/{pluginTypeId}/auto-update")]
     [ProducesResponseType<AutoUpdateSubscriptionDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -92,7 +96,7 @@ public sealed class PluginAutoUpdateController(
     public async Task<ActionResult<AutoUpdateSubscriptionDto>> Get(string pluginTypeId, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
 
         try
         {
@@ -117,7 +121,7 @@ public sealed class PluginAutoUpdateController(
         CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
 
         if (request == null || string.IsNullOrWhiteSpace(request.Mode))
             return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "Mode is required."));
@@ -158,7 +162,7 @@ public sealed class PluginAutoUpdateController(
         CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
 
         try
         {
@@ -204,7 +208,7 @@ public sealed class PluginAutoUpdateController(
         CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
 
         try
         {

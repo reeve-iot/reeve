@@ -17,7 +17,7 @@ internal sealed partial class PoolTlsTrust : IHostTlsTrust, IDisposable
     private readonly Guid instanceId;
     private readonly HostCalls calls;
     private readonly ILogger logger;
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private X509Certificate2Collection? roots;
     private TaskCompletionSource<X509Certificate2Collection?>? fetching;
     private bool disposed;

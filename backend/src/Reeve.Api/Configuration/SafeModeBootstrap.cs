@@ -8,6 +8,8 @@ namespace Reeve.Api.Configuration;
 
 internal static class SafeModeBootstrap
 {
+    private const string ReplicaIdKey = "replicaId";
+
     private const string ReplicaBootStateTable = "bootstrap.replica_boot_state";
 
     private const int ReasonColumnLength = 500;
@@ -40,7 +42,7 @@ internal static class SafeModeBootstrap
                 WHERE "ReplicaId" = @replicaId
                 LIMIT 1
                 """;
-            cmd.Parameters.AddWithValue("replicaId", replicaId);
+            cmd.Parameters.AddWithValue(ReplicaIdKey, replicaId);
             await using var reader = await cmd.ExecuteReaderAsync();
             if (await reader.ReadAsync())
             {
@@ -72,7 +74,7 @@ internal static class SafeModeBootstrap
             await using var stamp = connection.CreateCommand();
             stamp.CommandTimeout = 5;
             stamp.CommandText = $"""UPDATE {ReplicaBootStateTable} SET "LastSeenLiveUtc" = now() WHERE "ReplicaId" = @replicaId""";
-            stamp.Parameters.AddWithValue("replicaId", replicaId);
+            stamp.Parameters.AddWithValue(ReplicaIdKey, replicaId);
             await stamp.ExecuteNonQueryAsync();
         }
         catch (Exception ex) when (ex is NpgsqlException or InvalidOperationException)
@@ -98,7 +100,7 @@ internal static class SafeModeBootstrap
                         "LastFailureReason" = EXCLUDED."LastFailureReason"
                     RETURNING "ConsecutiveFailures"
                     """;
-                replicaCmd.Parameters.AddWithValue("replicaId", replicaId);
+                replicaCmd.Parameters.AddWithValue(ReplicaIdKey, replicaId);
                 replicaCmd.Parameters.AddWithValue("now", now);
                 replicaCmd.Parameters.AddWithValue("reason", reason);
                 failures = Convert.ToInt32(await replicaCmd.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
@@ -125,7 +127,7 @@ internal static class SafeModeBootstrap
                     "LastFailureUtc" = EXCLUDED."LastFailureUtc",
                     "LastFailureReason" = EXCLUDED."LastFailureReason"
                 """;
-            cmd.Parameters.AddWithValue("replicaId", replicaId);
+            cmd.Parameters.AddWithValue(ReplicaIdKey, replicaId);
             cmd.Parameters.AddWithValue("now", now);
             cmd.Parameters.AddWithValue("reason", FitReasonColumn(reason));
             await cmd.ExecuteNonQueryAsync();
@@ -145,7 +147,7 @@ internal static class SafeModeBootstrap
                         "ConsecutiveFailures" = 0,
                         "LastSuccessfulBootUtc" = EXCLUDED."LastSuccessfulBootUtc"
                     """;
-                replicaCmd.Parameters.AddWithValue("replicaId", replicaId);
+                replicaCmd.Parameters.AddWithValue(ReplicaIdKey, replicaId);
                 replicaCmd.Parameters.AddWithValue("now", now);
                 await replicaCmd.ExecuteNonQueryAsync();
             }

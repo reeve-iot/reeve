@@ -12,14 +12,16 @@ using Reeve.PluginAbstractions;
 
 internal static class SystemStatusDecisions
 {
+    private const string AttentionValue = "Attention";
+
     public static string ClusterState(int safeModeReplicas, int failingBoots, int attentionAlerts, int recentRefusals) =>
-        safeModeReplicas > 0 || failingBoots > 0 || attentionAlerts > 0 || recentRefusals > 0 ? "Attention" : "Ok";
+        safeModeReplicas > 0 || failingBoots > 0 || attentionAlerts > 0 || recentRefusals > 0 ? AttentionValue : "Ok";
 
     public static string ReportBoxState(bool redisReadable, int missingReports, int unhealthyItems) =>
-        !redisReadable ? "Unavailable" : unhealthyItems > 0 ? "Attention" : "Ok";
+        !redisReadable ? "Unavailable" : unhealthyItems > 0 ? AttentionValue : "Ok";
 
     public static string CertificateState(bool invalid, bool expiresWithin30Days) =>
-        invalid ? "Attention" : expiresWithin30Days ? "Information" : "Ok";
+        invalid ? AttentionValue : expiresWithin30Days ? "Information" : "Ok";
 
     public static string KeyRingState(int keysUsingOlderKek) => keysUsingOlderKek > 0 ? "Information" : "Ok";
 
@@ -28,7 +30,7 @@ internal static class SystemStatusDecisions
     public static bool IncludeProviderCa(IReadOnlySet<string> permissions) => permissions.Contains(PermissionCodes.SecretsBind);
 
     public static string VersionState(bool readFault, bool split) =>
-        readFault ? "Unavailable" : split ? "Attention" : "Ok";
+        readFault ? "Unavailable" : split ? AttentionValue : "Ok";
 
     public static string VersionFact(HostBuildSplit split, string thisReplicaVersion)
     {
@@ -53,17 +55,17 @@ internal static class SystemStatusDecisions
     }
 
     public static IReadOnlySet<string> OwnFactBoxes(IEnumerable<SystemStatusBox> built, IReadOnlyCollection<string> alertListBoxes) =>
-        built.Where(box => box.State == "Attention" && !alertListBoxes.Contains(box.Id)).Select(box => box.Id).ToHashSet(StringComparer.Ordinal);
+        built.Where(box => box.State == AttentionValue && !alertListBoxes.Contains(box.Id)).Select(box => box.Id).ToHashSet(StringComparer.Ordinal);
 
     public static bool NeedsSeverities(IEnumerable<SystemStatusBox> boxes, IReadOnlySet<string> ownFactBoxes) =>
-        boxes.Any(box => box.State == "Attention" && ownFactBoxes.Contains(box.Id) && StatusBoxCatalog.KindsOf(box.Id).Count > 0);
+        boxes.Any(box => box.State == AttentionValue && ownFactBoxes.Contains(box.Id) && StatusBoxCatalog.KindsOf(box.Id).Count > 0);
 
     public static IReadOnlyList<IssueSeverity> OwnFactSeverities(IEnumerable<SystemStatusBox> boxes, IReadOnlySet<string> ownFactBoxes,
         IReadOnlyDictionary<string, int>? attentionByKind, IReadOnlyDictionary<string, AlertKindSeverities>? severityByKind)
     {
         var hosted = attentionByKind ?? new Dictionary<string, int>(StringComparer.Ordinal);
         var counted = new List<IssueSeverity>();
-        foreach (var box in boxes.Where(box => box.State == "Attention" && ownFactBoxes.Contains(box.Id)))
+        foreach (var box in boxes.Where(box => box.State == AttentionValue && ownFactBoxes.Contains(box.Id)))
         {
             if (severityByKind is null)
             {
@@ -119,7 +121,7 @@ internal static class SystemStatusDecisions
     public static string ReplicaCount(int count) => Count(count, "replica");
 
     public static string WorkloadsState(int workloadsNeedingAttention, int volumesAwaitingDecision, int missingClaims) =>
-        workloadsNeedingAttention > 0 || volumesAwaitingDecision > 0 || missingClaims > 0 ? "Attention" : "Ok";
+        workloadsNeedingAttention > 0 || volumesAwaitingDecision > 0 || missingClaims > 0 ? AttentionValue : "Ok";
 
     public static string WorkloadsFact(int workloads, int workloadsNeedingAttention, int volumesAwaitingDecision, int missingClaims, int volumes) =>
         WorkloadsState(workloadsNeedingAttention, volumesAwaitingDecision, missingClaims) == "Ok"

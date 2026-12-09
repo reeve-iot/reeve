@@ -45,7 +45,7 @@ public sealed class WorkflowDraftRewriter(ReeveDbContext hostDb, WorkflowDbConte
                 continue;
             }
             if (definition is null) continue;
-            var transaction = hostDb.Database.CurrentTransaction!;
+            var transaction = hostDb.Database.CurrentTransaction;
             var savepoint = $"draft_rewrite_{rewritten.Count + skipped.Count}";
             await transaction.CreateSavepointAsync(savepoint, cancellationToken).ConfigureAwait(false);
             try

@@ -114,16 +114,19 @@ internal sealed partial class PoolTlsReports : IAsyncDisposable
         }
 
         var cleaned = new StringBuilder(length);
-        for (var index = 0; index < length; index++)
+        var index = 0;
+        while (index < length)
         {
             var character = text[index];
             if (char.IsHighSurrogate(character) && index + 1 < length && char.IsLowSurrogate(text[index + 1]))
             {
-                cleaned.Append(character).Append(text[++index]);
+                cleaned.Append(character).Append(text[index + 1]);
+                index += 2;
             }
             else
             {
                 cleaned.Append(char.IsControl(character) || char.IsSurrogate(character) ? '?' : character);
+                index++;
             }
         }
 

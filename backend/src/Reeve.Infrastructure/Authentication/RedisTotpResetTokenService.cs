@@ -55,7 +55,7 @@ public sealed class RedisTotpResetTokenService(IConnectionMultiplexer redis, ISy
         ResetTokenPayload? payload;
         try
         {
-            payload = JsonSerializer.Deserialize<ResetTokenPayload>((string)raw!);
+            payload = JsonSerializer.Deserialize<ResetTokenPayload>(((string)raw)!);
         }
         catch (JsonException)
         {

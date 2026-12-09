@@ -13,7 +13,7 @@ public sealed class KnownSecretRegistry : IKnownSecretRegistry
     private static readonly Counter<long> OversizedObservedRegistrations = Meter.CreateCounter<long>("reeve_known_secret_oversized_registrations_total");
     private const int EstimatedBytesPerPatternCharacter = 96;
     private const int EstimatedBytesPerPattern = 64;
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private readonly int minimumLength;
     private readonly TimeSpan rotationRetention;
     private readonly int maximumUnrotatedValues;
@@ -89,19 +89,6 @@ public sealed class KnownSecretRegistry : IKnownSecretRegistry
         }
     }
 
-    public void RegisterPermanent(string? value)
-    {
-        if (!IsEligible(value))
-            return;
-        lock (gate)
-        {
-            var changed = permanent.Add(value!);
-            changed |= observed.Remove(value!);
-            if (changed)
-                Rebuild();
-        }
-    }
-
     public void Register(string sourceKey, string? value)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceKey);
@@ -137,6 +124,19 @@ public sealed class KnownSecretRegistry : IKnownSecretRegistry
                 source.LastUpdatedUtc = now;
                 changed = true;
             }
+            if (changed)
+                Rebuild();
+        }
+    }
+
+    public void RegisterPermanent(string? value)
+    {
+        if (!IsEligible(value))
+            return;
+        lock (gate)
+        {
+            var changed = permanent.Add(value!);
+            changed |= observed.Remove(value!);
             if (changed)
                 Rebuild();
         }
@@ -262,13 +262,20 @@ public sealed class KnownSecretRegistry : IKnownSecretRegistry
     private static string LowercasePercentEscapes(string value)
     {
         var chars = value.ToCharArray();
-        for (var i = 0; i + 2 < chars.Length; i++)
+        var i = 0;
+        while (i + 2 < chars.Length)
+        {
             if (chars[i] == '%')
             {
                 chars[i + 1] = char.ToLowerInvariant(chars[i + 1]);
                 chars[i + 2] = char.ToLowerInvariant(chars[i + 2]);
-                i += 2;
+                i += 3;
             }
+            else
+            {
+                i++;
+            }
+        }
         return new string(chars);
     }
 
@@ -348,14 +355,16 @@ public sealed class KnownSecretRegistry : IKnownSecretRegistry
             queue.Enqueue(child);
         }
         while (queue.TryDequeue(out var parent))
-        foreach (var (character, child) in parent.Next)
         {
-            var failure = parent.Failure!;
-            while (failure != root && !failure.Next.ContainsKey(character))
-                failure = failure.Failure!;
-            child.Failure = failure.Next.GetValueOrDefault(character) ?? root;
-            child.Outputs.AddRange(child.Failure.Outputs);
-            queue.Enqueue(child);
+            foreach (var (character, child) in parent.Next)
+            {
+                var failure = parent.Failure!;
+                while (failure != root && !failure.Next.ContainsKey(character))
+                    failure = failure.Failure!;
+                child.Failure = failure.Next.GetValueOrDefault(character) ?? root;
+                child.Outputs.AddRange(child.Failure.Outputs);
+                queue.Enqueue(child);
+            }
         }
         return root;
     }

@@ -19,6 +19,6 @@ internal sealed class StubFactory(string pluginTypeId, string displayName) : IPl
     public PluginCategory Category => PluginCategory.Output;
     public IReadOnlyCollection<PluginConfigField> ConfigurationSchema => [];
 
-    public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices hostServices)
+    public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host)
         => throw new NotSupportedException("Fixture only.");
 }

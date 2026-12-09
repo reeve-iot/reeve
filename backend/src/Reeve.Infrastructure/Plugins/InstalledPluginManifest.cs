@@ -121,14 +121,14 @@ public sealed partial record InstalledPluginManifest(
             {
                 if (string.IsNullOrWhiteSpace(dllAssetName))
                     return null;
-                if (!DllAssetNameRegex.IsMatch(dllAssetName!))
+                if (!DllAssetNameRegex.IsMatch(dllAssetName))
                     return null;
             }
             else if (loaderKind == PluginLoaderKind.Wasm)
             {
                 if (string.IsNullOrWhiteSpace(moduleAssetName))
                     return null;
-                if (!ModuleAssetNameRegex.IsMatch(moduleAssetName!))
+                if (!ModuleAssetNameRegex.IsMatch(moduleAssetName))
                     return null;
             }
 

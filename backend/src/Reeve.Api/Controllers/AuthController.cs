@@ -25,6 +25,11 @@ public sealed partial class AuthController(
     IOidcHandoffStore oidcHandoffStore,
     IDeploymentCapabilities deploymentCapabilities) : ReeveControllerBase
 {
+    private const string UnauthenticatedValue = "Unauthenticated";
+    private const string ApiAuthOidcPath = "/api/auth/oidc";
+    private const string OidcStateKey = "oidc_state";
+    private const string OidcPkceKey = "oidc_pkce";
+
     private readonly IAuthService authService = authService;
     private readonly ISessionStore sessionStore = sessionStore;
     private readonly IAuditWriter auditWriter = auditWriter;
@@ -99,7 +104,7 @@ public sealed partial class AuthController(
         var bootstrapToken = Request.Cookies["reeve_bootstrap"];
         if (string.IsNullOrWhiteSpace(bootstrapToken))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Unauthenticated"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, UnauthenticatedValue));
         }
 
         try
@@ -118,7 +123,7 @@ public sealed partial class AuthController(
         }
         catch (InvalidBootstrapPasswordChangeTokenException)
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Unauthenticated"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, UnauthenticatedValue));
         }
         catch (InvalidCredentialsException)
         {
@@ -183,16 +188,16 @@ public sealed partial class AuthController(
                 HttpOnly = true,
                 Secure = Request.IsHttps,
                 SameSite = SameSiteMode.Lax,
-                Path = "/api/auth/oidc",
+                Path = ApiAuthOidcPath,
                 Expires = DateTimeOffset.UtcNow.AddMinutes(10)
             };
-            Response.Cookies.Append("oidc_state", response.State, cookieOptions);
-            Response.Cookies.Append("oidc_pkce", response.SignedPkcePayload, new CookieOptions
+            Response.Cookies.Append(OidcStateKey, response.State, cookieOptions);
+            Response.Cookies.Append(OidcPkceKey, response.SignedPkcePayload, new CookieOptions
             {
                 HttpOnly = true,
                 Secure = Request.IsHttps,
                 SameSite = SameSiteMode.Lax,
-                Path = "/api/auth/oidc",
+                Path = ApiAuthOidcPath,
                 Expires = DateTimeOffset.UtcNow.AddMinutes(10)
             });
             return Ok(new OidcChallengeClientResponse(response.ProviderId, response.AuthorizationUrl));
@@ -248,16 +253,16 @@ public sealed partial class AuthController(
                 HttpOnly = true,
                 Secure = Request.IsHttps,
                 SameSite = SameSiteMode.Lax,
-                Path = "/api/auth/oidc",
+                Path = ApiAuthOidcPath,
                 Expires = DateTimeOffset.UtcNow.AddMinutes(10)
             };
-            Response.Cookies.Append("oidc_state", response.State, cookieOptions);
-            Response.Cookies.Append("oidc_pkce", response.SignedPkcePayload, new CookieOptions
+            Response.Cookies.Append(OidcStateKey, response.State, cookieOptions);
+            Response.Cookies.Append(OidcPkceKey, response.SignedPkcePayload, new CookieOptions
             {
                 HttpOnly = true,
                 Secure = Request.IsHttps,
                 SameSite = SameSiteMode.Lax,
-                Path = "/api/auth/oidc",
+                Path = ApiAuthOidcPath,
                 Expires = DateTimeOffset.UtcNow.AddMinutes(10)
             });
 
@@ -292,18 +297,18 @@ public sealed partial class AuthController(
         }
         try
         {
-            if (!Request.Cookies.TryGetValue("oidc_state", out var storedState) || storedState != query.State)
+            if (!Request.Cookies.TryGetValue(OidcStateKey, out var storedState) || storedState != query.State)
             {
                 return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "Invalid OIDC state (CSRF detected or session expired)"));
             }
 
-            if (!Request.Cookies.TryGetValue("oidc_pkce", out var signedPkce) || string.IsNullOrWhiteSpace(signedPkce))
+            if (!Request.Cookies.TryGetValue(OidcPkceKey, out var signedPkce) || string.IsNullOrWhiteSpace(signedPkce))
             {
                 return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "Missing PKCE cookie (session expired)"));
             }
 
-            Response.Cookies.Delete("oidc_state", new CookieOptions { Path = "/api/auth/oidc" });
-            Response.Cookies.Delete("oidc_pkce", new CookieOptions { Path = "/api/auth/oidc" });
+            Response.Cookies.Delete(OidcStateKey, new CookieOptions { Path = ApiAuthOidcPath });
+            Response.Cookies.Delete(OidcPkceKey, new CookieOptions { Path = ApiAuthOidcPath });
 
             var callbackResponse = await authService.HandleOidcCallbackAsync(query, signedPkce, cancellationToken);
 
@@ -426,7 +431,7 @@ public sealed partial class AuthController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Unauthenticated"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, UnauthenticatedValue));
         }
 
         deploymentCapabilities.Ensure(CapabilitySwitches.AccountSelfService, CapabilityCaller.Actor, "Signing out every session is refused.");
@@ -449,7 +454,7 @@ public sealed partial class AuthController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Unauthenticated"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, UnauthenticatedValue));
         }
 
         if (Request.Cookies.TryGetValue(SessionCookieDefaults.CookieName, out var sessionId) && !string.IsNullOrWhiteSpace(sessionId))
@@ -473,7 +478,7 @@ public sealed partial class AuthController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Unauthenticated"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, UnauthenticatedValue));
         }
 
         var response = await authService.GetCurrentUserAsync(userId, cancellationToken);

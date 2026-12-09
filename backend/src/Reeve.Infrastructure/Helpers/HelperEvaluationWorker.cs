@@ -23,6 +23,8 @@ namespace Reeve.Infrastructure.Helpers;
 
 public sealed partial class HelperEvaluationWorker : BackgroundService
 {
+    private const string EvaluationErrorMessage = "Error evaluating helper {HelperId}.";
+
     private readonly IHelperEvaluationQueue _queue;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly InfrastructureDeviceStateFeed _stateFeed;
@@ -134,7 +136,7 @@ public sealed partial class HelperEvaluationWorker : BackgroundService
             catch (Exception ex)
             {
                 if (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-                    _logger.LogError(ex, "Error evaluating helper {HelperId}.", request.HelperId);
+                    _logger.LogError(ex, EvaluationErrorMessage, request.HelperId);
             }
         }
     }
@@ -281,14 +283,14 @@ public sealed partial class HelperEvaluationWorker : BackgroundService
                     {
                         if (rethrowLastFailure)
                             ExceptionDispatchInfo.Capture(failure).Throw();
-                        _logger.LogError(failure, "Error evaluating helper {HelperId}.", helperId);
+                        _logger.LogError(failure, EvaluationErrorMessage, helperId);
                     }
 
                     return;
                 }
 
                 if (failure is not null)
-                    _logger.LogError(failure, "Error evaluating helper {HelperId}.", helperId);
+                    _logger.LogError(failure, EvaluationErrorMessage, helperId);
                 current = next;
             }
         }
@@ -334,7 +336,7 @@ public sealed partial class HelperEvaluationWorker : BackgroundService
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error evaluating helper {HelperId}.", helperId);
+                _logger.LogError(ex, EvaluationErrorMessage, helperId);
             }
         }, CancellationToken.None);
         _trailing[helperId] = task;

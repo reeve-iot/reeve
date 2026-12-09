@@ -388,46 +388,46 @@ internal sealed class ScopedOAuthClientTokenAccess(IServiceScopeFactory scopeFac
 
 internal sealed class ScopeResolvingDeviceService(IServiceScopeFactory scopeFactory) : IDeviceService
 {
-    public async Task<IReadOnlyCollection<TypedDeviceSummaryResponse>> GetTypedDevicesAsync(Guid userId, CancellationToken ct = default)
+    public async Task<IReadOnlyCollection<TypedDeviceSummaryResponse>> GetTypedDevicesAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<IDeviceService>().GetTypedDevicesAsync(userId, ct);
+        return await scope.ServiceProvider.GetRequiredService<IDeviceService>().GetTypedDevicesAsync(userId, cancellationToken);
     }
 
-    public async Task<TypedDeviceDetailResponse> GetTypedDeviceAsync(Guid userId, Guid deviceId, CancellationToken ct = default)
+    public async Task<TypedDeviceDetailResponse> GetTypedDeviceAsync(Guid userId, Guid deviceId, CancellationToken cancellationToken = default)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<IDeviceService>().GetTypedDeviceAsync(userId, deviceId, ct);
+        return await scope.ServiceProvider.GetRequiredService<IDeviceService>().GetTypedDeviceAsync(userId, deviceId, cancellationToken);
     }
 
-    public async Task<IReadOnlyCollection<TypedDeviceDetailResponse>> GetTypedDevicesBulkAsync(Guid userId, IReadOnlyCollection<Guid> deviceIds, CancellationToken ct = default)
+    public async Task<IReadOnlyCollection<TypedDeviceDetailResponse>> GetTypedDevicesBulkAsync(Guid userId, IReadOnlyCollection<Guid> deviceIds, CancellationToken cancellationToken = default)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<IDeviceService>().GetTypedDevicesBulkAsync(userId, deviceIds, ct);
+        return await scope.ServiceProvider.GetRequiredService<IDeviceService>().GetTypedDevicesBulkAsync(userId, deviceIds, cancellationToken);
     }
 
-    public async Task<DeviceHistoryResponse> GetDeviceHistoryAsync(Guid userId, Guid deviceId, DeviceHistoryQuery query, CancellationToken ct = default)
+    public async Task<DeviceHistoryResponse> GetDeviceHistoryAsync(Guid userId, Guid deviceId, DeviceHistoryQuery query, CancellationToken cancellationToken = default)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<IDeviceService>().GetDeviceHistoryAsync(userId, deviceId, query, ct);
+        return await scope.ServiceProvider.GetRequiredService<IDeviceService>().GetDeviceHistoryAsync(userId, deviceId, query, cancellationToken);
     }
 
-    public async Task<DeviceCommandResponse> SendCanonicalCommandAsync(Guid userId, Guid deviceId, CanonicalDeviceCommandRequest request, CancellationToken ct = default, string? idempotencyKey = null)
+    public async Task<DeviceCommandResponse> SendCanonicalCommandAsync(Guid userId, Guid deviceId, CanonicalDeviceCommandRequest request, CancellationToken cancellationToken = default, string? idempotencyKey = null)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<IDeviceService>().SendCanonicalCommandAsync(userId, deviceId, request, ct, idempotencyKey);
+        return await scope.ServiceProvider.GetRequiredService<IDeviceService>().SendCanonicalCommandAsync(userId, deviceId, request, cancellationToken, idempotencyKey);
     }
 
-    public async Task<DeviceCommandResponse> SendCanonicalCommandFromValuesAsync(Guid userId, Guid deviceId, IReadOnlyDictionary<string, JsonElement> values, CancellationToken ct = default, string? idempotencyKey = null)
+    public async Task<DeviceCommandResponse> SendCanonicalCommandFromValuesAsync(Guid userId, Guid deviceId, IReadOnlyDictionary<string, JsonElement> values, CancellationToken cancellationToken = default, string? idempotencyKey = null)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<IDeviceService>().SendCanonicalCommandFromValuesAsync(userId, deviceId, values, ct, idempotencyKey);
+        return await scope.ServiceProvider.GetRequiredService<IDeviceService>().SendCanonicalCommandFromValuesAsync(userId, deviceId, values, cancellationToken, idempotencyKey);
     }
 
-    public async Task<DeviceCommandResponse> SetRawPropertiesAsync(Guid userId, Guid deviceId, IReadOnlyDictionary<string, JsonElement> properties, CancellationToken ct = default, string? idempotencyKey = null)
+    public async Task<DeviceCommandResponse> SetRawPropertiesAsync(Guid userId, Guid deviceId, IReadOnlyDictionary<string, JsonElement> properties, CancellationToken cancellationToken = default, string? idempotencyKey = null)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<IDeviceService>().SetRawPropertiesAsync(userId, deviceId, properties, ct, idempotencyKey);
+        return await scope.ServiceProvider.GetRequiredService<IDeviceService>().SetRawPropertiesAsync(userId, deviceId, properties, cancellationToken, idempotencyKey);
     }
 }
 

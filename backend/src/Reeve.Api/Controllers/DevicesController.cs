@@ -19,6 +19,10 @@ namespace Reeve.Api.Controllers;
 [Authorize(Policy = AuthorizationPolicies.AccessToken)]
 public sealed class DevicesController(IDeviceService deviceService, IHouseholdService householdService, LeanDeviceListWriter listWriter, IDeviceModelFindingQuery findingQuery, IDeviceModelFindingVisibility findingVisibility) : ReeveControllerBase
 {
+    private const string InvalidAccessTokenMessage = "Invalid access token";
+    private const string DeviceNotFoundKey = "device.not-found";
+    private const string DeviceNotFoundMessage = "Device not found";
+
     private readonly IDeviceService deviceService = deviceService;
     private readonly IHouseholdService householdService = householdService;
 
@@ -56,7 +60,7 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         if (!LeanDeviceListWriter.TryParseView(view, out var lean))
@@ -76,7 +80,7 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -86,7 +90,7 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
         }
         catch (DeviceNotFoundException)
         {
-            return NotFound(CreateProblemWithCode(StatusCodes.Status404NotFound, "device.not-found", "Device not found"));
+            return NotFound(CreateProblemWithCode(StatusCodes.Status404NotFound, DeviceNotFoundKey, DeviceNotFoundMessage));
         }
         catch (DeviceCommandTimeoutException exception)
         {
@@ -103,7 +107,7 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         if (ids.Length == 0)
@@ -129,7 +133,7 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         if (query.FromUtc.HasValue && query.ToUtc.HasValue && query.FromUtc > query.ToUtc)
@@ -144,7 +148,7 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
         }
         catch (DeviceNotFoundException)
         {
-            return NotFound(CreateProblemWithCode(StatusCodes.Status404NotFound, "device.not-found", "Device not found"));
+            return NotFound(CreateProblemWithCode(StatusCodes.Status404NotFound, DeviceNotFoundKey, DeviceNotFoundMessage));
         }
         catch (DeviceCommandTimeoutException exception)
         {
@@ -169,7 +173,7 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -186,7 +190,7 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
         }
         catch (DeviceNotFoundException)
         {
-            return NotFound(CreateProblemWithCode(StatusCodes.Status404NotFound, "device.not-found", "Device not found"));
+            return NotFound(CreateProblemWithCode(StatusCodes.Status404NotFound, DeviceNotFoundKey, DeviceNotFoundMessage));
         }
         catch (DeviceAccessDeniedException)
         {
@@ -215,7 +219,7 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -232,7 +236,7 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
         }
         catch (DeviceNotFoundException)
         {
-            return NotFound(CreateProblemWithCode(StatusCodes.Status404NotFound, "device.not-found", "Device not found"));
+            return NotFound(CreateProblemWithCode(StatusCodes.Status404NotFound, DeviceNotFoundKey, DeviceNotFoundMessage));
         }
         catch (DeviceAccessDeniedException)
         {
@@ -259,7 +263,7 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -272,7 +276,7 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
         }
         catch (DeviceNotFoundException)
         {
-            return NotFound(CreateProblemWithCode(StatusCodes.Status404NotFound, "device.not-found", "Device not found"));
+            return NotFound(CreateProblemWithCode(StatusCodes.Status404NotFound, DeviceNotFoundKey, DeviceNotFoundMessage));
         }
         catch (DeviceAccessDeniedException)
         {
@@ -293,7 +297,7 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -306,7 +310,7 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
         }
         catch (DeviceNotFoundException)
         {
-            return NotFound(CreateProblemWithCode(StatusCodes.Status404NotFound, "device.not-found", "Device not found"));
+            return NotFound(CreateProblemWithCode(StatusCodes.Status404NotFound, DeviceNotFoundKey, DeviceNotFoundMessage));
         }
         catch (UnauthorizedAccessException exception)
         {
@@ -322,7 +326,7 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -331,7 +335,7 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
         }
         catch (DeviceNotFoundException)
         {
-            return NotFound(CreateProblemWithCode(StatusCodes.Status404NotFound, "device.not-found", "Device not found"));
+            return NotFound(CreateProblemWithCode(StatusCodes.Status404NotFound, DeviceNotFoundKey, DeviceNotFoundMessage));
         }
         catch (UnauthorizedAccessException exception)
         {

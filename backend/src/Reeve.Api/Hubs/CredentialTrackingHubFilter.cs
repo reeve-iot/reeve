@@ -36,7 +36,7 @@ public sealed class CredentialTrackingHubFilter(CredentialConnectionRegistry reg
         var session = principal?.FindFirstValue(SessionIdClaim);
         if (Guid.TryParse(pat, out _))
         {
-            registry.Add(connectionId, new HubCredential(userId, HubCredentialKind.PersonalAccessToken, pat!), abort, now);
+            registry.Add(connectionId, new HubCredential(userId, HubCredentialKind.PersonalAccessToken, pat), abort, now);
             return true;
         }
 

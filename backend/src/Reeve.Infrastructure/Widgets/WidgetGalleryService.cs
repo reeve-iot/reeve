@@ -68,11 +68,9 @@ internal sealed class WidgetGalleryService(
                 !string.Equals(category, filter.Category, StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            if (!string.IsNullOrWhiteSpace(filter.Category) && category == null)
-            {
-                if (manifestEntry.Tags == null || !manifestEntry.Tags.Contains(filter.Category, StringComparer.OrdinalIgnoreCase))
-                    continue;
-            }
+            if (!string.IsNullOrWhiteSpace(filter.Category) && category == null
+                && (manifestEntry.Tags == null || !manifestEntry.Tags.Contains(filter.Category, StringComparer.OrdinalIgnoreCase)))
+                continue;
 
             if (!string.IsNullOrWhiteSpace(filter.Search))
             {

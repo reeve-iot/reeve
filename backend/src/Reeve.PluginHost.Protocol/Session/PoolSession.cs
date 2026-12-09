@@ -216,7 +216,7 @@ public sealed partial class PoolSession : IAsyncDisposable
             if (deadline is { } timeout)
             {
                 timer = timeProvider.CreateTimer(
-                    _ =>
+                    timerState =>
                     {
                         if (pending.TryRemove(call.Id, out var removed))
                         {

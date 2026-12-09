@@ -38,7 +38,7 @@ internal sealed class S3ObjectStorageBackend : IObjectStorageBackend, IDisposabl
     private readonly TimeProvider _timeProvider;
     private readonly IS3ClientFactory _clientFactory;
 
-    private readonly object _clientGate = new();
+    private readonly Lock _clientGate = new();
     private S3ConnectionConfig? _activeConfig;
     private IAmazonS3? _client;
 
@@ -69,7 +69,7 @@ internal sealed class S3ObjectStorageBackend : IObjectStorageBackend, IDisposabl
         ObjectStorageKeyValidator.ValidateNamespace(ns);
         ObjectStorageKeyValidator.ValidateKey(key);
 
-        var (client, cfg) = await GetClientAsync(ct).ConfigureAwait(false);
+        var (client, cfg) = await GetClientAsync().ConfigureAwait(false);
         try
         {
             var resp = await client.GetObjectMetadataAsync(new GetObjectMetadataRequest
@@ -92,7 +92,7 @@ internal sealed class S3ObjectStorageBackend : IObjectStorageBackend, IDisposabl
         ObjectStorageKeyValidator.ValidateNamespace(ns);
         ObjectStorageKeyValidator.ValidateKey(key);
 
-        var (client, cfg) = await GetClientAsync(ct).ConfigureAwait(false);
+        var (client, cfg) = await GetClientAsync().ConfigureAwait(false);
         GetObjectResponse resp;
         try
         {
@@ -136,7 +136,7 @@ internal sealed class S3ObjectStorageBackend : IObjectStorageBackend, IDisposabl
             ObjectStorageKeyValidator.ValidateSize(hint, cap, nameof(size));
         }
 
-        var (client, cfg) = await GetClientAsync(ct).ConfigureAwait(false);
+        var (client, cfg) = await GetClientAsync().ConfigureAwait(false);
         var objectKey = BuildObjectKey(cfg.Prefix, ns, key);
 
         DateTimeOffset now = _timeProvider.GetUtcNow();
@@ -217,7 +217,7 @@ internal sealed class S3ObjectStorageBackend : IObjectStorageBackend, IDisposabl
         ObjectStorageKeyValidator.ValidateNamespace(ns);
         ObjectStorageKeyValidator.ValidateKey(key);
 
-        var (client, cfg) = await GetClientAsync(ct).ConfigureAwait(false);
+        var (client, cfg) = await GetClientAsync().ConfigureAwait(false);
         var objectKey = BuildObjectKey(cfg.Prefix, ns, key);
 
         bool existed;
@@ -253,7 +253,7 @@ internal sealed class S3ObjectStorageBackend : IObjectStorageBackend, IDisposabl
             ObjectStorageKeyValidator.ValidateNamespace(ns);
         }
 
-        var (client, cfg) = await GetClientAsync(ct).ConfigureAwait(false);
+        var (client, cfg) = await GetClientAsync().ConfigureAwait(false);
         var listPrefix = ns is null
             ? BuildPathPrefix(cfg.Prefix)
             : BuildPathPrefix(cfg.Prefix) + Uri.EscapeDataString(ns) + "/";
@@ -355,7 +355,7 @@ internal sealed class S3ObjectStorageBackend : IObjectStorageBackend, IDisposabl
 
         bool sensitive = TryGetBoolMetadata(metadata, ShortKeySensitive);
 
-        var created = DateTimeOffset.FromFileTime(0);
+        DateTimeOffset created;
         var updated = new DateTimeOffset(DateTime.SpecifyKind(lastModifiedUtc, DateTimeKind.Utc));
         if (metadata[ShortKeyCreatedUtc] is { Length: > 0 } createdStr
             && DateTimeOffset.TryParse(createdStr, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsedCreated))
@@ -382,7 +382,7 @@ internal sealed class S3ObjectStorageBackend : IObjectStorageBackend, IDisposabl
         return string.Equals(v, "true", StringComparison.OrdinalIgnoreCase);
     }
 
-    private Task<(IAmazonS3 Client, S3ConnectionConfig Config)> GetClientAsync(CancellationToken ct = default) =>
+    private Task<(IAmazonS3 Client, S3ConnectionConfig Config)> GetClientAsync() =>
         Task.FromResult(GetClient());
 
     private (IAmazonS3 Client, S3ConnectionConfig Config) GetClient()

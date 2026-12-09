@@ -11,6 +11,8 @@ namespace Reeve.Api.Controllers;
 [Authorize(Policy = AuthorizationPolicies.AccessToken)]
 public sealed class EgressSecurityController(IEgressSecurityService egressService, ISystemClock clock) : ReeveControllerBase
 {
+    private const string InvalidAccessTokenMessage = "Invalid access token";
+
     private readonly IEgressSecurityService egressService = egressService;
     private readonly ISystemClock clock = clock;
 
@@ -18,7 +20,7 @@ public sealed class EgressSecurityController(IEgressSecurityService egressServic
     public async Task<ActionResult<IReadOnlyList<EgressAllowlistEntryResponse>>> GetAllowlist(CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         try
         {
             return Ok(await egressService.GetAllowlistAsync(userId, cancellationToken));
@@ -34,7 +36,7 @@ public sealed class EgressSecurityController(IEgressSecurityService egressServic
         [FromBody] CreateEgressAllowlistRequest request, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         try
         {
             return Ok(await egressService.AddAllowlistAsync(userId, request, cancellationToken));
@@ -54,7 +56,7 @@ public sealed class EgressSecurityController(IEgressSecurityService egressServic
         Guid id, [FromBody] UpdateEgressAllowlistEntryRequest request, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         try
         {
             return Ok(await egressService.UpdateAllowlistEntryAsync(userId, id, request, cancellationToken));
@@ -73,7 +75,7 @@ public sealed class EgressSecurityController(IEgressSecurityService egressServic
     public async Task<IActionResult> DeleteAllowlist(Guid id, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         try
         {
             var result = await egressService.DeleteAllowlistEntryAsync(userId, id, cancellationToken);
@@ -93,7 +95,7 @@ public sealed class EgressSecurityController(IEgressSecurityService egressServic
     public async Task<IActionResult> Unblock([FromBody] UnblockEgressRequest request, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         try
         {
             var result = await egressService.UnblockAsync(userId, request, cancellationToken);
@@ -125,7 +127,7 @@ public sealed class EgressSecurityController(IEgressSecurityService egressServic
         [FromQuery] BlockedEgressFilter filter, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         try
         {
             return Ok(await egressService.GetBlockedAsync(userId, filter, cancellationToken));
@@ -140,7 +142,7 @@ public sealed class EgressSecurityController(IEgressSecurityService egressServic
     public async Task<IActionResult> ExportBlockedCsv([FromQuery] BlockedEgressFilter filter, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         try
         {
             await egressService.ExportBlockedAsCsvAsync(userId, filter, () =>

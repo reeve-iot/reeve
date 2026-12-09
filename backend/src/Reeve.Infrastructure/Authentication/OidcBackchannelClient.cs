@@ -65,7 +65,6 @@ public sealed class OidcBackchannelClient(
 {
     public const string AllowPrivateMetadataKey = "Authentication:Oidc:AllowPrivateMetadata";
 
-    private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
     private static readonly TimeSpan ConfigurationCacheLifetime = TimeSpan.FromMinutes(15);
     private readonly HttpClient httpClient = httpClient;
     private readonly IMemoryCache memoryCache = memoryCache;

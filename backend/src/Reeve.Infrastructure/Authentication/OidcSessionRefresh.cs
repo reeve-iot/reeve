@@ -283,13 +283,11 @@ internal sealed partial class OidcSessionRefresh(
         try
         {
             if (!await sessionStore.WriteIdpRefreshAsync(
-                    sessionId, storedToken, user, storedToken, refreshed.IdpAccessTokenExpiresAt, DateTimeOffset.UtcNow, CancellationToken.None))
+                    sessionId, storedToken, user, storedToken, refreshed.IdpAccessTokenExpiresAt, DateTimeOffset.UtcNow, CancellationToken.None)
+                && logger.IsEnabled(LogLevel.Information))
             {
-                if (logger.IsEnabled(LogLevel.Information))
-                {
-                    var sessionFingerprint = SessionIdFingerprint.Of(sessionId);
-                    LogRefreshSuperseded(logger, sessionFingerprint);
-                }
+                var sessionFingerprint = SessionIdFingerprint.Of(sessionId);
+                LogRefreshSuperseded(logger, sessionFingerprint);
             }
         }
         catch (Exception exception)

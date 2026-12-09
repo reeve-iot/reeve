@@ -28,7 +28,7 @@ public sealed class ConsentRequest<TData>
 
 public sealed class ConsentLifetime<TData>(int codeBase, int codeMask = 0xFF)
 {
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private ConsentRequest<TData>? current;
     private bool launched;
     private object? launcher;

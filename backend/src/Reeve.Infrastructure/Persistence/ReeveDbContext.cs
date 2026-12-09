@@ -27,6 +27,18 @@ namespace Reeve.Infrastructure.Persistence;
 
 public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 {
+    private const string BlueprintsSchema = "blueprints";
+    private const string UtilitySchema = "utility";
+    private const string TelemetrySchema = "telemetry";
+    private const string AutomationSchema = "automation";
+    private const string ByteaColumnType = "bytea";
+    private const string UpdatedUtcColumn = "updated_utc";
+    private const string IntegrationSchema = "integration";
+    private const string LogicalDeviceIdColumn = "logical_device_id";
+    private const string SeverityColumn = "severity";
+    private const string PluginInstanceIdColumn = "plugin_instance_id";
+    private const string JsonbColumnType = "jsonb";
+
     public ReeveDbContext(DbContextOptions<ReeveDbContext> options)
         : base(options)
     {
@@ -245,7 +257,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<DataProtectionKey>(builder =>
         {
-            builder.ToTable("data_protection_keys", "integration");
+            builder.ToTable("data_protection_keys", IntegrationSchema);
         });
 
         ConfigureCoreSchema(modelBuilder);
@@ -303,15 +315,15 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             b.Property(x => x.Id).HasColumnName("id");
             b.Property(x => x.Fingerprint).HasColumnName("fingerprint").HasMaxLength(64).IsRequired();
             b.Property(x => x.Kind).HasColumnName("kind").HasMaxLength(128).IsRequired();
-            b.Property(x => x.ParametersJson).HasColumnName("parameters").HasColumnType("jsonb").IsRequired();
-            b.Property(x => x.PluginInstanceId).HasColumnName("plugin_instance_id");
-            b.Property(x => x.Severity).HasColumnName("severity").HasConversion<int>();
+            b.Property(x => x.ParametersJson).HasColumnName("parameters").HasColumnType(JsonbColumnType).IsRequired();
+            b.Property(x => x.PluginInstanceId).HasColumnName(PluginInstanceIdColumn);
+            b.Property(x => x.Severity).HasColumnName(SeverityColumn).HasConversion<int>();
             b.Property(x => x.Lifecycle).HasColumnName("lifecycle").HasConversion<string>().HasMaxLength(16);
             b.Property(x => x.Message).HasColumnName("message").HasMaxLength(2000).IsRequired();
             b.Property(x => x.FixHint).HasColumnName("fix_hint").HasMaxLength(4000);
             b.Property(x => x.RepairFlowId).HasColumnName("repair_flow_id").HasMaxLength(128);
             b.Property(x => x.DocsUrl).HasColumnName("docs_url").HasMaxLength(2000);
-            b.Property(x => x.MetadataJson).HasColumnName("metadata_json").HasColumnType("jsonb");
+            b.Property(x => x.MetadataJson).HasColumnName("metadata_json").HasColumnType(JsonbColumnType);
             b.Property(x => x.Active).HasColumnName("active");
             b.Property(x => x.State).HasColumnName("state").HasConversion<string>().HasMaxLength(16);
             b.Property(x => x.Occurrence).HasColumnName("occurrence");
@@ -349,7 +361,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             b.Property(x => x.AlertId).HasColumnName("alert_id");
             b.Property(x => x.Fingerprint).HasColumnName("fingerprint").HasMaxLength(64).IsRequired();
             b.Property(x => x.Occurrence).HasColumnName("occurrence");
-            b.Property(x => x.Severity).HasColumnName("severity").HasConversion<int>();
+            b.Property(x => x.Severity).HasColumnName(SeverityColumn).HasConversion<int>();
             b.Property(x => x.SinkInstanceId).HasColumnName("sink_instance_id");
             b.Property(x => x.Title).HasColumnName("title").HasMaxLength(200).IsRequired();
             b.Property(x => x.Message).HasColumnName("message").HasMaxLength(4000).IsRequired();
@@ -382,9 +394,9 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             b.HasKey(x => new { x.Fingerprint, x.Mode });
             b.Property(x => x.Fingerprint).HasColumnName("fingerprint").HasMaxLength(64);
             b.Property(x => x.Mode).HasColumnName("mode").HasConversion<string>().HasMaxLength(16);
-            b.Property(x => x.Severity).HasColumnName("severity").HasConversion<int>();
+            b.Property(x => x.Severity).HasColumnName(SeverityColumn).HasConversion<int>();
             b.Property(x => x.UntilUtc).HasColumnName("until_utc");
-            b.Property(x => x.PluginInstanceId).HasColumnName("plugin_instance_id");
+            b.Property(x => x.PluginInstanceId).HasColumnName(PluginInstanceIdColumn);
             b.Property(x => x.SetBy).HasColumnName("set_by");
             b.Property(x => x.SetAtUtc).HasColumnName("set_at_utc");
             b.Property(x => x.Note).HasColumnName("note").HasMaxLength(1000);
@@ -428,7 +440,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(finding => finding.Reference).HasColumnName("reference").HasMaxLength(256).IsRequired();
             builder.Property(finding => finding.Code).HasColumnName("code").HasMaxLength(96).IsRequired();
             builder.Property(finding => finding.Message).HasColumnName("message").HasMaxLength(512).IsRequired();
-            builder.Property(finding => finding.Severity).HasColumnName("severity").HasConversion<string>().HasMaxLength(16).IsRequired();
+            builder.Property(finding => finding.Severity).HasColumnName(SeverityColumn).HasConversion<string>().HasMaxLength(16).IsRequired();
             builder.Property(finding => finding.ModelEventId).HasColumnName("model_event_id");
             builder.Property(finding => finding.CreatedAtUtc).HasColumnName("created_at").IsRequired();
             builder.Property(finding => finding.ClearedAtUtc).HasColumnName("cleared_at");
@@ -458,11 +470,11 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(e => e.SourceId).HasColumnName("source_id");
             builder.Property(e => e.Origin).HasColumnName("origin").HasMaxLength(32).IsRequired();
             builder.Property(e => e.Classification).HasColumnName("classification").HasMaxLength(32).IsRequired();
-            builder.Property(e => e.OldDescriptor).HasColumnName("old_descriptor").HasColumnType("jsonb");
-            builder.Property(e => e.NewDescriptor).HasColumnName("new_descriptor").HasColumnType("jsonb");
-            builder.Property(e => e.Deltas).HasColumnName("deltas").HasColumnType("jsonb").IsRequired();
-            builder.Property(e => e.Rewrites).HasColumnName("rewrites").HasColumnType("jsonb").HasDefaultValueSql("'[]'::jsonb").IsRequired();
-            builder.Property(e => e.Exposure).HasColumnName("exposure").HasColumnType("jsonb");
+            builder.Property(e => e.OldDescriptor).HasColumnName("old_descriptor").HasColumnType(JsonbColumnType);
+            builder.Property(e => e.NewDescriptor).HasColumnName("new_descriptor").HasColumnType(JsonbColumnType);
+            builder.Property(e => e.Deltas).HasColumnName("deltas").HasColumnType(JsonbColumnType).IsRequired();
+            builder.Property(e => e.Rewrites).HasColumnName("rewrites").HasColumnType(JsonbColumnType).HasDefaultValueSql("'[]'::jsonb").IsRequired();
+            builder.Property(e => e.Exposure).HasColumnName("exposure").HasColumnType(JsonbColumnType);
             builder.Property(e => e.CreatedAtUtc).HasColumnName("created_at");
             builder.HasIndex(e => new { e.DeviceId, e.CreatedAtUtc }).HasDatabaseName("ix_device_model_events_device_created");
             builder.HasIndex(e => e.CreatedAtUtc).HasDatabaseName("ix_device_model_events_created");
@@ -475,7 +487,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(j => j.Kind).HasColumnName("kind").HasMaxLength(24).IsRequired();
             builder.Property(j => j.SourceId).HasColumnName("source_id");
             builder.Property(j => j.DeviceId).HasColumnName("device_id");
-            builder.Property(j => j.Options).HasColumnName("options").HasColumnType("jsonb").IsRequired();
+            builder.Property(j => j.Options).HasColumnName("options").HasColumnType(JsonbColumnType).IsRequired();
             builder.Property(j => j.RequesterId).HasColumnName("requester_id");
             builder.Property(j => j.State).HasColumnName("state").HasMaxLength(24).IsRequired();
             builder.Property(j => j.ResultReason).HasColumnName("result_reason").HasMaxLength(96);
@@ -582,12 +594,12 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
         {
             builder.ToTable("device_capabilities", "core");
             builder.HasKey(entity => entity.Id);
-            builder.Property(entity => entity.LogicalDeviceId).HasColumnName("logical_device_id");
+            builder.Property(entity => entity.LogicalDeviceId).HasColumnName(LogicalDeviceIdColumn);
             builder.Property(entity => entity.CapabilityKey).HasMaxLength(100).IsRequired();
             builder.Property(entity => entity.DisplayName).HasMaxLength(200).IsRequired();
             builder.Property(entity => entity.FriendlyName).HasMaxLength(200);
             builder.Property(entity => entity.Unit).HasMaxLength(32);
-            builder.Property(entity => entity.AllowedValuesJson).HasColumnType("jsonb");
+            builder.Property(entity => entity.AllowedValuesJson).HasColumnType(JsonbColumnType);
             builder.HasOne(entity => entity.LogicalDevice)
                 .WithMany(entity => entity.Capabilities)
                 .HasForeignKey(entity => entity.LogicalDeviceId)
@@ -599,7 +611,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
         {
             builder.ToTable("device_channel_labels", "core");
             builder.HasKey(entity => entity.Id);
-            builder.Property(entity => entity.LogicalDeviceId).HasColumnName("logical_device_id");
+            builder.Property(entity => entity.LogicalDeviceId).HasColumnName(LogicalDeviceIdColumn);
             builder.Property(entity => entity.CapabilityKey).HasMaxLength(100).IsRequired();
             builder.Property(entity => entity.FriendlyName).HasMaxLength(200).IsRequired();
             builder.HasOne(entity => entity.LogicalDevice)
@@ -613,7 +625,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
         {
             builder.ToTable("device_area_labels", "core");
             builder.HasKey(entity => new { entity.LogicalDeviceId, entity.AreaId });
-            builder.Property(entity => entity.LogicalDeviceId).HasColumnName("logical_device_id");
+            builder.Property(entity => entity.LogicalDeviceId).HasColumnName(LogicalDeviceIdColumn);
             builder.Property(entity => entity.AreaId).HasMaxLength(DeviceAreaLabel.MaxAreaIdLength).IsRequired();
             builder.Property(entity => entity.Label).HasMaxLength(DeviceAreaLabel.MaxLabelLength).IsRequired();
             builder.HasOne<LogicalDevice>()
@@ -627,9 +639,9 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.ToTable("device_current_states", "core");
             builder.HasKey(entity => entity.DeviceSourceId);
             builder.Property(entity => entity.DeviceSourceId).HasColumnName("device_source_id");
-            builder.Property(entity => entity.RawPayloadJson).HasColumnName("raw_payload_json").HasColumnType("jsonb");
-            builder.Property(entity => entity.TypedStateJson).HasColumnName("typed_state_json").HasColumnType("jsonb");
-            builder.Property(entity => entity.CapabilityDescriptorJson).HasColumnName("capability_descriptor_json").HasColumnType("jsonb");
+            builder.Property(entity => entity.RawPayloadJson).HasColumnName("raw_payload_json").HasColumnType(JsonbColumnType);
+            builder.Property(entity => entity.TypedStateJson).HasColumnName("typed_state_json").HasColumnType(JsonbColumnType);
+            builder.Property(entity => entity.CapabilityDescriptorJson).HasColumnName("capability_descriptor_json").HasColumnType(JsonbColumnType);
             builder.Property(entity => entity.CapturedAtUtc).IsRequired();
             builder.Property(entity => entity.LastSeenAtUtc).IsRequired();
             builder.Property(entity => entity.SourceObservedAtUtc).HasColumnName("source_observed_at_utc");
@@ -647,7 +659,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
         {
             builder.ToTable("device_command_logs", "core");
             builder.HasKey(entity => entity.Id);
-            builder.Property(entity => entity.LogicalDeviceId).HasColumnName("logical_device_id");
+            builder.Property(entity => entity.LogicalDeviceId).HasColumnName(LogicalDeviceIdColumn);
             builder.Property(entity => entity.DeviceSourceId).HasColumnName("device_source_id");
             builder.HasOne<DeviceSource>()
                 .WithMany()
@@ -655,7 +667,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .OnDelete(DeleteBehavior.SetNull);
             builder.HasIndex(entity => entity.DeviceSourceId);
             builder.Property(entity => entity.CommandName).HasMaxLength(100).IsRequired();
-            builder.Property(entity => entity.PayloadJson).HasColumnType("jsonb");
+            builder.Property(entity => entity.PayloadJson).HasColumnType(JsonbColumnType);
             builder.Property(entity => entity.FailureReason).HasMaxLength(500);
             builder.Property(entity => entity.CreatedAtUtc).IsRequired();
             builder.HasOne(entity => entity.LogicalDevice)
@@ -674,7 +686,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
     {
         modelBuilder.Entity<OnboardingSession>(builder =>
         {
-            builder.ToTable("onboarding_sessions", "integration");
+            builder.ToTable("onboarding_sessions", IntegrationSchema);
             builder.HasKey(entity => entity.Id);
             builder.Ignore(entity => entity.IsTerminal);
             builder.Property(entity => entity.Id).HasMaxLength(128).ValueGeneratedNever();
@@ -805,11 +817,11 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .Metadata.SetValueComparer(favoritesComparer);
             builder.Property(entity => entity.FavoriteDeviceIds)
                 .HasColumnName("favorite_device_ids")
-                .HasColumnType("jsonb")
+                .HasColumnType(JsonbColumnType)
                 .IsRequired();
             builder.Property(entity => entity.CustomProperties)
                 .HasColumnName("custom_properties")
-                .HasColumnType("jsonb")
+                .HasColumnType(JsonbColumnType)
                 .IsRequired()
                 .HasDefaultValue("{}");
             builder.HasOne(entity => entity.User)
@@ -822,7 +834,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
         {
             builder.ToTable("device_access_overrides", "auth");
             builder.HasKey(entity => new { entity.UserId, entity.LogicalDeviceId });
-            builder.Property(entity => entity.LogicalDeviceId).HasColumnName("logical_device_id");
+            builder.Property(entity => entity.LogicalDeviceId).HasColumnName(LogicalDeviceIdColumn);
             builder.Property(entity => entity.CreatedAtUtc).IsRequired();
             builder.Property(entity => entity.UpdatedAtUtc).IsRequired();
             builder.HasOne(entity => entity.User)
@@ -839,7 +851,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
         {
             builder.ToTable("device_access_time_windows", "auth");
             builder.HasKey(entity => entity.Id);
-            builder.Property(entity => entity.LogicalDeviceId).HasColumnName("logical_device_id");
+            builder.Property(entity => entity.LogicalDeviceId).HasColumnName(LogicalDeviceIdColumn);
             builder.Property(entity => entity.DayOfWeek).IsRequired();
             builder.Property(entity => entity.StartTime).IsRequired();
             builder.Property(entity => entity.EndTime).IsRequired();
@@ -947,8 +959,8 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.Name).HasMaxLength(200).IsRequired();
             builder.Property(entity => entity.TokenHash).HasColumnType("char(64)").HasMaxLength(64).IsRequired();
             builder.Property(entity => entity.Prefix).HasColumnType("char(8)").HasMaxLength(8).IsRequired();
-            builder.Property(entity => entity.ScopesJson).HasColumnType("jsonb");
-            builder.Property(entity => entity.IpAllowlistJson).HasColumnType("jsonb");
+            builder.Property(entity => entity.ScopesJson).HasColumnType(JsonbColumnType);
+            builder.Property(entity => entity.IpAllowlistJson).HasColumnType(JsonbColumnType);
             builder.Property(entity => entity.Notes).HasMaxLength(500);
             builder.Property(entity => entity.CreatedAtUtc).IsRequired();
             builder.HasOne(entity => entity.User)
@@ -964,7 +976,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<WorkloadToken>(builder =>
         {
-            builder.ToTable("workload_tokens", "integration");
+            builder.ToTable("workload_tokens", IntegrationSchema);
             builder.HasKey(entity => entity.Id);
             builder.Property(entity => entity.InstanceId).IsRequired();
             builder.Property(entity => entity.TokenHash).HasColumnType("char(64)").HasMaxLength(64).IsRequired();
@@ -979,19 +991,19 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<WorkloadCommand>(builder =>
         {
-            builder.ToTable("workload_commands", "integration");
+            builder.ToTable("workload_commands", IntegrationSchema);
             builder.HasKey(entity => entity.Id);
             builder.Property(entity => entity.InstanceId).IsRequired();
             builder.Property(entity => entity.Kind).HasMaxLength(128).IsRequired();
             builder.Property(entity => entity.CorrelationId).IsRequired();
-            builder.Property(entity => entity.PayloadJson).HasColumnType("jsonb");
+            builder.Property(entity => entity.PayloadJson).HasColumnType(JsonbColumnType);
             builder.Property(entity => entity.State)
                 .HasConversion<string>()
                 .HasMaxLength(16)
                 .IsRequired();
             builder.Property(entity => entity.CreatedAtUtc).IsRequired();
             builder.Property(entity => entity.RespondedAtUtc);
-            builder.Property(entity => entity.ResponseJson).HasColumnType("jsonb");
+            builder.Property(entity => entity.ResponseJson).HasColumnType(JsonbColumnType);
             builder.Property(entity => entity.Error).HasMaxLength(1024);
             builder.Property(entity => entity.ErrorCode).HasMaxLength(128);
             builder.Property(entity => entity.Version).IsConcurrencyToken().IsRequired();
@@ -1003,7 +1015,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<Reeve.Domain.Workloads.WorkloadSessionDiagnostics>(builder =>
         {
-            builder.ToTable("workload_session_diagnostics", "integration");
+            builder.ToTable("workload_session_diagnostics", IntegrationSchema);
             builder.HasKey(entity => entity.InstanceId);
             builder.Property(entity => entity.InstanceId).ValueGeneratedNever();
             builder.Property(entity => entity.LastAttemptState)
@@ -1025,11 +1037,11 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<Reeve.Domain.Workloads.WorkloadSettingsRow>(builder =>
         {
-            builder.ToTable("workload_settings", "integration");
+            builder.ToTable("workload_settings", IntegrationSchema);
             builder.HasKey(entity => entity.Feature);
             builder.Property(entity => entity.Feature).HasColumnName("feature").HasMaxLength(64).ValueGeneratedNever();
-            builder.Property(entity => entity.Document).HasColumnName("document").HasColumnType("jsonb").IsRequired();
-            builder.Property(entity => entity.UpdatedUtc).HasColumnName("updated_utc").IsRequired();
+            builder.Property(entity => entity.Document).HasColumnName("document").HasColumnType(JsonbColumnType).IsRequired();
+            builder.Property(entity => entity.UpdatedUtc).HasColumnName(UpdatedUtcColumn).IsRequired();
         });
 
         modelBuilder.Entity<UserPushDevice>(builder =>
@@ -1051,7 +1063,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
         {
             builder.ToTable("user_totp_enrollments", "auth");
             builder.HasKey(entity => entity.Id);
-            builder.Property(entity => entity.SecretCiphertext).HasColumnType("bytea").IsRequired();
+            builder.Property(entity => entity.SecretCiphertext).HasColumnType(ByteaColumnType).IsRequired();
             builder.Property(entity => entity.EnrolledAtUtc).IsRequired();
             builder.Property(entity => entity.ConfirmedAtUtc);
             builder.Property(entity => entity.LastUsedAtUtc);
@@ -1069,7 +1081,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
         {
             builder.ToTable("user_backup_codes", "auth");
             builder.HasKey(entity => entity.Id);
-            builder.Property(entity => entity.CodesJson).HasColumnType("jsonb").IsRequired().IsConcurrencyToken();
+            builder.Property(entity => entity.CodesJson).HasColumnType(JsonbColumnType).IsRequired().IsConcurrencyToken();
             builder.Property(entity => entity.GeneratedAtUtc).IsRequired();
             builder.HasOne(entity => entity.User)
                 .WithMany()
@@ -1084,11 +1096,11 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
         {
             builder.ToTable("user_webauthn_credentials", "auth");
             builder.HasKey(entity => entity.Id);
-            builder.Property(entity => entity.CredentialId).HasColumnType("bytea").IsRequired();
-            builder.Property(entity => entity.PublicKey).HasColumnType("bytea").IsRequired();
+            builder.Property(entity => entity.CredentialId).HasColumnType(ByteaColumnType).IsRequired();
+            builder.Property(entity => entity.PublicKey).HasColumnType(ByteaColumnType).IsRequired();
             builder.Property(entity => entity.SignCount).IsRequired();
             builder.Property(entity => entity.AaGuid);
-            builder.Property(entity => entity.TransportsJson).HasColumnType("jsonb").IsRequired();
+            builder.Property(entity => entity.TransportsJson).HasColumnType(JsonbColumnType).IsRequired();
             builder.Property(entity => entity.FriendlyName).HasMaxLength(100).IsRequired();
             builder.Property(entity => entity.AttestationFormat).HasMaxLength(50).IsRequired();
             builder.Property(entity => entity.UserVerified).IsRequired();
@@ -1114,7 +1126,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.ToTable("user_dashboards", "dashboard");
             builder.HasKey(entity => entity.Id);
             builder.Property(entity => entity.Name).HasMaxLength(200).IsRequired();
-            builder.Property(entity => entity.DefinitionJson).HasColumnType("jsonb").IsRequired();
+            builder.Property(entity => entity.DefinitionJson).HasColumnType(JsonbColumnType).IsRequired();
             builder.Property(entity => entity.SortOrder).IsRequired();
             builder.Property(entity => entity.CreatedAtUtc).IsRequired();
             builder.Property(entity => entity.UpdatedAtUtc).IsRequired();
@@ -1126,7 +1138,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.ToTable("shared_dashboards", "dashboard");
             builder.HasKey(entity => entity.Id);
             builder.Property(entity => entity.Name).HasMaxLength(200).IsRequired();
-            builder.Property(entity => entity.DefinitionJson).HasColumnType("jsonb").IsRequired();
+            builder.Property(entity => entity.DefinitionJson).HasColumnType(JsonbColumnType).IsRequired();
             builder.Property(entity => entity.IsDefault).IsRequired();
             builder.Property(entity => entity.CreatedAtUtc).IsRequired();
             builder.Property(entity => entity.UpdatedAtUtc).IsRequired();
@@ -1152,7 +1164,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
     {
         modelBuilder.Entity<PluginInstance>(builder =>
         {
-            builder.ToTable("plugin_instances", "integration");
+            builder.ToTable("plugin_instances", IntegrationSchema);
             builder.HasKey(entity => entity.Id);
             builder.Property(entity => entity.PluginTypeId).HasMaxLength(100).IsRequired();
             builder.Property(entity => entity.DisplayName).HasMaxLength(200).IsRequired();
@@ -1189,7 +1201,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<PluginGrant>(builder =>
         {
-            builder.ToTable("plugin_grants", "integration");
+            builder.ToTable("plugin_grants", IntegrationSchema);
             builder.HasKey(entity => entity.Id);
             builder.Property(entity => entity.RepositoryId).IsRequired();
             builder.Property(entity => entity.PluginTypeId).HasMaxLength(100).IsRequired();
@@ -1211,7 +1223,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .IsRequired(false);
             builder.Property(entity => entity.UpdateRestorePointJson)
                 .HasColumnName("update_restore_point_json")
-                .HasColumnType("jsonb")
+                .HasColumnType(JsonbColumnType)
                 .IsRequired(false);
 
             var consentedProfileConverter = new ValueConverter<Reeve.Domain.Workloads.ConsentedDeploymentProfile?, string?>(
@@ -1224,7 +1236,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                     Reeve.Infrastructure.Workloads.Consent.ConsentColumnJson.SerializeProfile(v)));
             builder.Property(entity => entity.ConsentedProfile)
                 .HasColumnName("consented_profile_json")
-                .HasColumnType("jsonb")
+                .HasColumnType(JsonbColumnType)
                 .HasConversion(consentedProfileConverter)
                 .Metadata.SetValueComparer(consentedProfileComparer);
             builder.Property(entity => entity.ConsentedProfile).IsRequired(false);
@@ -1236,7 +1248,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<PluginInstallation>(builder =>
         {
-            builder.ToTable("plugin_installations", "integration");
+            builder.ToTable("plugin_installations", IntegrationSchema);
             builder.HasKey(entity => entity.Id);
             builder.Property(entity => entity.RepositoryId).IsRequired();
             builder.Property(entity => entity.PluginTypeId).HasMaxLength(100).IsRequired();
@@ -1284,9 +1296,9 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<OAuthClientTokenRecord>(builder =>
         {
-            builder.ToTable("oauth_client_tokens", "integration");
+            builder.ToTable("oauth_client_tokens", IntegrationSchema);
             builder.HasKey(entity => entity.PluginInstanceId);
-            builder.Property(entity => entity.PluginInstanceId).HasColumnName("plugin_instance_id");
+            builder.Property(entity => entity.PluginInstanceId).HasColumnName(PluginInstanceIdColumn);
             builder.Property(entity => entity.AccessTokenEncrypted)
                 .HasColumnName("access_token_encrypted")
                 .IsRequired();
@@ -1327,10 +1339,10 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.HaltedReason).HasColumnName("halted_reason");
             builder.Property(entity => entity.HaltedReplicaId).HasColumnName("halted_replica_id").HasMaxLength(100);
             builder.Property(entity => entity.HaltId).HasColumnName("halt_id");
-            builder.Property(entity => entity.HaltedFaults).HasColumnName("halted_faults").HasColumnType("jsonb");
+            builder.Property(entity => entity.HaltedFaults).HasColumnName("halted_faults").HasColumnType(JsonbColumnType);
             builder.Property(entity => entity.Acknowledged)
                 .HasColumnName("acknowledged")
-                .HasColumnType("jsonb")
+                .HasColumnType(JsonbColumnType)
                 .HasDefaultValueSql("'{}'::jsonb")
                 .IsRequired();
             builder.Property(entity => entity.InterruptedTurns)
@@ -1345,10 +1357,10 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<IntegrationStatus>(builder =>
         {
-            builder.ToTable("integration_statuses", "integration");
+            builder.ToTable("integration_statuses", IntegrationSchema);
             builder.HasKey(entity => entity.Id);
             builder.Property(entity => entity.Kind).IsRequired(false);
-            builder.Property(entity => entity.PluginInstanceId).HasColumnName("plugin_instance_id");
+            builder.Property(entity => entity.PluginInstanceId).HasColumnName(PluginInstanceIdColumn);
             builder.Property(entity => entity.Message).HasMaxLength(500);
             builder.HasOne<PluginInstance>()
                 .WithMany()
@@ -1364,12 +1376,12 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<AuditEntry>(builder =>
         {
-            builder.ToTable("audit_entries", "integration");
+            builder.ToTable("audit_entries", IntegrationSchema);
             builder.HasKey(entity => entity.Id);
             builder.Property(entity => entity.EventType).HasMaxLength(100).IsRequired();
             builder.Property(entity => entity.Scope).HasMaxLength(100).IsRequired();
             builder.Property(entity => entity.Description).HasMaxLength(500).IsRequired();
-            builder.Property(entity => entity.MetadataJson).HasColumnType("jsonb");
+            builder.Property(entity => entity.MetadataJson).HasColumnType(JsonbColumnType);
             builder.Property(entity => entity.CreatedAtUtc).IsRequired();
             builder.HasIndex(entity => entity.CreatedAtUtc);
             builder.HasIndex(entity => entity.UserId);
@@ -1380,11 +1392,11 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<DeviceCloudExposure>(builder =>
         {
-            builder.ToTable("device_cloud_exposure", "integration");
+            builder.ToTable("device_cloud_exposure", IntegrationSchema);
             builder.HasKey(entity => entity.LogicalDeviceId);
-            builder.Property(entity => entity.LogicalDeviceId).HasColumnName("logical_device_id");
-            builder.Property(entity => entity.PluginInstanceId).HasColumnName("plugin_instance_id");
-            builder.Property(entity => entity.MetadataJson).HasColumnName("metadata_json").HasColumnType("jsonb");
+            builder.Property(entity => entity.LogicalDeviceId).HasColumnName(LogicalDeviceIdColumn);
+            builder.Property(entity => entity.PluginInstanceId).HasColumnName(PluginInstanceIdColumn);
+            builder.Property(entity => entity.MetadataJson).HasColumnName("metadata_json").HasColumnType(JsonbColumnType);
             builder.Property(entity => entity.UpdatedAtUtc).HasColumnName("updated_at_utc").IsRequired();
             builder.HasOne(entity => entity.LogicalDevice)
                 .WithOne()
@@ -1399,7 +1411,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<SceneBridgeExposure>(builder =>
         {
-            builder.ToTable("scene_bridge_exposure", "integration");
+            builder.ToTable("scene_bridge_exposure", IntegrationSchema);
             builder.HasKey(entity => entity.SceneId);
             builder.Property(entity => entity.SceneId).HasColumnName("scene_id");
             builder.Property(entity => entity.IsExposed).HasColumnName("is_exposed").IsRequired();
@@ -1411,11 +1423,11 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<IntegrationSetting>(builder =>
         {
-            builder.ToTable("integration_settings", "integration");
+            builder.ToTable("integration_settings", IntegrationSchema);
             builder.HasKey(entity => entity.Id);
             builder.Property(entity => entity.IntegrationKey).HasMaxLength(IntegrationSetting.MaxKeyLength).IsRequired();
             builder.Property(entity => entity.SettingKey).HasMaxLength(IntegrationSetting.MaxKeyLength).IsRequired();
-            builder.Property(entity => entity.ValueJson).HasColumnType("jsonb");
+            builder.Property(entity => entity.ValueJson).HasColumnType(JsonbColumnType);
             builder.Property(entity => entity.UpdatedAtUtc).IsRequired();
             builder.HasIndex(entity => new { entity.IntegrationKey, entity.SettingKey }).IsUnique();
         });
@@ -1425,7 +1437,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
     {
         modelBuilder.Entity<EgressAllowlistEntry>(builder =>
         {
-            builder.ToTable("egress_allowlist_entry", "integration");
+            builder.ToTable("egress_allowlist_entry", IntegrationSchema);
             builder.HasKey(entity => entity.Id);
             builder.Property(entity => entity.Id).HasColumnName("id");
             builder.Property(entity => entity.Kind).HasColumnName("kind").HasConversion<int>().IsRequired();
@@ -1442,7 +1454,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<BlockedEgressEvent>(builder =>
         {
-            builder.ToTable("blocked_egress_event", "integration");
+            builder.ToTable("blocked_egress_event", IntegrationSchema);
             builder.HasKey(entity => entity.Id);
             builder.Property(entity => entity.Id).HasColumnName("id");
             builder.Property(entity => entity.Host).HasColumnName("host").HasMaxLength(255).IsRequired();
@@ -1452,7 +1464,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.Reason).HasColumnName("reason").HasMaxLength(64).IsRequired();
             builder.Property(entity => entity.Subsystem).HasColumnName("subsystem").HasMaxLength(64).IsRequired();
             builder.Property(entity => entity.PluginTypeId).HasColumnName("plugin_type_id").HasMaxLength(256);
-            builder.Property(entity => entity.PluginInstanceId).HasColumnName("plugin_instance_id");
+            builder.Property(entity => entity.PluginInstanceId).HasColumnName(PluginInstanceIdColumn);
             builder.Property(entity => entity.WorkflowExecutionId).HasColumnName("workflow_execution_id");
             builder.Property(entity => entity.ActorUserId).HasColumnName("actor_user_id");
             builder.Property(entity => entity.FirstSeenUtc).HasColumnName("first_seen_utc").IsRequired();
@@ -1472,7 +1484,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
     {
         modelBuilder.Entity<AutomationFolder>(builder =>
         {
-            builder.ToTable("automation_folders", "automation");
+            builder.ToTable("automation_folders", AutomationSchema);
             builder.HasKey(entity => entity.Id);
             builder.Property(entity => entity.Name).HasMaxLength(200).IsRequired();
             builder.Property(entity => entity.Icon).HasMaxLength(64);
@@ -1488,7 +1500,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<WorkflowEnabledState>(builder =>
         {
-            builder.ToTable("workflow_enabled_states", "automation");
+            builder.ToTable("workflow_enabled_states", AutomationSchema);
             builder.HasKey(entity => entity.WorkflowId);
             builder.Property(entity => entity.WorkflowId).HasColumnName("workflow_id");
             builder.Property(entity => entity.IsEnabled).HasColumnName("is_enabled").IsRequired();
@@ -1496,7 +1508,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<Automation>(builder =>
         {
-            builder.ToTable("automations", "automation");
+            builder.ToTable("automations", AutomationSchema);
             builder.HasKey(entity => entity.Id);
             builder.Property(entity => entity.Name).HasMaxLength(200).IsRequired();
             builder.Property(entity => entity.Description).HasMaxLength(1000);
@@ -1529,10 +1541,10 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<AutomationTrigger>(builder =>
         {
-            builder.ToTable("automation_triggers", "automation");
+            builder.ToTable("automation_triggers", AutomationSchema);
             builder.HasKey(entity => entity.Id);
             builder.Property(entity => entity.TriggerTypeId).HasMaxLength(100).IsRequired();
-            builder.Property(entity => entity.ConfigurationJson).HasColumnType("jsonb").IsRequired();
+            builder.Property(entity => entity.ConfigurationJson).HasColumnType(JsonbColumnType).IsRequired();
             builder.Property(entity => entity.IsEnabled).IsRequired();
             builder.Property(entity => entity.CreatedAtUtc).IsRequired();
             builder.HasOne(entity => entity.Automation)
@@ -1547,7 +1559,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.HasKey(entity => new { entity.Timestamp, entity.Id });
             builder.Property(entity => entity.WebhookId).HasMaxLength(100).IsRequired();
             builder.Property(entity => entity.Timestamp).IsRequired();
-            builder.Property(entity => entity.HeadersJson).HasColumnType("jsonb");
+            builder.Property(entity => entity.HeadersJson).HasColumnType(JsonbColumnType);
             builder.Property(entity => entity.BodyJson).HasColumnType("text");
             builder.Property(entity => entity.SourceIp).HasMaxLength(45);
             builder.Property(entity => entity.StatusCode).IsRequired();
@@ -1561,7 +1573,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
     {
         modelBuilder.Entity<Scene>(builder =>
         {
-            builder.ToTable("scenes", "automation");
+            builder.ToTable("scenes", AutomationSchema);
             builder.HasKey(entity => entity.Id);
             builder.Property(entity => entity.Name).HasMaxLength(200).IsRequired();
             builder.Property(entity => entity.Description).HasMaxLength(1000);
@@ -1583,11 +1595,11 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<SceneDeviceAction>(builder =>
         {
-            builder.ToTable("scene_device_actions", "automation");
+            builder.ToTable("scene_device_actions", AutomationSchema);
             builder.HasKey(entity => entity.Id);
-            builder.Property(entity => entity.LogicalDeviceId).HasColumnName("logical_device_id");
+            builder.Property(entity => entity.LogicalDeviceId).HasColumnName(LogicalDeviceIdColumn);
             builder.Property(entity => entity.CapabilityKey).HasMaxLength(100).IsRequired();
-            builder.Property(entity => entity.TargetValueJson).HasColumnType("jsonb").IsRequired();
+            builder.Property(entity => entity.TargetValueJson).HasColumnType(JsonbColumnType).IsRequired();
             builder.Property(entity => entity.CreatedAtUtc).IsRequired();
             builder.Property(entity => entity.Position).HasDefaultValue(0).IsRequired();
             builder.HasOne(entity => entity.Scene)
@@ -1636,9 +1648,9 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
     {
         modelBuilder.Entity<TelemetrySample>(builder =>
         {
-            builder.ToTable("device_telemetry", "telemetry");
+            builder.ToTable("device_telemetry", TelemetrySchema);
             builder.HasKey(entity => new { entity.RecordedAtUtc, entity.Id });
-            builder.Property(entity => entity.LogicalDeviceId).HasColumnName("logical_device_id");
+            builder.Property(entity => entity.LogicalDeviceId).HasColumnName(LogicalDeviceIdColumn);
             builder.Property(entity => entity.RecordedAtUtc).IsRequired();
             builder.Property(entity => entity.MetricName).HasMaxLength(100).IsRequired();
             builder.Property(entity => entity.TextValue).HasMaxLength(500);
@@ -1653,9 +1665,9 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<DeviceStateEvent>(builder =>
         {
-            builder.ToTable("device_state_events", "telemetry");
+            builder.ToTable("device_state_events", TelemetrySchema);
             builder.HasKey(entity => new { entity.OccurredAtUtc, entity.Id });
-            builder.Property(entity => entity.LogicalDeviceId).HasColumnName("logical_device_id");
+            builder.Property(entity => entity.LogicalDeviceId).HasColumnName(LogicalDeviceIdColumn);
             builder.Property(entity => entity.OccurredAtUtc).IsRequired();
             builder.Property(entity => entity.StateProperty).HasMaxLength(DeviceStateEvent.MaxStatePropertyLength).IsRequired();
             builder.Property(entity => entity.PreviousValue).HasMaxLength(DeviceStateEvent.MaxValueLength);
@@ -1669,9 +1681,9 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<DeviceEventLog>(builder =>
         {
-            builder.ToTable("device_event_logs", "telemetry");
+            builder.ToTable("device_event_logs", TelemetrySchema);
             builder.HasKey(entity => new { entity.OccurredAtUtc, entity.Id });
-            builder.Property(entity => entity.LogicalDeviceId).HasColumnName("logical_device_id");
+            builder.Property(entity => entity.LogicalDeviceId).HasColumnName(LogicalDeviceIdColumn);
             builder.Property(entity => entity.OccurredAtUtc).IsRequired();
             builder.Property(entity => entity.EventType).HasMaxLength(64).IsRequired();
             builder.Property(entity => entity.ButtonIndex);
@@ -1696,7 +1708,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<MediaPlaneViewerNegotiation>(builder =>
         {
-            builder.ToTable("media_plane_viewer_negotiations", "telemetry", table =>
+            builder.ToTable("media_plane_viewer_negotiations", TelemetrySchema, table =>
             {
                 table.HasCheckConstraint(
                     "ck_media_plane_viewer_negotiations_viewer_network",
@@ -1726,14 +1738,14 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<IntegrationEventLog>(builder =>
         {
-            builder.ToTable("integration_events", "telemetry");
+            builder.ToTable("integration_events", TelemetrySchema);
             builder.HasKey(entity => new { entity.OccurredAtUtc, entity.Id });
             builder.Property(entity => entity.OccurredAtUtc).IsRequired();
             builder.Property(entity => entity.Severity).HasMaxLength(32).IsRequired();
             builder.Property(entity => entity.EventCode).HasMaxLength(100).IsRequired();
             builder.Property(entity => entity.PayloadSummary).HasMaxLength(500);
             builder.Property(entity => entity.IntegrationKind).IsRequired(false);
-            builder.Property(entity => entity.PluginInstanceId).HasColumnName("plugin_instance_id");
+            builder.Property(entity => entity.PluginInstanceId).HasColumnName(PluginInstanceIdColumn);
             builder.HasIndex(entity => new { entity.IntegrationKind, entity.OccurredAtUtc });
             builder.HasIndex(entity => new { entity.PluginInstanceId, entity.OccurredAtUtc });
             builder.IsHypertable(entity => entity.OccurredAtUtc)
@@ -1748,8 +1760,8 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
         modelBuilder.Entity<DeviceTelemetryHourlyRow>(builder =>
         {
             builder.HasNoKey();
-            builder.ToView("device_telemetry_hourly", "telemetry");
-            builder.Property(entity => entity.LogicalDeviceId).HasColumnName("logical_device_id");
+            builder.ToView("device_telemetry_hourly", TelemetrySchema);
+            builder.Property(entity => entity.LogicalDeviceId).HasColumnName(LogicalDeviceIdColumn);
             builder.Property(entity => entity.Bucket).HasColumnName("time_bucket");
 
             builder.IsContinuousAggregate<DeviceTelemetryHourlyRow>(
@@ -1760,7 +1772,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .WithNoData(true)
                 .MaterializedOnly(true)
                 .CreateGroupIndexes(true)
-                .AddGroupByColumn("logical_device_id")
+                .AddGroupByColumn(LogicalDeviceIdColumn)
                 .AddGroupByColumn(nameof(TelemetrySample.MetricName))
                 .AddAggregateFunction(
                     nameof(DeviceTelemetryHourlyRow.Unit), nameof(TelemetrySample.Unit), EAggregateFunction.Max)
@@ -1810,7 +1822,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.DeviceKind).HasMaxLength(64).IsRequired();
             builder.Property(entity => entity.DevicePath).HasMaxLength(1024).IsRequired();
             builder.Property(entity => entity.Label).HasMaxLength(500);
-            builder.Property(entity => entity.AttributesJson).HasColumnType("jsonb");
+            builder.Property(entity => entity.AttributesJson).HasColumnType(JsonbColumnType);
             builder.Property(entity => entity.FirstSeenUtc).IsRequired();
             builder.Property(entity => entity.LastSeenUtc).IsRequired();
 
@@ -1824,7 +1836,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
     {
         modelBuilder.Entity<TrustedSigningKey>(builder =>
         {
-            builder.ToTable("trusted_signing_keys", "integration");
+            builder.ToTable("trusted_signing_keys", IntegrationSchema);
             builder.HasKey(e => e.Id);
             builder.Property(e => e.PublicKeyMlDsa65).HasMaxLength(TrustedSigningKey.PublicKeyBase64Length).IsRequired();
             builder.Property(e => e.SignedByIdentifier).HasMaxLength(200);
@@ -1842,7 +1854,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<ResourceIndex>(builder =>
         {
-            builder.ToTable("resource_indexes", "integration");
+            builder.ToTable("resource_indexes", IntegrationSchema);
             builder.HasKey(e => e.Id);
             builder.Property(e => e.Name).HasMaxLength(200).IsRequired();
             builder.Property(e => e.Url).HasMaxLength(1000).IsRequired();
@@ -1861,7 +1873,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<ResourceIndexEntry>(builder =>
         {
-            builder.ToTable("resource_index_entries", "integration");
+            builder.ToTable("resource_index_entries", IntegrationSchema);
             builder.HasKey(e => e.Id);
             builder.Property(e => e.ResourceType).HasMaxLength(IndexManifestLimits.Type).IsRequired();
             builder.Property(e => e.ResourceId).HasMaxLength(IndexManifestLimits.Id).IsRequired();
@@ -1885,7 +1897,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
     {
         modelBuilder.Entity<RepositoryCredential>(builder =>
         {
-            builder.ToTable("repository_credentials", "integration");
+            builder.ToTable("repository_credentials", IntegrationSchema);
             builder.HasKey(entity => entity.Id);
             builder.Property(entity => entity.Host).HasMaxLength(253).IsRequired();
             builder.Property(entity => entity.Label).HasMaxLength(200).IsRequired();
@@ -1900,7 +1912,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
     {
         modelBuilder.Entity<PluginRepository>(builder =>
         {
-            builder.ToTable("plugin_repositories", "integration");
+            builder.ToTable("plugin_repositories", IntegrationSchema);
             builder.HasKey(entity => entity.Id);
             builder.Property(entity => entity.Slug).HasMaxLength(IndexManifestLimits.PluginRepositorySlug).IsRequired();
             builder.Property(entity => entity.DisplayName).HasMaxLength(200).IsRequired();
@@ -1927,11 +1939,11 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<PluginRepositoryRelease>(builder =>
         {
-            builder.ToTable("plugin_repository_releases", "integration");
+            builder.ToTable("plugin_repository_releases", IntegrationSchema);
             builder.HasKey(entity => entity.Id);
             builder.Property(entity => entity.Version).HasMaxLength(100).IsRequired();
             builder.Property(entity => entity.ReleasedAtUtc).IsRequired();
-            builder.Property(entity => entity.ManifestJson).HasColumnType("jsonb").IsRequired();
+            builder.Property(entity => entity.ManifestJson).HasColumnType(JsonbColumnType).IsRequired();
             builder.Property(entity => entity.AssetDownloadUrl).HasMaxLength(1000).IsRequired();
             builder.Property(entity => entity.Sha256).HasMaxLength(64).IsRequired();
             builder.Property(entity => entity.IsYanked).IsRequired();
@@ -1967,7 +1979,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<PluginInstallCount>(builder =>
         {
-            builder.ToTable("plugin_install_counts", "integration");
+            builder.ToTable("plugin_install_counts", IntegrationSchema);
             builder.HasKey(entity => new { entity.RepositoryId, entity.Version });
             builder.Property(entity => entity.Version).HasMaxLength(100).IsRequired();
             builder.Property(entity => entity.Count).IsRequired().HasDefaultValue(0);
@@ -1984,7 +1996,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
     {
         modelBuilder.Entity<PluginAutoUpdateSubscription>(builder =>
         {
-            builder.ToTable("plugin_auto_update_subscriptions", "integration");
+            builder.ToTable("plugin_auto_update_subscriptions", IntegrationSchema);
             builder.HasKey(entity => entity.Id);
             builder.Property(entity => entity.PluginTypeId).HasMaxLength(100).IsRequired();
             builder.Property(entity => entity.RepositoryId).IsRequired();
@@ -1994,7 +2006,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.LastCheckedUtc);
             builder.Property(entity => entity.LastAppliedVersion).HasMaxLength(100);
             builder.Property(entity => entity.PendingApprovalVersion).HasMaxLength(100);
-            builder.Property(entity => entity.PendingApprovalAnomaliesJson).HasColumnType("jsonb");
+            builder.Property(entity => entity.PendingApprovalAnomaliesJson).HasColumnType(JsonbColumnType);
             builder.Property(entity => entity.PendingApprovalDetectedUtc);
             builder.Property(entity => entity.AutoUpdateAttemptVersion).HasMaxLength(100);
             builder.Property(entity => entity.AutoUpdateAttempts).HasDefaultValue(0).IsRequired();
@@ -2012,13 +2024,13 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
     {
         modelBuilder.Entity<Helper>(builder =>
         {
-            builder.ToTable("helpers", "automation");
+            builder.ToTable("helpers", AutomationSchema);
             builder.HasKey(entity => entity.Id);
             builder.Property(entity => entity.Type).HasConversion<int>().IsRequired();
             builder.Property(entity => entity.Name).HasMaxLength(64).IsRequired();
             builder.Property(entity => entity.DisplayName).HasMaxLength(200).IsRequired();
             builder.Property(entity => entity.ValueJson).HasColumnType("text").IsRequired();
-            builder.Property(entity => entity.ConfigJson).HasColumnType("jsonb").IsRequired();
+            builder.Property(entity => entity.ConfigJson).HasColumnType(JsonbColumnType).IsRequired();
             builder.Property(entity => entity.AttachedToLogicalDeviceId);
             builder.Property(entity => entity.CreatedByUserId).IsRequired();
             builder.Property(entity => entity.CreatedAtUtc).IsRequired();
@@ -2057,7 +2069,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<HelperExpressionDependency>(builder =>
         {
-            builder.ToTable("helper_expression_dependencies", "automation");
+            builder.ToTable("helper_expression_dependencies", AutomationSchema);
             builder.HasKey(entity => entity.Id);
             builder.Property(entity => entity.HelperId).IsRequired();
             builder.Property(entity => entity.DependencyKey).HasMaxLength(256).IsRequired();
@@ -2111,7 +2123,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .IsRequired();
             builder.Property(entity => entity.Data)
                 .HasColumnName("data")
-                .HasColumnType("bytea")
+                .HasColumnType(ByteaColumnType)
                 .IsRequired();
             builder.Property(entity => entity.SizeBytes)
                 .HasColumnName("size_bytes")
@@ -2124,7 +2136,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .HasColumnName("created_utc")
                 .IsRequired();
             builder.Property(entity => entity.UpdatedUtc)
-                .HasColumnName("updated_utc")
+                .HasColumnName(UpdatedUtcColumn)
                 .IsRequired();
         });
     }
@@ -2139,7 +2151,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.Feature).HasColumnName("feature").HasMaxLength(64);
             builder.Property(entity => entity.Version).HasColumnName("version");
             builder.Property(entity => entity.Sha).HasColumnName("sha").HasMaxLength(64).IsRequired();
-            builder.Property(entity => entity.Document).HasColumnName("document").HasColumnType("jsonb").IsRequired();
+            builder.Property(entity => entity.Document).HasColumnName("document").HasColumnType(JsonbColumnType).IsRequired();
             builder.Property(entity => entity.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired();
             builder.Property(entity => entity.SupersededAtUtc).HasColumnName("superseded_at_utc").IsRequired(false);
             builder.HasIndex(entity => entity.SupersededAtUtc).HasDatabaseName("ix_applied_snapshot_versions_superseded_at_utc");
@@ -2180,14 +2192,14 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .IsRequired();
             builder.Property(entity => entity.Value)
                 .HasColumnName("value")
-                .HasColumnType("jsonb")
+                .HasColumnType(JsonbColumnType)
                 .IsRequired();
             builder.Property(entity => entity.Sensitive)
                 .HasColumnName("sensitive")
                 .HasDefaultValue(false)
                 .IsRequired();
             builder.Property(entity => entity.UpdatedUtc)
-                .HasColumnName("updated_utc")
+                .HasColumnName(UpdatedUtcColumn)
                 .IsRequired();
             builder.Property(entity => entity.UpdatedBy)
                 .HasColumnName("updated_by")
@@ -2204,10 +2216,10 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
             builder.Property(entity => entity.Name).HasColumnName("name").HasMaxLength(63);
             builder.Property(entity => entity.Kind).HasColumnName("kind").HasConversion<string>().HasMaxLength(16).IsRequired();
-            builder.Property(entity => entity.Settings).HasColumnName("settings").HasColumnType("jsonb").IsRequired();
+            builder.Property(entity => entity.Settings).HasColumnName("settings").HasColumnType(JsonbColumnType).IsRequired();
             builder.Property(entity => entity.SecretCiphertext).HasColumnName("secret_ciphertext").IsRequired(false);
             builder.Property(entity => entity.CreatedUtc).HasColumnName("created_utc").IsRequired();
-            builder.Property(entity => entity.UpdatedUtc).HasColumnName("updated_utc").IsRequired();
+            builder.Property(entity => entity.UpdatedUtc).HasColumnName(UpdatedUtcColumn).IsRequired();
         });
 
         modelBuilder.Entity<ObjectStorageMigrationEntity>(builder =>
@@ -2221,7 +2233,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.TargetBackend).HasColumnName("target_backend").IsRequired();
             builder.Property(entity => entity.TargetConfig)
                 .HasColumnName("target_config")
-                .HasColumnType("jsonb")
+                .HasColumnType(JsonbColumnType)
                 .IsRequired();
             builder.Property(entity => entity.Status).HasColumnName("status").IsRequired();
             builder.Property(entity => entity.TotalObjects).HasColumnName("total_objects").IsRequired(false);
@@ -2507,7 +2519,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
     {
         modelBuilder.Entity<UtilityMeter>(builder =>
         {
-            builder.ToTable("utility_meters", "utility");
+            builder.ToTable("utility_meters", UtilitySchema);
             builder.HasKey(e => e.Id);
             builder.Property(e => e.Name).HasMaxLength(200).IsRequired();
             builder.Property(e => e.SourceProperty).HasMaxLength(100).IsRequired();
@@ -2538,7 +2550,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<TariffPlan>(builder =>
         {
-            builder.ToTable("tariff_plans", "utility");
+            builder.ToTable("tariff_plans", UtilitySchema);
             builder.HasKey(e => e.Id);
             builder.Property(e => e.Name).HasMaxLength(200).IsRequired();
             builder.Property(e => e.Currency).HasMaxLength(16).IsRequired();
@@ -2566,11 +2578,11 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<TariffVariable>(builder =>
         {
-            builder.ToTable("tariff_variables", "utility");
+            builder.ToTable("tariff_variables", UtilitySchema);
             builder.HasKey(e => e.Id);
             builder.Property(e => e.Name).HasMaxLength(100).IsRequired();
             builder.Property(e => e.Unit).HasMaxLength(32);
-            builder.Property(e => e.MappingConfigJson).HasColumnType("jsonb");
+            builder.Property(e => e.MappingConfigJson).HasColumnType(JsonbColumnType);
 
             builder.HasMany(e => e.Rules)
                 .WithOne(e => e.TariffVariable)
@@ -2582,7 +2594,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<TariffFormula>(builder =>
         {
-            builder.ToTable("tariff_formulas", "utility");
+            builder.ToTable("tariff_formulas", UtilitySchema);
             builder.HasKey(e => e.Id);
             builder.Property(e => e.VariableCostExpression).HasMaxLength(2000).IsRequired();
             builder.Property(e => e.FixedCostExpression).HasMaxLength(2000).IsRequired();
@@ -2592,7 +2604,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<TariffComponent>(builder =>
         {
-            builder.ToTable("tariff_components", "utility");
+            builder.ToTable("tariff_components", UtilitySchema);
             builder.HasKey(e => e.Id);
             builder.Property(e => e.Name).HasMaxLength(200).IsRequired();
             builder.Property(e => e.UsageVariableName).HasMaxLength(100);
@@ -2604,7 +2616,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<ScheduledCoefficientRule>(builder =>
         {
-            builder.ToTable("scheduled_coefficient_rules", "utility");
+            builder.ToTable("scheduled_coefficient_rules", UtilitySchema);
             builder.HasKey(e => e.Id);
             builder.Property(e => e.DaysOfWeek).IsRequired();
             builder.Property(e => e.StartTime).IsRequired();
@@ -2639,11 +2651,11 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
             builder.Property(entity => entity.CriticalCapabilityKeysJson)
                 .HasColumnName("critical_capability_keys_json")
-                .HasColumnType("jsonb");
+                .HasColumnType(JsonbColumnType);
 
             builder.Property(entity => entity.BasicTilePreferences)
                 .HasColumnName("basic_tile_preferences")
-                .HasColumnType("jsonb")
+                .HasColumnType(JsonbColumnType)
                 .HasConversion(
                     value => value == null ? null : System.Text.Json.JsonSerializer.Serialize(value),
                     value => value == null ? null : System.Text.Json.JsonSerializer.Deserialize<BasicTilePreferences>(value));
@@ -2682,7 +2694,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(e => e.FriendlyName).HasMaxLength(200);
             builder.Ignore(e => e.DisplayName);
             builder.Ignore(e => e.ChannelLabels);
-            builder.Property(e => e.ChannelLabelsJson).HasColumnType("jsonb");
+            builder.Property(e => e.ChannelLabelsJson).HasColumnType(JsonbColumnType);
 
             var capabilitiesConverter = new ValueConverter<IReadOnlyCollection<DeviceCapabilityDto>, string>(
                 v => JsonSerializer.Serialize(v, (JsonSerializerOptions?)null),
@@ -2698,7 +2710,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .HasConversion(capabilitiesConverter)
                 .Metadata.SetValueComparer(capabilitiesComparer);
 
-            builder.Property(e => e.Capabilities).HasColumnType("jsonb");
+            builder.Property(e => e.Capabilities).HasColumnType(JsonbColumnType);
 
             builder.HasIndex("PluginInstanceId", "ExternalId").IsUnique();
         });
@@ -2726,7 +2738,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
     {
         modelBuilder.Entity<BlueprintRepository>(builder =>
         {
-            builder.ToTable("blueprint_repositories", "blueprints");
+            builder.ToTable("blueprint_repositories", BlueprintsSchema);
             builder.HasKey(entity => entity.Id);
             builder.Property(entity => entity.Name).HasMaxLength(200).IsRequired();
             builder.Property(entity => entity.Url).HasMaxLength(500).IsRequired();
@@ -2751,7 +2763,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<BlueprintCacheEntry>(builder =>
         {
-            builder.ToTable("blueprint_cache_entries", "blueprints");
+            builder.ToTable("blueprint_cache_entries", BlueprintsSchema);
             builder.HasKey(entity => entity.Id);
             builder.Property(entity => entity.BlueprintId).HasMaxLength(200).IsRequired();
             builder.Property(entity => entity.Version).HasMaxLength(100).IsRequired();
@@ -2768,7 +2780,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<BlueprintInstallation>(builder =>
         {
-            builder.ToTable("blueprint_installations", "blueprints");
+            builder.ToTable("blueprint_installations", BlueprintsSchema);
             builder.HasKey(entity => entity.Id);
             builder.Property(entity => entity.BlueprintId).HasMaxLength(200).IsRequired();
             builder.Property(entity => entity.InstalledVersion).HasMaxLength(100).IsRequired();
@@ -2777,7 +2789,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.InstalledUtc).IsRequired();
             builder.Property(entity => entity.InstalledByUserId).IsRequired();
             builder.Property(entity => entity.InputBindingsJson)
-                .HasColumnType("jsonb")
+                .HasColumnType(JsonbColumnType)
                 .IsRequired()
                 .HasDefaultValue("{}");
             builder.Property(entity => entity.Status)
@@ -2794,7 +2806,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<BlueprintInstall>(builder =>
         {
-            builder.ToTable("blueprint_installs", "blueprints");
+            builder.ToTable("blueprint_installs", BlueprintsSchema);
             builder.HasKey(entity => entity.Id);
             builder.Property(entity => entity.BlueprintSlug).HasMaxLength(200).IsRequired();
             builder.Property(entity => entity.Version).HasMaxLength(100).IsRequired();
@@ -2814,7 +2826,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<BlueprintRepositoryReleaseStaging>(builder =>
         {
-            builder.ToTable("blueprint_repository_release_staging", "blueprints");
+            builder.ToTable("blueprint_repository_release_staging", BlueprintsSchema);
             builder.HasKey(entity => entity.Id);
             builder.Property(entity => entity.BlueprintId).HasMaxLength(200).IsRequired();
             builder.Property(entity => entity.Version).HasMaxLength(100).IsRequired();

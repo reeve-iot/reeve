@@ -4,7 +4,7 @@ namespace Reeve.PluginHost.Feeds;
 
 internal sealed class PoolDeliveryScope
 {
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private readonly CancellationTokenSource source = new();
     private Task? cancelling;
     private bool released;

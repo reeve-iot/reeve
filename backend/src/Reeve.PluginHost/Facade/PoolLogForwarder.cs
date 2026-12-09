@@ -69,7 +69,7 @@ internal sealed class PoolLogForwarder
             var characters = 0;
             while (entries.Count < BatchSize && (carried is not null || reader.TryRead(out carried)))
             {
-                var size = carried!.Message.Length + (carried.Exception?.Length ?? 0) + (carried.EventName?.Length ?? 0);
+                var size = carried.Message.Length + (carried.Exception?.Length ?? 0) + (carried.EventName?.Length ?? 0);
                 if (entries.Count > 0 && characters + size > MaxBatchCharacters)
                 {
                     break;

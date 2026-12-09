@@ -14,7 +14,7 @@ public sealed class MatterBridgeLiveStateRelay : IMatterBridgeLiveStateRelay, ID
     internal const int MaxForwardedFrameBytes = 64 * 1024;
     private readonly IClusterBus bus;
     private readonly ILogger<MatterBridgeLiveStateRelay> logger;
-    private readonly object sync = new();
+    private readonly Lock sync = new();
     [SingleNodeState("Local handlers and reconcile callbacks for the bridge link held by this process; state values cross replicas on the cluster bus.")]
     private readonly ConcurrentDictionary<Guid, (Func<MatterBridgeLiveState, CancellationToken, Task> Handler, Func<CancellationToken, Task>? Reconcile)> subscribers = new();
     private IDisposable? busSubscription;

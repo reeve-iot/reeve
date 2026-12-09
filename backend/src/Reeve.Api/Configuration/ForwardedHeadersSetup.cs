@@ -114,10 +114,10 @@ public static class ForwardedHeadersSetup
         return app.UseIgnoredForwardedForWarning(headerName, logger);
     }
 
-    private static IApplicationBuilder UseUncountedProxyWarning(
+    private static void UseUncountedProxyWarning(
         this IApplicationBuilder app, string headerName, ForwardedHeadersOptions options, ILogger logger)
     {
-        return app.Use(async (context, next) =>
+        app.Use(async (context, next) =>
         {
             if (TrustedHopCountedAsClient(context, headerName, options) && ClaimWarningSlot(ref lastUncountedProxyWarningTimestamp))
             {

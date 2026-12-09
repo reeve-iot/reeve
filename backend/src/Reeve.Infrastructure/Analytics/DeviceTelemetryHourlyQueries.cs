@@ -28,24 +28,6 @@ public sealed class DeviceTelemetryHourlyQueries(
             .ToListAsync(cancellationToken);
     }
 
-    public async Task<IReadOnlyList<DeviceTelemetryHourlyRow>> GetLastAtOrBeforeAsync(
-        IReadOnlyCollection<(Guid LogicalDeviceId, string MetricName)> series,
-        DateTimeOffset bucketAtOrBefore,
-        CancellationToken cancellationToken = default)
-    {
-        if (series.Count == 0)
-            return Array.Empty<DeviceTelemetryHourlyRow>();
-
-        var probes = series.Select(s => LastAtOrBeforeProbe(s.LogicalDeviceId, s.MetricName, bucketAtOrBefore));
-        return await probes.Aggregate((all, next) => all.Concat(next)).ToListAsync(cancellationToken);
-    }
-
-    private IQueryable<DeviceTelemetryHourlyRow> LastAtOrBeforeProbe(Guid logicalDeviceId, string metricName, DateTimeOffset bucketAtOrBefore) =>
-        dbContext.Set<DeviceTelemetryHourlyRow>()
-            .Where(row => row.LogicalDeviceId == logicalDeviceId && row.MetricName == metricName && row.Bucket <= bucketAtOrBefore)
-            .OrderByDescending(row => row.Bucket)
-            .Take(1);
-
     public async Task<IReadOnlyList<DeviceTelemetryHourlyRow>> GetHourlyAggregatesAsync(
         IReadOnlyCollection<(Guid LogicalDeviceId, string MetricName)> series,
         DateTimeOffset start,
@@ -66,6 +48,24 @@ public sealed class DeviceTelemetryHourlyQueries(
             .ThenBy(row => row.Bucket)
             .ToListAsync(cancellationToken);
     }
+
+    public async Task<IReadOnlyList<DeviceTelemetryHourlyRow>> GetLastAtOrBeforeAsync(
+        IReadOnlyCollection<(Guid LogicalDeviceId, string MetricName)> series,
+        DateTimeOffset bucketAtOrBefore,
+        CancellationToken cancellationToken = default)
+    {
+        if (series.Count == 0)
+            return Array.Empty<DeviceTelemetryHourlyRow>();
+
+        var probes = series.Select(s => LastAtOrBeforeProbe(s.LogicalDeviceId, s.MetricName, bucketAtOrBefore));
+        return await probes.Aggregate((all, next) => all.Concat(next)).ToListAsync(cancellationToken);
+    }
+
+    private IQueryable<DeviceTelemetryHourlyRow> LastAtOrBeforeProbe(Guid logicalDeviceId, string metricName, DateTimeOffset bucketAtOrBefore) =>
+        dbContext.Set<DeviceTelemetryHourlyRow>()
+            .Where(row => row.LogicalDeviceId == logicalDeviceId && row.MetricName == metricName && row.Bucket <= bucketAtOrBefore)
+            .OrderByDescending(row => row.Bucket)
+            .Take(1);
 
     public async Task<IReadOnlyList<HourlySeriesTotals>> GetHourlyTotalsAsync(
         IReadOnlyCollection<(Guid LogicalDeviceId, string MetricName)> series,

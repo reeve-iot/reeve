@@ -25,6 +25,8 @@ namespace Reeve.Api.E2E;
 [NoResponseCompression]
 public sealed class TestController : ControllerBase
 {
+    private const string RequestBodyIsRequiredMessage = "Request body is required.";
+
     private readonly E2ETestClock _clock;
     private readonly ReeveDbContext _dbContext;
     private readonly ReeveDatabaseInitializer _initializer;
@@ -326,7 +328,7 @@ public sealed class TestController : ControllerBase
         CancellationToken cancellationToken)
     {
         if (request == null)
-            return BadRequest("Request body is required.");
+            return BadRequest(RequestBodyIsRequiredMessage);
 
         var now = _clock.UtcNow;
         var actorUserId = await _dbContext.Users
@@ -382,7 +384,7 @@ public sealed class TestController : ControllerBase
         CancellationToken cancellationToken)
     {
         if (request == null)
-            return BadRequest("Request body is required.");
+            return BadRequest(RequestBodyIsRequiredMessage);
 
         var repo = await _dbContext.PluginRepositories.FirstOrDefaultAsync(r => r.Id == request.RepositoryId, cancellationToken);
         if (repo == null)
@@ -449,7 +451,7 @@ public sealed class TestController : ControllerBase
         CancellationToken cancellationToken)
     {
         if (request == null)
-            return BadRequest("Request body is required.");
+            return BadRequest(RequestBodyIsRequiredMessage);
 
         var instance = new Reeve.Domain.Entities.PluginInstance(
             Guid.NewGuid(),
@@ -508,7 +510,7 @@ public sealed class TestController : ControllerBase
         CancellationToken cancellationToken)
     {
         if (request == null)
-            return BadRequest("Request body is required.");
+            return BadRequest(RequestBodyIsRequiredMessage);
         if (string.IsNullOrWhiteSpace(request.Type))
             return BadRequest("type is required.");
         if (string.IsNullOrWhiteSpace(request.Identifier))

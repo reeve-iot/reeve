@@ -87,13 +87,7 @@ public sealed partial class BlockedEgressWriter : BackgroundService
 
         if (ExecuteTask is not null)
         {
-            try
-            {
-                await ExecuteTask;
-            }
-            catch
-            {
-            }
+            await ExecuteTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
 
         try

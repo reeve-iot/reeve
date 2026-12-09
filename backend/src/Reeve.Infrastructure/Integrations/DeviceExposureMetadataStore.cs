@@ -76,6 +76,7 @@ public interface IDeviceExposureMetadataStore
 
 public sealed class SqlDeviceExposureMetadataStore(ReeveDbContext db, IChangeLog changeLog) : IDeviceExposureMetadataStore
 {
+    private const string MetadataJsonColumn = "r.metadata_json";
     private const string HostEntry = "(e.key = '" + DeviceExposureMetadataKeys.ExposedKey + "' OR starts_with(e.key, '" + DeviceExposureMetadataKeys.HostKeyPrefix + "'))";
 
     private static string KeptOf(string column) => $"(SELECT jsonb_object_agg(e.key, e.value) FROM jsonb_each({column}) AS e WHERE {HostEntry})";
@@ -136,9 +137,9 @@ public sealed class SqlDeviceExposureMetadataStore(ReeveDbContext db, IChangeLog
                 RETURNING t.logical_device_id, t.plugin_instance_id, t.metadata_json
             ), kept AS (
                 INSERT INTO integration.device_cloud_exposure (logical_device_id, plugin_instance_id, metadata_json, updated_at_utc)
-                SELECT r.logical_device_id, r.plugin_instance_id, {{KeptOf("r.metadata_json")}}, {1}
+                SELECT r.logical_device_id, r.plugin_instance_id, {{KeptOf(MetadataJsonColumn)}}, {1}
                 FROM removed AS r
-                WHERE {{KeptOf("r.metadata_json")}} IS NOT NULL
+                WHERE {{KeptOf(MetadataJsonColumn)}} IS NOT NULL
                 RETURNING 1
             )
             SELECT count(*) AS "Value" FROM removed
@@ -163,14 +164,14 @@ public sealed class SqlDeviceExposureMetadataStore(ReeveDbContext db, IChangeLog
                 RETURNING t.logical_device_id, t.metadata_json
             ), moved AS (
                 INSERT INTO integration.device_cloud_exposure (logical_device_id, plugin_instance_id, metadata_json, updated_at_utc)
-                SELECT r.logical_device_id, o.owner_id, {{KeptOf("r.metadata_json")}}, {2}
+                SELECT r.logical_device_id, o.owner_id, {{KeptOf(MetadataJsonColumn)}}, {2}
                 FROM removed AS r
                 JOIN (SELECT DISTINCT ON (s."LogicalDeviceId") s."LogicalDeviceId" AS device_id, s."PluginInstanceId" AS owner_id
                       FROM core.device_sources AS s
                       JOIN integration.plugin_instances AS p ON p."Id" = s."PluginInstanceId"
                       WHERE s."PluginInstanceId" <> {0} AND s."LogicalDeviceId" IS NOT NULL
                       ORDER BY s."LogicalDeviceId", s."Priority", s."Id") AS o ON o.device_id = r.logical_device_id
-                WHERE {{KeptOf("r.metadata_json")}} IS NOT NULL
+                WHERE {{KeptOf(MetadataJsonColumn)}} IS NOT NULL
                 RETURNING 1
             )
             SELECT logical_device_id AS "Value" FROM removed

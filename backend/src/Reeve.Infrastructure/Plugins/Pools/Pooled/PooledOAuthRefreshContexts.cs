@@ -8,7 +8,7 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal static class PooledOAuthRefreshContexts
 {
-    private static readonly object Gate = new();
+    private static readonly System.Threading.Lock Gate = new();
 
     [SingleNodeState("The binding of this process that set the OAuth refresh context of each instance. A peer replica sets the refresh contexts of the instances bound to its own pools, and a restarted process starts with none and receives each context again when the instance's plugin sets it on its new binding.")]
     private static readonly Dictionary<Guid, Guid> Owners = [];

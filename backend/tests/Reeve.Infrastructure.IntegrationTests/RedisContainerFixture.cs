@@ -6,7 +6,7 @@ namespace Reeve.Infrastructure.IntegrationTests;
 
 public sealed class RedisContainerFixture : IAsyncLifetime
 {
-    private const string RedisImage = "redis:8.12.1-alpine";
+    private const string RedisImage = "redis:8.12.2-alpine";
 
     private static string? CiRedisHost => LaneRedis.CiHost;
     private static bool UseCiServices => CiRedisHost is not null;

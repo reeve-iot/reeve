@@ -16,6 +16,8 @@ namespace Reeve.Api.Workloads;
 
 public static partial class MatterBridgeMediaEndpoint
 {
+    private const string CameraUnavailableKey = "camera-unavailable";
+
     public const string Route = MatterBridgeWellKnownIds.MediaStreamPath;
 
     public const string TicketHeader = "X-Reeve-Media-Ticket";
@@ -138,13 +140,13 @@ public static partial class MatterBridgeMediaEndpoint
         catch (InvalidCameraMediaOriginException ex)
         {
             logger.LogWarning(ex, "The plugin owning device {DeviceId} named a media path outside its own origin.", ticket.DeviceId);
-            await WriteAsync(context, StatusCodes.Status503ServiceUnavailable, "camera-unavailable");
+            await WriteAsync(context, StatusCodes.Status503ServiceUnavailable, CameraUnavailableKey);
             return;
         }
 
         if (origin is null)
         {
-            await WriteAsync(context, StatusCodes.Status503ServiceUnavailable, "camera-unavailable");
+            await WriteAsync(context, StatusCodes.Status503ServiceUnavailable, CameraUnavailableKey);
             return;
         }
 
@@ -156,7 +158,7 @@ public static partial class MatterBridgeMediaEndpoint
         catch (InvalidCameraMediaOriginException ex)
         {
             logger.LogWarning(ex, "The plugin owning device {DeviceId} named a media path outside its own origin.", ticket.DeviceId);
-            await WriteAsync(context, StatusCodes.Status503ServiceUnavailable, "camera-unavailable");
+            await WriteAsync(context, StatusCodes.Status503ServiceUnavailable, CameraUnavailableKey);
             return;
         }
 
@@ -188,7 +190,7 @@ public static partial class MatterBridgeMediaEndpoint
         catch (CameraUpstreamUnavailableException)
         {
             await slots.ReleaseAsync(ticket.DeviceId, slotToken).ConfigureAwait(false);
-            await WriteAsync(context, StatusCodes.Status503ServiceUnavailable, "camera-unavailable");
+            await WriteAsync(context, StatusCodes.Status503ServiceUnavailable, CameraUnavailableKey);
         }
         catch
         {
