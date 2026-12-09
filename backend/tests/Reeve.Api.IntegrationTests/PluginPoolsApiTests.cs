@@ -201,6 +201,22 @@ public sealed class PluginPoolsApiTests : IDisposable
     }
 
     [Fact]
+    public async Task An_assignment_of_an_installed_type_this_host_does_not_offer_answers_409_with_its_code()
+    {
+        await ArrangeAdministratorAsync();
+        const string typeId = "acme-installed-not-offered";
+        await PluginUninstallTypeApiTests.SeedInstallationAsync(factory, typeId, TestAuthHandler.UserId);
+        await factory.AwaitAppliedAsync();
+
+        using var response = await client.PutAsync($"/api/plugins/pools/{NewPoolId()}/types/{typeId}", null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        problem.GetProperty("errorCode").GetString().Should().Be("type_not_offered");
+        problem.GetProperty("detail").GetString().Should().Contain(typeId).And.Contain("1.0.0");
+    }
+
+    [Fact]
     public async Task An_assignment_of_a_type_that_is_not_pooled_answers_409_with_its_code()
     {
         await ArrangeAdministratorAsync();

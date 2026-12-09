@@ -494,7 +494,8 @@ reports per running instance. The third block lists what is cut while a type mov
 | The request | The capability `plugin-install` is switched off | The refusal of the capability switch | Nothing is written and nothing stops; the permission is not asked |
 | The request | The caller lacks the permission `integrations.manage` | The refusal of the permission | Nothing is written and nothing stops |
 | The request | The host is clustered, whatever the pool, `default` included | `pools_clustered`, 409 | Nothing is read, nothing is written and nothing stops |
-| The request | The type is not installed or not offered by this replica | The type is not found, 404 | Nothing is written and nothing stops |
+| The request | The type is not installed, or has neither a state entry nor a registration | The type is not found, 404 | Nothing is written and nothing stops |
+| The request | The type is installed, and this replica does not hold it registered at the installed version | `type_not_offered`, 409; the text names the installed version and sends the operator to the type's registration record and its instances, the route does not read the cause | Nothing is written and nothing stops |
 | The request | The type is not a native type that runs in a pool | `type_not_pooled`, 409 | Nothing is written and nothing stops |
 | The request | The pool is not `default` and has no row of `plugin_pools` | `pool_unknown`, 404 | Nothing is written and nothing stops |
 | The request | The assignment already names the pool, or the type has no row and the pool is `default` | The request is answered, 204 | Nothing is written, nothing is verified and nothing stops |
@@ -512,16 +513,17 @@ reports per running instance. The third block lists what is cut while a type mov
 | While the type moves | An alert is being delivered to a subscriber of the type | The alert is dropped and logged | The subscriber opens a new scope at its next alert |
 | While the type moves | A flow call is in progress | The call answers `Retry` | The next call goes to the assigned pool |
 
-The assignment answers `pool_unknown` as 404 and `type_not_pooled`, `pool_not_connected`, `pool_not_answering`,
-`verification_refused`, `assignment_changed` and `pools_clustered` as 409, each with the code as `errorCode` and the
-refusal's text as the detail. A type that is not found is answered 404, as the permissions of a type are. Files of the
+The assignment answers `pool_unknown` as 404 and `type_not_offered`, `type_not_pooled`, `pool_not_connected`,
+`pool_not_answering`, `verification_refused`, `assignment_changed` and `pools_clustered` as 409, each with the code as
+`errorCode` and the refusal's text as the detail. A type that is not found is answered 404, as the permissions of a type
+are. Files of the
 type that this host cannot read are answered 500 with `errorCode` `plugin_files_unreadable` and the exception's text,
 which says what is wrong with the build's files; a text that names a file names it by its path within the build, never a
 directory of the host; the controller logs that answer at Error. A code the controller does not map is answered as a 500
 by the handler.
 
-The texts of the six refusals of the assignment have one home, `PoolAssignmentRefusals`; each names the type and the
-pool. `pools_clustered` is the refusal of `PoolRequestRefusals`.
+The texts of the seven refusals of the assignment have one home, `PoolAssignmentRefusals`; each names the type, and every
+one but `type_not_offered` the pool. `pools_clustered` is the refusal of `PoolRequestRefusals`.
 
 ### A changed artifact on disk is flagged, never reloaded by itself
 

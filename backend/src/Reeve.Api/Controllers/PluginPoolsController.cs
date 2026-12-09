@@ -151,7 +151,8 @@ public sealed partial class PluginPoolsController(
         var status = exception.Code switch
         {
             PoolAssignmentRefusals.PoolUnknownCode => StatusCodes.Status404NotFound,
-            PoolAssignmentRefusals.TypeNotPooledCode or PoolAssignmentRefusals.PoolNotConnectedCode
+            PoolAssignmentRefusals.TypeNotOfferedCode or PoolAssignmentRefusals.TypeNotPooledCode
+                or PoolAssignmentRefusals.PoolNotConnectedCode
                 or PoolAssignmentRefusals.PoolNotAnsweringCode or PoolAssignmentRefusals.VerificationRefusedCode
                 or PoolAssignmentRefusals.AssignmentChangedCode => StatusCodes.Status409Conflict,
             _ => throw new InvalidOperationException($"The refusal code '{exception.Code}' has no status."),

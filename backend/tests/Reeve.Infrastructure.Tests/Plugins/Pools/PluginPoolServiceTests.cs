@@ -129,6 +129,50 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_type_that_is_installed_and_not_registered_is_refused_as_not_offered_and_writes_no_row()
+    {
+        PublishPool("edge");
+        stateView.TryGet().Returns(new PluginTypeState(new Dictionary<string, PluginTypeEntry>
+        {
+            ["acme-absent"] = new("acme-absent", null, "2.0.0", null, null),
+        }.ToFrozenDictionary()));
+
+        var act = () => AssignAsync("edge", pluginTypeId: "acme-absent");
+
+        var refused = (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
+        refused.Code.Should().Be(PoolAssignmentRefusals.TypeNotOfferedCode);
+        refused.Message.Should().Be(
+            "The plugin type 'acme-absent' is installed at version 2.0.0, but this host does not offer that release. "
+            + "The type's registration record and its instances say why.");
+        await verification.DidNotReceiveWithAnyArgs().EnsureAsync(default!, default!, default);
+        await AssertNothingWrittenAsync();
+    }
+
+    [Fact]
+    public async Task A_type_registered_at_another_version_than_the_installed_one_is_refused_as_not_offered()
+    {
+        PublishPool("edge");
+        var versioned = new PluginRegistry(
+            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase)
+            {
+                [TypeId] = registry.GetAll().OfType<PooledPluginFactory>().Single(),
+            },
+            new DiscoveryMatcherIndex([]),
+            versions: new Dictionary<string, string?> { [TypeId] = "1.0.0" });
+        stateView.TryGet().Returns(new PluginTypeState(new Dictionary<string, PluginTypeEntry>
+        {
+            [TypeId] = new(TypeId, null, "2.0.0", null, null),
+        }.ToFrozenDictionary()));
+
+        var act = () => AssignAsync("edge", Sut(registryOverride: versioned));
+
+        var refused = (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
+        refused.Code.Should().Be(PoolAssignmentRefusals.TypeNotOfferedCode);
+        refused.Message.Should().Contain(TypeId).And.Contain("2.0.0");
+        await AssertNothingWrittenAsync();
+    }
+
+    [Fact]
     public async Task A_type_the_registry_does_not_hold_is_not_found()
     {
         PublishPool("edge");

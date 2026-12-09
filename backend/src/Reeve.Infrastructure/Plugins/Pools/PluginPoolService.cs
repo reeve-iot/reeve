@@ -341,9 +341,14 @@ public sealed class PluginPoolService(
 
         var entry = pluginTypeStateView.TryGet()?.Types.GetValueOrDefault(PluginTypeState.Fold(pluginTypeId));
         var registered = pluginRegistry.FindRegistered(pluginTypeId);
-        if (registered is null || PluginTypeState.Uninstalled(entry) || !PluginTypeState.Offers(entry, registered))
+        if (PluginTypeState.Uninstalled(entry) || (entry is null && registered is null))
         {
             throw new PluginTypeNotFoundException(pluginTypeId.Trim());
+        }
+
+        if (registered is null || !PluginTypeState.Offers(entry, registered))
+        {
+            throw PoolAssignmentRefusals.TypeNotOffered(pluginTypeId.Trim(), entry!.InstalledVersion!);
         }
 
         return registered.Factory as PooledPluginFactory

@@ -201,6 +201,7 @@ public sealed class PluginPoolsControllerTests
     public static TheoryData<string, int> AssignmentRefusals => new()
     {
         { PoolAssignmentRefusals.PoolUnknownCode, 404 },
+        { PoolAssignmentRefusals.TypeNotOfferedCode, 409 },
         { PoolAssignmentRefusals.TypeNotPooledCode, 409 },
         { PoolAssignmentRefusals.PoolNotConnectedCode, 409 },
         { PoolAssignmentRefusals.PoolNotAnsweringCode, 409 },
