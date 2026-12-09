@@ -228,7 +228,7 @@ public sealed class SecretReferenceRefreshService : IOwnedJob, ISecretReferenceR
 
     private sealed class Tenure(OwnedContext context)
     {
-        private readonly object sync = new();
+        private readonly Lock sync = new();
         private TaskCompletionSource<bool>? waiting;
         private TaskCompletionSource woken = NewSignal();
         private bool closed;
@@ -282,15 +282,15 @@ public sealed class SecretReferenceRefreshService : IOwnedJob, ISecretReferenceR
 public sealed class ScopedSecretRefreshHost(IServiceScopeFactory scopes,
     ILogger<ScopedSecretRefreshHost> logger, IConfiguration configuration) : ISecretRefreshHost
 {
-    public async Task<IReadOnlySet<string>> GetReferencedSecretsAsync(CancellationToken ct) =>
-        CollectRefreshReferences(await GetSecretReferenceOccurrencesAsync(includeStartupSettings: false, ct: ct).ConfigureAwait(false));
+    public async Task<IReadOnlySet<string>> GetReferencedSecretsAsync(CancellationToken cancellationToken) =>
+        CollectRefreshReferences(await GetSecretReferenceOccurrencesAsync(includeStartupSettings: false, ct: cancellationToken).ConfigureAwait(false));
 
     public static IReadOnlySet<string> CollectRefreshReferences(IEnumerable<SecretReferenceOccurrence> occurrences) =>
         occurrences.Where(item => item.OwnerType != "setting")
             .Select(item => item.Reference).ToHashSet(StringComparer.Ordinal);
 
-    public Task<IReadOnlyList<SecretReferenceOccurrence>> GetSecretReferenceOccurrencesAsync(CancellationToken ct) =>
-        GetSecretReferenceOccurrencesAsync(includeStartupSettings: true, ct: ct);
+    public Task<IReadOnlyList<SecretReferenceOccurrence>> GetSecretReferenceOccurrencesAsync(CancellationToken cancellationToken) =>
+        GetSecretReferenceOccurrencesAsync(includeStartupSettings: true, ct: cancellationToken);
 
     private async Task<IReadOnlyList<SecretReferenceOccurrence>> GetSecretReferenceOccurrencesAsync(bool includeStartupSettings, CancellationToken ct)
     {
@@ -331,7 +331,7 @@ public sealed class ScopedSecretRefreshHost(IServiceScopeFactory scopes,
         {
             IReadOnlySet<string>? passwordNames = null;
             var manifestKnown = pluginTypeByInstance.TryGetValue(instance.GroupInstanceId, out var pluginType)
-                && passwordNamesByType.TryGetValue(pluginType!, out passwordNames);
+                && passwordNamesByType.TryGetValue(pluginType, out passwordNames);
             foreach (var (name, value) in instance.GetResolvedParameters())
                 if (ShouldRefreshWorkloadParameter(name, manifestKnown, passwordNames)
                     && value is not null && SecretReferenceParser.IsReference(value))
@@ -384,7 +384,7 @@ public sealed class ScopedSecretRefreshHost(IServiceScopeFactory scopes,
     internal static bool ShouldRefreshWorkloadParameter(string name, bool manifestKnown, IReadOnlySet<string>? passwordNames) =>
         !manifestKnown || passwordNames?.Contains(name) == true;
 
-    public async Task RestartInstancesUsingAsync(IReadOnlySet<string> references, CancellationToken ct)
+    public async Task RestartInstancesUsingAsync(IReadOnlySet<string> references, CancellationToken cancellationToken)
     {
         if (references.Count == 0) return;
         await using var scope = scopes.CreateAsyncScope();
@@ -393,13 +393,13 @@ public sealed class ScopedSecretRefreshHost(IServiceScopeFactory scopes,
         var manager = scope.ServiceProvider.GetRequiredService<IPluginInstanceManager>();
         var changed = references.Select(value => "ref:" + value).ToHashSet(StringComparer.Ordinal);
         var rows = await db.PluginInstances.AsNoTracking().Where(row => row.IsEnabled)
-            .Select(row => row.Id).ToArrayAsync(ct).ConfigureAwait(false);
+            .Select(row => row.Id).ToArrayAsync(cancellationToken).ConfigureAwait(false);
         foreach (var id in rows)
         {
-            var raw = await store.GetRawInstanceConfigAsync(id, ct).ConfigureAwait(false);
+            var raw = await store.GetRawInstanceConfigAsync(id, cancellationToken).ConfigureAwait(false);
             if (!raw.Values.Any(changed.Contains)) continue;
-            try { await manager.RestartInstanceAsync(id, ct).ConfigureAwait(false); }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            try { await manager.RestartInstanceAsync(id, cancellationToken).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
             catch (Exception ex) { logger.LogError(ex, "Secret rotation restart failed for plugin instance {InstanceId}; continuing the pass.", id); }
         }
     }

@@ -13,6 +13,7 @@ public sealed class OciArtifactClient(
     OciRegistryTokenCache tokenCache,
     ILogger<OciArtifactClient> logger) : IOciArtifactClient
 {
+    private const string Sha256DigestPrefix = "sha256:";
     private const string OciManifest = "application/vnd.oci.image.manifest.v1+json";
     private const string DockerManifest = "application/vnd.docker.distribution.manifest.v2+json";
     private const long MaxBlobBytes = 256L * 1024 * 1024;
@@ -37,7 +38,7 @@ public sealed class OciArtifactClient(
 
         var blob = await GetBlobAsync(oci, digest, token, maxBytes: null, cancellationToken);
 
-        var actual = "sha256:" + Convert.ToHexString(SHA256.HashData(blob)).ToLowerInvariant();
+        var actual = Sha256DigestPrefix + Convert.ToHexString(SHA256.HashData(blob)).ToLowerInvariant();
         if (!string.Equals(actual, digest, StringComparison.OrdinalIgnoreCase))
             throw new OciPullException($"OCI blob digest mismatch: manifest declared {digest} but content hashes to {actual}.");
 
@@ -93,11 +94,11 @@ public sealed class OciArtifactClient(
     {
         if (!OciReference.TryParse(reference, hostPolicy.PlainHttpRegistries, out var oci))
             throw new OciPullException($"Invalid OCI reference '{reference}'.");
-        if (string.IsNullOrWhiteSpace(digest) || !digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrWhiteSpace(digest) || !digest.StartsWith(Sha256DigestPrefix, StringComparison.OrdinalIgnoreCase))
             throw new OciPullException($"A sha256 digest is required to pull a blob, got '{digest}'.");
 
         var blob = await GetBlobAsync(oci, digest, token, maxBytes, cancellationToken);
-        var actual = "sha256:" + Convert.ToHexString(SHA256.HashData(blob)).ToLowerInvariant();
+        var actual = Sha256DigestPrefix + Convert.ToHexString(SHA256.HashData(blob)).ToLowerInvariant();
         if (!string.Equals(actual, digest, StringComparison.OrdinalIgnoreCase))
             throw new OciPullException($"OCI blob digest mismatch: requested {digest} but content hashes to {actual}.");
         return blob;
@@ -159,7 +160,7 @@ public sealed class OciArtifactClient(
     }
 
     private static string Sha256Digest(byte[] content)
-        => "sha256:" + Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
+        => Sha256DigestPrefix + Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
 
     private async Task<byte[]> GetBlobAsync(OciReference oci, string digest, string? token, long? maxBytes, CancellationToken ct)
     {

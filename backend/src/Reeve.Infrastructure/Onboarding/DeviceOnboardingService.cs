@@ -283,7 +283,7 @@ public sealed partial class DeviceOnboardingService : IDeviceOnboardingService
         }
 
         var onboardingResult = new OnboardingResult(
-            new NetworkLocation(request.NetworkLocation!.IpAddress, request.NetworkLocation.Port),
+            new NetworkLocation(request.NetworkLocation.IpAddress, request.NetworkLocation.Port),
             request.Passcode,
             new DeviceDescriptor(request.DeviceDescriptor.VendorId, request.DeviceDescriptor.ProductId, request.DeviceDescriptor.DeviceType));
 

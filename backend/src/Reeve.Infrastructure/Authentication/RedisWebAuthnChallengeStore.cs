@@ -60,7 +60,7 @@ public sealed class RedisWebAuthnChallengeStore : IWebAuthnChallengeStore
 
         try
         {
-            return JsonSerializer.Deserialize<T>((string)raw!, JsonOpts);
+            return JsonSerializer.Deserialize<T>(((string)raw)!, JsonOpts);
         }
         catch (Exception ex)
         {

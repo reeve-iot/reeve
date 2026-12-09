@@ -10,7 +10,7 @@ public sealed class OpenTlsRejections
 {
     private const int MaxQueuedClears = 1024;
 
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly ConcurrentDictionary<TlsKey, Entry> _open = new();
     private int _count;
     private readonly Channel<ClearRequest> _clears = Channel.CreateBounded<ClearRequest>(new BoundedChannelOptions(MaxQueuedClears)

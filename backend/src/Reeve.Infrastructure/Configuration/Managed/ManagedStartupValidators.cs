@@ -14,7 +14,7 @@ internal sealed class ManagedFeaturesStartupValidator(
     ManagedConfigurationRoot root,
     ILogger<ManagedFeaturesStartupValidator> logger) : IAsyncStartupValidator
 {
-    public Task ValidateAsync(CancellationToken cancellationToken)
+    public Task ValidateAsync(CancellationToken cancellationToken = default)
     {
         foreach (var feature in features) feature.Start();
         restartWatch.Start();

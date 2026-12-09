@@ -74,7 +74,7 @@ public sealed class RedisTotpChallengeStore : ITotpChallengeStore
         TotpChallengeEntry? entry;
         try
         {
-            entry = raw.IsNullOrEmpty ? null : JsonSerializer.Deserialize<TotpChallengeEntry>((string)raw!, JsonOpts);
+            entry = raw.IsNullOrEmpty ? null : JsonSerializer.Deserialize<TotpChallengeEntry>(((string)raw)!, JsonOpts);
         }
         catch (Exception ex)
         {
@@ -101,7 +101,7 @@ public sealed class RedisTotpChallengeStore : ITotpChallengeStore
 
         try
         {
-            var entry = JsonSerializer.Deserialize<TotpChallengeEntry>((string)raw!, JsonOpts);
+            var entry = JsonSerializer.Deserialize<TotpChallengeEntry>(((string)raw)!, JsonOpts);
             return entry is null
                 ? null
                 : new TotpChallengeResolution(entry.UserId, entry.PrimaryMethod, RateLimitExceeded: false, entry.BindingChallenge, entry.Federation);

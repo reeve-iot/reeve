@@ -47,7 +47,7 @@ public sealed partial class MatterBridgeLiveStateForwarder : IHostedService, IAs
     private readonly ConcurrentDictionary<Guid, MatterBridgeLiveState> outbox = new();
     [SingleNodeState("FIFO of presses ingested here and waiting to be forwarded to the link holder; only MatterBridgeButtonPress messages cross replicas.")]
     private readonly Queue<QueuedPress> presses = new();
-    private readonly object pressLock = new();
+    private readonly Lock pressLock = new();
     private readonly SemaphoreSlim pressSignal = new(0, 1);
     private readonly Func<DeviceEventSnapshot, CancellationToken, Task> eventHandler;
     private readonly SemaphoreSlim signal = new(0, 1);

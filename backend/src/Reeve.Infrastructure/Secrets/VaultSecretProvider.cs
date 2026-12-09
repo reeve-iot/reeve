@@ -23,12 +23,11 @@ public sealed class VaultSecretProvider : ISecretProvider, IDisposable
     private readonly VaultProviderOptions options;
     private readonly HttpClient client;
     private readonly VaultTokenSession session;
-    private readonly Uri address;
     public VaultSecretProvider(VaultProviderOptions options, HttpClient client, TimeProvider? timeProvider = null)
     {
         this.options = options;
         this.client = client;
-        address = new Uri(options.Address.EndsWith('/') ? options.Address : options.Address + "/", UriKind.Absolute);
+        var address = new Uri(options.Address.EndsWith('/') ? options.Address : options.Address + "/", UriKind.Absolute);
         session = new VaultTokenSession(client, address, options.Namespace, options.Auth, timeProvider);
     }
 
@@ -56,7 +55,7 @@ public sealed class VaultSecretProvider : ISecretProvider, IDisposable
             $"v1/{Uri.EscapeDataString(options.KvMount)}/data/{EncodePath(path)}{query}", cancellationToken);
         if (response.StatusCode == HttpStatusCode.NotFound && version is not null && await IsDestroyedResponseAsync(response, cancellationToken))
             throw new SecretProviderException(SecretProviderFailureKind.Destroyed, $"Secret version '{version}' at '{Id}:{path}' was destroyed.");
-        await EnsureSuccessAsync(response, $"Secret '{Id}:{path}#{key}'", cancellationToken);
+        await EnsureSuccessAsync(response, $"Secret '{Id}:{path}#{key}'");
         using var json = await ParseAsync(response, cancellationToken);
         var data = json.RootElement.GetProperty("data");
         var metadata = data.GetProperty("metadata");
@@ -76,7 +75,7 @@ public sealed class VaultSecretProvider : ISecretProvider, IDisposable
             $"v1/{Uri.EscapeDataString(options.KvMount)}/metadata/{EncodePath(path)}", cancellationToken);
         if (response.StatusCode == HttpStatusCode.NoContent) return [];
         if (response.StatusCode == HttpStatusCode.NotFound) return [];
-        await EnsureSuccessAsync(response, $"Secret path '{Id}:{path}'", cancellationToken);
+        await EnsureSuccessAsync(response, $"Secret path '{Id}:{path}'");
         using var json = await ParseAsync(response, cancellationToken);
         return json.RootElement.GetProperty("data").GetProperty("keys").EnumerateArray().Select(x => x.GetString()!).ToArray();
     }
@@ -86,7 +85,7 @@ public sealed class VaultSecretProvider : ISecretProvider, IDisposable
         ValidatePath(path);
         using var response = await session.SendAsync(HttpMethod.Get,
             $"v1/{Uri.EscapeDataString(options.KvMount)}/metadata/{EncodePath(path)}", cancellationToken);
-        await EnsureSuccessAsync(response, $"Secret metadata '{Id}:{path}'", cancellationToken);
+        await EnsureSuccessAsync(response, $"Secret metadata '{Id}:{path}'");
         using var json = await ParseAsync(response, cancellationToken);
         return json.RootElement.GetProperty("data").GetProperty("versions").EnumerateObject()
             .Where(item => !item.Value.GetProperty("destroyed").GetBoolean() &&
@@ -154,7 +153,7 @@ public sealed class VaultSecretProvider : ISecretProvider, IDisposable
         }
     }
 
-    private static async Task EnsureSuccessAsync(HttpResponseMessage response, string subject, CancellationToken cancellationToken)
+    private static async Task EnsureSuccessAsync(HttpResponseMessage response, string subject)
     {
         if (response.IsSuccessStatusCode) return;
         if (response.StatusCode == HttpStatusCode.NotFound)

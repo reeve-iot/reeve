@@ -55,7 +55,7 @@ public sealed class DeviceNameChangeInterceptor : ISaveChangesInterceptor, IDbTr
         int result,
         CancellationToken cancellationToken = default)
     {
-        await CommitOwnedTransactionAsync(eventData.Context, CancellationToken.None).ConfigureAwait(false);
+        await CommitOwnedTransactionAsync(eventData.Context).ConfigureAwait(false);
         FlushUnlessInTransaction(eventData.Context, committed: true);
         return result;
     }
@@ -132,11 +132,11 @@ public sealed class DeviceNameChangeInterceptor : ISaveChangesInterceptor, IDbTr
 
     private void CommitOwnedTransaction(DbContext? context)
     {
-        var task = CommitOwnedTransactionAsync(context, CancellationToken.None);
+        var task = CommitOwnedTransactionAsync(context);
         task.GetAwaiter().GetResult();
     }
 
-    private async Task CommitOwnedTransactionAsync(DbContext? context, CancellationToken cancellationToken)
+    private async Task CommitOwnedTransactionAsync(DbContext? context)
     {
         if (context is null || !_pending.TryGetValue(context, out var pending) || pending.OwnedTransaction is not { } tx)
             return;

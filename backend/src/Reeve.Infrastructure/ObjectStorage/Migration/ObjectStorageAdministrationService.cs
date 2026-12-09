@@ -470,7 +470,7 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
 
         var now = _timeProvider.GetUtcNow();
         var recorded = await ProviderLocationLedger.ReadAsync(lockDb, ct).ConfigureAwait(false);
-        var purged = context with { LatestMigration = done! with { Purged = true } };
+        var purged = context with { LatestMigration = done with { Purged = true } };
         await ProviderLocationLedger.WriteIfChangedAsync(
             lockDb, recorded, ProviderLocationLedger.Reconciled(purged, recorded, context.Find), now, ct).ConfigureAwait(false);
         await ProviderLocationLedger.UpsertAsync(

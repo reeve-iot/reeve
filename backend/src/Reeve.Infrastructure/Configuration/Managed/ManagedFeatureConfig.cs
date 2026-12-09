@@ -30,7 +30,7 @@ internal sealed class ManagedFeatureConfig<TSection, TConfig>(
 
     internal static readonly TimeSpan LongestRetryDelay = TimeSpan.FromMinutes(5);
 
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private ITimer? retryTimer;
     private int retries;
     private bool disposed;

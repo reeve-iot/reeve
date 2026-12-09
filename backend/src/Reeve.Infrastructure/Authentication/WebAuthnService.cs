@@ -18,6 +18,11 @@ namespace Reeve.Infrastructure.Authentication;
 
 public sealed class WebAuthnService : IWebAuthnService
 {
+    private const string SignatureInvalidReason = "signature_invalid";
+    private const string AssertionFailedAuditAction = "auth.webauthn.assertion.failed";
+    private const string AttestationInvalidReason = "attestation_invalid";
+    private const string ExpiredChallengeReason = "expired_challenge";
+
     private readonly ReeveDbContext dbContext;
     private readonly IWebAuthnChallengeStore challengeStore;
     private readonly ITotpChallengeStore totpChallengeStore;
@@ -28,7 +33,6 @@ public sealed class WebAuthnService : IWebAuthnService
     private readonly IDeploymentCapabilities capabilities;
     private readonly WebAuthnOptions options;
     private readonly Fido2? fido2;
-    private readonly string[] effectiveOrigins;
     private readonly string[] androidAllowedOrigins;
 
     public WebAuthnService(
@@ -52,12 +56,12 @@ public sealed class WebAuthnService : IWebAuthnService
         this.capabilities = capabilities;
         this.options = optionsAccessor.Value;
 
-        this.effectiveOrigins = WebAuthnOriginPolicy.BuildEffectiveOrigins(
+        var effectiveOrigins = WebAuthnOriginPolicy.BuildEffectiveOrigins(
             this.options.AllowedOrigins,
             this.options.RpId,
             this.options.TrustOfficialAndroidApp);
 
-        this.androidAllowedOrigins = this.effectiveOrigins.Where(WebAuthnOriginPolicy.IsAndroidOrigin).ToArray();
+        this.androidAllowedOrigins = effectiveOrigins.Where(WebAuthnOriginPolicy.IsAndroidOrigin).ToArray();
 
         if (!string.IsNullOrWhiteSpace(this.options.RpId))
         {
@@ -65,7 +69,7 @@ public sealed class WebAuthnService : IWebAuthnService
             {
                 RPID = this.options.RpId,
                 RPName = this.options.RpName,
-                Origins = new HashSet<string>(this.effectiveOrigins, StringComparer.Ordinal),
+                Origins = new HashSet<string>(effectiveOrigins, StringComparer.Ordinal),
             };
             this.fido2 = new Fido2(cfg);
         }
@@ -131,26 +135,26 @@ public sealed class WebAuthnService : IWebAuthnService
 
         if (string.IsNullOrWhiteSpace(enrollmentChallengeToken))
         {
-            throw new WebAuthnVerificationException("expired_challenge", "Missing challenge token.");
+            throw new WebAuthnVerificationException(ExpiredChallengeReason, "Missing challenge token.");
         }
 
         var pending = challengeStore.ConsumeEnrollmentChallenge(enrollmentChallengeToken)
-            ?? throw new WebAuthnVerificationException("expired_challenge");
+            ?? throw new WebAuthnVerificationException(ExpiredChallengeReason);
 
         if (pending.UserId != userId)
         {
-            throw new WebAuthnVerificationException("expired_challenge");
+            throw new WebAuthnVerificationException(ExpiredChallengeReason);
         }
 
         AuthenticatorAttestationRawResponse attestationResponse;
         try
         {
             attestationResponse = JsonSerializer.Deserialize<AuthenticatorAttestationRawResponse>(attestationResponseJson)
-                ?? throw new WebAuthnVerificationException("attestation_invalid", "Empty attestation response.");
+                ?? throw new WebAuthnVerificationException(AttestationInvalidReason, "Empty attestation response.");
         }
         catch (JsonException)
         {
-            throw new WebAuthnVerificationException("attestation_invalid", "Malformed attestation response.");
+            throw new WebAuthnVerificationException(AttestationInvalidReason, "Malformed attestation response.");
         }
 
         await EnsureAndroidOriginAllowedAsync(
@@ -176,10 +180,10 @@ public sealed class WebAuthnService : IWebAuthnService
         catch (Fido2VerificationException ex)
         {
             await auditWriter.WriteAsync(
-                new AppAuditEntry(userId, "auth.webauthn.assertion.failed", "User", userId,
-                    new { reason = "attestation_invalid", phase = "enrollment" }),
+                new AppAuditEntry(userId, AssertionFailedAuditAction, "User", userId,
+                    new { reason = AttestationInvalidReason, phase = "enrollment" }),
                 cancellationToken);
-            throw new WebAuthnVerificationException("attestation_invalid", ex.Message);
+            throw new WebAuthnVerificationException(AttestationInvalidReason, ex.Message);
         }
 
         if (commitGate is not null && !commitGate())
@@ -237,7 +241,7 @@ public sealed class WebAuthnService : IWebAuthnService
                 new { reason = string.IsNullOrEmpty(bindingVerifier) ? "binding_missing" : "binding_mismatch" }),
             cancellationToken);
 
-        throw new WebAuthnVerificationException("expired_challenge");
+        throw new WebAuthnVerificationException(ExpiredChallengeReason);
     }
 
     public async Task<WebAuthnBeginAssertionResult> BeginAssertionAsync(
@@ -250,13 +254,13 @@ public sealed class WebAuthnService : IWebAuthnService
 
         if (string.IsNullOrWhiteSpace(parentChallengeToken))
         {
-            throw new WebAuthnVerificationException("expired_challenge", "Missing challenge token.");
+            throw new WebAuthnVerificationException(ExpiredChallengeReason, "Missing challenge token.");
         }
 
         var resolution = totpChallengeStore.Peek(parentChallengeToken)
-            ?? throw new WebAuthnVerificationException("expired_challenge");
+            ?? throw new WebAuthnVerificationException(ExpiredChallengeReason);
 
-        await RequireBindingAsync(resolution, bindingVerifier, "auth.webauthn.assertion.failed", cancellationToken);
+        await RequireBindingAsync(resolution, bindingVerifier, AssertionFailedAuditAction, cancellationToken);
 
         var userId = resolution.UserId;
         var primaryMethod = resolution.PrimaryMethod;
@@ -302,44 +306,44 @@ public sealed class WebAuthnService : IWebAuthnService
 
         if (string.IsNullOrWhiteSpace(parentChallengeToken))
         {
-            throw new WebAuthnVerificationException("expired_challenge", "Missing challenge token.");
+            throw new WebAuthnVerificationException(ExpiredChallengeReason, "Missing challenge token.");
         }
 
         var parent = totpChallengeStore.Peek(parentChallengeToken)
-            ?? throw new WebAuthnVerificationException("expired_challenge");
-        await RequireBindingAsync(parent, bindingVerifier, "auth.webauthn.assertion.failed", cancellationToken);
+            ?? throw new WebAuthnVerificationException(ExpiredChallengeReason);
+        await RequireBindingAsync(parent, bindingVerifier, AssertionFailedAuditAction, cancellationToken);
 
         if (!allowStepUpChallenge && StepUpChallengeMarker.IsStepUp(parent.PrimaryMethod))
         {
             await auditWriter.WriteAsync(
-                new AppAuditEntry(parent.UserId, "auth.webauthn.assertion.failed", "User", parent.UserId,
+                new AppAuditEntry(parent.UserId, AssertionFailedAuditAction, "User", parent.UserId,
                     new { reason = "step_up_challenge_at_login_door" }),
                 cancellationToken);
-            throw new WebAuthnVerificationException("expired_challenge");
+            throw new WebAuthnVerificationException(ExpiredChallengeReason);
         }
 
         AuthenticatorAssertionRawResponse assertionResponse;
         try
         {
             assertionResponse = JsonSerializer.Deserialize<AuthenticatorAssertionRawResponse>(assertionResponseJson)
-                ?? throw new WebAuthnVerificationException("signature_invalid", "Empty assertion response.");
+                ?? throw new WebAuthnVerificationException(SignatureInvalidReason, "Empty assertion response.");
         }
         catch (JsonException)
         {
-            throw new WebAuthnVerificationException("signature_invalid", "Malformed assertion response.");
+            throw new WebAuthnVerificationException(SignatureInvalidReason, "Malformed assertion response.");
         }
 
         await EnsureAndroidOriginAllowedAsync(
             assertionResponse.Response?.ClientDataJson, parent.UserId, "assertion", cancellationToken);
 
         var pending = challengeStore.ConsumeAssertionChallenge(parentChallengeToken)
-            ?? throw new WebAuthnVerificationException("expired_challenge");
+            ?? throw new WebAuthnVerificationException(ExpiredChallengeReason);
 
         var credEntity = await FindCredentialAsync(pending.UserId, assertionResponse.RawId, cancellationToken);
         if (credEntity is null)
         {
             await auditWriter.WriteAsync(
-                new AppAuditEntry(pending.UserId, "auth.webauthn.assertion.failed", "User", pending.UserId,
+                new AppAuditEntry(pending.UserId, AssertionFailedAuditAction, "User", pending.UserId,
                     new { reason = "unknown_credential" }),
                 cancellationToken);
             throw new WebAuthnVerificationException("unknown_credential");
@@ -368,7 +372,7 @@ public sealed class WebAuthnService : IWebAuthnService
         {
             var reason = ClassifyVerificationFailure(ex);
             await auditWriter.WriteAsync(
-                new AppAuditEntry(pending.UserId, "auth.webauthn.assertion.failed", "User", pending.UserId,
+                new AppAuditEntry(pending.UserId, AssertionFailedAuditAction, "User", pending.UserId,
                     new
                     {
                         reason,
@@ -392,13 +396,13 @@ public sealed class WebAuthnService : IWebAuthnService
             if (options.SignCountStrictness == WebAuthnSignCountStrictness.Strict)
             {
                 await auditWriter.WriteAsync(
-                    new AppAuditEntry(pending.UserId, "auth.webauthn.assertion.failed", "User", pending.UserId, auditPayload),
+                    new AppAuditEntry(pending.UserId, AssertionFailedAuditAction, "User", pending.UserId, auditPayload),
                     cancellationToken);
                 throw new WebAuthnVerificationException("sign_count_regression");
             }
 
             await auditWriter.WriteAsync(
-                new AppAuditEntry(pending.UserId, "auth.webauthn.assertion.failed", "User", pending.UserId, auditPayload),
+                new AppAuditEntry(pending.UserId, AssertionFailedAuditAction, "User", pending.UserId, auditPayload),
                 cancellationToken);
         }
 
@@ -410,10 +414,10 @@ public sealed class WebAuthnService : IWebAuthnService
         if (!totpChallengeStore.Invalidate(parentChallengeToken))
         {
             await auditWriter.WriteAsync(
-                new AppAuditEntry(pending.UserId, "auth.webauthn.assertion.failed", "User", pending.UserId,
-                    new { reason = "expired_challenge" }),
+                new AppAuditEntry(pending.UserId, AssertionFailedAuditAction, "User", pending.UserId,
+                    new { reason = ExpiredChallengeReason }),
                 cancellationToken);
-            throw new WebAuthnVerificationException("expired_challenge");
+            throw new WebAuthnVerificationException(ExpiredChallengeReason);
         }
 
         await auditWriter.WriteAsync(
@@ -584,7 +588,7 @@ public sealed class WebAuthnService : IWebAuthnService
         }
 
         await auditWriter.WriteAsync(
-            new AppAuditEntry(userId, "auth.webauthn.assertion.failed", "User", userId,
+            new AppAuditEntry(userId, AssertionFailedAuditAction, "User", userId,
                 new
                 {
                     reason = "origin_not_allowed",
@@ -691,13 +695,13 @@ public sealed class WebAuthnService : IWebAuthnService
         }
         if (message.Contains("signature"))
         {
-            return "signature_invalid";
+            return SignatureInvalidReason;
         }
         if (message.Contains("counter"))
         {
             return "sign_count_regression";
         }
-        return "signature_invalid";
+        return SignatureInvalidReason;
     }
 
     private static string CredentialIdCorrelationId(byte[] credentialId)

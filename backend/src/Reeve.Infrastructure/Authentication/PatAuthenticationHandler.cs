@@ -81,7 +81,7 @@ public sealed partial class PatAuthenticationHandler(
             await scopedService.RecordUsageAsync(tokenId);
         }, CancellationToken.None);
 
-        var ticket = new AuthenticationTicket(resolution.Principal!, Scheme.Name);
+        var ticket = new AuthenticationTicket(resolution.Principal, Scheme.Name);
         return AuthenticateResult.Success(ticket);
     }
 

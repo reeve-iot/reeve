@@ -24,7 +24,6 @@ public sealed class PersonalAccessTokenService(
     IDeploymentCapabilities capabilities) : IPersonalAccessTokenService
 {
     private const int RawTokenByteLength = 32;
-    private const int PrefixLength = 8;
     private static readonly TimeSpan LastUsedDebounce = TimeSpan.FromMinutes(5);
     private static readonly ConcurrentDictionary<Guid, DateTimeOffset> LastUsedFlushMarkers = new();
 

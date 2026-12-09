@@ -11,7 +11,7 @@ public enum AppliedSnapshotIssueSource
 
 public sealed class AppliedSnapshotIssues(IManagedConfigurationReporter reporter)
 {
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private readonly Dictionary<string, SortedDictionary<AppliedSnapshotIssueSource, string>> open = new(StringComparer.Ordinal);
 
     public void Set(string feature, AppliedSnapshotIssueSource source, string? reason)

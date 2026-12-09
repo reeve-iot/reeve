@@ -30,7 +30,7 @@ public sealed class RedisClusterBus : IClusterBus, IDisposable
 
     private readonly ConcurrentDictionary<string, ChannelHandlers> _channelHandlers = new();
 
-    private readonly object _mutationGate = new();
+    private readonly Lock _mutationGate = new();
 
     internal static readonly TimeSpan RegistrationRetryInterval = TimeSpan.FromSeconds(5);
 
