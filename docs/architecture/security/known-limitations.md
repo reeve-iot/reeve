@@ -41,14 +41,18 @@ when it is unset. Four limits follow
   system mounted `noexec`, which a temporary directory often is; the plugin's call that needs it fails. Point
   `REEVE_POOL_FILES_DIR` at a directory that allows it.
 - A plugin writes nothing in the directory of its build, in any pool. A pool that connects from outside refuses the
-  next load of a build whose copy holds a file that is not listed, and the blocks, triggers and alert subscribers of
-  the type fail when their next scope opens in that pool; a restart of the pool does not end it, since the next start
-  fetches a clean copy and the plugin writes the file again. The pool neither removes the file nor tolerates it,
-  because an unlisted file beside the assembly could be loaded. The text of the refusal names the file and says to use
-  a release that does not write there. The backend's signature check of a signed build fails at its next start for the
-  same file: the installation's signature status is rewritten and badged with `Plugins:RequireSignature` off, and the
-  type is refused with it on. Nothing detects the file in the default pool for a build that is not signed; the rule
-  holds all the same.
+  next load of a build whose copy holds a file that is not listed. The check runs when the pool loads the build: a
+  start and a scope open that has to load it fail with a text that names the file and says to use a release that does
+  not write there, while a scope open that finds the build's context already loaded is not checked. A restart of the
+  pool does not end it, since the next start fetches a clean copy and the plugin writes the file again. The pool
+  neither removes the file nor tolerates it, because an unlisted file beside the assembly could be loaded.
+
+The default pool runs a build from the backend's own files and checks no copy. There the backend's signature check
+lists a signed build's directory again at its next start, and a file written beside the assembly fails it: the
+installation's signature status is rewritten and badged with `Plugins:RequireSignature` off, and the type is refused
+with it on. A file written in an outside pool's copy never reaches that check, because the backend does not see the
+copy. The backend does not detect the file for a build whose signature it does not verify, a build that is not signed
+or whose signer no configured key accepts; the rule holds all the same.
 
 ### A native plugin's manifest is not signed
 

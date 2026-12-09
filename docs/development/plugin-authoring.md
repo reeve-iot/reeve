@@ -511,14 +511,16 @@ What a plugin notices in a pool:
   backend runs. Use a path the host services or your configuration give you.
 - **The assembly's directory.** Write nothing in the directory of your build, in any pool: no cache, no log, no native
   library unpacked at first use. The host offers a plugin no directory to write to. What it would have kept in a file
-  goes into `IObjectStorageAccess`, which keeps objects by key, or into `IPluginDistributedCache`, which keeps a
-  string value by key for as long as you ask; a native library belongs in the build's own files, where it is listed
-  and signed. A plugin that writes there is refused: a pool that connects from outside checks a copy of the build's
-  files before every load and refuses an unlisted file, so the next load of that build fails, and so do the blocks,
-  triggers and alert subscribers of the type when their next scope opens in that pool, with a text that names the
-  file; a restart of the pool fetches a clean copy and the plugin writes the file again. The backend verifies the
-  signature of a signed build's directory at its next start, and the file fails it: the installation's signature
-  status is rewritten and badged with `Plugins:RequireSignature` off, and the type is refused with it on
+  goes into `IObjectStorageAccess`, which keeps objects by key and is handed over with the `storage` permission, or
+  into `IPluginDistributedCache`, which keeps a string value by key for the time you give, at most 30 days, and is
+  handed over with the `cache` permission. A native library belongs in the build's own files, where it is listed and,
+  in a signed build, covered by the signature. What happens to a plugin that writes there: a pool that connects from
+  outside checks a copy of the build's files when it loads the build and refuses an unlisted file, so a start and a
+  scope open that has to load the build fail with a text that names the file; once a context of that build is loaded,
+  later scope opens are not checked. A restart of the pool fetches a clean copy and the plugin writes the file again.
+  Where the pool runs the build from the backend's own files, the default pool, the backend's signature check of a
+  signed build's directory fails at its next start on the file: the installation's signature status is rewritten and
+  badged with `Plugins:RequireSignature` off, and the type is refused with it on
   ([the pool's check](../architecture/plugins.md#the-pools-directory-for-plugin-files-and-its-fetch)).
 - **Environment.** The default pool process sees only the environment variables of
   [the allowlist](../operations/configuration.md#the-default-pool-process) (`PATH`, `HOME`, `USER`, `TMPDIR`, `TMP`,
