@@ -141,6 +141,18 @@ a hand-built pool host with stale host code runs against a backend of the same v
 released image has its own version, and hashing the host's sources into a project the host references would change the
 build order. Mitigation: run a pool from the image of the release, never from a hand-built host.
 
+### An update that keeps a pool's entry assembly runs the old dependencies in its scopes
+
+A pool keeps one load context for each plugin type and entry assembly SHA-256 and reuses it for every scope it opens
+([a type scope](../plugins.md#a-type-scope-is-the-pools-home-of-code-that-is-not-an-instance)). An update that leaves
+the entry assembly's bytes unchanged and changes another file of the build, a dependency, gives the build a new digest
+and no new entry hash, and the backend sends no release for an update. A scope opened before the update, and one
+opened after it, therefore uses the context loaded before it, with the dependency files it was loaded from, while the
+instances created after the update come from the new build. It lasts until another entry hash replaces the context,
+the type is released or the pool's session ends. It is accepted because a release that changes a dependency and not
+the entry is rare and the instances run the new build. Mitigation: change the entry assembly with every release, or
+restart the pool, which for the default pool is a restart of the backend.
+
 ### A plugin's own `ProcessExit` handler is not covered by the exit bound
 
 After its session ends, a pool process ends within 15 s whatever its plugins do, through `Environment.Exit`. A

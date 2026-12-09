@@ -1265,7 +1265,12 @@ registrations it left. An open whose call is cancelled after it loaded a context
 context it loaded, so a cancelled open leaves no context behind. An open of a pair makes that pair's context the current
 one of its type: every other context of the type is marked superseded and retired at once when it holds no claim, so the
 current context is the one opened last, not the one of the newest version. A superseded context that an open reaches
-again is current again. `plugin.type.release` takes the contexts of the type out of the table, so that no later open
+again is current again. The key is the entry assembly's SHA-256, not the build's digest: after an update that leaves
+the entry's bytes unchanged and changes another file of the build, a scope opened before or after the update uses the
+context loaded for that entry, with the files it was loaded from, and instances created after the update come from the
+new build. That lasts until another entry hash replaces the context, a release takes it or the pool's session ends,
+which a restart of the pool does and, for the default pool, the replacement of its process after the backend restarts
+or the process is lost. `plugin.type.release` takes the contexts of the type out of the table, so that no later open
 reaches them, and retires those that hold no claim. When the session ends the pool closes every scope, waits for them at
 most `PoolInstanceHost.ShutdownBudget` (5 s) on the one clock that the stop of the instances then shares, so a close
 that uses the budget cuts the wait for the instances, then retires every context whatever still runs, because the
@@ -2396,7 +2401,9 @@ owner in place, and an uninstall drops the owner.
 
 An update registers the new declaration through the swap above. A pooled owner's update goes through it whether or not
 the new manifest still declares a block: one that declares none removes the old blocks live, without a pool call. The
-pool retires the old context when its last scope closes and the backend sends no release. An uninstall retires the
+backend sends no release for an update, so the pool retires the old context, when its last scope closes, only if the
+new entry has another SHA-256; an update that keeps the entry's bytes leaves the context in use until the pool's
+session ends. An uninstall retires the
 blocks through the retirement of native blocks ([an uninstall retires a native plugin's
 blocks](#an-uninstall-retires-a-native-plugins-blocks-once-no-live-run-uses-them)), which starts only for a type with
 registered blocks, and releases the type's context in the pool for every pooled type, whether or not it has blocks:
@@ -3715,7 +3722,8 @@ digest is sent and read the assembly path as given when it is not:
   load context is opened on the entry of the copy, and leaves no slot when the fetch or the check fails.
 - A scope open awaits the fetch before it creates the scope's services and before it takes the type host's lock, so a
   failed fetch leaves no scope and no context, and an open that waits for a fetch holds up no other open. Under the
-  lock, an open that finds the load context of its type and entry SHA-256 loads nothing and checks nothing; an open
+  lock, an open that finds the load context of its type and entry SHA-256 loads nothing and checks nothing, whatever
+  build its grant names; an open
   that has to load a context checks the copy under the lock, as the load itself runs under it, so the check of a large
   build delays the opens of other types for the time of one hash. A file that the runtime reads later from the
   directory, a dependency or a native library loaded lazily, is not checked again.
