@@ -5,6 +5,8 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal static class PooledCallFailures
 {
+    public const string EgressProxyNotConfigured = "egress_proxy_not_configured";
+
     public static bool CarriesNoVersion(Exception exception) =>
         exception is PooledPluginCallException { Code: PoolCallCodes.SessionEnded or PluginCallCodes.PoolNotRunning }
         || IsDescribeOverrun(exception);
@@ -32,6 +34,11 @@ internal static class PooledCallFailures
         new(
             PluginCallCodes.PoolNotRunning,
             $"The plugin type '{pluginTypeId}' cannot start while the pool '{poolId}' is {Absent(poolId)} ({PluginCallCodes.PoolNotRunning}): the pool did not come up within {waited.TotalSeconds:0} s.");
+
+    public static PooledPluginCallException ProxyAddressMissing(string pluginTypeId, string poolId) =>
+        new(
+            EgressProxyNotConfigured,
+            $"The plugin type '{pluginTypeId}' uses network egress and runs in the pool '{poolId}', which connects from outside, but no egress proxy address is configured for such pools (Plugins:Pools:EgressProxy).");
 
     public static PooledPluginCallException PoolNotRunningForOpen(string poolId) =>
         new(PluginCallCodes.PoolNotRunning, PoolNotRunningText(poolId));

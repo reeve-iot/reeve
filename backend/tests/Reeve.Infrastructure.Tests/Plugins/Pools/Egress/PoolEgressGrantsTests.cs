@@ -32,8 +32,9 @@ public sealed class PoolEgressGrantsTests
 
     private static PoolEgressGrants NewGrants() => new(NullLogger<PoolEgressGrants>.Instance);
 
-    private static PoolEgressGrant? Authenticate(PoolEgressGrants grants, PoolEgressCredentials credentials) =>
-        grants.Authenticate(Encoding.UTF8.GetBytes(credentials.Username), Encoding.UTF8.GetBytes(credentials.Password));
+    private static PoolEgressGrant? Authenticate(
+        PoolEgressGrants grants, PoolEgressCredentials credentials, PoolEgressListener listener = PoolEgressListener.Loopback) =>
+        grants.Authenticate(listener, Encoding.UTF8.GetBytes(credentials.Username), Encoding.UTF8.GetBytes(credentials.Password));
 
     private static string SwapCharacter(string value, int index) =>
         string.Concat(value.AsSpan(0, index), value[index] == 'A' ? "B" : "A", value.AsSpan(index + 1));
@@ -54,11 +55,24 @@ public sealed class PoolEgressGrantsTests
     }
 
     [Fact]
+    public void A_grant_of_the_default_pool_does_not_authenticate_as_a_network_grant_and_the_reverse()
+    {
+        var grants = NewGrants();
+        var loopback = grants.Open(BindingWithGate(), PoolEgressListener.Loopback)!;
+        var network = grants.Open(BindingWithGate(), PoolEgressListener.Network)!;
+
+        Authenticate(grants, loopback, PoolEgressListener.Loopback).Should().NotBeNull();
+        Authenticate(grants, loopback, PoolEgressListener.Network).Should().BeNull();
+        Authenticate(grants, network, PoolEgressListener.Network).Should().NotBeNull();
+        Authenticate(grants, network, PoolEgressListener.Loopback).Should().BeNull();
+    }
+
+    [Fact]
     public void An_instance_without_the_gate_gets_no_credentials()
     {
         var binding = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid(), Replica, Substitute.For<IPluginHostServices>());
 
-        NewGrants().Open(binding).Should().BeNull();
+        NewGrants().Open(binding, PoolEgressListener.Loopback).Should().BeNull();
     }
 
     [Fact]
@@ -67,7 +81,7 @@ public sealed class PoolEgressGrantsTests
         var grants = NewGrants();
         var binding = BindingWithGate();
 
-        var credentials = grants.Open(binding)!;
+        var credentials = grants.Open(binding, PoolEgressListener.Loopback)!;
 
         credentials.Username.Should().Be(binding.SubjectId.ToString("N"));
         Convert.FromBase64String(credentials.Password.Replace('-', '+').Replace('_', '/') + "=").Should().HaveCount(32);
@@ -85,9 +99,9 @@ public sealed class PoolEgressGrantsTests
     {
         var grants = NewGrants();
         var binding = BindingWithGate();
-        var first = grants.Open(binding)!;
+        var first = grants.Open(binding, PoolEgressListener.Loopback)!;
 
-        var act = () => grants.Open(binding);
+        var act = () => grants.Open(binding, PoolEgressListener.Loopback);
 
         act.Should().Throw<InvalidOperationException>().WithMessage("The binding already has an egress grant.");
         Authenticate(grants, first).Should().NotBeNull();
@@ -100,8 +114,8 @@ public sealed class PoolEgressGrantsTests
         var id = Guid.NewGuid();
         var older = BindingWithGate(id);
         var newer = BindingWithGate(id);
-        var olderCredentials = grants.Open(older)!;
-        var newerCredentials = grants.Open(newer)!;
+        var olderCredentials = grants.Open(older, PoolEgressListener.Loopback)!;
+        var newerCredentials = grants.Open(newer, PoolEgressListener.Loopback)!;
 
         newerCredentials.Username.Should().Be(olderCredentials.Username);
         (newerCredentials.Password == olderCredentials.Password).Should().BeFalse("each binding draws its own password");
@@ -122,7 +136,7 @@ public sealed class PoolEgressGrantsTests
     {
         var grants = NewGrants();
         var binding = BindingWithGate();
-        var credentials = grants.Open(binding)!;
+        var credentials = grants.Open(binding, PoolEgressListener.Loopback)!;
         var grant = Authenticate(grants, credentials)!;
         grant.TryEnter().Should().BeTrue();
 
@@ -140,8 +154,8 @@ public sealed class PoolEgressGrantsTests
         var id = Guid.NewGuid();
         var older = BindingWithGate(id);
         var newer = BindingWithGate(id);
-        var olderCredentials = grants.Open(older)!;
-        var newerCredentials = grants.Open(newer)!;
+        var olderCredentials = grants.Open(older, PoolEgressListener.Loopback)!;
+        var newerCredentials = grants.Open(newer, PoolEgressListener.Loopback)!;
         var olderGrant = Authenticate(grants, olderCredentials)!;
         var newerGrant = Authenticate(grants, newerCredentials)!;
 
@@ -158,7 +172,7 @@ public sealed class PoolEgressGrantsTests
     {
         var grants = NewGrants();
         var binding = BindingWithGate();
-        var credentials = grants.Open(binding)!;
+        var credentials = grants.Open(binding, PoolEgressListener.Loopback)!;
         var grant = Authenticate(grants, credentials)!;
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var observed = new TaskCompletionSource<(bool Authenticated, bool Entered)>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -191,7 +205,7 @@ public sealed class PoolEgressGrantsTests
     {
         var grants = NewGrants();
         var binding = BindingWithGate();
-        var grant = Authenticate(grants, grants.Open(binding)!)!;
+        var grant = Authenticate(grants, grants.Open(binding, PoolEgressListener.Loopback)!)!;
 
         grants.Close(binding);
 
@@ -203,23 +217,23 @@ public sealed class PoolEgressGrantsTests
     {
         var grants = NewGrants();
         var binding = BindingWithGate();
-        var credentials = grants.Open(binding)!;
+        var credentials = grants.Open(binding, PoolEgressListener.Loopback)!;
         var grant = Authenticate(grants, credentials)!;
         var username = Encoding.UTF8.GetBytes(credentials.Username);
         var password = Encoding.UTF8.GetBytes(credentials.Password);
-        grant.Matches(username, password).Should().BeTrue();
+        grant.Matches(PoolEgressListener.Loopback, username, password).Should().BeTrue();
 
         grants.Close(binding);
 
-        grant.Matches(username, password).Should().BeFalse();
-        grant.Matches(username, new byte[password.Length]).Should().BeFalse("a zeroed password is not accepted either");
+        grant.Matches(PoolEgressListener.Loopback, username, password).Should().BeFalse();
+        grant.Matches(PoolEgressListener.Loopback, username, new byte[password.Length]).Should().BeFalse("a zeroed password is not accepted either");
     }
 
     [Fact]
     public void The_connection_after_the_limit_is_not_let_in_and_one_is_let_in_after_an_exit()
     {
         var grants = NewGrants();
-        var grant = Authenticate(grants, grants.Open(BindingWithGate())!)!;
+        var grant = Authenticate(grants, grants.Open(BindingWithGate(), PoolEgressListener.Loopback)!)!;
         for (var i = 0; i < PoolEgressLimits.MaxConnectionsPerInstance; i++)
         {
             grant.TryEnter().Should().BeTrue();
@@ -236,7 +250,7 @@ public sealed class PoolEgressGrantsTests
     public void An_exit_without_an_entry_is_refused_and_leaves_the_count_unchanged()
     {
         var grants = NewGrants();
-        var grant = Authenticate(grants, grants.Open(BindingWithGate())!)!;
+        var grant = Authenticate(grants, grants.Open(BindingWithGate(), PoolEgressListener.Loopback)!)!;
 
         var act = grant.Exit;
 

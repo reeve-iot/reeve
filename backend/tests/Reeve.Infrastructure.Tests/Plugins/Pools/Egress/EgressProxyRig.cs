@@ -101,7 +101,7 @@ internal sealed class EgressProxyRig : IAsyncDisposable
         var services = Substitute.For<IPluginHostServices>();
         services.TryGet<PluginEgressGate>().Returns(gate);
         var binding = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", id, Replica, services);
-        var credentials = Grants.Open(binding)!;
+        var credentials = Grants.Open(binding, PoolEgressListener.Loopback)!;
         return new RigInstance(binding, credentials, id);
     }
 

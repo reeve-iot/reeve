@@ -388,7 +388,7 @@ public sealed class PoolEgressProxyTests
         await using var rig = await EgressProxyRig.StartAsync();
         var crowded = rig.Open(TargetHost);
         var other = rig.Open(TargetHost);
-        var held = rig.Grants.Authenticate(
+        var held = rig.Grants.Authenticate(PoolEgressListener.Loopback, 
             Encoding.UTF8.GetBytes(crowded.Credentials.Username), Encoding.UTF8.GetBytes(crowded.Credentials.Password))!;
         for (var taken = 0; taken < PoolEgressLimits.MaxConnectionsPerInstance - 1; taken++)
         {
@@ -691,7 +691,7 @@ public sealed class PoolEgressProxyTests
     }
 
     private static PoolEgressGrant GrantOf(EgressProxyRig rig, RigInstance instance) =>
-        rig.Grants.Authenticate(
+        rig.Grants.Authenticate(PoolEgressListener.Loopback, 
             Encoding.UTF8.GetBytes(instance.Credentials.Username), Encoding.UTF8.GetBytes(instance.Credentials.Password))!;
 
     private static PoolEgressSession SessionOf(EgressProxyRig rig, PoolEgressGrant grant) =>

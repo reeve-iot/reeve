@@ -145,9 +145,9 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         poolId = running.PoolId;
         var replicaId = running.ReplicaId;
         var bound = new PooledBinding(PooledBindingKind.Instance, pluginTypeId, InstanceId, replicaId, host);
+        var settings = egress.Open(bound, running.PoolId);
         binding = bound;
         bound.BeginStart(cancellationToken);
-        var settings = egress.Open(bound);
         try
         {
             bindings.Bind(bound);

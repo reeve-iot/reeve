@@ -101,6 +101,21 @@ public sealed class PooledCallFailuresTests
     }
 
     [Fact]
+    public void A_missing_proxy_address_is_a_failed_start_that_is_neither_a_lost_pool_nor_a_verdict()
+    {
+        var failure = PooledCallFailures.ProxyAddressMissing(TypeId, Garage);
+
+        failure.Code.Should().Be(PooledCallFailures.EgressProxyNotConfigured);
+        PooledCallFailures.MetNoPool(failure).Should().BeFalse();
+        PooledCallFailures.MetNoPoolAtOpen(failure).Should().BeFalse();
+        PooledCallFailures.CarriesNoVersion(failure).Should().BeFalse();
+        failure.VerificationProblem.Should().BeNull();
+        failure.Message.Should().Be(
+            $"The plugin type '{TypeId}' uses network egress and runs in the pool '{Garage}', which connects from outside, "
+            + "but no egress proxy address is configured for such pools (Plugins:Pools:EgressProxy).");
+    }
+
+    [Fact]
     public void A_verification_without_a_pool_keeps_its_text_for_the_default_pool_and_says_not_connected_for_another()
     {
         PooledCallFailures.PoolNotRunningForVerification(TypeId, PoolIds.Default, "the pool process ended").Message

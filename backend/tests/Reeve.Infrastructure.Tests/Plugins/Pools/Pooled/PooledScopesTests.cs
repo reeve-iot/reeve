@@ -356,6 +356,27 @@ public sealed class PooledScopesTests
     }
 
     [Fact]
+    public async Task A_scope_with_http_outbound_in_a_pool_that_connects_from_outside_is_refused_while_no_proxy_address_is_configured()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        var second = rig.AddPool(SecondPool);
+        await second.PublishAsync();
+        rig.Assignments.Assign(ScopeRig.TypeId, SecondPool);
+        var subjectId = Guid.NewGuid();
+        var fakes = PoolHostFakes.Create();
+        fakes.Host.TryGet<PluginEgressGate>().Returns(NewGate(subjectId));
+
+        var open = () => rig.OpenAsync(rig.RequestFor(fakes.Host, subjectId: subjectId));
+
+        var refused = (await open.Should().ThrowAsync<PooledPluginCallException>()).Which;
+        refused.Code.Should().Be(PooledCallFailures.EgressProxyNotConfigured);
+        refused.Message.Should().Contain($"'{ScopeRig.TypeId}'").And.Contain($"'{SecondPool}'").And.Contain("Plugins:Pools:EgressProxy");
+        rig.Parts.Grants.Count.Should().Be(0);
+        rig.Opened.Should().BeEmpty();
+        rig.Scopes.OpenAssemblyPaths().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_scope_with_an_egress_gate_gets_a_grant_of_its_own_that_ends_with_it()
     {
         await using var rig = await ScopeRig.StartAsync();
@@ -364,7 +385,7 @@ public sealed class PooledScopesTests
         fakes.Host.TryGet<PluginEgressGate>().Returns(NewGate(subjectId));
         var scope = await rig.OpenAsync(rig.RequestFor(fakes.Host, subjectId: subjectId));
         var settings = rig.Calls.RequestsTo<OpenScopeRequest>(ScopeTargets.Open).Single().Grant.Egress!;
-        PoolEgressGrant? Authenticate() => rig.Parts.Grants.Authenticate(Encoding.UTF8.GetBytes(settings.Username), Encoding.UTF8.GetBytes(settings.Password));
+        PoolEgressGrant? Authenticate() => rig.Parts.Grants.Authenticate(PoolEgressListener.Loopback, Encoding.UTF8.GetBytes(settings.Username), Encoding.UTF8.GetBytes(settings.Password));
         try
         {
             Authenticate().Should().NotBeNull();

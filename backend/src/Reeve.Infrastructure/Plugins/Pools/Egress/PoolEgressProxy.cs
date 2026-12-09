@@ -22,6 +22,15 @@ internal sealed class PoolEgressProxy(
 
     public IPEndPoint EndPoint => server.EndPoint;
 
+    public (string Host, int Port)? AdvertisedEndPoint
+    {
+        get
+        {
+            _ = server.EndPoint;
+            return null;
+        }
+    }
+
     public int OpenConnections => server.OpenConnections;
 
     internal Task WhenIdleAsync() => server.WhenIdleAsync();

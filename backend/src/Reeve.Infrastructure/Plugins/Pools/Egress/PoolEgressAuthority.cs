@@ -12,7 +12,7 @@ internal sealed class PoolEgressAuthority(
     ILogger logger) : ISocks5Authority
 {
     public ISocks5Session? Authenticate(ReadOnlySpan<byte> username, ReadOnlySpan<byte> password) =>
-        grants.Authenticate(username, password) is { } grant
+        grants.Authenticate(PoolEgressListener.Loopback, username, password) is { } grant
             ? new PoolEgressSession(grant, guard, connectTimeout, timeProvider, logger)
             : null;
 }

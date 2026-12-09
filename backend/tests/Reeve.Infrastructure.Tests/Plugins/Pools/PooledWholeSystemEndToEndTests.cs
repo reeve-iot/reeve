@@ -15,6 +15,7 @@ using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Security;
+using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
@@ -276,7 +277,7 @@ public sealed class PooledWholeSystemEndToEndTests : IAsyncLifetime
     }
 
     private bool Authenticates(HeldInstance held) =>
-        backend.Container.Grants.Authenticate(Encoding.UTF8.GetBytes(held.Egress.Username), Encoding.UTF8.GetBytes(held.Egress.Password)) is not null;
+        backend.Container.Grants.Authenticate(PoolEgressListener.Loopback, Encoding.UTF8.GetBytes(held.Egress.Username), Encoding.UTF8.GetBytes(held.Egress.Password)) is not null;
 
     private sealed record HeldInstance(
         PooledPlugin Plugin,
