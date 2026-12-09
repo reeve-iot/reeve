@@ -251,13 +251,14 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         var unpublished = container.Logs.WhenLoggedAsync((_, message) =>
             message.Contains($"Pool {External} replica {firstReplica.ReplicaId.Value}", StringComparison.Ordinal)
             && message.Contains("is not connected", StringComparison.Ordinal));
+        var graceTimer = graceClock.ExpectGraceTimer();
         using (var child = System.Diagnostics.Process.GetProcessById(first.ProcessId))
         {
             child.Kill();
         }
 
         await unpublished.WaitAsync(HangGuard);
-        await graceClock.GraceStarted.WaitAsync(HangGuard);
+        await graceTimer.WaitAsync(HangGuard);
         graceClock.PassGrace();
         var second = await container.StartExternalPoolAsync(External, filesBase);
         var secondReplica = await container.ExternalReplicaAsync(External);
@@ -380,11 +381,12 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         var process = await container.StartExternalPoolAsync(External);
         var external = await container.ExternalReplicaAsync(External);
 
+        var graceTimer = graceClock.ExpectGraceTimer();
         var closed = await container.ExternalSessions.CloseAsync(External, "its token was rotated").WaitAsync(HangGuard);
         var exitCode = await process.ExitCodeAsync();
 
         container.HoldsNoExternalToken(process.ErrorText).Should().BeTrue("the pool writes no token");
-        await graceClock.GraceStarted.WaitAsync(HangGuard);
+        await graceTimer.WaitAsync(HangGuard);
         graceClock.PassGrace();
         await container.Logs.WhenLoggedAsync((_, message) => message.StartsWith($"Pool {External} was ", StringComparison.Ordinal)).WaitAsync(HangGuard);
         closed.Should().BeTrue();
@@ -460,9 +462,17 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
     private sealed class GraceClock : TimeProvider
     {
         private readonly FakeTimeProvider grace = new();
-        private readonly TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly object gate = new();
+        private TaskCompletionSource? expected;
 
-        public Task GraceStarted => started.Task;
+        public Task ExpectGraceTimer()
+        {
+            lock (gate)
+            {
+                expected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                return expected.Task;
+            }
+        }
 
         public void PassGrace() => grace.Advance(ExternalPoolSessions.Grace);
 
@@ -474,13 +484,23 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
-            if (dueTime != ExternalPoolSessions.Grace)
+            TaskCompletionSource? signal = null;
+            lock (gate)
+            {
+                if (dueTime == ExternalPoolSessions.Grace && expected is not null)
+                {
+                    signal = expected;
+                    expected = null;
+                }
+            }
+
+            if (signal is null)
             {
                 return System.CreateTimer(callback, state, dueTime, period);
             }
 
             var timer = grace.CreateTimer(callback, state, dueTime, period);
-            started.TrySetResult();
+            signal.TrySetResult();
             return timer;
         }
     }
