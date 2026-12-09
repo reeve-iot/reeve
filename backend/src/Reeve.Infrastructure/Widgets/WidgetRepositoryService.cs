@@ -33,6 +33,8 @@ internal sealed class WidgetRepositoryService(
     IFeatureConfig<IndexesConfig> indexesConfig,
     IDeploymentCapabilities capabilities) : IWidgetRepositoryService
 {
+    private const string WidgetRepositoryAuditEntity = "WidgetRepository";
+
     private static readonly JsonSerializerOptions CaseInsensitiveJson = new() { PropertyNameCaseInsensitive = true };
 
     private const int MaxWidgetsPerManifest = 100;
@@ -99,7 +101,7 @@ internal sealed class WidgetRepositoryService(
         db.WidgetRepositories.Add(repo);
         await db.SaveChangesAsync(cancellationToken);
 
-        await auditWriter.WriteAsync(new AuditEntry(userId, "widget_repository.created", "WidgetRepository", repo.Id, new { repo.Name }), cancellationToken);
+        await auditWriter.WriteAsync(new AuditEntry(userId, "widget_repository.created", WidgetRepositoryAuditEntity, repo.Id, new { repo.Name }), cancellationToken);
 
         return MapToDto(repo);
     }
@@ -127,7 +129,7 @@ internal sealed class WidgetRepositoryService(
         db.WidgetRepositories.Remove(repo);
         await db.SaveChangesAsync(cancellationToken);
 
-        await auditWriter.WriteAsync(new AuditEntry(userId, "widget_repository.deleted", "WidgetRepository", repo.Id, metadata), cancellationToken);
+        await auditWriter.WriteAsync(new AuditEntry(userId, "widget_repository.deleted", WidgetRepositoryAuditEntity, repo.Id, metadata), cancellationToken);
     }
 
     public async Task<WidgetRepositoryDto> UpdateRepositoryAsync(Guid userId, Guid repoId, UpdateWidgetRepositoryRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
@@ -143,7 +145,7 @@ internal sealed class WidgetRepositoryService(
         repo.UpdateSettings(request.Name, request.Branch, request.Path, request.RawUrlTemplate, request.Enabled);
         await db.SaveChangesAsync(cancellationToken);
 
-        await auditWriter.WriteAsync(new AuditEntry(userId, "widget_repository.updated", "WidgetRepository", repo.Id, new { repo.Name, repo.Url, repo.Branch, repo.Enabled }), cancellationToken);
+        await auditWriter.WriteAsync(new AuditEntry(userId, "widget_repository.updated", WidgetRepositoryAuditEntity, repo.Id, new { repo.Name, repo.Url, repo.Branch, repo.Enabled }), cancellationToken);
 
         return MapToDto(repo);
     }
@@ -168,7 +170,7 @@ internal sealed class WidgetRepositoryService(
 
         await db.SaveChangesAsync(cancellationToken);
         if (syncException != null || repo.LastSyncError != null)
-            await auditWriter.WriteAsync(new AuditEntry(userId, "widget_repository.synced", "WidgetRepository", repo.Id, new { repo.Name, repo.LastSyncStatus, repo.LastCommitSha, repo.LastSyncError }), cancellationToken);
+            await auditWriter.WriteAsync(new AuditEntry(userId, "widget_repository.synced", WidgetRepositoryAuditEntity, repo.Id, new { repo.Name, repo.LastSyncStatus, repo.LastCommitSha, repo.LastSyncError }), cancellationToken);
 
         if (syncException != null)
             throw syncException;

@@ -13,7 +13,7 @@ public sealed class OpenEgressAlerts
     private const int UnknownPort = -1;
 
     private readonly TimeProvider _time;
-    private readonly object _refreshGate = new();
+    private readonly Lock _refreshGate = new();
     private readonly ConcurrentDictionary<AlertKey, long> _open = new();
     private int _count;
     private readonly Channel<ClearRequest> _clears = Channel.CreateBounded<ClearRequest>(new BoundedChannelOptions(MaxQueuedClears)

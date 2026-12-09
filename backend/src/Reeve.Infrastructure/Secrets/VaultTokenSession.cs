@@ -175,7 +175,7 @@ public sealed class VaultTokenSession(HttpClient client, Uri address, string? na
                 return null;
             }
             if (lookup.StatusCode is not (HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound))
-                await EnsureSuccessAsync(lookup, "Vault token lookup", cancellationToken);
+                await EnsureSuccessAsync(lookup, "Vault token lookup");
             tokenValidated = false;
             lastVerifiedRejectedToken = null;
             lastVerifiedRejectedAt = null;
@@ -233,7 +233,7 @@ public sealed class VaultTokenSession(HttpClient client, Uri address, string? na
             MarkFileTokenRefused(candidate);
             throw Forbidden("Vault rejected the configured token.");
         }
-        await EnsureSuccessAsync(response, "Vault token lookup", cancellationToken);
+        await EnsureSuccessAsync(response, "Vault token lookup");
         using var json = await ParseJsonAsync(response, cancellationToken);
         ApplyLease(json.RootElement.GetProperty("data"));
         token = fileToken = candidate;
@@ -339,7 +339,7 @@ public sealed class VaultTokenSession(HttpClient client, Uri address, string? na
         }
         if (response.StatusCode == HttpStatusCode.NotFound)
             throw Unavailable("Vault token renewal endpoint was not found.");
-        await EnsureSuccessAsync(response, "Vault token renewal", cancellationToken);
+        await EnsureSuccessAsync(response, "Vault token renewal");
     }
 
     private async Task AcceptAuthResponseAsync(HttpResponseMessage response, CancellationToken cancellationToken)
@@ -348,7 +348,7 @@ public sealed class VaultTokenSession(HttpClient client, Uri address, string? na
             throw Forbidden("Vault authentication was refused.");
         if (response.StatusCode == HttpStatusCode.NotFound)
             throw new SecretProviderException(SecretProviderFailureKind.InvalidReference, "Vault authentication mount was not found.");
-        await EnsureSuccessAsync(response, "Vault authentication", cancellationToken);
+        await EnsureSuccessAsync(response, "Vault authentication");
         using var json = await ParseJsonAsync(response, cancellationToken);
         var auth = json.RootElement.GetProperty("auth");
         var newToken = auth.GetProperty("client_token").GetString();
@@ -415,7 +415,7 @@ public sealed class VaultTokenSession(HttpClient client, Uri address, string? na
         catch (HttpRequestException exception) { throw Unavailable("Vault endpoint is unavailable.", exception); }
     }
 
-    private static async Task EnsureSuccessAsync(HttpResponseMessage response, string operation, CancellationToken cancellationToken)
+    private static async Task EnsureSuccessAsync(HttpResponseMessage response, string operation)
     {
         if (response.IsSuccessStatusCode) return;
         if (response.StatusCode == HttpStatusCode.NotFound) throw new SecretProviderException(SecretProviderFailureKind.NotFound, $"{operation} was not found.");

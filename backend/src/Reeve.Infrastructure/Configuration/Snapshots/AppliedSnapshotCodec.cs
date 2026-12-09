@@ -429,7 +429,7 @@ internal sealed class AppliedSnapshotCodec<TConfig>(IAppliedSnapshotDescriptor<T
                 carriedAt[(carrier.Container, carrier.Key!)] = parsed;
         }
 
-        foreach (var (id, display) in expected.Where(pair => carriedAt.Values.All(carried => carried.Id != pair.Key)))
+        foreach (var (_, display) in expected.Where(pair => carriedAt.Values.All(carried => carried.Id != pair.Key)))
             problems.Add($"{display} could not be placed in the configuration record, so its secret reference or file would have been dropped");
 
         var decoded = new List<DecodedForm>();

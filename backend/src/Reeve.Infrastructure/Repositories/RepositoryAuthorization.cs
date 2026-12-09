@@ -19,7 +19,6 @@ public static class RepositoryAuthorization
                 request.Headers.Add("PRIVATE-TOKEN", token);
                 break;
 
-            case RepositoryProviderKind.GitHub:
             default:
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
                 break;

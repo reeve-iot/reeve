@@ -28,6 +28,7 @@ public sealed class TotpService(
     LoginAttemptGate attemptGate,
     ILogger<TotpService> logger) : ITotpService
 {
+    private const string VerifyFailureAuditAction = "auth.2fa.verify.failure";
     private const int TotpSecretBytes = 20;
 
     private readonly ReeveDbContext dbContext = dbContext;
@@ -116,7 +117,7 @@ public sealed class TotpService(
         if (!verified)
         {
             await auditWriter.WriteAsync(
-                new AppAuditEntry(userId, "auth.2fa.verify.failure", "User", userId,
+                new AppAuditEntry(userId, VerifyFailureAuditAction, "User", userId,
                     new { reason = "wrong_code", context = "enrollment_confirm" }),
                 cancellationToken);
             throw new TotpEnrollmentNotConfirmedException();
@@ -149,7 +150,7 @@ public sealed class TotpService(
         if (!ChallengeBinding.Matches(bindingVerifier, bound.BindingChallenge))
         {
             await auditWriter.WriteAsync(
-                new AppAuditEntry(bound.UserId, "auth.2fa.verify.failure", "User", bound.UserId,
+                new AppAuditEntry(bound.UserId, VerifyFailureAuditAction, "User", bound.UserId,
                     new { reason = string.IsNullOrEmpty(bindingVerifier) ? "binding_missing" : "binding_mismatch" }),
                 cancellationToken);
             throw new TotpChallengeExpiredException();
@@ -158,7 +159,7 @@ public sealed class TotpService(
         if (StepUpChallengeMarker.IsStepUp(bound.PrimaryMethod))
         {
             await auditWriter.WriteAsync(
-                new AppAuditEntry(bound.UserId, "auth.2fa.verify.failure", "User", bound.UserId,
+                new AppAuditEntry(bound.UserId, VerifyFailureAuditAction, "User", bound.UserId,
                     new { reason = "step_up_challenge_at_login_door" }),
                 cancellationToken);
             throw new TotpChallengeExpiredException();
@@ -168,7 +169,7 @@ public sealed class TotpService(
         if (resolution is null)
         {
             await auditWriter.WriteAsync(
-                new AppAuditEntry(null, "auth.2fa.verify.failure", "User", null,
+                new AppAuditEntry(null, VerifyFailureAuditAction, "User", null,
                     new { reason = "expired_challenge" }),
                 cancellationToken);
             throw new TotpChallengeExpiredException();
@@ -177,7 +178,7 @@ public sealed class TotpService(
         if (resolution.RateLimitExceeded)
         {
             await auditWriter.WriteAsync(
-                new AppAuditEntry(resolution.UserId, "auth.2fa.verify.failure", "User", resolution.UserId,
+                new AppAuditEntry(resolution.UserId, VerifyFailureAuditAction, "User", resolution.UserId,
                     new { reason = "rate_limited" }),
                 cancellationToken);
             throw new TotpRateLimitedException();
@@ -190,7 +191,7 @@ public sealed class TotpService(
         {
             challengeStore.Invalidate(challengeToken);
             await auditWriter.WriteAsync(
-                new AppAuditEntry(resolution.UserId, "auth.2fa.verify.failure", "User", resolution.UserId,
+                new AppAuditEntry(resolution.UserId, VerifyFailureAuditAction, "User", resolution.UserId,
                     new { reason = "expired_challenge" }),
                 cancellationToken);
             throw new TotpChallengeExpiredException();
@@ -202,7 +203,7 @@ public sealed class TotpService(
             if (attempt.Blocked)
             {
                 await auditWriter.WriteAsync(
-                    new AppAuditEntry(resolution.UserId, "auth.2fa.verify.failure", "User", resolution.UserId,
+                    new AppAuditEntry(resolution.UserId, VerifyFailureAuditAction, "User", resolution.UserId,
                         new { reason = "account_locked", method = "totp" }),
                     cancellationToken);
                 throw new TotpLockedException(attempt.RetryAfter);
@@ -223,7 +224,7 @@ public sealed class TotpService(
             if (!verified)
             {
                 await auditWriter.WriteAsync(
-                    new AppAuditEntry(resolution.UserId, "auth.2fa.verify.failure", "User", resolution.UserId,
+                    new AppAuditEntry(resolution.UserId, VerifyFailureAuditAction, "User", resolution.UserId,
                         new { reason = "wrong_code", method = "totp" }),
                     cancellationToken);
                 throw new TotpWrongCodeException();
@@ -234,7 +235,7 @@ public sealed class TotpService(
             if (!await TrySaveStepAsync(cancellationToken))
             {
                 await auditWriter.WriteAsync(
-                    new AppAuditEntry(resolution.UserId, "auth.2fa.verify.failure", "User", resolution.UserId,
+                    new AppAuditEntry(resolution.UserId, VerifyFailureAuditAction, "User", resolution.UserId,
                         new { reason = "wrong_code", method = "totp" }),
                     cancellationToken);
                 throw new TotpWrongCodeException();
@@ -258,7 +259,7 @@ public sealed class TotpService(
             if (!consumed)
             {
                 await auditWriter.WriteAsync(
-                    new AppAuditEntry(resolution.UserId, "auth.2fa.verify.failure", "User", resolution.UserId,
+                    new AppAuditEntry(resolution.UserId, VerifyFailureAuditAction, "User", resolution.UserId,
                         new { reason = "unknown_or_used_backup_code", method = "backup_code" }),
                     cancellationToken);
                 throw new TotpBackupCodeInvalidException();
@@ -416,7 +417,7 @@ public sealed class TotpService(
         }
 
         await auditWriter.WriteAsync(
-            new AppAuditEntry(userId, "auth.2fa.verify.failure", "User", userId,
+            new AppAuditEntry(userId, VerifyFailureAuditAction, "User", userId,
                 new { reason = "expired_challenge" }),
             cancellationToken);
         throw new TotpChallengeExpiredException();

@@ -87,6 +87,6 @@ public static class ViewerNetworkClassifier
             && !(bytes[0] == 198 && (bytes[1] is 18 or 19 || bytes[1] == 51 && bytes[2] == 100))
             && !(bytes[0] == 203 && bytes[1] == 0 && bytes[2] == 113)
             && bytes[0] != 127 && bytes[0] != 0 && !(bytes[0] == 169 && bytes[1] == 254)
-            && !(bytes[0] >= 224);
+            && bytes[0] < 224;
     }
 }

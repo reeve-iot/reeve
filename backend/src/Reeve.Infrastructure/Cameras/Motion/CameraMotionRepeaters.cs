@@ -188,7 +188,7 @@ internal sealed class CameraMotionRepeaters : IAsyncDisposable
     {
         private readonly CancellationTokenSource _cts = new();
 
-        private readonly object _placementGate = new();
+        private readonly Lock _placementGate = new();
         private Placement _placement;
 
         public Repeater(string sourceId, Placement placement)

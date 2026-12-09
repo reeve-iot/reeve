@@ -14,7 +14,6 @@ public sealed class HelperMetrics : IDisposable
     private readonly Meter _meter;
     private readonly Counter<long> _evaluationsTriggered;
 
-    private readonly ObservableGauge<int> _queueDepth;
     private Func<int>? _queueDepthProvider;
     private Func<long>? _dependencyCountProvider;
 
@@ -30,7 +29,7 @@ public sealed class HelperMetrics : IDisposable
             EvaluationDroppedTotal,
             description: "Total number of helper evaluation requests dropped due to queue overflow.");
 
-        _queueDepth = _meter.CreateObservableGauge<int>(
+        _meter.CreateObservableGauge<int>(
             EvaluationQueueDepth,
             () => _queueDepthProvider?.Invoke() ?? 0,
             description: "Current number of pending helper evaluation requests in the queue.");

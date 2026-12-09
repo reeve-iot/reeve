@@ -167,7 +167,6 @@ public sealed partial class DiscoveryService : BackgroundService
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var clock = scope.ServiceProvider.GetRequiredService<ISystemClock>();
-        var auditWriter = scope.ServiceProvider.GetRequiredService<IAuditWriter>();
         var discoveryStorage = scope.ServiceProvider.GetRequiredService<IObjectStorageProvider>().ForCore("discovery");
 
         var now = clock.UtcNow;
@@ -225,7 +224,7 @@ public sealed partial class DiscoveryService : BackgroundService
 
                 if (isNew)
                 {
-                    await MaybeWriteDetectedAuditAsync(candidate, actorUserId, now, auditWriter, cancellationToken);
+                    await MaybeWriteDetectedAuditAsync(candidate, actorUserId, now, cancellationToken);
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -257,7 +256,6 @@ public sealed partial class DiscoveryService : BackgroundService
         DiscoveredCandidate candidate,
         Guid? actorUserId,
         DateTimeOffset now,
-        IAuditWriter auditWriter,
         CancellationToken cancellationToken)
     {
         var key = $"{candidate.Type}::{candidate.Identifier}";

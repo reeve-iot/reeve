@@ -37,6 +37,8 @@ public sealed partial class SceneService(
     IAuthorizationService? authorizationService = null,
     ICurrentUserAccessor? currentUser = null) : ISceneService, Reeve.PluginAbstractions.Automations.ISceneService
 {
+    private const string SceneAuditEntity = "Scene";
+    private const string SceneObjectKind = "scene";
     private const int MaxParallelDevices = 8;
 
     private const string UnknownOrUncontrolledDevice = "One or more scene actions reference a device that does not exist or that you may not control.";
@@ -83,8 +85,8 @@ public sealed partial class SceneService(
         ReeveDbContext? source = null, IReadOnlySet<Guid>? hidden = null)
     {
         var sceneIds = scenes.Select(s => s.Id).ToArray();
-        var errors = await modelFindingQuery.CountOpenErrorsByObjectAsync("scene", sceneIds, cancellationToken);
-        var warnings = await modelFindingQuery.CountOpenWarningsByObjectAsync("scene", sceneIds, cancellationToken);
+        var errors = await modelFindingQuery.CountOpenErrorsByObjectAsync(SceneObjectKind, sceneIds, cancellationToken);
+        var warnings = await modelFindingQuery.CountOpenWarningsByObjectAsync(SceneObjectKind, sceneIds, cancellationToken);
         var visible = scenes.ToDictionary(s => s.Id, s => s.DeviceActions.Where(a => hidden?.Contains(a.LogicalDeviceId) != true).ToList());
         var missing = await MissingReferenceReader.ForScenesAsync(source ?? db, visible.Values.SelectMany(actions => actions), cancellationToken);
         return scenes.Select(s => new SceneSummaryResponse(
@@ -113,8 +115,8 @@ public sealed partial class SceneService(
         var hidden = await DevicesHiddenFromAsync(userId, devices.Keys, cancellationToken);
 
         var response = MapToResponse(scene, devices, hidden);
-        var findingCount = (await modelFindingQuery.CountOpenErrorsByObjectAsync("scene", [sceneId], cancellationToken)).GetValueOrDefault(sceneId);
-        var warningCount = (await modelFindingQuery.CountOpenWarningsByObjectAsync("scene", [sceneId], cancellationToken)).GetValueOrDefault(sceneId);
+        var findingCount = (await modelFindingQuery.CountOpenErrorsByObjectAsync(SceneObjectKind, [sceneId], cancellationToken)).GetValueOrDefault(sceneId);
+        var warningCount = (await modelFindingQuery.CountOpenWarningsByObjectAsync(SceneObjectKind, [sceneId], cancellationToken)).GetValueOrDefault(sceneId);
         return response with { ModelFindingCount = findingCount, ModelWarningCount = warningCount };
     }
 
@@ -149,8 +151,8 @@ public sealed partial class SceneService(
             throw new DuplicateResourceException("A scene with that name already exists.");
         }
 
-        await auditWriter.WriteAsync(new Reeve.Application.Auditing.AuditEntry(userId, "scene.created", "Scene", scene.Id, new { scene.Name }), cancellationToken);
-        await modelRevalidator.RevalidateObjectAsync("scene", scene.Id, devicesBeforeWrite, cancellationToken);
+        await auditWriter.WriteAsync(new Reeve.Application.Auditing.AuditEntry(userId, "scene.created", SceneAuditEntity, scene.Id, new { scene.Name }), cancellationToken);
+        await modelRevalidator.RevalidateObjectAsync(SceneObjectKind, scene.Id, devicesBeforeWrite, cancellationToken);
 
         return await GetSceneAsync(userId, scene.Id, cancellationToken);
     }
@@ -203,9 +205,9 @@ public sealed partial class SceneService(
         }
 
         await db.SaveChangesAsync(cancellationToken);
-        await modelRevalidator.RevalidateObjectAsync("scene", scene.Id, devicesBeforeWrite, cancellationToken);
+        await modelRevalidator.RevalidateObjectAsync(SceneObjectKind, scene.Id, devicesBeforeWrite, cancellationToken);
 
-        await auditWriter.WriteAsync(new Reeve.Application.Auditing.AuditEntry(userId, "scene.updated", "Scene", scene.Id, new { scene.Name }), cancellationToken);
+        await auditWriter.WriteAsync(new Reeve.Application.Auditing.AuditEntry(userId, "scene.updated", SceneAuditEntity, scene.Id, new { scene.Name }), cancellationToken);
 
         return await GetSceneAsync(userId, scene.Id, cancellationToken);
     }
@@ -262,7 +264,7 @@ public sealed partial class SceneService(
     }
 
     private async Task<IReadOnlyCollection<Guid>> ReadReferencedDevicesAsync(Guid sceneId, CancellationToken cancellationToken) =>
-        modelRevalidator is null ? [] : await modelRevalidator.ReadReferencedDeviceIdsAsync("scene", sceneId, cancellationToken);
+        modelRevalidator is null ? [] : await modelRevalidator.ReadReferencedDeviceIdsAsync(SceneObjectKind, sceneId, cancellationToken);
 
     private static void EnsureNoNullActions(IReadOnlyCollection<CreateSceneDeviceActionRequest> actions)
     {
@@ -331,9 +333,9 @@ public sealed partial class SceneService(
         var devicesBeforeWrite = await ReadReferencedDevicesAsync(scene.Id, cancellationToken);
         db.Scenes.Remove(scene);
         await db.SaveChangesAsync(cancellationToken);
-        await modelRevalidator.RevalidateObjectAsync("scene", scene.Id, devicesBeforeWrite, cancellationToken);
+        await modelRevalidator.RevalidateObjectAsync(SceneObjectKind, scene.Id, devicesBeforeWrite, cancellationToken);
 
-        await auditWriter.WriteAsync(new Reeve.Application.Auditing.AuditEntry(userId, "scene.deleted", "Scene", scene.Id, new { scene.Name }), cancellationToken);
+        await auditWriter.WriteAsync(new Reeve.Application.Auditing.AuditEntry(userId, "scene.deleted", SceneAuditEntity, scene.Id, new { scene.Name }), cancellationToken);
     }
 
     public async Task<SceneActivationResult> ActivateSceneAsync(Guid userId, Guid sceneId, CancellationToken cancellationToken = default)
@@ -358,7 +360,7 @@ public sealed partial class SceneService(
         scene.MarkActivated(now);
         await db.SaveChangesAsync(cancellationToken);
 
-        await auditWriter.WriteAsync(new Reeve.Application.Auditing.AuditEntry(userId == Guid.Empty ? null : userId, "scene.activate", "Scene", scene.Id, new { scene.Name }), cancellationToken);
+        await auditWriter.WriteAsync(new Reeve.Application.Auditing.AuditEntry(userId == Guid.Empty ? null : userId, "scene.activate", SceneAuditEntity, scene.Id, new { scene.Name }), cancellationToken);
 
         var effectiveUserId = userId == Guid.Empty ? scene.CreatedByUserId : userId;
 
