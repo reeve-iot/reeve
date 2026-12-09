@@ -3828,15 +3828,15 @@ A failed fetch, a path that is not listed and a failed check each fail the call 
 type host's lock is never held while a fetch is awaited.
 
 The fetched build answers the full path of a listed path and refuses one that is not listed, and `Check` hashes every
-listed file again: a missing file, another size or another hash fails with a text that names the file by its path
-within the build and says to restart the pool, and so does a copy that cannot be read in full. A file in the directory
-that is not listed fails with a text of its own: it names the file, says that it was written there after the files
-were fetched and that a pool that connects from outside runs a plugin only from the files of its build, and names the
-way out, which is to run the type in the default pool or to use a release that does not write beside its assembly. A
-restart of the pool fetches a clean copy, which the text says last. The pool neither deletes the file nor the
-directory, and it does not fetch the build again. The pool host logs at Information a fetched build (the type, the
-number of files, their bytes, the time and the name of the directory) and at Warning a failed fetch or check (the type
-and the reason); no line holds a token or a path of the backend, and none names a directory but by its own name.
+listed file again: a missing file, another size or another hash fails with a text that names the file by its path within
+the build and says to restart the pool, and a copy that cannot be read in full fails with a text that says to restart
+the pool. A file in the directory that is not listed fails with a text of its own: it names the file, says that it was
+written there after the fetch and that a pool that connects from outside runs a plugin only from the files of its build,
+and says to use a release that does not write beside its assembly. A restart of the pool fetches a clean copy, which the
+text says last. The pool neither deletes the file nor the directory, and it does not fetch the build again. The pool
+host logs at Information a fetched build (the type, the number of files, their bytes, the time and the name of the
+directory) and at Warning a failed fetch or check (the type and the reason); no line holds a token or a path of the
+backend, and none names a directory but by its own name.
 
 #### A slow fetch and the first use of a build
 
@@ -3862,13 +3862,14 @@ budget of the describe starts, so hashing a large build is not read as a pool th
 
 A failure of the pool's fetch, or of its check of the fetched copy before a load, answers the call code
 `plugin_files_unavailable`, with a text that says what failed and, for a copy that no longer matches its list or cannot
-be read, to restart the pool; for a file that is not in the list the text says what the plugin did and where the type
-can run instead. It is no verdict on the build: nothing is kept, no refusal is recorded, no part of the type is
-withdrawn. A request that assigns a type answers it as `pool_not_answering` with the text, a start that meets it is a
-failed start like any other, a scope open fails the use that asked, and a block fails with a failure whose text starts
-with the code
-([the pool verifies a type before its first use](#the-pool-verifies-a-type-before-its-first-use)). A build that the
-backend cannot list is not this code: it is the `PluginFilesUnreadableException`, which no call carries.
+be read, to restart the pool; for a file that is not in the list the text says that the file was written after the fetch
+and to use a release that does not write beside its assembly. It is no verdict on the build: nothing is kept, no refusal
+is recorded, no part of the type is withdrawn. A request that assigns a type answers it as `pool_not_answering` with the
+text, a start that meets it is a failed start like any other, a scope open fails the use that asked, and a block fails
+with a failure whose text starts with the code
+([the pool verifies a type before its first use](#the-pool-verifies-a-type-before-its-first-use)).
+A build that the backend cannot list is not this code: it is the `PluginFilesUnreadableException`, which no call
+carries.
 
 ### What an external pool does not do
 

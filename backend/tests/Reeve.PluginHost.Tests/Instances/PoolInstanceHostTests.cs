@@ -375,9 +375,9 @@ public sealed class PoolInstanceHostTests
         failure.Code.Should().Be(PluginCallCodes.FilesUnavailable);
         failure.Message.Should().Contain("'cache.bin'")
             .And.Contain("is not one of the plugin's files")
-            .And.Contain("run the type in the default pool")
-            .And.NotContain(rig.PoolFilesPath)
-            .And.NotEndWith("Restart the pool to fetch its files again.");
+            .And.Contain("If the plugin writes beside its assembly, use a release that does not")
+            .And.Contain("A restart of the pool fetches a clean copy.")
+            .And.NotContain(rig.PoolFilesPath);
         rig.Host.InstanceIds.Should().NotContain(second);
     }
 

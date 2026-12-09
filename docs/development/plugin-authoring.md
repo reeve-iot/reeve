@@ -509,13 +509,16 @@ What a plugin notices in a pool:
   plugins of the pool; a static field of your own assembly is per load context.
 - **Working directory.** The working directory is the pool host's, so a relative path resolves there and not where the
   backend runs. Use a path the host services or your configuration give you.
-- **The assembly's directory.** In a pool that connects from outside the directory of your assembly is a checked copy
-  of the build's files, without `reeve-plugin.json`: the pool fetches the files the backend lists and, before every
-  load, checks that each one is there unchanged and that no other file is. Write nothing there, neither a cache nor
-  a native library unpacked at first use. Keep state behind the host's services and in your storage. A plugin that adds
-  a file fails its next start in that pool with a text that names the file and says that the type can run in the
-  default pool, where nothing checks the directory, or from a release that does not write there; a restart of the
-  pool fetches a clean copy and the plugin writes the file again
+- **The assembly's directory.** Write nothing in the directory of your build, in any pool: no cache, no log, no native
+  library unpacked at first use. The host offers a plugin no directory to write to. What it would have kept in a file
+  goes into `IObjectStorageAccess`, which keeps objects by key, or into `IPluginDistributedCache`, which keeps a
+  string value by key for as long as you ask; a native library belongs in the build's own files, where it is listed
+  and signed. A plugin that writes there is refused: a pool that connects from outside checks a copy of the build's
+  files before every load and refuses an unlisted file, so the next load of that build fails, and so do the blocks,
+  triggers and alert subscribers of the type when their next scope opens in that pool, with a text that names the
+  file; a restart of the pool fetches a clean copy and the plugin writes the file again. The backend verifies the
+  signature of a signed build's directory at its next start, and the file fails it: the installation's signature
+  status is rewritten and badged with `Plugins:RequireSignature` off, and the type is refused with it on
   ([the pool's check](../architecture/plugins.md#the-pools-directory-for-plugin-files-and-its-fetch)).
 - **Environment.** The default pool process sees only the environment variables of
   [the allowlist](../operations/configuration.md#the-default-pool-process) (`PATH`, `HOME`, `USER`, `TMPDIR`, `TMP`,
