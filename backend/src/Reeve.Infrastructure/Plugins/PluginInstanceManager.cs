@@ -1435,6 +1435,7 @@ public sealed partial class PluginInstanceManager(
         Guid instanceId, string pluginTypeId, InstanceLane lane, LaneOperation op)
     {
         var cancellationToken = op.StartToken;
+        var forMove = op.Kind == LaneRequestKind.ReloadForPool;
         await using var guarded = await (reloadGuard ?? IPluginReloadGuard.None)
             .BeginAsync(instanceId, op.StopToken).ConfigureAwait(false);
 
@@ -1446,7 +1447,8 @@ public sealed partial class PluginInstanceManager(
         {
             var (code, reason) = DescribeEntryRefusal(refused.Reason);
             await AuditEntryRefusalAsync(instanceId, pluginTypeId, code, refused.Reason.RequiredRuntimeMajor, cancellationToken);
-            return RefuseReload(instanceId, pluginTypeId, refused.Pin, reason, code, refused.Reason.UpgradeHostCures, repeatsOnBoot: true);
+            return RefuseReload(
+                instanceId, pluginTypeId, refused.Pin, reason, code, refused.Reason.UpgradeHostCures, repeatsOnBoot: true, forMove);
         }
         var targetEntry = target as PluginAssemblyPathSelection.Resolved;
         var pinReadFailed = targetEntry?.PinReadFailed
@@ -1457,7 +1459,7 @@ public sealed partial class PluginInstanceManager(
                 "the installed version could not be read; the newest version on disk was used");
         }
 
-        if (await JudgeReloadTargetAsync(instanceId, pluginTypeId, targetEntry, cancellationToken) is { } refusedTarget)
+        if (await JudgeReloadTargetAsync(instanceId, pluginTypeId, targetEntry, forMove, cancellationToken) is { } refusedTarget)
             return refusedTarget;
 
         CallExit started;
@@ -1507,9 +1509,12 @@ public sealed partial class PluginInstanceManager(
 
     private CallExit RefuseReload(
         Guid instanceId, string pluginTypeId, string? version, string reason, string occurrenceReason, bool hostUpgradeCures,
-        bool repeatsOnBoot)
+        bool repeatsOnBoot, bool forMove)
     {
-        runtimeRecords.RecordOccurrence(pluginTypeId, new FaultSubject.Instance(instanceId), version, occurrenceReason);
+        if (forMove)
+            runtimeRecords.RecordOccurrenceUnlessRepeated(pluginTypeId, new FaultSubject.Instance(instanceId), version, occurrenceReason);
+        else
+            runtimeRecords.RecordOccurrence(pluginTypeId, new FaultSubject.Instance(instanceId), version, occurrenceReason);
         if (hostUpgradeCures)
             MarkHostUpgradeRequired(instanceId, reason);
         return new CallExit(
@@ -1518,7 +1523,8 @@ public sealed partial class PluginInstanceManager(
     }
 
     private async Task<CallExit?> JudgeReloadTargetAsync(
-        Guid instanceId, string pluginTypeId, PluginAssemblyPathSelection.Resolved? targetEntry, CancellationToken cancellationToken)
+        Guid instanceId, string pluginTypeId, PluginAssemblyPathSelection.Resolved? targetEntry, bool forMove,
+        CancellationToken cancellationToken)
     {
         var assemblyPath = targetEntry?.Path ?? "";
         var judgeAt = targetEntry?.Pin;
@@ -1532,7 +1538,7 @@ public sealed partial class PluginInstanceManager(
             case Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Refused typeRefusal:
                 return RefuseReload(
                     instanceId, pluginTypeId, judgeAt, typeRefusal.Problem, typeRefusal.Occurrence, hostUpgradeCures: typeRefusal.UpgradeHostCures,
-                    repeatsOnBoot: typeRefusal.RepeatsOnBoot);
+                    repeatsOnBoot: typeRefusal.RepeatsOnBoot, forMove);
             case Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Selected { Factory: Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory pooled }:
                 try
                 {
@@ -1542,7 +1548,7 @@ public sealed partial class PluginInstanceManager(
                 {
                     var refusal = StartRefusalOf(verdict, compatibilityWarning);
                     return RefuseReload(
-                        instanceId, pluginTypeId, judgeAt, refusal.Failure, refusal.Occurrence!, refusal.HostUpgradeCures, repeatsOnBoot: true);
+                        instanceId, pluginTypeId, judgeAt, refusal.Failure, refusal.Occurrence!, refusal.HostUpgradeCures, repeatsOnBoot: true, forMove);
                 }
                 catch (Exception ex) when (!IsCallerCancellation(ex, cancellationToken))
                 {

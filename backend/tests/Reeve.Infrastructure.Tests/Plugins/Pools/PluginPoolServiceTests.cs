@@ -745,6 +745,42 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task An_instance_in_another_pool_than_its_types_is_listed_with_the_reason()
+    {
+        db.PluginPoolAssignments.Add(new PluginPoolAssignment(TypeId, "edge", Now));
+        var stranded = Guid.NewGuid();
+        db.PluginInstances.Add(new PluginInstance(stranded, TypeId, "Stranded", true, Now));
+        await db.SaveChangesAsync();
+        placements.Running[stranded] = PoolIds.Default;
+        placements.Refusals[stranded] = "the pool refused the type";
+
+        var list = await Sut().ListAsync(actor).WaitAsync(HangGuard);
+
+        var instance = list[1].Types.Should().ContainSingle().Subject.Instances.Should().ContainSingle().Subject;
+        instance.RunningPoolId.Should().Be(PoolIds.Default);
+        instance.MoveRefusal.Should().Be("the pool refused the type");
+    }
+
+    [Fact]
+    public async Task A_kept_reason_of_an_instance_the_database_no_longer_holds_is_not_listed()
+    {
+        db.PluginPoolAssignments.Add(new PluginPoolAssignment(TypeId, "edge", Now));
+        var kept = Guid.NewGuid();
+        var gone = Guid.NewGuid();
+        db.PluginInstances.Add(new PluginInstance(kept, TypeId, "Kept", true, Now));
+        await db.SaveChangesAsync();
+        placements.Running[kept] = PoolIds.Default;
+        placements.Running[gone] = PoolIds.Default;
+        placements.Refusals[kept] = "the pool refused the type";
+        placements.Refusals[gone] = "the pool refused the type";
+
+        var list = await Sut().ListAsync(actor).WaitAsync(HangGuard);
+
+        list.SelectMany(pool => pool.Types).SelectMany(type => type.Instances).Select(instance => instance.InstanceId)
+            .Should().Equal(kept);
+    }
+
+    [Fact]
     public async Task The_list_names_the_pool_a_request_just_assigned_before_the_state_follows()
     {
         PublishPool("edge");

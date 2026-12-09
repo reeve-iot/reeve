@@ -33,6 +33,7 @@ public sealed class PluginInstanceLaneTests : PluginInstanceManagerExitTestBase
 
         services.AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(_startDatabaseName));
         services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
+        services.AddScoped(_ => _audit);
         services.AddScoped(provider => Reeve.Infrastructure.Tests.IntegrationSettingsStoreTestFactory.Create(
             provider.GetRequiredService<ReeveDbContext>(), new EphemeralDataProtectionProvider(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<IntegrationSettingsStore>.Instance));
@@ -43,6 +44,34 @@ public sealed class PluginInstanceLaneTests : PluginInstanceManagerExitTestBase
         => _rows ??= new ScriptedRowStore();
 
     private PluginInstanceManager Manager() => NewManager(new StubFactory());
+
+    private sealed class RefusingPaths : IPluginAssemblyPaths
+    {
+        public PluginAssemblyPathSelection Resolve(string pluginTypeId) =>
+            new PluginAssemblyPathSelection.Refused(
+                new Reeve.Application.Versioning.PluginEntry.Refused(
+                    Reeve.Application.Versioning.PluginEntryRefusal.SdkIncompatible,
+                    RequiredSdkVersion: null,
+                    Verdict: Reeve.PluginPackaging.SdkCompatibility.Judge(Reeve.Application.Versioning.LoadedSdkVersion.Current, null)),
+                "1.0.0");
+
+        public (string? Pin, bool ReadFailed) ReadPinnedInstalledVersion(string pluginTypeId) => (null, false);
+    }
+
+    [Fact]
+    public async Task An_operators_reload_refused_twice_with_one_reason_records_two_occurrences()
+    {
+        _startDatabaseName = "lane_refused_" + Guid.NewGuid().ToString("N");
+        AssemblyPathsOverride = new RefusingPaths();
+        var manager = Manager(); var id = Guid.NewGuid();
+        LaneHarness.RegisterRunning(manager, id, new BlockingPlugin(), 1);
+
+        (await manager.ReloadPluginInstanceWithResultAsync(id, default).WaitAsync(ScriptedRowStore.Guard)).Should().BeOfType<CallResult.Failed>();
+        (await manager.ReloadPluginInstanceWithResultAsync(id, default).WaitAsync(ScriptedRowStore.Guard)).Should().BeOfType<CallResult.Failed>();
+
+        var occurrence = Occurrences(TypeId).Should().ContainSingle(each => each.Key.Subject is FaultSubject.Instance).Subject;
+        occurrence.Count.Should().Be(2);
+    }
 
     [Fact]
     public async Task A_stale_check_of_a_copy_that_read_after_the_pass_leaves_its_record_alone()

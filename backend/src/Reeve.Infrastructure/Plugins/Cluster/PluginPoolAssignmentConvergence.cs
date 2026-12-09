@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -11,6 +12,8 @@ namespace Reeve.Infrastructure.Plugins.Cluster;
 public interface IPluginPoolAssignmentConvergence
 {
     Task RunAsync(CancellationToken superseded);
+
+    string? RefusalOf(Guid instanceId);
 }
 
 internal sealed partial class PluginPoolAssignmentConvergence(
@@ -24,6 +27,9 @@ internal sealed partial class PluginPoolAssignmentConvergence(
     IHostApplicationLifetime lifetime) : IPluginPoolAssignmentConvergence
 {
     private readonly SemaphoreSlim passLock = new(1, 1);
+    private readonly ConcurrentDictionary<Guid, string> refusals = new();
+
+    public string? RefusalOf(Guid instanceId) => refusals.TryGetValue(instanceId, out var reason) ? reason : null;
 
     public async Task RunAsync(CancellationToken superseded)
     {
@@ -80,7 +86,11 @@ internal sealed partial class PluginPoolAssignmentConvergence(
         {
             await scopes.EndMisplacedAsync(interrupted).ConfigureAwait(false);
             List<(MisplacedInstance, Task<PluginInstanceManager.LaneAnswer>)> requested = [];
-            foreach (var instance in instances.Misplaced())
+            var misplaced = instances.Misplaced();
+            var stillMisplaced = misplaced.Select(instance => instance.InstanceId).ToHashSet();
+            foreach (var kept in refusals.Keys.Where(id => !stillMisplaced.Contains(id)))
+                refusals.TryRemove(kept, out _);
+            foreach (var instance in misplaced)
             {
                 instances.TryRequestReloadForPool(instance.InstanceId, instance.AssignedPoolId, out var completion);
                 requested.Add((instance, completion));
@@ -102,6 +112,7 @@ internal sealed partial class PluginPoolAssignmentConvergence(
             switch (answer.Result)
             {
                 case CallResult.Ok ok:
+                    refusals.TryRemove(instance.InstanceId, out _);
                     LogInstanceMoved(logger, instance.InstanceId, instance.PluginTypeId, instance.PoolId, instance.AssignedPoolId, ok.Version);
                     break;
                 case CallResult.NotApplicable:
@@ -113,12 +124,16 @@ internal sealed partial class PluginPoolAssignmentConvergence(
                     LogInstanceMoveCancelled(logger, instance.InstanceId, instance.PluginTypeId, instance.PoolId, instance.AssignedPoolId);
                     break;
                 default:
+                    refusals[instance.InstanceId] = answer.Result is CallResult.Failed failed
+                        ? failed.Reason
+                        : $"the move ended with the result {answer.Result.GetType().Name}";
                     LogInstanceMoveEndedUnexpectedly(logger, instance.InstanceId, instance.PluginTypeId, instance.PoolId, instance.AssignedPoolId, Describe(answer.Result));
                     break;
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            refusals[instance.InstanceId] = "the move failed";
             LogInstanceMoveFailed(logger, ex, instance.InstanceId, instance.PluginTypeId, instance.PoolId, instance.AssignedPoolId);
         }
     }

@@ -130,6 +130,17 @@ public sealed class PluginRuntimeRecords
         return occurrence;
     }
 
+    public FaultOccurrences? RecordOccurrenceUnlessRepeated(string pluginTypeId, FaultSubject subject, string? version, string reason)
+    {
+        var occurrence = Occurrences.RecordUnlessRepeated(pluginTypeId, subject, version, reason);
+        if (occurrence is not null)
+        {
+            RaiseChanged(pluginTypeId);
+        }
+
+        return occurrence;
+    }
+
     public void MarkBootFinished() => _bootFinished.TrySetResult();
 
     public async Task<bool> WaitForBootAsync(CancellationToken cancellationToken)

@@ -1,3 +1,5 @@
+using Reeve.Infrastructure.Plugins.Cluster;
+
 namespace Reeve.Infrastructure.Plugins.Pools;
 
 public interface IPoolPlacements
@@ -7,9 +9,9 @@ public interface IPoolPlacements
     string? MoveRefusalOf(Guid instanceId);
 }
 
-internal sealed class PoolPlacements(IRunningPluginPools running) : IPoolPlacements
+internal sealed class PoolPlacements(IRunningPluginPools running, IPluginPoolAssignmentConvergence convergence) : IPoolPlacements
 {
     public IReadOnlyDictionary<Guid, string> RunningPools() => running.RunningPools();
 
-    public string? MoveRefusalOf(Guid instanceId) => null;
+    public string? MoveRefusalOf(Guid instanceId) => convergence.RefusalOf(instanceId);
 }

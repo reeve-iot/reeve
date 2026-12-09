@@ -9,7 +9,13 @@ public sealed class OccurrenceLog(string replicaId, Guid incarnation, ISystemClo
     private long _sequence;
     private bool _frozen;
 
-    public FaultOccurrences? Record(string pluginTypeId, FaultSubject subject, string? version, string reason)
+    public FaultOccurrences? Record(string pluginTypeId, FaultSubject subject, string? version, string reason) =>
+        Record(pluginTypeId, subject, version, reason, skipRepeatedReason: false);
+
+    public FaultOccurrences? RecordUnlessRepeated(string pluginTypeId, FaultSubject subject, string? version, string reason) =>
+        Record(pluginTypeId, subject, version, reason, skipRepeatedReason: true);
+
+    private FaultOccurrences? Record(string pluginTypeId, FaultSubject subject, string? version, string reason, bool skipRepeatedReason)
     {
         lock (_gate)
         {
@@ -19,6 +25,11 @@ public sealed class OccurrenceLog(string replicaId, Guid incarnation, ISystemClo
             }
 
             var key = new OccurrenceKey(replicaId, incarnation, subject, version);
+            if (skipRepeatedReason && _byKey.TryGetValue(key, out var latest) && string.Equals(latest.LatestReason, reason, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
             var sequence = ++_sequence;
             var now = clock.UtcNow;
             var entry = _byKey.TryGetValue(key, out var prior)

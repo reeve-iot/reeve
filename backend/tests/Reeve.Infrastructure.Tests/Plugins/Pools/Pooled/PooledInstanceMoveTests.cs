@@ -8,6 +8,7 @@ using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginPackaging.Declarations;
@@ -193,6 +194,54 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
         await superseded.CancelAsync();
         await run.WaitAsync(HangGuard);
     }
+
+    [Fact]
+    public async Task A_move_refused_across_three_walks_records_one_occurrence()
+    {
+        var second = await rig.AddPoolAsync(SecondPool);
+        await StartRunningAsync(RealVerification());
+        rig.Assignments.Assign(FixtureTypeId, SecondPool);
+        second.Calls.FailCalls(LifecycleTargets.Describe, new PoolCallException(PluginCallCodes.TypeNotFound, "The assembly exports no plugin type 'pool-fixture'."));
+        using var superseded = new CancellationTokenSource();
+
+        var run = Convergence().RunAsync(superseded.Token);
+        await convergenceTime.TimerWithDue(RetryDelay).WaitAsync(HangGuard);
+        convergenceTime.Advance(RetryDelay);
+        await convergenceTime.TimerWithDue(RetryDelay * 2).WaitAsync(HangGuard);
+        convergenceTime.Advance(RetryDelay * 2);
+        await convergenceTime.TimerWithDue(RetryDelay * 4).WaitAsync(HangGuard);
+
+        InstanceOccurrences().Should().ContainSingle().Which.Count.Should().Be(1);
+        await superseded.CancelAsync();
+        await run.WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task A_move_refused_for_another_reason_records_a_second_occurrence()
+    {
+        var second = await rig.AddPoolAsync(SecondPool);
+        var third = await rig.AddPoolAsync(ThirdPool);
+        await StartRunningAsync(RealVerification());
+        rig.Assignments.Assign(FixtureTypeId, SecondPool);
+        second.Calls.FailCalls(LifecycleTargets.Describe, new PoolCallException(PluginCallCodes.TypeNotFound, "The assembly exports no plugin type 'pool-fixture'."));
+        third.Calls.FailCalls(LifecycleTargets.Describe, new PoolCallException(PluginCallCodes.TypeNotFound, "The third pool cannot load 'pool-fixture'."));
+        using var superseded = new CancellationTokenSource();
+
+        var run = Convergence().RunAsync(superseded.Token);
+        await convergenceTime.TimerWithDue(RetryDelay).WaitAsync(HangGuard);
+        rig.Assignments.Assign(FixtureTypeId, ThirdPool);
+        convergenceTime.Advance(RetryDelay);
+        await convergenceTime.TimerWithDue(RetryDelay * 2).WaitAsync(HangGuard);
+
+        var occurrence = InstanceOccurrences().Should().ContainSingle().Subject;
+        occurrence.Count.Should().Be(2);
+        occurrence.LatestReason.Should().Contain("third pool");
+        await superseded.CancelAsync();
+        await run.WaitAsync(HangGuard);
+    }
+
+    private List<FaultOccurrences> InstanceOccurrences() =>
+        _records.Occurrences.ForType(FixtureTypeId).Where(occurrence => occurrence.Key.Subject is FaultSubject.Instance).ToList();
 
     [Fact]
     public async Task An_instance_whose_assigned_pool_has_no_replica_stops_meets_no_pool_counts_no_failure_logs_one_warning_for_the_move_and_is_started_there_by_the_recovery_sweep_once_the_pool_is_published()

@@ -228,6 +228,93 @@ public sealed class PluginPoolAssignmentConvergenceTests : IDisposable
         await convergence.Received(1).RunAsync(superseded.Token);
     }
 
+    [Fact]
+    public async Task The_reason_of_a_refused_move_is_kept_until_the_instance_is_moved()
+    {
+        _records.MarkBootFinished();
+        var instance = Guid.NewGuid();
+        _running.Misplaced.Add(Misplaced(instance));
+        _running.Refusals = 1;
+        var convergence = Convergence();
+
+        var run = convergence.RunAsync(CancellationToken.None);
+        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
+
+        convergence.RefusalOf(instance).Should().Be("the target pool refused the type");
+        convergence.RefusalOf(Guid.NewGuid()).Should().BeNull();
+        _time.Advance(RetryDelay);
+        await run.WaitAsync(Bound);
+
+        convergence.RefusalOf(instance).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task The_reason_leaves_when_the_assignment_returns_to_the_pool_the_instance_runs_in()
+    {
+        _records.MarkBootFinished();
+        var instance = Guid.NewGuid();
+        _running.Misplaced.Add(Misplaced(instance));
+        _running.Refusals = 1;
+        var convergence = Convergence();
+        using var superseded = new CancellationTokenSource();
+
+        var run = convergence.RunAsync(superseded.Token);
+        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
+        convergence.RefusalOf(instance).Should().NotBeNull();
+        _running.Misplaced.Clear();
+        _time.Advance(RetryDelay);
+        await run.WaitAsync(Bound);
+
+        convergence.RefusalOf(instance).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_thrown_move_keeps_a_reason_without_the_exceptions_text()
+    {
+        _records.MarkBootFinished();
+        var instance = Guid.NewGuid();
+        _running.Misplaced.Add(Misplaced(instance));
+        _running.Held[instance] = new TaskCompletionSource<PluginInstanceManager.LaneAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _running.Held[instance].SetException(new InvalidOperationException("secret detail"));
+        var convergence = Convergence();
+        using var superseded = new CancellationTokenSource();
+
+        var run = convergence.RunAsync(superseded.Token);
+        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
+        await superseded.CancelAsync();
+        await run.WaitAsync(Bound);
+
+        convergence.RefusalOf(instance).Should().Be("the move failed");
+    }
+
+    [Fact]
+    public async Task Two_moves_observed_in_one_walk_each_keep_their_reason()
+    {
+        _records.MarkBootFinished();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        _running.Misplaced.AddRange([Misplaced(first), Misplaced(second)]);
+        _running.Held[first] = new TaskCompletionSource<PluginInstanceManager.LaneAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _running.Held[second] = new TaskCompletionSource<PluginInstanceManager.LaneAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var convergence = Convergence();
+        using var superseded = new CancellationTokenSource();
+
+        var run = convergence.RunAsync(superseded.Token);
+        await Task.WhenAll(
+            Task.Run(() => _running.Held[first].SetResult(Answer(new CallResult.Failed("the first pool refused", null)))),
+            Task.Run(() => _running.Held[second].SetResult(Answer(new CallResult.Failed("the second pool refused", null)))))
+            .WaitAsync(Bound);
+        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
+        await superseded.CancelAsync();
+        await run.WaitAsync(Bound);
+
+        convergence.RefusalOf(first).Should().Be("the first pool refused");
+        convergence.RefusalOf(second).Should().Be("the second pool refused");
+    }
+
+    private static PluginInstanceManager.LaneAnswer Answer(CallResult result) =>
+        new(result, PluginInstanceManager.AnswerThrow.None, null);
+
     private sealed class FakeMisplacedScopes : IMisplacedScopes
     {
         public List<string> Order { get; } = [];
@@ -264,6 +351,8 @@ public sealed class PluginPoolAssignmentConvergenceTests : IDisposable
 
         public CallResult? Answer { get; set; }
 
+        public Dictionary<Guid, TaskCompletionSource<PluginInstanceManager.LaneAnswer>> Held { get; } = [];
+
         IReadOnlyList<MisplacedInstance> IRunningPluginPools.Misplaced() => [.. Misplaced];
 
         IReadOnlyDictionary<Guid, string> IRunningPluginPools.RunningPools() => new Dictionary<Guid, string>();
@@ -273,6 +362,12 @@ public sealed class PluginPoolAssignmentConvergenceTests : IDisposable
             var instance = Misplaced.Single(each => each.InstanceId == instanceId);
             Requests.Add(instance);
             Order.Add("reload");
+            if (Held.TryGetValue(instanceId, out var held))
+            {
+                completion = held.Task;
+                return true;
+            }
+
             if (Answer is not null)
             {
                 Misplaced.Remove(instance);
