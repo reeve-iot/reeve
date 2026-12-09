@@ -73,6 +73,31 @@ are Android workload projects and are not part of `Reeve.slnx`; see [mobile.md](
 - The test-support controller under `api/test` lives in `Reeve.Api.E2E`, which only the E2E image carries. See
   [e2e-testing.md](e2e-testing.md#running-the-end-to-end-suite).
 
+## Configuration binding
+
+`Reeve.Infrastructure` and `Reeve.Api` set `EnableConfigurationBindingGenerator`, so every call that binds
+configuration (`Bind`, `Get<T>`, `GetValue<T>`, `Configure<T>`) is compiled into generated code rather than resolved by
+reflection. The host is prepared for NativeAOT this way, and a configuration value reaches an options type the same
+way on both runtimes. Rules that keep it that way:
+
+- An options type has settable properties (`{ get; set; }`). The generator skips an `init`-only property without a
+  diagnostic, which leaves it at its default whatever the configuration says. A property whose accessor validates the
+  value declares that in `set`.
+- A call the generator cannot see, such as `Get<T>()` on a type parameter, reports SYSLIB1104. A generic helper takes the
+  concrete binder from its caller (`ManagedFeatureBinding` takes `bind`, `AddAppliedSnapshotFeature` takes `bind`).
+- Annotation rules are checked by a generated validator, never by `ValidateDataAnnotations()`: declare
+  `[OptionsValidator] public sealed partial class XAnnotationsValidator : IValidateOptions<X>;` beside the options type
+  and register it with `ValidateAnnotations<X, XAnnotationsValidator>(X.SectionName)`. A nested options object needs
+  `[ValidateObjectMembers(typeof(...))]`, which SYSLIB1212 asks for. The generated attributes ignore a custom
+  `ErrorMessage` on `[Range]`, so a rule with its own wording is an `.Validate(predicate, message)` instead.
+- A failure reads `Section:Member: The field Member must be between 1 and 365.`. The generated validator uses the
+  framework's own wording for each rule, and `ValidateAnnotations` takes the section so an operator finds the setting by
+  its key.
+
+[ConfigurationBindingTests](../../backend/tests/Reeve.Infrastructure.Tests/Configuration/ConfigurationBindingTests.cs)
+binds a value from a JSON section and from an environment variable into each options type through the real
+registration. A new options type gets a row there.
+
 ## Test projects
 
 | Project | Tier | Needs |

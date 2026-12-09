@@ -83,7 +83,7 @@ public sealed class AppliedSnapshotCarriedFormTests
             .AddInMemoryCollection(pairs.Select(pair => new KeyValuePair<string, string?>($"{SectionPath}:{pair.Key}", pair.Value)))
             .Build()
             .GetSection(SectionPath);
-        return new AppliedSnapshotCodec<TConfig>(new Descriptor<TConfig>(secretFields)).Declare(section, SectionPath);
+        return new AppliedSnapshotCodec<TConfig>(new Descriptor<TConfig>(secretFields), c => c.Get<TConfig>()).Declare(section, SectionPath);
     }
 
     private static JsonObject ElementWith(JsonNode? elements, string url) =>

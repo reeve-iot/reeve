@@ -46,6 +46,7 @@ public static partial class ManagedTrustedKeys
         Validate,
         Build,
         Changed,
+        (section, _) => section.Get<ManagedTrustedKeysOptions>() ?? new ManagedTrustedKeysOptions(),
         applied: Applied);
 
     public static IServiceCollection AddTrustedKeys(this IServiceCollection services, IConfiguration configuration)
