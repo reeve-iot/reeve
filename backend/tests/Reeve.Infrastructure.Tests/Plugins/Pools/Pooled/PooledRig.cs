@@ -401,12 +401,14 @@ internal sealed class PooledRig : IAsyncDisposable
 
         public IDisposable Observe(Action<PoolReplica> published)
         {
+            IReadOnlyList<PoolReplica> now;
             lock (observersGate)
             {
                 observers.Add(published);
+                now = Published;
             }
 
-            foreach (var each in Published)
+            foreach (var each in now)
             {
                 published(each);
             }

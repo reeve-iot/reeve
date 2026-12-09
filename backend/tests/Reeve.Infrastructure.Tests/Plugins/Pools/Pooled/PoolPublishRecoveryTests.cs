@@ -27,6 +27,7 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
     private readonly List<IAsyncDisposable> services = [];
     private PooledRig rig = null!;
     private PluginInstanceManager? manager;
+    private CountingPublications? seen;
 
     public async ValueTask InitializeAsync()
     {
@@ -197,6 +198,7 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         var observed = new ObservedStarts(manager!);
         await RecoveryAsync(observed);
         var second = await rig.AddPoolAsync(SecondPool);
+        await PublicationsSeenAsync(2);
         await BootWaitersAsync(1);
 
         manager!.IsInstanceRunning(_instanceId).Should().BeFalse("the publication of the pool that connects from outside waits for the boot");
@@ -219,6 +221,7 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         var observed = new ObservedStarts(manager!);
         var recovery = await RecoveryAsync(observed);
         var second = await rig.AddPoolAsync(SecondPool);
+        await PublicationsSeenAsync(2);
         await BootWaitersAsync(1);
 
         await recovery.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
@@ -236,6 +239,7 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         var observed = new ObservedStarts(manager!);
         await RecoveryAsync(observed);
         var second = await rig.AddPoolAsync(SecondPool);
+        await PublicationsSeenAsync(2);
         await BootWaitersAsync(1);
         await second.LoseAsync();
         var waits = rig.Time.CreatedCount(PooledPlugin.PoolComesUp);
@@ -261,13 +265,14 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         var observed = new ObservedStarts(manager);
         var recovery = await RecoveryAsync(observed);
         await rig.AddPoolAsync(OtherPool);
+        await PublicationsSeenAsync(2);
         await BootWaitersAsync(1);
-        _records.BootWaiters.Should().Be(1, "only the publication of the pool that connects from outside waits for the boot");
 
         _records.MarkBootFinished();
         await observed.WhenCalledAsync(1).WaitAsync(HangGuard);
         await recovery.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
 
+        observed.Entered.Should().Be(1, "only the publication of the pool that connects from outside started a recovery");
         observed.Answers.Should().Equal(0);
         manager.IsInstanceRunning(_instanceId).Should().BeFalse("the default pool's publication inside the boot starts nothing");
         rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
@@ -286,13 +291,14 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         var observed = new ObservedStarts(manager);
         var recovery = await RecoveryAsync(observed);
         await rig.AddPoolAsync(OtherPool);
+        await PublicationsSeenAsync(2);
         await BootWaitersAsync(1);
-        _records.BootWaiters.Should().Be(1, "only the publication of the pool that connects from outside waits for the boot");
 
         _records.MarkBootFinished();
         await observed.WhenCalledAsync(1).WaitAsync(HangGuard);
         await recovery.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
 
+        observed.Entered.Should().Be(1, "only the publication of the pool that connects from outside started a recovery");
         observed.Answers.Should().Equal(0);
         rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(1, "the boot end did not retry the failed start");
         log.Everything().Should().BeEmpty();
@@ -471,6 +477,8 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         log.At(LogLevel.Error).Should().ContainSingle();
     }
 
+    private Task PublicationsSeenAsync(int count) => seen!.WhenSeenAsync(count).WaitAsync(HangGuard);
+
     private Task BootWaitersAsync(int count) =>
         Spin.UntilAsync(() => _records.BootWaiters >= count, because: "the recoveries never reached the boot wait");
 
@@ -494,7 +502,8 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
 
     private async Task<PoolPublishRecovery> RecoveryAsync(IWaitingInstanceStarts starts, bool safeMode = false)
     {
-        var recovery = new PoolPublishRecovery(rig.Publications, starts, rig.Assignments, new SafeModeState(safeMode, safeMode ? "test" : null), _records, log);
+        seen = new CountingPublications(rig.Publications);
+        var recovery = new PoolPublishRecovery(seen, starts, rig.Assignments, new SafeModeState(safeMode, safeMode ? "test" : null), _records, log);
         services.Add(new Stopping(recovery));
         await recovery.StartAsync(CancellationToken.None);
         return recovery;
@@ -562,6 +571,9 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         private readonly Lock gate = new();
         private readonly List<int> answers = [];
         private readonly List<(int Count, TaskCompletionSource Signal)> waiting = [];
+        private int entered;
+
+        public int Entered => Volatile.Read(ref entered);
 
         public IReadOnlyList<int> Answers
         {
@@ -591,6 +603,7 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
 
         public async Task<int> RecoverInstancesAsync(Func<string, bool> ofPluginType, CancellationToken cancellationToken)
         {
+            Interlocked.Increment(ref entered);
             var requested = await inner.RecoverInstancesAsync(ofPluginType, cancellationToken);
             lock (gate)
             {
