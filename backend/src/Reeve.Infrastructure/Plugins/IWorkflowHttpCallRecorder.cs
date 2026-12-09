@@ -13,7 +13,7 @@ public sealed record RecordedHttpCall(string NodeId, string BlockTypeId, string 
 
 public sealed class WorkflowHttpCallRecorder : IWorkflowHttpCallRecorder
 {
-    private readonly object _gate = new();
+    private readonly System.Threading.Lock _gate = new();
     private readonly List<RecordedHttpCall> _calls = new();
 
     public void Append(RecordedHttpCall call) { lock (_gate) _calls.Add(call); }

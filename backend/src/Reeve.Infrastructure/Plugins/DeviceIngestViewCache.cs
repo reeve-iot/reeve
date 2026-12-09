@@ -32,7 +32,7 @@ public sealed class DeviceIngestViewCache : IDisposable
 
     private readonly ConcurrentDictionary<Guid, Entry> _entries = new();
     private readonly ConcurrentDictionary<string, UnknownSource> _unknownSources = new(StringComparer.Ordinal);
-    private readonly object _sourceLookupGate = new();
+    private readonly System.Threading.Lock _sourceLookupGate = new();
 
     private long _epoch;
     private long _sourceLookupEpoch;
@@ -73,12 +73,10 @@ public sealed class DeviceIngestViewCache : IDisposable
                 {
                     InvalidateAllLocal();
                 }
-                else if (hint is not null)
+                else if (hint is not null
+                    && ((hint.LogicalDeviceIds?.Length ?? 0) > 0 || (hint.SourceIds?.Length ?? 0) > 0))
                 {
-                    if ((hint.LogicalDeviceIds?.Length ?? 0) > 0 || (hint.SourceIds?.Length ?? 0) > 0)
-                    {
-                        InvalidateLocal(hint.LogicalDeviceIds ?? [], hint.SourceIds ?? []);
-                    }
+                    InvalidateLocal(hint.LogicalDeviceIds ?? [], hint.SourceIds ?? []);
                 }
 
                 return Task.CompletedTask;

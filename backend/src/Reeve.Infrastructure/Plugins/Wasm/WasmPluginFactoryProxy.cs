@@ -30,7 +30,7 @@ public sealed class WasmPluginFactoryProxy : IPluginFactory
 
     public string PluginTypeId { get; }
 
-    public string DisplayName => string.IsNullOrWhiteSpace(_descriptor.DisplayName) ? PluginTypeId : _descriptor.DisplayName!;
+    public string DisplayName => string.IsNullOrWhiteSpace(_descriptor.DisplayName) ? PluginTypeId : _descriptor.DisplayName;
 
     public string Description => _descriptor.Description ?? string.Empty;
 

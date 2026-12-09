@@ -111,13 +111,13 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
                     if (closeWhenIdle)
                     {
                         entry.LastActivity = timeProvider.GetTimestamp();
-                        entry.Timer = timeProvider.CreateTimer(_ => _ = CloseIdleAsync(entry), null, PooledHandleLimits.IdleTimeout, Timeout.InfiniteTimeSpan);
+                        entry.Timer = timeProvider.CreateTimer(unused => { _ = CloseIdleAsync(entry); }, null, PooledHandleLimits.IdleTimeout, Timeout.InfiniteTimeSpan);
                     }
 
                     if (lifetime is { } span)
                     {
                         entry.Lifetime = span;
-                        entry.LifetimeTimer = timeProvider.CreateTimer(_ => _ = CloseExpiredAsync(entry), null, span, Timeout.InfiniteTimeSpan);
+                        entry.LifetimeTimer = timeProvider.CreateTimer(unused => { _ = CloseExpiredAsync(entry); }, null, span, Timeout.InfiniteTimeSpan);
                     }
                 }
             }

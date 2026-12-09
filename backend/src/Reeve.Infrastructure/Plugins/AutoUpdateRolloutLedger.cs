@@ -15,6 +15,10 @@ internal sealed partial class AutoUpdateRolloutLedger(
     ISystemClock clock,
     int maxAttempts)
 {
+    private const string AutoUpdateSubscriptionEntityType = "PluginAutoUpdateSubscription";
+
+    private const string AutoUpdateAppliedAction = "plugin.autoupdate.applied";
+
     private readonly int budget = Math.Max(1, maxAttempts);
 
     public async Task<bool> SettleAsync(PluginAutoUpdateSubscription sub, string baseline, CancellationToken cancellationToken)
@@ -45,7 +49,7 @@ internal sealed partial class AutoUpdateRolloutLedger(
                 return false;
 
             case PluginUpdateOutcomeState.Completed:
-                await audit.WriteAsync(new AuditEntry(null, "plugin.autoupdate.applied", "PluginAutoUpdateSubscription", sub.Id,
+                await audit.WriteAsync(new AuditEntry(null, AutoUpdateAppliedAction, AutoUpdateSubscriptionEntityType, sub.Id,
                     new { sub.PluginTypeId, oldVersion = outcome.FromVersion, newVersion = outcome.ToVersion, success = true }),
                     cancellationToken);
                 sub.ResetAttempts();
@@ -71,7 +75,7 @@ internal sealed partial class AutoUpdateRolloutLedger(
         logger.LogWarning(
             "Plugin auto-update: subscription {SubId} cannot take {Version}: the update to {Rolling} has made no progress since {Since:O}",
             sub.Id, attemptedVersion, rolling.ToVersion, rolling.LastProgressUtc);
-        await audit.WriteAsync(new AuditEntry(null, "plugin.autoupdate.applied", "PluginAutoUpdateSubscription", sub.Id,
+        await audit.WriteAsync(new AuditEntry(null, AutoUpdateAppliedAction, AutoUpdateSubscriptionEntityType, sub.Id,
             new { sub.PluginTypeId, attemptedVersion, success = false, reason = PluginRepositoryService.UpdateStalledReason }),
             cancellationToken);
     }
@@ -82,7 +86,7 @@ internal sealed partial class AutoUpdateRolloutLedger(
         var undone = outcome.State == PluginUpdateOutcomeState.RolledBack;
         var reason = undone ? PluginAnomalyCodes.UpdateRolledBack : PluginAnomalyCodes.UpdateRollbackFailed;
         var attempt = undone ? sub.AutoUpdateAttempts : Math.Max(sub.AutoUpdateAttempts, budget);
-        await audit.WriteAsync(new AuditEntry(null, "plugin.autoupdate.applied", "PluginAutoUpdateSubscription", sub.Id,
+        await audit.WriteAsync(new AuditEntry(null, AutoUpdateAppliedAction, AutoUpdateSubscriptionEntityType, sub.Id,
             new
             {
                 sub.PluginTypeId,
@@ -130,7 +134,7 @@ internal sealed partial class AutoUpdateRolloutLedger(
         {
             new { Code = reason, Severity = PluginAnomalySeverity.Critical, Previous = previous, Candidate = (string?)version },
         });
-        await audit.WriteAsync(new AuditEntry(null, "plugin.autoupdate.blocked", "PluginAutoUpdateSubscription", sub.Id,
+        await audit.WriteAsync(new AuditEntry(null, "plugin.autoupdate.blocked", AutoUpdateSubscriptionEntityType, sub.Id,
             new { sub.PluginTypeId, newVersion = version, reason, attempts = sub.AutoUpdateAttempts, detail }),
             cancellationToken);
         sub.SetPendingApproval(version, anomalies, clock.UtcNow);
@@ -146,7 +150,7 @@ internal sealed partial class AutoUpdateRolloutLedger(
         {
             if (string.Equals(sub.PendingApprovalVersion, counted, StringComparison.Ordinal))
             {
-                await audit.WriteAsync(new AuditEntry(null, "plugin.autoupdate.park_superseded", "PluginAutoUpdateSubscription", sub.Id,
+                await audit.WriteAsync(new AuditEntry(null, "plugin.autoupdate.park_superseded", AutoUpdateSubscriptionEntityType, sub.Id,
                     new { sub.PluginTypeId, parkedVersion = counted, newerCandidate = candidate }),
                     cancellationToken);
                 sub.ClearPendingApproval();
@@ -195,7 +199,7 @@ internal sealed partial class AutoUpdateRolloutLedger(
 
         sub.RecordAppliedVersion(candidate, clock.UtcNow);
         sub.ResetAttempts();
-        await audit.WriteAsync(new AuditEntry(null, "plugin.autoupdate.applied", "PluginAutoUpdateSubscription", sub.Id,
+        await audit.WriteAsync(new AuditEntry(null, AutoUpdateAppliedAction, AutoUpdateSubscriptionEntityType, sub.Id,
             new { sub.PluginTypeId, oldVersion = priorVersion, newVersion = candidate, success = true }),
             cancellationToken);
     }

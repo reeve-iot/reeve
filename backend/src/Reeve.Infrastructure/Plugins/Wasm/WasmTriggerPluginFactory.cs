@@ -35,7 +35,7 @@ internal sealed class WasmTriggerPluginFactory : ITriggerPluginFactory
 
     public string TriggerTypeId { get; }
 
-    public string DisplayName => string.IsNullOrWhiteSpace(_descriptor.DisplayName) ? TriggerTypeId : _descriptor.DisplayName!;
+    public string DisplayName => string.IsNullOrWhiteSpace(_descriptor.DisplayName) ? TriggerTypeId : _descriptor.DisplayName;
 
     public string Description => _descriptor.Description ?? string.Empty;
 

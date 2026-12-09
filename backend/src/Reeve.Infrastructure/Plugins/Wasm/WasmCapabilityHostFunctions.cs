@@ -11,6 +11,10 @@ namespace Reeve.Infrastructure.Plugins.Wasm;
 
 internal sealed class WasmCapabilityHostFunctions : IDisposable
 {
+    private const string IssueRaiseName = "issue_raise";
+    private const string DeviceIdMustBeGuid = "deviceId must be a GUID.";
+    private const string KeyRequired = "key is required.";
+
     private readonly IPluginHostServices _host;
     private readonly ILogger _logger;
     private readonly Guid _instanceId;
@@ -46,7 +50,7 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
             ["secret_protect"] = HandleSecretProtect,
             ["secret_unprotect"] = HandleSecretUnprotect,
             ["audit_write"] = HandleAuditWrite,
-            ["issue_raise"] = HandleIssueRaise,
+            [IssueRaiseName] = HandleIssueRaise,
             ["issue_clear"] = HandleIssueClear,
             ["http_fetch"] = HandleHttpFetch,
             ["devices_list"] = HandleDevicesList,
@@ -284,9 +288,9 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
 
     private string HandleIssueRaise(string req)
     {
-        if (!Admit(_budget.IssueRaise, "issue_raise"))
+        if (!Admit(_budget.IssueRaise, IssueRaiseName))
         {
-            return RateLimited("issue_raise");
+            return RateLimited(IssueRaiseName);
         }
 
         var r = WasmAbi.ReadRequest<IssueRaiseRequest>(req);
@@ -303,7 +307,7 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
         if (!TryRememberIssueCode(r.Code))
         {
             LogIssueCapOnce();
-            return RateLimited("issue_raise");
+            return RateLimited(IssueRaiseName);
         }
 
         Run(ct => _host.IssueRegistry.RaiseIssueAsync(
@@ -510,7 +514,7 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
         var r = WasmAbi.ReadRequest<DeviceIdRequest>(req);
         if (!Guid.TryParse(r.DeviceId, out var id))
         {
-            return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: "deviceId must be a GUID.");
+            return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: DeviceIdMustBeGuid);
         }
 
         var device = Run(ct => read.GetDeviceAsync(id, ct));
@@ -528,7 +532,7 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
         var r = WasmAbi.ReadRequest<DevicesControlRequest>(req);
         if (!Guid.TryParse(r.DeviceId, out var id))
         {
-            return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: "deviceId must be a GUID.");
+            return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: DeviceIdMustBeGuid);
         }
 
         if (r.Command.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
@@ -584,7 +588,7 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
         try
         {
             var reply = Run(ct =>
-                peers.InvokeAsync(r.PluginTypeId!, r.Payload ?? string.Empty, instanceId, ct));
+                peers.InvokeAsync(r.PluginTypeId, r.Payload ?? string.Empty, instanceId, ct));
             return WasmAbi.Ok(reply);
         }
         catch (PeerPluginNotAvailableException ex)
@@ -630,7 +634,7 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
         var r = WasmAbi.ReadRequest<DeviceIdRequest>(req);
         if (!Guid.TryParse(r.DeviceId, out var deviceId))
         {
-            return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: "deviceId must be a GUID.");
+            return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: DeviceIdMustBeGuid);
         }
 
         Run(ct => push.DeletePushDeviceAsync(deviceId, ct));
@@ -684,7 +688,7 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
         }
 
         var value = Run(ct => settings.WithSettingsStoreAsync(
-            (store, inner) => store.GetValueAsync<string>(r.IntegrationKey!, r.SettingKey!, inner), ct));
+            (store, inner) => store.GetValueAsync<string>(r.IntegrationKey, r.SettingKey, inner), ct));
         return WasmAbi.Ok(new SettingsValueResponse(value));
     }
 
@@ -703,7 +707,7 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
         }
 
         Run(ct => settings.WithSettingsStoreAsync(
-            (store, inner) => store.SaveValueAsync<string?>(r.IntegrationKey!, r.SettingKey!, r.Value, DateTimeOffset.UtcNow, inner),
+            (store, inner) => store.SaveValueAsync<string?>(r.IntegrationKey, r.SettingKey, r.Value, DateTimeOffset.UtcNow, inner),
             ct));
         return WasmAbi.Ok();
     }
@@ -719,10 +723,10 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
         var r = WasmAbi.ReadRequest<StorageKeyRequest>(req);
         if (string.IsNullOrWhiteSpace(r.Key))
         {
-            return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: "key is required.");
+            return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: KeyRequired);
         }
 
-        var bytes = Run(ct => storage.Storage.GetBytesAsync(r.Key!, ct));
+        var bytes = Run(ct => storage.Storage.GetBytesAsync(r.Key, ct));
         return WasmAbi.Ok(new StorageGetResponse(bytes is null ? null : Convert.ToBase64String(bytes)));
     }
 
@@ -737,7 +741,7 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
         var r = WasmAbi.ReadRequest<StoragePutRequest>(req);
         if (string.IsNullOrWhiteSpace(r.Key))
         {
-            return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: "key is required.");
+            return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: KeyRequired);
         }
 
         byte[] data;
@@ -750,7 +754,7 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
             return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: "dataB64 must be valid base64.");
         }
 
-        Run(ct => storage.Storage.PutBytesAsync(r.Key!, data, null, ct));
+        Run(ct => storage.Storage.PutBytesAsync(r.Key, data, null, ct));
         return WasmAbi.Ok();
     }
 
@@ -765,10 +769,10 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
         var r = WasmAbi.ReadRequest<StorageKeyRequest>(req);
         if (string.IsNullOrWhiteSpace(r.Key))
         {
-            return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: "key is required.");
+            return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: KeyRequired);
         }
 
-        var deleted = Run(ct => storage.Storage.DeleteAsync(r.Key!, ct));
+        var deleted = Run(ct => storage.Storage.DeleteAsync(r.Key, ct));
         return WasmAbi.Ok(new StorageBoolResponse(deleted));
     }
 
@@ -783,10 +787,10 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
         var r = WasmAbi.ReadRequest<StorageKeyRequest>(req);
         if (string.IsNullOrWhiteSpace(r.Key))
         {
-            return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: "key is required.");
+            return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: KeyRequired);
         }
 
-        var exists = Run(ct => storage.Storage.ExistsAsync(r.Key!, ct));
+        var exists = Run(ct => storage.Storage.ExistsAsync(r.Key, ct));
         return WasmAbi.Ok(new StorageBoolResponse(exists));
     }
 
@@ -795,8 +799,8 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
         var cache = _host.TryGet<IPluginDistributedCache>();
         if (cache is null) return WasmAbi.Denied(PluginPermissions.Cache);
         var r = WasmAbi.ReadRequest<CacheKeyRequest>(req);
-        if (string.IsNullOrWhiteSpace(r.Key)) return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: "key is required.");
-        var value = Run(ct => cache.GetAsync(r.Key!, ct));
+        if (string.IsNullOrWhiteSpace(r.Key)) return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: KeyRequired);
+        var value = Run(ct => cache.GetAsync(r.Key, ct));
         return WasmAbi.Ok(new CacheValueResponse(value));
     }
 
@@ -805,11 +809,11 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
         var cache = _host.TryGet<IPluginDistributedCache>();
         if (cache is null) return WasmAbi.Denied(PluginPermissions.Cache);
         var r = WasmAbi.ReadRequest<CacheSetRequest>(req);
-        if (string.IsNullOrWhiteSpace(r.Key)) return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: "key is required.");
+        if (string.IsNullOrWhiteSpace(r.Key)) return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: KeyRequired);
         var ttl = r.TtlSeconds is { } s and > 0
             ? TimeSpan.FromSeconds((double)Math.Min(s, (ulong)PluginDistributedCache.MaxTtl.TotalSeconds))
             : (TimeSpan?)null;
-        Run(ct => cache.SetAsync(r.Key!, r.Value ?? string.Empty, ttl, ct));
+        Run(ct => cache.SetAsync(r.Key, r.Value ?? string.Empty, ttl, ct));
         return WasmAbi.Ok(new CacheBoolResponse(true));
     }
 
@@ -818,8 +822,8 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
         var cache = _host.TryGet<IPluginDistributedCache>();
         if (cache is null) return WasmAbi.Denied(PluginPermissions.Cache);
         var r = WasmAbi.ReadRequest<CacheKeyRequest>(req);
-        if (string.IsNullOrWhiteSpace(r.Key)) return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: "key is required.");
-        Run(ct => cache.RemoveAsync(r.Key!, ct));
+        if (string.IsNullOrWhiteSpace(r.Key)) return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: KeyRequired);
+        Run(ct => cache.RemoveAsync(r.Key, ct));
         return WasmAbi.Ok(new CacheBoolResponse(true));
     }
 
@@ -828,8 +832,8 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
         var cache = _host.TryGet<IPluginDistributedCache>();
         if (cache is null) return WasmAbi.Denied(PluginPermissions.Cache);
         var r = WasmAbi.ReadRequest<CacheKeyRequest>(req);
-        if (string.IsNullOrWhiteSpace(r.Key)) return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: "key is required.");
-        var value = Run(ct => cache.GetDeleteAsync(r.Key!, ct));
+        if (string.IsNullOrWhiteSpace(r.Key)) return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: KeyRequired);
+        var value = Run(ct => cache.GetDeleteAsync(r.Key, ct));
         return WasmAbi.Ok(new CacheValueResponse(value));
     }
 
@@ -862,7 +866,7 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
         var r = WasmAbi.ReadRequest<DeviceIdRequest>(req);
         if (!Guid.TryParse(r.DeviceId, out var id))
         {
-            return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: "deviceId must be a GUID.");
+            return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: DeviceIdMustBeGuid);
         }
 
         var doc = Run(ct => read.DeviceMetadata.GetAsync(id, ct));
@@ -888,7 +892,7 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
         var r = WasmAbi.ReadRequest<DeviceMetaSetRequest>(req);
         if (!Guid.TryParse(r.DeviceId, out var id))
         {
-            return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: "deviceId must be a GUID.");
+            return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: DeviceIdMustBeGuid);
         }
 
         var metadata = r.Metadata;
@@ -913,7 +917,7 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
         var r = WasmAbi.ReadRequest<DeviceIdRequest>(req);
         if (!Guid.TryParse(r.DeviceId, out var id))
         {
-            return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: "deviceId must be a GUID.");
+            return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: DeviceIdMustBeGuid);
         }
 
         Run(ct => read.DeviceMetadata.DeleteAsync(id, ct));
@@ -946,14 +950,14 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
         }
 
         var stateJson = r.StateJson ?? "{}";
-        if (!WasmCanonicalState.TryRead(r.DeviceSourceId!, stateJson, out var canonical, out var refusal))
+        if (!WasmCanonicalState.TryRead(r.DeviceSourceId, stateJson, out var canonical, out var refusal))
         {
             return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: refusal);
         }
 
         Run(ct => canonical is null
-            ? _host.DeviceEvents.DeviceStateChangedAsync(r.DeviceSourceId!, stateJson, ct)
-            : _host.DeviceEvents.DeviceStateChangedAsync(r.DeviceSourceId!, canonical, rawVendorPayload: null, ct));
+            ? _host.DeviceEvents.DeviceStateChangedAsync(r.DeviceSourceId, stateJson, ct)
+            : _host.DeviceEvents.DeviceStateChangedAsync(r.DeviceSourceId, canonical, rawVendorPayload: null, ct));
         return WasmAbi.Ok();
     }
 
@@ -966,7 +970,7 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
         }
 
         Run(ct =>
-            _host.DeviceEvents.DeviceAvailabilityChangedAsync(r.DeviceSourceId!, r.Online, ct));
+            _host.DeviceEvents.DeviceAvailabilityChangedAsync(r.DeviceSourceId, r.Online, ct));
         return WasmAbi.Ok();
     }
 
@@ -979,7 +983,7 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
         }
 
         Run(ct =>
-            _host.DeviceEvents.DeviceRemovedAsync(r.DeviceSourceId!, ct));
+            _host.DeviceEvents.DeviceRemovedAsync(r.DeviceSourceId, ct));
         return WasmAbi.Ok();
     }
 

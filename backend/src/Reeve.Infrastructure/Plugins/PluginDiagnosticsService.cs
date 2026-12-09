@@ -30,6 +30,8 @@ public sealed class PluginDiagnosticsService(
     ILogger<PluginDiagnosticsService> logger,
     TimeProvider? timeProvider = null)
 {
+    private const string ErrorKey = "_error";
+
     private readonly TimeProvider time = timeProvider ?? TimeProvider.System;
 
     public const string RedactionPlaceholder = "***REDACTED***";
@@ -168,7 +170,7 @@ public sealed class PluginDiagnosticsService(
                 logger.LogWarning(
                     "Plugin instance {InstanceId}: IPluginDiagnostics.CollectAsync exceeded the {TimeoutSeconds}s budget (elapsed: {ElapsedMs}ms). Returning timeout envelope.",
                     instanceId, timeoutSeconds, sw.ElapsedMilliseconds);
-                return new Dictionary<string, object?> { ["_error"] = "timeout" };
+                return new Dictionary<string, object?> { [ErrorKey] = "timeout" };
             }
 
             collected = await collectTask;
@@ -179,7 +181,7 @@ public sealed class PluginDiagnosticsService(
             logger.LogWarning(
                 "Plugin instance {InstanceId}: IPluginDiagnostics.CollectAsync exceeded the {TimeoutSeconds}s budget via cooperative cancellation (elapsed: {ElapsedMs}ms). Returning timeout envelope.",
                 instanceId, timeoutSeconds, sw.ElapsedMilliseconds);
-            return new Dictionary<string, object?> { ["_error"] = "timeout" };
+            return new Dictionary<string, object?> { [ErrorKey] = "timeout" };
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -191,7 +193,7 @@ public sealed class PluginDiagnosticsService(
             logger.LogWarning(
                 "Plugin instance {InstanceId}: the pool's pluginCustomData answer does not fit into a frame. Returning too_large envelope.",
                 instanceId);
-            return new Dictionary<string, object?> { ["_error"] = "too_large" };
+            return new Dictionary<string, object?> { [ErrorKey] = "too_large" };
         }
         catch (Exception ex)
         {
@@ -203,7 +205,7 @@ public sealed class PluginDiagnosticsService(
                 instanceId, ex.GetType().Name);
             return new Dictionary<string, object?>
             {
-                ["_error"] = ex.GetType().Name,
+                [ErrorKey] = ex.GetType().Name,
                 ["_message"] = truncatedMessage
             };
         }
@@ -219,7 +221,7 @@ public sealed class PluginDiagnosticsService(
                 instanceId, sizeBytes, MaxCustomDataBytes);
             return new Dictionary<string, object?>
             {
-                ["_error"] = "too_large",
+                [ErrorKey] = "too_large",
                 ["sizeBytes"] = sizeBytes
             };
         }

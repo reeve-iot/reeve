@@ -74,6 +74,9 @@ public sealed partial class PluginInstanceManager(
     IPluginReloadGuard? reloadGuard = null,
     IHostApplicationLifetime? lifetime = null) : IPluginInstanceManager, IOutputPluginsByType, IRunningPluginGrants, IRunningPluginInstances, IPluginFaultSnapshot, Reeve.Infrastructure.Plugins.Cluster.IPluginInstanceStarter
 {
+    private const string PluginInstanceEntityType = "PluginInstance";
+    private const string DrainFailedAction = "plugin.drain.failed";
+
     internal static readonly TimeSpan DrainCaptureBudget = TimeSpan.FromSeconds(5);
     internal static readonly TimeSpan LifecycleCallBudget = PluginLifecycleCall.Budget;
     internal const string PreviousCopyStillRunning =
@@ -324,66 +327,64 @@ public sealed partial class PluginInstanceManager(
             string? instanceSensitiveFieldNamesJson;
             IReadOnlySet<string> unreadableSecretFields;
             InstanceConfigReadResult configRead;
+            lock (lane.Gate)
             {
-                lock (lane.Gate)
-                {
-                    if (!op.MayStart)
-                        return CallExit.Abandon();
-                    op.ReadSeq = startedOnReadSeq = Interlocked.Increment(ref readSequences);
-                }
-                builtOn = generationGuard.BeginBuild();
-                var pluginInstance = await instanceRows.LoadForStartAsync(instanceId, builtOn, cancellationToken).ConfigureAwait(false);
                 if (!op.MayStart)
                     return CallExit.Abandon();
-                if (faultedPlugins.TryRemove(instanceId, out priorFault))
+                op.ReadSeq = startedOnReadSeq = Interlocked.Increment(ref readSequences);
+            }
+            builtOn = generationGuard.BeginBuild();
+            var pluginInstance = await instanceRows.LoadForStartAsync(instanceId, builtOn, cancellationToken).ConfigureAwait(false);
+            if (!op.MayStart)
+                return CallExit.Abandon();
+            if (faultedPlugins.TryRemove(instanceId, out priorFault))
+            {
+                priorFaultMessage = priorFault.ErrorMessage;
+                priorFaultRecord = runtimeRecords.Get(instanceId);
+            }
+            if (pluginInstance is null)
+            {
+                return await RefuseRowAsync(instanceId, lane, op, pluginTypeId: null, NotStartedReason.RowGone).ConfigureAwait(false);
+            }
+
+            pluginTypeId = pluginInstance.Value.PluginTypeId;
+            startedOnRevision = pluginInstance.Value.ConfigRevision;
+            lock (lane.Gate)
+                op.ReadRevision = startedOnRevision;
+            if (!pluginInstance.Value.IsEnabled)
+            {
+                return await RefuseRowAsync(instanceId, lane, op, pluginTypeId, NotStartedReason.RowDisabled).ConfigureAwait(false);
+            }
+            if (pluginRegistry.IsInstanceless(pluginTypeId) && pluginRegistry.FindRegistered(pluginTypeId) is null)
+            {
+                return SkipInstanceless(instanceId, pluginTypeId);
+            }
+
+            if (abandonedCalls.IsPending(instanceId))
+            {
+                logger.LogWarning("Plugin instance {InstanceId} ({PluginTypeId}) NOT started: {Reason}",
+                    instanceId, pluginTypeId, PreviousCopyStillRunning);
+                if (priorFaultMessage is not null)
+                    faultedPlugins[instanceId] = priorFault;
+                return Faulted(instanceId, pluginTypeId, recordVersion: null, occurrenceVersion: null, PreviousCopyStillRunning);
+            }
+
+            runtimeRecords.SetStarting(instanceId, pluginTypeId);
+
+            if (PluginRepositoryService.IsReservedPluginTypeId(pluginTypeId))
+            {
+                var reservedLevel = recoveryBackoff.IsNewRefusal(instanceId, "reserved_plugin_type_id") ? LogLevel.Error : LogLevel.Debug;
+                if (logger.IsEnabled(reservedLevel))
                 {
-                    priorFaultMessage = priorFault.ErrorMessage;
-                    priorFaultRecord = runtimeRecords.Get(instanceId);
-                }
-                if (pluginInstance is null)
-                {
-                    return await RefuseRowAsync(instanceId, lane, op, pluginTypeId: null, NotStartedReason.RowGone).ConfigureAwait(false);
+                    logger.Log(reservedLevel,
+                        "Plugin instance {InstanceId} NOT started: its plugin type '{PluginTypeId}' is reserved "
+                        + "(an api/plugins route segment or the platform's own plugin type id). Uninstall it and "
+                        + "re-install the plugin under a different plugin type id.",
+                        instanceId, pluginTypeId);
                 }
 
-                pluginTypeId = pluginInstance.Value.PluginTypeId;
-                startedOnRevision = pluginInstance.Value.ConfigRevision;
-                lock (lane.Gate)
-                    op.ReadRevision = startedOnRevision;
-                if (!pluginInstance.Value.IsEnabled)
-                {
-                    return await RefuseRowAsync(instanceId, lane, op, pluginTypeId, NotStartedReason.RowDisabled).ConfigureAwait(false);
-                }
-                if (pluginRegistry.IsInstanceless(pluginTypeId) && pluginRegistry.FindRegistered(pluginTypeId) is null)
-                {
-                    return SkipInstanceless(instanceId, pluginTypeId);
-                }
-
-                if (abandonedCalls.IsPending(instanceId))
-                {
-                    logger.LogWarning("Plugin instance {InstanceId} ({PluginTypeId}) NOT started: {Reason}",
-                        instanceId, pluginTypeId, PreviousCopyStillRunning);
-                    if (priorFaultMessage is not null)
-                        faultedPlugins[instanceId] = priorFault;
-                    return Faulted(instanceId, pluginTypeId, recordVersion: null, occurrenceVersion: null, PreviousCopyStillRunning);
-                }
-
-                runtimeRecords.SetStarting(instanceId, pluginTypeId);
-
-                if (PluginRepositoryService.IsReservedPluginTypeId(pluginTypeId))
-                {
-                    var reservedLevel = recoveryBackoff.IsNewRefusal(instanceId, "reserved_plugin_type_id") ? LogLevel.Error : LogLevel.Debug;
-                    if (logger.IsEnabled(reservedLevel))
-                    {
-                        logger.Log(reservedLevel,
-                            "Plugin instance {InstanceId} NOT started: its plugin type '{PluginTypeId}' is reserved "
-                            + "(an api/plugins route segment or the platform's own plugin type id). Uninstall it and "
-                            + "re-install the plugin under a different plugin type id.",
-                            instanceId, pluginTypeId);
-                    }
-
-                    faultedPlugins[instanceId] = (pluginTypeId, "reserved_plugin_type_id");
-                    return Faulted(instanceId, pluginTypeId, recordVersion: null, occurrenceVersion: null, "reserved_plugin_type_id");
-                }
+                faultedPlugins[instanceId] = (pluginTypeId, "reserved_plugin_type_id");
+                return Faulted(instanceId, pluginTypeId, recordVersion: null, occurrenceVersion: null, "reserved_plugin_type_id");
             }
 
             string assemblyPath;
@@ -474,7 +475,7 @@ public sealed partial class PluginInstanceManager(
                     await auditWriter.WriteAsync(new AuditEntry(
                         null,
                         "plugin.load.identity_mismatch",
-                        "PluginInstance",
+                        PluginInstanceEntityType,
                         instanceId,
                         new
                         {
@@ -552,7 +553,7 @@ public sealed partial class PluginInstanceManager(
                         if (failure.ReasonChanged)
                         {
                             var audit = secretResolver.ServiceProvider.GetRequiredService<Reeve.Application.Auditing.IAuditWriter>();
-                            await audit.WriteAsync(new Reeve.Application.Auditing.AuditEntry(null, "secrets.resolve_failed", "PluginInstance", instanceId,
+                            await audit.WriteAsync(new Reeve.Application.Auditing.AuditEntry(null, "secrets.resolve_failed", PluginInstanceEntityType, instanceId,
                                 new { reference = failingReference, failure = ex.Kind.ToString() }), cancellationToken).ConfigureAwait(false);
                         }
                         throw;
@@ -801,10 +802,9 @@ public sealed partial class PluginInstanceManager(
         Guid instanceId, InstanceLane lane, LaneOperation op, string? pluginTypeId, NotStartedReason reason)
     {
         secretWaits.Clear(instanceId);
-        RunningEntry? detached;
         lock (lane.Gate)
-            op.Detached = detached = Detach(instanceId);
-        detached = op.TakeDetached();
+            op.Detached = Detach(instanceId);
+        var detached = op.TakeDetached();
         await StopCoreAsync(instanceId, detached, op.StopToken).ConfigureAwait(false);
         if (reason == NotStartedReason.RowGone)
         {
@@ -886,9 +886,6 @@ public sealed partial class PluginInstanceManager(
 
     private CallResult CancellationResult() =>
         IsStopping ? new CallResult.Refused(RefusalKind.Stopping) : new CallResult.Cancelled();
-
-    private CallResult Finish(CallResult result) =>
-        IsStopping && result is not (CallResult.Ok or CallResult.Stopped) ? new CallResult.Refused(RefusalKind.Stopping) : result;
 
     private static CallResult Finish(CallResult result, bool stopping) =>
         stopping && result is not (CallResult.Ok or CallResult.Stopped) ? new CallResult.Refused(RefusalKind.Stopping) : result;
@@ -1028,7 +1025,7 @@ public sealed partial class PluginInstanceManager(
             return;
         using var scope = serviceScopeFactory.CreateScope();
         var writer = scope.ServiceProvider.GetRequiredService<IAuditWriter>();
-        await writer.WriteAsync(new AuditEntry(null, "plugin.load.rejected", "PluginInstance", instanceId,
+        await writer.WriteAsync(new AuditEntry(null, "plugin.load.rejected", PluginInstanceEntityType, instanceId,
             new { instanceId, pluginTypeId, reason = code, requiredRuntimeMajor }), cancellationToken);
     }
 
@@ -1363,7 +1360,6 @@ public sealed partial class PluginInstanceManager(
 
     private async Task<CallExit> ReloadPluginInstanceCoreAsync(Guid instanceId, InstanceLane lane, LaneOperation op)
     {
-        var cancellationToken = op.StartToken;
         if (!op.MayStart)
             return CallExit.Abandon();
         if (PeekRunningType(instanceId) is not { } runningTypeId)
@@ -1428,14 +1424,12 @@ public sealed partial class PluginInstanceManager(
 
         CallExit started;
         byte[]? drainedState;
-        {
-            var swap = await StopForReloadAsync(instanceId, pluginTypeId, oldVersion, lane, op).ConfigureAwait(false);
-            if (swap.Exit is { } failedExit)
-                return failedExit;
+        var swap = await StopForReloadAsync(instanceId, pluginTypeId, oldVersion, lane, op).ConfigureAwait(false);
+        if (swap.Exit is { } failedExit)
+            return failedExit;
 
-            drainedState = swap.DrainedState;
-            started = await StartInstanceInternalAsync(instanceId, lane, op);
-        }
+        drainedState = swap.DrainedState;
+        started = await StartInstanceInternalAsync(instanceId, lane, op);
         if (started.Result is not CallResult.Ok ok)
             return started;
 
@@ -1460,9 +1454,9 @@ public sealed partial class PluginInstanceManager(
             }
 
             await TryWriteAuditAsync(restoreFailure is null
-                ? new AuditEntry(null, "plugin.drain.succeeded", "PluginInstance", instanceId,
+                ? new AuditEntry(null, "plugin.drain.succeeded", PluginInstanceEntityType, instanceId,
                     new { instanceId, pluginTypeId, bytes = drainedState.Length })
-                : new AuditEntry(null, "plugin.drain.failed", "PluginInstance", instanceId,
+                : new AuditEntry(null, DrainFailedAction, PluginInstanceEntityType, instanceId,
                     new { instanceId, pluginTypeId, reason = "restore_exception", exceptionType = restoreFailure.GetType().Name }),
                 cancellationToken).ConfigureAwait(false);
         }
@@ -1596,8 +1590,8 @@ public sealed partial class PluginInstanceManager(
                     var auditWriter = auditScope.ServiceProvider.GetRequiredService<IAuditWriter>();
                     await auditWriter.WriteAsync(new AuditEntry(
                         null,
-                        "plugin.drain.failed",
-                        "PluginInstance",
+                        DrainFailedAction,
+                        PluginInstanceEntityType,
                         instanceId,
                         new { instanceId, pluginTypeId, reason = "timeout", budgetSeconds = DrainCaptureBudget.TotalSeconds }), cancellationToken);
                 }
@@ -1621,8 +1615,8 @@ public sealed partial class PluginInstanceManager(
             var auditWriter = auditScope.ServiceProvider.GetRequiredService<IAuditWriter>();
             await auditWriter.WriteAsync(new AuditEntry(
                 null,
-                "plugin.drain.failed",
-                "PluginInstance",
+                DrainFailedAction,
+                PluginInstanceEntityType,
                 instanceId,
                 new { instanceId, pluginTypeId, reason = "timeout", budgetSeconds = DrainCaptureBudget.TotalSeconds }), cancellationToken);
             return null;
@@ -1635,8 +1629,8 @@ public sealed partial class PluginInstanceManager(
             var auditWriter = auditScope.ServiceProvider.GetRequiredService<IAuditWriter>();
             await auditWriter.WriteAsync(new AuditEntry(
                 null,
-                "plugin.drain.failed",
-                "PluginInstance",
+                DrainFailedAction,
+                PluginInstanceEntityType,
                 instanceId,
                 new { instanceId, pluginTypeId, reason = "exception", exceptionType = ex.GetType().Name }), cancellationToken);
             return null;

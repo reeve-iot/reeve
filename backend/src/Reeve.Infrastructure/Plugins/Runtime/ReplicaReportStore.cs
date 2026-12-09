@@ -38,7 +38,7 @@ public sealed class ReplicaReportStore
     private const int LivenessWindowsBeforeForgotten = 2;
 
     private readonly TimeProvider _time;
-    private readonly object _gate = new();
+    private readonly System.Threading.Lock _gate = new();
     private readonly Dictionary<(string ReplicaId, string PluginTypeId), List<ReplicaTypeReport>> _reports = new();
     private readonly Dictionary<string, DateTimeOffset> _absentSince = new(StringComparer.Ordinal);
 
