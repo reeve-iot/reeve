@@ -1991,26 +1991,26 @@ starts when its back-off ends and not at the publication, and a plugin that ends
 describe is not started again at every relaunch. "Runs in a pool" is the start path's own choice: an installed
 assembly, or a registered `PooledPluginFactory`; a type that starts in place (a WASM type, or a factory a host
 registered itself) is left to the sweep. The publication requests each start from the instance's lane, so a start
-already pending is joined and not doubled; a publication that arrives before the boot has finished waits for it and starts its instances then, and in safe
-mode nothing is requested; it
-logs one Information line when it requested at least one start. A failure of the request is logged at Error and ends
-nothing. The sweep stays the net under a publication nobody observed. The instance stays faulted with the
-pool-not-running text meanwhile. A start whose own `plugin.create` or `plugin.start` call was running when the pool
-ended (`session_ended`), and a start whose verification describe was running when the pool ended (`session_ended` as
-well), counts against the instance like any other failure and backs off, so a plugin that ends the pool in its own
-start or in its describe does not end it again at every sweep. A describe that ran past its budget
-(`deadline_exceeded`, with a text that says the type could not be verified because the pool '{id}' did not describe it
-within 30 s) is a failure of the instance too and backs off: the pool is still up, and the describe holds a pool
-thread until the plugin's code returns, so the backoff bounds how often it is repeated. `PooledCallFailures.MetNoPool`
-is the predicate for a start that met no pool; `PooledCallFailures.CarriesNoVersion` covers `pool_not_running`,
-`session_ended` and the overrun, the failures that no version is held to. The first failed start of a stretch of "met
-no pool" failures of an instance is logged at Error, and the sweep's "re-attempting start" line, the repeated failure
-and the sweep's outcome line are Debug while the stretch lasts. The stretch ends when a start of the instance succeeds
-or fails for another reason, when the instance is stopped or started explicitly, or when a plugin grant convergence
-resets the recovery backoffs of every instance; the next "met no pool" is logged at Error again. The report has its
-own state in `PluginRecoveryBackoff` and does not disturb the one-time compatibility warning of the instance. The rest
-of the start is the identity check, the sensitive fields and configuration, the host services, and the
-lifecycle-bounded start, in which `plugin.create` and `plugin.start` run in the pool. The backend holds no load
+already pending is joined and not doubled; a publication of a pool that connects from outside that arrives before the
+boot has finished waits for it and starts its instances when the boot finishes, while the default pool's publication
+inside the boot starts nothing, and in safe mode nothing is requested; it logs one Information line when it requested at
+least one start. A failure of the request is logged at Error and ends nothing. The sweep stays the net under a
+publication nobody observed. The instance stays faulted with the pool-not-running text meanwhile. A start whose own
+`plugin.create` or `plugin.start` call was running when the pool ended (`session_ended`), and a start whose verification
+describe was running when the pool ended (`session_ended` as well), counts against the instance like any other failure
+and backs off, so a plugin that ends the pool in its own start or in its describe does not end it again at every sweep.
+A describe that ran past its budget (`deadline_exceeded`, with a text that says the type could not be verified because
+the pool '{id}' did not describe it within 30 s) is a failure of the instance too and backs off: the pool is still up,
+and the describe holds a pool thread until the plugin's code returns, so the backoff bounds how often it is repeated.
+`PooledCallFailures.MetNoPool` is the predicate for a start that met no pool; `PooledCallFailures.CarriesNoVersion`
+covers `pool_not_running`, `session_ended` and the overrun, the failures that no version is held to. The first failed
+start of a stretch of "met no pool" failures of an instance is logged at Error, and the sweep's "re-attempting start"
+line, the repeated failure and the sweep's outcome line are Debug while the stretch lasts. The stretch ends when a start
+of the instance succeeds or fails for another reason, when the instance is stopped or started explicitly, or when a
+plugin grant convergence resets the recovery backoffs of every instance; the next "met no pool" is logged at Error
+again. The report has its own state in `PluginRecoveryBackoff` and does not disturb the one-time compatibility warning
+of the instance. The rest of the start is the identity check, the sensitive fields and configuration, the host services,
+and the lifecycle-bounded start, in which `plugin.create` and `plugin.start` run in the pool. The backend holds no load
 context for the instance.
 
 A stop, restart, configuration change or reload stops and disposes the pooled plugin, which sends `plugin.dispose`,
