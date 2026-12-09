@@ -141,20 +141,6 @@ public sealed class PooledPluginTests
         plugin.PoolId.Should().BeNull();
     }
 
-    private sealed class NeverPublishedReplicas : IPoolReplicas
-    {
-        public PoolReplica? TryGetLocal(string poolId) => null;
-
-        public PoolReplica? Find(PoolReplicaId replicaId) => null;
-
-        public Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken) =>
-            new TaskCompletionSource<PoolReplica>().Task.WaitAsync(cancellationToken);
-
-        public void Abandon(PoolReplicaId replicaId, string reason)
-        {
-        }
-    }
-
     [Fact]
     public async Task The_judgement_of_a_reload_describes_the_type_in_the_assigned_pool()
     {

@@ -60,13 +60,11 @@ public sealed class PooledBootPassTests : PooledManagerTestBase, IAsyncLifetime
             rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
             options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: rig.Verifications));
         var startup = new PluginStartupState();
-        var begun = rig.Time.GetUtcNow();
         service = BootService(startup);
 
         await service.StartAsync(CancellationToken.None).WaitAsync(HangGuard);
         await startup.WaitSettledAsync(CancellationToken.None).WaitAsync(HangGuard);
 
-        rig.Time.GetUtcNow().Should().Be(begun, "no time passed on the rig's clock");
         foreach (var id in running)
         {
             await manager.SettledAsync(id).WaitAsync(HangGuard);

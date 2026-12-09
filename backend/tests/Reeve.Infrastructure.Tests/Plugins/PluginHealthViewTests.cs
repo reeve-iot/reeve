@@ -338,7 +338,7 @@ public sealed class PluginHealthViewTests
     [Fact]
     public async Task A_pool_not_published_since_the_boot_is_not_reported_before_the_pool_comes_up_bound()
     {
-        const string poolId = "default";
+        const string poolId = PoolIds.Default;
         RegisterPooledType();
         assignments.Assign(Instance.PluginTypeId, poolId);
         poolPresence.Of(poolId).Returns(new PoolPresence(null, Now, false));

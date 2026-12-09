@@ -94,10 +94,10 @@ public sealed class PooledCallFailuresTests
     [Fact]
     public void A_start_without_a_pool_that_connects_from_outside_says_not_connected_and_keeps_the_code()
     {
-        var failure = PooledCallFailures.PoolNotRunningForStart(TypeId, Garage, TimeSpan.FromSeconds(20));
+        var failure = PooledCallFailures.PoolNotConnectedForStart(TypeId, Garage);
 
         failure.Code.Should().Be(PluginCallCodes.PoolNotRunning);
-        failure.Message.Should().Contain("while the pool 'garage' is not connected").And.NotContain("not running ").And.NotContain("within").And.NotContain("20");
+        failure.Message.Should().Contain("while the pool 'garage' is not connected").And.NotContain("not running ").And.NotContain("within");
     }
 
     [Fact]

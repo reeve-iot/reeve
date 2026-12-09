@@ -10,6 +10,7 @@ using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
@@ -272,6 +273,41 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
     }
 
     [Fact]
+    public async Task Interleaving_a_publish_after_an_outside_pool_start_looked_for_its_replica_joins_the_start_that_then_fails_and_the_next_sweep_starts_the_instance()
+    {
+        InstallAndAssign();
+        var look = new HoldingLook(rig.Replicas);
+        manager = NewManager(pooledTypes: PooledFactories.TypesOver(
+            look, new PoolCalls(() => look), rig.Bindings, rig.Time,
+            options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: rig.Verifications));
+        _records.MarkBootFinished();
+        var observed = new ObservedStarts(manager);
+        await RecoveryAsync(observed);
+        await observed.WhenCalledAsync(1).WaitAsync(HangGuard);
+        var second = await rig.PreparePoolAsync(SecondPool);
+        var held = look.HoldNext(SecondPool);
+        (await manager.RecoverEnabledInstancesAsync(CancellationToken.None).WaitAsync(HangGuard)).Should().Be(1);
+        await held.Reached.WaitAsync(HangGuard);
+
+        rig.Publish(second);
+        await observed.WhenCalledAsync(2).WaitAsync(HangGuard);
+
+        observed.Answers[1].Should().Be(0, "the sweep's start is in flight and the publish joins it");
+        second.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
+        held.Release();
+        await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);
+
+        manager.IsInstanceRunning(_instanceId).Should().BeFalse("the start looked before the publication and failed");
+        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PluginCallCodes.PoolNotRunning);
+        second.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
+        (await manager.RecoverEnabledInstancesAsync(CancellationToken.None).WaitAsync(HangGuard)).Should().Be(1);
+        await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);
+
+        manager.IsInstanceRunning(_instanceId).Should().BeTrue("the next sweep starts it");
+        second.Calls.CountOf(LifecycleTargets.Create).Should().Be(1);
+    }
+
+    [Fact]
     public async Task Interleaving_two_publishes_whose_recoveries_overlap_start_the_instance_once()
     {
         InstallAndAssign();
@@ -376,41 +412,45 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         }
     }
 
-    internal sealed class CountingPublications(IPoolPublications inner) : IPoolPublications
+    private sealed class HoldingLook(IPoolReplicas inner) : IPoolReplicas
     {
         private readonly Lock gate = new();
-        private readonly List<(int Count, TaskCompletionSource Signal)> waiting = [];
-        private int seen;
+        private (string PoolId, FixedPoolAssignments.ReadHold Hold)? held;
 
-        public IReadOnlyList<PoolReplica> Published => inner.Published;
-
-        public IDisposable Observe(Action<PoolReplica> published) => inner.Observe(replica =>
+        public FixedPoolAssignments.ReadHold HoldNext(string poolId)
         {
-            published(replica);
+            var hold = new FixedPoolAssignments.ReadHold();
             lock (gate)
             {
-                seen++;
-                foreach (var (count, signal) in waiting.Where(entry => seen >= entry.Count))
-                {
-                    signal.TrySetResult();
-                }
+                held = (poolId, hold);
             }
-        });
 
-        public Task WhenSeenAsync(int count)
-        {
-            lock (gate)
-            {
-                if (seen >= count)
-                {
-                    return Task.CompletedTask;
-                }
-
-                var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                waiting.Add((count, signal));
-                return signal.Task;
-            }
+            return hold;
         }
+
+        public PoolReplica? TryGetLocal(string poolId)
+        {
+            var found = inner.TryGetLocal(poolId);
+            FixedPoolAssignments.ReadHold? hold = null;
+            lock (gate)
+            {
+                if (held is { } current && current.PoolId == poolId)
+                {
+                    held = null;
+                    hold = current.Hold;
+                }
+            }
+
+            hold?.Pass();
+            return found;
+        }
+
+        public PoolReplica? Find(PoolReplicaId replicaId) => inner.Find(replicaId);
+
+        public Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken) =>
+            inner.WaitForLocalAsync(poolId, cancellationToken);
+
+        public void Abandon(PoolReplicaId replicaId, string reason) => inner.Abandon(replicaId, reason);
     }
 
     private sealed class ObservedStarts(IWaitingInstanceStarts inner) : IWaitingInstanceStarts

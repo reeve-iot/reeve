@@ -231,14 +231,16 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         PluginDeclaration declared,
         CancellationToken cancellationToken)
     {
-        var running = PoolIds.ConnectsFromOutside(poolId)
-            ? replicas.TryGetLocal(poolId) ?? throw PooledCallFailures.PoolNotRunningForStart(pluginTypeId, poolId, PoolComesUp)
-            : await WaitForDefaultPoolAsync(replicas, timeProvider, pluginTypeId, poolId, cancellationToken).ConfigureAwait(false);
+        var running = StartWaitsFor(poolId)
+            ? await WaitForDefaultPoolAsync(replicas, timeProvider, pluginTypeId, poolId, cancellationToken).ConfigureAwait(false)
+            : replicas.TryGetLocal(poolId) ?? throw PooledCallFailures.PoolNotConnectedForStart(pluginTypeId, poolId);
 
         var assemblySha256 = await VerifyTypeInAsync(
             running, verification, hashes, pluginTypeId, version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
         return (running, assemblySha256);
     }
+
+    internal static bool StartWaitsFor(string poolId) => !PoolIds.ConnectsFromOutside(poolId);
 
     private static async Task<PoolReplica> WaitForDefaultPoolAsync(
         IPoolReplicas replicas, TimeProvider timeProvider, string pluginTypeId, string poolId, CancellationToken cancellationToken)
