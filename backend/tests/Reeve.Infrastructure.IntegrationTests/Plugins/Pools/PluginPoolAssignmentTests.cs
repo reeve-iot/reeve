@@ -18,6 +18,7 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Application.Configuration;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Onboarding;
@@ -41,8 +42,14 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
     private readonly List<IDisposable> publications = [];
     private readonly string assemblyPath = Path.GetTempFileName();
 
+    private PooledStartIntegrationTests.StartedEgress? startedEgress;
+
+    private PoolEgressAccess Egress =>
+        (startedEgress ??= PooledStartIntegrationTests.NewStartedEgress(world.Services.GetRequiredService<IServiceScopeFactory>())).Access;
+
     public void Dispose()
     {
+        startedEgress?.Dispose();
         foreach (var publication in publications)
         {
             publication.Dispose();
@@ -167,8 +174,7 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
                     new PoolCalls(() => owner.directory),
                     new PooledBindings(),
                     TimeProvider.System,
-                    PooledStartIntegrationTests.NewStartedEgressAccess(
-                        owner.Scopes),
+                    owner.Egress,
                     NullLoggerFactory.Instance,
                     Options.Create(new PluginsOptions()),
                     new PooledCallBudgets(Options.Create(new DeviceOnboardingServiceOptions()), Options.Create(new WorkloadObservationReplicationOptions())),

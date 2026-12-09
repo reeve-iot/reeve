@@ -1695,7 +1695,10 @@ public sealed partial class PluginRepositoryService(
             if (logger.IsEnabled(LogLevel.Information))
             {
                 var loggedReason = LogValue.Safe(outcome.Reason);
-                LogNativeInstanceFailedAfterRegistration(logger, targetVersion, loggedInstance, loggedReason);
+                if (load is { Kind: Runtime.CallKind.Reload, Result: Runtime.CallResult.Failed { IsRefusal: true } })
+                    LogNativeInstanceReloadRefusedBeforeStop(logger, targetVersion, loggedInstance, loggedReason);
+                else
+                    LogNativeInstanceFailedAfterRegistration(logger, targetVersion, loggedInstance, loggedReason);
             }
         }
         else if (remedy == Runtime.ActivationRemedy.Restart && outcome.Verdict == Runtime.ActivationVerdict.Succeeded)
@@ -5809,6 +5812,9 @@ public sealed partial class PluginRepositoryService(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin install: native plugin at {Version} is registered; instance {InstanceId} failed in that version's own code ({Reason}). Its health shows the fault, and the replica retries the start.")]
     private static partial void LogNativeInstanceFailedAfterRegistration(ILogger logger, string version, string instanceId, string? reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin install: native plugin at {Version} is registered; instance {InstanceId} kept running the previous version because its reload was refused ({Reason}); the refusal is recorded at that version.")]
+    private static partial void LogNativeInstanceReloadRefusedBeforeStop(ILogger logger, string version, string instanceId, string? reason);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin sync: another worker holds {LockKey}; waiting to run this pass after it.")]
     private static partial void LogPluginSyncLockHeldWaiting(ILogger logger, string lockKey);

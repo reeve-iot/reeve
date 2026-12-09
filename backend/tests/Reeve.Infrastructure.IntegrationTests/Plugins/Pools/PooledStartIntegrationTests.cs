@@ -188,10 +188,25 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
 
     internal static PoolEgressAccess NewEgressAccess() => NewEgressAccess(Substitute.For<IServiceScopeFactory>(), started: false);
 
-    internal static PoolEgressAccess NewStartedEgressAccess(IServiceScopeFactory scopes) =>
-        NewEgressAccess(scopes, started: true);
+    internal static StartedEgress NewStartedEgress(IServiceScopeFactory scopes) => new(scopes);
 
-    private static PoolEgressAccess NewEgressAccess(IServiceScopeFactory scopes, bool started)
+    internal sealed class StartedEgress : IDisposable
+    {
+        private readonly PoolEgressProxy proxy;
+
+        public StartedEgress(IServiceScopeFactory scopes)
+        {
+            (Access, proxy) = Build(scopes, started: true);
+        }
+
+        public PoolEgressAccess Access { get; }
+
+        public void Dispose() => proxy.DisposeAsync().AsTask().GetAwaiter().GetResult();
+    }
+
+    private static PoolEgressAccess NewEgressAccess(IServiceScopeFactory scopes, bool started) => Build(scopes, started).Access;
+
+    private static (PoolEgressAccess Access, PoolEgressProxy Proxy) Build(IServiceScopeFactory scopes, bool started)
     {
         var options = Options.Create(new SsrfGuardOptions());
         var grants = new PoolEgressGrants(NullLogger<PoolEgressGrants>.Instance);
@@ -204,7 +219,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
             proxy.StartAsync(CancellationToken.None).GetAwaiter().GetResult();
         }
 
-        return new PoolEgressAccess(grants, proxy, options, Substitute.For<IPluginGrantStore>(), scopes);
+        return (new PoolEgressAccess(grants, proxy, options, Substitute.For<IPluginGrantStore>(), scopes), proxy);
     }
 
     private async Task ReplaceConfigAsync(Guid instanceId, ProbeFile probe)

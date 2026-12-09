@@ -579,6 +579,48 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     }
 
     [Fact]
+    public async Task A_reload_refused_before_its_stop_logs_that_the_old_copy_keeps_running()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager
+        {
+            RunningIds = { instanceId },
+            ReloadResult = new Rt.CallResult.Failed("refused for the address", Target) { IsRefusal = true },
+        };
+        var logger = new LineLogger();
+
+        await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: true, Target, Registered, logger, CancellationToken.None);
+
+        var line = logger.Lines.Should().ContainSingle().Subject;
+        line.Should().StartWith(
+            $"Plugin install: native plugin at {Target} is registered; instance {instanceId} kept running the previous version "
+            + "because its reload was refused (");
+        line.Should().Contain("refused for the address");
+        line.Should().EndWith("); the refusal is recorded at that version.");
+    }
+
+    [Fact]
+    public async Task A_reload_that_failed_in_the_versions_own_code_logs_the_health_and_the_retry()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager
+        {
+            RunningIds = { instanceId },
+            ReloadResult = new Rt.CallResult.Failed("boom", Target),
+        };
+        var logger = new LineLogger();
+
+        await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: true, Target, Registered, logger, CancellationToken.None);
+
+        var line = logger.Lines.Should().ContainSingle().Subject;
+        line.Should().StartWith(
+            $"Plugin install: native plugin at {Target} is registered; instance {instanceId} failed in that version's own code (");
+        line.Should().EndWith("). Its health shows the fault, and the replica retries the start.");
+    }
+
+    [Fact]
     public async Task A_version_floor_refusal_does_not_ask_for_a_restart()
     {
         var instanceId = Guid.NewGuid();
@@ -893,6 +935,19 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
             Result = new Rt.CallResult.Ok(Target),
             Blocks = swap,
         });
+    }
+
+    private sealed class LineLogger : Microsoft.Extensions.Logging.ILogger
+    {
+        public List<string> Lines { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state,
+            Exception? exception, Func<TState, Exception?, string> formatter) => Lines.Add(formatter(state, exception));
     }
 
     private sealed class RecordingInstanceManager : IPluginInstanceManager
