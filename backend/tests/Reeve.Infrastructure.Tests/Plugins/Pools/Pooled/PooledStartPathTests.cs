@@ -270,7 +270,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PluginCallCodes.PoolNotRunning).And.Contain("the pool 'ghost' is not connected");
         var again = await manager.ReloadPluginInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
         again.Should().BeOfType<CallResult.Gone>("the lane is free and the instance is not running");
-        rig.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(waits, "neither the start nor the reload waited for the pool");
+        rig.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(waits, "the start did not wait for the pool");
     }
 
     [Fact]

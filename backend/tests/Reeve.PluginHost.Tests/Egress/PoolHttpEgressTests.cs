@@ -397,7 +397,7 @@ public sealed partial class PoolHttpEgressTests
     }
 
     [Fact]
-    public async Task A_bare_ipv6_proxy_host_builds_a_proxy_the_chain_uses_and_the_line_names_it_in_brackets()
+    public async Task A_bare_ipv6_proxy_host_configures_the_chain_with_a_bracketed_proxy_that_the_line_names()
     {
         Uri? proxied = null;
         await using var rig = new EgressRig(

@@ -464,17 +464,17 @@ The pool egress proxy offers username and password authentication and no other m
 memory, and refused once the binding is unbound: its instance is disposed, its start fails or is cancelled, its scope is
 closed or its open fails or is cancelled, its binding is replaced or the replica's `Lost` is signalled, which on a lost
 session or an abandoned replica is after the pool process has exited or the 5 s exit wait has passed, and the
-connections opened with them end at that moment. In the default pool, credentials isolate a binding only from other
-local processes, and another binding of the same pool can read them; in a pool that connects from outside they cross the
-pools' network in clear and protect one binding and its allowlist. A connection is judged against the grant of the
-binding its credentials name, never against anything the client sends. The proxy has two listeners. The loopback one is
-always there, on `127.0.0.1` and a port the system chooses, and serves the default pool. A network one exists only when
-`Plugins:Pools:EgressProxy` is set and serves the pools that connect from outside; it is not started in safe mode. A
-credential is valid on the listener of its binding's pool only, and the other listener answers it as wrong credentials.
-The pool a binding runs in decides which address it is told, and a binding with an egress gate in a pool that connects
-from outside is refused while no address is configured. The lines of both listeners name the end point they belong to,
-and the pool host's warning for a request that failed because it could not reach the proxy names the proxy by host and
-port, for the default pool too.
+connections opened with them end at that moment. Another binding of the same pool can read a binding's credentials in
+either kind of pool. In the default pool they isolate a binding only from other local processes; in a pool that connects
+from outside they cross the pools' network in clear and protect one binding and its allowlist. A connection is judged
+against the grant of the binding its credentials name, never against anything the client sends. The proxy has two
+listeners. The loopback one is always there, on `127.0.0.1` and a port the system chooses, and serves the default pool.
+A network one exists only when `Plugins:Pools:EgressProxy` is set and serves the pools that connect from outside; it is
+not started in safe mode. A credential is valid on the listener of its binding's pool only, and the other listener
+answers it as wrong credentials. The pool a binding runs in decides which address it is told, and a binding with an
+egress gate in a pool that connects from outside is refused while no address is configured. The lines of both listeners
+name the end point they belong to, and the pool host's warning for a request that failed because it could not reach the
+proxy names the proxy by host and port, for the default pool too.
 
 ### A report from a pool is never trusted to clear what the backend observed itself
 

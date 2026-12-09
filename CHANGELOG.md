@@ -116,11 +116,11 @@ Upgrading:
 - A start for a pool that connects from outside does not wait for the pool: with no live replica it fails at once with
   `pool_not_running` and the text "The plugin type '…' cannot start while the pool '…' is not connected
   (pool_not_running).". The start of the default pool still waits up to 20 seconds and keeps its text.
-- The lines of the egress proxy that name a listener now end with its end point: "The egress proxy on <end point> is
+- The lines of the egress proxy that name a listener now name its end point: "The egress proxy on <end point> is
   refusing connections: …" (both lines), "The egress proxy on <end point> stopped accepting connections", "The SOCKS5
-  server on <end point> failed to accept a connection and tries again." and "A SOCKS5 client presented credentials
-  that match no running binding on <end point>; …", which also covers a credential sent to the other listener. A log
-  match on the old text of one of them misses it.
+  server on <end point> failed to accept a connection and tries again." and "A SOCKS5 client presented credentials that
+  match no running binding on <end point>; …", which also covers a credential sent to the other listener. A log match on
+  the old text of one of them misses it.
 - The pool host's Warning for a plugin request that failed because the egress proxy could not be reached reads "Plugin
   HTTP <method> <host><path> failed (the egress proxy <host>:<port> cannot be reached: <error type>) after <n>ms
   (reported by the plugin process)", for the default pool too. In a pool that connects from outside a connect or a

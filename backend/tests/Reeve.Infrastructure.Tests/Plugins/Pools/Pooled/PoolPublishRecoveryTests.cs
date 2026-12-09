@@ -250,7 +250,7 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
 
         observed.Answers.Should().Equal(1);
         manager.IsInstanceRunning(_instanceId).Should().BeFalse();
-        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PluginCallCodes.PoolNotRunning);
+        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PluginCallCodes.PoolNotRunning).And.Contain("is not connected");
         manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().Equal([_instanceId], "the start that failed at once as not connected records no back-off");
         rig.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(waits, "the start fails at once as not connected");
         second.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
@@ -405,7 +405,7 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);
 
         manager.IsInstanceRunning(_instanceId).Should().BeFalse("the start looked before the publication and failed");
-        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PluginCallCodes.PoolNotRunning);
+        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PluginCallCodes.PoolNotRunning).And.Contain("is not connected");
         second.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
         (await manager.RecoverEnabledInstancesAsync(CancellationToken.None).WaitAsync(HangGuard)).Should().Be(1);
         await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);

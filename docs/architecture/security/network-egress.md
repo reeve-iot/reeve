@@ -180,34 +180,33 @@ The user name is the binding's subject id (format `N`): the instance id, or the 
 password is 32 random bytes, drawn at each start of the instance or open of the scope and kept in memory only. The
 backend opens the credentials before it creates the instance or opens the scope in the pool and sends them with the
 create or open request, together with the proxy's address, the connect timeout and the client's response buffer cap. A
-binding of the default pool is sent `127.0.0.1` and the loopback listener's port. A binding of a pool that connects
-from outside is sent the advertised host and the port of the network listener: it dials that address, which the pool does
-not check and resolves itself when it is a name. A binding with an egress gate
-in such a pool, on a host without the section, is refused before any credentials are made, with the code
-`egress_proxy_not_configured` and the text "The plugin type '{type}' uses network egress and runs in the pool '{pool}',
-which connects from outside, but no egress proxy address is configured for such pools (Plugins:Pools:EgressProxy)."; a
-binding with no egress gate is sent no proxy settings.
-The credentials stop authenticating when the binding is unbound: the instance is disposed or its start fails or is
-cancelled, the scope is closed or its open fails or is cancelled, and when the replica's `Lost` is signalled, which on a
-lost session or an abandoned replica is after the pool process has exited or the 5 s exit wait has passed, and the
-connections opened with them are closed at that moment. A restart or an open draws a new password. The credentials are
-valid on the replica that supervises the binding, and on the listener of the binding's pool only: another replica's
-proxy knows nothing of them, and the other listener of the same proxy answers them as wrong credentials, so a password
-of a default-pool binding does not open the network listener. The password of a pool that connects from outside crosses
-the pools' network in clear, as SOCKS5 username and password authentication does; it protects one binding and its
-allowlist, not the backend, and the port is to be reachable from the pools' network only ([known
-limitations](known-limitations.md#a-plugin-reaches-the-network-through-the-proxy-only-by-its-vended-client)).
+binding of the default pool is sent `127.0.0.1` and the loopback listener's port. A binding of a pool that connects from
+outside is sent the advertised host and the port of the network listener: it dials that address, which the pool does not
+check and resolves itself when it is a name. A binding with an egress gate in such a pool, on a host without the
+section, is refused before any credentials are made, with the code `egress_proxy_not_configured` and the text "The
+plugin type '{type}' uses network egress and runs in the pool '{pool}', which connects from outside, but no egress proxy
+address is configured for such pools (Plugins:Pools:EgressProxy)."; a binding with no egress gate is sent no proxy
+settings. The credentials stop authenticating when the binding is unbound: the instance is disposed or its start fails
+or is cancelled, the scope is closed or its open fails or is cancelled, and when the replica's `Lost` is signalled,
+which on a lost session or an abandoned replica is after the pool process has exited or the 5 s exit wait has passed,
+and the connections opened with them are closed at that moment. A restart or an open draws a new password. The
+credentials are valid on the replica that supervises the binding, and on the listener of the binding's pool only:
+another replica's proxy knows nothing of them, and the other listener of the same proxy answers them as wrong
+credentials, so a password of a default-pool binding does not open the network listener. The password of a pool that
+connects from outside crosses the pools' network in clear, as SOCKS5 username and password authentication does; it
+protects one binding and its allowlist, not the backend, and the port is to be reachable from the pools' network only
+([known limitations](known-limitations.md#a-plugin-reaches-the-network-through-the-proxy-only-by-its-vended-client)).
 
 The section has three keys, which are set together or not at all: `Plugins:Pools:EgressProxy:ListenAddress`,
 `Plugins:Pools:EgressProxy:Port` and `Plugins:Pools:EgressProxy:AdvertisedHost`. `ListenAddress` is an IP address
-literal such as `0.0.0.0` or `::`, with no brackets and no port; an IPv4 address is four decimal numbers without
-leading zeros. `Port` is 1 to 65535, and is both the
-listen port and the port the pools dial. `AdvertisedHost` is a host name or an IP address literal of at most 253
-characters, and a bracketed IPv6 literal such as `[::1]` is accepted. A partial or invalid section stops the backend
-at start with a message that names the key, as every option of `Plugins:Pools` does. A bind that fails stops the start
-of the host with one message that names `Plugins:Pools:EgressProxy:ListenAddress`, `Plugins:Pools:EgressProxy:Port`,
-the address and the socket error, and counts as a failed boot toward safe mode. A clustered host refuses the section at
-start, as it refuses a stored extra pool. The options are read once, so a change needs a restart.
+literal such as `0.0.0.0` or `::`, with no brackets and no port; an IPv4 address is four decimal numbers without leading
+zeros. `Port` is 1 to 65535, and is both the listen port and the port the pools dial. `AdvertisedHost` is a host name or
+an IP address literal of at most 253 characters, and a bracketed IPv6 literal such as `[::1]` is accepted. A partial or
+invalid section stops the backend at start with a message that names the key, as every option of `Plugins:Pools` does. A
+bind that fails stops the start of the host with one message that names `Plugins:Pools:EgressProxy:ListenAddress`,
+`Plugins:Pools:EgressProxy:Port`, the address and the socket error, and counts as a failed boot toward safe mode. A
+clustered host refuses the section at start, as it refuses a stored extra pool. The options are read once, so a change
+needs a restart.
 
 A connection is judged in this order, and the first failure ends it:
 
@@ -287,11 +286,11 @@ instance's id for an instance. The binding is identified by that category, not b
 | Error | `A SOCKS5 connection failed unexpectedly and was closed.` | A connection failed in a way the proxy does not expect. |
 
 The lines without a binding category are written under the category of the proxy
-(`Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressProxy`); the five that carry `{EndPoint}` name the end point of
+(`Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressProxy`); the lines that carry `{EndPoint}` name the end point of
 the listener that wrote them, `127.0.0.1` and its port for the loopback one, so that two listeners under one category
-can be told apart. A dial that fails with a socket error or times out is
-not logged by the backend. A name the DNS lookup fails for (`HostNotFound`) is not recorded as blocked egress; a lookup
-that answers no address is recorded with `DnsUnresolvable`.
+can be told apart. A dial that fails with a socket error or times out is not logged by the backend. A name the DNS
+lookup fails for (`HostNotFound`) is not recorded as blocked egress; a lookup that answers no address is recorded with
+`DnsUnresolvable`.
 
 The blocked-egress rows and the `egress.denied` alerts of a pooled plugin come from the backend's own checks: the
 `host.egress.admit` answer, the proxy's grant check and the guard. An alert is cleared by the next successful connect
