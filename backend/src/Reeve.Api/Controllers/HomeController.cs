@@ -12,6 +12,8 @@ namespace Reeve.Api.Controllers;
 [Authorize(Policy = AuthorizationPolicies.AccessToken)]
 public sealed class HomeController(IHouseholdService householdService, IOnboardingService onboardingService) : ReeveControllerBase
 {
+    private const string InvalidAccessTokenMessage = "Invalid access token";
+
     private readonly IHouseholdService householdService = householdService;
     private readonly IOnboardingService onboardingService = onboardingService;
 
@@ -20,7 +22,7 @@ public sealed class HomeController(IHouseholdService householdService, IOnboardi
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -38,7 +40,7 @@ public sealed class HomeController(IHouseholdService householdService, IOnboardi
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -62,7 +64,7 @@ public sealed class HomeController(IHouseholdService householdService, IOnboardi
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -90,7 +92,7 @@ public sealed class HomeController(IHouseholdService householdService, IOnboardi
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         return Ok(await onboardingService.SeedDemoContentAsync(userId, cancellationToken));

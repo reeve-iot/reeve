@@ -26,6 +26,10 @@ public sealed class PluginsController(
     PluginViewService pluginViewService,
     IOptions<PluginDiagnosticsViewOptions> diagnosticsViewOptions) : ReeveControllerBase
 {
+    private const string InvalidAccessTokenMessage = "Invalid access token";
+    private const string PluginInstanceNotFoundMessage = "Plugin instance not found";
+    private const string ReasonKey = "reason";
+
     private readonly IPluginManagementService pluginManagementService = pluginManagementService;
     private readonly IAuditWriter auditWriter = auditWriter;
     private readonly PluginDiagnosticsService pluginDiagnosticsService = pluginDiagnosticsService;
@@ -46,7 +50,7 @@ public sealed class PluginsController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -66,7 +70,7 @@ public sealed class PluginsController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -88,7 +92,7 @@ public sealed class PluginsController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -109,7 +113,7 @@ public sealed class PluginsController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -118,7 +122,7 @@ public sealed class PluginsController(
         }
         catch (PluginInstanceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Plugin instance not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, PluginInstanceNotFoundMessage));
         }
         catch (UnauthorizedAccessException exception)
         {
@@ -137,7 +141,7 @@ public sealed class PluginsController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -166,7 +170,7 @@ public sealed class PluginsController(
         catch (PluginWorkloadConsentNotCoveredException exception)
         {
             var problem = CreateProblem(StatusCodes.Status409Conflict, exception.Message);
-            problem.Extensions["reason"] = PluginWorkloadConsentNotCoveredException.Reason;
+            problem.Extensions[ReasonKey] = PluginWorkloadConsentNotCoveredException.Reason;
             problem.Extensions["uncovered"] = exception.Uncovered;
             return StatusCode(StatusCodes.Status409Conflict, problem);
         }
@@ -190,7 +194,7 @@ public sealed class PluginsController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -201,7 +205,7 @@ public sealed class PluginsController(
         }
         catch (PluginInstanceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Plugin instance not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, PluginInstanceNotFoundMessage));
         }
         catch (PluginRequiredFieldsMissingException exception)
         {
@@ -230,7 +234,7 @@ public sealed class PluginsController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -240,7 +244,7 @@ public sealed class PluginsController(
         }
         catch (PluginInstanceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Plugin instance not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, PluginInstanceNotFoundMessage));
         }
         catch (PluginWorkloadTeardownNotConfirmedException exception)
         {
@@ -251,7 +255,7 @@ public sealed class PluginsController(
         catch (PluginInstallFailedException exception) when (exception.Reason == PluginInstallFailedException.InstallInProgressReason)
         {
             var problem = CreateProblem(StatusCodes.Status409Conflict, exception.Message);
-            problem.Extensions["reason"] = exception.Reason;
+            problem.Extensions[ReasonKey] = exception.Reason;
             return StatusCode(StatusCodes.Status409Conflict, problem);
         }
         catch (PluginInstanceFeedsUtilityMetersException exception)
@@ -262,7 +266,7 @@ public sealed class PluginsController(
                 Title = "Utility meters read from this plugin's devices",
                 Detail = exception.Message,
             };
-            problem.Extensions["reason"] = PluginInstanceFeedsUtilityMetersException.Reason;
+            problem.Extensions[ReasonKey] = PluginInstanceFeedsUtilityMetersException.Reason;
             problem.Extensions["meters"] = exception.MeterNames;
             return StatusCode(StatusCodes.Status409Conflict, problem);
         }
@@ -286,7 +290,7 @@ public sealed class PluginsController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -302,7 +306,7 @@ public sealed class PluginsController(
                 Title = "Plugin type still has instances",
                 Detail = exception.Message,
             };
-            problem.Extensions["reason"] = "instances_exist";
+            problem.Extensions[ReasonKey] = "instances_exist";
             problem.Extensions["instances"] = exception.InstanceNames;
             return StatusCode(StatusCodes.Status409Conflict, problem);
         }
@@ -325,7 +329,7 @@ public sealed class PluginsController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -334,7 +338,7 @@ public sealed class PluginsController(
         }
         catch (PluginInstanceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Plugin instance not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, PluginInstanceNotFoundMessage));
         }
         catch (UnauthorizedAccessException exception)
         {
@@ -351,7 +355,7 @@ public sealed class PluginsController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -360,7 +364,7 @@ public sealed class PluginsController(
         }
         catch (PluginInstanceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Plugin instance not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, PluginInstanceNotFoundMessage));
         }
         catch (PluginNotInputException exception)
         {
@@ -380,7 +384,7 @@ public sealed class PluginsController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -389,7 +393,7 @@ public sealed class PluginsController(
         }
         catch (PluginInstanceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Plugin instance not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, PluginInstanceNotFoundMessage));
         }
         catch (UnauthorizedAccessException exception)
         {
@@ -407,7 +411,7 @@ public sealed class PluginsController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -417,7 +421,7 @@ public sealed class PluginsController(
         }
         catch (PluginInstanceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Plugin instance not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, PluginInstanceNotFoundMessage));
         }
         catch (InvalidOperationException exception) when (!DatabaseContention.IsDatabaseFault(exception))
         {
@@ -438,7 +442,7 @@ public sealed class PluginsController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -466,7 +470,7 @@ public sealed class PluginsController(
         }
         catch (PluginInstanceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Plugin instance not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, PluginInstanceNotFoundMessage));
         }
         catch (UnauthorizedAccessException exception)
         {
@@ -529,7 +533,7 @@ public sealed class PluginsController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
         try
         {
@@ -538,7 +542,7 @@ public sealed class PluginsController(
         }
         catch (PluginInstanceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Plugin instance not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, PluginInstanceNotFoundMessage));
         }
         catch (UnauthorizedAccessException exception)
         {
@@ -557,7 +561,7 @@ public sealed class PluginsController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
         try
         {
@@ -583,7 +587,7 @@ public sealed class PluginsController(
     {
         if (!TryGetCurrentUserId(out _))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
         var ids = diagnosticsViewOptions.Value.IframeAllowlist
             .Where(s => !string.IsNullOrWhiteSpace(s))

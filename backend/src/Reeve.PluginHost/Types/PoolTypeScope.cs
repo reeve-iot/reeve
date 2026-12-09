@@ -82,9 +82,9 @@ internal sealed partial class PoolTypeScope(Guid bindingId, Guid subjectId, Pool
     internal async Task DisposeOwnedAsync(TeardownClock clock)
     {
         clock.Enter("an object owned by the scope");
-        foreach (var owned in TakeOwned())
+        foreach (var item in TakeOwned())
         {
-            await DisposeLoggedAsync(owned).ConfigureAwait(false);
+            await DisposeLoggedAsync(item).ConfigureAwait(false);
         }
     }
 

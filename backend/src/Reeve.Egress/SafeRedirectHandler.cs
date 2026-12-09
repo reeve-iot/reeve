@@ -36,7 +36,7 @@ public sealed class SafeRedirectHandler : DelegatingHandler
             var next = new HttpRequestMessage(HttpMethod.Get, target);
             if (request.Options.TryGetValue(EgressPathRedaction.RecordedPathKey, out _))
                 next.Options.Set(EgressPathRedaction.RecordedPathKey, EgressPathRedaction.Redact(next));
-            var current = request.RequestUri!;
+            var current = request.RequestUri;
             var hostChanged = !string.Equals(target.Host, current.Host, StringComparison.OrdinalIgnoreCase);
             var portChanged = target.Port != current.Port;
             var crossedBoundary = hostChanged || portChanged;

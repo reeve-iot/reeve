@@ -75,22 +75,22 @@ public sealed class WorkflowDebugNotifier(
         {
             if (value is JsonValue jsonValue && jsonValue.TryGetValue<string>(out var json))
             {
-                if (Encoding.UTF8.GetByteCount(json) > MaxSnapshotBytes) return JsonValue.Create("***")!;
+                if (Encoding.UTF8.GetByteCount(json) > MaxSnapshotBytes) return JsonValue.Create("***");
                 var parsed = JsonNode.Parse(json);
-                if (parsed is not JsonObject obj || IsTruncated(obj)) return JsonValue.Create("***")!;
-                return JsonValue.Create(WorkflowPayloadSanitizer.SanitizeJsonObject(json, _maxPayloadValueBytes))!;
+                if (parsed is not JsonObject obj || IsTruncated(obj)) return JsonValue.Create("***");
+                return JsonValue.Create(WorkflowPayloadSanitizer.SanitizeJsonObject(json, _maxPayloadValueBytes));
             }
             if (value is JsonObject objectValue)
             {
-                if (IsTruncated(objectValue)) return JsonValue.Create("***")!;
+                if (IsTruncated(objectValue)) return JsonValue.Create("***");
                 var sanitized = WorkflowPayloadSanitizer.SanitizeJsonObject(objectValue.ToJsonString(), _maxPayloadValueBytes);
                 return JsonNode.Parse(sanitized)!;
             }
-            return JsonValue.Create("***")!;
+            return JsonValue.Create("***");
         }
         catch (JsonException)
         {
-            return JsonValue.Create("***")!;
+            return JsonValue.Create("***");
         }
     }
 

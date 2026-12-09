@@ -155,17 +155,19 @@ internal static class MeterText
             return true;
         }
 
-        for (var index = 0; index < text.Length; index++)
+        var index = 0;
+        while (index < text.Length)
         {
             var character = text[index];
             if (!char.IsSurrogate(character))
             {
+                index++;
                 continue;
             }
 
             if (char.IsHighSurrogate(character) && index + 1 < text.Length && char.IsLowSurrogate(text[index + 1]))
             {
-                index++;
+                index += 2;
                 continue;
             }
 

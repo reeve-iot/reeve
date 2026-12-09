@@ -12,13 +12,15 @@ namespace Reeve.Api.Controllers;
 [Route("api/[controller]")]
 public sealed class LocationsController(ILocationService locationService) : ReeveControllerBase
 {
+    private const string InvalidAccessTokenMessage = "Invalid access token";
+
     [Authorize(Policy = ReeveAuthorizationPolicies.OwnerSelfService)]
     [HttpPost("me")]
     public async Task<IActionResult> UpdateMyLocation([FromBody] UpdateUserLocationRequest request, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         Guid? accessTokenId = Guid.TryParse(User.FindFirst(PatScopeClaims.TokenIdClaim)?.Value, out var tokenId) ? tokenId : null;
@@ -32,7 +34,7 @@ public sealed class LocationsController(ILocationService locationService) : Reev
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         var result = await locationService.GetLatestUserLocationAsync(userId, deviceKind, ReporterLabels.ResolveFilter(reporterLabel), cancellationToken);
@@ -49,7 +51,7 @@ public sealed class LocationsController(ILocationService locationService) : Reev
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         var result = await locationService.GetUserLocationsAsync(userId, from, to, limit, deviceKind, ReporterLabels.ResolveFilter(reporterLabel), cancellationToken);
@@ -64,7 +66,7 @@ public sealed class LocationsController(ILocationService locationService) : Reev
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         var result = await locationService.GetLatestUserLocationsAsync(userId: userId, cancellationToken: cancellationToken);

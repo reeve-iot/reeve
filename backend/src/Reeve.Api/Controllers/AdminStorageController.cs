@@ -13,6 +13,8 @@ namespace Reeve.Api.Controllers;
 [Authorize(Policy = PermissionCodes.HomeManage)]
 public sealed class AdminStorageController : ReeveControllerBase
 {
+    private const string InvalidAccessTokenMessage = "Invalid access token";
+
     private readonly IObjectStorageAdministrationService _service;
 
     public AdminStorageController(IObjectStorageAdministrationService service)
@@ -25,7 +27,7 @@ public sealed class AdminStorageController : ReeveControllerBase
     {
         if (!TryGetCurrentUserId(out _))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         return Ok(await _service.GetBackendStateAsync(ct));
@@ -36,7 +38,7 @@ public sealed class AdminStorageController : ReeveControllerBase
     {
         if (!TryGetCurrentUserId(out _))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         return Ok(await _service.GetMigrationStateAsync(ct));
@@ -47,7 +49,7 @@ public sealed class AdminStorageController : ReeveControllerBase
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -65,7 +67,7 @@ public sealed class AdminStorageController : ReeveControllerBase
     {
         if (!TryGetCurrentUserId(out _))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -84,7 +86,7 @@ public sealed class AdminStorageController : ReeveControllerBase
     {
         if (!TryGetCurrentUserId(out _))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -102,7 +104,7 @@ public sealed class AdminStorageController : ReeveControllerBase
     {
         if (!TryGetCurrentUserId(out _))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -121,7 +123,7 @@ public sealed class AdminStorageController : ReeveControllerBase
     {
         if (!TryGetCurrentUserId(out _))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -143,7 +145,7 @@ public sealed class AdminStorageController : ReeveControllerBase
     {
         if (!TryGetCurrentUserId(out _))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try

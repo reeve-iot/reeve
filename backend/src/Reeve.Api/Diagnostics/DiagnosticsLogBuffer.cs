@@ -10,7 +10,7 @@ public sealed class DiagnosticsLogBuffer
 
     public const int PerEntryOverheadBytes = 96;
 
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private readonly LinkedList<DiagnosticsLogEntry> entries = new();
     private long currentBytes;
 

@@ -274,8 +274,6 @@ internal sealed partial class CameraWebRtcRelay(
         }
     }
 
-    private Task SwallowAsync(Func<ValueTask> step, string what) => SwallowAsync(() => step().AsTask(), what);
-
     [LoggerMessage(Level = LogLevel.Debug, Message = "Camera signalling teardown step {Step} failed.")]
     private static partial void LogTeardownStepFailed(ILogger logger, Exception exception, string step);
 }

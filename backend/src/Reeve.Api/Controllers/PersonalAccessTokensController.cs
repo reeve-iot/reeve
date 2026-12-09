@@ -24,6 +24,8 @@ public sealed class PersonalAccessTokensController(
     IPatScopeValidator scopeValidator,
     AppAuthorizationService authorizationService) : ReeveControllerBase
 {
+    private const string UnauthenticatedValue = "Unauthenticated";
+
     private readonly IPersonalAccessTokenService tokenService = tokenService;
     private readonly IPatScopeValidator scopeValidator = scopeValidator;
     private readonly AppAuthorizationService authorizationService = authorizationService;
@@ -35,7 +37,7 @@ public sealed class PersonalAccessTokensController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Unauthenticated"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, UnauthenticatedValue));
         }
 
         var tokens = await tokenService.ListForUserAsync(userId, cancellationToken);
@@ -50,7 +52,7 @@ public sealed class PersonalAccessTokensController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Unauthenticated"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, UnauthenticatedValue));
         }
 
         var userPermissions = await authorizationService.GetPermissionCodesAsync(userId, cancellationToken);
@@ -74,7 +76,7 @@ public sealed class PersonalAccessTokensController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Unauthenticated"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, UnauthenticatedValue));
         }
 
         if (request is null || string.IsNullOrWhiteSpace(request.Name))
@@ -168,7 +170,7 @@ public sealed class PersonalAccessTokensController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Unauthenticated"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, UnauthenticatedValue));
         }
 
         var revoked = await tokenService.RevokeAsync(userId, tokenId, new PatAudit(userId, "auth.pat.revoked"), cancellationToken);

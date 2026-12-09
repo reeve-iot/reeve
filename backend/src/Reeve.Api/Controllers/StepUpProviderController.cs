@@ -22,6 +22,11 @@ public sealed class StepUpProviderController(
     IAuditWriter auditWriter,
     ISystemClock systemClock) : ReeveControllerBase
 {
+    private const string ExpiredChallengeKey = "expired_challenge";
+    private const string AuthStepUpFailureKey = "auth.step_up.failure";
+    private const string ProviderKey = "provider";
+    private const string IdentityMismatchKey = "identity_mismatch";
+
     private const string PkceCookieName = "rv_step_up_oidc";
 
     private const string PkceCookiePath = "/api/users/me/step-up/provider";
@@ -71,12 +76,12 @@ public sealed class StepUpProviderController(
         }
         catch (OidcProviderNotFoundException)
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "expired_challenge"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, ExpiredChallengeKey));
         }
 
         if (challenge is null)
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "expired_challenge"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, ExpiredChallengeKey));
         }
 
         Response.Cookies.Append(PkceCookieName, challenge.SignedPkcePayload, new CookieOptions
@@ -109,7 +114,7 @@ public sealed class StepUpProviderController(
 
         if (!Request.Cookies.TryGetValue(PkceCookieName, out var signedPkce) || string.IsNullOrWhiteSpace(signedPkce))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "expired_challenge"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, ExpiredChallengeKey));
         }
 
         Response.Cookies.Delete(PkceCookieName, new CookieOptions { Path = PkceCookiePath });
@@ -121,27 +126,27 @@ public sealed class StepUpProviderController(
         }
         catch (InvalidOidcStateException)
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "expired_challenge"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, ExpiredChallengeKey));
         }
 
         if (state.StepUpUserId is null || state.StepUpPurpose is null || state.StepUpChallengeToken is null)
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "expired_challenge"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, ExpiredChallengeKey));
         }
 
         if (sessionUserId != state.StepUpUserId)
         {
             await auditWriter.WriteAsync(
-                new AuditEntry(sessionUserId, "auth.step_up.failure", "User", sessionUserId,
-                    new { method = "provider", reason = "identity_mismatch", stage = "state" }),
+                new AuditEntry(sessionUserId, AuthStepUpFailureKey, "User", sessionUserId,
+                    new { method = ProviderKey, reason = IdentityMismatchKey, stage = "state" }),
                 cancellationToken);
 
             await auditWriter.WriteAsync(
-                new AuditEntry(state.StepUpUserId.Value, "auth.step_up.failure", "User", state.StepUpUserId.Value,
-                    new { method = "provider", reason = "identity_mismatch", stage = "state", scope = "sealed_user" }),
+                new AuditEntry(state.StepUpUserId.Value, AuthStepUpFailureKey, "User", state.StepUpUserId.Value,
+                    new { method = ProviderKey, reason = IdentityMismatchKey, stage = "state", scope = "sealed_user" }),
                 cancellationToken);
 
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "identity_mismatch"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, IdentityMismatchKey));
         }
 
         StepUpProviderAssertion exchanged;
@@ -155,7 +160,7 @@ public sealed class StepUpProviderController(
             InvalidOidcCallbackException or
             OidcProviderNotFoundException)
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "expired_challenge"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, ExpiredChallengeKey));
         }
 
         var snapshot = await signInMethodReader.ReadAsync(sessionUserId, cancellationToken);
@@ -166,34 +171,34 @@ public sealed class StepUpProviderController(
         if (!matches)
         {
             await auditWriter.WriteAsync(
-                new AuditEntry(sessionUserId, "auth.step_up.failure", "User", sessionUserId,
-                    new { method = "provider", reason = "identity_mismatch", issuer = exchanged.Issuer }),
+                new AuditEntry(sessionUserId, AuthStepUpFailureKey, "User", sessionUserId,
+                    new { method = ProviderKey, reason = IdentityMismatchKey, issuer = exchanged.Issuer }),
                 cancellationToken);
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "identity_mismatch"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, IdentityMismatchKey));
         }
 
         if (exchanged.AuthenticatedAtUtc is not { } authenticatedAt)
         {
             await auditWriter.WriteAsync(
-                new AuditEntry(sessionUserId, "auth.step_up.failure", "User", sessionUserId,
+                new AuditEntry(sessionUserId, AuthStepUpFailureKey, "User", sessionUserId,
                     new
                     {
-                        method = "provider",
+                        method = ProviderKey,
                         reason = "stale_reauthentication",
                         detail = "auth_time_absent",
                         issuer = exchanged.Issuer,
                     }),
                 cancellationToken);
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "expired_challenge"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, ExpiredChallengeKey));
         }
 
         if (authenticatedAt < state.IssuedAtUtc - IdpClockSkewTolerance)
         {
             await auditWriter.WriteAsync(
-                new AuditEntry(sessionUserId, "auth.step_up.failure", "User", sessionUserId,
+                new AuditEntry(sessionUserId, AuthStepUpFailureKey, "User", sessionUserId,
                     new
                     {
-                        method = "provider",
+                        method = ProviderKey,
                         reason = "stale_reauthentication",
                         detail = "auth_time_stale",
                         issuer = exchanged.Issuer,
@@ -201,7 +206,7 @@ public sealed class StepUpProviderController(
                         ceremonyBegunAtUtc = state.IssuedAtUtc,
                     }),
                 cancellationToken);
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "expired_challenge"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, ExpiredChallengeKey));
         }
 
         var token = await stepUpService.MintAfterProviderProofAsync(
@@ -214,7 +219,7 @@ public sealed class StepUpProviderController(
 
         if (token is null)
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "expired_challenge"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, ExpiredChallengeKey));
         }
 
         return Ok(new StepUpVerifyResponse(token, systemClock.UtcNow.Add(StepUpTokenLifetime.Value)));
