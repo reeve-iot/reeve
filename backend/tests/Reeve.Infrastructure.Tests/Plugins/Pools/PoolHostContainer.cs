@@ -356,5 +356,11 @@ internal sealed class ValidatesWithoutEgressProxySection : IValidateOptions<Plug
     private readonly PluginPoolsOptionsValidator validator = new();
 
     public ValidateOptionsResult Validate(string? name, PluginPoolsOptions options) =>
-        validator.Validate(name, new PluginPoolsOptions { Default = options.Default });
+        validator.Validate(name, new PluginPoolsOptions
+        {
+            Default = options.Default,
+            EgressProxy = options.EgressProxy is { Port: 0 } section
+                ? new PoolEgressProxyOptions { ListenAddress = section.ListenAddress, Port = 1, AdvertisedHost = section.AdvertisedHost }
+                : options.EgressProxy,
+        });
 }

@@ -757,6 +757,7 @@ public sealed class PoolEgressProxyTests
         onWrongListener.Should().Be(withWrongPassword).And.Be(1);
         (await wrongListener.ReadToEndAsync("the end of the connection")).Should().BeEmpty();
         (await wrongPassword.ReadToEndAsync("the end of the connection")).Should().BeEmpty();
+        rig.Logs.Entries.Any(entry => entry.Level == LogLevel.Warning).Should().BeTrue("both refusals are logged");
         rig.Logs.Entries.Any(entry => entry.Message.Contains(network.Credentials.Username) || entry.Message.Contains(network.Credentials.Password))
             .Should().BeFalse("no log line holds the proxy user name or password");
     }
