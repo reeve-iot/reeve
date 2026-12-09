@@ -1251,42 +1251,42 @@ answered. Any failure of the close is logged at Warning and never thrown. `Relea
 to the replica of every published pool and does nothing for a pool without one, because a pool that is not running holds
 no context, and a pool answers the release of a type it does not hold with success; a failed release is logged and not
 thrown. The pool takes the contexts of the type out of its table, so that the next open of the type loads its assembly
-again; an open of another hash retires a context without claims in the same way, so a release matters for an assembly
+again; an open of another build retires a context without claims in the same way, so a release matters for an assembly
 whose file did not change.
 
-While the session runs, a context is retired with `PluginLoadContext.Retire` only when it holds no claim and either
-it was superseded or its type was released. A claim is held by each scope from its open until its close has ended and
-its calls have ended, and by each construction until the constructor returns. A scope takes its claim when it is
-admitted and a construction through `IPoolTypeClaims.TryClaim`; both release it through the type host's one release
-member. A context with claims is retired where its last claim ends, and a claim on a context that is no longer live,
-because a newer hash, a release or the session end retired it, is refused: a construction asked for in such a context
-starts no constructor and answers `instance_unknown`, as a call on a closed scope does. Closing the last scope of a
-context never retires it otherwise, so a scope opened later for the same assembly finds the statics and the
-registrations it left. An open whose call is cancelled after it loaded a context and before it was admitted retires the
-context it loaded, so a cancelled open leaves no context behind. An open of a pair makes that pair's context the current
-one of its type: every other context of the type is marked superseded and retired at once when it holds no claim, so the
-current context is the one opened last, not the one of the newest version. A superseded context that an open reaches
-again is current again. A context serves one build: a pool that connects from outside finds a context by the entry's
-SHA-256 and the grant's files digest, so after an update that leaves the entry's bytes unchanged and changes another
-file of the build, the first open of the new digest loads the new build as a context of its own, and a scope opened
-for the old digest again, which a run compiled before the update does after the pool was lost, loads the old build.
-The default pool finds a context by the entry's SHA-256 and the path the grant names, which holds the version, so
-the contexts of two paths are two. The same version installed again in place with other files and an unchanged entry
-keeps its context in the default pool, because neither the path nor the hash tells it apart, until that pool's
-process is replaced. While two builds of a type have open scopes, two contexts of the type are loaded, each with its
-own statics. A context stays until another context of the type replaces it, a release takes it or the pool's session
-ends. A restart of the pool process ends the session, and for the default pool so does the replacement of its
-process after the backend restarts or the process is lost. The session of a pool that connects from outside also ends
-when the backend stops and when the pool's token is rotated. With several replicas the session of every one has to
-end, because each replica holds its own contexts. `plugin.type.release` takes the contexts of the type out of the
-table, so that no later open reaches them, and retires those that hold no claim. When the session ends the pool closes
-every scope, waits for them at most `PoolInstanceHost.ShutdownBudget` (5 s) on the one clock that the stop of the
-instances then shares, so a close that uses the budget cuts the wait for the instances, then retires every context
-whatever still runs, because the process ends with its session, and opens no further scope, all before it stops the
-instances. No stop or dispose of a scope runs on the thread that closes the scopes, so a stop that blocks its thread
-cannot keep the budget from starting or the instances from being stopped. While scopes of two hashes of one type are
-open, each open flips the current context and the context left behind is retired when its last claim ends, so a block
-or a trigger of the newer version loses its statics at each flip with a run of the older version, until that run ends.
+While the session runs, a context is retired with `PluginLoadContext.Retire` only when it holds no claim and either it
+was superseded or its type was released. A claim is held by each scope from its open until its close has ended and its
+calls have ended, and by each construction until the constructor returns. A scope takes its claim when it is admitted
+and a construction through `IPoolTypeClaims.TryClaim`; both release it through the type host's one release member. A
+context with claims is retired where its last claim ends, and a claim on a context that is no longer live, because a
+newer build, a release or the session end retired it, is refused: a construction asked for in such a context starts no
+constructor and answers `instance_unknown`, as a call on a closed scope does. Closing the last scope of a context never
+retires it otherwise, so a scope opened later for the same assembly finds the statics and the registrations it left. An
+open whose call is cancelled after it loaded a context and before it was admitted retires the context it loaded, so a
+cancelled open leaves no context behind. An open of a pair makes that pair's context the current one of its type: every
+other context of the type is marked superseded and retired at once when it holds no claim, so the current context is the
+one opened last, not the one of the newest version. A superseded context that an open reaches again is current again. A
+context serves one build: a pool that connects from outside finds a context by the entry's SHA-256 and the grant's files
+digest, so after an update that leaves the entry's bytes unchanged and changes another file of the build, the first open
+of the new digest loads the new build as a context of its own, and a scope opened for the old digest again, which a run
+compiled before the update does after the pool was lost, loads the old build. The default pool finds a context by the
+entry's SHA-256 and the full path the grant names, which holds the version, so the contexts of two files are two and the
+spellings of one path are one. The same version installed again in place with other files and an unchanged entry keeps
+its context in the default pool, because neither the path nor the hash tells it apart, until that pool's process is
+replaced. While two builds of a type have open scopes, two contexts of the type are loaded, each with its own statics. A
+context stays until another context of the type replaces it, a release takes it or the pool's session ends. A restart of
+the pool process ends the session, and for the default pool so does the replacement of its process after the backend
+restarts or the process is lost. The session of a pool that connects from outside also ends when the backend stops and
+when the pool's token is rotated. With several replicas the session of every one has to end, because each replica holds
+its own contexts. `plugin.type.release` takes the contexts of the type out of the table, so that no later open reaches
+them, and retires those that hold no claim. When the session ends the pool closes every scope, waits for them at most
+`PoolInstanceHost.ShutdownBudget` (5 s) on the one clock that the stop of the instances then shares, so a close that
+uses the budget cuts the wait for the instances, then retires every context whatever still runs, because the process
+ends with its session, and opens no further scope, all before it stops the instances. No stop or dispose of a scope runs
+on the thread that closes the scopes, so a stop that blocks its thread cannot keep the budget from starting or the
+instances from being stopped. While scopes of two builds of one type are open, each open flips the current context and
+the context left behind is retired when its last claim ends, so a block or a trigger of the newer version loses its
+statics at each flip with a run of the older version, until that run ends.
 
 The type host has one lock, which guards the table of scopes, the table of contexts and each context's claim count and
 flags. The load of an assembly, the check of a fetched copy before it and the `ContextCreated` callback of the test seam
@@ -2392,7 +2392,7 @@ because a native type's parts take effect without one.
 1. It resolves the owner's assembly with `IPluginAssemblyPaths.Resolve`, the lookup an instance start and a type scope
    use. The blocks are registered and executed from that path only when it answers `Resolved` with the path of the
    assembly the catalogue chose. `Refused`, `Missing` or another path refuses all parts of the owner, with an Error log
-   that names the owner and the outcome: an open with another hash retires the type's current context in the pool, so
+   that names the owner and the outcome: an open of another build retires the type's current context in the pool, so
    two callers with two paths would retire each other's context at every call. Only an install root edited by hand, or
    an install record the resolver could not read at start, reaches this. The boot scan, the resolver, the WASM boot
    registration and the workload manifest source choose among the directories of a type through one function,
@@ -2477,9 +2477,10 @@ be retried. Every attempt opens the run's scope for the plugin type, or reuses i
 - The open is made from the assembly the backend chose for the plugin type. The proxy does not choose a path. A block
   carries the path it was registered with, so a run compiled before an update runs its blocks on the old assembly. If
   that run loses its pool after the update and reopens its scope, the open uses the old path, which is left as built:
-  only a run that spans an update and a pool loss reaches it. The reopen finds no context of the old build and loads
-  one from the old path, or for a pool that connects from outside from the old build's digest, so the scope runs on
-  the build its run was compiled for, and the context of the new build stays until its last scope closes.
+  only a run that spans an update and a pool loss reaches it. The reopen finds the context of the old build if one is
+  still loaded, and otherwise loads one from the old path, or for a pool that connects from outside from the old
+  build's digest, so the scope runs on the
+  build its run was compiled for, and the context of the new build stays until its last scope closes.
 - The call is `plugin.block.execute` under the owner `type:<id>/blocks`, with the engine's token and no deadline.
 - The end of the run scope starts the close of its pool scopes and does not wait for them, because the backend never
   blocks on a pool call and a close can take 30 s when a block ignores its cancelled token; the close is observed, and
@@ -3968,10 +3969,10 @@ and is empty when the menu has none.
 
 Every scope of a flow is opened with the assembly of the registry's factory of the type, which is the one the catalogue
 chose at boot or a hot install registered, and never with the assembly an instance runs. This is the backend's choice.
-An open for another assembly hash makes the type's current context superseded, and the pool retires it once nothing
-claims it, which would discard the memory of every open configuration flow of the type and load the assembly again at
-each call. An action submit never reads the scope's type context, since its flow object is the running instance's, so
-the hash it opens with only has to be the one every other call uses. The consequence is that, between the install of an
+An open for another build makes the type's current context superseded, and the pool retires it once nothing claims it,
+which would discard the memory of every open configuration flow of the type and load the assembly again at each call. An
+action submit never reads the scope's type context, since its flow object is the running instance's, so the hash and the
+path it opens with only have to be the ones every other call uses. The consequence is that, between the install of an
 update and the restart of an instance, a repair of an instance that is not running in the pool, or whose factory
 publishes no repair flow, runs the repair code of the new version, and a repair of any other running instance runs the
 repair code of the version that instance runs.

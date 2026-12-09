@@ -302,7 +302,7 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims
     private static string ContextName(ScopeGrant grant) =>
         grant.FilesDigest is { } digest
             ? $"Plugin.{grant.PluginTypeId}.type.{grant.AssemblySha256}.{digest}"
-            : $"Plugin.{grant.PluginTypeId}.type.{grant.AssemblySha256}";
+            : $"Plugin.{grant.PluginTypeId}.type.{grant.AssemblySha256}.{Path.GetFileName(Path.GetDirectoryName(Path.GetFullPath(grant.AssemblyPath)))}";
 
     private async Task CloseAsync(Guid bindingId, TeardownClock clock, CancellationToken cancellationToken)
     {

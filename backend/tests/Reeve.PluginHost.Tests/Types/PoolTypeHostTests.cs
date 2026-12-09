@@ -466,6 +466,32 @@ public sealed class PoolTypeHostTests
     }
 
     [Fact]
+    public async Task Two_spellings_of_one_path_in_the_default_pool_reuse_one_context()
+    {
+        var contexts = new List<PluginLoadContext>();
+        await using var rig = await PoolRig.StartAsync(typeContextCreated: contexts.Add);
+        var plain = PoolFixtureAssemblies.PathOf("PluginForPool");
+        var directory = Path.GetDirectoryName(plain)!;
+        var spelled = Path.Combine(directory, ".", Path.GetFileName(plain));
+        var detour = Path.Combine(directory, "..", Path.GetFileName(directory), Path.GetFileName(plain));
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var third = Guid.NewGuid();
+        await rig.OpenScopeAsync(first, "sha-1", assemblyPath: plain);
+
+        await rig.OpenScopeAsync(second, "sha-1", assemblyPath: spelled);
+        await rig.OpenScopeAsync(third, "sha-1", assemblyPath: detour);
+
+        contexts.Should().ContainSingle();
+        rig.Types.ContextCount.Should().Be(1);
+        var one = await rig.ProbeAsync(first);
+        var two = await rig.ProbeAsync(second);
+        var three = await rig.ProbeAsync(third);
+        two.ObjectId.Should().Be(one.ObjectId);
+        three.ObjectId.Should().Be(one.ObjectId);
+    }
+
+    [Fact]
     public async Task The_same_path_and_entry_opened_again_reuses_its_context()
     {
         var contexts = new List<PluginLoadContext>();

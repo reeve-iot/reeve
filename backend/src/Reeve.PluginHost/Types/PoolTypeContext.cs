@@ -23,7 +23,7 @@ internal sealed class PoolTypeContext(string pluginTypeId, string assemblySha256
     public bool ServesBuildOf(ScopeGrant grant) =>
         string.Equals(assemblySha256, grant.AssemblySha256, StringComparison.Ordinal)
         && string.Equals(filesDigest, grant.FilesDigest, StringComparison.Ordinal)
-        && (filesDigest is not null || string.Equals(assemblyPath, grant.AssemblyPath, StringComparison.Ordinal));
+        && (filesDigest is not null || string.Equals(Path.GetFullPath(assemblyPath), Path.GetFullPath(grant.AssemblyPath), StringComparison.Ordinal));
 
     internal int Claims { get; set; }
 
