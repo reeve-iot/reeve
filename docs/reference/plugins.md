@@ -462,10 +462,10 @@ where they are not (the list ends with it):
    and no replica id. It replaces the verdict of the first three inputs for those reports: the workload reasons and
    the plugin's own text are left out of the message. The session-lost fact still
    passes through. A Healthy, Degraded or NotConfigured report keeps the verdict of the first three inputs. A
-   clustered host whose roster is read never reads this input: it shows the plugin's own report. A pool that has not
-   been published since the process started counts as absent only after 20 seconds have passed since the start; until
-   then the report of the first three inputs stands. A pool that was
-   published and lost counts as absent at once.
+   clustered host whose roster is read never reads this input: it shows the plugin's own report. The default pool,
+   when it has not been published since the process started, counts as absent only after 20 seconds have passed since
+   the start; until then the report of the first three inputs stands. A pool that connects from outside and never
+   connected counts as absent at once, as does a pool that was published and lost.
 
 Without the fourth input the status is the worst of the three, and the message puts the host's reasons before the
 plugin's own text (`… Plugin: <report>`). A disabled instance reads Unknown, "The instance is disabled.", on every

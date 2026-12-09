@@ -654,7 +654,7 @@ it; on the Manual provider, render the artifacts again and deploy them.
 | `Plugins:TypeCatchUpTimeout` | `00:00:20` | How long a request for an installed type this replica has not loaded yet waits for it to load before answering a retryable 503. It covers fetching the artifact, and must stay under the ingress read timeout. A config-flow submit may spend it on top of the step's own timeout. A replica that keeps answering 503 for a type needs a restart; a replica in safe mode loads no plugin types |
 | `Plugins:TypeCatchUpRetryDelay`, `Plugins:TypeCatchUpRetryMaxDelay` | `00:00:15`, `00:05:00` | Backoff of a plugin-type or instance generation whose work failed: the wait doubles from the first value up to the second, until a pass finds nothing left to fix |
 | `Plugins:RuntimePublishWindow` | `00:00:00.250` | How long the runtime coalesces instance state changes before publishing them |
-| `Plugins:InstanceSweepInterval` | `00:01:00` | How often each replica re-attempts the start of an enabled instance that is not running here. The sweep requests its starts from each instance's lane and does not wait for them, so a slow start delays neither the sweep nor another instance; each outcome is logged when it ends. It is the floor for a start that failed or was refused, and for an instance a failed restart or reload left stopped; it does not retry a reload that was refused before the instance stopped. A start that met no pool (`pool_not_running`) is the exception: it is tried at every sweep until the pool is back, started at once when the pool is published, and logged at Error only for the first of a stretch of such starts. 1 s to 1 h |
+| `Plugins:InstanceSweepInterval` | `00:01:00` | How often each replica re-attempts the start of an enabled instance that is not running here. The sweep requests its starts from each instance's lane and does not wait for them, so a slow start delays neither the sweep nor another instance; each outcome is logged when it ends. It is the floor for a start that failed or was refused, and for an instance a failed restart or reload left stopped; it does not retry a reload that was refused before the instance stopped. A start that met no pool (`pool_not_running`) is the exception: it is tried at every sweep until the pool is back, started when the pool is published (a publication inside the boot starts the instances of a pool that connects from outside when the boot finishes, and nothing for the default pool, whose instances wait for the first sweep, 30 s after the host starts), and logged at Error only for the first of a stretch of such starts. A start for a pool that connects from outside waits for no pool, so each such attempt fails at once while the pool is away. 1 s to 1 h |
 | `Plugins:InstallLockWaitSeconds` | `120` | How long an operator install waits for the cluster-wide identity lock before refusing. An unattended auto-update never waits |
 | `Plugins:RetentionLockWaitSeconds` | `120` | How long artifact retention waits for writers; when it cannot get the lock it deletes nothing |
 | `Plugins:AutoUpdateMaxAttempts` | `3` | Rollouts an auto-update stages for one candidate, a rolled-back one included, before parking it for the operator. Values below one read as one |
@@ -707,9 +707,11 @@ another's tokens, configuration, egress grant and leases, and set its OAuth refr
 No health check reads the pool process: a replica whose pool does not start stays ready
 ([the signals to watch instead](observability.md#health-checks)).
 
-Each replica runs the egress proxy of the pool. It listens on `127.0.0.1` on a free port,
-and the pool process shares the backend's network namespace, so it reaches the proxy there. A failure to bind the
-proxy fails the start of the host. See [egress of a pooled plugin](../architecture/security/network-egress.md#egress-of-a-pooled-plugin).
+Each replica runs the egress proxy of its pools. A listener on `127.0.0.1` on a free port serves the default pool,
+whose process shares the backend's network namespace, and cannot be turned off. A second listener serves the pools
+that connect from outside and exists only when `Plugins:Pools:EgressProxy` is set (below). A failure to bind either
+listener fails the start of the host. See [egress of a pooled
+plugin](../architecture/security/network-egress.md#egress-of-a-pooled-plugin).
 
 | Setting | Default | Effect |
 |---|---|---|
@@ -720,6 +722,25 @@ proxy fails the start of the host. See [egress of a pooled plugin](../architectu
 | `Plugins:Pools:Default:StableAfter` | `00:01:00` | How long a pool must have been running before its end resets the restart wait to `RestartDelay`. At least `RestartDelayMax` |
 | `Plugins:Pools:Default:ShutdownTimeout` | `00:00:15` | At shutdown, both the deadline of the shutdown request and how long the backend then waits for the process to exit before it kills it. The pool ends its own work within 5 s of its session ending, and the session then drains for up to 5 s: a value of 10 s or less leaves no margin and can kill the pool in the middle of that teardown. 1 s to 60 s |
 | `Plugins:Pools:Default:HeartbeatSeconds` | `5` | The heartbeat interval of the session. The session ends after three silent intervals. 1 to 30 |
+| `Plugins:Pools:EgressProxy:ListenAddress` | unset | The address of the network listener: an IP address literal such as `0.0.0.0` or `::`, with no brackets, no port and no leading zeros. Use an address of this host that only the pools' network can reach |
+| `Plugins:Pools:EgressProxy:Port` | unset | The port of the network listener, 1 to 65535, and the port the pools are told to dial. It must be free on `ListenAddress` and must not be the backend's own port, and a Compose port mapping or a Kubernetes Service has to map it to the same number |
+| `Plugins:Pools:EgressProxy:AdvertisedHost` | unset | The host the pools are told to dial: a host name or an IP address literal of at most 253 characters, a bracketed IPv6 literal such as `[::1]` included. Each pool resolves a host name itself, so it has to resolve in the pool's network |
+
+The three `EgressProxy` keys are set together or not at all, because a listener on a wildcard address cannot name
+itself and a port the system chooses cannot be published. A partial section, an address that is not a literal, a port
+outside its range or a host that is neither a name nor a literal stops the backend at start with a message that names
+the key. When the listener cannot be bound (the address is not one of this host, or the port is in use) the start of
+the host fails with one message that names `Plugins:Pools:EgressProxy:ListenAddress`, `Plugins:Pools:EgressProxy:Port`,
+the address and the socket error, and counts as a failed boot toward safe mode. The options are read once, so a change
+needs a restart. Without the section, a pool that connects from outside gets no proxy: a plugin of such a pool that
+holds `http.outbound` fails its start with `egress_proxy_not_configured` and a text that names the section, and this
+holds for a pool placed in the backend's own network namespace too, which needs the section with a loopback
+`ListenAddress` and `AdvertisedHost`. In safe mode the network listener is not started and the default pool's
+listener is. A clustered host (`Coordination:Clustered`) refuses the section at start, because it runs no pool that
+connects from outside. A password is valid on the listener of its own pool only. The network listener has no
+authentication of its own beyond the per-binding password, so the port must be reachable from the pools' network
+only; see [known
+limitations](../architecture/security/known-limitations.md#a-plugin-reaches-the-network-through-the-proxy-only-by-its-vended-client).
 
 **What a pooled plugin carries.** Every native plugin type runs in the pool. A pooled plugin has the baseline host
 services and the gated facades its grant holds, including object storage, the device state feeds, `IHostTlsTrust`

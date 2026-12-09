@@ -17,6 +17,10 @@ Upgrading:
   frontend pods, and a mounted `default.conf` or `default.conf.template` that listens on 80. A file you mount into the
   container (a template, `assetlinks.json`) must be readable by uid 101, not only by its owner. The chart needs a
   frontend image of this release or later; an older image behind it is unreachable.
+- A plugin of a pool that connects from outside that holds `http.outbound` fails its start with
+  `egress_proxy_not_configured` until the backend has the section `Plugins:Pools:EgressProxy`, which gives such pools
+  a proxy address. A pool placed in the backend's own network namespace needs it too, with a loopback
+  `ListenAddress` and `AdvertisedHost`. The deployment examples do not carry the section yet.
 - **The plugin SDK is its own repository, and this release is a full stop.** Reeve takes the SDK
   (`Reeve.PluginAbstractions`, `Reeve.PluginAuthoring`, `Reeve.Contracts`, the adapter protocol, packaging, deployment
   and observation libraries) as the 1.5.0 packages from [reeve-iot/reeve-sdk](https://github.com/reeve-iot/reeve-sdk),
@@ -70,6 +74,13 @@ Upgrading:
 
 ### Added
 
+- The egress proxy serves the pools that connect from outside. The section `Plugins:Pools:EgressProxy` with
+  `ListenAddress`, `Port` and `AdvertisedHost`, all three or none, starts a second listener beside the loopback one,
+  and such a pool is told to dial the advertised host and the listen port. A partial or invalid section stops the
+  backend at start with a message that names the key, as does a listener that cannot be bound; a clustered host
+  refuses the section, and safe mode does not start the listener. A credential is valid on the listener of its pool
+  only. [Configuration](docs/operations/configuration.md#the-default-pool-process) has the keys, and the port is to be
+  reachable from the pools' network only.
 - A plugin's floor is compared with the Reeve SDK this host provides, not with the application version: a build with
   floor `M` runs on a host that provides SDK `H` when both have the same major and `H` is at least `M`. A refusal
   carries the code `sdk_too_old` (the host provides an older SDK in the same major), `sdk_major_mismatch` or
@@ -91,8 +102,8 @@ Upgrading:
   instance whose pool is not running now reads `Faulted` with the text "The pool '…' that runs this plugin is not
   running.", instead of a fault with the pool process's message. The system status carries the cause `Pool` and links
   the instance to the plugin's diagnostics; the plugin page shows the status and the text only. A pool that has not
-  been published since the process started is reported only after 20 seconds; until then the instance keeps its
-  own report.
+  been published since the process started is reported only after 20 seconds, for the default pool; until then the
+  instance keeps its own report. A pool that connects from outside and never connected is reported at once.
 - The `pool_not_running` fault texts of a plugin start and of a type's verification name the pool by its id ("the pool
   'default'") instead of "the default pool", and the log line of a start reads "started in pool default".
 - A native type that the pool refuses at its first use (for example, its build differs from the declaration, its
@@ -100,7 +111,22 @@ Upgrading:
   pool '…'.", naming the pool; for the default pool it reads "Refused by the pool 'default'.". The faulted
   instance's health, the type's registration occurrence and the failure of a block read it.
 - A plugin instance that waits for its pool because the pool had no replica is started when the pool is published
-  again, not only at the next recovery sweep.
+  again, not only at the next recovery sweep. A publication of a pool that connects from outside inside the boot starts
+  its instances when the boot finishes; one of the default pool inside the boot starts nothing, and the first sweep
+  starts its instances.
+- A start for a pool that connects from outside does not wait for the pool: with no live replica it fails at once with
+  `pool_not_running` and the text "The plugin type '…' cannot start while the pool '…' is not connected
+  (pool_not_running).". The start of the default pool still waits up to 20 seconds and keeps its text.
+- The lines of the egress proxy that name a listener now end with its end point: "The egress proxy on <end point> is
+  refusing connections: …" (both lines), "The egress proxy on <end point> stopped accepting connections", "The SOCKS5
+  server on <end point> failed to accept a connection and tries again." and "A SOCKS5 client presented credentials
+  that match no running binding on <end point>; …", which also covers a credential sent to the other listener. A log
+  match on the old text of one of them misses it.
+- The pool host's Warning for a plugin request that failed because the egress proxy could not be reached reads "Plugin
+  HTTP <method> <host><path> failed (the egress proxy <host>:<port> cannot be reached: <error type>) after <n>ms
+  (reported by the plugin process)", for the default pool too. In a pool that connects from outside a timeout that is
+  not the caller's writes "… failed (timed out: the egress proxy <host>:<port> or the target did not answer) after
+  <n>ms …", which cannot say which side did not answer.
 - The text of a flow call that reached its deadline ("The pool '…' did not answer the flow call within its deadline.")
   and the Warning for an alert that a pooled subscriber dropped because its pool published no replica name the pool.
 - `Reeve.MatterBridge.Protocol` is no longer published to nuget.org. It is the host's wire contract with the Matter
@@ -108,6 +134,8 @@ Upgrading:
 
 ### Fixed
 
+- A publication of a pool that connects from outside that arrived before the boot finished is no longer lost: it starts
+  the instances that waited for the pool when the boot finishes.
 - A plugin instance that starts after its adapter's session was evicted for missed heartbeats, while the socket stayed
   open, asks that socket to reconnect. It no longer waits up to a minute for the orphan check to close it before the
   plugin reports healthy.

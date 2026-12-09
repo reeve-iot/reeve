@@ -160,36 +160,61 @@ which closes every private address.
 
 ## Egress of a pooled plugin
 
-A plugin that runs in the [default pool process](../plugins.md#the-default-pool-process) holds no sockets the backend
-judges: the vended `IHttpEgress` client in the pool sends every request through a SOCKS5 proxy that the backend
-runs, and the backend decides what that proxy reaches. The pool process performs no authorization. It asks the
-backend before a dial only to choose the exception the plugin sees; the proxy enforces the grant and the address rule
-whatever the pool asked.
+A plugin that runs in a pool, the [default pool process](../plugins.md#the-default-pool-process) or a pool that
+connects from outside, holds no sockets the backend judges: the vended `IHttpEgress` client in the pool sends every
+request through a SOCKS5 proxy that the backend runs, and the backend decides what that proxy reaches. The pool process
+performs no authorization. It asks the backend before a dial only to choose the exception the plugin sees; the proxy
+enforces the grant and the address rule whatever the pool asked.
 
 ### The proxy
 
-Each replica runs one proxy, started with the host. It listens on `127.0.0.1` on a free port, so a pool process has
-to share the backend's loopback, and it speaks SOCKS5 `CONNECT` only. It offers username and password
-authentication only and never selects "no authentication", even when a client offers nothing else. Another command is
-answered `CommandNotSupported`.
+Each replica runs one proxy, started with the host, with up to two listeners. The loopback listener is always there. It
+listens on `127.0.0.1` on a port the system chooses and serves the default pool, whose process shares the backend's
+loopback. The network listener exists only when the section `Plugins:Pools:EgressProxy` is set and the host is not in
+safe mode. It listens on the configured address and port and serves the pools that connect from outside. Both speak
+SOCKS5 `CONNECT` only and have the same limits, but each has its own pending-handshake places and its own connections.
+It offers username and password authentication only and never selects "no authentication", even when a client offers
+nothing else. Another command is answered `CommandNotSupported`.
 
 The user name is the binding's subject id (format `N`): the instance id, or the subject id of a type scope. The
 password is 32 random bytes, drawn at each start of the instance or open of the scope and kept in memory only. The
 backend opens the credentials before it creates the instance or opens the scope in the pool and sends them with the
-create or open request, together with the proxy's address, the connect timeout and the client's response buffer cap.
+create or open request, together with the proxy's address, the connect timeout and the client's response buffer cap. A
+binding of the default pool is sent `127.0.0.1` and the loopback listener's port. A binding of a pool that connects
+from outside is sent the advertised host and the port of the network listener: it dials that address, which the backend
+does not check on the pool's behalf and which the pool resolves itself when it is a name. A binding with an egress gate
+in such a pool, on a host without the section, is refused before any credentials are made, with the code
+`egress_proxy_not_configured` and the text "The plugin type '{type}' uses network egress and runs in the pool '{pool}',
+which connects from outside, but no egress proxy address is configured for such pools (Plugins:Pools:EgressProxy)."; a
+binding with no egress gate is sent no proxy settings.
 They stop authenticating when the binding is unbound: the instance is disposed or its start fails or is cancelled, the
 scope is closed or its open fails or is cancelled, and when the replica's `Lost` is signalled, which on a lost session
 or an abandoned replica is after the pool process has exited or the 5 s exit wait has passed, and the connections
 opened with them are closed at that moment. A restart or an open draws a new password. The credentials are valid on
-the replica that supervises the binding: another replica's proxy knows nothing of them.
+the replica that supervises the binding, and on the listener of the binding's pool only: another replica's proxy knows
+nothing of them, and the other listener of the same proxy answers them as wrong credentials, so a password of a
+default-pool binding does not open the network listener. The password of a pool that connects from outside crosses the
+pools' network in clear, as SOCKS5 username and password authentication does; it protects one binding and its
+allowlist, not the backend, and the port is to be reachable from the pools' network only
+([known limitations](known-limitations.md#a-plugin-reaches-the-network-through-the-proxy-only-by-its-vended-client)).
+
+The section has three keys, which are set together or not at all: `Plugins:Pools:EgressProxy:ListenAddress`,
+`Plugins:Pools:EgressProxy:Port` and `Plugins:Pools:EgressProxy:AdvertisedHost`. `ListenAddress` is an IP address
+literal such as `0.0.0.0` or `::`: no brackets, no port and no leading zeros. `Port` is 1 to 65535, and is both the
+listen port and the port the pools dial. `AdvertisedHost` is a host name or an IP address literal of at most 253
+characters, and a bracketed IPv6 literal such as `[::1]` is accepted. A partial or invalid section stops the backend
+at start with a message that names the key, as every option of `Plugins:Pools` does. A bind that fails stops the start
+of the host with one message that names `Plugins:Pools:EgressProxy:ListenAddress`, `Plugins:Pools:EgressProxy:Port`,
+the address and the socket error, and counts as a failed boot toward safe mode. A clustered host refuses the section at
+start, as it refuses a stored extra pool. The options are read once, so a change needs a restart.
 
 A connection is judged in this order, and the first failure ends it:
 
 1. The pending-handshake limit: past it the connection is closed at once. A connection holds its place until its
    request has been read and the binding's connection limit has admitted it.
 2. The method: a client that offers no username and password method is answered "no acceptable method" and closed.
-3. The credentials: wrong ones are answered with a failure, closed, and logged as a warning that names no binding and
-   no secret.
+3. The credentials: wrong ones, which include a credential of the pool of the other listener, are answered with a
+   failure, closed, and logged as a warning that names the listener's end point, no binding and no secret.
 4. The command: anything but `CONNECT` is `CommandNotSupported`.
 5. The binding's connection limit.
 6. The grant: the host and port of the request against the binding's granted hosts. A host outside it is
@@ -201,7 +226,8 @@ A connection is judged in this order, and the first failure ends it:
    the LAN](#plugin-egress-to-the-lan).
 8. The relay, in both directions.
 
-The pool never resolves a name it sends to the proxy; a name that resolves differently in the pool and in the
+The pool never resolves a name it sends to the proxy, though it resolves the proxy's own host name when that is a name;
+a name that resolves differently in the pool and in the
 backend cannot lead the dial somewhere the guard did not check. The request parser refuses a domain that is an IP
 address, a domain with a character outside `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, and port 0; the connection is
 closed without a reply, as for any other protocol error.
@@ -212,9 +238,9 @@ closed without a reply, as for any other protocol error.
 - 32 dials in progress per binding (`PoolEgressLimits.MaxDialsPerInstance`). The request past it is answered
   `GeneralFailure` without a dial, and the place returns when a dial ends, whatever its outcome. The backend warns
   once per saturation.
-- 128 handshakes in progress, counted for all bindings together and before authentication. The connection past it
-  is closed at once. A place is held until the client's request has been read and the binding's connection limit has
-  admitted it; the dial and the reply hold none.
+- 128 handshakes in progress for each listener, counted for all its bindings together and before authentication. The
+  connection past it is closed at once. A place is held until the client's request has been read and the binding's
+  connection limit has admitted it; the dial and the reply hold none.
 - A handshake has 10 s until the client's request has been read. The dial then has the connect timeout
   (`SsrfGuard:ConnectTimeout`, 10 s by default) and the reply 10 s more, so a connection can take 30 s from accept to
   relay by default. The connect timeout of the client in the pool is the same value and starts first. A target that
@@ -249,17 +275,20 @@ instance's id for an instance. The binding is identified by that category, not b
 | Information | `Plugin connection {Host}:{Port} closed after {DurationMs}ms, {BytesSent} bytes sent, {BytesReceived} bytes received` | A relayed connection ends. Under the binding's category. |
 | Warning | `Plugin '{PluginTypeId}' egress to host {Host} denied: not on the granted network allowlist.` | A host outside the grant is refused, at the admission question and at the proxy. Under the binding's category. |
 | Warning | `[SSRF guard] Blocked egress to {Host} ({Address}).` | The guard closes an address. Under the guard's category. |
-| Warning | `A SOCKS5 client presented credentials that match no running binding; {Count} since the previous line.` | The credentials are wrong. At most one line per 60 s, and the first attempt writes at once; `{Count}` is the number of such attempts since the previous line. It names no binding and no secret. |
-| Warning | `The egress proxy is refusing connections: {Limit} handshakes are pending` | The pending-handshake limit refuses connections, once per saturation. |
+| Information | `The egress proxy listens on {EndPoint} for pools that connect from outside; they are told to dial {Host}:{Port}.` | The network listener is bound, once at start. Nothing is logged when the section is absent. |
+| Warning | `A SOCKS5 client presented credentials that match no running binding on {EndPoint}; {Count} since the previous line.` | The credentials are wrong, or belong to the pool of the other listener. At most one line per 60 s for each listener, and the first attempt writes at once; `{Count}` is the number of such attempts since the previous line. It names the listener's end point, no binding and no secret. |
+| Warning | `The egress proxy on {EndPoint} is refusing connections: {Limit} handshakes are pending` | The pending-handshake limit of that listener refuses connections, once per saturation. |
 | Warning | `The binding subject {SubjectId:N} reached its limit of {Limit} egress dials in progress; a request was refused.` | A binding subject has 32 dials in progress and a further request was refused. Once per saturation: the line is written again after a dial ends and the limit is reached again. |
-| Warning | `The egress proxy is refusing connections: {Limit} handshakes are pending, {Held} of them held by authenticated connections of session {Session}` | The same, when authenticated connections that sent no request hold places; it names the session that holds most, which for a pooled plugin is the grant's subject id: an instance id, or the subject id of a type scope. |
+| Warning | `The egress proxy on {EndPoint} is refusing connections: {Limit} handshakes are pending, {Held} of them held by authenticated connections of session {Session}` | The same, when authenticated connections that sent no request hold places; it names the session that holds most, which for a pooled plugin is the grant's subject id: an instance id, or the subject id of a type scope. |
 | Warning | `The binding subject {SubjectId:N} reached its limit of {Limit} open egress connections; a connection was refused.` | A binding subject reaches its connection limit, once per saturation. |
-| Warning | `The SOCKS5 server failed to accept a connection and tries again.` | An accept fails and the proxy accepts again. |
-| Critical | `The egress proxy stopped accepting connections` | Accepting failed for good. Pooled egress is dead until the replica restarts. |
+| Warning | `The SOCKS5 server on {EndPoint} failed to accept a connection and tries again.` | An accept fails and the listener accepts again. |
+| Critical | `The egress proxy on {EndPoint} stopped accepting connections` | Accepting failed for good on that listener. Pooled egress through it is dead until the replica restarts. |
 | Error | `A SOCKS5 connection failed unexpectedly and was closed.` | A connection failed in a way the proxy does not expect. |
 
 The lines without a binding category are written under the category of the proxy
-(`Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressProxy`). A dial that fails with a socket error or times out is
+(`Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressProxy`); the five that carry `{EndPoint}` name the end point of
+the listener that wrote them, `127.0.0.1` and its port for the loopback one, so that two listeners under one category
+can be told apart. A dial that fails with a socket error or times out is
 not logged by the backend. A name the DNS lookup fails for (`HostNotFound`) is not recorded as blocked egress; a lookup
 that answers no address is recorded with `DnsUnresolvable`.
 
@@ -273,7 +302,16 @@ them. Nothing of the proxy's accounting depends on them. A request that complete
 `Plugin HTTP {Method} {Host}{Path} -> {Status} in {DurationMs}ms (reported by the plugin process)` at Information, with
 the redacted path, and one that failed as
 `Plugin HTTP {Method} {Host}{Path} failed ({Error}) after {DurationMs}ms (reported by the plugin process)` at Warning,
-where the error is the exception's type name.
+where the error is the exception's type name. Two more Warning lines of the pool host name the proxy by host and port,
+and never carry a credential: `Plugin HTTP {Method} {Host}{Path} failed (the egress proxy {Proxy} cannot be reached:
+{Error}) after {DurationMs}ms (reported by the plugin process)` when the request failed because the pool could not
+connect to the proxy or resolve its name, in either kind of pool; and, in a pool that connects from outside only,
+`Plugin HTTP {Method} {Host}{Path} failed (timed out: the egress proxy {Proxy} or the target did not answer) after
+{DurationMs}ms (reported by the plugin process)` for a timeout that is not the caller's own cancellation. The timeout
+line covers a silent TCP connect and a silent TLS handshake, not a proxy that accepts the connection and then holds
+its SOCKS reply, which keeps the line of a failed request. A proxy whose port drops packets therefore shows as the
+timeout line in the pool and as the plugin's own timeout, and the line cannot say which side did not answer. The
+default pool writes no timeout line.
 
 ### Admission before a dial
 
