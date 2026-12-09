@@ -48,8 +48,11 @@ internal sealed class PluginsArea : ContractArea
             .Member<PluginTypeResponse>(nameof(PluginTypeResponse.RequestedPermissions)).DefaultEmpty(MayBeAbsent)
             .Member<PluginTypeResponse>(nameof(PluginTypeResponse.RequestedDeviceTypes)).DefaultEmpty(MayBeAbsent)
             .Member<PluginTypeResponse>(nameof(PluginTypeResponse.RequestedHosts)).DefaultEmpty(MayBeAbsent)
+            .Member<PluginTypeResponse>(nameof(PluginTypeResponse.PoolId)).Default(null, MayBeAbsent)
             .Member<PluginTypeResponse>(nameof(PluginTypeResponse.RequiresConsent))
                 .Default(true, "a backend that does not write it still gets the consent screen; skipping it is the unsafe reading");
+
+        area.Member<PluginPoolResponse>(nameof(PluginPoolResponse.Types)).DefaultEmpty(MayBeAbsent);
 
         area.Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.SignatureStatus)).Default(0, MayBeAbsent)
             .Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.LoadedAssemblySha256)).Optional(MayBeAbsent)

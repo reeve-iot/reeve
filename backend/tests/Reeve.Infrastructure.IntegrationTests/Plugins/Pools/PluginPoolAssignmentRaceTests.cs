@@ -315,7 +315,8 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
             new DiscoveryMatcherIndex([]));
         return new PluginPoolService(
             db, Substitute.For<IAuthorizationService>(), clock ?? fixedClock, registry, directory, view,
-            DeploymentCapabilities.All, directory, sessions, Substitute.For<IOwnershipCoordinationMode>());
+            DeploymentCapabilities.All, directory, sessions, Substitute.For<IOwnershipCoordinationMode>(),
+            Substitute.For<IPoolPlacements>());
     }
 
     private sealed class MeetingClock(Barrier barrier) : ISystemClock

@@ -151,7 +151,8 @@ public sealed partial class PluginManagementService(
                     .Select(c => new RequestedPermissionDto(c, requiredCodes.Contains(c))).ToArray(),
                 RequestedDeviceTypes: requested.DeviceTypeNames.ToArray(),
                 RequestedHosts: requested.Hosts.ToArray(),
-                RequiresConsent: RequiresConsent(grants, grantRepositoryId, factory.PluginTypeId)));
+                RequiresConsent: RequiresConsent(grants, grantRepositoryId, factory.PluginTypeId),
+                PoolId: (factory as PooledPluginFactory)?.AssignedPool));
         }
         return responses;
     }

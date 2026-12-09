@@ -138,6 +138,22 @@ public sealed class PluginTypeRequiresConsentTests
     public async Task A_pooled_type_without_a_start_step_is_listed_without_the_config_flow() =>
         (await ListedPooledTypeAsync(supportsConfigFlow: false)).SupportsConfigFlow.Should().BeFalse();
 
+    [Fact]
+    public async Task A_pooled_type_answers_its_pool_and_another_type_none()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        rig.Assignments.Assign(PooledRig.FixtureTypeId, "edge");
+        await using var db = new ReeveDbContext(
+            new DbContextOptionsBuilder<ReeveDbContext>()
+                .UseInMemoryDatabase($"requires-consent-{Guid.NewGuid():N}").Options);
+
+        var pooled = await CreateService(db, factory: rig.FactoryOf(rig.Descriptor)).GetPluginTypesAsync(Guid.NewGuid(), CancellationToken.None);
+        var native = await CreateService(db).GetPluginTypesAsync(Guid.NewGuid(), CancellationToken.None);
+
+        pooled.Single(type => type.PluginTypeId == PooledRig.FixtureTypeId).PoolId.Should().Be("edge");
+        native.Single(type => type.PluginTypeId == "acme.thermostat").PoolId.Should().BeNull();
+    }
+
     private static async Task<PluginTypeResponse> ListedPooledTypeAsync(bool supportsConfigFlow)
     {
         await using var rig = await PooledRig.StartAsync();

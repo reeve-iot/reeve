@@ -3,6 +3,7 @@ import {
   pluginInstanceActionDescriptorSchema,
   pluginInstanceResponseSchema,
   pluginNavEntryResponseSchema,
+  pluginPoolResponseSchema,
   pluginTypeResponseSchema,
   pluginViewDescriptorSchema,
   pluginViewResponseSchema,
@@ -37,6 +38,44 @@ describe('pluginTypeSchema requested-permission fields', () => {
       requestedPermissions: [{ code: 'http.outbound', required: true }],
     })
     expect(parsed.requiresConsent).toBe(true)
+  })
+})
+
+describe('pool fields of the plugin contracts', () => {
+  it('parses a type that carries no poolId as running in no pool', () => {
+    const parsed = pluginTypeResponseSchema.parse({
+      pluginTypeId: 'x', displayName: 'X', description: '', category: 'C',
+      instanceCount: 0, isLoaded: true, loadError: null, configurationSchema: [],
+    })
+    expect(parsed.poolId).toBeNull()
+  })
+
+  it('parses the pool a type is assigned to', () => {
+    const parsed = pluginTypeResponseSchema.parse({
+      pluginTypeId: 'x', displayName: 'X', description: '', category: 'C',
+      instanceCount: 0, isLoaded: true, loadError: null, configurationSchema: [], poolId: 'garage',
+    })
+    expect(parsed.poolId).toBe('garage')
+  })
+
+  it('parses a pool that carries no types as holding none', () => {
+    const parsed = pluginPoolResponseSchema.parse({
+      id: 'default', name: 'Default', connectsFromOutside: false, connected: true,
+      since: null, replicaId: null, build: null,
+    })
+    expect(parsed.types).toEqual([])
+  })
+
+  it('parses the types of a pool with their instances', () => {
+    const parsed = pluginPoolResponseSchema.parse({
+      id: 'garage', name: 'Garage', connectsFromOutside: true, connected: true,
+      since: null, replicaId: null, build: null,
+      types: [{
+        pluginTypeId: 'x', displayName: null,
+        instances: [{ instanceId: '5b2f6a3e-8c1d-4f6e-9a7b-0c1d2e3f4a5b', name: 'Hall', enabled: true, runningPoolId: null, moveRefusal: 'refused' }],
+      }],
+    })
+    expect(parsed.types?.[0].instances[0].moveRefusal).toBe('refused')
   })
 })
 

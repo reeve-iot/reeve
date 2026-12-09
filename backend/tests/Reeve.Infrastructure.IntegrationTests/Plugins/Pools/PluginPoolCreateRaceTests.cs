@@ -72,7 +72,8 @@ public sealed class PluginPoolCreateRaceTests(ClusterCaptureWorld world) : IClas
             var service = new PluginPoolService(
                 db, Substitute.For<IAuthorizationService>(), new MeetingClock(bothChecked), EmptyRegistry(),
                 directory, Substitute.For<IConfigView<PluginTypeState>>(), DeploymentCapabilities.All, directory,
-                Substitute.For<IExternalPoolSessions>(), Substitute.For<IOwnershipCoordinationMode>());
+                Substitute.For<IExternalPoolSessions>(), Substitute.For<IOwnershipCoordinationMode>(),
+                Substitute.For<IPoolPlacements>());
             try
             {
                 await service.CreateAsync(actor, poolId, "Race");

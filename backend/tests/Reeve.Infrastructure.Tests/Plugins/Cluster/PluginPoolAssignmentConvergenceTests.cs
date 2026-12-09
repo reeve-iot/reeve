@@ -266,6 +266,8 @@ public sealed class PluginPoolAssignmentConvergenceTests : IDisposable
 
         IReadOnlyList<MisplacedInstance> IRunningPluginPools.Misplaced() => [.. Misplaced];
 
+        IReadOnlyDictionary<Guid, string> IRunningPluginPools.RunningPools() => new Dictionary<Guid, string>();
+
         bool IRunningPluginPools.TryRequestReloadForPool(Guid instanceId, string assignedPoolId, out Task<PluginInstanceManager.LaneAnswer> completion)
         {
             var instance = Misplaced.Single(each => each.InstanceId == instanceId);

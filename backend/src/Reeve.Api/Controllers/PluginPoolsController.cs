@@ -125,7 +125,12 @@ public sealed partial class PluginPoolsController(
     }
 
     private static PluginPoolResponse ToResponse(PluginPoolView view) =>
-        new(view.Id, view.Name, view.ConnectsFromOutside, view.Connected, view.Since, view.ReplicaId, view.Build);
+        new(
+            view.Id, view.Name, view.ConnectsFromOutside, view.Connected, view.Since, view.ReplicaId, view.Build,
+            [.. view.Types.Select(type => new PluginPoolTypeResponse(
+                type.PluginTypeId, type.DisplayName,
+                [.. type.Instances.Select(instance => new PluginPoolInstanceResponse(
+                    instance.InstanceId, instance.Name, instance.Enabled, instance.RunningPoolId, instance.MoveRefusal))]))]);
 
     private ObjectResult Refused(PluginPoolRefusedException exception)
     {

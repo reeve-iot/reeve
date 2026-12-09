@@ -75,6 +75,22 @@ public sealed class PluginPoolsApiTests : IDisposable
         remaining!.Select(p => p.Id).Should().NotContain(poolId);
     }
 
+    [Fact]
+    public async Task The_list_shows_a_created_pool_without_types_and_the_default_pool_first()
+    {
+        await ArrangeAdministratorAsync();
+        var poolId = NewPoolId();
+        (await client.PostAsJsonAsync("/api/plugins/pools", new PluginPoolCreateRequest(poolId, "Garage")))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var list = await client.GetFromJsonAsync<List<PluginPoolResponse>>("/api/plugins/pools");
+
+        list![0].Id.Should().Be("default");
+        list[0].Types.Should().NotBeNull();
+        var created = list.Single(pool => pool.Id == poolId);
+        created.Types.Should().NotBeNull().And.BeEmpty();
+    }
+
     [Theory]
     [InlineData("""{ "id": "garage", "name": "" }""", "pool_name_invalid")]
     [InlineData("""{ "id": "garage", "name": "   " }""", "pool_name_invalid")]

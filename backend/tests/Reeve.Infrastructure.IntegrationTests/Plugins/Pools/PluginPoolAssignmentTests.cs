@@ -183,7 +183,8 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
             view.TryGet().Returns((PluginTypeState?)null);
             return new PluginPoolService(
                 db, Substitute.For<IAuthorizationService>(), clock, registry, owner.directory, view, DeploymentCapabilities.All,
-                owner.directory, Substitute.For<IExternalPoolSessions>(), Substitute.For<IOwnershipCoordinationMode>());
+                owner.directory, Substitute.For<IExternalPoolSessions>(), Substitute.For<IOwnershipCoordinationMode>(),
+                Substitute.For<IPoolPlacements>());
         }
     }
 }

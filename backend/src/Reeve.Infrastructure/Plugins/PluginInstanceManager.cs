@@ -1841,6 +1841,20 @@ public sealed partial class PluginInstanceManager(
         return scheduled;
     }
 
+    IReadOnlyDictionary<Guid, string> IRunningPluginPools.RunningPools()
+    {
+        Dictionary<Guid, string> running = [];
+        foreach (var (instanceId, entry) in runningPlugins)
+        {
+            if (entry.Plugin is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPlugin { PoolId: { } poolId })
+            {
+                running[instanceId] = poolId;
+            }
+        }
+
+        return running;
+    }
+
     IReadOnlyList<MisplacedInstance> IRunningPluginPools.Misplaced()
     {
         List<MisplacedInstance> misplaced = [];
