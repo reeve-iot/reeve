@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using Microsoft.Extensions.Options;
 
 namespace Reeve.Infrastructure.Plugins.Pools;
@@ -7,6 +9,19 @@ public sealed class PluginPoolsOptions
     public const string SectionName = "Plugins:Pools";
 
     public DefaultPoolOptions Default { get; set; } = new();
+
+    public PoolEgressProxyOptions? EgressProxy { get; set; }
+}
+
+public sealed class PoolEgressProxyOptions
+{
+    public string? ListenAddress { get; set; }
+
+    public int? Port { get; set; }
+
+    public string? AdvertisedHost { get; set; }
+
+    public bool IsSet => ListenAddress is not null || Port is not null || AdvertisedHost is not null;
 }
 
 public sealed class DefaultPoolOptions
@@ -34,6 +49,8 @@ public sealed class DefaultPoolOptions
 internal sealed class PluginPoolsOptionsValidator : IValidateOptions<PluginPoolsOptions>
 {
     private const string KeyPrefix = PluginPoolsOptions.SectionName + ":Default:";
+    private const string EgressKeyPrefix = PluginPoolsOptions.SectionName + ":EgressProxy:";
+    private const int MaxHostLength = 253;
 
     public ValidateOptionsResult Validate(string? name, PluginPoolsOptions options)
     {
@@ -62,8 +79,63 @@ internal sealed class PluginPoolsOptionsValidator : IValidateOptions<PluginPools
             failures.Add($"{KeyPrefix}{nameof(DefaultPoolOptions.HeartbeatSeconds)} must be between 1 and 30 seconds.");
         }
 
+        ValidateEgressProxy(failures, options.EgressProxy);
+
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }
+
+    private static void ValidateEgressProxy(List<string> failures, PoolEgressProxyOptions? section)
+    {
+        if (section is null || !section.IsSet)
+        {
+            return;
+        }
+
+        var missing = new List<string>();
+        if (section.ListenAddress is null)
+        {
+            missing.Add(nameof(PoolEgressProxyOptions.ListenAddress));
+        }
+
+        if (section.Port is null)
+        {
+            missing.Add(nameof(PoolEgressProxyOptions.Port));
+        }
+
+        if (section.AdvertisedHost is null)
+        {
+            missing.Add(nameof(PoolEgressProxyOptions.AdvertisedHost));
+        }
+
+        if (missing.Count > 0)
+        {
+            var keys = string.Join(", ", missing.Select(key => EgressKeyPrefix + key));
+            failures.Add($"{EgressKeyPrefix.TrimEnd(':')} must set all of ListenAddress, Port and AdvertisedHost or none of them; missing: {keys}.");
+        }
+
+        if (section.ListenAddress is not null && !IsAddressLiteral(section.ListenAddress))
+        {
+            failures.Add($"{EgressKeyPrefix}{nameof(PoolEgressProxyOptions.ListenAddress)} must be an IP address literal such as 0.0.0.0 or ::.");
+        }
+
+        if (section.Port is not null and (< 1 or > 65535))
+        {
+            failures.Add($"{EgressKeyPrefix}{nameof(PoolEgressProxyOptions.Port)} must be between 1 and 65535.");
+        }
+
+        if (section.AdvertisedHost is not null && !IsAdvertisableHost(section.AdvertisedHost))
+        {
+            failures.Add($"{EgressKeyPrefix}{nameof(PoolEgressProxyOptions.AdvertisedHost)} must be a host name or an IP address literal of at most {MaxHostLength} characters.");
+        }
+    }
+
+    private static bool IsAddressLiteral(string value) =>
+        IPAddress.TryParse(value, out var address)
+        && (address.AddressFamily == AddressFamily.InterNetworkV6 ? value.Contains(':') : value.Count(c => c == '.') == 3);
+
+    private static bool IsAdvertisableHost(string value) =>
+        value.Length is > 0 and <= MaxHostLength
+        && Uri.CheckHostName(value) != UriHostNameType.Unknown;
 
     private static void Require(List<string> failures, string key, bool valid, string requirement)
     {
