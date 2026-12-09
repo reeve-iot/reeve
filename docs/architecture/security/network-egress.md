@@ -311,7 +311,9 @@ connect to the proxy or resolve its name, in either kind of pool; and, in a pool
 line covers a silent TCP connect and a silent TLS handshake, not a proxy that accepts the connection and then holds
 its SOCKS reply, which keeps the line of a failed request. A proxy whose port drops packets therefore shows as the
 timeout line in the pool and as the plugin's own timeout, and the line cannot say which side did not answer. The
-default pool writes no timeout line.
+line is written only when the connect timeout (`SsrfGuard:ConnectTimeout`, 10 s by default) ends the request: a plugin
+whose own request timeout, such as `HttpClient.Timeout`, is not longer than the connect timeout leaves no timeout line,
+only its own timeout, and so does a request the plugin cancels itself. The default pool writes no timeout line.
 
 ### Admission before a dial
 

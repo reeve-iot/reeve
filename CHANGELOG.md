@@ -125,7 +125,8 @@ Upgrading:
   HTTP <method> <host><path> failed (the egress proxy <host>:<port> cannot be reached: <error type>) after <n>ms
   (reported by the plugin process)", for the default pool too. In a pool that connects from outside a connect or a
   TLS handshake that times out writes "… failed (timed out: the egress proxy <host>:<port> or the target did not answer)
-  after <n>ms …", which cannot say which side did not answer.
+  after <n>ms …", which cannot say which side did not answer. It is written only when the connect timeout ends the
+  request; a plugin whose own request timeout is not longer leaves no timeout line, only its own timeout.
 - The text of a flow call that reached its deadline ("The pool '…' did not answer the flow call within its deadline.")
   and the Warning for an alert that a pooled subscriber dropped because its pool published no replica name the pool.
 - `Reeve.MatterBridge.Protocol` is no longer published to nuget.org. It is the host's wire contract with the Matter

@@ -1815,10 +1815,10 @@ using its egress grant and, for an instance, taking its leases and setting its O
 pool makes before such a call, such as the refusal to register a refresh context for another instance, protect against
 mistakes and are not a boundary.
 
-The proxy credentials of a binding isolate it from other local processes only when the pool is the default pool: the
-pool holds them in memory, so other plugin code in the same pool can read them. In a pool that connects from outside
-they cross the network between the pool and the proxy in clear and protect one binding and its allowlist, not the
-backend. A type runs in the pool it is assigned to ([pools and the assignment of a
+The pool holds the proxy credentials of each binding in memory, so other plugin code in the same pool can read them,
+in either kind of pool. In the default pool they isolate a binding only from other local processes. In a pool that
+connects from outside they cross the network between the pool and the proxy in clear and protect one binding and its
+allowlist, not the backend. A type runs in the pool it is assigned to ([pools and the assignment of a
 type][pool-assignment]), and every type of one pool shares that process and its boundary; no configuration separates
 two pooled types of one pool from each other. See [known limitations][pool-egress-limits] for the consequences for
 egress.
