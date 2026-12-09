@@ -806,27 +806,6 @@ public sealed class ExternalPoolSessionsTests
         warnings[0].Message.Should().EndWith("is not connected: its session ended (PeerClosed).");
     }
 
-    [Fact]
-    public async Task A_session_lost_while_a_frame_was_arriving_says_so_in_the_backends_warning()
-    {
-        await using var rig = new Rig();
-        var dial = await rig.ConnectAsync("garage", observeBackendRead: true);
-        await rig.Directory.WaitForLocalAsync("garage", CancellationToken.None).WaitAsync(HangGuard);
-        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(PoolLiveness.DefaultHeartbeatSeconds * PoolLiveness.Multiple));
-        var before = dial.BackendRead!.BytesRead;
-
-        await dial.WritePartOfAFrameAsync();
-        await dial.BackendRead.WhenReadStartedAfter(before + 4).WaitAsync(HangGuard);
-        rig.Time.Advance(TimeSpan.FromSeconds(PoolLiveness.DefaultHeartbeatSeconds * PoolLiveness.Multiple));
-        await dial.Accept.WaitAsync(HangGuard);
-        await rig.Sessions.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
-
-        var warnings = rig.Logs.Entries.Where(entry => entry.Level >= LogLevel.Warning).ToArray();
-        warnings.Should().HaveCount(1);
-        warnings[0].Message.Should().EndWith(
-            "its session ended (LivenessLost); a frame was still arriving; the link between the pool and the backend is too slow for a pool.");
-    }
-
     private sealed class Dial
     {
         private readonly DuplexStreams streams;
@@ -847,14 +826,6 @@ public sealed class ExternalPoolSessionsTests
         internal Func<Task<PoolHelloAck>> Hello { get; }
 
         internal bool AnswersShutdown { get; }
-
-        internal ObservedStream? BackendRead { get; init; }
-
-        internal async Task WritePartOfAFrameAsync()
-        {
-            await streams.BOutput.WriteAsync(new byte[] { 0, 0, 0, 9 });
-            await streams.BOutput.FlushAsync();
-        }
 
         internal PoolHelloAck Ack { get; set; } = null!;
 
@@ -981,11 +952,10 @@ public sealed class ExternalPoolSessionsTests
             return signal.Task;
         }
 
-        internal Dial Open(string route, string? helloPoolId = null, Guid? replicaId = null, string? build = null, bool answersShutdown = true, bool unwritable = false, Func<Task>? handshakeAccepted = null, long? closeStamp = null, BlockedWriteStream? blockedWrite = null, bool observeBackendRead = false)
+        internal Dial Open(string route, string? helloPoolId = null, Guid? replicaId = null, string? build = null, bool answersShutdown = true, bool unwritable = false, Func<Task>? handshakeAccepted = null, long? closeStamp = null, BlockedWriteStream? blockedWrite = null)
         {
             var streams = new DuplexStreams();
-            var backendRead = observeBackendRead ? new ObservedStream(streams.AInput) : null;
-            Stream server = new DuplexStream((Stream?)backendRead ?? streams.AInput, blockedWrite ?? (unwritable ? new UnwritableStream() : streams.AOutput));
+            Stream server = new DuplexStream(streams.AInput, blockedWrite ?? (unwritable ? new UnwritableStream() : streams.AOutput));
             var accept = Sessions.AcceptAsync(route, closeStamp ?? Sessions.CloseStamp(route), server, CancellationToken.None, handshakeAccepted);
             var hello = new PoolHello(build ?? PoolBuild.Current, helloPoolId ?? route, replicaId ?? Guid.NewGuid(), 4242);
             Dial? dial = null;
@@ -1003,17 +973,14 @@ public sealed class ExternalPoolSessionsTests
 
                     return ack;
                 },
-                answersShutdown)
-            {
-                BackendRead = backendRead,
-            };
+                answersShutdown);
             dials.Add(dial);
             return dial;
         }
 
-        internal async Task<Dial> ConnectAsync(string route, string? helloPoolId = null, Guid? replicaId = null, string? build = null, bool answersShutdown = true, bool observeBackendRead = false)
+        internal async Task<Dial> ConnectAsync(string route, string? helloPoolId = null, Guid? replicaId = null, string? build = null, bool answersShutdown = true)
         {
-            var dial = Open(route, helloPoolId, replicaId, build, answersShutdown, observeBackendRead: observeBackendRead);
+            var dial = Open(route, helloPoolId, replicaId, build, answersShutdown);
             await dial.HelloAsync().WaitAsync(HangGuard);
             return dial;
         }

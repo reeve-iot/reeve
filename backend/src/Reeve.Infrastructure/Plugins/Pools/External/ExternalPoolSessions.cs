@@ -297,7 +297,7 @@ internal sealed partial class ExternalPoolSessions(
                     socket,
                     socket,
                     TimeSpan.FromSeconds(PoolLiveness.DefaultHeartbeatSeconds),
-                    (end, frameArriving) => SessionEndedAsync(slot, end, frameArriving, ended),
+                    end => SessionEndedAsync(slot, end, ended),
                     stop => stop.CancelSession(),
                     slot.Close.Token,
                     replica =>
@@ -322,7 +322,7 @@ internal sealed partial class ExternalPoolSessions(
         }
     }
 
-    private async Task SessionEndedAsync(Slot slot, PoolSessionEnd? end, bool frameArriving, TaskCompletionSource ended)
+    private async Task SessionEndedAsync(Slot slot, PoolSessionEnd? end, TaskCompletionSource ended)
     {
         string? reason;
         lock (gate)
@@ -334,14 +334,7 @@ internal sealed partial class ExternalPoolSessions(
         if (reason is null)
         {
             metrics.Restarted(slot.PoolId);
-            if (frameArriving)
-            {
-                LogNotConnectedFrameArriving(logger, slot.PoolId, slot.ReplicaId, end?.ToString() ?? "none");
-            }
-            else
-            {
-                LogNotConnected(logger, slot.PoolId, slot.ReplicaId, end?.ToString() ?? "none");
-            }
+            LogNotConnected(logger, slot.PoolId, slot.ReplicaId, end?.ToString() ?? "none");
         }
         else
         {
@@ -446,9 +439,6 @@ internal sealed partial class ExternalPoolSessions(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Pool {PoolId} replica {ReplicaId} is not connected: its session ended ({End}).")]
     private static partial void LogNotConnected(ILogger logger, string poolId, Guid replicaId, string end);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Pool {PoolId} replica {ReplicaId} is not connected: its session ended ({End}); a frame was still arriving; the link between the pool and the backend is too slow for a pool.")]
-    private static partial void LogNotConnectedFrameArriving(ILogger logger, string poolId, Guid replicaId, string end);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Pool {PoolId} replica {ReplicaId} is closed: {Reason}.")]
     private static partial void LogClosed(ILogger logger, string poolId, Guid replicaId, string reason);

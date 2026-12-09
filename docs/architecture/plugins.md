@@ -3848,14 +3848,7 @@ outside waits for none), and a describe has the budget of 30 s, so the first use
 overrun. A describe that overran is `pool_not_answering` for the request that assigns a type and a
 failed start for an instance, as it is for the default pool; the fetch is not cancelled by it and goes on until it ends
 or the session does, so the next attempt finds the directory and the use succeeds. The first start of a large build in a
-pool that connects from outside can therefore fail once and succeed at the next attempt of the recovery back-off. That
-holds only while the link carries the largest frame in transit within the 15 s of the liveness rule: a chunk of a file
-or of plugin storage is about 342 KiB on the wire (about 23 KiB/s), the list of a very large build up to 768 KiB (about
-51 KiB/s), and fetches at once share the link. Bytes of an unfinished frame do not reset the clock. Below that floor the
-pool loses its session at a large frame, exits and fetches again. The pool's line for a lost session and the backend's
-Warning for it then end with "a frame was still arriving; the link between the pool and the backend is too slow for a
-pool", and the instances running in that pool read `Unhealthy` meanwhile, as a refresh that misses its deadline stores
-it (see `GetHealth()` above). The operator gives the pool a faster link. An
+pool that connects from outside can therefore fail once and succeed at the next attempt of the recovery back-off. An
 update whose judgement in the pool overran stops the old copy before the new one can start, because the reload goes on
 after a failure that is no verdict, so the instance is down until that attempt. The backend lists a build before the
 budget of the describe starts, so hashing a large build is not read as a pool that did not describe.

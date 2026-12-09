@@ -54,7 +54,6 @@
     <Compile Include="..\Shared\Pools\RecordingSocksServer.cs" Link="Shared\Pools\RecordingSocksServer.cs" />
     <Compile Include="..\Shared\HostTlsTestSupport.cs" Link="Shared\HostTlsTestSupport.cs" />
     <Compile Include="..\Reeve.PluginHost.Protocol.Tests\FailingReadStream.cs" Link="FailingReadStream.cs" />
-    <Compile Include="..\Reeve.PluginHost.Protocol.Tests\ObservedStream.cs" Link="ObservedStream.cs" />
   </ItemGroup>
 
 </Project>

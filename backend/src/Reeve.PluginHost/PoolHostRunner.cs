@@ -135,14 +135,7 @@ public sealed partial class PoolHostRunner
         await instances.StopAllAsync(sessionEnd).ConfigureAwait(false);
         if (exitCode == PoolHostExitCodes.SessionLost)
         {
-            if (session.LivenessLostWhileFrameArriving)
-            {
-                LogSessionLostFrameArriving(logger, end);
-            }
-            else
-            {
-                LogSessionLost(logger, end);
-            }
+            LogSessionLost(logger, end);
         }
 
         return new PoolHostRun(exitCode, true, null, ShutdownReason: Volatile.Read(ref shutdownReason));
@@ -159,7 +152,4 @@ public sealed partial class PoolHostRunner
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The session ended with {End}.")]
     private static partial void LogSessionLost(ILogger logger, PoolSessionEnd end);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "The session ended with {End}; a frame was still arriving; the link between the pool and the backend is too slow for a pool.")]
-    private static partial void LogSessionLostFrameArriving(ILogger logger, PoolSessionEnd end);
 }

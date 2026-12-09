@@ -456,29 +456,6 @@ public sealed class PoolHostRunnerTests
     }
 
     [Fact]
-    public async Task A_session_lost_while_a_frame_was_arriving_says_so_in_the_pools_line()
-    {
-        await using var streams = new DuplexStreams();
-        var input = new ObservedStream(streams.AInput);
-        var logs = new RecordingLoggerFactory();
-        var time = new ObservedTimeProvider();
-        var runner = new PoolHostRunner(time, logs, new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null), connectsFromOutside: false);
-        var run = runner.RunAsync(input, streams.AOutput, Arguments, CancellationToken.None);
-        await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, PoolBuild.Current, HeartbeatSeconds, _ => null, new FakeTimeProvider(), CancellationToken.None).WaitAsync(HangGuard);
-        await time.WhenTimerCreated(TimeSpan.FromSeconds(HeartbeatSeconds * 3)).WaitAsync(HangGuard);
-        var before = input.BytesRead;
-
-        await streams.BOutput.WriteAsync(new byte[] { 0, 0, 0, 9 });
-        await streams.BOutput.FlushAsync();
-        await input.WhenReadStartedAfter(before + 4).WaitAsync(HangGuard);
-        time.Advance(TimeSpan.FromSeconds(HeartbeatSeconds * 3));
-
-        (await run.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.SessionLost);
-        logs.Entries.Should().ContainSingle(entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Error)
-            .Which.Message.Should().EndWith("a frame was still arriving; the link between the pool and the backend is too slow for a pool.");
-    }
-
-    [Fact]
     public async Task The_pipe_entry_logs_a_refused_handshake_at_error()
     {
         await using var streams = new DuplexStreams();

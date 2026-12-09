@@ -12,7 +12,7 @@ internal sealed record PoolSessionRequest(
     Stream FromPool,
     Stream ToPool,
     TimeSpan Heartbeat,
-    Func<PoolSessionEnd?, bool, Task> CopiesGone,
+    Func<PoolSessionEnd?, Task> CopiesGone,
     Func<PoolSessionStop, Task> Stop,
     CancellationToken Close = default,
     Action<PoolReplica>? Published = null);
@@ -52,7 +52,6 @@ internal sealed partial class PoolSessionHost(
         PoolPublication? publication = null;
         var asked = false;
         PoolSessionEnd? sessionEnd = null;
-        var frameArriving = false;
         TimeSpan publishedFor;
         try
         {
@@ -73,7 +72,6 @@ internal sealed partial class PoolSessionHost(
             if (first == run)
             {
                 sessionEnd = await AwaitEndAsync(run, request.PoolId).ConfigureAwait(false);
-                frameArriving = session.LivenessLostWhileFrameArriving;
             }
             else if (first == stopRequested.Task)
             {
@@ -97,7 +95,7 @@ internal sealed partial class PoolSessionHost(
             {
                 try
                 {
-                    await request.CopiesGone(sessionEnd, frameArriving).ConfigureAwait(false);
+                    await request.CopiesGone(sessionEnd).ConfigureAwait(false);
                 }
                 finally
                 {
