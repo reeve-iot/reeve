@@ -40,6 +40,9 @@ public sealed class AutomationService(
     IDeviceModelAlerts alerts,
     ReeveReadDbContext? readDb = null) : IAutomationService
 {
+    private const string WebhookTriggerTypeId = "Webhook";
+    private const string AutomationObjectType = "automation";
+
     private readonly ReeveDbContext readDb = readDb ?? db;
 
     public async Task<IReadOnlyCollection<AutomationSummaryResponse>> GetAutomationsAsync(Guid userId, CancellationToken cancellationToken = default)
@@ -138,7 +141,7 @@ public sealed class AutomationService(
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        await modelRevalidator.RevalidateObjectAsync("automation", automation.Id, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
+        await modelRevalidator.RevalidateObjectAsync(AutomationObjectType, automation.Id, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
         disabledNow.AddRange(await AutomationModelBlock.ApplyLockingClosureAsync(db, [automation.Id], now, cancellationToken).ConfigureAwait(false));
 
         await alerts.AutomationsDisabledAsync(disabledNow, AutomationDisabledReasons.DeviceModel, null, cancellationToken).ConfigureAwait(false);
@@ -193,7 +196,7 @@ public sealed class AutomationService(
             await write.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        await modelRevalidator.RevalidateObjectAsync("automation", automation.Id, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
+        await modelRevalidator.RevalidateObjectAsync(AutomationObjectType, automation.Id, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
         disabledNow.AddRange(await AutomationModelBlock.ApplyLockingClosureAsync(db, [automation.Id], now, cancellationToken).ConfigureAwait(false));
 
         await alerts.AutomationsDisabledAsync(disabledNow, AutomationDisabledReasons.DeviceModel, null, cancellationToken).ConfigureAwait(false);
@@ -215,7 +218,7 @@ public sealed class AutomationService(
             await write.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        await modelRevalidator.RevalidateObjectAsync("automation", automation.Id, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
+        await modelRevalidator.RevalidateObjectAsync(AutomationObjectType, automation.Id, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
 
         await alerts.AutomationDisabledClearedAsync(automation.Id, cancellationToken).ConfigureAwait(false);
     }
@@ -243,7 +246,7 @@ public sealed class AutomationService(
     }
 
     private async Task<IReadOnlyCollection<Guid>> ReadReferencedDevicesAsync(Guid automationId, CancellationToken cancellationToken) =>
-        modelRevalidator is null ? [] : await modelRevalidator.ReadReferencedDeviceIdsAsync("automation", automationId, cancellationToken).ConfigureAwait(false);
+        modelRevalidator is null ? [] : await modelRevalidator.ReadReferencedDeviceIdsAsync(AutomationObjectType, automationId, cancellationToken).ConfigureAwait(false);
 
     private async Task<int> BlockingErrorCountAsync(Guid automationId, CancellationToken cancellationToken) =>
         (await AutomationModelBlock.CountAsync(db, [automationId], cancellationToken).ConfigureAwait(false)).GetValueOrDefault(automationId);
@@ -298,7 +301,7 @@ public sealed class AutomationService(
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             await write.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
-        await modelRevalidator.RevalidateObjectAsync("automation", automationId, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
+        await modelRevalidator.RevalidateObjectAsync(AutomationObjectType, automationId, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
 
         return MapTriggerResponse(trigger, await MissingReferenceReader.ForTriggerAsync(db, trigger, cancellationToken).ConfigureAwait(false));
     }
@@ -337,7 +340,7 @@ public sealed class AutomationService(
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             await write.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
-        await modelRevalidator.RevalidateObjectAsync("automation", automationId, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
+        await modelRevalidator.RevalidateObjectAsync(AutomationObjectType, automationId, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
 
         return MapTriggerResponse(trigger, await MissingReferenceReader.ForTriggerAsync(db, trigger, cancellationToken).ConfigureAwait(false));
     }
@@ -357,7 +360,7 @@ public sealed class AutomationService(
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             await write.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
-        await modelRevalidator.RevalidateObjectAsync("automation", automationId, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
+        await modelRevalidator.RevalidateObjectAsync(AutomationObjectType, automationId, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyCollection<WorkflowExecutionResponse>> GetExecutionsAsync(Guid userId, Guid automationId, bool? hasErrors = null, string? status = null, CancellationToken cancellationToken = default)
@@ -570,7 +573,7 @@ public sealed class AutomationService(
         Reeve.EntityFrameworkCore.AdvisoryLocks.AdvisoryLockKey.FromHashedText("automation-webhook-id-claims");
 
     private static bool IsWebhook(string triggerTypeId) =>
-        string.Equals(triggerTypeId, "Webhook", StringComparison.OrdinalIgnoreCase);
+        string.Equals(triggerTypeId, WebhookTriggerTypeId, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The availability check is a read, so two users saving the same id at once would both pass it. Inside the write's
@@ -593,7 +596,7 @@ public sealed class AutomationService(
 
     private async Task EnsureWebhookIdAvailableAsync(Guid userId, string triggerTypeId, string? configurationJson, Guid? excludingTriggerId, CancellationToken cancellationToken)
     {
-        if (!string.Equals(triggerTypeId, "Webhook", StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(triggerTypeId, WebhookTriggerTypeId, StringComparison.OrdinalIgnoreCase))
             return;
 
         var webhookId = ExtractWebhookIdFromConfig(configurationJson);
@@ -601,7 +604,7 @@ public sealed class AutomationService(
             return;
 
         var otherUsersWebhookConfigs = await db.AutomationTriggers
-            .Where(t => t.TriggerTypeId == "Webhook"
+            .Where(t => t.TriggerTypeId == WebhookTriggerTypeId
                         && t.Automation.CreatedByUserId != userId
                         && (excludingTriggerId == null || t.Id != excludingTriggerId))
             .Select(t => t.ConfigurationJson)
@@ -622,7 +625,7 @@ public sealed class AutomationService(
     private async Task ForgetUnownedWebhookHistoryAsync(string webhookId, CancellationToken cancellationToken)
     {
         var heldConfigs = await db.AutomationTriggers
-            .Where(t => t.TriggerTypeId == "Webhook")
+            .Where(t => t.TriggerTypeId == WebhookTriggerTypeId)
             .Select(t => t.ConfigurationJson)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         if (heldConfigs.Any(cfg => string.Equals(ExtractWebhookIdFromConfig(cfg), webhookId, StringComparison.Ordinal)))

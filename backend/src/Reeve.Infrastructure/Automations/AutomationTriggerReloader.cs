@@ -8,7 +8,7 @@ public sealed class AutomationTriggerReloader : IAutomationTriggerReloader
 {
     private readonly ConcurrentDictionary<string, byte> _typeRestarts = new(StringComparer.OrdinalIgnoreCase);
 
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
     private ImmutableList<TriggerSyncRequests> _loops = ImmutableList<TriggerSyncRequests>.Empty;
 
     public void RequestTypeRestartHere(string triggerTypeId)

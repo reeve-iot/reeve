@@ -43,7 +43,7 @@ public sealed class RedisWorkloadPresenceStore(
             return false;
         }
 
-        if (Deserialize((string)current!) is not { } stored || stored.SessionId != entry.SessionId)
+        if (Deserialize(((string)current)!) is not { } stored || stored.SessionId != entry.SessionId)
         {
             return false;
         }
@@ -59,7 +59,7 @@ public sealed class RedisWorkloadPresenceStore(
     public async ValueTask<WorkloadPresenceEntry?> TryGetAsync(Guid instanceId, CancellationToken cancellationToken = default)
     {
         var value = await _database.Value.StringGetAsync(EntryKey(instanceId)).ConfigureAwait(false);
-        return value.IsNullOrEmpty ? null : Deserialize((string)value!);
+        return value.IsNullOrEmpty ? null : Deserialize(((string)value)!);
     }
 
     public async ValueTask<IReadOnlyList<WorkloadPresenceEntry>> GetAllAsync(CancellationToken cancellationToken = default)
@@ -70,7 +70,7 @@ public sealed class RedisWorkloadPresenceStore(
             return [];
         }
 
-        var keys = members.Select(m => (RedisKey)EntryKey(Guid.ParseExact((string)m!, "N"))).ToArray();
+        var keys = members.Select(m => (RedisKey)EntryKey(Guid.ParseExact(((string)m)!, "N"))).ToArray();
         var values = await _database.Value.StringGetAsync(keys).ConfigureAwait(false);
 
         var result = new List<WorkloadPresenceEntry>(values.Length);
@@ -83,7 +83,7 @@ public sealed class RedisWorkloadPresenceStore(
                 continue;
             }
 
-            if (Deserialize((string)values[i]!) is { } entry)
+            if (Deserialize(((string)values[i])!) is { } entry)
             {
                 result.Add(entry);
             }
@@ -122,7 +122,7 @@ public sealed class RedisWorkloadPresenceStore(
                 return false;
             }
 
-            if (Deserialize((string)current!) is not { } entry || entry.SessionId != sessionId)
+            if (Deserialize(((string)current)!) is not { } entry || entry.SessionId != sessionId)
             {
                 return false;
             }

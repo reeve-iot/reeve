@@ -160,6 +160,8 @@ public sealed class CameraSoundDetectedTriggerPluginFactory(
     ICooldownGate cooldownGate,
     ILogger<CameraSoundDetectedTriggerPlugin>? logger = null) : ITriggerPluginFactory
 {
+    private const string StringFieldType = "String";
+
     public string TriggerTypeId => "CameraSoundDetected";
     public string DisplayName => "Camera — sound detected";
 
@@ -190,13 +192,13 @@ public sealed class CameraSoundDetectedTriggerPluginFactory(
 
     public IReadOnlyCollection<TriggerPayloadField> FirePayloadSchema => new[]
     {
-        new TriggerPayloadField("deviceId", "String", "The camera that heard it."),
-        new TriggerPayloadField("eventType", "String", "Always camera.soundDetected."),
+        new TriggerPayloadField("deviceId", StringFieldType, "The camera that heard it."),
+        new TriggerPayloadField("eventType", StringFieldType, "Always camera.soundDetected."),
         new TriggerPayloadField(
-            "eventId", "String",
+            "eventId", StringFieldType,
             "The camera's own id for this sound event. Empty when the camera reports no id."),
         new TriggerPayloadField(
-            "soundClass", "String",
+            "soundClass", StringFieldType,
             "What was heard, exactly as the camera named it — crying, bark, fire_alarm, …"),
     };
 

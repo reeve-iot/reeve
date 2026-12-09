@@ -111,12 +111,12 @@ public sealed class SendCameraNotificationBlock : IWorkflowBlockPlugin
 
     private static string RequireText(IReadOnlyDictionary<string, object?> inputs, string name)
     {
-        if (!inputs.TryGetValue(name, out var value) || value is not string || ((string)value!).Trim().Length == 0)
+        if (!inputs.TryGetValue(name, out var value) || value is not string || ((string)value).Trim().Length == 0)
         {
             throw new SendCameraNotificationBlockException($"{name} is required.");
         }
 
-        return (string)value!;
+        return (string)value;
     }
 
     private static Guid ResolveDeviceId(IReadOnlyDictionary<string, object?> inputs) =>
@@ -132,6 +132,10 @@ public sealed class SendCameraNotificationBlock : IWorkflowBlockPlugin
 
 public sealed class SendCameraNotificationBlockFactory : IWorkflowBlockFactory
 {
+    private const string MediaField = "Media";
+    private const string MessageField = "Message";
+    private const string TitleField = "Title";
+
     public string BlockTypeId => "SendCameraNotification";
     public string DisplayName => "Send Camera Notification";
 
@@ -149,12 +153,12 @@ public sealed class SendCameraNotificationBlockFactory : IWorkflowBlockFactory
 
     public IReadOnlyCollection<BlockPortDefinition> Inputs =>
     [
-        new BlockPortDefinition("Title", "Title", PortValueType.String, true),
-        new BlockPortDefinition("Message", "Message", PortValueType.String, true),
+        new BlockPortDefinition(TitleField, TitleField, PortValueType.String, true),
+        new BlockPortDefinition(MessageField, MessageField, PortValueType.String, true),
         new BlockPortDefinition("Level", "Level (info, warning, error)", PortValueType.String, false),
         new BlockPortDefinition("Device", "Camera", ReevePorts.Device, true),
         new BlockPortDefinition("EventId", "Event id (from the camera trigger)", PortValueType.String, false),
-        new BlockPortDefinition("Media", "Media", PortValueType.String, false,
+        new BlockPortDefinition(MediaField, MediaField, PortValueType.String, false,
             AllowedValues: ["snapshot", "clip"])
     ];
 
@@ -162,9 +166,9 @@ public sealed class SendCameraNotificationBlockFactory : IWorkflowBlockFactory
 
     public IReadOnlyCollection<BlockConfigFieldDefinition> ConfigurationSchema =>
     [
-        new BlockConfigFieldDefinition("Title", "Title", ConfigFieldType.String, Required: false,
+        new BlockConfigFieldDefinition(TitleField, TitleField, ConfigFieldType.String, Required: false,
             Description: "The notification title. Type it here, or wire it from an upstream block's output."),
-        new BlockConfigFieldDefinition("Message", "Message", ConfigFieldType.String, Required: false,
+        new BlockConfigFieldDefinition(MessageField, MessageField, ConfigFieldType.String, Required: false,
             Description: "The notification body."),
         new BlockConfigFieldDefinition("Level", "Level", ConfigFieldType.String, Required: false, DefaultValue: "info",
             Description: "Severity: info, warning or error. Defaults to info when left blank."),
@@ -172,7 +176,7 @@ public sealed class SendCameraNotificationBlockFactory : IWorkflowBlockFactory
             Description: "The camera the detection belongs to (overridden by a wired Device input)."),
         new BlockConfigFieldDefinition("EventId", "Event id", ConfigFieldType.String, Required: false,
             Description: "Usually wired from ${trigger.eventId}; type one here only to try the block out."),
-        new BlockConfigFieldDefinition("Media", "Media", ConfigFieldType.String, Required: false,
+        new BlockConfigFieldDefinition(MediaField, MediaField, ConfigFieldType.String, Required: false,
             DefaultValue: "snapshot",
             Description: "Which file to show: snapshot or clip. Blank means snapshot; anything else fails the node.")
     ];

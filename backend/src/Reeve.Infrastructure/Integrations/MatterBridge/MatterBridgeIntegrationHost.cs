@@ -39,6 +39,9 @@ namespace Reeve.Infrastructure.Integrations.MatterBridge;
 
 internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegrationHost, IMatterBridgeSessionInbound, IAsyncDisposable
 {
+    private const string NotVisibleReason = "NotVisible";
+    private const string NotStartedMessage = "The Matter bridge integration is not started.";
+
     private static readonly PluginManifestPermissions Requested = new(
         Codes:
         [
@@ -183,7 +186,7 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
     public Task ResyncExposureAsync(CancellationToken ct)
     {
         var running = link
-            ?? throw new InvalidOperationException("The Matter bridge integration is not started.");
+            ?? throw new InvalidOperationException(NotStartedMessage);
         running.RequestRebuild();
         return Task.CompletedTask;
     }
@@ -197,21 +200,21 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
     public async Task RemoveFabricAsync(int fabricIndex, CancellationToken ct)
     {
         var running = link
-            ?? throw new InvalidOperationException("The Matter bridge integration is not started.");
+            ?? throw new InvalidOperationException(NotStartedMessage);
         await running.RemoveFabricAsync(fabricIndex, ct).ConfigureAwait(false);
     }
 
     public async Task<MatterBridgeCommissioningState?> OpenCommissioningWindowAsync(CancellationToken ct)
     {
         var running = link
-            ?? throw new InvalidOperationException("The Matter bridge integration is not started.");
+            ?? throw new InvalidOperationException(NotStartedMessage);
         return await running.OpenCommissioningWindowAsync(ct).ConfigureAwait(false);
     }
 
     public async Task<MatterBridgeCommissioningState?> RotatePairingCodeAsync(CancellationToken ct)
     {
         var running = link
-            ?? throw new InvalidOperationException("The Matter bridge integration is not started.");
+            ?? throw new InvalidOperationException(NotStartedMessage);
         return await running.RotatePairingCodeAsync(ct).ConfigureAwait(false);
     }
 
@@ -667,13 +670,13 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
         private long linkSequence;
 
         private const int MaxDedupEntries = 4096;
-        private readonly object dedupLock = new();
+        private readonly Lock dedupLock = new();
         private readonly Dictionary<string, MatterBridgeCommandResponse?> commandResponseCache = new(StringComparer.Ordinal);
         private readonly Queue<string> commandDedupOrder = new();
 
         private volatile IReadOnlyDictionary<Guid, DeviceType> exposedVisibleDevices = new Dictionary<Guid, DeviceType>();
 
-        private readonly object gateLock = new();
+        private readonly Lock gateLock = new();
 
         [SingleNodeState("Resettable per-device content and availability deduplication baseline.")]
         private volatile ConcurrentDictionary<Guid, LastSentState> lastSentStates = new();
@@ -1278,13 +1281,11 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
                             await commissioningProjectionLock.WaitAsync(cts.Token).ConfigureAwait(false);
                             try
                             {
-                                if (!hasPersistedCommissioningState || lastPersistedCommissioningState != state)
+                                if ((!hasPersistedCommissioningState || lastPersistedCommissioningState != state)
+                                    && await PersistProjectionAsync(CommissioningProjectionKey, state).ConfigureAwait(false))
                                 {
-                                    if (await PersistProjectionAsync(CommissioningProjectionKey, state).ConfigureAwait(false))
-                                    {
-                                        lastPersistedCommissioningState = state;
-                                        hasPersistedCommissioningState = true;
-                                    }
+                                    lastPersistedCommissioningState = state;
+                                    hasPersistedCommissioningState = true;
                                 }
                             }
                             finally { commissioningProjectionLock.Release(); }
@@ -1298,13 +1299,11 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
                             await fabricProjectionLock.WaitAsync(cts.Token).ConfigureAwait(false);
                             try
                             {
-                                if (!hasPersistedFabricList || !FabricListsEqual(lastPersistedFabricList!, list))
+                                if ((!hasPersistedFabricList || !FabricListsEqual(lastPersistedFabricList!, list))
+                                    && await PersistProjectionAsync(FabricListProjectionKey, list).ConfigureAwait(false))
                                 {
-                                    if (await PersistProjectionAsync(FabricListProjectionKey, list).ConfigureAwait(false))
-                                    {
-                                        lastPersistedFabricList = list;
-                                        hasPersistedFabricList = true;
-                                    }
+                                    lastPersistedFabricList = list;
+                                    hasPersistedFabricList = true;
                                 }
                             }
                             finally { fabricProjectionLock.Release(); }
@@ -1422,7 +1421,7 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
                 if (!Guid.TryParse(command.LogicalDeviceId, out var deviceId))
                 {
                     response = MatterBridgeProjection.ToErrorResponse(
-                        command.CorrelationId, "NotVisible", $"Invalid logicalDeviceId '{command.LogicalDeviceId}'.", sw.Elapsed.TotalMilliseconds);
+                        command.CorrelationId, NotVisibleReason, $"Invalid logicalDeviceId '{command.LogicalDeviceId}'.", sw.Elapsed.TotalMilliseconds);
                 }
                 else
                 {
@@ -1524,11 +1523,11 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
             MatterBridgeSnapshotResponse response;
             if (!Guid.TryParse(request.LogicalDeviceId, out var deviceId))
             {
-                response = SnapshotFailure(request.CorrelationId, "NotVisible", $"Invalid logicalDeviceId '{request.LogicalDeviceId}'.");
+                response = SnapshotFailure(request.CorrelationId, NotVisibleReason, $"Invalid logicalDeviceId '{request.LogicalDeviceId}'.");
             }
             else if (options.BridgeIdentityId is not { } bridgeUserId || bridgeUserId == Guid.Empty)
             {
-                response = SnapshotFailure(request.CorrelationId, "NotVisible", "The bridge has no identity to read as.");
+                response = SnapshotFailure(request.CorrelationId, NotVisibleReason, "The bridge has no identity to read as.");
             }
             else
             {
@@ -1611,11 +1610,11 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
             MatterBridgeMediaTicketResponse response;
             if (!Guid.TryParse(request.LogicalDeviceId, out var deviceId))
             {
-                response = MediaTicketFailure(request.CorrelationId, "NotVisible", $"Invalid logicalDeviceId '{request.LogicalDeviceId}'.");
+                response = MediaTicketFailure(request.CorrelationId, NotVisibleReason, $"Invalid logicalDeviceId '{request.LogicalDeviceId}'.");
             }
             else if (options.BridgeIdentityId is not { } bridgeUserId || bridgeUserId == Guid.Empty)
             {
-                response = MediaTicketFailure(request.CorrelationId, "NotVisible", "The bridge has no identity to read as.");
+                response = MediaTicketFailure(request.CorrelationId, NotVisibleReason, "The bridge has no identity to read as.");
             }
             else
             {
@@ -1654,7 +1653,7 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
             catch (Exception ex)
             {
                 LogMediaTicketFailed(logger, ex, deviceId);
-                return MediaTicketFailure(correlationId, "NotVisible", "The bridge identity may not view this device.");
+                return MediaTicketFailure(correlationId, NotVisibleReason, "The bridge identity may not view this device.");
             }
         }
 
@@ -1689,7 +1688,7 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
             if (!Guid.TryParse(activate.SceneId, out var sceneId))
             {
                 response = MatterBridgeProjection.ToErrorResponse(
-                    activate.CorrelationId, "NotVisible", $"Invalid sceneId '{activate.SceneId}'.", sw.Elapsed.TotalMilliseconds);
+                    activate.CorrelationId, NotVisibleReason, $"Invalid sceneId '{activate.SceneId}'.", sw.Elapsed.TotalMilliseconds);
             }
             else
             {
@@ -1698,7 +1697,7 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
                     if (!IsSceneExported(sceneId))
                     {
                         response = MatterBridgeProjection.ToErrorResponse(
-                            activate.CorrelationId, "NotVisible", $"Scene '{activate.SceneId}' is not exported to the bridge.", sw.Elapsed.TotalMilliseconds);
+                            activate.CorrelationId, NotVisibleReason, $"Scene '{activate.SceneId}' is not exported to the bridge.", sw.Elapsed.TotalMilliseconds);
                     }
                     else
                     {

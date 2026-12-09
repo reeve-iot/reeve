@@ -15,11 +15,14 @@ internal static class CurrentWorkflowVersions
             var workflows = model.FindEntityType(typeof(Workflow))!;
             var versionTable = StoreObjectIdentifier.Table(versions.GetTableName()!, versions.GetSchema());
             var workflowTable = StoreObjectIdentifier.Table(workflows.GetTableName()!, workflows.GetSchema());
-            string Column(IEntityType type, StoreObjectIdentifier table, string property) => $"\"{type.FindProperty(property)!.GetColumnName(table)}\"";
+            static string Column(IEntityType type, StoreObjectIdentifier table, string property) => $"\"{type.FindProperty(property)!.GetColumnName(table)}\"";
             return new Names(Table(versions), Table(workflows),
                 Column(versions, versionTable, nameof(WorkflowVersion.Id)),
                 Column(versions, versionTable, nameof(WorkflowVersion.DefinitionJson)), Column(workflows, workflowTable, nameof(Workflow.CurrentVersionId)));
         }
+
+        private static string Table(IEntityType type) =>
+            type.GetSchema() is { } schema ? $"\"{schema}\".\"{type.GetTableName()}\"" : $"\"{type.GetTableName()}\"";
 
         public string FromCurrent => $"FROM {Versions} v JOIN {Workflows} w ON w.{CurrentVersionId} = v.{VersionId}";
     }
@@ -38,9 +41,6 @@ internal static class CurrentWorkflowVersions
             .Select(version => new { version.WorkflowId, version.DefinitionJson }).ToListAsync(cancellationToken);
         return found.Select(version => (version.WorkflowId, (string?)version.DefinitionJson)).ToList();
     }
-
-    private static string Table(IEntityType type) =>
-        type.GetSchema() is { } schema ? $"\"{schema}\".\"{type.GetTableName()}\"" : $"\"{type.GetTableName()}\"";
 
     public static async Task<IReadOnlyList<Guid>> CallersOfAsync(WorkflowDbContext workflowDb, Guid calleeId, CancellationToken cancellationToken) =>
         (await CallerViewsOfAsync(workflowDb, [calleeId], cancellationToken)).Select(view => view.WorkflowId).ToList();

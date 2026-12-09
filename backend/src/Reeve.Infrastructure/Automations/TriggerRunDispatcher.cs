@@ -37,8 +37,8 @@ public sealed partial class TriggerRunDispatcher : IHostedService, IDisposable
     [SingleNodeState("One replica's fires of one automation, in queue order. The ordering ticket is minted at enqueue; the clustered claim happens later.")]
     private readonly Dictionary<Guid, AdmissionTicket> _chains = [];
 
-    private readonly object _chainLock = new();
-    private readonly object _idleLock = new();
+    private readonly Lock _chainLock = new();
+    private readonly Lock _idleLock = new();
     private TaskCompletionSource _idle = CompletedIdle();
     private volatile bool _closed;
     private int _pending;

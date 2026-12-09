@@ -125,7 +125,7 @@ public sealed partial class ModuleSwapReporter : IModuleSwapReporter, IPluginRun
     {
         if (_timer is null && !_disposed && _records.IsBootFinished && !_records.IsStopping)
         {
-            _timer = _time.CreateTimer(_ => _ = FlushAsync(), null, _window, Timeout.InfiniteTimeSpan);
+            _timer = _time.CreateTimer(state => _ = FlushAsync(), null, _window, Timeout.InfiniteTimeSpan);
         }
     }
 
@@ -139,7 +139,7 @@ public sealed partial class ModuleSwapReporter : IModuleSwapReporter, IPluginRun
             }
 
             _retryTimer?.Dispose();
-            _retryTimer = _time.CreateTimer(_ =>
+            _retryTimer = _time.CreateTimer(state =>
             {
                 lock (_gate)
                 {

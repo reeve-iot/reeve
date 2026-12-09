@@ -6,6 +6,7 @@ internal readonly record struct ScannedWorkflowBlock(string DevicePort, bool IsW
 
 internal static class ScannedWorkflowBlocks
 {
+    private const string DevicePort = "Device";
     public const string KeyPort = "CanonicalCapabilityKey";
 
     private static readonly Dictionary<string, ScannedWorkflowBlock> Blocks = new(StringComparer.OrdinalIgnoreCase)
@@ -14,16 +15,16 @@ internal static class ScannedWorkflowBlocks
         ["GetProperty"] = new(PropertyBlockTargets.TargetInput, false, true),
         ["WaitForProperty"] = new(PropertyBlockTargets.TargetInput, false, true),
         ["SetDeviceState"] = new("DeviceId", true),
-        ["GetDeviceBoolProperty"] = new("Device", false),
-        ["GetDeviceStringProperty"] = new("Device", false),
-        ["GetDeviceIntProperty"] = new("Device", false),
-        ["GetDeviceNumberProperty"] = new("Device", false),
+        ["GetDeviceBoolProperty"] = new(DevicePort, false),
+        ["GetDeviceStringProperty"] = new(DevicePort, false),
+        ["GetDeviceIntProperty"] = new(DevicePort, false),
+        ["GetDeviceNumberProperty"] = new(DevicePort, false),
     };
 
     private static readonly Dictionary<string, string> DeviceOnlyBlocks = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["GetCameraMediaUrl"] = "Device",
-        ["SendCameraNotification"] = "Device",
+        ["GetCameraMediaUrl"] = DevicePort,
+        ["SendCameraNotification"] = DevicePort,
     };
 
     public static bool TryGetDeviceOnly(string blockTypeId, out string devicePort) => DeviceOnlyBlocks.TryGetValue(blockTypeId, out devicePort!);

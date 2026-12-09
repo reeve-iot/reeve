@@ -71,11 +71,13 @@ internal static class DeviceCapabilityRows
         var ordered = sources.OrderBy(source => source.Priority).ThenBy(source => source.SourceId).ToList();
         var byKey = new Dictionary<string, DeviceCapabilityDefinition>(StringComparer.OrdinalIgnoreCase);
         foreach (var source in ordered)
-        foreach (var definition in source.Capabilities)
         {
-            byKey[definition.Key] = byKey.TryGetValue(definition.Key, out var winner)
-                ? winner with { IsControllable = winner.IsControllable || definition.IsControllable }
-                : definition;
+            foreach (var definition in source.Capabilities)
+            {
+                byKey[definition.Key] = byKey.TryGetValue(definition.Key, out var winner)
+                    ? winner with { IsControllable = winner.IsControllable || definition.IsControllable }
+                    : definition;
+            }
         }
         return [.. byKey.Values];
     }

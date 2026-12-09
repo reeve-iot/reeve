@@ -83,6 +83,9 @@ public sealed class GetRawDevicePropertyBlock : IWorkflowBlockPlugin
 
 public sealed class GetRawDevicePropertyBlockFactory : IWorkflowBlockFactory
 {
+    private const string ValueField = "Value";
+    private const string DeviceField = "Device";
+
     public string BlockTypeId => "GetRawDeviceProperty";
     public string DisplayName => "Get Raw Device Property (Advanced)";
     public string Description => "Reads a raw, unmapped vendor property by its vendor key — for properties with no canonical capability (advanced).";
@@ -91,17 +94,17 @@ public sealed class GetRawDevicePropertyBlockFactory : IWorkflowBlockFactory
 
     public IReadOnlyCollection<BlockPortDefinition> Inputs =>
     [
-        new BlockPortDefinition("Device", "Device", ReevePorts.Device, true)
+        new BlockPortDefinition(DeviceField, DeviceField, ReevePorts.Device, true)
     ];
 
     public IReadOnlyCollection<BlockPortDefinition> Outputs =>
     [
-        new BlockPortDefinition("Value", "Value", PortValueType.Of("String?"), true)
+        new BlockPortDefinition(ValueField, ValueField, PortValueType.Of("String?"), true)
     ];
 
     public IReadOnlyCollection<BlockConfigFieldDefinition> ConfigurationSchema =>
     [
-        new BlockConfigFieldDefinition("Device", "Device", ConfigFieldType.String, Required: false,
+        new BlockConfigFieldDefinition(DeviceField, DeviceField, ConfigFieldType.String, Required: false,
             Description: "The device to read (overridden by a wired Device input)."),
         new BlockConfigFieldDefinition("PropertyKey", "Vendor Property Key", ConfigFieldType.String, Required: true,
             Description: "The raw vendor key of the unmapped property to read.")
@@ -160,6 +163,9 @@ public sealed class SetRawDevicePropertyBlock : IWorkflowBlockPlugin
 
 public sealed class SetRawDevicePropertyBlockFactory : IWorkflowBlockFactory
 {
+    private const string ValueField = "Value";
+    private const string DeviceField = "Device";
+
     public string BlockTypeId => "SetRawDeviceProperty";
     public string DisplayName => "Set Raw Device Property (Advanced)";
     public string Description => "Writes a writable unmapped vendor property, or a controllable capability, by its key with the value passed through uncoerced, as the run owner (advanced).";
@@ -168,8 +174,8 @@ public sealed class SetRawDevicePropertyBlockFactory : IWorkflowBlockFactory
 
     public IReadOnlyCollection<BlockPortDefinition> Inputs =>
     [
-        new BlockPortDefinition("DeviceId", "Device", ReevePorts.Device, true),
-        new BlockPortDefinition("Value", "Value", PortValueType.String, false)
+        new BlockPortDefinition("DeviceId", DeviceField, ReevePorts.Device, true),
+        new BlockPortDefinition(ValueField, ValueField, PortValueType.String, false)
     ];
 
     public IReadOnlyCollection<BlockPortDefinition> Outputs =>
@@ -180,11 +186,11 @@ public sealed class SetRawDevicePropertyBlockFactory : IWorkflowBlockFactory
 
     public IReadOnlyCollection<BlockConfigFieldDefinition> ConfigurationSchema =>
     [
-        new BlockConfigFieldDefinition("DeviceId", "Device", ConfigFieldType.String, Required: false,
+        new BlockConfigFieldDefinition("DeviceId", DeviceField, ConfigFieldType.String, Required: false,
             Description: "The device to control."),
         new BlockConfigFieldDefinition("PropertyKey", "Vendor Property Key", ConfigFieldType.String, Required: true,
             Description: "The key of a writable unmapped property, or of a controllable capability, of the device."),
-        new BlockConfigFieldDefinition("Value", "Value", ConfigFieldType.String, Required: false,
+        new BlockConfigFieldDefinition(ValueField, ValueField, ConfigFieldType.String, Required: false,
             Description: "The value to write, passed through without coercion.")
     ];
 

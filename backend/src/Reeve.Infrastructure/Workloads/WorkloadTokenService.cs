@@ -64,7 +64,7 @@ public class WorkloadTokenService(
             ct => MintCoreAsync(instanceId, expiresAtUtc, now, ct),
             cancellationToken);
 
-        await WriteAuditAsync("workloads.token.minted", instanceId, entity.Id, new { instanceId, tokenId = entity.Id }, actorUserId: null, cancellationToken);
+        await WriteAuditAsync("workloads.token.minted", instanceId, new { instanceId, tokenId = entity.Id }, actorUserId: null, cancellationToken);
 
         return new WorkloadTokenMintResult(rawToken, ToInfo(entity, now));
     }
@@ -110,7 +110,6 @@ public class WorkloadTokenService(
             await WriteAuditAsync(
                 "workloads.token.seeded",
                 instanceId,
-                entity.Id,
                 new { instanceId, tokenId = entity.Id, prefix = entity.Prefix },
                 actorUserId: null,
                 cancellationToken);
@@ -215,7 +214,6 @@ public class WorkloadTokenService(
         await WriteAuditAsync(
             "workloads.token.rotated",
             instanceId,
-            entity.Id,
             new { instanceId, newTokenId = entity.Id, revokedTokenIds = revokedIds, revokedCount = revokedIds.Count },
             actorUserId,
             CancellationToken.None);
@@ -306,7 +304,6 @@ public class WorkloadTokenService(
             await WriteAuditAsync(
                 "workloads.token.revoked",
                 instanceId,
-                null,
                 new { instanceId, revokedTokenIds = revokedIds, revokedCount = revokedIds.Count, scope = "instance" },
                 actorUserId,
                 cancellationToken);
@@ -359,7 +356,6 @@ public class WorkloadTokenService(
             await WriteAuditAsync(
                 "workloads.token.revoked",
                 instanceId,
-                token.Id,
                 new { instanceId, revokedTokenIds = revokedIds, revokedCount = 1, scope = "single" },
                 actorUserId,
                 cancellationToken);
@@ -533,7 +529,7 @@ public class WorkloadTokenService(
         }
     }
 
-    private async Task WriteAuditAsync(string action, Guid instanceId, Guid? tokenId, object metadata, Guid? actorUserId, CancellationToken cancellationToken)
+    private async Task WriteAuditAsync(string action, Guid instanceId, object metadata, Guid? actorUserId, CancellationToken cancellationToken)
     {
         try
         {

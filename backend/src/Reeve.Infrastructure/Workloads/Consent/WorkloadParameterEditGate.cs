@@ -291,14 +291,6 @@ public sealed partial class WorkloadParameterEditGate(
         }
     }
 
-    private static bool TryGetProperty(JsonElement element, string name, out JsonElement value)
-    {
-        foreach (var property in element.EnumerateObject())
-            if (property.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) { value = property.Value; return true; }
-        value = default;
-        return false;
-    }
-
     private async Task ClearPinAsync(WorkloadInstance instance, CancellationToken cancellationToken)
     {
         var stalePin = instance.ReadAttachmentPin().Value;
@@ -393,7 +385,7 @@ public sealed partial class WorkloadParameterEditGate(
 
         try
         {
-            var recorded = grant.ConsentedProfile!.Workloads;
+            var recorded = grant.ConsentedProfile.Workloads;
             var typeKey = instance.GroupId.Trim().ToLowerInvariant();
             var siblingIds = await db.PluginInstances.AsNoTracking()
                 .Where(other => other.PluginTypeId.Trim().ToLower() == typeKey && other.Id != instance.GroupInstanceId)

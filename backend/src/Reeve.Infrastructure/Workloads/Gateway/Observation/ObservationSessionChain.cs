@@ -5,6 +5,15 @@ namespace Reeve.Infrastructure.Workloads.Gateway.Observation;
 
 internal sealed class ObservationSessionChain(ObservationTransactions transactions, ILogger logger)
 {
+    private const string CloseOperation = "close";
+    private const string PendingField = "pending";
+    private const string LastIdField = "lastId";
+    private const string TaintedField = "tainted";
+    private const string ClosedField = "closed";
+    private const string ClosedLastField = "closedLast";
+    private const string PendingGenField = "pendingGen";
+    private const string NextGenField = "nextGen";
+
     private const long MemoLifetimeMs = 10 * 60 * 1000;
 
     public Task<ObservationOpenResult> OpenAsync(Guid instanceId, Guid sessionId, long? generation, string opt, bool force,
@@ -35,12 +44,12 @@ internal sealed class ObservationSessionChain(ObservationTransactions transactio
 
         var memoField = "g:" + s;
         var memo = snap.Get(memoField);
-        var nextGen = snap.Long("nextGen");
+        var nextGen = snap.Long(NextGenField);
         var gen = generation ?? (ObservationValues.TryLong(memo, out var memoised) ? memoised : Math.Max(nextGen + 1, snap.NowMs));
         var writeMemo = memo is null;
         nextGen = Math.Max(nextGen, gen);
 
-        if (gen < snap.Long("gen") || gen < snap.Long("pendingGen"))
+        if (gen < snap.Long("gen") || gen < snap.Long(PendingGenField))
         {
             if (!writeMemo) return (true, new ObservationOpenResult(ObservationOpenStatus.Superseded, StreamId.Zero, gen, false));
             var memoTx = transactions.Guarded(snap, cur);
@@ -50,7 +59,7 @@ internal sealed class ObservationSessionChain(ObservationTransactions transactio
                 : (false, default);
         }
 
-        var closed = snap.Get("closed") == "1";
+        var closed = snap.Get(ClosedField) == "1";
         var replicating = snap.Get("opt") != ObservationOptIn.OffOpt;
         if (cs is not null && !closed && !force && replicating)
             return await WaitAsync(snap, cur, s, gen, nextGen, writeMemo, ct).ConfigureAwait(false);
@@ -60,14 +69,14 @@ internal sealed class ObservationSessionChain(ObservationTransactions transactio
         {
             prior = cs;
             priorLastQ = snap.Get("lastQ") ?? "0";
-            var cleanClose = closed && ObservationValues.TryLong(snap.Get("closedLast"), out var closedLast)
-                             && closedLast <= ObservationValues.Num(priorLastQ) && string.IsNullOrEmpty(snap.Get("tainted"));
+            var cleanClose = closed && ObservationValues.TryLong(snap.Get(ClosedLastField), out var closedLast)
+                             && closedLast <= ObservationValues.Num(priorLastQ) && string.IsNullOrEmpty(snap.Get(TaintedField));
             if (!cleanClose) priorClosed = "0";
         }
 
         var stream = ObservationKeys.Stream(instanceId);
         var tx = transactions.Guarded(snap, cur);
-        if (!StreamId.TryParse(snap.Get("lastId"), out var lastId))
+        if (!StreamId.TryParse(snap.Get(LastIdField), out var lastId))
         {
             (lastId, var length) = await transactions.ReadStreamEndAsync(stream, ct).ConfigureAwait(false);
             tx.AddCondition(Condition.StreamLengthEqual(stream, length));
@@ -76,10 +85,10 @@ internal sealed class ObservationSessionChain(ObservationTransactions transactio
         var openId = lastId.NextMs(snap.NowMs);
         var reset = new List<HashEntry>
         {
-            new("s", s), new("gen", gen), new("nextGen", nextGen), new("openId", openId.ToString()), new("lastId", openId.ToString()),
-            new("lastQ", 0), new("hwQ", 0), new("hwAt", snap.NowMs), new("closed", 0), new("closedLast", string.Empty),
-            new("closedAt", string.Empty), new("tainted", string.Empty), new("pending", string.Empty),
-            new("pendingGen", string.Empty), new("paused", string.Empty), new("maxEntry", 0), new("opt", opt),
+            new("s", s), new("gen", gen), new(NextGenField, nextGen), new("openId", openId.ToString()), new(LastIdField, openId.ToString()),
+            new("lastQ", 0), new("hwQ", 0), new("hwAt", snap.NowMs), new(ClosedField, 0), new(ClosedLastField, string.Empty),
+            new("closedAt", string.Empty), new(TaintedField, string.Empty), new(PendingField, string.Empty),
+            new(PendingGenField, string.Empty), new("paused", string.Empty), new("maxEntry", 0), new("opt", opt),
             new(ObservationTransactions.PermissionField(s, nonce), 1), ObservationTransactions.Rev(),
         };
         var memos = snap.Fields.Where(f => f.Key.StartsWith("g:", StringComparison.Ordinal))
@@ -113,13 +122,13 @@ internal sealed class ObservationSessionChain(ObservationTransactions transactio
         long nextGen, bool writeMemo, CancellationToken ct)
     {
         var waiting = new ObservationOpenResult(ObservationOpenStatus.Wait, StreamId.Zero, gen, false);
-        if (!writeMemo && snap.Get("pending") == s && snap.Long("pendingGen") == gen && snap.Long("nextGen") == nextGen)
+        if (!writeMemo && snap.Get(PendingField) == s && snap.Long(PendingGenField) == gen && snap.Long(NextGenField) == nextGen)
             return (true, waiting);
 
         var tx = transactions.Guarded(snap, cur);
         var fields = new List<HashEntry>
         {
-            new("pending", s), new("pendingGen", gen), new("nextGen", nextGen), ObservationTransactions.Rev(),
+            new(PendingField, s), new(PendingGenField, gen), new(NextGenField, nextGen), ObservationTransactions.Rev(),
         };
         if (writeMemo) fields.Add(new("g:" + s, gen));
         _ = tx.HashSetAsync(cur, fields.ToArray());
@@ -134,10 +143,10 @@ internal sealed class ObservationSessionChain(ObservationTransactions transactio
             if (ObservationValues.TryLong(snap.Get("g:" + s), out var memoised)) return (true, memoised);
             if (snap.Get("s") == s) return (true, snap.Long("gen"));
 
-            var gen = Math.Max(snap.Long("nextGen") + 1, snap.NowMs);
+            var gen = Math.Max(snap.Long(NextGenField) + 1, snap.NowMs);
             var cur = ObservationKeys.Cur(instanceId);
             var tx = transactions.Guarded(snap, cur);
-            _ = tx.HashSetAsync(cur, [new("g:" + s, gen), new("nextGen", gen), ObservationTransactions.Rev()]);
+            _ = tx.HashSetAsync(cur, [new("g:" + s, gen), new(NextGenField, gen), ObservationTransactions.Rev()]);
             return (await transactions.CommitAsync(tx, ct).ConfigureAwait(false), gen);
         }, ct);
 
@@ -145,40 +154,40 @@ internal sealed class ObservationSessionChain(ObservationTransactions transactio
         transactions.RetryAsync(instanceId, "withdraw", async () =>
         {
             var snap = await transactions.ReadAsync(instanceId, ct).ConfigureAwait(false);
-            if (snap.Get("pending") != ObservationValues.Session(sessionId)) return (true, false);
+            if (snap.Get(PendingField) != ObservationValues.Session(sessionId)) return (true, false);
             var cur = ObservationKeys.Cur(instanceId);
             var tx = transactions.Guarded(snap, cur);
-            _ = tx.HashSetAsync(cur, [new("pending", string.Empty), new("pendingGen", string.Empty), ObservationTransactions.Rev()]);
+            _ = tx.HashSetAsync(cur, [new(PendingField, string.Empty), new(PendingGenField, string.Empty), ObservationTransactions.Rev()]);
             return (await transactions.CommitAsync(tx, ct).ConfigureAwait(false), true);
         }, ct);
 
     public Task<ObservationWriteStatus> CloseAsync(Guid instanceId, Guid sessionId, long lastAssignedQ, CancellationToken ct) =>
-        transactions.RetryAsync(instanceId, "close", async () =>
+        transactions.RetryAsync(instanceId, CloseOperation, async () =>
         {
             var s = ObservationValues.Session(sessionId);
             var snap = await transactions.ReadAsync(instanceId, ct).ConfigureAwait(false);
             if (snap.Get("s") != s) return (true, ObservationWriteStatus.NotCurrent);
-            var alreadyClosed = snap.Get("closed") == "1";
-            var closedLast = snap.Long("closedLast");
-            var markerStands = snap.Get("closeId") is not { } closeId || closeId == snap.Get("lastId");
+            var alreadyClosed = snap.Get(ClosedField) == "1";
+            var closedLast = snap.Long(ClosedLastField);
+            var markerStands = snap.Get("closeId") is not { } closeId || closeId == snap.Get(LastIdField);
             if (alreadyClosed && lastAssignedQ <= closedLast && markerStands) return (true, ObservationWriteStatus.Ok);
 
-            var id = ObservationTransactions.RecordedLastId(snap, instanceId, "close").NextMs(snap.NowMs).ToString();
+            var id = ObservationTransactions.RecordedLastId(snap, instanceId, CloseOperation).NextMs(snap.NowMs).ToString();
             var cur = ObservationKeys.Cur(instanceId);
             var tx = transactions.Guarded(snap, cur);
             var added = tx.StreamAddAsync(ObservationKeys.Stream(instanceId),
-                [new("g", "close"), new("s", s), new("last", Math.Max(lastAssignedQ, closedLast))], id);
+                [new("g", CloseOperation), new("s", s), new("last", Math.Max(lastAssignedQ, closedLast))], id);
             var fields = new List<HashEntry>
             {
-                new("closedLast", Math.Max(lastAssignedQ, closedLast)), new("lastId", id), new("closeId", id),
+                new(ClosedLastField, Math.Max(lastAssignedQ, closedLast)), new(LastIdField, id), new("closeId", id),
                 ObservationTransactions.Rev(),
             };
-            if (!alreadyClosed) fields.AddRange([new("closed", 1), new("closedAt", snap.NowMs)]);
+            if (!alreadyClosed) fields.AddRange([new(ClosedField, 1), new("closedAt", snap.NowMs)]);
             _ = tx.HashSetAsync(cur, fields.ToArray());
             var permissions = snap.PermissionFields.Select(f => (RedisValue)f).ToArray();
             if (permissions.Length > 0) _ = tx.HashDeleteAsync(cur, permissions);
             if (!await transactions.CommitAsync(tx, ct).ConfigureAwait(false)) return (false, ObservationWriteStatus.Ok);
-            await ObservationTransactions.ThrowIfRejectedAsync(instanceId, "close", [added]).ConfigureAwait(false);
+            await ObservationTransactions.ThrowIfRejectedAsync(instanceId, CloseOperation, [added]).ConfigureAwait(false);
             return (true, ObservationWriteStatus.Ok);
         }, ct);
 
@@ -195,7 +204,7 @@ internal sealed class ObservationSessionChain(ObservationTransactions transactio
     {
         var s = ObservationValues.Session(sessionId);
         if (snap.Get("s") != s) return (true, ObservationWriteStatus.NotCurrent);
-        if (snap.Get("closed") == "1") return (true, ObservationWriteStatus.Closed);
+        if (snap.Get(ClosedField) == "1") return (true, ObservationWriteStatus.Closed);
         var from = ObservationTransactions.PermissionField(s, current);
         var to = ObservationTransactions.PermissionField(s, next);
         if (snap.Fields.ContainsKey(to)) return (true, ObservationWriteStatus.Ok);
@@ -219,7 +228,7 @@ internal sealed class ObservationSessionChain(ObservationTransactions transactio
             ? tx.ExecuteAsync("XSETID", stream, moved.ToString())
             : Task.FromResult(RedisResult.Create(RedisValue.Null));
         _ = tx.HashDeleteAsync(cur, from);
-        _ = tx.HashSetAsync(cur, [new(to, 1), new("lastId", moved.ToString()), ObservationTransactions.Rev()]);
+        _ = tx.HashSetAsync(cur, [new(to, 1), new(LastIdField, moved.ToString()), ObservationTransactions.Rev()]);
         if (!await transactions.CommitAsync(tx, ct).ConfigureAwait(false)) return (false, default);
 
         await fence.ConfigureAwait(false);
@@ -233,10 +242,10 @@ internal sealed class ObservationSessionChain(ObservationTransactions transactio
             var snap = await transactions.ReadAsync(instanceId, ct).ConfigureAwait(false);
             var cs = snap.Get("s");
             if (cs is null || (marker != "*" && cs == marker)) return (true, false);
-            if (snap.Get("tainted") == marker) return (true, false);
+            if (snap.Get(TaintedField) == marker) return (true, false);
             var cur = ObservationKeys.Cur(instanceId);
             var tx = transactions.Guarded(snap, cur);
-            _ = tx.HashSetAsync(cur, [new("tainted", marker), ObservationTransactions.Rev()]);
+            _ = tx.HashSetAsync(cur, [new(TaintedField, marker), ObservationTransactions.Rev()]);
             return (await transactions.CommitAsync(tx, ct).ConfigureAwait(false), true);
         }, ct);
 }

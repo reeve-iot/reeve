@@ -88,6 +88,8 @@ public sealed class DeviceEventTriggerPluginFactory(
     IDeviceEventFeed eventFeed,
     ILogger<DeviceEventTriggerPlugin>? logger = null) : ITriggerPluginFactory
 {
+    private const string StringFieldType = "String";
+
     public string TriggerTypeId => "DeviceEvent";
     public string DisplayName => "Device Event Trigger";
     public string Description => "Triggers when a scene controller or button device emits a stateless event (click, hold, scene activation).";
@@ -101,12 +103,12 @@ public sealed class DeviceEventTriggerPluginFactory(
 
     public IReadOnlyCollection<TriggerPayloadField> FirePayloadSchema =>
     [
-        new("deviceId", "String", "The logical device that emitted the event."),
-        new("eventType", "String", "The event token, e.g. button.singleClick or sceneController.scene."),
-        new("eventId", "String", "The producer's identifier for this event, when it reports one."),
+        new("deviceId", StringFieldType, "The logical device that emitted the event."),
+        new("eventType", StringFieldType, "The event token, e.g. button.singleClick or sceneController.scene."),
+        new("eventId", StringFieldType, "The producer's identifier for this event, when it reports one."),
         new("buttonIndex", "Number", "0-based button index on a multi-button device."),
         new("clickCount", "Number", "Number of clicks in the gesture, when the device reports one."),
-        new("sceneId", "String", "Scene identifier for a sceneController.scene event."),
+        new("sceneId", StringFieldType, "Scene identifier for a sceneController.scene event."),
     ];
 
     public ITriggerPlugin Create(IReadOnlyDictionary<string, string> config) =>

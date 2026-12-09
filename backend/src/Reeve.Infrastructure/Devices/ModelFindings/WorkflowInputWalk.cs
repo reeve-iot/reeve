@@ -28,27 +28,26 @@ internal static class WorkflowInputWalk
         Func<Guid, WorkflowVersionView?> viewOf, Action<BlockUse> onBlock) =>
         new Walk(viewOf, onBlock).Visit(view, depth, values);
 
-    private static string? ConfiguredText(WorkflowDefinition root, WorkflowNodeRef node, string port)
-    {
-        var canvas = root;
-        foreach (var step in node.Canvas.Segments)
-        {
-            var container = canvas.Nodes?.FirstOrDefault(item => item is not null && item.Id == step.NodeId);
-            if (container?.SubCanvases is null || !container.SubCanvases.TryGetValue(step.BranchName, out var branch) || branch is null)
-                return null;
-            canvas = branch;
-        }
-
-        var target = canvas.Nodes?.FirstOrDefault(item => item is not null && item.Id == node.NodeId);
-        return target?.Config is { } config && config.TryGetValue(port, out var value)
-            && value.ValueKind == JsonValueKind.String && StoredJsonString.Read(value) is { Length: > 0 } text ? text : null;
-    }
-
-
     private sealed class Walk(Func<Guid, WorkflowVersionView?> viewOf, Action<BlockUse> onBlock)
     {
         private readonly HashSet<string> seen = new(StringComparer.Ordinal);
         private readonly Dictionary<WorkflowVersionView, string[]> relevantInputs = new(ReferenceEqualityComparer.Instance);
+
+        private static string? ConfiguredText(WorkflowDefinition root, WorkflowNodeRef node, string port)
+        {
+            var canvas = root;
+            foreach (var step in node.Canvas.Segments)
+            {
+                var container = canvas.Nodes?.FirstOrDefault(item => item is not null && item.Id == step.NodeId);
+                if (container?.SubCanvases is null || !container.SubCanvases.TryGetValue(step.BranchName, out var branch) || branch is null)
+                    return null;
+                canvas = branch;
+            }
+
+            var target = canvas.Nodes?.FirstOrDefault(item => item is not null && item.Id == node.NodeId);
+            return target?.Config is { } config && config.TryGetValue(port, out var value)
+                && value.ValueKind == JsonValueKind.String && StoredJsonString.Read(value) is { Length: > 0 } text ? text : null;
+        }
 
         public void Visit(WorkflowVersionView view, int depth, IReadOnlyDictionary<string, SuppliedValue> values)
         {

@@ -14,6 +14,7 @@ internal sealed record ChannelRewriteRecord(string ObjectType, Guid ObjectId, st
 
 internal sealed class ChannelRenumberRewrite(ReeveDbContext db, IWorkflowDraftRewriter drafts, ILogger logger, ModelChangeEntries appends)
 {
+    private const string AutomationObjectType = "automation";
     public const string AuditEventType = "device.channel.rewritten";
 
     public async Task<IReadOnlyList<ChannelRewriteRecord>> ApplyAsync(Guid deviceId, Guid eventId,
@@ -27,7 +28,7 @@ internal sealed class ChannelRenumberRewrite(ReeveDbContext db, IWorkflowDraftRe
         var draftCandidates = await drafts.CandidatesAsync([deviceId], cancellationToken).ConfigureAwait(false);
         if (candidates.Count == 0 && draftCandidates.Count == 0) return [];
 
-        var automationIds = candidates.Where(item => item.Reference.ObjectType == "automation").Select(item => item.Reference.ObjectId)
+        var automationIds = candidates.Where(item => item.Reference.ObjectType == AutomationObjectType).Select(item => item.Reference.ObjectId)
             .Distinct().Order().ToList();
         await using var automationWrite = await AutomationRowWrite.BeginAsync(db, automationIds, cancellationToken, async () =>
         {
@@ -38,7 +39,7 @@ internal sealed class ChannelRenumberRewrite(ReeveDbContext db, IWorkflowDraftRe
 
         var plan = ChannelRenumberRewritePlanner.Plan(deviceId, renumbered, perSource,
                 await ReadReferencesAsync(deviceId, cancellationToken).ConfigureAwait(false))
-            .Where(item => item.Reference.ObjectType != "automation" || automationIds.Contains(item.Reference.ObjectId)).ToList();
+            .Where(item => item.Reference.ObjectType != AutomationObjectType || automationIds.Contains(item.Reference.ObjectId)).ToList();
         var records = new List<ChannelRewriteRecord>();
         await RewriteTriggersAsync(deviceId, plan, automationIds, records, cancellationToken).ConfigureAwait(false);
         await RewriteSceneActionsAsync(deviceId, plan, records, cancellationToken).ConfigureAwait(false);
@@ -76,9 +77,9 @@ internal sealed class ChannelRenumberRewrite(ReeveDbContext db, IWorkflowDraftRe
             if (written == 0) continue;
             appends.Automation(trigger.AutomationId);
             if (rewrite.NewKey is not null)
-                records.Add(new("automation", trigger.AutomationId, $"trigger:{trigger.Id}:{rewrite.OldKey}", $"trigger:{trigger.Id}:{rewrite.NewKey}"));
+                records.Add(new(AutomationObjectType, trigger.AutomationId, $"trigger:{trigger.Id}:{rewrite.OldKey}", $"trigger:{trigger.Id}:{rewrite.NewKey}"));
             if (rewrite.NewButton is { } newButton)
-                records.Add(new("automation", trigger.AutomationId, $"trigger:{trigger.Id}:buttonIndex:{rewrite.OldButton}",
+                records.Add(new(AutomationObjectType, trigger.AutomationId, $"trigger:{trigger.Id}:buttonIndex:{rewrite.OldButton}",
                     $"trigger:{trigger.Id}:buttonIndex:{newButton}"));
         }
     }

@@ -30,6 +30,8 @@ public sealed class ActivateSceneBlock : IWorkflowBlockPlugin
 
 public sealed class ActivateSceneBlockFactory : IWorkflowBlockFactory
 {
+    private const string SceneField = "Scene";
+
     public string BlockTypeId => "ActivateScene";
     public string DisplayName => "Activate Scene";
     public string Description => "Activates a scene by id.";
@@ -37,13 +39,13 @@ public sealed class ActivateSceneBlockFactory : IWorkflowBlockFactory
     public bool IsIdempotent => true;
     public IReadOnlyCollection<BlockPortDefinition> Inputs => new[]
     {
-        new BlockPortDefinition("Scene", "Scene", ReevePorts.Scene, true)
+        new BlockPortDefinition(SceneField, SceneField, ReevePorts.Scene, true)
     };
     public IReadOnlyCollection<BlockPortDefinition> Outputs => [];
 
     public IReadOnlyCollection<BlockConfigFieldDefinition> ConfigurationSchema => new[]
     {
-        new BlockConfigFieldDefinition("Scene", "Scene", ConfigFieldType.String, Required: false,
+        new BlockConfigFieldDefinition(SceneField, SceneField, ConfigFieldType.String, Required: false,
             Description: "The scene to activate."),
     };
 

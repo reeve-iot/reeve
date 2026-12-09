@@ -8,18 +8,21 @@ public sealed class ReeveWorkflowAuditSink(
     IAuditWriter auditWriter,
     ILogger<ReeveWorkflowAuditSink> logger) : IWorkflowAuditSink
 {
+    private const string WorkflowDebugSessionEntityType = "WorkflowDebugSession";
+    private const string WorkflowEntityType = "Workflow";
+
     private static readonly Dictionary<string, (string Action, string EntityType)> Vocabulary = new(StringComparer.Ordinal)
     {
-        [WorkflowAuditEventKinds.RunCancelledByDelete] = ("automation.run.cancelled_by_delete", "Workflow"),
+        [WorkflowAuditEventKinds.RunCancelledByDelete] = ("automation.run.cancelled_by_delete", WorkflowEntityType),
         [WorkflowAuditEventKinds.RunCancelledByUpgrade] = ("automation.run.cancelled_by_upgrade", "WorkflowExecution"),
-        [WorkflowAuditEventKinds.ScriptingDenied] = ("workflow.scripting.denied", "Workflow"),
+        [WorkflowAuditEventKinds.ScriptingDenied] = ("workflow.scripting.denied", WorkflowEntityType),
         [WorkflowAuditEventKinds.ExecutionTransitioned] = ("workflow.execution.transitioned", "WorkflowExecution"),
         [WorkflowAuditEventKinds.EndedByRecovery] = ("workflow.execution.ended_by_recovery", "WorkflowExecution"),
-        [WorkflowAuditEventKinds.DebugSessionStarted] = ("workflow.debug.session_started", "Workflow"),
-        [WorkflowAuditEventKinds.DebugBreakpointSet] = ("workflow.debug.breakpoint_set", "WorkflowDebugSession"),
-        [WorkflowAuditEventKinds.DebugStep] = ("workflow.debug.step", "WorkflowDebugSession"),
-        [WorkflowAuditEventKinds.DebugResumed] = ("workflow.debug.resumed", "WorkflowDebugSession"),
-        [WorkflowAuditEventKinds.DebugKilled] = ("workflow.debug.killed", "WorkflowDebugSession"),
+        [WorkflowAuditEventKinds.DebugSessionStarted] = ("workflow.debug.session_started", WorkflowEntityType),
+        [WorkflowAuditEventKinds.DebugBreakpointSet] = ("workflow.debug.breakpoint_set", WorkflowDebugSessionEntityType),
+        [WorkflowAuditEventKinds.DebugStep] = ("workflow.debug.step", WorkflowDebugSessionEntityType),
+        [WorkflowAuditEventKinds.DebugResumed] = ("workflow.debug.resumed", WorkflowDebugSessionEntityType),
+        [WorkflowAuditEventKinds.DebugKilled] = ("workflow.debug.killed", WorkflowDebugSessionEntityType),
     };
 
     private static readonly HashSet<string> Unrecorded = new(StringComparer.Ordinal)
@@ -51,7 +54,7 @@ public sealed class ReeveWorkflowAuditSink(
         if (!Vocabulary.TryGetValue(auditEvent.Kind, out var mapped))
         {
             logger.LogWarning("Unmapped workflow audit kind {Kind}; writing it under its own name.", auditEvent.Kind);
-            mapped = (auditEvent.Kind, "Workflow");
+            mapped = (auditEvent.Kind, WorkflowEntityType);
         }
 
         return auditWriter.WriteAsync(

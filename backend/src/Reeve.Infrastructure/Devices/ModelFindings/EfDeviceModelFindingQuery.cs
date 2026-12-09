@@ -8,6 +8,9 @@ namespace Reeve.Infrastructure.Devices.ModelFindings;
 
 public sealed class EfDeviceModelFindingQuery(ReeveDbContext db, WorkflowDbContext workflowDb) : IDeviceModelFindingQuery
 {
+    private const string WorkflowObjectType = "workflow";
+    private const string AutomationObjectType = "automation";
+
     public async Task<IReadOnlyList<DeviceModelFinding>> ReadForDeviceAsync(Guid deviceId, CancellationToken cancellationToken) =>
         await db.DeviceModelFindings.AsNoTracking().Where(f => f.DeviceId == deviceId && f.ClearedAtUtc == null)
             .OrderByDescending(f => f.CreatedAtUtc).ToListAsync(cancellationToken);
@@ -16,7 +19,7 @@ public sealed class EfDeviceModelFindingQuery(ReeveDbContext db, WorkflowDbConte
     {
         var ids = new HashSet<Guid> { objectId };
         var calledIds = new HashSet<Guid>();
-        if (objectType == "automation")
+        if (objectType == AutomationObjectType)
         {
             var workflowId = await db.Automations.AsNoTracking().Where(a => a.Id == objectId).Select(a => (Guid?)a.WorkflowId).SingleOrDefaultAsync(cancellationToken);
             if (workflowId.HasValue)
@@ -26,8 +29,8 @@ public sealed class EfDeviceModelFindingQuery(ReeveDbContext db, WorkflowDbConte
             }
         }
         return await db.DeviceModelFindings.AsNoTracking().Where(f => f.ClearedAtUtc == null
-                && ((ids.Contains(f.ObjectId) && (f.ObjectType == objectType || objectType == "automation" && f.ObjectType == "workflow"))
-                    || (f.ObjectType == "workflow" && f.Severity == FindingSeverity.Error && calledIds.Contains(f.ObjectId))))
+                && ((ids.Contains(f.ObjectId) && (f.ObjectType == objectType || objectType == AutomationObjectType && f.ObjectType == WorkflowObjectType))
+                    || (f.ObjectType == WorkflowObjectType && f.Severity == FindingSeverity.Error && calledIds.Contains(f.ObjectId))))
             .OrderByDescending(f => f.CreatedAtUtc).ToListAsync(cancellationToken);
     }
 
@@ -42,16 +45,16 @@ public sealed class EfDeviceModelFindingQuery(ReeveDbContext db, WorkflowDbConte
         }
 
         var devices = Ids("device");
-        var automations = Ids("automation");
+        var automations = Ids(AutomationObjectType);
         var scenes = Ids("scene");
-        var workflows = Ids("workflow");
+        var workflows = Ids(WorkflowObjectType);
         var profiles = Ids("babymonitor");
         var meters = Ids("utility-meter");
         if (devices.Length > 0)
             Add("device", (await db.LogicalDevices.AsNoTracking().Where(item => devices.Contains(item.Id))
                 .Select(item => new { item.Id, Name = item.FriendlyName }).ToListAsync(cancellationToken)).Select(item => (item.Id, item.Name)));
         if (automations.Length > 0)
-            Add("automation", (await db.Automations.AsNoTracking().Where(item => automations.Contains(item.Id))
+            Add(AutomationObjectType, (await db.Automations.AsNoTracking().Where(item => automations.Contains(item.Id))
                 .Select(item => new { item.Id, item.Name }).ToListAsync(cancellationToken)).Select(item => (item.Id, item.Name)));
         if (scenes.Length > 0)
             Add("scene", (await db.Scenes.AsNoTracking().Where(item => scenes.Contains(item.Id))
@@ -63,20 +66,20 @@ public sealed class EfDeviceModelFindingQuery(ReeveDbContext db, WorkflowDbConte
             Add("utility-meter", (await db.UtilityMeters.AsNoTracking().Where(item => meters.Contains(item.Id))
                 .Select(item => new { item.Id, item.Name }).ToListAsync(cancellationToken)).Select(item => (item.Id, item.Name)));
         if (workflows.Length > 0)
-            Add("workflow", (await workflowDb.Workflows.AsNoTracking().Where(item => workflows.Contains(item.Id))
+            Add(WorkflowObjectType, (await workflowDb.Workflows.AsNoTracking().Where(item => workflows.Contains(item.Id))
                 .Select(item => new { item.Id, item.Name }).ToListAsync(cancellationToken)).Select(item => (item.Id, item.Name)));
         return names;
     }
 
     public async Task<IReadOnlyDictionary<Guid, int>> CountOpenErrorsByObjectAsync(string objectType, IReadOnlyCollection<Guid> objectIds, CancellationToken cancellationToken)
     {
-        if (objectType == "automation") return await AutomationModelBlock.CountAsync(db, objectIds, cancellationToken);
+        if (objectType == AutomationObjectType) return await AutomationModelBlock.CountAsync(db, objectIds, cancellationToken);
         return await CountAsync(objectType, objectIds, FindingSeverity.Error, cancellationToken);
     }
 
     public async Task<IReadOnlyDictionary<Guid, int>> CountOpenWarningsByObjectAsync(string objectType, IReadOnlyCollection<Guid> objectIds, CancellationToken cancellationToken)
     {
-        if (objectType == "automation") return await AutomationModelBlock.CountWarningsAsync(db, objectIds, cancellationToken);
+        if (objectType == AutomationObjectType) return await AutomationModelBlock.CountWarningsAsync(db, objectIds, cancellationToken);
         return await CountAsync(objectType, objectIds, FindingSeverity.Warning, cancellationToken);
     }
 
