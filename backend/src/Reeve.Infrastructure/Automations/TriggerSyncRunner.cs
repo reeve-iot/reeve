@@ -407,7 +407,6 @@ public sealed partial class TriggerSyncRunner(
                 startCancellation);
             var automationId = trigger.AutomationId;
             var triggerId = trigger.Id;
-            var triggerTypeId = trigger.TriggerTypeId;
             var firingDevice = IsDeviceBoundTriggerType(trigger.TriggerTypeId)
                 ? TriggerDeviceReference.Read(trigger.ConfigurationJson)
                 : null;
@@ -428,7 +427,6 @@ public sealed partial class TriggerSyncRunner(
                     FiringDevice = firingDevice,
                     OwnerMayView = firingDevice is { } device ? matchGate.OwnerMayViewFiringDeviceAsync(run.WorkflowId, device) : null,
                 });
-                return;
             });
 
             startTask = Task.Run(() => plugin.StartAsync(context, startCancellation.Token), CancellationToken.None);

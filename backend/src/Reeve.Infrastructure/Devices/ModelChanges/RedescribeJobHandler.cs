@@ -17,6 +17,8 @@ public sealed class RedescribeJobHandler(
     IOptions<DeviceModelOptions> modelOptions,
     ILogger<RedescribeJobHandler> logger) : IDeviceModelRedescribeHandler
 {
+    private const string PluginNotRunning = "plugin-not-running";
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     public async Task HandleAsync(DeviceModelJob job, CancellationToken cancellationToken)
@@ -24,7 +26,7 @@ public sealed class RedescribeJobHandler(
         var result = await RunLocalAsync(job, cancellationToken).ConfigureAwait(false);
         if (result.Kind == RunKind.NotOwner)
         {
-            await ForwardAsync(job, result.PluginMissing ? "plugin-not-running" : "unreachable", cancellationToken).ConfigureAwait(false);
+            await ForwardAsync(job, result.PluginMissing ? PluginNotRunning : "unreachable", cancellationToken).ConfigureAwait(false);
             return;
         }
         if (result.Kind == RunKind.Failed)
@@ -46,9 +48,9 @@ public sealed class RedescribeJobHandler(
 
     private async Task<RunResult> RunLocalAsync(DeviceModelJob job, CancellationToken cancellationToken)
     {
-        if (job.SourceId is not { } sourceId) return RunResult.Failed("plugin-not-running");
+        if (job.SourceId is not { } sourceId) return RunResult.Failed(PluginNotRunning);
         var source = await sources.ResolveAsync(sourceId, cancellationToken).ConfigureAwait(false);
-        if (source is null) return RunResult.Failed("plugin-not-running");
+        if (source is null) return RunResult.Failed(PluginNotRunning);
         var plugin = plugins.GetInputPlugin(source.PluginInstanceId);
         if (plugin is null) return RunResult.NoPlugin;
         RedescribeOptions options;
@@ -103,7 +105,7 @@ public sealed class RedescribeJobHandler(
             logger.LogWarning("Redescribe result for source {SourceId} lists replaced sources but describes {Count} devices; the list is ignored.",
                 jobSource.ExternalId, described.Devices.Count);
         if (plugins.GetDeviceEventSink(jobSource.PluginInstanceId) is not IRedescribeDeviceEventSink sink)
-            return RunResult.Failed("plugin-not-running");
+            return RunResult.Failed(PluginNotRunning);
         DeviceModelGateResult? ownResult = null;
         var ownReported = false;
         var ownApplyFailed = false;

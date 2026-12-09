@@ -97,12 +97,9 @@ public sealed class IntegrationService(
             throw new IntegrationConfigurationException("At least one OIDC provider must be configured when OIDC is enabled.");
         }
 
-        if (currentSettings.DisableLocalLogin)
+        if (currentSettings.DisableLocalLogin && !request.Enabled)
         {
-            if (!request.Enabled)
-            {
-                throw new IntegrationConfigurationException("Cannot disable OIDC when standard login is disabled. Re-enable standard login first.");
-            }
+            throw new IntegrationConfigurationException("Cannot disable OIDC when standard login is disabled. Re-enable standard login first.");
         }
 
         ValidateOidcProviders(request.Providers, currentSettings);

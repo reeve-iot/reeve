@@ -37,6 +37,6 @@ internal static class SubWorkflowArgumentReferences
                 references.PutTarget(key => Name(name, key), target, writing.Contains(name));
         }
 
-        return references.Result;
+        return references.Result();
     }
 }

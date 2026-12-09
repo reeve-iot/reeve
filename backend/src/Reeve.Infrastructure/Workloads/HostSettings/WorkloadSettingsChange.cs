@@ -95,7 +95,7 @@ public static class WorkloadSettingsChange
                 return index;
             }
 
-            current = Descend(current!, [segments[index]]);
+            current = Descend(current, [segments[index]]);
             if (current is null)
             {
                 return null;

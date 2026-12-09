@@ -2,7 +2,7 @@ namespace Reeve.Infrastructure.Workloads.PluginRoll;
 
 public sealed class RollMemory
 {
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly Dictionary<Guid, Entry> _entries = new();
 
     public Entry Scope(Guid intentId, Guid turnId, DateTimeOffset? retriedAtUtc, CancellationToken tenure)

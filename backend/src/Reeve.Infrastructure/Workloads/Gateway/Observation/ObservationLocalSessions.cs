@@ -188,7 +188,8 @@ internal sealed class ObservationLocalSessions(TimeProvider time)
         lock (_lock)
         {
             if (!_instances.TryGetValue(instanceId, out var entry) || !HasOtherLive(entry, except)) return;
-            entry.Waiters.Add(waiter = new Waiter(except));
+            waiter = new Waiter(except);
+            entry.Waiters.Add(waiter);
         }
 
         await using var registration = ct.Register(() => waiter.Completion.TrySetCanceled(ct)).ConfigureAwait(false);

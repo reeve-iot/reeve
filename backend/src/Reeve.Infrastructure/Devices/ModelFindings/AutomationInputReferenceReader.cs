@@ -47,7 +47,7 @@ internal static class AutomationInputReferenceReader
             else
                 references.Put(Name(binding.Parameter, null), binding.DeviceId, null, false);
         }
-        return references.Result;
+        return references.Result();
     }
 
     private static Dictionary<string, SuppliedValue> Supplied(string? valuesJson, string? parametersJson)

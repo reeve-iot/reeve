@@ -30,7 +30,7 @@ internal sealed class ObservationTransactions(ObservationRedisConnection connect
         batch.Execute();
         await Task.WhenAll(cur, ckpt, time).WaitAsync(ct).ConfigureAwait(false);
         var nowMs = ObservationValues.TimeMs(time.Result);
-        var checkpoint = ckpt.Result.Select((value, i) => (Name: (string)CheckpointGuardFields[i]!, Value: (string?)value))
+        var checkpoint = ckpt.Result.Select((value, i) => (Name: ((string)CheckpointGuardFields[i])!, Value: (string?)value))
             .Where(f => f.Value is not null)
             .ToDictionary(f => f.Name, f => f.Value!);
         return new ObservationSnapshot(ObservationValues.ToFields(cur.Result), checkpoint, nowMs);
@@ -41,7 +41,7 @@ internal sealed class ObservationTransactions(ObservationRedisConnection connect
         try
         {
             var info = await Db.StreamInfoAsync(stream).WaitAsync(ct).ConfigureAwait(false);
-            return (StreamId.Parse((string)info.LastGeneratedId!), info.Length);
+            return (StreamId.Parse(((string)info.LastGeneratedId)!), info.Length);
         }
         catch (RedisServerException e) when (e.Message.Contains("no such key", StringComparison.OrdinalIgnoreCase))
         {
@@ -148,11 +148,11 @@ internal sealed record ObservationSnapshot(Dictionary<string, string> Fields, Di
 internal static class ObservationValues
 {
     public static Dictionary<string, string> ToFields(HashEntry[] entries) =>
-        entries.ToDictionary(e => (string)e.Name!, e => (string?)e.Value ?? string.Empty);
+        entries.ToDictionary(e => ((string)e.Name)!, e => (string?)e.Value ?? string.Empty);
 
     public static long TimeMs(RedisResult time)
     {
-        var parts = (RedisResult[])time!;
+        var parts = ((RedisResult[])time)!;
         return (long)parts[0] * 1000 + (long)parts[1] / 1000;
     }
 

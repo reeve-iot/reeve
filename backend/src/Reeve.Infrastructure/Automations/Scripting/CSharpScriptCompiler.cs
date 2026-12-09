@@ -14,7 +14,7 @@ public sealed class CSharpScriptCompiler : IDisposable
 {
     private const int DefaultCapacity = 128;
     private readonly int _capacity;
-    private readonly object _cacheGate = new();
+    private readonly Lock _cacheGate = new();
     private readonly Dictionary<string, LinkedListNode<CacheEntry>> _cache = new(StringComparer.Ordinal);
     private readonly LinkedList<CacheEntry> _recency = new();
     private int _compileCount;

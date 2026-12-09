@@ -34,6 +34,8 @@ public sealed class IncrementHelperBlock : IWorkflowBlockPlugin
 
 public sealed class IncrementHelperBlockFactory : IWorkflowBlockFactory
 {
+    private const string DeltaField = "Delta";
+
     public string BlockTypeId => "IncrementHelper";
     public string DisplayName => "Increment Helper";
     public string Description => "Increments a Counter helper by an integer delta (defaults to 1).";
@@ -43,7 +45,7 @@ public sealed class IncrementHelperBlockFactory : IWorkflowBlockFactory
     public IReadOnlyCollection<BlockPortDefinition> Inputs => new[]
     {
         new BlockPortDefinition("HelperId", "Helper ID", PortValueType.String, true),
-        new BlockPortDefinition("Delta", "Delta", PortValueType.Int, false),
+        new BlockPortDefinition(DeltaField, DeltaField, PortValueType.Int, false),
     };
 
     public IReadOnlyCollection<BlockPortDefinition> Outputs => new[]
@@ -56,7 +58,7 @@ public sealed class IncrementHelperBlockFactory : IWorkflowBlockFactory
     {
         new BlockConfigFieldDefinition("HelperId", "Helper", ConfigFieldType.String, Required: false,
             Description: "Counter helper to increment."),
-        new BlockConfigFieldDefinition("Delta", "Delta", ConfigFieldType.Int, Required: false, DefaultValue: "1",
+        new BlockConfigFieldDefinition(DeltaField, DeltaField, ConfigFieldType.Int, Required: false, DefaultValue: "1",
             Description: "How much to add to the counter (negative to subtract)."),
     };
 

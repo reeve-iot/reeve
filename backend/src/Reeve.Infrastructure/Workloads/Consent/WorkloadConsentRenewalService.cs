@@ -151,7 +151,7 @@ public sealed class WorkloadConsentRenewalService(
         string WorkloadId,
         WorkloadPrivilegeRequirements Required,
         WorkloadPrivilegeRequirements? ToRecord,
-        string? ReinstallReason,
+        string? Reason,
         IReadOnlyDictionary<string, string?> Resolved,
         IReadOnlyList<string> Violations);
 
@@ -225,7 +225,7 @@ public sealed class WorkloadConsentRenewalService(
             WorkloadId = entry.WorkloadId,
             Privileges = ConsentPrivilegeCatalog.Project(entry.Required, entry.Resolved),
             Uncovered = entry.Violations,
-            ReinstallReason = entry.ReinstallReason,
+            ReinstallReason = entry.Reason,
         }).ToList(),
         RequirementsFingerprint = judged.Fingerprint,
         Renewable = judged.Uncovered.Count > 0 && judged.Renewable,
