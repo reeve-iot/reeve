@@ -4,5 +4,5 @@ public sealed class DemoModeOptions
 {
     public const string SectionName = "Bootstrap:DemoMode";
 
-    public bool Enabled { get; init; } = false;
+    public bool Enabled { get; set; } = false;
 }

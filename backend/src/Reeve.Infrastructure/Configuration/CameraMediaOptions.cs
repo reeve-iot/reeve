@@ -11,17 +11,17 @@ public sealed class CameraMediaOptions
     private const int DefaultEventClipTimeoutSeconds = 60;
     private const int DefaultMaxEventMedia = 4;
 
-    public int MaxViewersPerCamera { get; init; } = DefaultMaxViewers;
+    public int MaxViewersPerCamera { get; set; } = DefaultMaxViewers;
 
-    public int MaxEventMediaPerCamera { get; init; } = DefaultMaxEventMedia;
+    public int MaxEventMediaPerCamera { get; set; } = DefaultMaxEventMedia;
 
-    public int SnapshotTimeoutSeconds { get; init; } = DefaultSnapshotTimeoutSeconds;
+    public int SnapshotTimeoutSeconds { get; set; } = DefaultSnapshotTimeoutSeconds;
 
-    public int EventClipTimeoutSeconds { get; init; } = DefaultEventClipTimeoutSeconds;
+    public int EventClipTimeoutSeconds { get; set; } = DefaultEventClipTimeoutSeconds;
 
-    public int StreamHeadTimeoutSeconds { get; init; } = DefaultStreamHeadTimeoutSeconds;
+    public int StreamHeadTimeoutSeconds { get; set; } = DefaultStreamHeadTimeoutSeconds;
 
-    public int ParameterSetGraceSeconds { get; init; } = DefaultParameterSetGraceSeconds;
+    public int ParameterSetGraceSeconds { get; set; } = DefaultParameterSetGraceSeconds;
 
     public int MaxViewers => MaxViewersPerCamera <= 0 ? DefaultMaxViewers : MaxViewersPerCamera;
 

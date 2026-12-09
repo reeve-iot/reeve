@@ -8,37 +8,37 @@ public sealed class WorkloadGatewayOptions
     public const string SectionName = "Workloads:Gateway";
 
     [Range(1, 120)]
-    public int HelloTimeoutSeconds { get; init; } = 10;
+    public int HelloTimeoutSeconds { get; set; } = 10;
 
     [Range(1, 60)]
-    public int ServerPingSeconds { get; init; } = 25;
+    public int ServerPingSeconds { get; set; } = 25;
 
     [Range(1, 10_000)]
-    public int HandshakeRateLimitPermits { get; init; } = 20;
+    public int HandshakeRateLimitPermits { get; set; } = 20;
 
     [Range(1, 3600)]
-    public int HandshakeRateLimitWindowSeconds { get; init; } = 60;
+    public int HandshakeRateLimitWindowSeconds { get; set; } = 60;
 
     [Range(30, 86_400)]
-    public int ReauthWindowSeconds { get; init; } = 300;
+    public int ReauthWindowSeconds { get; set; } = 300;
 
     [Range(1, 300)]
-    public int CommandTimeoutSeconds { get; init; } = 30;
+    public int CommandTimeoutSeconds { get; set; } = 30;
 
     [Range(50, 10_000)]
-    public int CommandPollIntervalMilliseconds { get; init; } = 250;
+    public int CommandPollIntervalMilliseconds { get; set; } = 250;
 
     [Range(5, 600)]
-    public int PresenceSweepSeconds { get; init; } = 30;
+    public int PresenceSweepSeconds { get; set; } = 30;
 
     [Range(1, 8_760)]
-    public int CompletedCommandRetentionHours { get; init; } = 24;
+    public int CompletedCommandRetentionHours { get; set; } = 24;
 
     [Range(1, 600)]
-    public int InstallEvacuationTimeoutSeconds { get; init; } = 15;
+    public int InstallEvacuationTimeoutSeconds { get; set; } = 15;
 
     [Range(1, 3_600)]
-    public int InstallFenceMaxHoldSeconds { get; init; } = 120;
+    public int InstallFenceMaxHoldSeconds { get; set; } = 120;
 
     public TimeSpan HelloTimeout => TimeSpan.FromSeconds(HelloTimeoutSeconds);
     public TimeSpan ServerPingInterval => TimeSpan.FromSeconds(ServerPingSeconds);
@@ -52,7 +52,7 @@ public sealed class WorkloadGatewayOptions
     public TimeSpan InstallFenceMaxHold => TimeSpan.FromSeconds(InstallFenceMaxHoldSeconds);
 
     [Range(1, 8_760)]
-    public int RecentHandshakeFailureWindowHours { get; init; } = 24;
+    public int RecentHandshakeFailureWindowHours { get; set; } = 24;
 
     public TimeSpan RecentHandshakeFailureWindow => TimeSpan.FromHours(RecentHandshakeFailureWindowHours);
 }
@@ -69,3 +69,6 @@ public sealed class WorkloadGatewayOptionsValidator : IValidateOptions<WorkloadG
             : ValidateOptionsResult.Success;
     }
 }
+
+[OptionsValidator]
+public sealed partial class WorkloadGatewayOptionsAnnotationsValidator : IValidateOptions<WorkloadGatewayOptions>;

@@ -6,15 +6,15 @@ public sealed class CoordinationOptions
 {
     public const string SectionName = "Coordination";
 
-    public bool? Clustered { get; init; }
+    public bool? Clustered { get; set; }
 
-    public TimeSpan HeartbeatInterval { get; init; } = TimeSpan.FromSeconds(10);
+    public TimeSpan HeartbeatInterval { get; set; } = TimeSpan.FromSeconds(10);
 
-    public TimeSpan PeerGrace { get; init; } = TimeSpan.FromMinutes(3);
+    public TimeSpan PeerGrace { get; set; } = TimeSpan.FromMinutes(3);
 
-    public TimeSpan MissingReplicaWindow { get; init; } = TimeSpan.FromHours(24);
+    public TimeSpan MissingReplicaWindow { get; set; } = TimeSpan.FromHours(24);
 
-    public TimeSpan BootStateRetention { get; init; } = TimeSpan.FromDays(7);
+    public TimeSpan BootStateRetention { get; set; } = TimeSpan.FromDays(7);
 }
 
 public sealed class CoordinationOptionsValidator : IValidateOptions<CoordinationOptions>

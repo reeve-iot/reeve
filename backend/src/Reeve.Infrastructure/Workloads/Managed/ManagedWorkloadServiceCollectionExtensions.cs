@@ -44,10 +44,10 @@ public static class ManagedWorkloadServiceCollectionExtensions
         services.AddSingleton<IAppliedSnapshotBehaviour<DeclaredWorkloadOrchestrator>, WorkloadOrchestratorBehaviour>();
 
         services.AddAppliedSnapshotFeature(
-            configuration, new WorkloadProvidersDescriptor(configuration), _ => () => null,
+            configuration, new WorkloadProvidersDescriptor(configuration), WorkloadProvidersDescriptor.Bind, _ => () => null,
             sp => (declared, db, cancellationToken) => sp.GetRequiredService<ManagedWorkloadRowsSeeder>().SeedProvidersAsync(declared, db, cancellationToken));
         services.AddAppliedSnapshotFeature(
-            configuration, new WorkloadOrchestratorDescriptor(), _ => () => null,
+            configuration, new WorkloadOrchestratorDescriptor(), WorkloadOrchestratorDescriptor.Bind, _ => () => null,
             sp => (declared, db, cancellationToken) => sp.GetRequiredService<ManagedWorkloadRowsSeeder>().SeedSelectionAsync(declared, db, cancellationToken));
 
         services.AddSingleton<IFeatureConfig<WorkloadProvidersConfig>>(sp => new WorkloadSettingsFeatureConfig<WorkloadProvidersConfig>(

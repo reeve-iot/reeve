@@ -7,21 +7,21 @@ namespace Reeve.Infrastructure.Secrets;
 
 public sealed class VaultAuthenticationOptions
 {
-    public string Method { get; init; } = "token";
-    public VaultTokenAuthOptions Token { get; init; } = new();
-    public VaultAppRoleAuthOptions AppRole { get; init; } = new();
-    public VaultKubernetesAuthOptions Kubernetes { get; init; } = new();
+    public string Method { get; set; } = "token";
+    public VaultTokenAuthOptions Token { get; set; } = new();
+    public VaultAppRoleAuthOptions AppRole { get; set; } = new();
+    public VaultKubernetesAuthOptions Kubernetes { get; set; } = new();
 }
 
-public sealed class VaultTokenAuthOptions { public string? File { get; init; } }
-public sealed class VaultAppRoleAuthOptions { public VaultCredentialFileOptions RoleId { get; init; } = new(); public VaultCredentialFileOptions SecretId { get; init; } = new(); }
-public sealed class VaultCredentialFileOptions { public string? File { get; init; } }
+public sealed class VaultTokenAuthOptions { public string? File { get; set; } }
+public sealed class VaultAppRoleAuthOptions { public VaultCredentialFileOptions RoleId { get; set; } = new(); public VaultCredentialFileOptions SecretId { get; set; } = new(); }
+public sealed class VaultCredentialFileOptions { public string? File { get; set; } }
 public sealed class VaultKubernetesAuthOptions
 {
-    public string MountPath { get; init; } = "kubernetes";
-    public string? Role { get; init; }
-    public string? Audience { get; init; }
-    public string? ServiceAccountTokenFile { get; init; }
+    public string MountPath { get; set; } = "kubernetes";
+    public string? Role { get; set; }
+    public string? Audience { get; set; }
+    public string? ServiceAccountTokenFile { get; set; }
 }
 
 public sealed class VaultTokenSession(HttpClient client, Uri address, string? namespaceName, VaultAuthenticationOptions options, TimeProvider? timeProvider = null)

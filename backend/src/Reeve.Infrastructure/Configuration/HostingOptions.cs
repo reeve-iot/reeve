@@ -4,7 +4,7 @@ public sealed class HostingOptions
 {
     public const string SectionName = "Hosting";
 
-    public int ShutdownTimeoutSeconds { get; init; } = 204;
+    public int ShutdownTimeoutSeconds { get; set; } = 204;
 
     public const string RangeMessage =
         "Hosting:ShutdownTimeoutSeconds must be between 5 and 600; it has to leave room inside the orchestrator's "
@@ -12,7 +12,7 @@ public sealed class HostingOptions
 
     public bool IsInRange => ShutdownTimeoutSeconds is >= 5 and <= 600;
 
-    public int StartupTimeoutSeconds { get; init; } = 300;
+    public int StartupTimeoutSeconds { get; set; } = 300;
 
     public const string StartupRangeMessage =
         "Hosting:StartupTimeoutSeconds must be between 30 and 3600; below the first load's own retry backoff it ends "

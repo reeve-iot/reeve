@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Abstractions;
@@ -19,7 +20,7 @@ public sealed class ManagedWorkloadRetiredKeysTests
     {
         var time = new FakeTimeProvider();
         return new AppliedSnapshotLoader<TConfig>(
-            descriptor, new AppliedSnapshotCodec<TConfig>(descriptor), new EphemeralDataProtectionProvider(), Substitute.For<ISecretResolver>(),
+            descriptor, new AppliedSnapshotCodec<TConfig>(descriptor, c => c.Get<TConfig>()), new EphemeralDataProtectionProvider(), Substitute.For<ISecretResolver>(),
             new KnownSecretRegistry(8, null, 20_000, time), new AppliedSnapshotBudget(TimeSpan.FromSeconds(5)), time);
     }
 

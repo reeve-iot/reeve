@@ -73,6 +73,31 @@ are Android workload projects and are not part of `Reeve.slnx`; see [mobile.md](
 - The test-support controller under `api/test` lives in `Reeve.Api.E2E`, which only the E2E image carries. See
   [e2e-testing.md](e2e-testing.md#running-the-end-to-end-suite).
 
+## Configuration binding
+
+`Reeve.Infrastructure` and `Reeve.Api` set `EnableConfigurationBindingGenerator`, so every call that binds
+configuration (`Bind`, `Get<T>`, `GetValue<T>`, `Configure<T>`) is compiled into generated code rather than resolved by
+reflection. The host is prepared for NativeAOT this way, and a configuration value reaches an options type the same
+way on both runtimes. Rules that keep it that way:
+
+- An options type has settable properties (`{ get; set; }`). The generator skips an `init`-only property without a
+  diagnostic, which leaves it at its default whatever the configuration says. A property whose accessor validates the
+  value declares that in `set`.
+- A call the generator cannot see, such as `Get<T>()` on a type parameter, reports SYSLIB1104. A generic helper takes the
+  concrete binder from its caller (`ManagedFeatureBinding` takes `bind`, `AddAppliedSnapshotFeature` takes `bind`).
+- Annotation rules are checked by a generated validator, never by `ValidateDataAnnotations()`: declare
+  `[OptionsValidator] public sealed partial class XAnnotationsValidator : IValidateOptions<X>;` beside the options type
+  and register it with `ValidateAnnotations<X, XAnnotationsValidator>(X.SectionName)`. A nested options object needs
+  `[ValidateObjectMembers(typeof(...))]`, which SYSLIB1212 asks for. The generated attributes ignore a custom
+  `ErrorMessage` on `[Range]`, so a rule with its own wording is an `.Validate(predicate, message)` instead.
+- A failure reads `Section:Member: The field Member must be between 1 and 365.`. The generated validator uses the
+  framework's own wording for each rule, and `ValidateAnnotations` takes the section so an operator finds the setting by
+  its key.
+
+[ConfigurationBindingTests](../../backend/tests/Reeve.Infrastructure.Tests/Configuration/ConfigurationBindingTests.cs)
+binds a value from a JSON section and from an environment variable into each options type through the real
+registration. A new options type gets a row there.
+
 ## Test projects
 
 | Project | Tier | Needs |
@@ -128,6 +153,14 @@ EF Core migrations for the host live in `backend/src/Reeve.Infrastructure/Migrat
 snapshot. Scaffold them with the pinned tool (`dotnet tool restore`, then `dotnet ef`), never a global `dotnet-ef`
 of another major version. The snapshot names the last migration (`LastMigrationId`), so two branches that each add
 one conflict on that line: drop yours and its Designer, take the other branch's snapshot and scaffold yours again.
+
+`dotnet ef` takes `Reeve.Api` as the startup project, so the design-time packages are referenced there and nowhere
+else: `Microsoft.EntityFrameworkCore.Design`, `CmdScale.EntityFrameworkCore.TimescaleDB.Design` (which teaches the
+tool about hypertables and aggregates) and the two Roslyn workspace packages that keep the Design package's Roslyn
+dependencies on the version the script block uses. They are marked `PrivateAssets=all` and `Publish=false`, so they
+sit in the build output the tool loads and stay out of the published image. A new design-time package follows the same
+rule; the published output must not contain `Microsoft.EntityFrameworkCore.Design.dll`, `Mono.TextTemplating.dll`,
+`Microsoft.CodeAnalysis.Workspaces*.dll` or the `BuildHost-*` folders.
 
 The workflow, workload and cluster libraries own their own migration histories. The boot order is the cluster
 runner, the workflow library's migrator, the host's chain, then workloads.

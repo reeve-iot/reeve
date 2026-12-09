@@ -64,7 +64,6 @@
     <ReeveThirdPartyPackageLicence Include="Sentry.AspNetCore" Copyright="Copyright (c) 2018 Sentry" />
     <ReeveThirdPartyPackageLicence Include="Sentry.Extensions.Logging" Copyright="Copyright (c) 2018 Sentry" />
     <ReeveThirdPartyPackageLicence Include="Sentry.Serilog" Copyright="Copyright (c) 2018 Sentry" />
-    <ReeveThirdPartyPackageLicence Include="Mono.TextTemplating" Copyright="Copyright (c) 2009-2011 Novell, Inc. (http://www.novell.com); Copyright (c) 2011-2016 Xamarin Inc. (http://www.xamarin.com); Copyright (c) Microsoft Corp. (http://www.microsoft.com); Copyright (c) The contributors" />
     <ReeveThirdPartyPackageLicence Include="Extism.Sdk" LicenseFile="$(MSBuildThisFileDirectory)licenses/Extism.txt" />
     <ReeveThirdPartyPackageLicence Include="Npgsql" LicenseFile="$(MSBuildThisFileDirectory)licenses/Npgsql.txt" />
     <ReeveThirdPartyPackageLicence Include="Npgsql.EntityFrameworkCore.PostgreSQL" LicenseFile="$(MSBuildThisFileDirectory)licenses/Npgsql.EntityFrameworkCore.PostgreSQL.txt" />

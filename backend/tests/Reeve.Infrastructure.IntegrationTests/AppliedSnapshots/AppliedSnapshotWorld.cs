@@ -87,7 +87,7 @@ internal sealed class AppliedSnapshotWorld : IDisposable
         services.AddSingleton<ISecretResolver>(Resolver);
         services.AddSingleton<IConfigView<AppliedSnapshotState>>(new NoSnapshotView());
         services.AddAppliedSnapshotKernel();
-        services.AddAppliedSnapshotFeature(configuration, Feature, _ => () => AppliedSnapshotTestFeature.VersionZero, seeder);
+        services.AddAppliedSnapshotFeature(configuration, Feature, c => c.Get<AppliedSnapshotTestConfig>(), _ => () => AppliedSnapshotTestFeature.VersionZero, seeder);
         return services.BuildServiceProvider().GetServices<IAppliedSnapshotUnmanageTarget>().ToArray();
     }
 
@@ -104,7 +104,7 @@ internal sealed class AppliedSnapshotWorld : IDisposable
         services.AddSingleton<IConfigView<AppliedSnapshotState>>(new NoSnapshotView());
         services.AddScoped(_ => TestDbContextFactory.Create(databaseName, ensureFresh: false));
         services.AddAppliedSnapshotKernel();
-        services.AddAppliedSnapshotFeature(new ConfigurationBuilder().Build(), Feature, _ => () => AppliedSnapshotTestFeature.VersionZero);
+        services.AddAppliedSnapshotFeature(new ConfigurationBuilder().Build(), Feature, c => c.Get<AppliedSnapshotTestConfig>(), _ => () => AppliedSnapshotTestFeature.VersionZero);
         return services.BuildServiceProvider().GetRequiredService<IAppliedSnapshotActiveReader>();
     }
 
@@ -123,7 +123,7 @@ internal sealed class AppliedSnapshotWorld : IDisposable
         services.AddSingleton<ISecretResolver>(Resolver);
         services.AddSingleton<IConfigView<AppliedSnapshotState>>(new NoSnapshotView());
         services.AddAppliedSnapshotKernel();
-        services.AddAppliedSnapshotFeature(configuration, Feature, _ => () => AppliedSnapshotTestFeature.VersionZero);
+        services.AddAppliedSnapshotFeature(configuration, Feature, c => c.Get<AppliedSnapshotTestConfig>(), _ => () => AppliedSnapshotTestFeature.VersionZero);
         return services.BuildServiceProvider().GetServices<IAppliedSnapshotExecution>().Single();
     }
 
@@ -143,7 +143,7 @@ internal sealed class AppliedSnapshotWorld : IDisposable
         services.AddSingleton<ISecretResolver>(Resolver);
         services.AddSingleton<IConfigView<AppliedSnapshotState>>(new NoSnapshotView());
         services.AddAppliedSnapshotKernel();
-        services.AddAppliedSnapshotFeature(configuration, Feature, _ => () => AppliedSnapshotTestFeature.VersionZero);
+        services.AddAppliedSnapshotFeature(configuration, Feature, c => c.Get<AppliedSnapshotTestConfig>(), _ => () => AppliedSnapshotTestFeature.VersionZero);
         return services.BuildServiceProvider();
     }
 

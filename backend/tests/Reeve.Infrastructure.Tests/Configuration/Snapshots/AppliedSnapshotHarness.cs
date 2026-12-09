@@ -155,7 +155,7 @@ internal sealed class AppliedSnapshotHarness : IDisposable
         services.AddSingleton<ISecretResolver>(Resolver);
         services.AddSingleton<IConfigView<AppliedSnapshotState>>(View);
         services.AddAppliedSnapshotKernel();
-        services.AddAppliedSnapshotFeature(Configuration, Feature, _ => () => AppliedSnapshotTestFeature.VersionZero);
+        services.AddAppliedSnapshotFeature(Configuration, Feature, c => c.Get<AppliedSnapshotTestConfig>(), _ => () => AppliedSnapshotTestFeature.VersionZero);
         Provider = services.BuildServiceProvider();
     }
 

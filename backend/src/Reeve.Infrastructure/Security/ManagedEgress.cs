@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration.Managed;
@@ -32,7 +33,8 @@ public static class ManagedEgress
         ManagedEgressOptions.SectionName,
         Validate,
         Build,
-        services => services.GetRequiredService<EgressAllowlistProvider>().Install);
+        services => services.GetRequiredService<EgressAllowlistProvider>().Install,
+        (section, _) => section.Get<ManagedEgressOptions>() ?? new ManagedEgressOptions());
 
     public static IReadOnlyList<string> Validate(ManagedEgressOptions options)
     {

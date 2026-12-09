@@ -7,14 +7,14 @@ namespace Reeve.Infrastructure.Secrets;
 
 public sealed class VaultProviderOptions
 {
-    public string Id { get; init; } = string.Empty;
-    public string Type { get; init; } = string.Empty;
-    public string Address { get; init; } = string.Empty;
-    public string KvMount { get; init; } = "secret";
-    public string? Namespace { get; init; }
-    public string? CaBundle { get; init; }
-    public string[] AllowedPrefixes { get; init; } = [];
-    public VaultAuthenticationOptions Auth { get; init; } = new();
+    public string Id { get; set; } = string.Empty;
+    public string Type { get; set; } = string.Empty;
+    public string Address { get; set; } = string.Empty;
+    public string KvMount { get; set; } = "secret";
+    public string? Namespace { get; set; }
+    public string? CaBundle { get; set; }
+    public string[] AllowedPrefixes { get; set; } = [];
+    public VaultAuthenticationOptions Auth { get; set; } = new();
 }
 
 public sealed class VaultSecretProvider : ISecretProvider, IDisposable
