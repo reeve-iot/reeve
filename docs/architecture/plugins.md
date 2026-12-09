@@ -3678,7 +3678,35 @@ the pools on a host that is not clustered or unsets `Coordination:Clustered`. Th
 Plugins:Pools:EgressProxy is set. A clustered host runs no pools that connect from outside, so nothing would use the
 egress proxy address: remove the Plugins:Pools:EgressProxy section, or unset Coordination:Clustered." and fails the
 boot the same way.
+A declaration of at least one pool under `Managed:Pools` on a clustered host is refused earlier, by the validation of
+the section before the migrations: the start ends with "Managed:Pools is invalid: …", names `Coordination:Clustered`,
+exits with code 78 and does not count toward safe mode, as every invalid managed section does.
 Creating a pool carries no version check and no window check: the table is additive, and no older build reads it.
+
+### Managed pools
+
+With the section `Managed:Pools` present at start, the feature `plugin-pools` is managed and the declaration is the
+whole wanted state. Each entry of `Pools` has an `Id`, an optional `Name` (the id when absent), a token as `Token`,
+`Token_FILE` or `Token_REF`, and `Types`, the plugin type ids the pool runs. The validation names an entry by its index
+and never prints a token: it refuses an id that is not a pool id or is `default`, a repeated id, a name outside the
+rule of the create request, a missing or repeated token source, a token that is not a pool token, two pools with one
+token, a blank type id or one longer than 256 characters, a type under two pools after folding, and any pool on a
+clustered host. The token is made by the operator: `rpt_` and 43 characters of the URL-safe base64 alphabet.
+
+After `ExtraPoolsBootCheck`, `ManagedPoolsApplier` makes `plugin_pools` and `plugin_pool_assignments` equal to the
+declaration in one save: a declared pool gets its row with its name and the hash of its token, a pool that is not
+declared is removed with its assignments, a type has one assignment row under the pool that declares it and none
+otherwise. It writes the audit events of a create, a token rotation, a deletion, an assignment and a rename
+(`plugin.pool.renamed`) with no actor, one for each row it changes, and one Information line for each. A declaration
+that matches the tables writes nothing. A host in safe mode validates the declaration and applies nothing, because safe
+mode runs no plugin; a restart out of safe mode applies it. The declaration is written without the verification of the
+assignment request, also for a pool that is not connected and for a type this host does not offer: a start verifies the
+type in its pool, and a refusal is the instance's fault.
+
+The create, rotation, deletion and assignment requests answer `feature_managed` (409); the list answers. The section is
+read when the host starts: a change or a removal while the backend runs is reported as `configuration.pending` and
+applies at the next restart. The assignment row of a type that is uninstalled goes with the type and is written again at
+the next start.
 
 ### Plugin files in a pool that connects from outside
 

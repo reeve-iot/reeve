@@ -8,6 +8,7 @@ using Reeve.Infrastructure.Configuration.Features;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Household;
 using Reeve.Infrastructure.Household.Reconciling;
 using Reeve.Infrastructure.ObjectStorage.Providers;
@@ -180,6 +181,22 @@ internal sealed class ManagedHarness : IDisposable
                 FeatureKeys.Indexes, Configuration, Reeve.Infrastructure.Repositories.ManagedIndexes.CreateBinding(Configuration));
         });
     }
+
+    public void BootPools()
+    {
+        Configuration["Managed:Directory"] = directory;
+        State = Configuration.AddManagedDirectory(Time);
+        Build(services =>
+        {
+            services.AddSingleton<Reeve.Infrastructure.Observability.KnownSecretRegistry>();
+            services.AddSingleton<Reeve.Application.Abstractions.IKnownSecretRegistry>(
+                sp => sp.GetRequiredService<Reeve.Infrastructure.Observability.KnownSecretRegistry>());
+            services.AddManagedPools(Configuration);
+        });
+    }
+
+    public IFeatureConfig<Reeve.Infrastructure.Plugins.Pools.PoolsConfig> Pools =>
+        Provider!.GetRequiredService<IFeatureConfig<Reeve.Infrastructure.Plugins.Pools.PoolsConfig>>();
 
     public IFeatureConfig<IndexesConfig> Indexes => Provider!.GetRequiredService<IFeatureConfig<IndexesConfig>>();
 

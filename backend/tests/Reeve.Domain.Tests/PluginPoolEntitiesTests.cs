@@ -49,6 +49,31 @@ public sealed class PluginPoolEntitiesTests
     }
 
     [Fact]
+    public void A_pool_is_renamed_under_the_rule_of_its_constructor_and_keeps_its_token_and_time()
+    {
+        var pool = new PluginPool("edge", "Edge", "hash", T0);
+
+        pool.Rename("  The edge  ");
+
+        pool.Name.Should().Be("The edge");
+        pool.TokenHash.Should().Be("hash");
+        pool.CreatedAtUtc.Should().Be(T0);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void A_pool_is_not_renamed_to_a_blank_name(string name)
+    {
+        var pool = new PluginPool("edge", "Edge", "hash", T0);
+
+        var rename = () => pool.Rename(name);
+
+        rename.Should().Throw<ArgumentException>();
+        pool.Name.Should().Be("Edge");
+    }
+
+    [Fact]
     public void The_reserved_default_id_is_not_a_pool_row()
     {
         var create = () => new PluginPool("default", "Default", "hash", T0);

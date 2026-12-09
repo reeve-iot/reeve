@@ -6,7 +6,6 @@ using Reeve.Application.Authorization;
 using Reeve.Application.Configuration;
 using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
-using Reeve.Contracts.Validation;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Persistence;
@@ -32,7 +31,8 @@ public sealed class PluginPoolService(
     IPoolPresence presence,
     IExternalPoolSessions sessions,
     IOwnershipCoordinationMode coordinationMode,
-    IPoolPlacements placements) : IPluginPoolService
+    IPoolPlacements placements,
+    IFeatureConfig<PoolsConfig> poolsConfig) : IPluginPoolService
 {
     public const string AssignedAuditEvent = "plugin.pool.assigned";
     public const string CreatedAuditEvent = "plugin.pool.created";
@@ -40,7 +40,6 @@ public sealed class PluginPoolService(
     public const string DeletedAuditEvent = "plugin.pool.deleted";
     public const string TokenRotatedCloseReason = "its token was rotated";
     public const string DeletedCloseReason = "the pool was deleted";
-    private static readonly NoControlCharactersAttribute NoControlCharacters = new();
 
     public async Task<PluginPoolCreated> CreateAsync(
         Guid actorUserId, string? poolId, string? name,
@@ -62,9 +61,7 @@ public sealed class PluginPoolService(
             throw PoolRequestRefusals.PoolReserved();
         }
 
-        var trimmed = name?.Trim();
-        if (string.IsNullOrEmpty(trimmed) || trimmed.Length > PoolRequestRefusals.NameMaxLength
-            || !NoControlCharacters.IsValid(trimmed))
+        if (!PoolNames.TryNormalise(name, out var trimmed))
         {
             throw PoolRequestRefusals.PoolNameInvalid();
         }
@@ -234,6 +231,7 @@ public sealed class PluginPoolService(
 
     private async Task EnsureMayChangeAsync(Guid actorUserId, CapabilityCaller caller, string refusal, CancellationToken cancellationToken)
     {
+        poolsConfig.EnsureWritable();
         deploymentCapabilities.Ensure(CapabilitySwitches.PluginInstall, caller, refusal);
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
     }

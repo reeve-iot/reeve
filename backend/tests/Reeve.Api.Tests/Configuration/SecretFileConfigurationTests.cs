@@ -601,6 +601,45 @@ public sealed class SecretFileConfigurationTests
     }
 
     [Fact]
+    public void A_token_file_of_a_declared_pool_belongs_to_the_pool_id_and_not_to_its_position()
+    {
+        var tokenOfGarage = "rpt_" + new string('G', 43);
+        var tokenOfAttic = "rpt_" + new string('H', 43);
+        var fileOfGarage = Path.GetTempFileName();
+        var fileOfAttic = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(fileOfGarage, tokenOfGarage + "\n");
+            File.WriteAllText(fileOfAttic, tokenOfAttic);
+            using var directory = ManagedDirectoryFixture.With(System.Text.Json.JsonSerializer.Serialize(new
+            {
+                Managed = new
+                {
+                    Pools = new
+                    {
+                        Pools = new[] { new { Id = "garage", Token_FILE = fileOfGarage }, new { Id = "attic", Token_FILE = fileOfAttic } },
+                    },
+                },
+            }));
+            using var config = directory.Configuration();
+
+            var bindings = config.AddSecretFiles();
+
+            config["Managed:Pools:Pools:0:Token"].Should().BeNull();
+            config["Managed:Pools:Pools:1:Token"].Should().BeNull();
+            (bindings.Resolve("plugin-pools", "garage", "Token", config.GetSection("Managed:Pools:Pools:0")).Value == tokenOfGarage)
+                .Should().BeTrue();
+            (bindings.Resolve("plugin-pools", "attic", "Token", config.GetSection("Managed:Pools:Pools:1")).Value == tokenOfAttic)
+                .Should().BeTrue();
+        }
+        finally
+        {
+            File.Delete(fileOfGarage);
+            File.Delete(fileOfAttic);
+        }
+    }
+
+    [Fact]
     public void A_client_secret_file_of_a_listed_oidc_provider_belongs_to_the_provider_id_and_not_to_its_position()
     {
         const string first = "11111111-1111-1111-1111-111111111111";

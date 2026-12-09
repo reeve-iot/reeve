@@ -16,6 +16,7 @@ using Reeve.Infrastructure.IntegrationTests.ClusterCapture;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Application.Configuration;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -184,7 +185,7 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
             return new PluginPoolService(
                 db, Substitute.For<IAuthorizationService>(), clock, registry, owner.directory, view, DeploymentCapabilities.All,
                 owner.directory, Substitute.For<IExternalPoolSessions>(), Substitute.For<IOwnershipCoordinationMode>(),
-                Substitute.For<IPoolPlacements>());
+                Substitute.For<IPoolPlacements>(), Substitute.For<IFeatureConfig<PoolsConfig>>());
         }
     }
 }

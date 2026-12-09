@@ -20,6 +20,7 @@ public static class SecretSettingNames
             new("Managed:Indexes:Indexes:*:Token", FeatureKeys.Indexes, "Key"),
             new("Managed:Oidc:Providers:*:ClientSecret", FeatureKeys.Oidc, "Id"),
             new("Managed:ObjectStorage:Providers:*:SecretKey", FeatureKeys.ObjectStorage, "Name"),
+            new("Managed:Pools:Pools:*:Token", FeatureKeys.PluginPools, "Id"),
         ];
 
     public static bool MatchesListPattern(string setting) => FindListPattern(setting) is not null;

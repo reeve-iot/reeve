@@ -18,6 +18,7 @@ using Reeve.Infrastructure.Onboarding;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Application.Configuration;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -316,7 +317,7 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
         return new PluginPoolService(
             db, Substitute.For<IAuthorizationService>(), clock ?? fixedClock, registry, directory, view,
             DeploymentCapabilities.All, directory, sessions, Substitute.For<IOwnershipCoordinationMode>(),
-            Substitute.For<IPoolPlacements>());
+            Substitute.For<IPoolPlacements>(), Substitute.For<IFeatureConfig<PoolsConfig>>());
     }
 
     private sealed class MeetingClock(Barrier barrier) : ISystemClock

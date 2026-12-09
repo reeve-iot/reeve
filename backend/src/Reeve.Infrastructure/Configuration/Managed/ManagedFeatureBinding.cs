@@ -8,11 +8,14 @@ public sealed class ManagedFeatureBinding<TSection, TConfig>(
     Func<TSection, TConfig> build,
     Func<IServiceProvider, Action<TConfig>> changed,
     Func<IConfigurationSection, ManagedSecretBindings, TSection>? bind = null,
-    Func<IServiceProvider, Action>? applied = null)
+    Func<IServiceProvider, Action>? applied = null,
+    bool readAtStartOnly = false)
     where TSection : class, new()
     where TConfig : class
 {
     public string Section { get; } = section;
+
+    public bool ReadAtStartOnly { get; } = readAtStartOnly;
 
     public Func<TSection, IReadOnlyList<string>> Validate { get; } = validate;
 

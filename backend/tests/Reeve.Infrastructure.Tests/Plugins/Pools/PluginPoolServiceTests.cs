@@ -51,6 +51,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     private readonly Guid actor = Guid.NewGuid();
     private readonly PluginRegistry registry;
     private readonly FakePlacements placements = new();
+    private readonly IFeatureConfig<PoolsConfig> poolsConfig = Substitute.For<IFeatureConfig<PoolsConfig>>();
 
     public PluginPoolServiceTests()
     {
@@ -320,7 +321,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         var unusable = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase($"pool-assign-{Guid.NewGuid():N}").Options);
         await unusable.DisposeAsync();
-        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements);
+        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig);
 
         var act = () => AssignAsync(poolId, service);
 
@@ -435,7 +436,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         var unusable = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase($"pool-assign-{Guid.NewGuid():N}").Options);
         await unusable.DisposeAsync();
-        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements);
+        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig);
 
         var act = () => AssignAsync(poolId, service);
 
@@ -842,7 +843,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         var unusable = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase($"pool-request-{Guid.NewGuid():N}").Options);
         await unusable.DisposeAsync();
-        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements);
+        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig);
 
         await ((Func<Task>)(() => service.CreateAsync(actor, "garage", "Garage"))).Should().ThrowAsync<UnauthorizedAccessException>();
         await ((Func<Task>)(() => service.RotateTokenAsync(actor, "edge"))).Should().ThrowAsync<UnauthorizedAccessException>();
@@ -897,8 +898,61 @@ public sealed class PluginPoolServiceTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task A_create_is_refused_as_managed_and_writes_nothing()
+    {
+        await AssertRefusedAsManagedAsync(service => service.CreateAsync(actor, "garage", "Garage"));
+    }
+
+    [Fact]
+    public async Task A_rotation_is_refused_as_managed_and_changes_no_hash()
+    {
+        await AssertRefusedAsManagedAsync(service => service.RotateTokenAsync(actor, "edge"));
+    }
+
+    [Fact]
+    public async Task A_deletion_is_refused_as_managed_and_removes_no_pool()
+    {
+        await AssertRefusedAsManagedAsync(service => service.DeleteAsync(actor, "edge"));
+    }
+
+    [Fact]
+    public async Task An_assignment_is_refused_as_managed_even_to_a_connected_pool_and_writes_nothing()
+    {
+        PublishPool("edge");
+
+        await AssertRefusedAsManagedAsync(service => service.AssignAsync(actor, TypeId, "edge"));
+        await verification.DidNotReceiveWithAnyArgs().EnsureAsync(default!, default!, default);
+    }
+
+    [Fact]
+    public async Task The_list_answers_while_the_feature_is_managed()
+    {
+        poolsConfig.When(config => config.EnsureWritable()).Do(_ => throw new FeatureManagedException(FeatureKeys.PluginPools));
+
+        var list = await Sut().ListAsync(actor).WaitAsync(HangGuard);
+
+        list.Select(view => view.Id).Should().Equal(PoolIds.Default, "edge");
+    }
+
+    private async Task AssertRefusedAsManagedAsync(Func<PluginPoolService, Task> request)
+    {
+        poolsConfig.When(config => config.EnsureWritable()).Do(_ => throw new FeatureManagedException(FeatureKeys.PluginPools));
+        var hashBefore = (await db.PluginPools.AsNoTracking().SingleAsync()).TokenHash;
+
+        var act = () => request(Sut()).WaitAsync(HangGuard);
+
+        (await act.Should().ThrowAsync<FeatureManagedException>()).Which.Feature.Should().Be(FeatureKeys.PluginPools);
+        await authz.DidNotReceiveWithAnyArgs().EnsurePermissionAsync(default, default!, default);
+        await AssertNothingWrittenAsync();
+        var pool = await db.PluginPools.AsNoTracking().SingleAsync();
+        pool.Id.Should().Be("edge");
+        (pool.TokenHash == hashBefore).Should().BeTrue("a refused request changes no hash");
+        sessions.Closes.Should().BeEmpty();
+    }
+
     private PluginPoolService Sut(IDeploymentCapabilities? capabilities = null, PluginRegistry? registryOverride = null) =>
-        new(db, authz, clock, registryOverride ?? registry, directory, stateView, capabilities ?? DeploymentCapabilities.All, directory, sessions, coordination, placements);
+        new(db, authz, clock, registryOverride ?? registry, directory, stateView, capabilities ?? DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig);
 
     private Task AssignAsync(string poolId, PluginPoolService? service = null, string pluginTypeId = TypeId) =>
         (service ?? Sut()).AssignAsync(actor, pluginTypeId, poolId).WaitAsync(HangGuard);

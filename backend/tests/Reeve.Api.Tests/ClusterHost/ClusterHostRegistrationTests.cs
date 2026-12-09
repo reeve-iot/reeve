@@ -203,9 +203,33 @@ public sealed class ClusterHostRegistrationTests
             provider.GetRequiredService<IFeatureConfig<ObjectStorageConfig>>().IsManaged,
             provider.GetRequiredService<IFeatureConfig<HomeConfig>>().IsManaged,
             provider.GetRequiredService<IFeatureConfig<OidcConfig>>().IsManaged,
+            provider.GetRequiredService<IFeatureConfig<Reeve.Infrastructure.Plugins.Pools.PoolsConfig>>().IsManaged,
         };
 
         managed.Should().NotBeEmpty().And.OnlyContain(isManaged => !isManaged);
+    }
+
+    [Fact]
+    public void A_declared_pools_section_makes_the_pools_feature_managed_and_its_absence_leaves_it_to_the_tables()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["REPLICA_ID"] = "reeve-migrate",
+            ["ConnectionStrings:PrimaryDatabase"] = Database,
+            ["Managed:Pools:Pools:0:Id"] = "garage",
+        }).Build();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(Substitute.For<IKnownSecretRegistry>());
+        services.AddReeveClusterHost(configuration, new StartupWatchdog(new FakeTimeProvider()), migrateOnly: true);
+        using var declared = services.BuildServiceProvider();
+        using var absent = Compose(
+            migrateOnly: true, ("REPLICA_ID", "reeve-migrate"), ("ConnectionStrings:PrimaryDatabase", Database));
+
+        declared.GetRequiredService<IFeatureConfig<Reeve.Infrastructure.Plugins.Pools.PoolsConfig>>().IsManaged.Should().BeTrue();
+        declared.GetRequiredService<IManagedFeatures>().Keys.Should().Contain(FeatureKeys.PluginPools);
+        absent.GetRequiredService<IFeatureConfig<Reeve.Infrastructure.Plugins.Pools.PoolsConfig>>().IsManaged.Should().BeFalse();
+        absent.GetRequiredService<IManagedFeatures>().Keys.Should().NotContain(FeatureKeys.PluginPools);
     }
 
     [Fact]
