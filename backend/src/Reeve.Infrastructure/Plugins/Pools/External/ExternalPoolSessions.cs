@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginHost.Protocol;
@@ -14,6 +15,8 @@ public interface IExternalPoolSessions
     Task AcceptAsync(string poolId, long closeStamp, Stream socket, CancellationToken aborted, Func<Task>? handshakeAccepted = null);
 
     Task<bool> CloseAsync(string poolId, string reason);
+
+    bool TryTakeCloseReason(PoolReplicaId replicaId, [NotNullWhen(true)] out string? reason);
 }
 
 internal sealed partial class ExternalPoolSessions(
@@ -49,6 +52,8 @@ internal sealed partial class ExternalPoolSessions(
 
         internal PoolReplica? Replica { get; set; }
 
+        internal TaskCompletionSource? ShutDown { get; set; }
+
         internal Guid ReplicaId { get; set; }
 
         internal bool Admitted { get; set; }
@@ -59,6 +64,7 @@ internal sealed partial class ExternalPoolSessions(
     private readonly Lock gate = new();
     private readonly Dictionary<string, Slot> slots = new(StringComparer.Ordinal);
     private readonly Dictionary<string, long> closeStamps = new(StringComparer.Ordinal);
+    private readonly Dictionary<Guid, string> closeReasons = [];
     private readonly List<Task> background = [];
     private readonly List<Task> stoppingWork = [];
     private CancellationTokenRegistration stoppingRegistration;
@@ -180,10 +186,22 @@ internal sealed partial class ExternalPoolSessions(
 
             slot = found;
             slot.CloseReason ??= reason;
+            if (slot.Phase == Phase.Live)
+            {
+                closeReasons[slot.ReplicaId] = slot.CloseReason;
+            }
         }
 
-        await slot.Close.CancelAsync().ConfigureAwait(false);
+        await ShutDownAsync(slot).ConfigureAwait(false);
         return true;
+    }
+
+    public bool TryTakeCloseReason(PoolReplicaId replicaId, [NotNullWhen(true)] out string? reason)
+    {
+        lock (gate)
+        {
+            return closeReasons.Remove(replicaId.Value, out reason);
+        }
     }
 
     public Task StartAsync(CancellationToken cancellationToken)
@@ -359,35 +377,60 @@ internal sealed partial class ExternalPoolSessions(
 
     private async Task ShutDownAsync(Slot slot)
     {
+        TaskCompletionSource shutDown;
+        bool first;
+        lock (gate)
+        {
+            first = slot.ShutDown is null;
+            slot.ShutDown ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            shutDown = slot.ShutDown;
+        }
+
+        if (!first)
+        {
+            await shutDown.Task.ConfigureAwait(false);
+            return;
+        }
+
         try
         {
-            PoolReplica? replica;
-            lock (gate)
-            {
-                replica = slot.Phase == Phase.Live ? slot.Replica : null;
-            }
-
-            if (replica is not null)
-            {
-                try
-                {
-                    await replica.Caller.CallAsync(
-                        PoolTargets.Shutdown,
-                        new PoolEmpty(),
-                        PoolProtocolJson.Default.PoolEmpty,
-                        PoolProtocolJson.Default.PoolEmpty,
-                        new PoolCallOptions(ShutdownBound, Class: PoolCallClass.Reserved),
-                        CancellationToken.None).ConfigureAwait(false);
-                }
-                catch (Exception exception)
-                {
-                    LogShutdownFailed(logger, slot.PoolId, exception.GetType().Name, (exception as PoolCallException)?.Code ?? "none");
-                }
-            }
+            await SendShutdownAsync(slot).ConfigureAwait(false);
         }
         finally
         {
             await slot.Close.CancelAsync().ConfigureAwait(false);
+            shutDown.TrySetResult();
+        }
+    }
+
+    private async Task SendShutdownAsync(Slot slot)
+    {
+        PoolReplica? replica;
+        string? reason;
+        lock (gate)
+        {
+            replica = slot.Phase == Phase.Live ? slot.Replica : null;
+            reason = slot.CloseReason;
+        }
+
+        if (replica is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await replica.Caller.CallAsync(
+                PoolTargets.Shutdown,
+                new PoolShutdown(reason),
+                PoolProtocolJson.Default.PoolShutdown,
+                PoolProtocolJson.Default.PoolEmpty,
+                new PoolCallOptions(ShutdownBound, Class: PoolCallClass.Reserved),
+                CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            LogShutdownFailed(logger, slot.PoolId, exception.GetType().Name, (exception as PoolCallException)?.Code ?? "none");
         }
     }
 

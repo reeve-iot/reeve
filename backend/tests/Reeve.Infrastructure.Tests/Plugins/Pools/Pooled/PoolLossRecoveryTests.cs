@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -21,6 +22,7 @@ public sealed class PoolLossRecoveryTests : IAsyncDisposable
     private readonly ControllableReplicas replicas = new();
     private readonly PooledBindings instances = new();
     private readonly IPluginInstanceManager manager = Substitute.For<IPluginInstanceManager>();
+    private readonly IExternalPoolSessions sessions = Substitute.For<IExternalPoolSessions>();
     private readonly List<Guid> restarted = [];
     private readonly object gate = new();
     private readonly List<PoolLossRecovery> services = [];
@@ -69,7 +71,7 @@ public sealed class PoolLossRecoveryTests : IAsyncDisposable
                 return await Record(call.Arg<Guid>());
             });
         Expect(3);
-        var recovery = new PoolLossRecovery(replicas, bindings, manager, NullLogger<PoolLossRecovery>.Instance);
+        var recovery = new PoolLossRecovery(replicas, bindings, manager, sessions, NullLogger<PoolLossRecovery>.Instance);
         services.Add(recovery);
         await recovery.StartAsync(CancellationToken.None);
         await replicas.ObservedAsync(replica).WaitAsync(HangGuard);
@@ -191,6 +193,49 @@ public sealed class PoolLossRecoveryTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_session_the_backend_closed_is_followed_by_an_Information_line_naming_the_reason()
+    {
+        var replica = replicas.PublishIn(ExtraPool);
+        Bind(replica, 2);
+        sessions.TryTakeCloseReason(replica.ReplicaId, out Arg.Any<string?>())
+            .Returns(call =>
+            {
+                call[1] = "its token was rotated";
+                return true;
+            });
+        var logger = new RecordingLogger<PoolLossRecovery>();
+        Expect(2);
+        await StartedAsync(logger);
+        await replicas.ObservedAsync(replica).WaitAsync(HangGuard);
+
+        await replicas.LoseAsync(replica);
+        await restartCount.Task.WaitAsync(HangGuard);
+
+        var line = logger.Entries.Single(entry => entry.Message.StartsWith($"Pool {ExtraPool} was ", StringComparison.Ordinal));
+        line.Level.Should().Be(LogLevel.Information);
+        line.Message.Should().Be($"Pool {ExtraPool} was closed (its token was rotated); restarting its 2 plugin instances.");
+        logger.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task A_lost_session_keeps_its_Warning()
+    {
+        var replica = replicas.PublishIn(ExtraPool);
+        Bind(replica, 2);
+        var logger = new RecordingLogger<PoolLossRecovery>();
+        Expect(2);
+        await StartedAsync(logger);
+        await replicas.ObservedAsync(replica).WaitAsync(HangGuard);
+
+        await replicas.LoseAsync(replica);
+        await restartCount.Task.WaitAsync(HangGuard);
+
+        var line = logger.Entries.Single(entry => entry.Message.StartsWith($"Pool {ExtraPool} was ", StringComparison.Ordinal));
+        line.Level.Should().Be(LogLevel.Warning);
+        line.Message.Should().Be($"Pool {ExtraPool} was lost; restarting its 2 plugin instances.");
+    }
+
+    [Fact]
     public async Task A_replica_published_while_a_restart_wave_of_an_earlier_loss_runs_is_observed_and_its_later_loss_handled()
     {
         var first = replicas.Publish();
@@ -246,7 +291,7 @@ public sealed class PoolLossRecoveryTests : IAsyncDisposable
         var bound = Bind(replica, 2);
         var logger = new RecordingLogger<PoolLossRecovery>();
         var spy = new ObservedReplicas(directory);
-        var recovery = new PoolLossRecovery(spy, instances, manager, logger);
+        var recovery = new PoolLossRecovery(spy, instances, manager, sessions, logger);
         services.Add(recovery);
         Expect(2);
         var go = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -386,7 +431,7 @@ public sealed class PoolLossRecoveryTests : IAsyncDisposable
 
     private async Task<PoolLossRecovery> StartedAsync(ILogger<PoolLossRecovery>? logger = null)
     {
-        var recovery = new PoolLossRecovery(replicas, instances, manager, logger ?? NullLogger<PoolLossRecovery>.Instance);
+        var recovery = new PoolLossRecovery(replicas, instances, manager, sessions, logger ?? NullLogger<PoolLossRecovery>.Instance);
         services.Add(recovery);
         await recovery.StartAsync(CancellationToken.None);
         return recovery;

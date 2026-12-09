@@ -50,6 +50,7 @@ public static class PoolCallLimits
     public const int MaxErrorDataEntries = 8;
     public const int MaxErrorDataKeyLength = 512;
     public const int MaxErrorDataValueLength = 512;
+    public const int MaxShutdownReasonLength = 200;
 
     public static string CutTo(string text, int maxLength) => PoolErrorLimits.Cut(text, maxLength);
 

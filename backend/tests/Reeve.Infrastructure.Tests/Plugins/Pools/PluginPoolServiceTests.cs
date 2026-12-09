@@ -872,6 +872,12 @@ public sealed class PluginPoolServiceTests : IDisposable
             Closes.Add(new Close(poolId, reason, row is not null, row is not null && row.TokenHash != WatchedHash));
             return true;
         }
+
+        public bool TryTakeCloseReason(PoolReplicaId replicaId, out string? reason)
+        {
+            reason = null;
+            return false;
+        }
     }
 
     private PluginPoolService Sut(IDeploymentCapabilities? capabilities = null, PluginRegistry? registryOverride = null) =>

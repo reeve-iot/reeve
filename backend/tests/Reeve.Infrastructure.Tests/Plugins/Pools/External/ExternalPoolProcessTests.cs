@@ -347,6 +347,24 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         (await process.ExitCodeAsync()).Should().Be(0);
     }
 
+    [Fact]
+    public async Task A_rotated_token_ends_the_pool_process_with_exit_code_0_and_a_line_that_names_the_rotation_and_no_Error()
+    {
+        var process = await container.StartExternalPoolAsync(External);
+        var external = await container.ExternalReplicaAsync(External);
+
+        var closed = await container.ExternalSessions.CloseAsync(External, "its token was rotated").WaitAsync(HangGuard);
+        var exitCode = await process.ExitCodeAsync();
+
+        closed.Should().BeTrue();
+        exitCode.Should().Be(0);
+        process.ErrorText.Should().Contain($"The backend asked the pool {External} to shut down: its token was rotated. The pool ends with exit code 0.");
+        process.ErrorText.Should().NotContain("fail:").And.NotContain("crit:").And.NotContain("The session ended with");
+        container.HoldsNoExternalToken(process.ErrorText).Should().BeTrue("the pool writes no token");
+        container.ExternalSessions.TryTakeCloseReason(external.ReplicaId, out var kept).Should().BeTrue();
+        kept.Should().Be("its token was rotated");
+    }
+
     private string InstallLazyFixture() =>
         InstallLazyFixture(LazyVersion, PoolFixtureAssemblies.PathOf(LazyFixture), DateTimeOffset.UtcNow);
 

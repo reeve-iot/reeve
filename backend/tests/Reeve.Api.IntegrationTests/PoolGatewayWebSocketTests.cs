@@ -235,7 +235,7 @@ public sealed class PoolGatewayWebSocketTests
         await using var session = new PoolSession(stream, stream, new PoolSessionOptions(), TimeProvider.System, NullLogger.Instance);
         session.Handle(
             PoolTargets.Shutdown,
-            PoolProtocolJson.Default.PoolEmpty,
+            PoolProtocolJson.Default.PoolShutdown,
             PoolProtocolJson.Default.PoolEmpty,
             (_, _, _) =>
             {

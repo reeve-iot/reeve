@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Application.Plugins;
 using Reeve.Application.Versioning;
 using Reeve.Infrastructure.Plugins.Pools.Files;
@@ -292,7 +293,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
             return result;
         });
         var seen = new CountingPublications(rig.Publications);
-        var loss = new PoolLossRecovery(seen, rig.Bindings, restarting, NullLogger<PoolLossRecovery>.Instance);
+        var loss = new PoolLossRecovery(seen, rig.Bindings, restarting, Substitute.For<IExternalPoolSessions>(), NullLogger<PoolLossRecovery>.Instance);
         using var lossService = loss;
         await loss.StartAsync(CancellationToken.None);
         await seen.WhenSeenAsync(2).WaitAsync(HangGuard);

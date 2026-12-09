@@ -11,3 +11,5 @@ public static class PoolTargets
 public sealed record PoolPingResponse([property: JsonRequired] int ProcessId, [property: JsonRequired] string Build);
 
 public sealed record PoolEmpty();
+
+public sealed record PoolShutdown(string? Reason = null);

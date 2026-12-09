@@ -59,7 +59,7 @@ internal sealed class FakePool
             });
         session.Handle(
             PoolTargets.Shutdown,
-            PoolProtocolJson.Default.PoolEmpty,
+            PoolProtocolJson.Default.PoolShutdown,
             PoolProtocolJson.Default.PoolEmpty,
             async (_, _, cancellationToken) =>
             {

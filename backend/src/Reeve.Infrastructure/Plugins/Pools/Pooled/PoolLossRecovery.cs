@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Workloads.Abstractions;
 
@@ -10,6 +11,7 @@ internal sealed partial class PoolLossRecovery(
     IPoolPublications publications,
     PooledBindings bindings,
     IPluginInstanceManager manager,
+    IExternalPoolSessions sessions,
     ILogger<PoolLossRecovery> logger) : BackgroundService
 {
     public const int RestartParallelism = 4;
@@ -62,7 +64,15 @@ internal sealed partial class PoolLossRecovery(
     private async Task RestartBoundInstancesAsync(PoolReplica replica, CancellationToken stoppingToken)
     {
         var bound = bindings.UnbindReplica(replica.ReplicaId);
-        LogLost(logger, replica.PoolId, bound.Count);
+        if (sessions.TryTakeCloseReason(replica.ReplicaId, out var closedFor))
+        {
+            LogClosed(logger, replica.PoolId, closedFor, bound.Count);
+        }
+        else
+        {
+            LogLost(logger, replica.PoolId, bound.Count);
+        }
+
         try
         {
             await Parallel.ForEachAsync(
@@ -111,6 +121,9 @@ internal sealed partial class PoolLossRecovery(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Pool {PoolId} was lost; restarting its {Count} plugin instances.")]
     private static partial void LogLost(ILogger logger, string poolId, int count);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Pool {PoolId} was closed ({Reason}); restarting its {Count} plugin instances.")]
+    private static partial void LogClosed(ILogger logger, string poolId, string reason, int count);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Restarting plugin instance {InstanceId} after the pool was lost failed.")]
     private static partial void LogRestartFailed(ILogger logger, Exception exception, Guid instanceId);
