@@ -36,10 +36,10 @@
     <PackageVersion Include="Reeve.PluginObservation" Version="$(ReeveSdkVersion)" />
     <PackageVersion Include="Reeve.PluginPackaging" Version="$(ReeveSdkVersion)" />
     <PackageVersion Include="Reeve.EntityFrameworkCore.AdvisoryLocks" Version="1.1.0" />
-    <PackageVersion Include="Reeve.Cluster" Version="1.1.0" />
-    <PackageVersion Include="Reeve.Cluster.AspNetCore" Version="1.1.0" />
-    <PackageVersion Include="Reeve.Cluster.EntityFrameworkCore" Version="1.1.0" />
-    <PackageVersion Include="Reeve.Cluster.Redis" Version="1.1.0" />
+    <PackageVersion Include="Reeve.Cluster" Version="1.2.0" />
+    <PackageVersion Include="Reeve.Cluster.AspNetCore" Version="1.2.0" />
+    <PackageVersion Include="Reeve.Cluster.EntityFrameworkCore" Version="1.2.0" />
+    <PackageVersion Include="Reeve.Cluster.Redis" Version="1.2.0" />
     <PackageVersion Include="Reeve.Workloads.Abstractions" Version="1.6.0" />
     <PackageVersion Include="Reeve.Workloads.Core" Version="1.6.0" />
     <PackageVersion Include="Reeve.Workloads.Domain" Version="1.6.0" />
