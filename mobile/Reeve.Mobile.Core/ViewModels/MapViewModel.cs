@@ -295,7 +295,7 @@ public partial class MapViewModel : ObservableObject, IHostTabActivation
             var distanceMetres = MapProjection.DistanceMetres(personPoint, homePoint);
             var isHome = distanceMetres <= radiusMetres;
             var subtitle = BuildSubtitle(isHome, fix.RecordedAtUtc, distanceMetres, nowUtc);
-            var rowTitle = string.IsNullOrWhiteSpace(fix.DeviceLabel) ? displayName : fix.DeviceLabel!;
+            var rowTitle = string.IsNullOrWhiteSpace(fix.DeviceLabel) ? displayName : fix.DeviceLabel;
 
             rows.Add(new MapPersonRow(
                 deviceId, initial, rowTitle, fix.DeviceLabel, isHome, hidden, subtitle, ToLocal(fix.RecordedAtUtc)));

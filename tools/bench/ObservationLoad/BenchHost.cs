@@ -156,19 +156,19 @@ internal sealed class CountingConsumer(RestoreLedger restores, int delayMs = 0) 
 
     public long SkippedUncovered => Interlocked.Read(ref _skippedUncovered);
 
-    public IReadOnlyList<string> UncoveredSamples
+    public IReadOnlyList<string> UncoveredSamples()
     {
-        get { lock (_lock) return [.. _uncoveredSamples]; }
+        lock (_lock) return [.. _uncoveredSamples];
     }
 
-    public IReadOnlyDictionary<string, long> Gaps
+    public IReadOnlyDictionary<string, long> Gaps()
     {
-        get { lock (_lock) return new Dictionary<string, long>(_gaps, StringComparer.Ordinal); }
+        lock (_lock) return new Dictionary<string, long>(_gaps, StringComparer.Ordinal);
     }
 
-    public IReadOnlyList<double> Lags
+    public IReadOnlyList<double> Lags()
     {
-        get { lock (_lock) return [.. _lags]; }
+        lock (_lock) return [.. _lags];
     }
 
     public async ValueTask ObserveAsync(AdapterObservation observation, CancellationToken ct)
@@ -313,10 +313,10 @@ internal sealed class BenchRepository(IReadOnlyList<WorkloadInstance> rows) : IW
     public Task<WorkloadInstance?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         Task.FromResult(rows.FirstOrDefault(row => row.Id == id));
 
-    public Task<WorkloadInstance?> GetByWorkloadAsync(Guid moduleInstanceId, string workloadId,
+    public Task<WorkloadInstance?> GetByWorkloadAsync(Guid pluginInstanceId, string workloadId,
         CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-    public Task<IReadOnlyList<WorkloadInstance>> ListByPluginInstanceAsync(Guid moduleInstanceId,
+    public Task<IReadOnlyList<WorkloadInstance>> ListByPluginInstanceAsync(Guid pluginInstanceId,
         CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
     public Task<IReadOnlyList<WorkloadInstance>> ListByStateAsync(WorkloadInstanceState state,
@@ -331,7 +331,7 @@ internal sealed class BenchRepository(IReadOnlyList<WorkloadInstance> rows) : IW
     public Task UpdateAsync(WorkloadInstance instance, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 
-    public Task<bool> TrySetRestoreBindingUnresolvedAsync(Guid id, DateTimeOffset at,
+    public Task<bool> TrySetRestoreBindingUnresolvedAsync(Guid workloadInstanceId, DateTimeOffset nowUtc,
         CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
     public Task DeleteAsync(WorkloadInstance instance, CancellationToken cancellationToken = default) =>

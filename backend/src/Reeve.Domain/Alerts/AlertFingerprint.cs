@@ -46,7 +46,7 @@ public sealed class AlertFingerprint : IEquatable<AlertFingerprint>
                 continue;
             }
 
-            var value = NormaliseValue(key, raw!);
+            var value = NormaliseValue(key, raw);
             if (string.Equals(key, "pluginInstanceId", StringComparison.Ordinal) && !TryParseGuid(value, out _))
                 throw new ArgumentException($"Parameter '{key}' of alert kind '{kind.Code}' must be a GUID.", nameof(parameters));
             normalised[key] = value;
@@ -74,7 +74,7 @@ public sealed class AlertFingerprint : IEquatable<AlertFingerprint>
 
     private static bool TryParseGuid(string value, out Guid id)
     {
-        id = default;
+        id = Guid.Empty;
         var hyphenated = value.Length == 36;
         if (!hyphenated && value.Length != 32) return false;
         for (var i = 0; i < value.Length; i++)

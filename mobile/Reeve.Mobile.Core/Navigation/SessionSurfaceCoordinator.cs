@@ -33,7 +33,7 @@ public sealed class SessionSurfaceCoordinator : IDisposable
     private readonly TimeSpan signInSurfaceTimeout;
     private readonly TimeProvider time;
 
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private bool? appliedAuthenticated;
     private Task pending = Task.CompletedTask;
     private bool disposed;
@@ -138,13 +138,7 @@ public sealed class SessionSurfaceCoordinator : IDisposable
 
     private async Task ContinueWithTransitionAsync(Task previous, bool authenticated)
     {
-        try
-        {
-            await previous.ConfigureAwait(false);
-        }
-        catch
-        {
-        }
+        await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 
         if (authenticated)
         {

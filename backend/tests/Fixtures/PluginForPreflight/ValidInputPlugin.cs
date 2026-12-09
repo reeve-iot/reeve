@@ -18,7 +18,7 @@ public sealed class ValidInputFactory : IPluginFactory
 }
 
 
-internal sealed class ValidInputPlugin : IReevePlugin, IInputPlugin
+internal sealed class ValidInputPlugin : IInputPlugin
 {
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;

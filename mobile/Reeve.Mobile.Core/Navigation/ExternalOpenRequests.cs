@@ -16,7 +16,7 @@ public sealed class ExternalOpenRequests
     public static readonly TimeSpan HostWaitLimit = TimeSpan.FromMinutes(3);
 
     private readonly TimeProvider clock;
-    private readonly object sync = new();
+    private readonly Lock sync = new();
     private OpenRequestTicket? pending;
 
     public ExternalOpenRequests(TimeProvider clock)

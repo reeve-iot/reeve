@@ -4,6 +4,7 @@ namespace PluginForPool;
 
 public sealed partial class PoolFixturePlugin : ICameraWebRtcSource, ICameraMediaSource, ICameraPlaneIngestSource
 {
+    private const string CameraGateKey = "camera-gate";
     public ValueTask<CameraWebRtcOpening> OpenWebRtcSessionAsync(string deviceSourceId, CameraWebRtcSessionOptions options, ICameraSignalSink sink, CancellationToken cancellationToken = default) =>
         OpenFixtureWebRtcAsync(deviceSourceId, sink, cancellationToken);
 
@@ -21,10 +22,10 @@ public sealed partial class PoolFixturePlugin : ICameraWebRtcSource, ICameraMedi
         Probe($"webrtc-open:{deviceSourceId}");
         switch (Setting("webrtc", ""))
         {
-            case "throw":
+            case ThrowSetting:
                 throw new InvalidOperationException("webrtc refused");
             case "wait":
-                WaitForFile(_config["camera-gate"]);
+                WaitForFile(_config[CameraGateKey]);
                 break;
             case "open":
                 return await OpenFixtureSessionAsync(deviceSourceId, sink, cancellationToken);
@@ -52,7 +53,7 @@ public sealed partial class PoolFixturePlugin : ICameraWebRtcSource, ICameraMedi
             case "gated":
                 cancellationToken.WaitHandle.WaitOne();
                 Probe("webrtc-saw-cancel");
-                WaitForFile(_config["camera-gate"]);
+                WaitForFile(_config[CameraGateKey]);
                 break;
         }
 
@@ -102,10 +103,10 @@ public sealed partial class PoolFixturePlugin : ICameraWebRtcSource, ICameraMedi
         Probe($"origin:{deviceSourceId}");
         switch (Setting("origin", ""))
         {
-            case "throw":
+            case ThrowSetting:
                 throw new InvalidOperationException("origin refused");
             case "wait":
-                WaitForFile(_config["camera-gate"]);
+                WaitForFile(_config[CameraGateKey]);
                 break;
             case "set":
                 return ValueTask.FromResult<CameraMediaOrigin?>(new CameraMediaOrigin(new Uri("http://192.0.2.9:1984/"), "/snapshot.jpg", "/stream.mp4"));
@@ -131,10 +132,10 @@ public sealed partial class PoolFixturePlugin : ICameraWebRtcSource, ICameraMedi
         Probe($"plane-ingest:{deviceSourceId}");
         switch (Setting("plane-ingest", ""))
         {
-            case "throw":
+            case ThrowSetting:
                 throw new InvalidOperationException("plane ingest refused");
             case "wait":
-                WaitForFile(_config["camera-gate"]);
+                WaitForFile(_config[CameraGateKey]);
                 break;
             case "pull":
                 return ValueTask.FromResult<CameraPlaneIngest?>(CameraPlaneIngest.Pull(new Uri("rtsp://192.0.2.9:554/live"), "viewer", "fixture-secret"));
@@ -169,7 +170,7 @@ public sealed partial class PoolFixturePlugin : ICameraWebRtcSource, ICameraMedi
 
             if (source == "dispose-waits")
             {
-                await Task.Run(() => WaitForFile(owner._config["camera-gate"]));
+                await Task.Run(() => WaitForFile(owner._config[CameraGateKey]));
             }
 
             if (source.StartsWith("dispose-throws", StringComparison.Ordinal))

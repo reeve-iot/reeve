@@ -61,6 +61,8 @@ public partial class OnboardingViewModel(
     TimeProvider? timeProvider = null,
     IMainThreadDispatcher? mainThreadDispatcher = null) : ObservableObject
 {
+    private const string CloseButtonText = "Close";
+
     private const int MaxPollAttempts = 30;
 
     public const string UsualDurationText = "Usually 0:30";
@@ -413,7 +415,7 @@ public partial class OnboardingViewModel(
         catch (Exception exception) when (WriteOutcomeHandler.IsOutcome(exception))
         {
             await WriteOutcomeHandler.TryHandleAsync(exception,
-                message => Outcome = new OnboardingOutcome(OnboardingOutcomeKind.WriteOutcomeUnknown, "Setup status is unknown", message, "Close", CanRetry: false),
+                message => Outcome = new OnboardingOutcome(OnboardingOutcomeKind.WriteOutcomeUnknown, "Setup status is unknown", message, CloseButtonText, CanRetry: false),
                 async () =>
                 {
                     var offers = await apiClient.GetOffersAsync(CancellationToken.None);
@@ -487,7 +489,6 @@ public partial class OnboardingViewModel(
                         await delayBetweenPolls(PollInterval, cancellationToken);
                         break;
 
-                    case DeviceOnboardingSessionState.Unknown:
                     default:
                         Outcome = StatusNotUnderstoodOutcome();
                         return;
@@ -559,7 +560,7 @@ public partial class OnboardingViewModel(
                 "This device was shared from another app, which gave Reeve an address that only works on your "
                 + "phone's own network connection — so the hub had nothing to connect to. Add it again using the "
                 + "device's setup code instead, and the hub will find it itself.",
-                "Close",
+                CloseButtonText,
                 CanRetry: false);
         }
 
@@ -570,7 +571,7 @@ public partial class OnboardingViewModel(
                 "Couldn't add this device",
                 "Reeve set it up but then couldn't reach it over your network. Devices that join a Thread mesh "
                 + "aren't supported yet — Wi-Fi only for now.",
-                "Close",
+                CloseButtonText,
                 CanRetry: false);
         }
 
@@ -602,7 +603,7 @@ public partial class OnboardingViewModel(
         OnboardingOutcomeKind.NotAllowed,
         "You can't add devices",
         "Your account isn't set up to add devices. Ask whoever manages your home to do it, or open the web app.",
-        "Close",
+        CloseButtonText,
         CanRetry: false);
 
     private static OnboardingOutcome StillFinishingOutcome() => new(
@@ -610,7 +611,7 @@ public partial class OnboardingViewModel(
         "Still finishing up",
         "Your home server is still setting this device up. You can close this — it will appear in your devices "
         + "when it's done.",
-        "Close",
+        CloseButtonText,
         CanRetry: false);
 
     private static OnboardingOutcome StatusNotUnderstoodOutcome() => new(
@@ -618,7 +619,7 @@ public partial class OnboardingViewModel(
         "Can't read this setup's status",
         "Your home server is newer than this version of Reeve, so the app can't tell how this setup ended. Update the "
         + "app, then check your devices — the setup may already have finished.",
-        "Close",
+        CloseButtonText,
         CanRetry: false);
 
     private static OnboardingOutcome AddedNotFullyReadOutcome() => new(
@@ -626,14 +627,14 @@ public partial class OnboardingViewModel(
         "Added, but not fully set up",
         "Your device joined your home — Reeve just didn't finish reading what it can do. Check your devices in a few "
         + "minutes. Don't put it back into pairing mode: that would add it a second time.",
-        "Close",
+        CloseButtonText,
         CanRetry: false);
 
     private static OnboardingOutcome AddedWillAppearOutcome() => new(
         OnboardingOutcomeKind.AddedWillAppear,
         "Added",
         "Your device was set up. It will appear in your devices shortly.",
-        "Close",
+        CloseButtonText,
         CanRetry: false);
 
     private static bool NamesACommissionedNode(string? nodeId)

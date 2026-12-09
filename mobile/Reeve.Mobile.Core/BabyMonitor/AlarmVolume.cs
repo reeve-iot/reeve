@@ -63,7 +63,17 @@ public static class AlarmVolume
         var hi = belowFloor ? floorIndex : (int)Math.Ceiling(target);
 
         var seen = new Dictionary<int, double?>();
-        double? Read(int index) => seen.TryGetValue(index, out var known) ? known : seen[index] = decibelsAt(index);
+        double? Read(int index)
+        {
+            if (seen.TryGetValue(index, out var known))
+            {
+                return known;
+            }
+
+            var reading = decibelsAt(index);
+            seen[index] = reading;
+            return reading;
+        }
         var readings = (Lo: Read(lo), Hi: Read(hi), Stream: Read(streamIndex));
         var readable = readings.Lo is { } a && double.IsFinite(a) && readings.Hi is { } b && double.IsFinite(b)
             && readings.Stream is { } c && double.IsFinite(c);

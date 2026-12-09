@@ -4,18 +4,6 @@ namespace Reeve.Domain.Authorization;
 
 public static class PatCapabilityCeiling
 {
-    private static readonly IReadOnlySet<string> AutomationSurface = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-    {
-        PermissionCodes.DevicesView,
-        PermissionCodes.DevicesControl,
-        PermissionCodes.RoomsView,
-        PermissionCodes.DashboardsView,
-        PermissionCodes.UtilityView,
-        PermissionCodes.NotificationsSend,
-        PermissionCodes.GeofencesView,
-        PermissionCodes.GeofencesManage,
-    };
-
     private static readonly IReadOnlySet<string> Unrestricted =
         new HashSet<string>(PermissionCodes.All, StringComparer.OrdinalIgnoreCase);
 
