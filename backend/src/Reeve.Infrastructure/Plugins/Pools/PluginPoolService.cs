@@ -208,7 +208,7 @@ public sealed class PluginPoolService(
                 {
                     var runningIn = running.GetValueOrDefault(instance.Id);
                     var refusal = runningIn is not null && !string.Equals(runningIn, poolId, StringComparison.Ordinal)
-                        ? placements.MoveRefusalOf(instance.Id)
+                        ? placements.MoveRefusalOf(instance.Id, poolId)
                         : null;
                     return new PluginPoolInstanceView(instance.Id, instance.DisplayName, instance.IsEnabled, runningIn, refusal);
                 })

@@ -814,7 +814,7 @@ public sealed class PluginPoolServiceTests : IDisposable
 
         public IReadOnlyDictionary<Guid, string> RunningPools() => Running;
 
-        public string? MoveRefusalOf(Guid instanceId) => Refusals.GetValueOrDefault(instanceId);
+        public string? MoveRefusalOf(Guid instanceId, string assignedPoolId) => Refusals.GetValueOrDefault(instanceId);
     }
 
     [Fact]

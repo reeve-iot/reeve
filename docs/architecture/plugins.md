@@ -1927,13 +1927,16 @@ start that meets no pool records no failure and backs off nothing: the instance 
 starts it, as the recovery sweep does if the publication went unobserved. The reload loads the installed target of the
 type, as every reload does, so a version that was installed and not yet reloaded becomes the running one with the move.
 A request for a move does not reset the instance's recovery back-off, while an operator's request resets it at once; a
-move's reload resets it when the old copy stops, so a move refused before the stop keeps it. A verdict of the assigned
-pool records an occurrence for a move only when the reason differs from the one the latest occurrence of the same
-instance and version already holds, so the walk, which repeats the request at its retry interval for as long as the pool
-refuses the type, leaves one occurrence and its first time. A reload that no move requested records every refusal. The
-walk keeps the reason of the last move of each instance it could not move, in memory and without the text of an
-exception, until the instance is moved or no longer runs in another pool than its type's; the list of pools answers it
-for such an instance as its move refusal.
+move's reload resets it when the old copy stops, so a move refused before the stop keeps it. A refusal of a move's
+reload, whether of the entry, of the type's selection or of the assigned pool's verdict, records an occurrence only when
+its reason differs from the one the latest occurrence of the same instance and version already holds, so the walk,
+which repeats the request at its retry interval for as long as the refusal stands, leaves one
+occurrence and its first time. A reload that no move requested records every refusal. The walk keeps, in memory, the
+reason of the last move of each instance it could not make, together with the pool the move was for. A reason is kept
+only when the reload answered with a refusal; any other failure, an exception's text included, is kept as "the move
+failed". The list of pools answers the reason as the move refusal of an instance that runs in another pool than its
+type's, while the type is still assigned to the pool the reason was kept for; the walk drops it when the instance is
+moved or no longer runs in another pool than its type's.
 
 A start can finish after the assignment moved and after the walk. After its publish, which holds neither the lane's gate
 nor the generation's activation, the start asks its plugin whether the type is assigned elsewhere and requests the move

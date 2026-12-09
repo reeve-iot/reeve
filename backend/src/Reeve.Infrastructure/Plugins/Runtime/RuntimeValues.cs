@@ -65,8 +65,10 @@ public abstract record CallResult
 
         public bool UpgradeHostCures { get; init; }
 
+        public bool IsRefusal { get; init; }
+
         public static Failed Refusal(string reason, string? version, bool repeatsOnBoot, bool upgradeHostCures = false) =>
-            new(reason, repeatsOnBoot ? version : null) { RepeatsOnBoot = repeatsOnBoot, UpgradeHostCures = upgradeHostCures };
+            new(reason, repeatsOnBoot ? version : null) { RepeatsOnBoot = repeatsOnBoot, UpgradeHostCures = upgradeHostCures, IsRefusal = true };
     }
 
     public sealed record Refused(RefusalKind Kind) : CallResult;

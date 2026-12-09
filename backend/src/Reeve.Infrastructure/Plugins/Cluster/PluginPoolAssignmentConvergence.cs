@@ -13,7 +13,7 @@ public interface IPluginPoolAssignmentConvergence
 {
     Task RunAsync(CancellationToken superseded);
 
-    string? RefusalOf(Guid instanceId);
+    string? RefusalOf(Guid instanceId, string assignedPoolId);
 }
 
 internal sealed partial class PluginPoolAssignmentConvergence(
@@ -27,9 +27,12 @@ internal sealed partial class PluginPoolAssignmentConvergence(
     IHostApplicationLifetime lifetime) : IPluginPoolAssignmentConvergence
 {
     private readonly SemaphoreSlim passLock = new(1, 1);
-    private readonly ConcurrentDictionary<Guid, string> refusals = new();
+    private readonly ConcurrentDictionary<Guid, MoveRefusal> refusals = new();
 
-    public string? RefusalOf(Guid instanceId) => refusals.TryGetValue(instanceId, out var reason) ? reason : null;
+    public string? RefusalOf(Guid instanceId, string assignedPoolId) =>
+        refusals.TryGetValue(instanceId, out var kept) && string.Equals(kept.AssignedPoolId, assignedPoolId, StringComparison.Ordinal)
+            ? kept.Reason
+            : null;
 
     public async Task RunAsync(CancellationToken superseded)
     {
@@ -61,6 +64,9 @@ internal sealed partial class PluginPoolAssignmentConvergence(
             var requested = await RequestMovesAsync(interrupted).ConfigureAwait(false);
             await Task.WhenAll(requested.Select(move => ObserveAsync(move.Instance, move.Completion, interrupted))).ConfigureAwait(false);
             var left = instances.Misplaced();
+            var stillMisplaced = left.Select(instance => instance.InstanceId).ToHashSet();
+            foreach (var kept in refusals.Keys.Where(id => !stillMisplaced.Contains(id)))
+                refusals.TryRemove(kept, out _);
             if (left.Count == 0)
                 return false;
 
@@ -86,11 +92,7 @@ internal sealed partial class PluginPoolAssignmentConvergence(
         {
             await scopes.EndMisplacedAsync(interrupted).ConfigureAwait(false);
             List<(MisplacedInstance, Task<PluginInstanceManager.LaneAnswer>)> requested = [];
-            var misplaced = instances.Misplaced();
-            var stillMisplaced = misplaced.Select(instance => instance.InstanceId).ToHashSet();
-            foreach (var kept in refusals.Keys.Where(id => !stillMisplaced.Contains(id)))
-                refusals.TryRemove(kept, out _);
-            foreach (var instance in misplaced)
+            foreach (var instance in instances.Misplaced())
             {
                 instances.TryRequestReloadForPool(instance.InstanceId, instance.AssignedPoolId, out var completion);
                 requested.Add((instance, completion));
@@ -124,19 +126,24 @@ internal sealed partial class PluginPoolAssignmentConvergence(
                     LogInstanceMoveCancelled(logger, instance.InstanceId, instance.PluginTypeId, instance.PoolId, instance.AssignedPoolId);
                     break;
                 default:
-                    refusals[instance.InstanceId] = answer.Result is CallResult.Failed failed
-                        ? failed.Reason
-                        : $"the move ended with the result {answer.Result.GetType().Name}";
+                    Keep(instance, answer.Result is CallResult.Failed { IsRefusal: true } refused
+                        ? refused.Reason
+                        : "the move failed");
                     LogInstanceMoveEndedUnexpectedly(logger, instance.InstanceId, instance.PluginTypeId, instance.PoolId, instance.AssignedPoolId, Describe(answer.Result));
                     break;
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            refusals[instance.InstanceId] = "the move failed";
+            Keep(instance, "the move failed");
             LogInstanceMoveFailed(logger, ex, instance.InstanceId, instance.PluginTypeId, instance.PoolId, instance.AssignedPoolId);
         }
     }
+
+    private void Keep(MisplacedInstance instance, string reason) =>
+        refusals[instance.InstanceId] = new MoveRefusal(instance.AssignedPoolId, reason);
+
+    private sealed record MoveRefusal(string AssignedPoolId, string Reason);
 
     private static string Describe(CallResult result) =>
         result is CallResult.Failed failed ? $"a failure ({failed.Reason})" : $"the result {result.GetType().Name}";

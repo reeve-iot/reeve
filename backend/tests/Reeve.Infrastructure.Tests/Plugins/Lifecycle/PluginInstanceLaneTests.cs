@@ -25,15 +25,21 @@ public sealed class PluginInstanceLaneTests : PluginInstanceManagerExitTestBase
 {
     private ScriptedRowStore _rows = null!;
     private string? _startDatabaseName;
+    private bool _auditOnly;
 
     protected override IServiceScopeFactory ScopeFactory(IServiceCollection services)
     {
+        if (_auditOnly)
+        {
+            services.AddScoped(_ => _audit);
+            return services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+        }
+
         if (_startDatabaseName is null)
             return Substitute.For<IServiceScopeFactory>();
 
         services.AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(_startDatabaseName));
         services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
-        services.AddScoped(_ => _audit);
         services.AddScoped(provider => Reeve.Infrastructure.Tests.IntegrationSettingsStoreTestFactory.Create(
             provider.GetRequiredService<ReeveDbContext>(), new EphemeralDataProtectionProvider(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<IntegrationSettingsStore>.Instance));
@@ -61,7 +67,7 @@ public sealed class PluginInstanceLaneTests : PluginInstanceManagerExitTestBase
     [Fact]
     public async Task An_operators_reload_refused_twice_with_one_reason_records_two_occurrences()
     {
-        _startDatabaseName = "lane_refused_" + Guid.NewGuid().ToString("N");
+        _auditOnly = true;
         AssemblyPathsOverride = new RefusingPaths();
         var manager = Manager(); var id = Guid.NewGuid();
         LaneHarness.RegisterRunning(manager, id, new BlockingPlugin(), 1);

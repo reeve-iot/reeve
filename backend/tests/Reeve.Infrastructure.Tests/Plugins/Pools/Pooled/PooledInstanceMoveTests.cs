@@ -240,6 +240,75 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
         await run.WaitAsync(HangGuard);
     }
 
+    private sealed class SwitchedPaths(IPluginAssemblyPaths real) : IPluginAssemblyPaths
+    {
+        public bool Refuse { get; set; }
+
+        public PluginAssemblyPathSelection Resolve(string pluginTypeId) =>
+            Refuse
+                ? new PluginAssemblyPathSelection.Refused(
+                    new Reeve.Application.Versioning.PluginEntry.Refused(
+                        Reeve.Application.Versioning.PluginEntryRefusal.SdkIncompatible,
+                        RequiredSdkVersion: null,
+                        Verdict: Reeve.PluginPackaging.SdkCompatibility.Judge(Reeve.Application.Versioning.LoadedSdkVersion.Current, null)),
+                    InstalledVersion)
+                : real.Resolve(pluginTypeId);
+
+        public (string? Pin, bool ReadFailed) ReadPinnedInstalledVersion(string pluginTypeId) => real.ReadPinnedInstalledVersion(pluginTypeId);
+    }
+
+    private sealed class SwitchedTypes(IPooledPluginTypes real) : IPooledPluginTypes
+    {
+        public bool Refuse { get; set; }
+
+        public PooledTypeSelection FactoryAt(string pluginTypeId, string assemblyPath) =>
+            Refuse
+                ? new PooledTypeSelection.Refused("sdk_too_old", "the plugin needs a newer SDK", RepeatsOnBoot: true)
+                : real.FactoryAt(pluginTypeId, assemblyPath);
+    }
+
+    private async Task AwaitThreeWalksAsync(CancellationTokenSource superseded)
+    {
+        var run = Convergence().RunAsync(superseded.Token);
+        await convergenceTime.TimerWithDue(RetryDelay).WaitAsync(HangGuard);
+        convergenceTime.Advance(RetryDelay);
+        await convergenceTime.TimerWithDue(RetryDelay * 2).WaitAsync(HangGuard);
+        convergenceTime.Advance(RetryDelay * 2);
+        await convergenceTime.TimerWithDue(RetryDelay * 4).WaitAsync(HangGuard);
+        InstanceOccurrences().Should().ContainSingle().Which.Count.Should().Be(1);
+        await superseded.CancelAsync();
+        await run.WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task A_move_refused_at_the_entry_across_three_walks_records_one_occurrence()
+    {
+        await rig.AddPoolAsync(SecondPool);
+        var paths = new SwitchedPaths(new InstalledAssemblyPaths(
+            Options.Create(new PluginsOptions { PluginsDirectory = _root }), InstallRecordScopes(),
+            Reeve.Application.Versioning.HostRuntimeVersion.Current, Microsoft.Extensions.Logging.Abstractions.NullLogger<InstalledAssemblyPaths>.Instance));
+        AssemblyPathsOverride = paths;
+        await StartRunningAsync(RealVerification());
+        rig.Assignments.Assign(FixtureTypeId, SecondPool);
+        paths.Refuse = true;
+        using var superseded = new CancellationTokenSource();
+
+        await AwaitThreeWalksAsync(superseded);
+    }
+
+    [Fact]
+    public async Task A_move_refused_by_the_type_selection_across_three_walks_records_one_occurrence()
+    {
+        await rig.AddPoolAsync(SecondPool);
+        SwitchedTypes? switched = null;
+        await StartRunningAsync(RealVerification(), types => switched = new SwitchedTypes(types));
+        rig.Assignments.Assign(FixtureTypeId, SecondPool);
+        switched!.Refuse = true;
+        using var superseded = new CancellationTokenSource();
+
+        await AwaitThreeWalksAsync(superseded);
+    }
+
     private List<FaultOccurrences> InstanceOccurrences() =>
         _records.Occurrences.ForType(FixtureTypeId).Where(occurrence => occurrence.Key.Subject is FaultSubject.Instance).ToList();
 
@@ -427,11 +496,11 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
         manager.IsInstanceRunning(_instanceId).Should().BeTrue();
     }
 
-    private async Task StartRunningAsync(IPooledTypeVerification? verification = null)
+    private async Task StartRunningAsync(IPooledTypeVerification? verification = null, Func<IPooledPluginTypes, IPooledPluginTypes>? wrap = null)
     {
         InstallPoolFixture();
         SetConfig();
-        manager = NewManager(pooledTypes: Types(verification));
+        manager = NewManager(pooledTypes: wrap is null ? Types(verification) : wrap(Types(verification)));
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
         manager.IsInstanceRunning(_instanceId).Should().BeTrue();
         PoolOfRunning().Should().Be(PoolIds.Default);

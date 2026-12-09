@@ -12,6 +12,7 @@ using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
@@ -240,12 +241,12 @@ public sealed class PluginPoolAssignmentConvergenceTests : IDisposable
         var run = convergence.RunAsync(CancellationToken.None);
         await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
 
-        convergence.RefusalOf(instance).Should().Be("the target pool refused the type");
-        convergence.RefusalOf(Guid.NewGuid()).Should().BeNull();
+        convergence.RefusalOf(instance, "second").Should().Be("the target pool refused the type");
+        convergence.RefusalOf(Guid.NewGuid(), "second").Should().BeNull();
         _time.Advance(RetryDelay);
         await run.WaitAsync(Bound);
 
-        convergence.RefusalOf(instance).Should().BeNull();
+        convergence.RefusalOf(instance, "second").Should().BeNull();
     }
 
     [Fact]
@@ -260,12 +261,12 @@ public sealed class PluginPoolAssignmentConvergenceTests : IDisposable
 
         var run = convergence.RunAsync(superseded.Token);
         await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
-        convergence.RefusalOf(instance).Should().NotBeNull();
+        convergence.RefusalOf(instance, "second").Should().NotBeNull();
         _running.Misplaced.Clear();
         _time.Advance(RetryDelay);
         await run.WaitAsync(Bound);
 
-        convergence.RefusalOf(instance).Should().BeNull();
+        convergence.RefusalOf(instance, "second").Should().BeNull();
     }
 
     [Fact]
@@ -284,7 +285,7 @@ public sealed class PluginPoolAssignmentConvergenceTests : IDisposable
         await superseded.CancelAsync();
         await run.WaitAsync(Bound);
 
-        convergence.RefusalOf(instance).Should().Be("the move failed");
+        convergence.RefusalOf(instance, "second").Should().Be("the move failed");
     }
 
     [Fact]
@@ -301,15 +302,87 @@ public sealed class PluginPoolAssignmentConvergenceTests : IDisposable
 
         var run = convergence.RunAsync(superseded.Token);
         await Task.WhenAll(
-            Task.Run(() => _running.Held[first].SetResult(Answer(new CallResult.Failed("the first pool refused", null)))),
-            Task.Run(() => _running.Held[second].SetResult(Answer(new CallResult.Failed("the second pool refused", null)))))
+            Task.Run(() => _running.Held[first].SetResult(Answer(CallResult.Failed.Refusal("the first pool refused", null, false)))),
+            Task.Run(() => _running.Held[second].SetResult(Answer(CallResult.Failed.Refusal("the second pool refused", null, false)))))
             .WaitAsync(Bound);
         await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
         await superseded.CancelAsync();
         await run.WaitAsync(Bound);
 
-        convergence.RefusalOf(first).Should().Be("the first pool refused");
-        convergence.RefusalOf(second).Should().Be("the second pool refused");
+        convergence.RefusalOf(first, "second").Should().Be("the first pool refused");
+        convergence.RefusalOf(second, "second").Should().Be("the second pool refused");
+    }
+
+    [Fact]
+    public async Task A_failed_result_that_is_no_refusal_keeps_a_reason_without_its_text()
+    {
+        _records.MarkBootFinished();
+        var instance = Guid.NewGuid();
+        _running.Misplaced.Add(Misplaced(instance));
+        _running.Held[instance] = new TaskCompletionSource<PluginInstanceManager.LaneAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _running.Held[instance].SetResult(Answer(new CallResult.Failed("secret detail", null)));
+        var convergence = Convergence();
+        using var superseded = new CancellationTokenSource();
+
+        var run = convergence.RunAsync(superseded.Token);
+        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
+        await superseded.CancelAsync();
+        await run.WaitAsync(Bound);
+
+        convergence.RefusalOf(instance, "second").Should().Be("the move failed");
+    }
+
+    [Fact]
+    public async Task A_reason_is_answered_only_for_the_pool_the_move_was_refused_for()
+    {
+        _records.MarkBootFinished();
+        var instance = Guid.NewGuid();
+        _running.Misplaced.Add(Misplaced(instance));
+        _running.Refusals = 1;
+        var convergence = Convergence();
+        using var superseded = new CancellationTokenSource();
+
+        var run = convergence.RunAsync(superseded.Token);
+        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
+        await superseded.CancelAsync();
+        await run.WaitAsync(Bound);
+
+        convergence.RefusalOf(instance, "second").Should().Be("the target pool refused the type");
+        convergence.RefusalOf(instance, "third").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_reason_of_a_move_that_left_the_instance_in_no_misplaced_state_is_dropped_when_the_walk_ends()
+    {
+        _records.MarkBootFinished();
+        var instance = Guid.NewGuid();
+        _running.Misplaced.Add(Misplaced(instance));
+        _running.FailAndLeave = true;
+        var convergence = Convergence();
+
+        await convergence.RunAsync(CancellationToken.None).WaitAsync(Bound);
+
+        convergence.RefusalOf(instance, "second").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task The_pool_placements_answer_the_reason_the_convergence_kept()
+    {
+        _records.MarkBootFinished();
+        var instance = Guid.NewGuid();
+        _running.Misplaced.Add(Misplaced(instance));
+        _running.Refusals = 1;
+        var convergence = Convergence();
+        var placements = new PoolPlacements(_running, convergence);
+        using var superseded = new CancellationTokenSource();
+
+        var run = convergence.RunAsync(superseded.Token);
+        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
+        await superseded.CancelAsync();
+        await run.WaitAsync(Bound);
+
+        placements.MoveRefusalOf(instance, "second").Should().Be("the target pool refused the type");
+        placements.MoveRefusalOf(instance, "third").Should().BeNull();
     }
 
     private static PluginInstanceManager.LaneAnswer Answer(CallResult result) =>
@@ -378,14 +451,14 @@ public sealed class PluginPoolAssignmentConvergenceTests : IDisposable
             if (FailAndLeave)
             {
                 Misplaced.Remove(instance);
-                completion = Task.FromResult(new PluginInstanceManager.LaneAnswer(new CallResult.Failed("the start failed", null), PluginInstanceManager.AnswerThrow.None, null));
+                completion = Task.FromResult(new PluginInstanceManager.LaneAnswer(CallResult.Failed.Refusal("the start failed", null, false), PluginInstanceManager.AnswerThrow.None, null));
                 return true;
             }
 
             if (Refusals > 0)
             {
                 Refusals--;
-                completion = Task.FromResult(new PluginInstanceManager.LaneAnswer(new CallResult.Failed("the target pool refused the type", null), PluginInstanceManager.AnswerThrow.None, null));
+                completion = Task.FromResult(new PluginInstanceManager.LaneAnswer(CallResult.Failed.Refusal("the target pool refused the type", null, false), PluginInstanceManager.AnswerThrow.None, null));
                 return true;
             }
 
