@@ -1991,7 +1991,8 @@ starts when its back-off ends and not at the publication, and a plugin that ends
 describe is not started again at every relaunch. "Runs in a pool" is the start path's own choice: an installed
 assembly, or a registered `PooledPluginFactory`; a type that starts in place (a WASM type, or a factory a host
 registered itself) is left to the sweep. The publication requests each start from the instance's lane, so a start
-already pending is joined and not doubled; it requests nothing before the boot has finished or in safe mode, and it
+already pending is joined and not doubled; a publication that arrives before the boot has finished waits for it and starts its instances then, and in safe
+mode nothing is requested; it
 logs one Information line when it requested at least one start. A failure of the request is logged at Error and ends
 nothing. The sweep stays the net under a publication nobody observed. The instance stays faulted with the
 pool-not-running text meanwhile. A start whose own `plugin.create` or `plugin.start` call was running when the pool

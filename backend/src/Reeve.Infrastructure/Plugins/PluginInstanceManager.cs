@@ -158,7 +158,7 @@ public sealed partial class PluginInstanceManager(
 
     public async Task<int> RecoverInstancesAsync(Func<string, bool> ofPluginType, CancellationToken cancellationToken)
     {
-        if (!runtimeRecords.IsBootFinished)
+        if (!await runtimeRecords.WaitForBootAsync(cancellationToken).ConfigureAwait(false))
         {
             return 0;
         }
