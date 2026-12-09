@@ -35,6 +35,8 @@ internal sealed partial class Socks5Server(
     public IPEndPoint EndPoint =>
         endPoint ?? throw new InvalidOperationException("The SOCKS5 server has not been started.");
 
+    public bool Stopped => Volatile.Read(ref stopping)?.IsCompletedSuccessfully == true;
+
     public int OpenConnections
     {
         get

@@ -792,25 +792,17 @@ public sealed class PoolEgressProxyTests
     }
 
     [Fact]
-    public async Task A_network_bind_that_fails_stops_the_start_naming_the_keys_and_leaves_no_listener_bound()
+    public async Task A_network_bind_that_fails_stops_the_start_naming_the_keys_and_stops_the_loopback_listener()
     {
         using var holder = new TcpListener(IPAddress.Loopback, 0);
         holder.Start();
         var heldPort = ((IPEndPoint)holder.LocalEndpoint).Port;
-        var options = Options.Create(new SsrfGuardOptions());
-        var guard = new SsrfGuard(options, NullLogger<SsrfGuard>.Instance, HostTlsTrust.None, CertificateRejectionAlertReporter.None);
-        await using var proxy = new PoolEgressProxy(
-            new PoolEgressGrants(NullLogger<PoolEgressGrants>.Instance), guard, options,
-            Options.Create(new PluginPoolsOptions
-            {
-                EgressProxy = new PoolEgressProxyOptions
-                {
-                    ListenAddress = "127.0.0.1",
-                    Port = heldPort,
-                    AdvertisedHost = EgressProxyRig.AdvertisedHost,
-                },
-            }),
-            new SafeModeState(false, null), TimeProvider.System, NullLogger<PoolEgressProxy>.Instance);
+        await using var proxy = NewProxy(new PoolEgressProxyOptions
+        {
+            ListenAddress = "127.0.0.1",
+            Port = heldPort,
+            AdvertisedHost = EgressProxyRig.AdvertisedHost,
+        });
 
         var start = () => proxy.StartAsync(TestContext.Current.CancellationToken);
 
@@ -820,21 +812,48 @@ public sealed class PoolEgressProxyTests
             .And.Contain($"127.0.0.1:{heldPort}")
             .And.Contain(SocketError.AddressAlreadyInUse.ToString());
         failure.InnerException.Should().BeOfType<SocketException>();
-        using var probe = new Socket(SocketType.Stream, ProtocolType.Tcp);
-        var connect = async () => await probe.ConnectAsync(proxy.EndPoint, TestContext.Current.CancellationToken);
-        (await connect.Should().ThrowAsync<SocketException>()).Which.SocketErrorCode.Should().Be(SocketError.ConnectionRefused);
+        proxy.LoopbackStopped.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_network_bind_that_fails_on_an_ipv6_address_names_it_in_brackets()
+    {
+        using var holder = new TcpListener(IPAddress.IPv6Loopback, 0);
+        holder.Start();
+        var heldPort = ((IPEndPoint)holder.LocalEndpoint).Port;
+        await using var proxy = NewProxy(new PoolEgressProxyOptions
+        {
+            ListenAddress = "::1",
+            Port = heldPort,
+            AdvertisedHost = EgressProxyRig.AdvertisedHost,
+        });
+
+        var start = () => proxy.StartAsync(TestContext.Current.CancellationToken);
+
+        (await start.Should().ThrowAsync<InvalidOperationException>()).Which.Message
+            .Should().Contain($"[::1]:{heldPort} for pools");
     }
 
     [Fact]
     public async Task In_safe_mode_only_the_loopback_listener_is_started()
     {
-        await using var rig = await EgressProxyRig.StartAsync(network: true, safeMode: true);
+        using var holder = new TcpListener(IPAddress.Loopback, 0);
+        holder.Start();
+        await using var proxy = NewProxy(
+            new PoolEgressProxyOptions
+            {
+                ListenAddress = "127.0.0.1",
+                Port = ((IPEndPoint)holder.LocalEndpoint).Port,
+                AdvertisedHost = EgressProxyRig.AdvertisedHost,
+            },
+            safeMode: true);
 
-        rig.Proxy.AdvertisedEndPoint.Should().BeNull();
-        await using var client = await rig.RawClientAsync();
+        await proxy.StartAsync(TestContext.Current.CancellationToken);
+
+        proxy.AdvertisedEndPoint.Should().BeNull();
+        await using var client = await SocksClient.ConnectAsync(proxy.EndPoint);
         await client.SendAsync([5, 1, 2]);
         (await client.ReadExactlyAsync(2, "the method selection")).Should().Equal(5, 2);
-        rig.Logs.Entries.Should().NotContain(entry => entry.Level == LogLevel.Information);
     }
 
     [Fact]
@@ -865,6 +884,35 @@ public sealed class PoolEgressProxyTests
         lines.Should().Equal(
             $"The egress proxy listens on {rig.NetworkEndPoint} for pools that connect from outside; "
             + $"they are told to dial {EgressProxyRig.AdvertisedHost}:{rig.NetworkEndPoint.Port}.");
+    }
+
+    [Theory]
+    [InlineData("2001:db8::1")]
+    [InlineData("[2001:db8::1]")]
+    public async Task An_ipv6_advertised_host_is_told_in_brackets_once(string advertisedHost)
+    {
+        var logs = new RecordingLoggerProvider();
+        using var loggers = LoggerFactory.Create(builder => builder.AddProvider(logs));
+        await using var proxy = NewProxy(
+            new PoolEgressProxyOptions { ListenAddress = "::1", Port = 0, AdvertisedHost = advertisedHost },
+            logger: loggers.CreateLogger<PoolEgressProxy>());
+
+        await proxy.StartAsync(TestContext.Current.CancellationToken);
+
+        var port = proxy.AdvertisedEndPoint!.Value.Port;
+        logs.Entries.Where(entry => entry.Level == LogLevel.Information).Select(entry => entry.Message).Should().Equal(
+            $"The egress proxy listens on [::1]:{port} for pools that connect from outside; "
+            + $"they are told to dial [2001:db8::1]:{port}.");
+    }
+
+    private static PoolEgressProxy NewProxy(PoolEgressProxyOptions section, bool safeMode = false, ILogger<PoolEgressProxy>? logger = null)
+    {
+        var options = Options.Create(new SsrfGuardOptions());
+        var guard = new SsrfGuard(options, NullLogger<SsrfGuard>.Instance, HostTlsTrust.None, CertificateRejectionAlertReporter.None);
+        return new PoolEgressProxy(
+            new PoolEgressGrants(NullLogger<PoolEgressGrants>.Instance), guard, options,
+            Options.Create(new PluginPoolsOptions { EgressProxy = section }),
+            new SafeModeState(safeMode, safeMode ? "test" : null), TimeProvider.System, logger ?? NullLogger<PoolEgressProxy>.Instance);
     }
 
     [Fact]

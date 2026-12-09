@@ -17,6 +17,7 @@ internal sealed partial class PoolEgressProxy : IHostedService, IAsyncDisposable
     private readonly Socks5Server loopback;
     private readonly Socks5Server? network;
     private readonly PoolEgressProxyOptions? section;
+    private readonly IPEndPoint? networkListen;
     private readonly ILogger logger;
 
     public PoolEgressProxy(
@@ -31,16 +32,13 @@ internal sealed partial class PoolEgressProxy : IHostedService, IAsyncDisposable
         this.logger = logger;
         var connectTimeout = guardOptions.Value.ConnectTimeout;
         loopback = NewServer(grants, guard, connectTimeout, timeProvider, PoolEgressListener.Loopback, IPAddress.Loopback, 0);
-        section = poolsOptions.Value.EgressProxy;
-        if (section is { IsSet: true } && !safeMode.IsActive)
+        if (poolsOptions.Value.EgressProxy is { IsSet: true } configured && !safeMode.IsActive)
         {
+            section = configured;
+            networkListen = new IPEndPoint(IPAddress.Parse(configured.ListenAddress!), configured.Port!.Value);
             network = NewServer(
                 grants, guard, connectTimeout, timeProvider, PoolEgressListener.Network,
-                IPAddress.Parse(section.ListenAddress!), section.Port!.Value);
-        }
-        else
-        {
-            section = null;
+                networkListen.Address, networkListen.Port);
         }
     }
 
@@ -76,13 +74,13 @@ internal sealed partial class PoolEgressProxy : IHostedService, IAsyncDisposable
         {
             await loopback.StopAsync(CancellationToken.None);
             throw new InvalidOperationException(
-                $"The egress proxy could not listen on {section!.ListenAddress}:{section.Port} for pools that connect from outside "
+                $"The egress proxy could not listen on {networkListen} for pools that connect from outside "
                 + $"({ListenKeys}): {exception.SocketErrorCode}. "
                 + "Set the two keys to an address of this host and a port that is free.",
                 exception);
         }
 
-        LogListening(logger, network.EndPoint, section!.AdvertisedHost!, network.EndPoint.Port);
+        LogListening(logger, network.EndPoint, DialHost(section!.AdvertisedHost!), network.EndPoint.Port);
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
@@ -98,11 +96,21 @@ internal sealed partial class PoolEgressProxy : IHostedService, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        await loopback.DisposeAsync();
+        var disposals = new List<Task> { loopback.DisposeAsync().AsTask() };
         if (network is not null)
         {
-            await network.DisposeAsync();
+            disposals.Add(network.DisposeAsync().AsTask());
         }
+
+        await Task.WhenAll(disposals);
+    }
+
+    internal bool LoopbackStopped => loopback.Stopped;
+
+    private static string DialHost(string advertisedHost)
+    {
+        var host = advertisedHost.Trim('[', ']');
+        return host.Contains(':') ? $"[{host}]" : host;
     }
 
     private Socks5Server NewServer(
