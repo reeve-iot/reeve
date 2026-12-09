@@ -1,3 +1,4 @@
+using Reeve.Api.IntegrationTests.ClusterAcceptance;
 using System.Net;
 using System.Net.Http.Json;
 using AwesomeAssertions;
@@ -6,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
+using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 
@@ -185,6 +187,8 @@ public sealed class PermissionMatrixApiTests : IDisposable
         createResponse.EnsureSuccessStatusCode();
         var created = await createResponse.Content.ReadFromJsonAsync<PluginInstanceResponse>();
         var instanceId = created!.Id;
+        var plugins = factory.Services.GetRequiredService<IPluginInstanceManager>();
+        await Waits.UntilAsync(() => plugins.GetOutputPlugin(instanceId) is not null, "the created instance is dispatchable as an output plugin");
 
         TestAuthHandler.UserId = savedUserId;
         TestAuthHandler.ExcludedPermissions.Clear();

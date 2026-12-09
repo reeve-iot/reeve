@@ -1,7 +1,10 @@
+using Reeve.Api.IntegrationTests.ClusterAcceptance;
 using System.Net;
 using System.Net.Http.Json;
 using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Reeve.Contracts;
+using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Persistence.SeedData;
 
 namespace Reeve.Api.IntegrationTests;
@@ -122,6 +125,8 @@ public sealed class IntegrationsApiTests : IDisposable
         createResponse.StatusCode.Should().Be(HttpStatusCode.Created);
         var created = await createResponse.Content.ReadFromJsonAsync<PluginInstanceResponse>();
         var instanceId = created!.Id;
+        var plugins = factory.Services.GetRequiredService<IPluginInstanceManager>();
+        await Waits.UntilAsync(() => plugins.GetOutputPlugin(instanceId) is not null, "the created instance is dispatchable as an output plugin");
 
         var request = new TestNotificationRequest("Test Title", "Test Message", "info");
         var response = await client.PostAsJsonAsync($"/api/integrations/{instanceId}/test-notification", request);
