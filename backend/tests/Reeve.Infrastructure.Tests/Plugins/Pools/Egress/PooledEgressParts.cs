@@ -1,5 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Reeve.Application.Bootstrap;
+using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Tests.Security;
@@ -15,7 +17,9 @@ internal sealed class PooledEgressParts : IAsyncDisposable
             options, NullLogger<SsrfGuard>.Instance, HostTlsTrust.None, CertificateRejectionAlertReporter.None,
             allowlistProvider: TestEgressAllowlistProvider.FromOptions(new TestAllowlist()));
         Grants = new PoolEgressGrants(NullLogger<PoolEgressGrants>.Instance);
-        Proxy = new PoolEgressProxy(Grants, guard, options, TimeProvider.System, NullLogger<PoolEgressProxy>.Instance);
+        Proxy = new PoolEgressProxy(
+            Grants, guard, options, Options.Create(new PluginPoolsOptions()), new SafeModeState(false, null),
+            TimeProvider.System, NullLogger<PoolEgressProxy>.Instance);
         Access = new PoolEgressAccess(Grants, Proxy, options);
     }
 

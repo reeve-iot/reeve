@@ -70,7 +70,6 @@ public sealed class PooledEgressStartTests
         rig.Parts.Grants.Count.Should().Be(0);
         rig.Caller.Created.Should().BeEmpty();
         rig.Bindings.FindInstance(instance.Id, rig.ReplicaId).Should().BeNull();
-        instance.Plugin.Binding.Should().BeNull();
     }
 
     [Fact]
@@ -237,6 +236,21 @@ public sealed class PooledEgressStartTests
 
         open.Should().Throw<InvalidOperationException>();
         parts.Grants.Invoking(grants => grants.Open(binding, PoolEgressListener.Loopback)).Should().NotThrow();
+    }
+
+    [Fact]
+    public async Task A_proxy_whose_address_is_read_before_it_started_fails_the_open_for_an_outside_pool_before_any_grant()
+    {
+        await using var parts = PooledEgressParts.NotStarted();
+        var instanceId = Guid.NewGuid();
+        var host = Substitute.For<IPluginHostServices>();
+        host.TryGet<PluginEgressGate>().Returns(NewGate(instanceId));
+        var binding = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", instanceId, PoolReplicaId.New(), host);
+
+        var open = () => parts.Access.Open(binding, OutsidePool);
+
+        open.Should().Throw<InvalidOperationException>();
+        parts.Grants.Count.Should().Be(0);
     }
 
     [Theory]

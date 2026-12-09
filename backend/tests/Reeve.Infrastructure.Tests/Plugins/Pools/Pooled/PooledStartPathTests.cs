@@ -203,6 +203,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
 
         var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
         failed.RepeatsOnBoot.Should().BeFalse();
+        failed.Version.Should().Be("1.0.0");
         failed.Reason.Should().Contain("Plugins:Pools:EgressProxy");
         manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().Equal([_instanceId], "the first retry of a failed start is due at once");
         await RecoverAsync();

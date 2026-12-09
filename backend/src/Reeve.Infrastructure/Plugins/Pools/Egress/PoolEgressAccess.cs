@@ -10,7 +10,7 @@ internal sealed class PoolEgressAccess(PoolEgressGrants grants, PoolEgressProxy 
     public PoolEgressSettings? Open(PooledBinding binding, string poolId)
     {
         var outside = PoolIds.ConnectsFromOutside(poolId);
-        (string Host, int Port) advertised = default;
+        (string Host, int Port)? advertised = null;
         if (outside)
         {
             if (binding.HostServices.TryGet<PluginEgressGate>() is null)
@@ -32,7 +32,7 @@ internal sealed class PoolEgressAccess(PoolEgressGrants grants, PoolEgressProxy 
         {
             var gate = binding.HostServices.TryGet<PluginEgressGate>()
                 ?? throw new InvalidOperationException("The binding's host services lost their egress gate.");
-            var (host, port) = outside ? advertised : LoopbackEndPoint();
+            var (host, port) = advertised ?? LoopbackEndPoint();
             return new PoolEgressSettings(
                 host,
                 port,

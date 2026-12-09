@@ -22,7 +22,7 @@ public sealed class Socks5ServerTests
             Time = new ObservedTimeProvider();
             Logs = new RecordingLoggerProvider();
             loggers = LoggerFactory.Create(builder => builder.AddProvider(Logs));
-            Server = new Socks5Server(Authority, HandshakeTimeout, maxPending, Time, loggers.CreateLogger<Socks5Server>());
+            Server = new Socks5Server(Authority, IPAddress.Loopback, 0, HandshakeTimeout, maxPending, Time, loggers.CreateLogger<Socks5Server>());
         }
 
         public ObservedTimeProvider Time { get; }
@@ -259,10 +259,10 @@ public sealed class Socks5ServerTests
         rig.Time.Advance(TimeSpan.FromSeconds(1));
         await rig.WrongAttemptAsync();
 
-        inside.Should().Equal("A SOCKS5 client presented credentials that match no running binding; 1 since the previous line.");
+        inside.Should().Equal($"A SOCKS5 client presented credentials that match no running binding on {rig.Server.EndPoint}; 1 since the previous line.");
         warnings().Should().Equal(
-            "A SOCKS5 client presented credentials that match no running binding; 1 since the previous line.",
-            "A SOCKS5 client presented credentials that match no running binding; 4 since the previous line.");
+            $"A SOCKS5 client presented credentials that match no running binding on {rig.Server.EndPoint}; 1 since the previous line.",
+            $"A SOCKS5 client presented credentials that match no running binding on {rig.Server.EndPoint}; 4 since the previous line.");
     }
 
     [Fact]
@@ -279,7 +279,7 @@ public sealed class Socks5ServerTests
         }
 
         rig.Logs.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Warning)
-            .Which.Message.Should().Be("The egress proxy is refusing connections: 1 handshakes are pending");
+            .Which.Message.Should().Be($"The egress proxy on {rig.Server.EndPoint} is refusing connections: 1 handshakes are pending");
         rig.Time.Advance(HandshakeTimeout);
         (await holder.ReadToEndAsync("the end of the holding connection")).Should().BeEmpty();
         await rig.AssertIdleAsync();
@@ -505,7 +505,7 @@ public sealed class Socks5ServerTests
     public async Task A_server_that_was_never_started_has_no_end_point_and_disposes_safely()
     {
         var server = new Socks5Server(
-            new FakeSocks5Authority(), HandshakeTimeout, 4, TimeProvider.System,
+            new FakeSocks5Authority(), IPAddress.Loopback, 0, HandshakeTimeout, 4, TimeProvider.System,
             NullLogger.Instance);
 
         var endPoint = () => server.EndPoint;
@@ -560,7 +560,7 @@ public sealed class Socks5ServerTests
         for (var round = 0; round < 25; round++)
         {
             await using var server = new Socks5Server(
-                new FakeSocks5Authority(), HandshakeTimeout, 4, TimeProvider.System, NullLogger.Instance);
+                new FakeSocks5Authority(), IPAddress.Loopback, 0, HandshakeTimeout, 4, TimeProvider.System, NullLogger.Instance);
             var start = Task.Run(() => server.StartAsync(), TestContext.Current.CancellationToken);
             var stop = Task.Run(() => server.StopAsync(TestContext.Current.CancellationToken), TestContext.Current.CancellationToken);
 
@@ -598,5 +598,19 @@ public sealed class Socks5ServerTests
 
         rig.Server.EndPoint.Address.Should().Be(IPAddress.Loopback);
         rig.Server.EndPoint.Port.Should().BeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task The_listener_is_bound_to_the_address_it_was_given()
+    {
+        await using var server = new Socks5Server(
+            new FakeSocks5Authority(), IPAddress.Any, 0, HandshakeTimeout, 4, TimeProvider.System, NullLogger.Instance);
+        await server.StartAsync();
+
+        server.EndPoint.Address.Should().Be(IPAddress.Any);
+        server.EndPoint.Port.Should().BeGreaterThan(0);
+        using var probe = new Socket(SocketType.Stream, ProtocolType.Tcp);
+        await probe.ConnectAsync(new IPEndPoint(IPAddress.Loopback, server.EndPoint.Port), TestContext.Current.CancellationToken);
+        probe.Connected.Should().BeTrue();
     }
 }
