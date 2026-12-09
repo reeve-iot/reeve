@@ -523,7 +523,8 @@ directory of the host; the controller logs that answer at Error. A code the cont
 by the handler.
 
 The texts of the seven refusals of the assignment have one home, `PoolAssignmentRefusals`; each names the type, and every
-one but `type_not_offered` the pool. `pools_clustered` is the refusal of `PoolRequestRefusals`.
+one but `type_not_offered` the pool. `pools_clustered` is the refusal of
+`PoolRequestRefusals`.
 
 ### A changed artifact on disk is flagged, never reloaded by itself
 
