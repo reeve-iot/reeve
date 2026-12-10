@@ -87,9 +87,7 @@ public sealed class PluginPoolService(
         return new PluginPoolCreated(ViewOf(row.Id, row.Name, []), token.Raw);
     }
 
-    public async Task<string> RotateTokenAsync(
-        Guid actorUserId, string poolId,
-        CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
+    public async Task<string> RotateTokenAsync(Guid actorUserId, string poolId, CancellationToken cancellationToken = default)
     {
         await EnsureMayRevokeAsync(actorUserId, cancellationToken);
         var row = await FindRowAsync(poolId, cancellationToken);
@@ -101,9 +99,7 @@ public sealed class PluginPoolService(
         return token.Raw;
     }
 
-    public async Task DeleteAsync(
-        Guid actorUserId, string poolId,
-        CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
+    public async Task DeleteAsync(Guid actorUserId, string poolId, CancellationToken cancellationToken = default)
     {
         await EnsureMayRevokeAsync(actorUserId, cancellationToken);
         var row = await FindRowAsync(poolId, cancellationToken);

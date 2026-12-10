@@ -1573,7 +1573,7 @@ public sealed partial class PluginInstanceManager(
                         instanceId, pluginTypeId, judgeAt, refusal.Failure, refusal.Occurrence!, refusal.HostUpgradeCures, repeatsOnBoot: true, forMove);
                 }
                 catch (Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginCallException noPool)
-                    when (forMove && Reeve.Infrastructure.Plugins.Pools.Pooled.PooledCallFailures.MetNoPool(noPool))
+                    when (forMove && Reeve.Infrastructure.Plugins.Pools.Pooled.PooledCallFailures.MetNoPoolOrLostIt(noPool))
                 {
                     return RefuseReload(
                         instanceId, pluginTypeId, judgeAt, noPool.Message, noPool.Message, hostUpgradeCures: false,

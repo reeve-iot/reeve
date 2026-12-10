@@ -391,21 +391,6 @@ describe('PluginPoolsPage', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /delete pool/i })).not.toBeInTheDocument())
   })
 
-  it('keeps the data and shows the notice while pluginInstall is off, with adding a pool disabled', async () => {
-    listPools([defaultPool, connectedPool])
-
-    await renderApp({
-      path: PATH,
-      user: buildUser(['integrations.manage'], ['Administrator'], { matterBridge: true, managedFeatures: [], pluginInstall: false }),
-    })
-
-    expect(await screen.findByTestId('pool-garage')).toBeInTheDocument()
-    expect(screen.getByText('Switched off by the deployment', { selector: 'p' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /^add pool$/i })).toBeDisabled()
-    expect(screen.getByRole('button', { name: /new token for garage pool/i })).toBeEnabled()
-    expect(screen.getByRole('button', { name: /delete garage pool/i })).toBeEnabled()
-  })
-
   it('disables adding a pool and moving a type, and offers a new token and a delete, while pluginInstall is off', async () => {
     listPools([defaultPool, poolWithTypes])
 
@@ -415,6 +400,7 @@ describe('PluginPoolsPage', () => {
     })
 
     expect(await screen.findByRole('button', { name: /^add pool$/i })).toBeDisabled()
+    expect(screen.getByText('Switched off by the deployment', { selector: 'p' })).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: /^move Zigbee2MQTT$/i })).toBeDisabled()
     expect(screen.getByRole('button', { name: /new token for garage pool/i })).toBeEnabled()
     expect(screen.getByRole('button', { name: /delete garage pool/i })).toBeEnabled()

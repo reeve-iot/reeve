@@ -173,6 +173,22 @@ public sealed class OccurrenceLogTests
         log.RecordUnlessRepeated("zwave", Instance(id), "2.0.0", "a").Should().BeNull();
     }
 
+    [Fact]
+    public void A_repeated_reason_is_recorded_again_once_the_stretch_of_its_subject_has_ended()
+    {
+        var log = NewLog();
+        var id = Guid.NewGuid();
+        log.RecordUnlessRepeated("zwave", Instance(id), "2.0.0", "a");
+        log.RecordUnlessRepeated("zwave", Instance(id), "2.0.0", "a").Should().BeNull();
+
+        log.EndStretch(Instance(Guid.NewGuid()));
+        log.RecordUnlessRepeated("zwave", Instance(id), "2.0.0", "a").Should().BeNull("another subject's stretch ended");
+
+        log.EndStretch(Instance(id));
+        log.RecordUnlessRepeated("zwave", Instance(id), "2.0.0", "a")!.Count.Should().Be(2);
+        log.RecordUnlessRepeated("zwave", Instance(id), "2.0.0", "a").Should().BeNull("the new stretch is under way");
+    }
+
     private sealed class MutableClock(DateTimeOffset now) : ISystemClock
     {
         public DateTimeOffset UtcNow { get; set; } = now;

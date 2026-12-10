@@ -62,7 +62,7 @@ public sealed partial class PluginPoolsController(
     {
         try
         {
-            var token = await poolService.RotateTokenAsync(CurrentUserId, id, cancellationToken: cancellationToken);
+            var token = await poolService.RotateTokenAsync(CurrentUserId, id, cancellationToken);
             return Ok(new PluginPoolTokenResponse(token));
         }
         catch (PluginPoolRefusedException exception)
@@ -80,7 +80,7 @@ public sealed partial class PluginPoolsController(
     {
         try
         {
-            await poolService.DeleteAsync(CurrentUserId, id, cancellationToken: cancellationToken);
+            await poolService.DeleteAsync(CurrentUserId, id, cancellationToken);
             return NoContent();
         }
         catch (PluginPoolRefusedException exception)

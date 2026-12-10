@@ -93,7 +93,7 @@ public sealed class PluginPoolsControllerTests
     {
         var token = NewToken();
         var service = Substitute.For<IPluginPoolService>();
-        service.RotateTokenAsync(ActorId, "garage", CapabilityCaller.Actor, Arg.Any<CancellationToken>()).Returns(token);
+        service.RotateTokenAsync(ActorId, "garage", Arg.Any<CancellationToken>()).Returns(token);
 
         var result = await CreateController(service).RotateToken("garage", CancellationToken.None);
 
@@ -110,7 +110,7 @@ public sealed class PluginPoolsControllerTests
         var result = await CreateController(service).Delete("garage", CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
-        await service.Received(1).DeleteAsync(ActorId, "garage", CapabilityCaller.Actor, Arg.Any<CancellationToken>());
+        await service.Received(1).DeleteAsync(ActorId, "garage", Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -120,7 +120,7 @@ public sealed class PluginPoolsControllerTests
         var service = Substitute.For<IPluginPoolService>();
         var view = new PluginPoolView("garage", "Garage", true, false, null, null, null, []);
         service.CreateAsync(default, default!, default!, default, default).ReturnsForAnyArgs(new PluginPoolCreated(view, token));
-        service.RotateTokenAsync(default, default!, default, default).ReturnsForAnyArgs(token);
+        service.RotateTokenAsync(default, default!, default).ReturnsForAnyArgs(token);
         service.ListAsync(default, default).ReturnsForAnyArgs(new[] { view });
         var controller = CreateController(service);
 
@@ -164,8 +164,8 @@ public sealed class PluginPoolsControllerTests
         var service = Substitute.For<IPluginPoolService>();
         service.ListAsync(default, default).ReturnsForAnyArgs(Task.FromException<IReadOnlyList<PluginPoolView>>(refusal));
         service.CreateAsync(default, default!, default!, default, default).ReturnsForAnyArgs(Task.FromException<PluginPoolCreated>(refusal));
-        service.RotateTokenAsync(default, default!, default, default).ReturnsForAnyArgs(Task.FromException<string>(refusal));
-        service.DeleteAsync(default, default!, default, default).ReturnsForAnyArgs(Task.FromException(refusal));
+        service.RotateTokenAsync(default, default!, default).ReturnsForAnyArgs(Task.FromException<string>(refusal));
+        service.DeleteAsync(default, default!, default).ReturnsForAnyArgs(Task.FromException(refusal));
         var controller = CreateController(service);
 
         var answers = new[]
@@ -190,7 +190,7 @@ public sealed class PluginPoolsControllerTests
     public async Task A_refusal_code_the_controller_does_not_map_is_not_answered_with_a_guessed_status()
     {
         var service = Substitute.For<IPluginPoolService>();
-        service.DeleteAsync(default, default!, default, default)
+        service.DeleteAsync(default, default!, default)
             .ReturnsForAnyArgs(Task.FromException(new PluginPoolRefusedException("pool_unmapped_code", "The reason.")));
 
         var act = () => CreateController(service).Delete("garage", CancellationToken.None);
