@@ -129,6 +129,16 @@ accepts and what it stores:
   The members `BasicTilePreferences` (devices), `Icon` and `Color` (scenes), and `Icon` and `SortOrder` (rooms) do not
   exist on the records. Anything else in a record keeps its name.
 
+### The ingress sends the pool gateway to the backend
+
+The chart's Ingress sends `/ws/pools`, the gateway an [extra plugin pool](plugin-pools.md) connects to, to the backend
+with the one-hour timeouts of `/hubs` and `/ws/workloads`, and its default paths and `values.example.yaml` list it. An
+install whose values carry their own `ingress.hosts[].paths` has a copy of the old list, which does not: add `/ws/pools`
+with the path type `Prefix` beside `/ws/workloads`. Without it the path goes to the frontend Service, so a pool's
+connection still reaches the backend through the frontend's nginx, which proxies `/ws/pools/` with the long timeouts,
+but one hop further and under the ordinary timeouts of the first Ingress object in front of the frontend. An install
+that runs no extra pool needs nothing.
+
 ### Migrations that refuse
 
 A migration that meets data it cannot resolve stops rather than guess, and applies nothing. The changelog names a release whose migration can do that, with the query that finds the offending rows beforehand.

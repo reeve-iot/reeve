@@ -513,14 +513,10 @@ What a plugin notices in a pool:
   library unpacked at first use. The host offers a plugin no directory to write to. What it would have kept in a file
   goes into `IObjectStorageAccess`, which keeps objects by key and is handed over with the `storage` permission, or
   into `IPluginDistributedCache`, which keeps a string value by key for the time you give, at most 30 days, and is
-  handed over with the `cache` permission. A native library belongs in the build's own files, where it is listed and,
-  in a signed build, covered by the signature. What happens to a plugin that writes there: a pool that connects from
-  outside checks a copy of the build's files when it loads the build and refuses an unlisted file, so a start and a
-  scope open that has to load the build fail with a text that names the file. A restart of the pool fetches a clean copy
-  and the plugin writes the file again. Where the pool runs the build from the backend's own files, the default pool,
-  the backend's signature check of a build whose signature the backend verifies fails at its next start on the file: the
-  installation's signature status is rewritten and badged with `Plugins:RequireSignature` off, and the type is refused
-  with it on ([the pool's check](../architecture/plugins.md#the-pools-directory-for-plugin-files-and-its-fetch)).
+  handed over with the `cache` permission. A native library belongs in the build's own files, where it is listed. The
+  rule is the platform's and binds every plugin in every pool; what a pool does about a file written there, and what it
+  does not detect, is in [known
+  limitations](../architecture/security/known-limitations.md#a-native-plugin-is-not-contained).
 - **Environment.** The default pool process sees only the environment variables of
   [the allowlist](../operations/configuration.md#the-default-pool-process) (`PATH`, `HOME`, `USER`, `TMPDIR`, `TMP`,
   `TEMP`, `LANG`, `LC_ALL`, `TZ`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `XDG_CACHE_HOME`, `SystemRoot`) and every `DOTNET_`
@@ -540,17 +536,17 @@ What a plugin notices in a pool:
   configuration, using its egress grant, taking its leases and setting its OAuth refresh context, within that instance's
   grant. Do not rely on another type in the pool being unable to reach your instance: the native types assigned to one
   pool share it, and no configuration separates two pooled types of one pool from each other.
-- The client `IHttpEgress.CreateHttpClient` vends in the pool process reaches the network through the backend's SOCKS5 proxy
-  and applies the same grant and address rules. A host outside the grant is a `PluginEgressNotAllowedException`,
+- The client `IHttpEgress.CreateHttpClient` vends in the pool process reaches the network through the backend's SOCKS5
+  proxy and applies the same grant and address rules. A host outside the grant is a `PluginEgressNotAllowedException`,
   thrown before any connection is made. A closed address, a name that does not resolve and a refused connection are an
   `HttpRequestException` whose inner exception is the HTTP client's SOCKS failure; do not depend on the type or text of
-  the inner exception. A target
-  that does not answer within the connect timeout is also an `HttpRequestException`: the proxy's dial times out and
-  answers host unreachable, or the client's own connect timeout ends the wait for the proxy's reply. `PluginHttpClientOptions.Timeout` ends a request as it does for any `HttpClient`. A request the backend
-  cannot be asked about is an `HttpRequestException` too, with the failure as its inner exception, and the request is
-  not remembered. The backend's yes for a host and port is remembered while the instance runs. A `Host` header you set
-  changes the TLS host name, and with it which certificate pin applies; the connection and the grant check always follow
-  the request URI. Your own sockets and clients bypass the proxy
+  the inner exception. A target that does not answer within the connect timeout is an `OperationCanceledException` whose
+  inner exception is a `TimeoutException`, in every pool: the client's own connect timeout has the proxy's value and
+  starts first. Catch both. `PluginHttpClientOptions.Timeout` ends a request as it does for any `HttpClient`. A request
+  the backend cannot be asked about is an `HttpRequestException` too, with the failure as its inner exception, and the
+  request is not remembered. The backend's yes for a host and port is remembered while the instance runs. A `Host`
+  header you set changes the TLS host name, and with it which certificate pin applies; the connection and the grant
+  check always follow the request URI. Your own sockets and clients bypass the proxy
   ([egress of a pooled plugin](../architecture/security/network-egress.md#egress-of-a-pooled-plugin)).
 - `IObjectStorageAccess` carries objects larger than one call, with these properties:
   - The stream `OpenReadAsync` returns is forward-only: it reports its `Length` and its `Position`, and `Seek` throws `NotSupportedException`.

@@ -1,6 +1,7 @@
 {{- if .Values.ingress.enabled }}
-{{- /* Two objects, because ingress-nginx reads its timeouts per Ingress: the hub and WebSocket paths stay open
-       for hours. The operator's ingress.annotations win on both; see docs/operations/helm-values.md. */}}
+{{- /* Two objects, because ingress-nginx reads its timeouts per Ingress: the hub and WebSocket paths (`/hubs`,
+       `/ws/workloads`, `/ws/pools`) stay open for hours. The operator's ingress.annotations win on both; see
+       docs/operations/helm-values.md. */}}
 {{- $readKey := "nginx.ingress.kubernetes.io/proxy-read-timeout" }}
 {{- $proxy := include "reeve.cluster.seconds" (dict "root" . "key" "proxyReadTimeoutSeconds") | int }}
 {{- $ordinary := dict "nginx.ingress.kubernetes.io/proxy-next-upstream" "error http_503" "nginx.ingress.kubernetes.io/proxy-next-upstream-tries" "3" $readKey (toString $proxy) }}
@@ -13,7 +14,7 @@
 {{- $count := dict "n" 0 }}
 {{- range $.Values.ingress.hosts }}
 {{- range .paths }}
-{{- if eq $isLong (or (hasPrefix "/hubs" .path) (hasPrefix "/ws/workloads" .path)) }}
+{{- if eq $isLong (or (hasPrefix "/hubs" .path) (hasPrefix "/ws/workloads" .path) (hasPrefix "/ws/pools" .path)) }}
 {{- $_ := set $count "n" (add (get $count "n") 1) }}
 {{- end }}
 {{- end }}
@@ -51,7 +52,7 @@ spec:
     {{- range $.Values.ingress.hosts }}
     {{- $mine := list }}
     {{- range .paths }}
-    {{- if eq $isLong (or (hasPrefix "/hubs" .path) (hasPrefix "/ws/workloads" .path)) }}
+    {{- if eq $isLong (or (hasPrefix "/hubs" .path) (hasPrefix "/ws/workloads" .path) (hasPrefix "/ws/pools" .path)) }}
     {{- $mine = append $mine . }}
     {{- end }}
     {{- end }}
@@ -60,9 +61,9 @@ spec:
       http:
         paths:
           {{- range $mine }}
-          {{- /* No `.service` sends a backend-owned prefix (`/api`, `/hubs`, `/ws/workloads`) to the backend
-                 Service and anything else to the frontend. */}}
-          {{- $isBackend := or (hasPrefix "/api" .path) (hasPrefix "/ws/workloads" .path) (hasPrefix "/hubs" .path) }}
+          {{- /* No `.service` sends a backend-owned prefix (`/api`, `/hubs`, `/ws/workloads`, `/ws/pools`) to the
+                 backend Service and anything else to the frontend. */}}
+          {{- $isBackend := or (hasPrefix "/api" .path) (hasPrefix "/ws/workloads" .path) (hasPrefix "/ws/pools" .path) (hasPrefix "/hubs" .path) }}
           - path: {{ .path }}
             {{- if and .pathType }}
             pathType: {{ .pathType }}

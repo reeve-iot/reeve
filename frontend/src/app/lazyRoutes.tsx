@@ -76,6 +76,9 @@ export const LazyPluginRepositoriesPage = lazy(() =>
 export const LazyPluginTrustedKeysPage = lazy(() =>
   import('../features/admin/PluginTrustedKeysPage').then((m) => ({ default: m.PluginTrustedKeysPage })),
 )
+export const LazyPluginPoolsPage = lazy(() =>
+  import('../features/admin/PluginPoolsPage').then((m) => ({ default: m.PluginPoolsPage })),
+)
 export const LazyPluginRepositoryDetailPage = lazy(() =>
   import('../features/admin/PluginRepositoryDetailPage').then((m) => ({ default: m.PluginRepositoryDetailPage })),
 )

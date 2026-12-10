@@ -43,7 +43,7 @@ export function PluginsBody({ detail, alerts = [] }: { detail: PluginsDetail; al
         <Stack component="ul" spacing={0.75} sx={LIST_SX} aria-label="Unhealthy plugin instances">
           {(detail.unhealthy ?? []).map((issue) => (
             <Stack key={issue.instanceId} component="li" direction="row" sx={ITEM_SX}>
-              <Link component={RouterLink} variant="body2" to={`/app/admin/plugins/${issue.instanceId}/${issue.cause === 'Workload' || issue.cause === 'Session' ? 'deployment' : 'diagnostics'}`} sx={{ fontWeight: 600 }}>{nameOf(issue.instanceId)}</Link>
+              <Link component={RouterLink} variant="body2" to={unhealthyLink(issue)} sx={{ fontWeight: 600 }}>{nameOf(issue.instanceId)}</Link>
               <Chip size="small" color={issue.healthStatus === 'Degraded' || issue.healthStatus === 'NotConfigured' ? 'warning' : 'error'} variant="outlined" label={issue.healthStatus} />
               {issue.message ? <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{issue.message}</Typography> : null}
               <NativeAlertMarks alerts={fresh(alertsOfUnhealthy(alerts, issue))} boxId="plugins" />
@@ -66,6 +66,12 @@ export function PluginsBody({ detail, alerts = [] }: { detail: PluginsDetail; al
       ) : null}
     </Stack>
   )
+}
+
+function unhealthyLink(issue: { cause: string; instanceId: string }): string {
+  if (issue.cause === 'Pool') return '/app/admin/plugin-pools'
+  const page = issue.cause === 'Workload' || issue.cause === 'Session' ? 'deployment' : 'diagnostics'
+  return `/app/admin/plugins/${issue.instanceId}/${page}`
 }
 
 function VolumeRow({ volume }: { volume: VolumeStatus }) {

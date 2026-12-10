@@ -77,12 +77,14 @@ id, not a health response.
 Only `ready`-tagged checks affect `/health/ready`. Redis start-up is checked separately: the host does not start until
 Redis answers PING within `Redis:StartupWaitSeconds` and reports version 8.4 or later.
 
-No check reads the pool process, so that one crashing plugin does not take the replica out of rotation. A replica whose
-pool does not start stays ready; its signals are the `Faulted` instances (on a host with `Coordination:Clustered`
-unset, or a clustered host whose roster read fails, the system status line of each pooled instance with the cause
-`Pool`, linking to the plugin's diagnostics), the
-Error entry `Pool default replica … ended` (or `Pool default could not be run.` when the launch itself throws, with no
-`ended` entry after it) and `PluginPoolRestarting`.
+No check reads a pool, so that one crashing plugin, or a pool that is away, does not take the replica out of rotation. A
+replica whose default pool does not start stays ready; its signals are the `Faulted` instances (on a host with
+`Coordination:Clustered` unset, or a clustered host whose roster read fails, the system status line of each pooled
+instance with the cause `Pool`, linking to the Pools tab), the Error entry `Pool default replica … ended` (or `Pool
+default could not be run.` when the launch itself throws, with no `ended` entry after it) and `PluginPoolRestarting`.
+For an [extra pool](plugin-pools.md) that is not connected, the signals are the same instances, the alert
+`plugin.pool_not_connected` while an instance waits for it and the Warning "Pool … is not connected: its session ended"
+of the backend's log.
 
 The permission-filtered `GET /api/system/status` adds what a probe should not expose: the security box reports
 key-ring posture, the active and oldest key-encryption-key versions and the count of key rows still wrapped by an older
@@ -105,7 +107,7 @@ with a `home.manage` credential. Degraded checks never pull a pod out of rotatio
 | `PluginUnhealthy` | `reeve_plugin_errors_total` above 0.1 per second | 2 min | Warning |
 | `DbConnectionsExhausted` | `pg_stat_activity_count` above 80 (needs a PostgreSQL exporter) | 1 min | Critical |
 | `BackendDown` | `absent(reeve_workload_instances)`: the workload gauge is observed on every scrape, so it is present whenever the backend is | 2 min | Critical |
-| `PluginPoolRestarting` | `reeve_pool_restarts_total` (label `pool_id`, present from the first relaunch of a backend process) rose by 3 or more in 15 minutes on one replica: the pool fails to start, or a plugin crashes or hangs it | (the 15 minute window) | Warning |
+| `PluginPoolRestarting` | `reeve_pool_restarts_total` (label `pool_id`, present from the first relaunch or lost session of a backend process) rose by 3 or more in 15 minutes on one replica: the default pool fails to start or a plugin crashes or hangs it, or an extra pool keeps losing its session | (the 15 minute window) | Warning |
 
 ### The `reeve-cluster` group
 
@@ -242,7 +244,7 @@ Debug IDs come from the files' content, so upload from the same build that produ
 | `Reeve.MediaPlane` | Viewer negotiations through the media plane, when viewer STUN is configured |
 | `Reeve.Helpers` | Helper evaluation: requests triggered, requests dropped on queue overflow, dependency rows, queue depth |
 | `Reeve.Infrastructure.Observability` | The secret-masking registry (`reeve_known_secret_*`) |
-| `Reeve.Infrastructure.Plugins` | Pool process restarts (`reeve_pool_restarts_total`) |
+| `Reeve.Infrastructure.Plugins` | Pool restarts of the default pool and lost sessions of extra pools (`reeve_pool_restarts_total`) |
 | `Reeve.Wasm` | The embedded WASM runtime: compiled modules held in its cache |
 | `Reeve.Cluster` | The cluster library (membership, ownership, fencing, change log, request admission), exported by name. The `reeve_cluster_*` rows below list its instruments, names and tag values. Its histograms keep the library's second-sized bucket advice |
 | `Reeve.Plugins.*` | Any loaded plugin, by wildcard; a plugin is collected from its pool process |
@@ -266,8 +268,9 @@ reaches the exporters up to five seconds after the plugin records it.
 - **The warning `The pool dropped <n> plugin measurements before they reached the backend.`** means the pool left out or
   lost n measurements since its last report: a measurement over a limit (a whole-number value beyond 2^53 included), a
   value that is not finite, a negative delta on a counter, or a report the backend did not receive or refused.
-- **The pool's own warnings.** The pool process writes them to its output, and the backend logs each line of that
-  output at Information as `Pool default: <line>`, with the pool's level and category in the line. An installation that
+- **The pool's own warnings.** The default pool process writes them to its output, and the backend logs each line of
+  that output at Information as `Pool default: <line>`, with the pool's level and category in the line. An extra pool's
+  output is not in the backend's log: it is in the log of the pool's own container. An installation that
   keeps Warning and above sees none of them, only the backend's warning above; to read the cause, keep Information for
   the pool supervisor (see [troubleshooting plugins](troubleshooting.md#plugins)). The lines are:
   - `The instrument <name> of the meter <meter> is not collected: <reason>.` names an instrument the pool refuses,
@@ -336,7 +339,7 @@ advises.
 | Login attempts | Result | Authentication health |
 | Analytics routing | Source (`raw` or `hourly`) | Which store analytics queries land on; a ratio near zero or one means the routing threshold is mistuned for the workload |
 | Database activity and query timing | — | Connection pressure and slow queries |
-| Pool restarts | `pool_id` | Pool processes launched again after one ended or failed to start. The backend counts each relaunch it schedules, so a rate that stays above zero for a pool that nobody stopped is a crash loop; the Error entry `Pool default replica … ended`, or `Pool default could not be run.` when the launch throws, names the cause |
+| Pool restarts | `pool_id` | The default pool process launched again after it ended or failed to start, and an extra pool's session that ended without the backend's request. The backend counts each relaunch it schedules and each such lost session, so a rate that stays above zero for a pool that nobody stopped is a crash loop or a pool that cannot hold its session; the Error entry `Pool default replica … ended`, or `Pool default could not be run.` when the launch throws, names the cause for the default pool, and the pool's own log and the Warning "Pool … is not connected: its session ended" for an extra pool |
 | Observation replication | Workload id, plus kind, reason, outcome, side or path | Traffic replicated per workload, stream bytes against their share, gaps by reason, how far replicas trail the owner, handovers by outcome, paused writers and the budget report |
 
 To compare the query plan and timing of a changed statement against the current one on a scaled copy of production
@@ -382,7 +385,7 @@ data, use `tools/sql-plan-compare`.
 | `reeve_helper_evaluation_queue_depth` | observable gauge | — |
 | `reeve_wasm_cached_modules` | observable gauge | Compiled WASM modules in the runtime cache (native memory); one per live WASM block plugin |
 | `reeve_known_secret_oversized_registrations_total` | counter | Observed secret values skipped by the masking registry for size ([secret masking](#secret-masking)) |
-| `reeve_pool_restarts_total` | counter | `pool_id` (`default`): each relaunch the supervisor schedules after a pool process ended or failed to start. Not counted: a stop with the backend |
+| `reeve_pool_restarts_total` | counter | `pool_id`: for `default`, each relaunch the supervisor schedules after a pool process ended or failed to start; for an extra pool, each session that ended without the backend's request. Not counted: a stop with the backend, and a session the backend closed (a rotation or a deletion) |
 | `reeve.analytics.routing` | counter | `source` (`raw \| hourly`) |
 | `reeve_cluster_replica_phase` | observable gauge | `phase` (`starting`, `loading`, `catching_up`, `activated`, `serving`, `fencing`, `fenced`, `draining`, `exited`): 1 for the current phase, 0 for the others |
 | `reeve_cluster_fences_total` | counter | `trigger` (`fence_start`, `applier_stall`, `stuck_attempt`, `fatal_fault`, `zero_row_renewal`, `timeline`, `unanswered_activation`). A database switchover or failover fences a serving replica once: with `timeline` when its renewal reaches the new primary before its fence start, otherwise with `fence_start` or `zero_row_renewal` |
@@ -497,7 +500,7 @@ Two application-level logs are read through the interface rather than through lo
   automation it belongs to; it turns "the integration silently does nothing" into a diagnosable event. `egress.view`
   reads it.
 - **The plugin call log** summarises every outbound call through the vended client: method, host, path, status and
-  duration. A plugin in the default pool has no entries there: its calls are lines in the binding's log
+  duration. A plugin in any pool has no entries there: its calls are lines in the binding's log
   (the instance's or the scope's) that end with
   "(reported by the plugin process)". Bodies, headers and the query string are never captured, nor is the path's text, since plugins carry
   credentials there (a webhook token, a bridge key): the log shows the route template the plugin names for the request,

@@ -1,5 +1,6 @@
 import { chromium, type FullConfig } from '@playwright/test'
 import { newApiContext } from './api'
+import { removeLabelledPoolContainers } from './pool-container'
 import { loginThroughUi } from './ui'
 import { ensureVirtualDevicesPlugin } from './virtual-devices'
 
@@ -21,7 +22,17 @@ const HEAVY_ROUTES = [
   '/app/admin/plugin-marketplace',
 ]
 
+function removeLeftoverPoolContainers() {
+  try {
+    removeLabelledPoolContainers()
+  } catch (error) {
+    console.warn(`[globalSetup] pool containers of an earlier run could not be removed: ${String(error)}`)
+  }
+}
+
 export default async function globalSetup(config: FullConfig) {
+  removeLeftoverPoolContainers()
+
   try {
     await ensureSimulatorDeployed()
   } catch (error) {

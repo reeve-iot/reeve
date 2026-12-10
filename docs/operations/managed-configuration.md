@@ -43,6 +43,7 @@ Each file holds a `Managed` object with one child per feature:
 | Egress allowlist | `Managed:Egress` | [Egress allowlist](#egress-allowlist) |
 | Object storage providers | `Managed:ObjectStorage` | [Object storage providers](#object-storage-providers) |
 | Resource indexes | `Managed:Indexes` | [Resource indexes](#resource-indexes) |
+| Plugin pools | `Managed:Pools` | [Plugin pools](#plugin-pools) |
 | OpenID Connect sign-in | `Managed:Oidc` | [OpenID Connect sign-in](#openid-connect-sign-in) |
 | Home settings | `Managed:Home` | [Home settings](#home-settings) |
 | Trusted signing keys | `Managed:TrustedKeys` | [Trusted signing keys](#trusted-signing-keys-managed) |
@@ -151,7 +152,7 @@ The sections below say what each hand-back needs.
 | Switch | Off means | Stays open |
 |---|---|---|
 | `CSharpScripting` | The C# script block is not available. See [Turning the script block off](#turning-the-script-block-off) | Everything else in workflows |
-| `PluginInstall` | No installing, updating or uninstalling a plugin type. No creating, deleting, enabling or disabling a plugin instance. No changing a type's permissions. No auto-update choices. No abandoning or retrying a workload update. Routes: `POST api/plugins/repositories/{id}/install`, `DELETE api/plugins/types/{id}`, `POST api/plugins/instances`, `PUT api/plugins/types/{id}/permissions`, `POST api/plugins/types/{id}/auto-update`, `api/workloads/updates` | Lists, details, release lists, editing an instance's configuration, the options flow, reload and resync. Widget and blueprint installs |
+| `PluginInstall` | No installing, updating or uninstalling a plugin type. No creating, deleting, enabling or disabling a plugin instance. No changing a type's permissions. No auto-update choices. No abandoning or retrying a workload update. No creating, rotating or deleting a plugin pool and no moving a type to a pool. Routes: `POST api/plugins/repositories/{id}/install`, `DELETE api/plugins/types/{id}`, `POST api/plugins/instances`, `PUT api/plugins/types/{id}/permissions`, `POST api/plugins/types/{id}/auto-update`, `api/workloads/updates`, `POST api/plugins/pools`, `POST api/plugins/pools/{id}/token`, `DELETE api/plugins/pools/{id}`, `PUT api/plugins/pools/{id}/types/{pluginTypeId}` | Lists, details, release lists, editing an instance's configuration, the options flow, reload and resync. Widget and blueprint installs |
 | `CustomRepositories` | No adding, editing, removing or syncing a repository that has no owning index. No setting or clearing a plugin repository's signing key. No writing a repository credential. Routes: `POST` and `DELETE api/plugins/repositories`, `api/widgets/repositories` and `api/blueprints/repositories`, `PUT api/plugins/repositories/{id}/signing-key`, `api/repository-credentials` | Lists, details and release lists. Sync of index repositories, by the host or by hand |
 | `WorkloadOperations` | No changing a workload's resources, volume size or parameters. No relocating, switching to manual or observe-only. No approving references, purging retained volumes or deleting orphans. No rotating or revoking workload tokens. No revealing the live token in an artifact. No pausing reconciliation for all workloads. Routes: `PUT api/workloads/{id}/resources`, `PUT api/workloads/{id}/parameters`, `POST api/workloads/{id}/relocate/execute`, `POST api/workloads/{id}/rotate-token`, `POST api/workloads/{id}/artifacts/reveal`, `PUT api/integrations/workload-orchestrator/reconciliation-paused` | Lists, logs, restart, pause and resume of one workload, scan, redeploy, the relocate plan, marking a retained volume handled. Applying `Managed:*` settings and the reconciler |
 | `AccountSelfService` | A user cannot change how their own account signs in: password, authenticator app, backup codes, passkeys. They cannot sign out all other sessions. Routes: `POST api/users/me/password`, `DELETE api/users/me/2fa`, `api/users/me/2fa/webauthn/*`, `POST api/auth/logout/all` | Signing in by password, passkey or OIDC. Signing out one session. Two-factor verification. Reading 2FA status. The forced password change of a bootstrap account. Admin user routes. Personal access tokens |
@@ -351,6 +352,47 @@ To hand the indexes back, remove the section and restart.
 - The declared rows stay as ordinary rows, with the repositories they took over. The previous owner of a repository is not restored.
 - An existing official row is recognised by its URL, so no second one is added. A seeded row left without repositories stays as an empty duplicate. Delete it in the panel.
 - A token a declared index carried is not kept. Set the credential on the row in the panel.
+
+## Plugin pools
+
+`Managed:Pools` declares the [extra plugin pools](plugin-pools.md) that connect to the backend, the token of each and
+the plugin types each runs. It is read once, when the host starts ([features read at start
+only](#features-read-at-start-only)).
+
+`Pools` is a list of:
+
+| Field | Required | Default | Effect |
+|---|---|---|---|
+| `Id` | yes | | A pool id: 1 to 63 characters of lowercase letters, digits and hyphens, unique, and not `default` |
+| `Name` | no | the id | 1 to 100 characters, not blank, with no control or invisible formatting character |
+| `Token`, `Token_FILE`, `Token_REF` | yes, one of them | | The pool's token, in the three [secret forms](#secrets): `rpt_` and 43 URL-safe base64 characters, unique across the list. A file or reference belongs to the pool with that `Id` |
+| `Types` | no | none | Plugin type ids the pool runs. A type is declared once, whatever its case, and an id is at most 256 characters |
+
+A token is made by you; [plugin pools](plugin-pools.md#the-token-and-its-rotation) has a command that makes one. The
+section can be written as environment variables, with the token read from a file of a Compose stack ([the
+example](plugin-pools.md#declaring-pools-in-managed-configuration)). The pool's own container needs the same token.
+
+While `Managed:Pools` is present, the declaration is the whole wanted state:
+
+- At start, after the migrations, the backend makes the pool and assignment tables equal to it: a declared pool has its
+  row with its name and the hash of its token, a pool that is not declared is removed with its assignments, and a type
+  has one assignment row under the pool that declares it and none otherwise. Each row it changes writes an audit entry
+  with no actor. A declaration that matches the tables writes nothing. Adding the section with fewer pools than the
+  database holds therefore removes the others.
+- Creating, rotating and deleting a pool and moving a type answer `feature_managed` (409). The list answers, and the tab
+  shows the pools read-only. The assignment row of a type that is uninstalled goes with the type and is written again at
+  the next start; a declared type that is uninstalled and installed again without a restart runs in the default pool
+  until the restart.
+- The rows are written without the checks of the move request: also for a pool that is not connected, for a type this
+  host does not offer and, for a type that uses network egress, without `Plugins:Pools:EgressProxy`. Its starts then
+  fail with `egress_proxy_not_configured` until you set the section and restart the backend. A refusal of the pool is
+  the instance's fault.
+- A host in safe mode validates the declaration and applies nothing; a restart out of safe mode applies it.
+- A clustered host refuses a declaration of at least one pool at start (exit code 78), and an invalid section names the
+  entry by its index and never prints a token.
+
+A restart without the section leaves the tables as the last declaration wrote them, and the panel and the API write
+them again.
 
 ## OpenID Connect sign-in
 

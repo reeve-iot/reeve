@@ -1,6 +1,7 @@
 {{- /*
   Policies scoped by `app.kubernetes.io/component` — bare selectorLabels match EVERY pod this chart
-  ships. The media plane's, the backend's (and the db-migration Job's), then the built-in Redis's.
+  ships. The media plane's, the backend's (and the db-migration Job's), then the built-in Redis's and
+  the extra plugin pools'.
 */}}
 {{- if and .Values.networkPolicy.enabled .Values.cameras.mediaPlane.enabled }}
 {{- /*
@@ -92,6 +93,18 @@ spec:
       ports:
         - protocol: TCP
           port: 8080
+    {{- end }}
+    {{- if .Values.pools }}
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "reeve.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: plugin-pool
+      ports:
+        - protocol: TCP
+          port: 8080
+        - protocol: TCP
+          port: {{ include "reeve.pools.egressPort" . }}
     {{- end }}
   egress:
     - to:
@@ -221,4 +234,46 @@ spec:
       ports:
         - protocol: TCP
           port: {{ include "reeve.redis.port" . }}
+{{- end }}
+{{- if and .Values.networkPolicy.enabled .Values.pools }}
+---
+{{- /*
+  The pool pods run plugins: they may dial the backend and the cluster's DNS and nothing else, and nothing
+  dials them. What a plugin needs beyond that goes through the backend's egress proxy.
+*/}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "reeve.fullname" . }}-pool
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+    app.kubernetes.io/component: plugin-pool
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "reeve.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: plugin-pool
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "reeve.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: backend
+      ports:
+        - protocol: TCP
+          port: 8080
+        - protocol: TCP
+          port: {{ include "reeve.pools.egressPort" . }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
 {{- end }}

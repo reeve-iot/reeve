@@ -13,6 +13,16 @@ SETS=(
   --set "cluster.ask.keySource.value=render-modes-harness-cluster-ask-key-48-chars-xx"
   --set "assetlinks.releaseFingerprint=00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF"
 )
+POOL_TOKEN_EDGE="rpt_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdEfG"
+POOL_TOKEN_LAB="rpt_ZyXwVuTsRqPoNmLkJiHgFfEeDdCcBbAa9876543210_-ab"
+cat >"$TMP/pools.yaml" <<POOLS
+pools:
+  - id: edge
+    token: $POOL_TOKEN_EDGE
+  - id: lab
+    token: $POOL_TOKEN_LAB
+POOLS
+POOL_SETS=(-f "$TMP/pools.yaml")
 
 K_REDIS_PASSWORD_ITEM='- name: redis-password$'
 K_REDIS_PASSWORD_FILE_ENV='name: Redis__Password_FILE'
@@ -331,9 +341,9 @@ ONLY=""
 if [[ "${1:-}" = "--only" ]]; then
   ONLY="${2:-}"
   case "$ONLY" in
-    r|s|t|t2|u|y|z|obs|sd|gw|fh|rm|fe|er|stun|cl|ask) ;;
+    r|s|t|t2|u|y|z|obs|sd|gw|fh|rm|fe|er|stun|cl|ask|pool) ;;
     "") echo "usage: render-modes.sh [--only <mode>]" >&2; exit 2 ;;
-    *)  echo "render-modes.sh: unknown selectable mode '$ONLY' (selectable: r, s, t, t2, u, y, z, obs, sd, gw, fh, rm, fe, er, stun, cl, ask)" >&2; exit 2 ;;
+    *)  echo "render-modes.sh: unknown selectable mode '$ONLY' (selectable: r, s, t, t2, u, y, z, obs, sd, gw, fh, rm, fe, er, stun, cl, ask, pool)" >&2; exit 2 ;;
   esac
 elif [[ -n "${1:-}" ]]; then
   echo "usage: render-modes.sh [--only <mode>]" >&2; exit 2
@@ -584,12 +594,14 @@ if want rm; then
   refuses "the workloads Role is never bound to the namespace default ServiceAccount workload pods run under" \
     "cannot bind the workloads Role to the namespace's \"default\" ServiceAccount" "${SETS[@]}" \
     --set workloads.kubernetes.enabled=true --set serviceAccount.create=false --set serviceAccount.name=default
-  sa_tokens="$(helm template rel "$CHART" "${SETS[@]}" --set adapters.matterBridge.enabled=true 2>&1)"
+  sa_tokens="$(helm template rel "$CHART" "${SETS[@]}" "${POOL_SETS[@]}" --set adapters.matterBridge.enabled=true 2>&1)"
   if grep -q 'automountServiceAccountToken: false' <<<"$(doc "$sa_tokens" Deployment 'rel-reeve-frontend$')" \
-    && grep -q 'automountServiceAccountToken: false' <<<"$(doc "$sa_tokens" Deployment 'matter-bridge$')"; then
-    ok "the web app and the Matter bridge run without the backend ServiceAccount's token"
+    && grep -q 'automountServiceAccountToken: false' <<<"$(doc "$sa_tokens" Deployment 'matter-bridge$')" \
+    && grep -q 'automountServiceAccountToken: false' <<<"$(doc "$sa_tokens" Deployment 'pool-edge$')" \
+    && grep -q 'automountServiceAccountToken: false' <<<"$(doc "$sa_tokens" Deployment 'pool-lab$')"; then
+    ok "the web app, the Matter bridge and the plugin pools run without the backend ServiceAccount's token"
   else
-    bad "the web app and the Matter bridge must not mount the backend ServiceAccount token, which may read Secrets"
+    bad "the web app, the Matter bridge and the plugin pools must not mount the backend ServiceAccount token, which may read Secrets"
   fi
 
   refuses "a file source for the built-in Redis password is refused" "file and ref are refused" "${SETS[@]}" \
@@ -1161,7 +1173,7 @@ selects "$MIG" && ok "(u-5) the db-migration Job IS selected (it needs the Postg
 
 excluded() {
   local row="$1" file="$2" want="$3" why="$4" out got
-  out="$(tmpl "$file" "${NPS[@]}")"
+  out="$(tmpl "$file" "${NPS[@]}" "${@:5}")"
   got="$(podcomponent "$out")"
   if [[ "$got" != "$want" ]]; then
     bad "($row) expected $file to render a pod template with component: $want, read: '${got:-<nothing>}'"
@@ -1179,6 +1191,9 @@ excluded u-6 matter-bridge-deployment.yaml matter-bridge \
 
 excluded u-7 frontend-deployment.yaml frontend \
   "this policy carries no rule the frontend needs"
+
+excluded u-9 pool-deployment.yaml plugin-pool \
+  "it would be given the backend's egress to the database and Redis, and the pool runs plugins" "${POOL_SETS[@]}"
 REDIS_POD="$(tmpl redis-builtin.yaml "${NPS[@]}")"
 egressselects "$NP" 6379 "$REDIS_POD" \
   && ok "(u-7) the Redis egress selector matches the built-in Redis pod labels" \
@@ -2982,6 +2997,249 @@ mg_wl_cm="$(helm template rel "$CHART" "${SETS[@]}" --set-json "$mg_wl" -s templ
 grep -q 'WorkloadProviders' <<<"$mg_wl_cm" && grep -q 'WorkloadOrchestrator' <<<"$mg_wl_cm" \
   && ok "(managed) the workload sections render into the managed ConfigMap" \
   || bad "(managed) the workload sections must render into the managed ConfigMap"
+
+if want pool; then
+echo "== (pool) extra plugin pools: a Deployment and a token Secret each, the proxy port, the ingress path, the policies =="
+po_all="$(helm template rel "$CHART" "${SETS[@]}" "${POOL_SETS[@]}" --set networkPolicy.enabled=true --set ingress.enabled=true 2>&1)"
+po_backend="$(doc "$po_all" Deployment 'rel-reeve-backend$')"
+po_deps="$(doc "$po_all" Deployment '-pool-')"
+poenv() { grep -A1 "name: $1\$" <<<"$2" | grep -qE "value: \"?$3\"?\$"; }
+
+if [[ "$(grep -c '^kind: Deployment$' <<<"$po_deps")" -eq 2 ]]; then
+  ok "(pool-1) two entries render two pool Deployments"
+else
+  bad "(pool-1) two entries must render two pool Deployments, found $(grep -c '^kind: Deployment$' <<<"$po_deps")"
+fi
+
+po_backend_image="$(awk '/^ +- name: backend$/ { p = 1 } p && /^ +image:/ { print $2; exit }' <<<"$po_backend")"
+for po_id in edge lab; do
+  po_dep="$(doc "$po_all" Deployment "pool-$po_id\$")"
+  if [[ -n "$po_dep" ]] \
+    && grep -qx '  replicas: 1' <<<"$po_dep" && grep -qx '    type: Recreate' <<<"$po_dep" \
+    && [[ -n "$po_backend_image" ]] && grep -qxF "          image: $po_backend_image" <<<"$po_dep" \
+    && grep -qxF '          command: ["dotnet", "/app/Reeve.PluginHost.dll"]' <<<"$po_dep"; then
+    ok "(pool-2) pool $po_id: one replica, Recreate, the backend's image and the plugin host entrypoint"
+  else
+    bad "(pool-2) pool $po_id must run one replica with Recreate, the backend's image and the plugin host entrypoint"
+  fi
+  if poenv REEVE_POOL_ID "$po_dep" "$po_id" \
+    && poenv REEVE_POOL_URL "$po_dep" 'http://rel-reeve-backend\.default\.svc:80' \
+    && poenv REEVE_POOL_TOKEN_FILE "$po_dep" '/run/reeve-secrets/pool/token' \
+    && poenv REEVE_POOL_FILES_DIR "$po_dep" '/var/lib/reeve'; then
+    ok "(pool-3) pool $po_id: its id, the backend's URL, the token file and the files directory"
+  else
+    bad "(pool-3) pool $po_id must set REEVE_POOL_ID, REEVE_POOL_URL, REEVE_POOL_TOKEN_FILE and REEVE_POOL_FILES_DIR"
+  fi
+  if grep -qx '      automountServiceAccountToken: false' <<<"$po_dep" && ! grep -q 'serviceAccountName' <<<"$po_dep" \
+    && grep -qx '      shareProcessNamespace: true' <<<"$po_dep" && grep -qx '      terminationGracePeriodSeconds: 30' <<<"$po_dep" \
+    && grep -q 'readOnlyRootFilesystem: true' <<<"$po_dep"; then
+    ok "(pool-4) pool $po_id: no service account token and not the backend's account, a shared process namespace, 30 s, the backend's security context"
+  else
+    bad "(pool-4) pool $po_id must mount no service account token, name no account, share its process namespace, end in 30 s and keep the backend's security context"
+  fi
+  if grep -qxF "            secretName: rel-reeve-pool-$po_id-token" <<<"$po_dep" \
+    && ! grep -qE 'name: REEVE_POOL_TOKEN$' <<<"$po_dep" \
+    && ! grep -qF "rpt_" <<<"$po_dep" \
+    && ! grep -qF "$POOL_TOKEN_EDGE" <<<"$po_dep" && ! grep -qF "$POOL_TOKEN_LAB" <<<"$po_dep"; then
+    ok "(pool-5) pool $po_id: the token comes from a Secret and is in no Deployment"
+  else
+    bad "(pool-5) pool $po_id must read its token from a Secret and carry no token in the Deployment"
+  fi
+  if grep -qx '              mountPath: /var/lib/reeve' <<<"$po_dep" && grep -qx '              mountPath: /tmp' <<<"$po_dep" \
+    && [[ "$(grep -c 'emptyDir' <<<"$po_dep")" -eq 2 ]]; then
+    ok "(pool-6) pool $po_id: the fetched plugin files and the temporary files each have an emptyDir"
+  else
+    bad "(pool-6) pool $po_id must mount an emptyDir at /var/lib/reeve and one at /tmp"
+  fi
+done
+
+po_secrets="$(doc "$po_all" Secret '-pool-')"
+if [[ "$(grep -c '^kind: Secret$' <<<"$po_secrets")" -eq 2 ]] \
+  && grep -qxF "  token: \"$POOL_TOKEN_EDGE\"" <<<"$(doc "$po_all" Secret 'pool-edge-token$')" \
+  && grep -qxF "  token: \"$POOL_TOKEN_LAB\"" <<<"$(doc "$po_all" Secret 'pool-lab-token$')"; then
+  ok "(pool-7) an entry with a token renders a Secret that holds it"
+else
+  bad "(pool-7) each entry with a token must render one Secret that holds it"
+fi
+
+po_ex="$(helm template rel "$CHART" "${SETS[@]}" --set pools[0].id=lab --set pools[0].existingSecret.name=reeve-pool-lab \
+  --set pools[0].existingSecret.key=pool-token 2>&1)"
+po_ex_dep="$(doc "$po_ex" Deployment 'pool-lab$')"
+if [[ -n "$po_ex_dep" ]] && [[ -z "$(doc "$po_ex" Secret '-pool-')" ]] \
+  && grep -qxF '            secretName: reeve-pool-lab' <<<"$po_ex_dep" && grep -qxF '              - key: pool-token' <<<"$po_ex_dep"; then
+  ok "(pool-8) an entry with existingSecret renders no Secret and mounts the one named"
+else
+  bad "(pool-8) an entry with existingSecret must render no Secret and mount the Secret and key it names"
+fi
+
+po_default="$(helm template rel "$CHART" "${SETS[@]}" --set networkPolicy.enabled=true --set ingress.enabled=true 2>&1)"
+if ! grep -q 'plugin-pool' <<<"$po_default" && ! grep -q 'Plugins__Pools__EgressProxy' <<<"$po_default" \
+  && ! grep -q 'pool-egress' <<<"$po_default"; then
+  ok "(pool-9) without pools nothing of a pool renders: no Deployment, Secret, port or backend variable"
+else
+  bad "(pool-9) without pools the chart must render nothing of a pool"
+fi
+
+if poenv Plugins__Pools__EgressProxy__ListenAddress "$po_backend" '0\.0\.0\.0' \
+  && poenv Plugins__Pools__EgressProxy__Port "$po_backend" 1080 \
+  && poenv Plugins__Pools__EgressProxy__AdvertisedHost "$po_backend" 'rel-reeve-backend'; then
+  ok "(pool-10) with pools the backend listens for the proxy on every address, on 1080, advertised as its Service"
+else
+  bad "(pool-10) with pools the backend must set the egress proxy's address, port and advertised host"
+fi
+po_svc="$(doc "$po_all" Service 'rel-reeve-backend$')"
+if grep -qx '    - port: 1080' <<<"$po_svc" && grep -qx '      targetPort: 1080' <<<"$po_svc" \
+  && [[ "$(grep -c 'targetPort:' <<<"$po_svc")" -eq 2 ]]; then
+  ok "(pool-11) the backend Service carries the proxy port with the same number as its target port"
+else
+  bad "(pool-11) the backend Service must carry the proxy port, targeting the same number"
+fi
+po_port="$(helm template rel "$CHART" "${SETS[@]}" "${POOL_SETS[@]}" --set networkPolicy.enabled=true --set backend.poolEgressProxy.port=3128 2>&1)"
+if poenv Plugins__Pools__EgressProxy__Port "$(doc "$po_port" Deployment 'rel-reeve-backend$')" 3128 \
+  && grep -qx '    - port: 3128' <<<"$(doc "$po_port" Service 'rel-reeve-backend$')" \
+  && grep -qx '          port: 3128' <<<"$(doc "$po_port" NetworkPolicy 'rel-reeve-pool$')"; then
+  ok "(pool-12) backend.poolEgressProxy.port moves the backend variable, the Service port and the policy"
+else
+  bad "(pool-12) backend.poolEgressProxy.port must move the backend variable, the Service port and the policy"
+fi
+
+po_ing="$(helm template rel "$CHART" "${SETS[@]}" --set ingress.enabled=true -s templates/ingress.yaml 2>&1)"
+po_long="$(doc "$po_ing" Ingress 'rel-reeve-long$')"
+po_short="$(doc "$po_ing" Ingress 'rel-reeve$')"
+if grep -qx '          - path: /ws/pools' <<<"$po_long" \
+  && grep -q 'name: rel-reeve-backend' <<<"$(awk '/- path: \/ws\/pools$/ { p = 1; next } p && /- path:/ { exit } p' <<<"$po_long")" \
+  && ! grep -q '/ws/pools' <<<"$po_short"; then
+  ok "(pool-13) /ws/pools is in the long Ingress, to the backend, and not in the ordinary one"
+else
+  bad "(pool-13) /ws/pools must be in the long Ingress to the backend and not in the ordinary one"
+fi
+
+po_np="$(helm template rel "$CHART" "${SETS[@]}" "${POOL_SETS[@]}" --set networkPolicy.enabled=true 2>&1)"
+po_be_np="$(doc "$po_np" NetworkPolicy 'rel-reeve$')"
+po_rule="$(awk '
+  /^  ingress:/ { p = 1; next }
+  /^  egress:/ { p = 0 }
+  p && /^    - from:/ { if (r ~ /plugin-pool/) printf "%s", r; r = "" }
+  p { r = r $0 "\n" }
+  END { if (r ~ /plugin-pool/) printf "%s", r }
+' <<<"$po_be_np")"
+if [[ -n "$po_rule" ]] && grep -qx '          port: 8080' <<<"$po_rule" && grep -qx '          port: 1080' <<<"$po_rule" \
+  && [[ "$(grep -c 'port:' <<<"$po_rule")" -eq 2 ]] \
+  && [[ "$(npcomponents "$po_be_np" | sort | tr '\n' ',')" = "backend,db-migration," ]]; then
+  ok "(pool-14) the backend's policy admits the pool pods on 8080 and the proxy port, and still selects only the backend and the migration Job"
+else
+  bad "(pool-14) the backend's policy must admit the pool pods on 8080 and the proxy port and nothing more"
+fi
+
+po_pol="$(doc "$po_np" NetworkPolicy 'rel-reeve-pool$')"
+po_pod="$(doc "$(helm template rel "$CHART" "${SETS[@]}" "${POOL_SETS[@]}" -s templates/pool-deployment.yaml 2>&1)" Deployment 'pool-edge$')"
+po_sel="$(awk '/^  podSelector:/ { p = 1; next } p && /^  [^ ]/ { exit } p && /^      [a-z]/ { sub(/^ +/, ""); print }' <<<"$po_pol")"
+po_labels="$(podlabels "$po_pod")"
+po_sel_ok=1
+while IFS= read -r po_pair; do grep -qxF "$po_pair" <<<"$po_labels" || po_sel_ok=0; done <<<"$po_sel"
+if [[ -n "$po_pol" ]] && [[ "$po_sel_ok" -eq 1 ]] && grep -qx 'app.kubernetes.io/component: plugin-pool' <<<"$po_sel" \
+  && [[ "$(sed -n '/^  policyTypes:/,/^  egress:/p' <<<"$po_pol" | grep -c '^    - ')" -eq 2 ]] \
+  && ! grep -q '^  ingress:' <<<"$po_pol" \
+  && [[ "$(grep -c '^    - to:' <<<"$po_pol")" -eq 2 ]] \
+  && egressselects "$po_pol" 1080 "$po_backend" \
+  && grep -q 'kubernetes.io/metadata.name: kube-system' <<<"$po_pol" \
+  && ! grep -q 'ipBlock' <<<"$po_pol"; then
+  ok "(pool-15) the pool pods have a policy of their own: egress to the backend and to DNS, no ingress"
+else
+  bad "(pool-15) the pool pods must have a policy selecting them by their component with egress to the backend's ports and to DNS only and no ingress"
+fi
+if empty "$(doc "$(helm template rel "$CHART" "${SETS[@]}" "${POOL_SETS[@]}" 2>&1)" NetworkPolicy 'rel-reeve-pool$')" \
+  && ! grep -q 'plugin-pool' <<<"$(helm template rel "$CHART" "${SETS[@]}" --set networkPolicy.enabled=true -s templates/networkpolicy.yaml 2>&1)"; then
+  ok "(pool-16) no pool policy and no backend rule without networkPolicy.enabled or without pools"
+else
+  bad "(pool-16) the pool policy and the backend's rule must render only with networkPolicy.enabled and pools"
+fi
+
+poolrefuses() {
+  local label="$1" needle="$2"; shift 2
+  local out rc=0
+  out="$(helm template rel "$CHART" "${SETS[@]}" "$@" 2>&1)" || rc=$?
+  if [[ "$rc" -eq 0 ]]; then
+    bad "$label (it rendered instead of refusing)"
+  elif printf '%s\n' "$out" | grep -qiF -- "$needle"; then
+    ok "$label"
+  else
+    bad "$label (refused with another text)"
+  fi
+}
+poolrefuses "(pool-17) an id that is not a pool id is refused" "must be a quoted string of 1 to 63 characters" \
+  --set 'pools[0].id=Not_A_Pool' --set 'pools[0].token=placeholder'
+poolrefuses "(pool-17) the id default is refused" "that id is the backend's own pool" \
+  --set 'pools[0].id=default' --set 'pools[0].token=placeholder'
+poolrefuses "(pool-17) a duplicate id is refused" "is listed twice" \
+  --set 'pools[0].id=edge' --set 'pools[0].token=placeholder' --set 'pools[1].id=edge' --set 'pools[1].token=placeholder'
+poolrefuses "(pool-17) token and existingSecret together are refused" "exactly one of token and existingSecret" \
+  --set 'pools[0].id=edge' --set 'pools[0].token=placeholder' \
+  --set 'pools[0].existingSecret.name=pool-edge' --set 'pools[0].existingSecret.key=token'
+poolrefuses "(pool-17) neither token nor existingSecret is refused" "exactly one of token and existingSecret" \
+  --set 'pools[0].id=edge'
+poolrefuses "(pool-17) an existingSecret without a key is refused" "existingSecret must be a map" \
+  --set 'pools[0].id=edge' --set 'pools[0].existingSecret.name=pool-edge'
+poolrefuses "(pool-17) pools with several replicas are refused" "clustered backend" \
+  "${POOL_SETS[@]}" --set replicaCount=2
+poolrefuses "(pool-17) pools that are not a list are refused" "pools must be a list" \
+  --set 'pools=edge'
+poolrefuses "(pool-17) an entry that is not a map is refused" "must be a map" \
+  --set 'pools[0]=edge'
+poolrefuses "(pool-17) a token that is not a string is refused" "token must be a string" \
+  --set 'pools[0].id=edge' --set 'pools[0].token=12345'
+poolrefuses "(pool-17) an id that ends with a hyphen is refused" "must begin and end with a letter or digit" \
+  --set 'pools[0].id=edge-' --set 'pools[0].token=placeholder'
+poolrefuses "(pool-17) an id that begins with a hyphen is refused" "must begin and end with a letter or digit" \
+  --set 'pools[0].id=-edge' --set 'pools[0].token=placeholder'
+poolrefuses "(pool-17) an id that makes a name over 63 characters is refused" "more than 63 characters" \
+  --set 'pools[0].id=a123456789a123456789a123456789a123456789a123456789a1234567' --set 'pools[0].token=placeholder'
+poolrefuses "(pool-17) pools with coordination.clustered are refused" "clustered backend" \
+  "${POOL_SETS[@]}" --set coordination.clustered=true
+poolrefuses "(pool-17) the proxy on the backend's HTTP port is refused" "must not be 8080" \
+  "${POOL_SETS[@]}" --set backend.poolEgressProxy.port=8080
+poolrefuses "(pool-17) the proxy on the Service's port is refused" "must not equal service.backend.port" \
+  "${POOL_SETS[@]}" --set backend.poolEgressProxy.port=80
+poolrefuses "(pool-17) the proxy on a moved Service port is refused" "must not equal service.backend.port" \
+  "${POOL_SETS[@]}" --set service.backend.port=1080
+po_rot_a="$(helm template rel "$CHART" "${SETS[@]}" "${POOL_SETS[@]}" 2>&1)"
+po_rot_b="$(helm template rel "$CHART" "${SETS[@]}" "${POOL_SETS[@]}" --set 'pools[0].token=rpt_NewTokenForTheRotationTest0123456789-_abcdefgh' 2>&1)"
+po_rot_stamp() { doc "$1" Deployment "pool-$2\$" | grep -E '^ +checksum/pool-token: [0-9a-f]{64}$' | tr -d ' '; }
+po_rot_edge_a="$(po_rot_stamp "$po_rot_a" edge)"
+po_rot_edge_b="$(po_rot_stamp "$po_rot_b" edge)"
+if [[ -n "$po_rot_edge_a" && -n "$po_rot_edge_b" && "$po_rot_edge_a" != "$po_rot_edge_b" ]] \
+  && [[ -n "$(po_rot_stamp "$po_rot_a" lab)" && "$(po_rot_stamp "$po_rot_a" lab)" == "$(po_rot_stamp "$po_rot_b" lab)" ]] \
+  && [[ "$(grep -c 'rpt_' <<<"$(doc "$po_rot_b" Deployment '-pool-')")" -eq 0 ]]; then
+  ok "(pool-20) a new token changes the pod template of its pool only, and no token is in a Deployment"
+else
+  bad "(pool-20) a new token must change the pod template's checksum of its pool alone and no token may be in a Deployment"
+fi
+po_rot_token_digest="$(printf %s "$POOL_TOKEN_EDGE" | sha256sum | cut -d' ' -f1)"
+if [[ -n "$po_rot_edge_a" && "${po_rot_edge_a#checksum/pool-token:}" != "$po_rot_token_digest" ]] \
+  && [[ "$(grep -c -F "$po_rot_token_digest" <<<"$po_rot_a")" -eq 0 ]]; then
+  ok "(pool-20) no rendered object carries the digest of a token"
+else
+  bad "(pool-20) no rendered object may carry the digest of a token"
+fi
+po_rot_ex="$(helm template rel "$CHART" "${SETS[@]}" --set 'pools[0].id=lab' --set 'pools[0].existingSecret.name=reeve-pool-lab' \
+  --set 'pools[0].existingSecret.key=pool-token' 2>&1)"
+if [[ -n "$(doc "$po_rot_ex" Deployment 'pool-lab$')" ]] && [[ "$(grep -c 'checksum/pool-token' <<<"$po_rot_ex")" -eq 0 ]]; then
+  ok "(pool-20) an existingSecret entry carries no token checksum"
+else
+  bad "(pool-20) an existingSecret entry must carry no token checksum"
+fi
+if helm template rel "$CHART" "${SETS[@]}" --set backend.poolEgressProxy.port=8080 >/dev/null 2>&1; then
+  ok "(pool-18) the proxy port is checked only when pools are set"
+else
+  bad "(pool-18) a proxy port must not stop a render that sets no pools"
+fi
+
+if po_pkg="$(sh "$CHART/../package-chart.sh" v0.0.1 "$TMP/pool-package" 2>/dev/null)" && [[ -f "$po_pkg" ]]; then
+  ok "(pool-19) package-chart.sh still finds its three empty image tags and packages the chart"
+else
+  bad "(pool-19) package-chart.sh must still find the three empty image tags"
+fi
+fi
 
 echo "== (consistency) every full render references only Secrets it creates or the operator names =="
 if [[ ! -s "$CONSISTENCY_LOG" ]]; then

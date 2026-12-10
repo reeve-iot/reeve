@@ -60,6 +60,8 @@ ingress:
           pathType: Prefix
         - path: /ws/workloads
           pathType: Prefix
+        - path: /ws/pools
+          pathType: Prefix
   tls:
     - secretName: reeve-tls
       hosts:

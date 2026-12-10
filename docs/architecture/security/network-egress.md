@@ -195,13 +195,14 @@ open draws a new password. The credentials are valid on the replica that supervi
 the binding's pool only: another replica's proxy knows nothing of them, and the other listener of the same proxy answers
 them as wrong credentials, so a password of a default-pool binding does not open the network listener. The password of a
 pool that connects from outside crosses the pools' network in clear, as SOCKS5 username and password authentication
-does; it protects one binding and its allowlist, not the backend, and the port is to be reachable from the pools'
-network only ([known
+does, and so do every destination host name and port and the whole request and answer of a plain-HTTP target (TLS on
+`REEVE_POOL_URL` does not cover this port); it protects one binding and its allowlist, not the backend, and the port is
+to be reachable from the pools' network only ([known
 limitations](known-limitations.md#a-plugin-reaches-the-network-through-the-proxy-only-by-its-vended-client)).
 
 The section has three keys, which are set together or not at all: `Plugins:Pools:EgressProxy:ListenAddress`,
 `Plugins:Pools:EgressProxy:Port` and `Plugins:Pools:EgressProxy:AdvertisedHost`. `ListenAddress` is an IP address
-literal such as `0.0.0.0` or `::`, with no brackets and no port; an IPv4 address is four decimal numbers without leading
+literal such as `0.0.0.0`, with no brackets and no port; an IPv4 address is four decimal numbers without leading
 zeros. `Port` is 1 to 65535, and is both the listen port and the port the pools dial. `AdvertisedHost` is a host name or
 an IP address literal of at most 253 characters, and a bracketed IPv6 literal such as `[::1]` is accepted. A partial or
 invalid section stops the backend at start with a message that names the key, as every option of `Plugins:Pools` does. A
@@ -245,11 +246,12 @@ closed without a reply, as for any other protocol error.
   connection limit has admitted it; the dial and the reply hold none.
 - A handshake has 10 s until the client's request has been read. The dial then has the connect timeout
   (`SsrfGuard:ConnectTimeout`, 10 s by default) and the reply 10 s more, so a connection can take 30 s from accept to
-  relay by default. The connect timeout of the client in the pool is the same value and starts first. A target that
-  does not answer in time therefore reaches the plugin as an `HttpRequestException`, whichever timeout ends first.
-  When the client gives up first, the proxy's dial may still complete: the backend then writes the success reply to a
-  client that has gone, logs the closed connection with 0 bytes sent and 0 bytes received, and clears an open
-  `egress.denied` alert for that host and port.
+  relay by default. The connect timeout of the client in the pool is the same value and starts first. A target that does
+  not answer in time therefore ends the client's wait first. In every pool the plugin gets an
+  `OperationCanceledException` whose inner exception is a `TimeoutException`, not an `HttpRequestException`; a host that
+  the proxy answers as unreachable is an `HttpRequestException`. When the client gives up first, the proxy's dial may
+  still complete: the backend then writes the success reply to a client that has gone, logs the closed connection with 0
+  bytes sent and 0 bytes received, and clears an open `egress.denied` alert for that host and port.
 - A relay has TCP keepalive on both sockets (60 s idle, a probe every 10 s, 6 probes) and no idle timeout. It ends when
   both sides have closed (a close by one side is passed on as a half-close), when either side resets, when the binding
   is unbound, and when the host stops.
@@ -538,7 +540,7 @@ untrusted code is the sandboxed plugin lane; see [plugin trust](plugin-trust.md)
 | An integration silently reaches nothing | A private or loopback target refused at connect time. Read the blocked-egress log. |
 | A plugin cannot reach a service on the Reeve host's loopback | Loopback is always closed to plugins. Only an exact `IpAddress` entry of the allowlist opens it. |
 | A plugin's HTTP calls bypass the deployment's HTTP proxy | The vended client never uses the system proxy, so the address check sees the real target. A pooled plugin's client uses the backend's own proxy and nothing else. |
-| A pooled plugin's request fails with an `HttpRequestException` | The proxy refused the connection or could not dial it, and the inner exception is the HTTP client's SOCKS failure. A closed address leaves a blocked-egress row, and so does a lookup that answers no address (`DnsUnresolvable`); a name the DNS lookup fails for (`HostNotFound`) and a refused connection leave none. A target that does not answer within the connect timeout ends the same way, whether the proxy's dial or the client's own connect timeout, which is the same value and starts first, expires first. When the client gave up first, the proxy's dial may still complete, and the backend then logs a closed connection with 0 bytes and clears an open `egress.denied` alert for that host and port. The backend not answering the admission question fails the request the same way. A host outside the grant throws `PluginEgressNotAllowedException` instead. |
+| A pooled plugin's request fails with an `HttpRequestException` | The proxy refused the connection or could not dial it, and the inner exception is the HTTP client's SOCKS failure. A closed address leaves a blocked-egress row, and so does a lookup that answers no address (`DnsUnresolvable`); a name the DNS lookup fails for (`HostNotFound`) and a refused connection leave none. A target that does not answer within the connect timeout is an `OperationCanceledException` whose inner exception is a `TimeoutException`, not an `HttpRequestException`: the client's own connect timeout is the same value as the proxy's dial bound and starts first. When the client gave up first, the proxy's dial may still complete, and the backend then logs a closed connection with 0 bytes and clears an open `egress.denied` alert for that host and port. The backend not answering the admission question fails the request the same way. A host outside the grant throws `PluginEgressNotAllowedException` instead. |
 | A plugin's OAuth step fails with `oauth_token_endpoint_not_granted` | The token endpoint's host is not among the hosts the plugin requests. The plugin has to request it. |
 | OIDC sign-in fails against an identity provider on the LAN | The back-channel refuses private addresses unless `Authentication:Oidc:AllowPrivateMetadata` is on or the provider's host is on the private-host list. Read the blocked-egress log for `core:oidc`. |
 | A plugin cannot reach a LAN service under a fixed manifest name | `Plugins:Egress:LanOnlyThroughOwnerAddresses` is on. The address has to come from the owner, or the host has to be on the operator's private-host list. |

@@ -179,6 +179,7 @@ export const navigationGroups: NavigationGroup[] = [
           '/app/admin/plugin-marketplace',
           '/app/admin/plugin-repositories',
           '/app/admin/plugin-trusted-keys',
+          '/app/admin/plugin-pools',
         ],
         basicHidden: true,
         advancedOnly: true,

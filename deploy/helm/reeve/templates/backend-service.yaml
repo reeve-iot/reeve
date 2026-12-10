@@ -12,6 +12,12 @@ spec:
       targetPort: http
       protocol: TCP
       name: http
+    {{- if .Values.pools }}
+    - port: {{ include "reeve.pools.egressPort" . }}
+      targetPort: {{ include "reeve.pools.egressPort" . }}
+      protocol: TCP
+      name: pool-egress
+    {{- end }}
   selector:
     {{- include "reeve.selectorLabels" . | nindent 4 }}
     app.kubernetes.io/component: backend
