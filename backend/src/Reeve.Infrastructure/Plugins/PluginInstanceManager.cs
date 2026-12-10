@@ -824,7 +824,7 @@ public sealed partial class PluginInstanceManager(
                 instanceId, pluginTypeId, loadedVersion, occurrenceVersion, failure, refusal.Occurrence,
                 repeatsOnBoot: (ex as Pools.Pooled.PooledPluginCallException)?.IsVerificationVerdict == true,
                 upgradeHostCures: refusal.HostUpgradeCures, awayPoolId: awayPoolId, unsettledPoolId: unsettledPoolId,
-                occurrenceRecorded: !firstOfStretch && awayPoolId is not null);
+                occurrenceAlreadyRecorded: !firstOfStretch && awayPoolId is not null);
             return faulted with { Failure = ExceptionDispatchInfo.Capture(ex) };
         }
     }
@@ -898,9 +898,11 @@ public sealed partial class PluginInstanceManager(
 
     private CallExit Faulted(Guid instanceId, string pluginTypeId, string? recordVersion, string? occurrenceVersion,
         string reason, string? occurrenceReason = null, bool repeatsOnBoot = false, bool upgradeHostCures = false,
-        string? awayPoolId = null, string? unsettledPoolId = null, bool occurrenceRecorded = false)
+        string? awayPoolId = null, string? unsettledPoolId = null, bool occurrenceAlreadyRecorded = false)
     {
-        RecordFault(instanceId, pluginTypeId, recordVersion, occurrenceVersion, occurrenceReason ?? reason, occurrenceRecorded);
+        RecordFault(
+            instanceId, pluginTypeId, recordVersion, occurrenceVersion, occurrenceReason ?? reason,
+            occurrenceAlreadyRecorded);
         return new CallExit(
             new CallResult.Failed(reason, occurrenceVersion)
             {
@@ -910,10 +912,11 @@ public sealed partial class PluginInstanceManager(
     }
 
     private void RecordFault(
-        Guid instanceId, string pluginTypeId, string? recordVersion, string? occurrenceVersion, string occurrenceReason, bool occurrenceRecorded = false)
+        Guid instanceId, string pluginTypeId, string? recordVersion, string? occurrenceVersion,
+        string occurrenceReason, bool occurrenceAlreadyRecorded = false)
     {
         runtimeRecords.SetFinal(instanceId, pluginTypeId, recordVersion, InstanceStatus.Faulted);
-        if (!occurrenceRecorded)
+        if (!occurrenceAlreadyRecorded)
             runtimeRecords.RecordOccurrence(pluginTypeId, new FaultSubject.Instance(instanceId), occurrenceVersion, occurrenceReason);
     }
 

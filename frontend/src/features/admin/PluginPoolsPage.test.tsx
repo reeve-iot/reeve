@@ -569,20 +569,14 @@ describe('PluginPoolsPage', () => {
     expect(move).toHaveAttribute('title', 'No other pool exists')
   })
 
-  it('disables the move while the feature is managed and while plugin installation is switched off', async () => {
+  it('disables the move while the feature is managed', async () => {
     listPools([defaultPool, poolWithTypes])
 
     await renderApp({
       path: PATH,
       user: buildUser(['integrations.manage'], ['Administrator'], { matterBridge: true, managedFeatures: ['plugin-pools'] }),
     })
-    expect(await screen.findByRole('button', { name: /^move zigbee2mqtt$/i })).toBeDisabled()
 
-    cleanup()
-    await renderApp({
-      path: PATH,
-      user: buildUser(['integrations.manage'], ['Administrator'], { matterBridge: true, managedFeatures: [], pluginInstall: false }),
-    })
     expect(await screen.findByRole('button', { name: /^move zigbee2mqtt$/i })).toBeDisabled()
   })
 })

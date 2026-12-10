@@ -15,7 +15,7 @@ internal static class Unloaded
         }
         catch (OperationCanceledException)
         {
-            throw new TimeoutException($"Gave up after {HangGuard.TotalSeconds:0} seconds collecting until {what} was unloaded and it was still alive.");
+            throw new TimeoutException($"Gave up after {HangGuard.TotalSeconds:0} seconds collecting until {what} was collected and it was still alive.");
         }
     }
 

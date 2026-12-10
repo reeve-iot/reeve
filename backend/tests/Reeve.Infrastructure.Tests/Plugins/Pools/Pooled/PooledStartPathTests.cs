@@ -528,6 +528,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         await RecoverAsync();
         await RecoverAsync();
         await RecoverAsync();
+        Occurrences(FixtureTypeId).Should().ContainSingle().Which.Count.Should().Be(1);
         var ghost = await rig.AddPoolAsync("ghost");
         manager.TryRequestStart(_instanceId, out var started).Should().BeTrue();
         RequireOk((await started.WaitAsync(HangGuard)).Result);

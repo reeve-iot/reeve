@@ -156,11 +156,20 @@ async function createPoolInPanel(page: Page, api: APIRequestContext, poolId: str
   } catch (error) {
     await page.goto('about:blank').catch(() => undefined)
     const failure = withoutTokens(error)
-    const removal = await api.delete(`${POOL_API}/${poolId}`)
-    if (removal.status() !== 204 && removal.status() !== 404) {
-      failure.message += ` The pool ${poolId} could not be deleted either: ${removal.status()}.`
+    const outcome = await removalOutcome(api, poolId)
+    if (outcome !== null) {
+      test.info().annotations.push({ type: 'pool cleanup failed', description: `${poolId}: ${outcome}` })
     }
     throw failure
+  }
+}
+
+async function removalOutcome(api: APIRequestContext, poolId: string) {
+  try {
+    const removal = await api.delete(`${POOL_API}/${poolId}`)
+    return removal.status() === 204 || removal.status() === 404 ? null : `status ${removal.status()}`
+  } catch (error) {
+    return `error ${error instanceof Error ? error.name : 'unknown'}`
   }
 }
 

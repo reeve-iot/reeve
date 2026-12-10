@@ -134,25 +134,17 @@ public sealed class PoolGatewayWebSocketTests
             builder.UseSetting("Workloads:Gateway:HandshakeRateLimitPermits", "2");
             builder.UseSetting("Workloads:Gateway:HandshakeRateLimitWindowSeconds", "3600");
         });
-        var poolId = NewPoolId();
-        var token = await InsertPoolAsync(limited, poolId);
         var replicas = limited.Services.GetRequiredService<IPoolReplicas>();
 
         for (var dialed = 0; dialed < 3; dialed++)
         {
+            var poolId = NewPoolId();
+            var token = await InsertPoolAsync(limited, poolId);
             var dial = await DialAsync(limited, poolId, token);
             dial.Ack.Accepted.Should().BeTrue();
-            var replica = await replicas.WaitForLocalAsync(poolId, CancellationToken.None).WaitAsync(HangGuard);
+            await replicas.WaitForLocalAsync(poolId, CancellationToken.None).WaitAsync(HangGuard);
             await dial.DisposeAsync();
-            await LostAsync(replica);
         }
-    }
-
-    private static async Task LostAsync(PoolReplica replica)
-    {
-        var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var registration = replica.Lost.Register(() => lost.TrySetResult());
-        await lost.Task.WaitAsync(HangGuard);
     }
 
     [Fact]

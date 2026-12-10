@@ -661,6 +661,9 @@ public sealed class ExternalPoolSessionsTests
 
         await dial.Accept.WaitAsync(HangGuard);
         await rig.Sessions.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
+        var answer = await dial.HelloAsync().WaitAsync(HangGuard);
+        answer.Accepted.Should().BeFalse();
+        answer.Refusal.Should().Be(PoolRefusals.BackendStopping);
         rig.Directory.Published.Should().BeEmpty();
         rig.Sessions.IsInGrace("garage").Should().BeFalse();
         rig.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);

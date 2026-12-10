@@ -83,6 +83,35 @@ public sealed class TriggerPoolAbsenceTests
     }
 
     [Fact]
+    public async Task A_trigger_whose_start_hit_the_bound_logs_its_next_absence_again()
+    {
+        var logger = new RecordingLogger<TriggerSyncRunner>();
+        await using var h = await TriggerStartHarness.CreateAsync(1, logger);
+        FailAway(h, first: true);
+        await CycleAsync(h);
+
+        var hung = h.AddPlugin();
+        var cycle = h.Runner.RunCycleAsync(CancellationToken.None);
+        await hung.Entered.Task.WaitAsync(WaitBound);
+        await h.WaitForStartTimerAsync();
+        h.Clock.Advance(TimeSpan.FromSeconds(5));
+        await cycle.WaitAsync(WaitBound);
+        var cleared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Runner.PendingStartCleared += id =>
+        {
+            if (id == h.TriggerIds[0]) cleared.TrySetResult();
+        };
+        hung.Finish();
+        await hung.Disposed.Task.WaitAsync(WaitBound);
+        await cleared.Task.WaitAsync(WaitBound);
+
+        FailAway(h, first: false);
+        await CycleAsync(h);
+
+        logger.Entries.Count(entry => entry.Level == LogLevel.Information && entry.Message.Contains("ghost", StringComparison.Ordinal)).Should().Be(2);
+    }
+
+    [Fact]
     public async Task A_start_failure_of_a_trigger_that_is_not_waiting_for_a_pool_is_still_an_Error()
     {
         var logger = new RecordingLogger<TriggerSyncRunner>();

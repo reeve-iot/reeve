@@ -135,6 +135,51 @@ public sealed class Socks5ServerTests
     }
 
     [Fact]
+    public async Task The_places_of_one_source_address_do_not_count_against_another_address()
+    {
+        var other = IPAddress.Parse("127.0.0.2");
+        using (var probe = new Socket(SocketType.Stream, ProtocolType.Tcp))
+        {
+            try
+            {
+                probe.Bind(new IPEndPoint(other, 0));
+            }
+            catch (SocketException exception)
+            {
+                Assert.Skip($"This platform does not bind {other}: {exception.SocketErrorCode}.");
+            }
+        }
+
+        await using var rig = await ServerRig.StartAsync(maxPending: 16, maxPendingPerSource: 2);
+        await using var first = await ConnectFromAsync(rig.Server.EndPoint, other);
+        await using var second = await ConnectFromAsync(rig.Server.EndPoint, other);
+        await rig.Time.WaitForTimerAsync(HandshakeTimeout, 2);
+        await using var past = await ConnectFromAsync(rig.Server.EndPoint, other);
+
+        (await past.ReadToEndAsync("the end of the connection past the places of the other address")).Should().BeEmpty();
+        await using var loopback = await rig.ClientAsync();
+        await loopback.SendAsync([5, 1, 2]);
+
+        (await loopback.ReadExactlyAsync(2, "the method selection")).Should().Equal(5, 2);
+    }
+
+    private static async Task<SocksClient> ConnectFromAsync(IPEndPoint server, IPAddress source)
+    {
+        var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+        try
+        {
+            socket.Bind(new IPEndPoint(source, 0));
+            await Awaited.For(socket.ConnectAsync(server, TestContext.Current.CancellationToken).AsTask(), $"a connection from {source} to {server}");
+            return new SocksClient(socket);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+    }
+
+    [Fact]
     public async Task The_pending_slot_is_given_back_when_the_handshake_fails_or_ends_with_a_reply()
     {
         await using var rig = await ServerRig.StartAsync(maxPending: 1);

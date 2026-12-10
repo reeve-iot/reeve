@@ -81,7 +81,7 @@ internal sealed partial class ConnectedPoolHost
             catch (Exception exception) when (exception is OperationCanceledException or WebSocketException or HttpRequestException or IOException or SocketException)
             {
                 failure = deadline.IsCancellationRequested
-                    ? $"the backend did not answer the upgrade within {PoolHandshake.Timeout.TotalSeconds:0} s"
+                    ? $"the backend did not answer the connection or the upgrade within {PoolHandshake.Timeout.TotalSeconds:0} s"
                     : DescribeDialFailure(socket, exception);
             }
         }

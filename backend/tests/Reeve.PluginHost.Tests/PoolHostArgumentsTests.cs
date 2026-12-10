@@ -42,7 +42,7 @@ public sealed class PoolHostArgumentsTests
 
         parsed.Should().BeFalse();
         arguments.Should().BeNull();
-        error.Should().Contain("REEVE_POOL_ID").And.Contain("REEVE_POOL_URL").And.Contain("REEVE_POOL_TOKEN").And.Contain("connects to a backend");
+        error.Should().Contain("REEVE_POOL_ID").And.Contain("REEVE_POOL_URL").And.Contain("REEVE_POOL_FILES_DIR").And.Contain("REEVE_POOL_TOKEN").And.Contain("connects to a backend");
         error.Should().NotContain("--pool is required").And.NotContain("is required");
     }
 

@@ -408,7 +408,8 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
         InstanceOccurrences().Should().ContainSingle().Which.Count.Should().Be(1);
         convergence.RefusalOf(_instanceId, "ghost").Should().Contain("the pool 'ghost'").And.Contain("not connected");
         log.At(LogLevel.Warning).Should().Contain(line =>
-            line.Contains(FixtureTypeId) && line.Contains(_instanceId.ToString()) && line.Contains("'default'") && line.Contains("'ghost'"));
+            line.Contains(FixtureTypeId) && line.Contains(_instanceId.ToString()) && line.Contains("'default'") && line.Contains("'ghost'")
+            && line.Contains("ended with a failure") && line.Contains("not connected"));
 
         var ghost = await rig.AddPoolAsync("ghost");
         convergenceTime.Advance(RetryDelay * 4);
@@ -449,6 +450,30 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
         await convergenceTime.TimerWithDue(RetryDelay).WaitAsync(HangGuard);
 
         manager!.IsInstanceRunning(_instanceId).Should().BeTrue();
+        InstanceOccurrences().Should().ContainSingle().Which.Count.Should().Be(2);
+        await secondSuperseded.CancelAsync();
+        await secondRun.WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task Assigning_the_type_back_while_the_move_is_refused_ends_the_stretch_of_the_refusal()
+    {
+        await StartRunningAsync();
+        rig.Assignments.Assign(FixtureTypeId, "ghost");
+        var convergence = Convergence();
+        using var superseded = new CancellationTokenSource();
+        var run = convergence.RunAsync(superseded.Token);
+        await convergenceTime.TimerWithDue(RetryDelay).WaitAsync(HangGuard);
+        InstanceOccurrences().Should().ContainSingle().Which.Count.Should().Be(1);
+        rig.Assignments.Assign(FixtureTypeId, PoolIds.Default);
+        convergenceTime.Advance(RetryDelay);
+        await run.WaitAsync(HangGuard);
+
+        rig.Assignments.Assign(FixtureTypeId, "ghost");
+        using var secondSuperseded = new CancellationTokenSource();
+        var secondRun = convergence.RunAsync(secondSuperseded.Token);
+        await convergenceTime.TimerWithDue(RetryDelay).WaitAsync(HangGuard);
+
         InstanceOccurrences().Should().ContainSingle().Which.Count.Should().Be(2);
         await secondSuperseded.CancelAsync();
         await secondRun.WaitAsync(HangGuard);
