@@ -18,6 +18,7 @@ Severities are Info, Warning, Error and Critical.
 | `plugin.issue` | plugins | set by the plugin | condition | `integrations.manage` | A plugin instance reported a problem. Follow the fix hint on the alert. See [repairs](repairs.md#which-alert-an-issue-becomes). |
 | `plugin.secret_unreadable` | plugins | Error | condition | `integrations.manage` / `secrets.bind` | The instance cannot start because a secret reference does not resolve. Fix the secret on the Secrets page. |
 | `plugin.load_fault` | plugins | Error | condition | `integrations.manage` | The instance failed to start on one or more replicas. Open its diagnostics page. |
+| `plugin.pool_not_connected` | plugins | Error | condition | `integrations.manage` | A pool that connects from outside is not connected and at least one plugin instance waits for it. Start the pool or read its log. See [plugin pools](../operations/plugin-pools.md#what-not-connected-means). |
 | `plugin.roll_incomplete` | roll | Warning while the roll waits, Error when halted | condition | `integrations.manage` / `workloads.approve` | A plugin update did not finish for one workload. Retry or give up on the Plugins page. See [a plugin update that halts](../operations/upgrading.md#a-plugin-update-that-halts). |
 | `workload.diagnostic` | workloads | set by the raise | condition | `integrations.manage` / `workloads.approve` | A workload container reported a problem. Open the instance's deployment page. |
 | `workload.rollback_failed` | roll | set by the raise | condition | `integrations.manage` / `workloads.approve` | Rolling a workload back failed. Open the instance's deployment page. |
@@ -237,13 +238,19 @@ Every replica writes a report about itself to PostgreSQL every 3 seconds, so the
 
 It carries no secret value and no configuration, and reasons are cut to 300 characters. A plugin waiting for a secret is listed as waiting only, never also as faulted.
 
-Four kinds are derived from these reports, not raised where the problem happens: `plugin.load_fault`, `secrets.provider_unhealthy`, `secrets.references_unresolved` and `cluster.safe_mode`. There is one alert per plugin instance, per provider and per safe-mode replica, and one for unresolved references, with the count of the latest scan. The message names every replica that reports the condition and joins distinct reasons.
+Five kinds are derived from these reports, not raised where the problem happens: `plugin.load_fault`,
+`plugin.pool_not_connected`, `secrets.provider_unhealthy`, `secrets.references_unresolved` and `cluster.safe_mode`.
+There is one alert per plugin instance, per pool, per provider and per safe-mode replica, and one for unresolved
+references, with the count of the latest scan. The message names every replica that reports the condition and joins
+distinct reasons.
 
 ### Known and unknown
 
 For each condition a report can show, a replica is in one of three states: known present (it lists it), known absent (it says it knows and lists nothing) or unknown. A report is evidence only for what it marks as known.
 
 - Plugin faults are known once the replica's boot pass has finished starting its enabled plugin instances. The pass waits at most 30 seconds for each. An instance whose start is still running after that is listed as faulted ("The start has not completed after 30 s.") until the start ends.
+- A pool that is not connected is known with the plugin faults, from a report member that older builds lack: a report
+  without it raises and clears nothing.
 - Secret providers are known once every registered provider has been health-checked once.
 - The unresolved reference count is unknown until a scan has completed. Startup and refresh scans cover every stored reference (plugin instances and workloads) and the deployment settings. A failed startup scan is retried every 30 seconds.
 - Safe mode is always known.
@@ -253,7 +260,8 @@ For each condition a report can show, a replica is in one of three states: known
 
 An alert is raised on known-present evidence from any live report. It is cleared only on positive evidence of absence, never on missing data.
 
-- A fault or provider alert clears when no live report lists it and every live report knows that condition.
+- A fault, provider or pool alert clears when no live report lists it and every live report knows that condition. A
+  pool alert clears at the first pass of the check after the pool connects, which runs every 30 seconds.
 - The reference alert follows the most recent completed scan among the reports that know a count. It clears only when every live report knows its count and one shows zero from a scan newer than the moment the alert was raised.
 - A safe-mode alert clears when its replica's report no longer shows safe mode.
 - Every clear also needs every expected replica to have reported. Expected replicas are the reading replica, the running cluster members and any replica last seen live within `Coordination:MissingReplicaWindow` (default 24 hours).
@@ -482,8 +490,8 @@ Every counted alert has a box, named by its kind in the catalogue. A badge and t
 - A line of a box that stands for a kind (a replica, a provider, a plugin fault, a plugin instance listed as unhealthy
   with the cause `Pool`, a secret wait, the unresolved secret references, the detached volumes awaiting a decision) is
   marked with the worst severity and a link to Alerts, and the alert is left out of the rows. An instance listed with
-  the cause `Pool` claims its `plugin.load_fault` alert as a fault line does. An alert no line on screen claims is shown
-  as a row.
+  the cause `Pool` claims its `plugin.load_fault` alert as a fault line does. An alert no line on screen claims, such as
+  `plugin.pool_not_connected`, is shown as a row.
 
 ### Bubble and banner
 

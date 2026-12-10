@@ -15,6 +15,7 @@ What a Reeve installation needs from the machines, the network and the clients. 
 | Matter bridge sidecar | optional | Exposes Reeve devices to Apple, Google, Alexa and Home Assistant; see [Matter bridge](matter-bridge.md) |
 | Camera media plane (MediaMTX and go2rtc) | optional | One shared media server for cameras and viewers; see [the camera media plane](media-plane.md) |
 | Workload sidecars | per plugin | Plugin-declared containers run under the Kubernetes, Docker or manual provider |
+| Extra plugin pool | optional | A container of the backend's own image that runs plugin types apart from the backend, on the network of the site; see [plugin pools](plugin-pools.md) |
 
 Reeve bundles no identity provider, no TLS terminator, no metrics or tracing stack and no backup tool.
 Bring your own; see [Observability](observability.md) and [Backup and restore](backup-and-restore.md).
@@ -83,8 +84,9 @@ The Compose stack's limits are a working starting point for a typical installati
 | Media plane, go2rtc remux | 512 MiB each |
 
 The chart requests 250m CPU and 512 MiB for each backend replica, limited to 1 CPU and 1 GiB. Plugins run in the default
-pool process, a child of the backend in the same container, so their memory counts against that limit, and an install or
-update holds its new artifact beside what is already resident. Raise the backend's limit with the number of plugins. In
+pool process, a child of the backend in the same container, so their memory counts against that limit, unless you assign
+the type to an [extra pool](plugin-pools.md), which has the limit of its own container; an install or update holds its
+new artifact beside what is already resident. Raise the backend's limit with the number of plugins. In
 one measurement with 17 plugin types installed and 15 instances running, none of them attached to a real device, the
 pool process held about 160 MiB, flat over two hours, and the container's memory, which is what the limit counts, was
 between 434 and 552 MiB in the samples, about half of the chart's 1 GiB limit; the measured stack set no limit. Devices

@@ -40,14 +40,14 @@ when it is unset. Four limits follow
 - The operating system maps a native library as executable, so a library of such a plugin fails to load from a file
   system mounted `noexec`, which a temporary directory often is; the plugin's call that needs it fails. Point
   `REEVE_POOL_FILES_DIR` at a directory that allows it.
-- A plugin writes nothing in the directory of its build, in any pool. A pool that connects from outside refuses the
-  next load of a build whose copy holds a file that is not listed. The check runs when the pool loads the build: a
-  start and a scope open that has to load it fail with a text that names the file and says to use a release that does
-  not write there. A scope open that finds the build's context already loaded is not checked, and a file that the
-  runtime reads after the build was loaded, a dependency or a native library it loads lazily, is not checked again;
-  neither is detected, and the rule holds all the same. A restart of the
-  pool does not end it, since the next start fetches a clean copy and the plugin writes the file again. The pool
-  neither removes the file nor tolerates it, because an unlisted file beside the assembly could be loaded.
+- A plugin writes nothing in the directory of its build, in any pool. A pool that connects from outside refuses the next
+  load of a build whose copy holds a file that is not listed. The check runs when the pool loads the build: a start and
+  a scope open that has to load it fail with a text that names the file and says to use a release that does not write
+  there. A scope open that finds the build's context already loaded is not checked, and a file that the runtime reads
+  after the build was loaded, a dependency or a native library it loads lazily, is not checked again; neither is
+  detected, and the rule holds all the same. A restart of the pool does not end it, since the next start fetches a clean
+  copy and the plugin writes the file again. The pool neither removes the file nor tolerates it, because an unlisted
+  file beside the assembly could be loaded.
 
 The default pool runs a build from the backend's own files and checks no copy. There the backend's signature check
 lists a signed build's directory again at its next start, and a file written beside the assembly fails it: the
@@ -98,12 +98,14 @@ The unit of isolation is the pool process, not the instance or the scope. The ba
 binding, so a binding can name any binding its pool hosts on every `host.*` call. Within the grant of the binding it
 names, that includes reading its tokens and configuration, using its egress grant, taking its leases and setting its
 OAuth refresh context; it can also read the proxy credentials of every binding in the process from memory, so one
-binding can borrow another's egress and file certificate reports for it. For the default pool, proxy credentials
-isolate a binding only from other local processes. For a pool that connects from outside, the password crosses the
-pools' network in clear, because SOCKS5 username and password authentication is not encrypted, and it protects one
-binding and its allowlist, not the backend. Every native type assigned to a pool shares that pool's process; no
-configuration separates two pooled types of one pool from each other. See
-[the pool process is the unit of isolation](../plugins.md#the-pool-process-is-the-unit-of-isolation).
+binding can borrow another's egress and file certificate reports for it. For the default pool, proxy credentials isolate
+a binding only from other local processes. For a pool that connects from outside, the password crosses the pools'
+network in clear, because SOCKS5 username and password authentication is not encrypted, and it protects one binding and
+its allowlist, not the backend. Every destination host name and port and the whole request and answer of a plain-HTTP
+target cross that hop in clear too, and TLS on `REEVE_POOL_URL` does not cover the proxy's port. The Compose overlay's
+internal network and the chart's network policy are what keep the hop private. Every native type assigned to a pool
+shares that pool's process; no configuration separates two pooled types of one pool from each other. See [the pool
+process is the unit of isolation](../plugins.md#the-pool-process-is-the-unit-of-isolation).
 
 The proxy credentials are valid on the replica that supervises the binding only, and on the listener of the binding's
 pool only: the loopback listener for the default pool, the network listener for a pool that connects from outside.

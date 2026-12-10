@@ -14,6 +14,7 @@ in [Architecture](../architecture/README.md).
 | Moving stored credentials to Vault or OpenBao | [Secrets](secrets.md) |
 | Running more than one backend replica | [Running multiple replicas](running-multiple-replicas.md) |
 | Exposing devices to Apple, Google, Alexa or Home Assistant | [Matter bridge](matter-bridge.md) |
+| Running plugin types in a container of their own, apart from the backend | [Plugin pools](plugin-pools.md) |
 | Running the shared camera media plane, and reaching cameras from outside the home | [Media plane](media-plane.md) |
 | Protecting the data and getting it back | [Backup and restore](backup-and-restore.md) |
 | Moving to a new version, or rolling one back | [Upgrading](upgrading.md), [Changelog](../../CHANGELOG.md) |
@@ -32,6 +33,7 @@ in [Architecture](../architecture/README.md).
 | Workloads | Plugin-declared sidecar containers under the Kubernetes, Docker or manual provider | The integrations that need a pinned radio or a heavy runtime |
 | [Matter bridge](matter-bridge.md) | Optional sidecar exposing Reeve devices over Matter | Ecosystem control; its fabric volume is backup-worthy |
 | [Camera media plane](media-plane.md) | Optional shared media server for cameras and viewers | Live view through the plane, until it restarts |
+| [Extra plugin pool](plugin-pools.md) | Optional container that runs plugin types apart from the backend | The plugins assigned to it, until it connects again |
 
 Reeve exports observability and delegates backup; it bundles neither. There is no in-app backup button, no
 bundled Prometheus, no bundled identity provider and no bundled TLS terminator. Bring your own, or use the

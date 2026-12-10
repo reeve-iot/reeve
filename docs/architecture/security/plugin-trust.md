@@ -31,6 +31,23 @@ Native plugins are not isolated from each other either.
 **For a native plugin, the permission model is consent and audit, not
 containment** ([constraint](../constraints.md#a-native-plugin-is-trusted-code-not-a-sandbox)).
 
+## Who holds a pool token and what it allows
+
+A pool that connects from outside presents a token to `/ws/pools/{pool id}`: `rpt_` and 32 random bytes in the URL-safe
+base64 alphabet. The backend stores only its hash, the panel shows the token once, at the creation of the pool or at a
+rotation, and `Managed:Pools` takes it from the operator's own file, secret or environment. Whoever holds it can start a
+pool of that id from the backend's build, and the backend then treats that process as the pool: it serves it the files
+of every build of the types assigned to the pool, hands it the configuration and the host calls of every binding the
+pool holds, and trusts what the pool says within the bounds below. The token opens no other pool, no API route and no
+session of a user, and the pool holds one session at a time, so a second holder is refused with `pool_already_connected`
+while the first is connected.
+
+The holders are the operator, whoever can read the container's environment or the secret file, and every plugin in the
+pool, because a plugin runs as the pool's user and reads the same variable or file. A plugin that takes the token can
+dial as its own pool and as no other. Keep the token in a file that only the image's user can read, never in a
+variable, and rotate it when it may have left the pool: a rotation ends the live session, so the old holder is refused.
+See [plugin pools](../../operations/plugin-pools.md#the-token-and-its-rotation).
+
 ## What the backend takes on trust from a pool
 
 A pool speaks a private protocol to the backend, as a child process or, for a pool that connects from outside, as a peer

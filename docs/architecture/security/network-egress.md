@@ -195,8 +195,9 @@ open draws a new password. The credentials are valid on the replica that supervi
 the binding's pool only: another replica's proxy knows nothing of them, and the other listener of the same proxy answers
 them as wrong credentials, so a password of a default-pool binding does not open the network listener. The password of a
 pool that connects from outside crosses the pools' network in clear, as SOCKS5 username and password authentication
-does; it protects one binding and its allowlist, not the backend, and the port is to be reachable from the pools'
-network only ([known
+does, and so do every destination host name and port and the whole request and answer of a plain-HTTP target (TLS on
+`REEVE_POOL_URL` does not cover this port); it protects one binding and its allowlist, not the backend, and the port is
+to be reachable from the pools' network only ([known
 limitations](known-limitations.md#a-plugin-reaches-the-network-through-the-proxy-only-by-its-vended-client)).
 
 The section has three keys, which are set together or not at all: `Plugins:Pools:EgressProxy:ListenAddress`,
@@ -245,11 +246,12 @@ closed without a reply, as for any other protocol error.
   connection limit has admitted it; the dial and the reply hold none.
 - A handshake has 10 s until the client's request has been read. The dial then has the connect timeout
   (`SsrfGuard:ConnectTimeout`, 10 s by default) and the reply 10 s more, so a connection can take 30 s from accept to
-  relay by default. The connect timeout of the client in the pool is the same value and starts first. A target that
-  does not answer in time therefore reaches the plugin as an `HttpRequestException`, whichever timeout ends first.
-  When the client gives up first, the proxy's dial may still complete: the backend then writes the success reply to a
-  client that has gone, logs the closed connection with 0 bytes sent and 0 bytes received, and clears an open
-  `egress.denied` alert for that host and port.
+  relay by default. The connect timeout of the client in the pool is the same value and starts first. A target that does
+  not answer in time therefore ends the client's wait first. In a pool that connects from outside the plugin gets an
+  `OperationCanceledException` whose inner exception is a `TimeoutException`, not an `HttpRequestException`; a host that
+  the proxy answers as unreachable is an `HttpRequestException`. When the client gives up first, the proxy's dial may
+  still complete: the backend then writes the success reply to a client that has gone, logs the closed connection with 0
+  bytes sent and 0 bytes received, and clears an open `egress.denied` alert for that host and port.
 - A relay has TCP keepalive on both sockets (60 s idle, a probe every 10 s, 6 probes) and no idle timeout. It ends when
   both sides have closed (a close by one side is passed on as a half-close), when either side resets, when the binding
   is unbound, and when the host stops.

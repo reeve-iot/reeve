@@ -275,16 +275,15 @@ and never wrongly allowed. A later failed build is retried by the applier and do
 The operator's `Host` and `PrivateHost` entries never widen a plugin's grant: a plugin reaches only the hosts
 its grant admits, and a new source is a manifest host and a new grant, not a row in the operator allowlist.
 
-Every call through the vended client is summarised into the plugin call log: method, host, path,
-status, duration. A plugin in the default pool has no entry in that log: its pool process writes one line per request to the
-binding's log (the instance's or the scope's), and each ends with "(reported by the plugin process)". Bodies,
-headers and the query are never captured, and neither is the path's text,
-which may hold a credential: the log, and the trace span's `url.full` of a call made in the backend (a WASM plugin's),
-carry the route template the plugin set for the request, or a per-process keyed fingerprint of the path. A denial lands
-on the egress dashboard, attributed to the plugin type and, for an instance, the instance (a type scope and the other
-subjects that are no plugin instance carry the plugin type only), and raises an `egress.denied` alert for that subject,
-host and port that the subject's next allowed call to them clears (for a pooled plugin, its next successful connect
-through the proxy). It raises no plugin issue.
+Every call through the vended client is summarised into the plugin call log: method, host, path, status, duration. A
+plugin in a pool has no entry in that log, whichever pool: its pool process writes one line per request to the binding's
+log (the instance's or the scope's), and each ends with "(reported by the plugin process)". Bodies, headers and the
+query are never captured, and neither is the path's text, which may hold a credential: the log, and the trace span's
+`url.full` of a call made in the backend (a WASM plugin's), carry the route template the plugin set for the request, or
+a per-process keyed fingerprint of the path. A denial lands on the egress dashboard, attributed to the plugin type and,
+for an instance, the instance (a type scope and the other subjects that are no plugin instance carry the plugin type
+only), and raises an `egress.denied` alert for that subject, host and port that the subject's next allowed call to them
+clears (for a pooled plugin, its next successful connect through the proxy). It raises no plugin issue.
 
 Every WASM module the host loads runs under the same limits, whether it is loaded to read its `describe` at
 install or boot, to run a workflow block, or for a plugin instance or trigger: its memory cannot grow past 512
@@ -459,8 +458,10 @@ where they are not (the list ends with it):
    unset, and a clustered one whose roster read fails. When the instance's plugin type is pooled and the pool the type
    is assigned to has no published replica on this replica, and the picked report is Faulted, Unhealthy or Unknown,
    the verdict is Faulted with the text "The pool '<id>' that runs this plugin is not running.", the cause `Pool`
-   and no replica id. It replaces the verdict of the first three inputs for those reports: the workload reasons and
-   the plugin's own text are left out of the message. The session-lost fact still
+   and no replica id. For a pool that connects from outside ([plugin pools](../operations/plugin-pools.md)) the text
+   reads "The pool '<id>' that runs this plugin is not connected.", followed by " Its last session ended at <time>."
+   or " It has not connected since the backend started." It replaces the verdict of the first three inputs for those
+   reports: the workload reasons and the plugin's own text are left out of the message. The session-lost fact still
    passes through. A Healthy, Degraded or NotConfigured report keeps the verdict of the first three inputs. A
    clustered host whose roster is read never reads this input: it shows the plugin's own report. The default pool,
    when it has not been published since the process started, counts as absent only after 20 seconds have passed since
@@ -479,13 +480,13 @@ One request reads the workload rows once for all instances and the session prese
 | Degraded | The picked report is Degraded, or a workload is Degraded, VersionSkew or Unknown, or every workload is suspended. |
 | NotConfigured | The picked report says so, or a workload waits for its parameters or its adoption. |
 | Unhealthy | A workload is Failed, or the owed adapter session is not connected on any replica: its devices cannot be reached. |
-| Faulted | A replica could not load or start the plugin, or the pool its type is assigned to is not running and the host reads its own live report (cause `Pool`). |
+| Faulted | A replica could not load or start the plugin, or the pool its type is assigned to is not running (not connected, for a pool that connects from outside) and the host reads its own live report (cause `Pool`). |
 | Unknown | No replica reports the instance running yet (with an owed session absent, for two minutes at most), or it is disabled. On a host that reads its own live report an enabled instance with no report becomes Faulted when its pool is not running. |
 
 The cause (`Plugin`, `Workload`, `Session` or `Pool`) travels in the `unhealthy` list of the System status Plugins box
-(`cause` of each entry), which links an instance with the cause `Pool` to the plugin's diagnostics and leaves it out of
-the box's list of faults. The `/api/plugins/instances` response carries the status, the text and `healthReplicaId`,
-not the cause, so the plugin card shows the text only.
+(`cause` of each entry), which links an instance with the cause `Pool` to the Pools tab, for every pool, and leaves it
+out of the box's list of faults. The `/api/plugins/instances` response carries the status, the text and
+`healthReplicaId`, not the cause, so the plugin card shows the text only.
 
 The System status Plugins box needs attention for every enabled instance at NotConfigured or worse. During a rolling
 upgrade a replica on another build answers with its own report, and a section without `PluginHealth` is no report from that replica.

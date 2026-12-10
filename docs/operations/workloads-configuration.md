@@ -27,8 +27,8 @@ Node-local workload state lives under `/var/lib/reeve/workloads/{pluginTypeId}/{
 |---|---|---|---|
 | `HelloTimeoutSeconds` | `10` | 1-120 | How long a new connection may take to send its hello |
 | `ServerPingSeconds` | `25` | 1-60 | How often the gateway pings a session |
-| `HandshakeRateLimitPermits` | `20` | 1-10000 | Handshakes one source may attempt per window |
-| `HandshakeRateLimitWindowSeconds` | `60` | 1-3600 | The window |
+| `HandshakeRateLimitPermits` | `20` | 1-10000 | Handshakes one source may attempt per window, at this gateway and, in a budget of its own, at the pool gateway `/ws/pools` |
+| `HandshakeRateLimitWindowSeconds` | `60` | 1-3600 | The window, for both gateways |
 | `ReauthWindowSeconds` | `300` | 30-86400 | A session this close to its token's expiry is sent a reauth frame |
 | `CommandTimeoutSeconds` | `30` | 1-300 | How long a command sent from another replica waits for its response before it is marked timed out. It is also the answer budget of a plugin call passed to the replica that holds the plugin's connection lease, capped at `Cluster:ActionTimeBudget` minus 2 s |
 | `CommandPollIntervalMilliseconds` | `250` | 50-10000 | How often the waiting replica polls for the response |
@@ -37,6 +37,10 @@ Node-local workload state lives under `/var/lib/reeve/workloads/{pluginTypeId}/{
 | `InstallEvacuationTimeoutSeconds` | `15` | 1-600 | How long a plugin reload waits for evacuated sessions to close. It then proceeds and logs what is still live |
 | `InstallFenceMaxHoldSeconds` | `120` | 1-3600 | Longest a reload fence may hold registrations. Must exceed `InstallEvacuationTimeoutSeconds`. Keep it the same on every replica, and change it only while no update is at its plugin roll |
 | `RecentHandshakeFailureWindowHours` | `24` | 1-8760 | How long a failed handshake counts as recent on System status and in the gateway-status endpoint. Older failures are not counted or listed |
+
+The gateway of the [extra plugin pools](plugin-pools.md), `/ws/pools/{pool id}`, reads the two handshake settings above
+and counts them in a table of its own, so a pool that redials does not use up a sidecar's attempts. It is checked before
+the pool's credential, and an accepted handshake gives its attempt back.
 
 ### Sidecar environment
 

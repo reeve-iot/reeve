@@ -540,17 +540,18 @@ What a plugin notices in a pool:
   configuration, using its egress grant, taking its leases and setting its OAuth refresh context, within that instance's
   grant. Do not rely on another type in the pool being unable to reach your instance: the native types assigned to one
   pool share it, and no configuration separates two pooled types of one pool from each other.
-- The client `IHttpEgress.CreateHttpClient` vends in the pool process reaches the network through the backend's SOCKS5 proxy
-  and applies the same grant and address rules. A host outside the grant is a `PluginEgressNotAllowedException`,
+- The client `IHttpEgress.CreateHttpClient` vends in the pool process reaches the network through the backend's SOCKS5
+  proxy and applies the same grant and address rules. A host outside the grant is a `PluginEgressNotAllowedException`,
   thrown before any connection is made. A closed address, a name that does not resolve and a refused connection are an
   `HttpRequestException` whose inner exception is the HTTP client's SOCKS failure; do not depend on the type or text of
-  the inner exception. A target
-  that does not answer within the connect timeout is also an `HttpRequestException`: the proxy's dial times out and
-  answers host unreachable, or the client's own connect timeout ends the wait for the proxy's reply. `PluginHttpClientOptions.Timeout` ends a request as it does for any `HttpClient`. A request the backend
-  cannot be asked about is an `HttpRequestException` too, with the failure as its inner exception, and the request is
-  not remembered. The backend's yes for a host and port is remembered while the instance runs. A `Host` header you set
-  changes the TLS host name, and with it which certificate pin applies; the connection and the grant check always follow
-  the request URI. Your own sockets and clients bypass the proxy
+  the inner exception. A target that does not answer within the connect timeout is an `HttpRequestException` when the
+  proxy's dial times out and answers host unreachable. When the client's own connect timeout ends the wait for the
+  proxy's reply first, as it does in a pool that connects from outside, the plugin gets an `OperationCanceledException`
+  whose inner exception is a `TimeoutException`, so catch both. `PluginHttpClientOptions.Timeout` ends a request as it
+  does for any `HttpClient`. A request the backend cannot be asked about is an `HttpRequestException` too, with the
+  failure as its inner exception, and the request is not remembered. The backend's yes for a host and port is remembered
+  while the instance runs. A `Host` header you set changes the TLS host name, and with it which certificate pin applies;
+  the connection and the grant check always follow the request URI. Your own sockets and clients bypass the proxy
   ([egress of a pooled plugin](../architecture/security/network-egress.md#egress-of-a-pooled-plugin)).
 - `IObjectStorageAccess` carries objects larger than one call, with these properties:
   - The stream `OpenReadAsync` returns is forward-only: it reports its `Length` and its `Position`, and `Seek` throws `NotSupportedException`.

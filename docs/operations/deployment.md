@@ -222,6 +222,16 @@ in [Secrets](secrets.md).
 
 `--profile '*'` enables both.
 
+### An extra plugin pool
+
+`docker-compose.plugin-pool.yml` is an overlay, not a profile: it adds one pool that runs plugin types in a container of
+its own, on a network of its own that the backend joins, and sets the backend's egress proxy for it. It needs the line
+`REEVE_POOL_ID` in `.env` and the pool's token in `secrets/plugin-pool-token`, which you create yourself because
+`bootstrap-secrets.sh` does not. Run it with the base file and the overlay (`docker compose -f docker-compose.yml -f
+docker-compose.plugin-pool.yml up -d`); it is not combined with the multi-replica overlay. [Plugin
+pools](plugin-pools.md) describes the panel's dialog that makes the pool's id and token, what the overlay sets and why,
+and how to run a pool on another machine of the site.
+
 ### Stopping the stack
 
 The backend's `stop_grace_period` is 214 s, 10 s past `Hosting:ShutdownTimeoutSeconds` (204 s, set beside
