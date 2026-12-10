@@ -246,6 +246,41 @@ public sealed class ManagedPoolsTests
     }
 
     [Fact]
+    public void A_pool_with_the_token_of_the_default_pool_is_refused_naming_its_entry_and_never_the_token()
+    {
+        var shared = TokenOf('s');
+
+        var problems = ManagedPools.Validate(
+            new ManagedPoolsOptions { Pools = [Pool("alpha", token: TokenOf('a')), Pool("garage", token: shared)] },
+            clustered: false,
+            defaultToken: shared);
+
+        problems.Should().ContainSingle().Which.Should().StartWith("Pools:1:Token").And.Contain("give the default pool a token of its own");
+        AssertNoTokenIn(problems, shared);
+    }
+
+    [Fact]
+    public void A_pool_with_a_token_of_its_own_passes_beside_a_default_token()
+    {
+        ManagedPools.Validate(new ManagedPoolsOptions { Pools = [Pool()] }, clustered: false, defaultToken: TokenOf('s')).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void The_default_token_is_read_from_the_configuration_when_the_section_is_validated()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Plugins:Pools:Default:Launch"] = "None",
+            ["Plugins:Pools:Default:Token"] = TokenOf('a'),
+        }).Build();
+        var binding = ManagedPools.CreateBinding(configuration);
+
+        binding.Validate(new ManagedPoolsOptions { Pools = [Pool(token: TokenOf('a'))] })
+            .Should().ContainSingle().Which.Should().Contain("give the default pool a token of its own");
+        binding.Validate(new ManagedPoolsOptions { Pools = [Pool(token: TokenOf('b'))] }).Should().BeEmpty();
+    }
+
+    [Fact]
     public void The_clustered_flag_is_read_from_the_configuration_when_the_section_is_validated()
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>

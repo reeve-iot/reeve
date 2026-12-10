@@ -128,6 +128,7 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
             {
                 Default = { HostPath = Path.Combine(AppContext.BaseDirectory, "Reeve.PluginHost.dll"), RestartDelay = TimeSpan.FromMilliseconds(100) },
             }),
+            TestPoolLaunches.Child(),
             TimeProvider.System,
             NullLoggerFactory.Instance,
             new TestHostApplicationLifetime(),

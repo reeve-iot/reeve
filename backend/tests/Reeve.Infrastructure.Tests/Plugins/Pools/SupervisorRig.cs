@@ -15,15 +15,22 @@ internal sealed class SupervisorRig : IAsyncDisposable
     private readonly List<FakePool> pools = [];
 
     public SupervisorRig(Action<DefaultPoolOptions>? configure = null, params IPoolHostEndpoints[] endpoints)
+        : this(DefaultPoolLaunch.Child, configure, endpoints)
     {
-        var poolOptions = new DefaultPoolOptions { HostPath = "Reeve.PluginHost.dll" };
+    }
+
+    public SupervisorRig(DefaultPoolLaunch launch, Action<DefaultPoolOptions>? configure = null, params IPoolHostEndpoints[] endpoints)
+    {
+        var poolOptions = new DefaultPoolOptions { Launch = launch, HostPath = "Reeve.PluginHost.dll" };
         configure?.Invoke(poolOptions);
+        var options = Options.Create(new PluginPoolsOptions { Default = poolOptions });
         loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
         Replicas = new PoolReplicaDirectory(loggerFactory.CreateLogger<PoolReplicaDirectory>(), TimeProvider.System);
         Metrics = new PoolMetrics();
         Supervisor = new DefaultPoolSupervisor(
             Launcher,
-            Options.Create(new PluginPoolsOptions { Default = poolOptions }),
+            options,
+            new PoolLaunches(options),
             Time,
             loggerFactory,
             Lifetime,

@@ -18,16 +18,16 @@ public sealed class ExtraPoolsBootCheckTests
 
     private static Task EnforceAsync(bool clustered, params string[] poolIds) => EnforceAsync(clustered, null, poolIds);
 
-    private static async Task EnforceAsync(bool clustered, PoolEgressProxyOptions? egressProxy, params string[] poolIds)
+    private static Task EnforceAsync(bool clustered, PoolEgressProxyOptions? egressProxy, params string[] poolIds) =>
+        EnforceAsync(clustered, new PluginPoolsOptions { EgressProxy = egressProxy }, poolIds.Select(id => new PluginPool(id, id, "hash", Now)).ToArray());
+
+    private static async Task EnforceAsync(bool clustered, PluginPoolsOptions poolsOptions, params PluginPool[] pools)
     {
         var databaseName = $"extra-pools-boot-{Guid.NewGuid():N}";
         var options = new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(databaseName).Options;
         await using (var seed = new ReeveDbContext(options))
         {
-            foreach (var id in poolIds)
-            {
-                seed.PluginPools.Add(new PluginPool(id, id, "hash", Now));
-            }
+            seed.PluginPools.AddRange(pools);
 
             await seed.SaveChangesAsync();
         }
@@ -36,7 +36,7 @@ public sealed class ExtraPoolsBootCheckTests
         coordination.IsClustered.Returns(clustered);
         var services = new ServiceCollection();
         services.AddSingleton(coordination);
-        services.AddSingleton(Options.Create(new PluginPoolsOptions { EgressProxy = egressProxy }));
+        services.AddSingleton(Options.Create(poolsOptions));
         services.AddScoped(_ => new ReeveDbContext(options));
         await using var provider = services.BuildServiceProvider();
 
@@ -94,6 +94,57 @@ public sealed class ExtraPoolsBootCheckTests
         var section = new PoolEgressProxyOptions { ListenAddress = "0.0.0.0", Port = 9000, AdvertisedHost = "backend" };
 
         var act = () => EnforceAsync(clustered: false, section);
+
+        await act.Should().NotThrowAsync();
+    }
+
+    private static string TokenOf(char fill) => PoolTokens.Prefix + new string(fill, 43);
+
+    private static PluginPoolsOptions NoLaunch(string? token = null) =>
+        new() { Default = { Launch = DefaultPoolLaunch.None, Token = token ?? TokenOf('d') } };
+
+    [Fact]
+    public async Task A_clustered_host_that_launches_no_default_pool_is_refused_at_boot()
+    {
+        var act = () => EnforceAsync(clustered: true, NoLaunch());
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Be(
+            "This host is clustered and Plugins:Pools:Default:Launch is None. A clustered host launches its own default pool on every replica: "
+            + "set Plugins:Pools:Default:Launch to Child, or unset Coordination:Clustered.");
+    }
+
+    [Fact]
+    public async Task A_host_that_is_not_clustered_passes_with_no_launch()
+    {
+        var act = () => EnforceAsync(clustered: false, NoLaunch());
+
+        await act.Should().NotThrowAsync();
+    }
+
+    [Fact]
+    public async Task A_default_token_that_is_the_token_of_a_pool_is_refused_naming_the_pool_and_never_the_token()
+    {
+        var shared = TokenOf('s');
+        var act = () => EnforceAsync(
+            clustered: false,
+            NoLaunch(shared),
+            new PluginPool("alpha", "alpha", PoolTokens.Hash(TokenOf('a')), Now),
+            new PluginPool("garage", "garage", PoolTokens.Hash(shared), Now));
+
+        var message = (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message;
+
+        message.Should().Contain("'garage'").And.NotContain("'alpha'")
+            .And.Contain("Plugins:Pools:Default:Token").And.Contain("give the default pool a token of its own")
+            .And.NotContain(shared).And.NotContain(PoolTokens.Hash(shared));
+    }
+
+    [Fact]
+    public async Task A_default_token_of_its_own_passes_beside_pools_with_rows()
+    {
+        var act = () => EnforceAsync(
+            clustered: false,
+            NoLaunch(TokenOf('s')),
+            new PluginPool("garage", "garage", PoolTokens.Hash(TokenOf('g')), Now));
 
         await act.Should().NotThrowAsync();
     }

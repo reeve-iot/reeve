@@ -172,6 +172,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
             {
                 Default = { HostPath = Path.Combine(AppContext.BaseDirectory, "Reeve.PluginHost.dll"), RestartDelay = TimeSpan.FromMilliseconds(100) },
             }),
+            TestPoolLaunches.Child(),
             TimeProvider.System,
             NullLoggerFactory.Instance,
             new TestHostApplicationLifetime(),

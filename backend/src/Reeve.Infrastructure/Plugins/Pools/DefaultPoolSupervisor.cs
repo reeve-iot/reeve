@@ -13,6 +13,7 @@ namespace Reeve.Infrastructure.Plugins.Pools;
 internal sealed partial class DefaultPoolSupervisor(
     IPoolProcessLauncher launcher,
     IOptions<PluginPoolsOptions> options,
+    PoolLaunches launches,
     TimeProvider timeProvider,
     ILoggerFactory loggerFactory,
     IHostApplicationLifetime lifetime,
@@ -41,6 +42,11 @@ internal sealed partial class DefaultPoolSupervisor(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await Task.Yield();
+        if (!launches.LaunchesDefault)
+        {
+            return;
+        }
+
         try
         {
             await SuperviseAsync(stoppingToken).ConfigureAwait(false);

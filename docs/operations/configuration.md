@@ -35,7 +35,7 @@ reference (`X_REF`):
 
 `Database:Password`, `Redis:Password`, `Authentication:Jwt:SigningKey`, `Authentication:Oidc:StateSigningKey`,
 `BootstrapAdmin:InitialPassword`, `Metrics:BearerToken`,
-`Plugins:GitHubToken`, `MatterBridge:WorkloadToken`, `Cameras:MediaPlane:Password`, `Cameras:MediaPlane:IngestSecret`,
+`Plugins:GitHubToken`, `MatterBridge:WorkloadToken`, `Plugins:Pools:Default:Token`, `Cameras:MediaPlane:Password`, `Cameras:MediaPlane:IngestSecret`,
 `DataProtection:Kek` and `DataProtection:KekPrevious`, the `Token` of every index in `Managed:Indexes:Indexes`, the
 `ClientSecret` of every provider in `Managed:Oidc:Providers` and the `SecretKey` of every provider in
 `Managed:ObjectStorage:Providers`.
@@ -689,7 +689,7 @@ embedded inside a free-text value is not caught.
 
 ### The default pool process
 
-Each replica starts one `Reeve.PluginHost` child process and restarts it when it dies; see
+With `Plugins:Pools:Default:Launch` at its default, `Child`, each replica starts one `Reeve.PluginHost` child process and restarts it when it dies; see
 [the default pool process](../architecture/plugins.md#the-default-pool-process). A value outside its range, or a
 missing host file, stops the backend at start with a message that names the key. On Helm, set these through
 `backend.extraEnv` as `Plugins__Pools__Default__<Setting>`. An extra pool you run yourself is a container of its own,
@@ -717,6 +717,8 @@ plugin](../architecture/security/network-egress.md#egress-of-a-pooled-plugin).
 
 | Setting | Default | Effect |
 |---|---|---|
+| `Plugins:Pools:Default:Launch` | `Child` | `Child` launches the default pool as a child process of the backend. `None` launches nothing: a pool process that connects with the pool id `default` and the token of `Plugins:Pools:Default:Token` is the default pool. Any other value stops the backend at start. A clustered host (`Coordination:Clustered`) refuses `None` at start, because each replica launches its own default pool |
+| `Plugins:Pools:Default:Token` | unset | A secret setting (`_FILE` and `_REF` work as for the others). Required with `None`, in the form of every pool token (`rpt_` followed by 43 URL-safe base64 characters); refused with `Child`. It must not be the token of a pool you created or declared: the backend refuses the start naming that pool, and a declared pool with this token fails its validation. A changed token needs a restart of the backend. With `None` the keys below are ignored (`HostPath` need not exist) and the session's heartbeat is the fixed `PoolLiveness.DefaultHeartbeatSeconds` of every pool that connects |
 | `Plugins:Pools:Default:HostPath` | unset; `Reeve.PluginHost.dll` beside the backend | The pool executable. The file must exist. The image ships it, so leave it unset unless the backend runs from a custom layout |
 | `Plugins:Pools:Default:StartTimeout` | `00:00:30` | How long a launched process may take to say hello before it is killed and counted as a failed start. 1 s to 5 min |
 | `Plugins:Pools:Default:RestartDelay` | `00:00:01` | The wait before the first restart. 100 ms up to `RestartDelayMax` |
@@ -742,7 +744,8 @@ under `Managed:Pools` is written without that request, and its starts fail with 
 the backend restarts), and this holds for a pool placed in the backend's own network namespace too, which needs the
 section with a loopback `ListenAddress` and `AdvertisedHost`. In safe mode the network listener is not started and the
 default pool's listener is. A clustered host (`Coordination:Clustered`) refuses the section at start, because it runs no
-pool that connects from outside. A password is valid on the listener of its own pool only. The network listener has no
+pool that connects from outside. In safe mode the gateway is fenced and plugins do not start, so with `Plugins:Pools:Default:Launch` at `None` no pool connects
+in safe mode. A password is valid on the listener of its own pool only. The network listener has no
 authentication of its own beyond the per-binding password, so the port must be reachable from the pools' network only.
 The hop is not encrypted: the binding's credentials, every destination host name and port and the whole request and
 answer of a plain-HTTP target cross it in clear, and TLS on `REEVE_POOL_URL` does not cover this port. See the

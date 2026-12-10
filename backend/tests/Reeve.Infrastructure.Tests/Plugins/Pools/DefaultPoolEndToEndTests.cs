@@ -6,6 +6,7 @@ using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
@@ -27,6 +28,7 @@ public sealed class DefaultPoolEndToEndTests
         using var supervisor = new DefaultPoolSupervisor(
             new DotnetPoolProcessLauncher(),
             Options.Create(new PluginPoolsOptions { Default = pool }),
+            TestPoolLaunches.Child(),
             TimeProvider.System,
             NullLoggerFactory.Instance,
             new TestHostApplicationLifetime(),
@@ -80,6 +82,7 @@ public sealed class DefaultPoolEndToEndTests
         using var supervisor = new DefaultPoolSupervisor(
             new DotnetPoolProcessLauncher(),
             Options.Create(new PluginPoolsOptions { Default = pool }),
+            TestPoolLaunches.Child(),
             TimeProvider.System,
             NullLoggerFactory.Instance,
             new TestHostApplicationLifetime(),

@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Abstractions;
@@ -65,7 +66,7 @@ public static class ManagedPools
     public static ManagedFeatureBinding<ManagedPoolsOptions, PoolsConfig> CreateBinding(IConfiguration configuration) =>
         new(
             ManagedPoolsOptions.SectionName,
-            options => Validate(options, IsClustered(configuration)),
+            options => Validate(options, IsClustered(configuration), DefaultToken(configuration)),
             Build,
             services =>
             {
@@ -81,7 +82,7 @@ public static class ManagedPools
             Bind,
             readAtStartOnly: true);
 
-    public static IReadOnlyList<string> Validate(ManagedPoolsOptions options, bool clustered)
+    public static IReadOnlyList<string> Validate(ManagedPoolsOptions options, bool clustered, string? defaultToken = null)
     {
         var problems = new List<string>();
         if (clustered && options.Pools.Count > 0)
@@ -104,7 +105,7 @@ public static class ManagedPools
                 problems.Add($"{at}:Name: {PoolRequestRefusals.PoolNameRuleText}");
             }
 
-            ValidateToken(pool, at, position, tokens, problems);
+            ValidateToken(pool, at, position, tokens, defaultToken, problems);
             ValidateTypes(pool, at, position, types, problems);
         }
 
@@ -133,6 +134,9 @@ public static class ManagedPools
         return options;
     }
 
+    private static string? DefaultToken(IConfiguration configuration) =>
+        configuration[$"{PluginPoolsOptions.SectionName}:Default:{nameof(DefaultPoolOptions.Token)}"];
+
     private static bool IsClustered(IConfiguration configuration) =>
         OwnershipCoordinationMode.IsClusteredBy(configuration.GetSection(CoordinationOptions.SectionName).Get<CoordinationOptions>());
 
@@ -152,7 +156,7 @@ public static class ManagedPools
         }
     }
 
-    private static void ValidateToken(ManagedPoolOptions pool, string at, int position, Dictionary<string, int> tokens, List<string> problems)
+    private static void ValidateToken(ManagedPoolOptions pool, string at, int position, Dictionary<string, int> tokens, string? defaultToken, List<string> problems)
     {
         if (pool.TokenRefusal is { } refusal)
         {
@@ -166,11 +170,20 @@ public static class ManagedPools
         {
             problems.Add($"{at}:Token is not a pool token: it is rpt_ followed by 43 URL-safe base64 characters");
         }
+        else if (defaultToken is not null && SameToken(pool.Token, defaultToken))
+        {
+            problems.Add($"{at}:Token is the token of {PluginPoolsOptions.SectionName}:Default:Token; every pool has a token of its own: give the default pool a token of its own");
+        }
         else if (!tokens.TryAdd(pool.Token, position))
         {
             problems.Add($"{at}:Token is the token of Pools:{tokens[pool.Token]}; every pool has a token of its own");
         }
     }
+
+    private static bool SameToken(string first, string second) =>
+        CryptographicOperations.FixedTimeEquals(
+            Convert.FromHexString(PoolTokens.Hash(first)),
+            Convert.FromHexString(PoolTokens.Hash(second)));
 
     private static void ValidateTypes(
         ManagedPoolOptions pool, string at, int position, Dictionary<string, (int Pool, int Type)> types, List<string> problems)

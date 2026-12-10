@@ -762,6 +762,16 @@ replicas of any pool id, answers `null` for an id nothing published and lets a w
 publishes the default pool's replica in it and retires the default pool when the supervisor stops, which cancels the
 waits for it.
 
+`Plugins:Pools:Default:Launch` chooses between two ways to have a default pool: `Child`, the default, launches the
+process described here, and `None` launches nothing. With `None` the supervisor ends its run at once: it asks the
+launcher for nothing, counts no restart and does not retire the default pool, so a wait for the default pool stays
+pending until a replica of it is published, as for any pool that connects. A pool process that connects as the pool
+`default` with the token of `Plugins:Pools:Default:Token` is then the default pool. The default pool never has a row, so
+that token is the one credential no row holds; `Plugins:Pools:Default:Token` is refused when it equals the token of a
+pool with a row or of a declared pool. A clustered host refuses `None` at boot, because each replica launches its own
+default pool. A change of the token needs a restart of the backend. Whether the backend launches a pool is asked of
+`PoolLaunches`, and of nothing else.
+
 One class, `PoolSessionHost`, holds what happens to a session once the pool has been accepted, whoever launched the
 pool: it builds the session with a liveness timeout of the heartbeat times `PoolLiveness.Multiple` (3), registers the
 host endpoints, publishes the replica under the pool id the request names, waits for the first of the session's end,
@@ -3524,8 +3534,8 @@ after ([the order at a backend stop](#the-order-at-a-backend-stop)).
 
 ## A pool that connects from outside
 
-A pool other than `default` is a pool process that an operator runs, in a container of its own, and that connects to the
-backend with a token ([the operator's guide](../operations/plugin-pools.md)). The backend neither launches, supervises
+A pool other than `default`, and the default pool when `Plugins:Pools:Default:Launch` is `None`, is a pool process that
+an operator runs, in a container of its own, and that connects to the backend with a token ([the operator's guide](../operations/plugin-pools.md)). The backend neither launches, supervises
 nor kills it. Whether a pool is launched by the backend or connects from outside is asked of
 `PoolLaunches.Connects`, and of nothing else. What the sections above say of a session, its calls, its instances,
 the verification of a type and the assignment holds for both kinds of pool; this section says what differs, from the
@@ -3623,7 +3633,8 @@ shipped rule `PluginPoolRestarting` fires for a pool that keeps losing its sessi
 
 ### The order at a backend stop
 
-On `ApplicationStopping` `ExternalPoolSessions` admits no hello, sends `pool.shutdown` to every pool whose session is
+The default pool follows this order when it connects (`Plugins:Pools:Default:Launch` set to `None`): its session is
+closed from `ApplicationStopping` like that of every pool that connects. On `ApplicationStopping` `ExternalPoolSessions` admits no hello, sends `pool.shutdown` to every pool whose session is
 live (one call each, bounded by `ExternalPoolSessions.ShutdownBound`, 5 s) and ends every session whether or not the
 pool answered, which unpublishes the replica; it counts no restart and logs at Information. The pool stops its own
 copies when its session ends. The instances are stopped after, by `PluginHostedService`, and a stop of an instance
