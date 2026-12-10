@@ -6,6 +6,7 @@ const POOL_HOST_ENTRYPOINT = 'dotnet'
 const POOL_HOST_ASSEMBLY = '/app/Reeve.PluginHost.dll'
 const BACKEND_PORT = 8080
 const TOKEN_VARIABLE = 'REEVE_POOL_TOKEN'
+const DOCKER_TIMEOUT_MS = 60_000
 
 function stackPrefix() {
   return process.env.E2E_STACK_PREFIX ?? 'reeve-e2e'
@@ -22,9 +23,11 @@ function poolContainerName(poolId: string) {
 function docker(args: string[], env?: Record<string, string>) {
   const result = spawnSync('docker', args, {
     encoding: 'utf8',
+    timeout: DOCKER_TIMEOUT_MS,
     env: env ? { ...process.env, ...env } : process.env,
   })
-  return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '' }
+  const stderr = [result.error?.message, result.stderr].filter(Boolean).join(' ')
+  return { status: result.status, stdout: result.stdout ?? '', stderr }
 }
 
 export function startPoolContainer(poolId: string, token: string) {

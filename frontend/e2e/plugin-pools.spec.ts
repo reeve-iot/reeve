@@ -10,7 +10,9 @@ const POOLS_PATH = '/app/admin/plugin-pools'
 const POOLED_TYPE = 'virtual-devices'
 const DEFAULT_POOL = 'default'
 const POOL_API = '/api/plugins/pools'
-const POLL_TIMEOUT_MS = 90_000
+const POLL_TIMEOUT_MS = 60_000
+const TEST_TIMEOUT_MS = 300_000
+const DIALOG_TIMEOUT_MS = 15_000
 
 interface PoolView {
   id: string
@@ -21,13 +23,14 @@ interface PoolView {
 test.use({ trace: 'off', screenshot: 'off', video: 'off' })
 
 test.describe('extra plugin pools', () => {
+  test.describe.configure({ timeout: TEST_TIMEOUT_MS })
   test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run the plugin pool E2E tests.')
 
   let api: APIRequestContext
 
   test.beforeEach(async () => {
-    removeLabelledPoolContainers()
     api = await newApiContext()
+    removeLabelledPoolContainers()
     await resetDatabase(api)
     await expect.poll(async () => (await readPools(api)).map((pool) => pool.id)).toEqual([DEFAULT_POOL])
     await expect
@@ -35,11 +38,15 @@ test.describe('extra plugin pools', () => {
       .toBe(DEFAULT_POOL)
   })
 
-  test.afterEach(async () => {
+  test.afterEach(async ({ page }) => {
     try {
-      removeLabelledPoolContainers()
+      await page.goto('about:blank')
     } finally {
-      await api.dispose()
+      try {
+        removeLabelledPoolContainers()
+      } finally {
+        await api?.dispose()
+      }
     }
   })
 
@@ -109,7 +116,8 @@ function runningPoolOfPooledType(pools: PoolView[]) {
   for (const pool of pools) {
     const type = pool.types?.find((candidate) => candidate.pluginTypeId === POOLED_TYPE)
     if (type) {
-      return type.instances[0]?.runningPoolId ?? null
+      const running = new Set(type.instances.map((instance) => instance.runningPoolId))
+      return running.size === 1 ? [...running][0] : null
     }
   }
   return null
@@ -135,18 +143,20 @@ async function createPoolInPanel(page: Page, poolId: string) {
   await addDialog.getByRole('button', { name: 'Add', exact: true }).click()
 
   const tokenField = page.getByTestId('pool-token')
-  await tokenField.waitFor({ state: 'visible' })
   try {
+    await tokenField.waitFor({ state: 'visible', timeout: DIALOG_TIMEOUT_MS })
     const token = await tokenField.inputValue()
     if (token === '') {
       throw new Error('The dialog of the new pool showed an empty token.')
     }
-    return token
-  } finally {
     const secretDialog = page.getByRole('dialog')
-    await secretDialog.getByLabel('I have saved the token').check()
-    await secretDialog.getByRole('button', { name: 'Done' }).click()
-    await expect(page.getByTestId('pool-token')).toHaveCount(0)
+    await secretDialog.getByLabel('I have saved the token').check({ timeout: DIALOG_TIMEOUT_MS })
+    await secretDialog.getByRole('button', { name: 'Done' }).click({ timeout: DIALOG_TIMEOUT_MS })
+    await tokenField.waitFor({ state: 'detached', timeout: DIALOG_TIMEOUT_MS })
+    return token
+  } catch (error) {
+    await page.goto('about:blank')
+    throw error
   }
 }
 

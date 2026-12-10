@@ -176,7 +176,7 @@ public sealed class TestResetApiTests
         var typeId = $"reset.assigned.{Guid.NewGuid():N}";
         var poolId = $"reset-pool-{Guid.NewGuid():N}"[..24];
         await SeedPoolAssignmentAsync(e2eFactory.Services, typeId, poolId);
-        await AwaitAppliedAsync(e2eFactory.Services);
+        await factory.AwaitAppliedAsync(e2eFactory.Services);
         var assignments = e2eFactory.Services.GetRequiredService<IPoolAssignments>();
         assignments.PoolOf(typeId).Should().Be(poolId, "the assignment reaches the running generation before the reset");
 
@@ -192,23 +192,6 @@ public sealed class TestResetApiTests
         db.Add(new PluginPool(poolId, "Reset pool", "hash", DateTimeOffset.UtcNow));
         db.Add(new PluginPoolAssignment(typeId, poolId, DateTimeOffset.UtcNow));
         await db.SaveChangesAsync();
-    }
-
-    private async Task AwaitAppliedAsync(IServiceProvider services)
-    {
-        await using var scope = services.CreateAsyncScope();
-        var ack = scope.ServiceProvider.GetRequiredService<Reeve.Cluster.IChangeAck>();
-        long seq;
-        await using (var connection = new NpgsqlConnection(factory.PostgresConnectionString))
-        {
-            await connection.OpenAsync();
-            await using var command = new NpgsqlCommand("SELECT COALESCE(max(seq), 0) FROM reeve_cluster.change_log", connection);
-            seq = Convert.ToInt64(await command.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
-        }
-
-        using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        var outcome = await ack.WaitAppliedAsync(seq, bound.Token);
-        outcome.Should().BeOfType<Reeve.Cluster.AckOutcome.Acknowledged>();
     }
 
     [Fact]

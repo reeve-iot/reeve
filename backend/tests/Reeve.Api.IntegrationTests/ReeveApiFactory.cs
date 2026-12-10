@@ -962,9 +962,9 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         }
     }
 
-    public async Task AwaitAppliedAsync()
+    public async Task AwaitAppliedAsync(IServiceProvider? services = null)
     {
-        await using var scope = Services.CreateAsyncScope();
+        await using var scope = (services ?? Services).CreateAsyncScope();
         var ack = scope.ServiceProvider.GetRequiredService<Reeve.Cluster.IChangeAck>();
         long seq;
         await using (var connection = new NpgsqlConnection(PostgresConnectionString))
