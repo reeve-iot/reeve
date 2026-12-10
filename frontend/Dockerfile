@@ -25,7 +25,7 @@ RUN node_modules/.bin/sentry sourcemaps inject dist \
 FROM scratch AS sourcemaps
 COPY --from=build /app/sourcemaps /
 
-FROM nginx:1.31.10-alpine-slim@sha256:c293b28729906d97fa5302fce3bd79bd27a3ea9a5d9604e21c6ff0ebf14549fc AS serve
+FROM nginx:1.31.11-alpine-slim@sha256:4914b6d4001f5e5b0543ff428395c5ed68f636cd0316559d5f510bc2ec07f8ca AS serve
 LABEL org.opencontainers.image.licenses="MIT"
 COPY --from=repo LICENSE /usr/share/licenses/reeve/LICENSE
 RUN --mount=type=bind,from=repo,source=tools/third-party-notices,target=/tmp/notices \
