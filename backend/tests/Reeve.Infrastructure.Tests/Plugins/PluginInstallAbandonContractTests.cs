@@ -167,6 +167,37 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task An_auto_update_abandoned_mid_install_leaves_the_later_subscriptions_for_the_next_pass()
+    {
+        await Service(rig.Provider, NewDb(), Substitute.For<IAuditWriter>()).InstallAsync(actorId, repoId, Request(OldVersion));
+        var laterSubscription = Guid.NewGuid();
+        await using (var seed = NewDb())
+        {
+            seed.PluginAutoUpdateSubscriptions.Add(new PluginAutoUpdateSubscription(
+                Guid.NewGuid(), PluginTypeId, repoId, OldVersion, PluginAutoUpdateMode.FollowLatestMinor, Now));
+            await seed.SaveChangesAsync();
+            seed.PluginAutoUpdateSubscriptions.Add(new PluginAutoUpdateSubscription(
+                laterSubscription, "other-plugin", repoId, OldVersion, PluginAutoUpdateMode.FollowLatestMinor, Now));
+            await seed.SaveChangesAsync();
+        }
+
+        var recorder = new RecordingMutexProvider(rig.Provider);
+        var pullsBefore = pulls;
+        var db = new HookedDbContext(Options(), () => pulls > pullsBefore, async () =>
+        {
+            rig.Phase.Set(ReplicaPhase.Draining);
+            await MutexRig.LostAsync(recorder.Last!);
+        });
+        contexts.Add(db);
+
+        await Service(recorder, db, Substitute.For<IAuditWriter>()).ProcessAutoUpdateSubscriptionsAsync(repoId, CancellationToken.None);
+
+        (await InstalledVersionAsync()).Should().Be(OldVersion);
+        (await ReadDb(d => d.PluginAutoUpdateSubscriptions.AsNoTracking().SingleAsync(s => s.Id == laterSubscription)))
+            .LastCheckedUtc.Should().BeNull("an abandoned install stops the pass; the next pass looks at the rest");
+    }
+
+    [Fact]
     public async Task An_install_whose_lock_is_lost_before_its_record_commits_stores_no_artifact_and_commits_no_grant()
     {
         var recorder = new RecordingMutexProvider(rig.Provider);
