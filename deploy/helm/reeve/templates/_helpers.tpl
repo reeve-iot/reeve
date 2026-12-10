@@ -2283,6 +2283,28 @@ The name of the Deployment of one extra plugin pool. Input: dict "root" $ "id" <
 {{- end }}
 
 {{/*
+The Secret that holds the token of one extra plugin pool. Input: dict "root" $ "pool" <pool entry>.
+The pool's Deployment hashes this manifest, so a new token restarts that pool alone.
+*/}}
+{{- define "reeve.pools.tokenSecret" -}}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "reeve.pools.name" (dict "root" .root "id" .pool.id) }}-token
+  labels:
+    {{- include "reeve.labels" .root | nindent 4 }}
+    app.kubernetes.io/component: plugin-pool
+    reeve-iot.dev/pool-id: {{ .pool.id | quote }}
+  {{- if .root.Values.argocd.enabled }}
+  annotations:
+    "argocd.argoproj.io/sync-wave": "-5"
+  {{- end }}
+type: Opaque
+stringData:
+  token: {{ .pool.token | quote }}
+{{- end }}
+
+{{/*
 Refuses what the chart cannot render safely for pools. No message holds a token, and a message names an id only when
 the id has the shape of a pool id.
 */}}

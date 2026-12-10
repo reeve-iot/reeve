@@ -210,7 +210,8 @@ An entry is the pool's `id` and exactly one of `token` (the chart keeps it in th
 a new value restarts the pool's pod) and `existingSecret` (the name and the key of a Secret you made; after a rotation
 update it and run `kubectl rollout restart deployment/<fullname>-pool-<id>`). The chart renders one Deployment per
 entry that runs the backend's own image and tag, and does not declare the pool to the backend. It refuses to render an
-id that is not a pool id, does not begin and end with a letter or digit, or is `default`, a duplicate id, both or neither of `token` and `existingSecret`, a clustered
+id that is not a pool id, does not begin and end with a letter or digit, makes a name of more than 63 characters with
+the release's name, or is `default`, a duplicate id, both or neither of `token` and `existingSecret`, a clustered
 backend, and a `backend.poolEgressProxy.port` (default 1080) that equals 8080 or `service.backend.port`. With `pools`
 set the backend offers that port as the proxy the pools reach the network through, and the backend Service carries it.
 With `networkPolicy.enabled` the pool pods may reach only the backend and DNS. The details are in [Helm chart

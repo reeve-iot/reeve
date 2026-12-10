@@ -179,10 +179,10 @@ The chart's migration Job runs before any pod is replaced and meets the old flee
 
 A clustered Deployment (`persistence.plugins.mode` not `perReplica`, `replicaCount` above 1) renders `RollingUpdate` with `maxSurge: 0` and `maxUnavailable: 1`. One pod is stopped, its replacement starts and must be ready, then the next pod follows. No spare pod starts, so the fleet never exceeds `replicaCount`. A single replica renders `Recreate`.
 
-An install whose values carry their own `ingress.hosts[].paths` lists `/ws/pools` itself for an extra plugin pool that
-connects through the Ingress: the chart's default paths include it, a copy of them does not. Add it with the path type
-`Prefix` beside `/ws/workloads`, so that the Ingress sends it straight to the backend. Without it the pool's connection
-still works: it reaches the backend through the frontend's nginx, one hop more.
+An install whose values carry their own `ingress.hosts[].paths` should list `/ws/pools` itself for an extra plugin pool
+that connects through the Ingress: the chart's default paths include it, a copy of them does not. Add it with the path
+type `Prefix` beside `/ws/workloads`, so that the Ingress sends it straight to the backend. Without it the pool's
+connection still works: it reaches the backend through the frontend's nginx, one hop more.
 
 The PodDisruptionBudget is rendered when `replicaCount` is above 1 (`podDisruptionBudget.enabled` overrides). It guards evictions only. Scaling to 0 and deleting pods, which the full stop does, ignore it.
 

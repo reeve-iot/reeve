@@ -3184,8 +3184,15 @@ if [[ -n "$po_rot_edge_a" && -n "$po_rot_edge_b" && "$po_rot_edge_a" != "$po_rot
 else
   bad "(pool-20) a new token must change the pod template's checksum of its pool alone and no token may be in a Deployment"
 fi
-po_rot_ex="$(helm template rel "$CHART" "${SETS[@]}" --set pools[0].id=lab --set pools[0].existingSecret.name=reeve-pool-lab \
-  --set pools[0].existingSecret.key=pool-token 2>&1)"
+po_rot_token_digest="$(printf %s "$POOL_TOKEN_EDGE" | sha256sum | cut -d' ' -f1)"
+if [[ -n "$po_rot_edge_a" && "${po_rot_edge_a#checksum/pool-token:}" != "$po_rot_token_digest" ]] \
+  && [[ "$(grep -c -F "$po_rot_token_digest" <<<"$po_rot_a")" -eq 0 ]]; then
+  ok "(pool-20) no rendered object carries the digest of a token"
+else
+  bad "(pool-20) no rendered object may carry the digest of a token"
+fi
+po_rot_ex="$(helm template rel "$CHART" "${SETS[@]}" --set 'pools[0].id=lab' --set 'pools[0].existingSecret.name=reeve-pool-lab' \
+  --set 'pools[0].existingSecret.key=pool-token' 2>&1)"
 if [[ -n "$(doc "$po_rot_ex" Deployment 'pool-lab$')" ]] && [[ "$(grep -c 'checksum/pool-token' <<<"$po_rot_ex")" -eq 0 ]]; then
   ok "(pool-20) an existingSecret entry carries no token checksum"
 else

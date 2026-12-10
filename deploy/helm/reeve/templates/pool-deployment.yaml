@@ -29,7 +29,7 @@ spec:
     metadata:
       {{- if $pool.token }}
       annotations:
-        checksum/pool-token: {{ $pool.token | sha256sum }}
+        checksum/pool-token: {{ include "reeve.pools.tokenSecret" (dict "root" $ "pool" $pool) | sha256sum }}
       {{- end }}
       labels:
         {{- include "reeve.selectorLabels" $ | nindent 8 }}

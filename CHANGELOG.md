@@ -10,8 +10,8 @@ checked against. The WebAssembly plugin ABI carries its own version, see
 
 Upgrading:
 
-- An install of the chart with its own `ingress.hosts[].paths` adds `/ws/pools` (path type `Prefix`) to them, so that
-  the Ingress sends an extra plugin pool's connection straight to the backend. The chart's default paths and
+- An install of the chart with its own `ingress.hosts[].paths` should add `/ws/pools` (path type `Prefix`) to them, so
+  that the Ingress sends an extra plugin pool's connection straight to the backend. The chart's default paths and
   `values.example.yaml` list it, a copy of the paths in your values does not; without it the connection reaches the
   backend through the frontend's nginx, one hop more. With `pools` set the chart also adds the proxy's port
   to the backend Service, as [the chart settings](docs/operations/helm-values.md#extra-plugin-pools) describe.
