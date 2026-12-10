@@ -85,7 +85,8 @@ export function PoolSecretDialog({ poolId, token, rotated, onDone }: PoolSecretD
           <Typography variant="body2" color="textSecondary">
             Paste the token, alone, into the file{' '}
             <code data-testid="pool-overlay-token-file">{POOL_OVERLAY_TOKEN_FILE}</code>. The overlay reads it as a
-            Compose secret; the pool’s user must be able to read the file.
+            Compose secret; the pool’s user must be able to read it: readable by UID 1654, for example owned by
+            1654:1654 with mode 0400.
           </Typography>
           <Typography variant="subtitle2">On another machine of the site</Typography>
           <TextField
@@ -107,7 +108,7 @@ export function PoolSecretDialog({ poolId, token, rotated, onDone }: PoolSecretD
           <Typography variant="body2" color="textSecondary">
             Paste the token, alone, into the file{' '}
             <code data-testid="pool-compose-token-file">{composeTokenPath}</code> beside the Compose file. The pool’s
-            user must be able to read the file.
+            user must be able to read it: readable by UID 1654, for example owned by 1654:1654 with mode 0400.
           </Typography>
           <Divider />
           <Typography variant="subtitle2">Helm values</Typography>

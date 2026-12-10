@@ -117,7 +117,8 @@ Rotation and recovery are in [Configuration](configuration.md#data-protection-ke
 
 ## Optional profile credentials
 
-The Matter bridge and the media plane are opt-in Compose profiles with their own credential overlays:
+The Matter bridge, the media plane and an extra plugin pool are opt-in Compose additions with their own credential
+overlays:
 
 | Overlay | Supplies | Files under `deploy/secrets/` |
 |---|---|---|
@@ -127,7 +128,8 @@ The Matter bridge and the media plane are opt-in Compose profiles with their own
 | `docker-compose.multi.profile-secrets.yml` | The same profile credentials to replicas two and three | as above |
 | `docker-compose.plugin-pool.yml` | An extra plugin pool's token (`REEVE_POOL_TOKEN_FILE`) | `plugin-pool-token` |
 
-Create the files with restrictive host permissions. The DAC key is needed only with production
+Create the files with restrictive host permissions. The pool's token file must be readable by UID 1654, the
+image's `app` user, for example owned by `1654:1654` with mode `0400`. The DAC key is needed only with production
 attestation; the bridge waits up to 30 seconds for a missing key file and then refuses to start, and refuses
 an empty file at once.
 

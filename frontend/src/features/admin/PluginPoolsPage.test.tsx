@@ -213,6 +213,8 @@ describe('PluginPoolsPage', () => {
     expect(compose.includes('REEVE_POOL_ID: "shed"')).toBe(true)
     expect(compose.includes('plugin-pool-shed:')).toBe(true)
     expect(compose.includes('    file: ./secrets/reeve-pool-token-shed')).toBe(true)
+    expect(compose.includes('    security_opt:\n      - no-new-privileges:true\n')).toBe(true)
+    expect(compose.includes('        limits:\n          memory: 1G\n')).toBe(true)
     expect(compose.includes('environment: REEVE')).toBe(false)
     expect(compose.includes('content:')).toBe(false)
     expect(compose.includes('The one writable place')).toBe(false)
